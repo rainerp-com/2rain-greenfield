@@ -1,4 +1,3 @@
-import { presentedField } from './field-value-format.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import {
   taxReasonRows,
@@ -1864,8 +1863,14 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? { presentation: context.surface.presentation }
             : {}),
           now: data.declaredList.now,
-          isNumber: (fieldId) =>
-            NUMBER_KINDS.has(presentedField(context.view, fieldId)?.kind ?? ''),
+          numbers: new Set(
+            readCompiledSurfaceManifest(context.view).surfaces.flatMap(
+              (surface) =>
+                (surface.fields ?? [])
+                  .filter((field) => NUMBER_KINDS.has(field.kind))
+                  .map((field) => field.fieldId),
+            ),
+          ),
           // A band figure reads as the label its List declares for the value.
           present: (record, fieldId, value) =>
             figureBandLabel(context.surface.list!, fieldId, value) ??
@@ -9359,6 +9364,19 @@ function renderFormFields(
       const dateTime = dateTimeBindings(
         context.view.projections.surface.payload,
       ).get(fieldId);
+      // What the record holds, not what a refused save proposed.
+      const stored = record?.values[fieldId];
+      const meaning = inputField
+        ? blankMeans(
+            inputField,
+            stored,
+            record !== null,
+            storedValueHidden(field, inputField, stored, {
+              dateTime: dateTime !== undefined,
+              reference: choices?.status === 'ready',
+            }),
+          )
+        : null;
       const control = dateTime
         ? {
             html: renderDateTimeEntry(
@@ -9368,7 +9386,7 @@ function renderFormFields(
               `${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}`,
               context.workingCompany?.recordId,
             ),
-            storedValueUnavailable: false,
+            storedValueUnavailable: value === stored && meaning === 'choose',
           }
         : choices?.status === 'ready'
           ? renderFormReferenceControl(
@@ -9379,18 +9397,16 @@ function renderFormFields(
               refused,
             )
           : renderFormControl(field, inputField, fieldId, index, shown, {
-              // Required means not blank on create (UX-FORM-QUIET); an
-              // update keeps its stored value through the companion.
-              attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${!record && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
+              // Required means not blank (UX-FORM-QUIET); a record that never
+              // held one, or whose value cannot be shown, still saves.
+              attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${(!record || meaning === 'emptyText') && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
               ...(describedBy ? { describedBy } : {}),
             });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
         fieldId,
         label,
-        value,
-        record !== null,
-        control.storedValueUnavailable,
+        meaning,
       );
       const unavailableValue = control.storedValueUnavailable
         ? renderUnavailableStoredValue(fieldId, index, inputField, value)
@@ -9427,7 +9443,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${errorHtml}${unavailableValue}${off === undefined ? emptyIntent : ''}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -9548,47 +9564,48 @@ function renderFormReferenceControl(
  * - `clear` emits JSON null, and
  * - `emptyText` emits the real text value `""`.
  *
- * UX-FORM-QUIET: the companion is platform behaviour, not a second control
- * beside every field. It travels as a hidden `nothing` -- on create for every
- * optional field, and on update for every field without a stored value and
- * for every required text field -- so the submission contract the reader
- * enforces from the pinned operation is unchanged while the form shows only
- * its fields. An optional field that HAS a stored value (available or not)
- * offers the existing native choice inside one collapsed "Clear" disclosure,
- * still defaulting to `nothing` (stored empty text: `emptyText`): a non-empty
- * primary control wins as `set`, and a blank control clears nothing unless
- * the operator explicitly chooses `clear`. A required text update can no
- * longer be blanked from the form -- `nothing` leaves it as stored, which
- * also preserves an unavailable value. An unavailable required non-text value
- * keeps its hidden preservation marker. No field value is invented or
- * destroyed by a control default.
+ * It is platform behaviour, not a second control beside every field, and it
+ * travels hidden. What a blank means follows from what the box showed
+ * (owner, 2026-12-26): a box that showed a value and comes back blank was
+ * emptied, so an optional value is cleared and a required text is refused by
+ * name. A box that had nothing to show says nothing. Only a stored value the
+ * control could not show keeps the visible choice, still defaulting to
+ * `nothing`: a person cannot have emptied what they never saw there.
  */
+function blankMeans(
+  field: CompiledSurfaceInputField,
+  stored: unknown,
+  updating: boolean,
+  storedValueUnavailable: boolean,
+): 'choose' | 'clear' | 'emptyText' | 'nothing' | null {
+  const text = field.kind === 'textFieldType';
+  const held =
+    updating && stored !== null && stored !== undefined && stored !== '';
+  if (field.required)
+    return !updating
+      ? null
+      : text
+        ? held && !storedValueUnavailable
+          ? 'emptyText'
+          : 'nothing'
+        : storedValueUnavailable
+          ? 'nothing'
+          : null;
+  if (held) return storedValueUnavailable ? 'choose' : 'clear';
+  return updating && text && stored === '' ? 'emptyText' : 'nothing';
+}
+
 function renderEmptyIntentControl(
   field: CompiledSurfaceInputField | undefined,
   fieldId: string,
   fieldLabelText: string,
-  value: unknown,
-  updating: boolean,
-  storedValueUnavailable: boolean,
+  meaning: ReturnType<typeof blankMeans>,
 ): string {
-  if (!field) return '';
+  if (!field || meaning === null) return '';
   const name = `${FORM_EMPTY_INTENT_PREFIX}${escapeHtml(fieldId)}`;
-  const quiet = `<input type="hidden" name="${name}" value="nothing" data-empty-intent-for="${escapeHtml(fieldId)}">`;
-  if (field.required) {
-    if (!updating) return '';
-    if (field.kind === 'textFieldType') return quiet;
-    if (!storedValueUnavailable) return '';
-    return `<input type="hidden" name="${name}" value="nothing" data-preserve-unavailable-for="${escapeHtml(fieldId)}">`;
-  }
-  if (!updating || value === null || value === undefined) return quiet;
-  const selected =
-    field.kind === 'textFieldType' && value === '' ? 'emptyText' : 'nothing';
-  const option = (
-    intent: 'clear' | 'emptyText' | 'nothing',
-    label: string,
-  ): string =>
-    `<option value="${intent}"${selected === intent ? ' selected' : ''}>${label}</option>`;
-  return `<details class="form-empty-intent"><summary>Clear</summary><label><span>When ${escapeHtml(fieldLabelText)} is blank</span><select name="${name}" data-empty-intent-for="${escapeHtml(fieldId)}" autocomplete="off">${option('nothing', 'Leave unchanged')}${option('clear', 'Clear stored value')}${field.kind === 'textFieldType' ? option('emptyText', 'Save an empty text value') : ''}</select></label></details>`;
+  if (meaning !== 'choose')
+    return `<input type="hidden" name="${name}" value="${meaning}" ${field.required && field.kind !== 'textFieldType' ? 'data-preserve-unavailable-for' : 'data-empty-intent-for'}="${escapeHtml(fieldId)}">`;
+  return `<details class="form-empty-intent"><summary>Clear</summary><label><span>When ${escapeHtml(fieldLabelText)} is blank</span><select name="${name}" data-empty-intent-for="${escapeHtml(fieldId)}" autocomplete="off"><option value="nothing" selected>Leave unchanged</option><option value="clear">Clear stored value</option></select></label></details>`;
 }
 
 /**
@@ -9654,14 +9671,7 @@ export function renderFormControl(
       ? `value:${escapeHtml(fieldId)}`
       : escapeHtml(control.name);
   const extra = control.attributes ?? '';
-  const storedValueUnavailable =
-    value !== null &&
-    value !== undefined &&
-    (field
-      ? !typedControlPreservesValue(field, value)
-      : inputField
-        ? !bareControlPreservesValue(inputField, value)
-        : false);
+  const storedValueUnavailable = storedValueHidden(field, inputField, value);
   // Make the unavailable state deterministic in the rendered HTML rather than
   // relying on each browser to sanitize the value after parsing the attribute.
   const renderedValue = storedValueUnavailable ? undefined : value;
@@ -9766,6 +9776,23 @@ function bareControlPreservesValue(
   return field.kind === 'booleanFieldType'
     ? typeof value === 'boolean'
     : oneLineInputPreservesValue(value);
+}
+
+/** Whether the control for this field cannot show the value a record holds. */
+function storedValueHidden(
+  field: CompiledSurfaceField | undefined,
+  inputField: CompiledSurfaceInputField | undefined,
+  value: unknown,
+  drawn: { readonly dateTime?: boolean; readonly reference?: boolean } = {},
+): boolean {
+  if (value === null || value === undefined) return false;
+  if (drawn.dateTime) return !SavedDateTimeSchema.safeParse(value).success;
+  if (drawn.reference) return typeof value !== 'string';
+  return field
+    ? !typedControlPreservesValue(field, value)
+    : inputField
+      ? !bareControlPreservesValue(inputField, value)
+      : false;
 }
 
 /**
@@ -10041,7 +10068,6 @@ function diagnostic(ref: SurfaceMessageRef): string {
 
 // Declared List markup (canonical `surface.list`), rendered only from the
 // closed registry; list-declaration.ts holds the markup-free request state.
-/** The fields a List declares as figures: every one a number. */
 /** What reads as a figure, so it sits right-aligned under its header. */
 const NUMBER_KINDS: ReadonlySet<string> = new Set([
   'exactDecimalFieldType',
@@ -10050,6 +10076,7 @@ const NUMBER_KINDS: ReadonlySet<string> = new Set([
   'quantityFieldType',
 ]);
 
+/** The fields a List declares as figures: every one a number. */
 function numericListFields(list: SurfaceList): ReadonlySet<string> {
   const fields = new Set<string>();
   const progress = list.progress;
@@ -10289,8 +10316,8 @@ export interface DeclaredListRenderInput {
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
   readonly present: FieldPresenter;
-  /** SCREENS-UPGRADE-1: whether a field holds a figure, to line it up. */
-  readonly isNumber?: (fieldId: string) => boolean;
+  /** SCREENS-UPGRADE-1: the fields that hold a figure, to line them up. */
+  readonly numbers?: ReadonlySet<string>;
   /** SMALL-GAPS-271: what a view keeps by the records its rows link to. */
   readonly linkedWords?: (
     link: string,
@@ -10557,8 +10584,8 @@ function typedCell(
 
 /**
  * The open row's form: its Edit form's own update with its revision, for the
- * values the row shows and no other. A blank optional value is cleared, as a
- * cleared cell reads; a value the control could not hold is left as it is.
+ * values the row shows and no other. A blank means what it does on that form
+ * (`blankMeans`).
  */
 function typedRowForm(
   { edit, action }: ListTyping,
@@ -10573,22 +10600,20 @@ function typedRowForm(
       (f) => f.fieldId === column.field,
     );
     if (!field) return [];
-    const held = renderFormControl(
-      field,
-      inputField,
-      column.field,
-      0,
-      record.values[column.field],
-    );
+    const stored = record.values[column.field];
+    const meaning = inputField
+      ? blankMeans(
+          inputField,
+          stored,
+          true,
+          storedValueHidden(field, inputField, stored),
+        )
+      : null;
+    // A row has no room for the choice: what it cannot show, it leaves.
     return [
       {
         fieldId: column.field,
-        intent:
-          !inputField || (inputField.required && field.kind !== 'textFieldType')
-            ? null
-            : inputField.required || held.storedValueUnavailable
-              ? 'nothing'
-              : 'clear',
+        intent: meaning === 'choose' ? 'nothing' : meaning,
       },
     ];
   });
@@ -10872,7 +10897,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     column.format === 'money' ||
     column.total ||
     numeric.has(column.field) ||
-    (column.role !== 'title' && input.isNumber?.(column.field))
+    (column.role !== 'title' && input.numbers?.has(column.field))
       ? ' data-cell-kind="number"'
       : '';
   // UI-CUSTOM-1: declared tones (the release's own first), column sizing

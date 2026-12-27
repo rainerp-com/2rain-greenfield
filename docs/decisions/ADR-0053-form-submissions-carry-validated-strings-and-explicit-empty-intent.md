@@ -152,3 +152,23 @@ persist the parser's returned patch rather than the pre-validated request.
   Postel-style input normalisation owned by U7.
 - The wider audit of executors and stand-ins outside the browser assertions
   converted by this packet.
+
+## Amendment, 2026-12-26 (SCREENS-UPGRADE-1): an emptied box is empty
+
+The owner asked for the "Clear" control to go: a person who empties a box and
+saves expects the value gone, and the form kept the old one without a word.
+
+On an update the companion now says what the control showed. It is hidden, and
+the server that drew the value sets it, so the wire contract of section 2 stands:
+
+| The stored value | Optional | Required text |
+|---|---|---|
+| shown in the control | `clear` | `emptyText`, refused beside the field |
+| absent | `nothing` | `nothing` |
+| not showable there | the visible choice, on `nothing` | `nothing` |
+
+So a value the control could not show is still never lost by saving something
+else. After a refused save the companion follows the record, not the proposal,
+and what was emptied stays emptied. A row typed into in a list follows the same
+table, without the visible choice. A greyed-out field keeps its companion: it
+was missing, and a page with one could not be saved. Creates are unchanged.

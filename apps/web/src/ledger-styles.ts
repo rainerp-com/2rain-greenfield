@@ -1553,7 +1553,7 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 main .form-field>.form-empty-intent:not([open]),main .form-field>.form-empty-intent[open]>summary{top:-13px;text-align:end}
 .page-header .record-breadcrumb,.record-breadcrumb{flex-wrap:nowrap;white-space:nowrap}
 main .record-breadcrumb>*{min-width:0;flex:none}
-main .record-breadcrumb.record-breadcrumb>a:not(.record-link){display:block;flex:0 1 auto;line-height:44px;overflow:hidden;text-align:center;text-overflow:ellipsis}
+main .record-breadcrumb.record-breadcrumb>a:not(.record-link){display:block;flex:0 1 auto;margin-inline:-6px;padding-inline:6px;line-height:44px;overflow:hidden;text-align:center;text-overflow:ellipsis}
 }
 @container ledger (max-width:800px){
 [data-declared-list]{row-gap:8px}

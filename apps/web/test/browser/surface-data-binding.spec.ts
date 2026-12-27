@@ -1051,7 +1051,7 @@ for (const profile of [
     assert.equal(stored.values[numberId], 'AFTER-EMPTY-TEXT');
   });
 
-  test(`blanking required text on an update leaves it as stored (${profile.label})`, async ({
+  test(`an emptied required text asks for a value and nothing is saved (${profile.label})`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -1065,28 +1065,30 @@ for (const profile of [
     await page.goto(fieldKindFormUrl(url, recordId));
 
     const emptyIntent = page.locator(`[name="empty:${nameId}"]`);
-    await expect(emptyIntent).toHaveValue('nothing');
+    await expect(emptyIntent).toHaveValue('emptyText');
     await expect(emptyIntent).toHaveAttribute('type', 'hidden');
-    await page.locator(`[name="value:${nameId}"]`).fill('');
+    const name = page.locator(`[name="value:${nameId}"]`);
+    await name.fill('');
     await page.locator(`[name="value:${numberId}"]`).fill('AFTER-EMPTY');
 
-    const posted = capturePost(page);
     const before = profileExecutor.providerVerdicts.length;
     await page.getByRole('button', { name: 'Save' }).click();
-    const params = new URLSearchParams(await posted);
-    expect(params.get(`value:${nameId}`)).toBe('');
-    expect(params.get(`empty:${nameId}`)).toBe('nothing');
-    expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
-      {
-        accepted: true,
-        code: null,
-        stage: 'operation-input',
-        subjectId: null,
-      },
-    ]);
+    await expect(page.locator('[data-field-error]')).toContainText(
+      'Enter a value for',
+    );
+    expect(profileExecutor.providerVerdicts.slice(before)).toEqual([]);
+    const kept = profileExecutor.readRecord(recordId);
+    assert.ok(kept);
+    assert.equal(kept.values[nameId], 'Representable required text');
+    assert.equal(kept.values[numberId], 'BEFORE-REPRESENTABLE-EMPTY');
+
+    // With a value again, the same form saves.
+    await name.fill('Named again');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('status')).toContainText('Update complete');
     const stored = profileExecutor.readRecord(recordId);
     assert.ok(stored);
-    assert.equal(stored.values[nameId], 'Representable required text');
+    assert.equal(stored.values[nameId], 'Named again');
     assert.equal(stored.values[numberId], 'AFTER-EMPTY');
   });
 
@@ -1450,15 +1452,8 @@ test('blank plus explicit Clear sends null; a blank optional without a stored va
   });
   await page.goto(formUrl(recordId));
   await page.locator(`[name="value:${EVERY_KIND_FIELD_IDS.due}"]`).fill('');
-  // UX-FORM-QUIET: the stored value's one small Clear disclosure.
-  await page
-    .locator(
-      `details.form-empty-intent:has([name="empty:${EVERY_KIND_FIELD_IDS.due}"]) > summary`,
-    )
-    .click();
-  await page
-    .locator(`[name="empty:${EVERY_KIND_FIELD_IDS.due}"]`)
-    .selectOption('clear');
+  // Emptying the box is all it takes: no second control beside it.
+  await expect(page.locator('details.form-empty-intent')).toHaveCount(0);
   // Notes has no stored value: no visible companion, and a hidden `nothing`.
   const notesIntent = page.locator(
     `[name="empty:${FIXTURE_IDS.fieldIds.parentNotes}"]`,
@@ -1552,21 +1547,27 @@ test('an optional boolean renders and submits three states, with absent and null
     value: [''],
   });
   expect(await submitted(false, null)).toEqual({
-    emptyIntent: ['nothing'],
+    emptyIntent: ['clear'],
     stored: false,
     value: ['false'],
   });
   expect(await submitted(true, null)).toEqual({
-    emptyIntent: ['nothing'],
+    emptyIntent: ['clear'],
     stored: true,
     value: ['true'],
   });
   // And turning one off submits `false` rather than omitting the field, which is
   // what a checkbox could not express.
   expect(await submitted(true, 'false')).toEqual({
-    emptyIntent: ['nothing'],
+    emptyIntent: ['clear'],
     stored: false,
     value: ['false'],
+  });
+  // Choosing the blank answer takes the stored one away.
+  expect(await submitted(true, '')).toEqual({
+    emptyIntent: ['clear'],
+    stored: null,
+    value: [''],
   });
 });
 

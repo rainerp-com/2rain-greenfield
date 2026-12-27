@@ -13820,11 +13820,13 @@ async function submitSurfaceRuntimeIntentInContext(
     const given = askedArguments(asks, submission);
     if (Object.keys(given).length) input = { ...input, arguments: given };
   }
-  // UX-FORM-QUIET: a required text field left blank on create is refused
-  // beside the field before anything is invoked; the provider refuses the same
-  // input by name for every other caller (validateMutationInput).
+  // UX-FORM-QUIET: a required text field left blank on create, or emptied on
+  // an update, is refused beside the field before anything is invoked; the
+  // provider refuses a create's by name for every other caller
+  // (validateMutationInput).
   const blankRequired =
-    selection.selected.surfaceRole === 'form' && intent === 'create'
+    selection.selected.surfaceRole === 'form' &&
+    (intent === 'create' || intent === 'update')
       ? blankRequiredTextRefusal(operation, input)
       : null;
   if (blankRequired) {
@@ -16258,12 +16260,13 @@ function formFieldRefusal(
   };
 }
 
-/** The required text fields a create states as blank, refused by name. */
+/** The required text fields a save states as blank, refused by name. */
 function blankRequiredTextRefusal(
   operation: CompiledSurfaceDataBinding['operations'][number],
   input: SurfaceOperationInput,
 ): FormFieldRefusal | null {
-  const values = input.values as Readonly<Record<string, unknown>> | undefined;
+  const values = (input.values ?? input.patch) as
+    Readonly<Record<string, unknown>> | undefined;
   const blank = (operation.inputFields ?? [])
     .filter(
       (field) =>

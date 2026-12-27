@@ -35,6 +35,12 @@ or permission rule changes.
    edit form. A row shows two buttons and folds the rest. A field may open the
    pop-up of a button. The assistant keeps one or two buttons in sight and puts
    the others in a drop-down unless the request says otherwise.
+10. **Small things line up** (owner, 2026-12-26). Units, "Clear", statuses and
+   figures stand on the line of what they are about; "* Required", zero counts and
+   empty fields take less room. A field's name stands above or beside it, for the
+   company or for one page. `measure-alignment.ts` measures all of this.
+11. **An emptied box is empty** (owner, 2026-12-26). Emptying a box and saving clears
+   it; a required one asks for a value. "Clear" is gone (ADR-0053, amended).
 
 Decision — a look changes what people see, never what they may do; the server's
 own checks stand, and the form, the assistant and the approver's text say so.
@@ -70,5 +76,4 @@ board-held-money: 996 s there against its own 900 s limit, so it was run from a 
 other files also ran 2 to 3 times over their estimates. One isolated compile takes 4.6 to 5.4 s at base and at head alike; a whole go-live
 was not timed at base.
 
-Main was merged in at `135f330ca4`: 18 conflicts, nearly all additions on both sides; readers renumbered by the script. Types, lint,
-the compiled release and 29 unit and architecture files are green after it. Owed: P06 and P07 against a live model.
+Main was merged in at `135f330ca4` (18 conflicts, nearly all additions on both sides). Owed: P06 and P07 against a live model.
