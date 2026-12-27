@@ -34,6 +34,14 @@ export interface Drawing {
   readonly columns: readonly DrawnColumn[];
   /** The day (UTC) on which it was last approved; null when nobody did. */
   readonly changedOn: string | null;
+  /** A recorded change that nobody approved yet, seen before it is. */
+  readonly draftId?: string;
+}
+/** A drawing of a draft, and the view it is of. */
+export interface DrawingDraft {
+  readonly surfaceId: string;
+  readonly viewId: string | null;
+  readonly drawing: Drawing;
 }
 
 /** One value: as the list shows it, as it is stored, or not shown at all. */
@@ -56,6 +64,7 @@ export interface DrawnRows {
 export const DRAWING_WORDS = Object.freeze({
   /** The platform's line; fixed, so that no drawing passes for a paper. */
   line: 'Drawn by your company’s own program. Not an approval, receipt or confirmation.',
+  draft: 'A draft: nobody else sees it before it is approved.',
   onlyOwn: 'Only your own records.',
   waiting: 'The drawing is being worked out …',
   hidden:
@@ -74,7 +83,7 @@ export const DRAWING_WORDS = Object.freeze({
 });
 export type DrawingRefusal = Exclude<
   keyof typeof DRAWING_WORDS,
-  'line' | 'onlyOwn' | 'waiting' | 'hidden'
+  'line' | 'draft' | 'onlyOwn' | 'waiting' | 'hidden'
 >;
 export type DrawingAnswer =
   | { readonly outcome: 'drawn'; readonly picture: Picture }
@@ -87,6 +96,12 @@ export interface DrawingGateway {
     surfaceId: string,
     viewId: string | null,
   ): Promise<Drawing | null>;
+  /** The drawing of a recorded change, for a person who may open Customize: it
+   * is looked at with the rows that person may see, and nothing is stored. */
+  ofDraft(
+    view: RequestRuntimeView,
+    draftId: string,
+  ): Promise<DrawingDraft | null>;
   /** A place to run in, taken while no connection is held; null: all taken. */
   place(view: RequestRuntimeView): Promise<(() => void) | null>;
   /** Runs the program of a drawing that `of` gave. It is handed no view, so

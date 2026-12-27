@@ -851,6 +851,7 @@ import { DESIGN_TOKENS } from './design-tokens.js';
 import { utcCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import {
   DRAWING,
+  DRAWING_DRAFT,
   DRAWING_PROGRAM,
   DRAWING_STYLES,
   drawingAddresses,
@@ -864,6 +865,7 @@ import {
 import {
   MOST_DRAWN_ROWS,
   type Drawing,
+  type DrawingDraft,
   type DrawingGateway,
 } from '../../../packages/runtime/src/drawings.js';
 import {
@@ -3194,12 +3196,21 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  const draftId = url.searchParams.get(DRAWING_DRAFT);
   const drawing = declaredList
-    ? await gateways.drawings?.of(
-        view,
-        selection.selected.surfaceId,
-        declaredList.state.viewId,
-      )
+    ? draftId
+      ? await drawingOfDraft(
+          view,
+          gateways,
+          draftId,
+          selection.selected.surfaceId,
+          declaredList.state.viewId,
+        )
+      : await gateways.drawings?.of(
+          view,
+          selection.selected.surfaceId,
+          declaredList.state.viewId,
+        )
     : null;
   if (declaredList && reads?.drawing)
     return drawingRows(
@@ -12192,6 +12203,49 @@ async function drawnRecords(
     if (!result.records.length || records.length > total)
       return { refused: 'unreadable' };
   }
+}
+
+/** CODE-SCREEN-1: the list a draft draws, in the company this person was in
+ * last, or their first; the page lets them choose another. */
+export async function drawingDraftAddress(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { surfaceId, viewId }: DrawingDraft,
+  draftId: string,
+): Promise<string> {
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  const surface = surfaces.find((one) => one.surfaceId === surfaceId);
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    companies.find(({ recordId }) => recordId === rememberedCompany(view)) ??
+    companies.find(({ main }) => main) ??
+    companies[0];
+  const address = new URL(
+    surface
+      ? surfaceHref(surface, undefined, false, {
+          view,
+          legalEntitySelection: company ? [company.recordId] : [],
+        })
+      : `/?${new URLSearchParams({ surface: surfaceId }).toString()}`,
+    'http://surface-runtime.local',
+  );
+  if (viewId) address.searchParams.set('view', viewId);
+  address.searchParams.set(DRAWING_DRAFT, draftId);
+  return address.pathname + address.search;
+}
+
+/** CODE-SCREEN-1: a draft's drawing on the very view it is of, or nothing. */
+async function drawingOfDraft(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  draftId: string,
+  surfaceId: string,
+  viewId: string | null,
+): Promise<Drawing | null> {
+  const draft = await gateways.drawings?.ofDraft(view, draftId);
+  return draft?.surfaceId === surfaceId && draft.viewId === viewId
+    ? draft.drawing
+    : null;
 }
 
 /** CODE-SCREEN-1: what stands in the address of a list, whoever draws it. */
@@ -21934,6 +21988,9 @@ export async function renderLate(
   });
 }
 
+/** A program runs for each: a third says where it is. */
+const MOST_DRAWINGS_ON_A_PAGE = 2;
+
 interface FirstPageGateways {
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: Pick<
@@ -21941,6 +21998,7 @@ interface FirstPageGateways {
     'previewTaskEligibility'
   >;
   readonly stepLate?: LatePageGateway;
+  readonly drawings?: DrawingGateway;
 }
 
 /** One part as this person meets it, null when it is not theirs to see, or
@@ -21952,6 +22010,8 @@ async function shownPart(
   company: string | null,
   gateways: FirstPageGateways,
   now: Date,
+  /** CODE-SCREEN-1: how many drawings stand on the page already. */
+  drawingsBefore: number,
 ): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(part);
   if (part.kind === 'late') {
@@ -22065,7 +22125,24 @@ async function shownPart(
         }
       : null;
   }
-  const page = findRelatedSurface(view, surface, surfaces, 'record');
+  // CODE-SCREEN-1: a drawn view is drawn wherever it stands. Its rows are not
+  // read as well; who may not see what it needs reads them as before.
+  const drawing = await gateways.drawings?.of(
+    view,
+    surface.surfaceId,
+    part.view ?? null,
+  );
+  const drawn =
+    drawing &&
+    drawing.columns.every(
+      ({ columnId, canBeHidden }) =>
+        canBeHidden || list.columns.some((one) => one.columnId === columnId),
+    )
+      ? drawing
+      : null;
+  const page = drawn
+    ? undefined
+    : findRelatedSurface(view, surface, surfaces, 'record');
   const [tile] = await launcherTiles(
     view,
     {
@@ -22093,7 +22170,28 @@ async function shownPart(
   );
   if (!tile) return null;
   if (page && !tile.preview) throw new Error('First page list unavailable');
-  return { kind: 'list', key, tile };
+  if (!drawn) return { kind: 'list', key, tile };
+  const addresses = drawingAddresses(
+    new URL(tile.href, 'http://surface.local').searchParams,
+    drawn,
+  );
+  return {
+    kind: 'list',
+    key,
+    tile,
+    drawing:
+      drawingsBefore < MOST_DRAWINGS_ON_A_PAGE
+        ? drawingStand(
+            drawn,
+            addresses,
+            await queryGateway.previewOwnRecordsOnly(
+              view,
+              binding.query.queryId,
+              company ? [company] : [],
+            ),
+          )
+        : `<p><a class="secondary-action" href="${escapeHtml(addresses.page)}">Open the drawing</a></p>`,
+  };
 }
 
 /** The parts of a page, in the company's order, without those that are not
@@ -22124,6 +22222,8 @@ async function firstPageParts(
         company,
         gateways,
         now,
+        parts.filter((one) => one.kind === 'list' && one.drawing !== undefined)
+          .length,
       );
       if (shown === 'noCompany') noCompany = true;
       else if (shown) parts.push(shown);
@@ -22212,6 +22312,9 @@ async function renderFirstPage(
     }).toString();
   const landing = landingSurface(selection.navigation, selection.surfaces);
   return Object.freeze({
+    ...(parts.some(
+      (one) => one.kind === 'list' && one.drawing !== undefined,
+    ) && { holdsDrawing: true as const }),
     html: shellDocument(
       view,
       selection.surfaces,

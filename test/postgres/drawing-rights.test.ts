@@ -131,6 +131,17 @@ test('a drawing gets what its reader may read: hidden values, own records, compa
     const all = await drawn(w.ana, JOB, 'board');
     assert.deepEqual(all.names, ['Alpha', 'Bravo']);
     assert.doesNotMatch(all.page + all.frame!, /Only your own records/u);
+    // His first page: two drawings, the table where he may not see what the
+    // drawing needs, and the way to the third.
+    const first = await (
+      await fetch(app.baseUrl, {
+        headers: { cookie: `northstar-demo-actor=${w.ben.actor}` },
+      })
+    ).text();
+    assert.equal(first.split('<iframe class="drawing-frame"').length, 3);
+    assert.equal(first.split('>Open the drawing</a>').length, 2);
+    assert.match(first, /Loader/u);
+    assert.doesNotMatch(first, /731|Bravo/u);
     // Company B has a machine of its own, and nothing says there are others.
     assert.deepEqual((await drawn(w.ana, MACHINE, 'yard', w.companyB)).names, [
       'Machine of B',

@@ -6538,6 +6538,11 @@ export function firstPageBody(
         ];
       }
       case 'list':
+        if (part.drawing !== undefined)
+          return [
+            'panel',
+            `<section class="panel" data-first-page-part="${escapeHtml(part.key)}"><div class="panel__heading"><h2><a href="${escapeHtml(part.tile.href)}">${escapeHtml(part.tile.label)}</a></h2></div>${part.drawing}</section>`,
+          ];
         return [
           'panel',
           `<div data-first-page-part="${escapeHtml(part.key)}">${renderQueuePreview(

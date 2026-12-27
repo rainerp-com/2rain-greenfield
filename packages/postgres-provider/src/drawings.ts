@@ -11,7 +11,11 @@ import {
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
 
-import type { Drawing, DrawingGateway } from '../../runtime/src/drawings.js';
+import type {
+  Drawing,
+  DrawingDraft,
+  DrawingGateway,
+} from '../../runtime/src/drawings.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -113,8 +117,53 @@ async function read(pool: Pool, view: RequestRuntimeView): Promise<Drawings> {
   });
 }
 
+/** A recorded change that draws, applied to nothing: its program and the live
+ * design it is of. */
+async function readDraft(
+  pool: Pool,
+  view: RequestRuntimeView,
+  draftId: string,
+): Promise<DrawingDraft | null> {
+  const context = trustedContextForRequestRuntimeView(view);
+  return withTrustedRequestRead(pool, context, async (client) => {
+    const { rows } = await client.query<{ payload: Buffer; design: Buffer }>(
+      `SELECT patch.payload, revision.desired_state AS design
+         FROM platform.customization_patches AS patch
+         JOIN platform.tenant_releases AS release
+           ON release.tenant_id = patch.tenant_id
+          AND release.environment_id = patch.environment_id
+          AND release.release_id = patch.resulting_release_id
+         JOIN platform.app_package_revisions AS revision
+           ON revision.tenant_id = release.tenant_id
+          AND revision.revision_id = release.app_package_revision_id
+        WHERE patch.tenant_id = $1 AND patch.environment_id = $2
+          AND patch.patch_id = $3 AND patch.patch_kind = 'saveLogicBlock'`,
+      [context.tenantId, context.environmentId, draftId],
+    );
+    if (!rows[0]) return null;
+    const { block } = JSON.parse(rows[0].payload.toString('utf8')) as {
+      block: LogicBlockDefinition;
+    };
+    if (!block.draws) return null;
+    const viewId = block.draws.viewId ?? null;
+    const drawing = drawingsOf(JSON.parse(rows[0].design.toString('utf8'))).get(
+      keyOf(block.draws.surfaceId, viewId),
+    );
+    const program = drawing && programs.get(drawing);
+    if (!program || digestOf(program) !== digestOf(block)) return null;
+    const draft: Drawing = Object.freeze({ ...drawing, draftId });
+    programs.set(draft, program);
+    return { surfaceId: block.draws.surfaceId, viewId, drawing: draft };
+  });
+}
+
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
 export function drawingGateway(pool: Pool): DrawingGateway {
   return Object.freeze({
+    ofDraft: (view: RequestRuntimeView, draftId: string) =>
+      UUID.test(draftId)
+        ? readDraft(pool, view, draftId)
+        : Promise.resolve(null),
     async of(
       view: RequestRuntimeView,
       surfaceId: string,

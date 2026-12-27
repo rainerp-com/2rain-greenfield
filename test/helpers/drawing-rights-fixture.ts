@@ -1,5 +1,6 @@
 /** CODE-SCREEN-1: the shop of READ-SCOPE-1, with three of its views drawn. */
 import type { LogicBlockDefinition } from '../../packages/canonical-model/src/index.js';
+import { firstPageChoices } from '../../packages/canonical-model/src/first-page.js';
 import { NS } from '../agent/agent-world.js';
 import { startedDrawing } from './drawing-world.js';
 import {
@@ -10,6 +11,7 @@ import {
   PRICE,
   roleReadsRelease,
   shop,
+  TECHNICIAN,
 } from './role-reads-fixture.js';
 
 export { hide, JOB, MACHINE, ownJobs, PRICE };
@@ -50,6 +52,7 @@ export async function releaseWithDrawings() {
   const views = [
     viewOf(MACHINE, 'Yard'),
     viewOf(MACHINE, 'Prices'),
+    viewOf(MACHINE, 'Wall'),
     viewOf(JOB, 'Board'),
   ];
   const { authored, said } = shop(...views);
@@ -57,7 +60,27 @@ export async function releaseWithDrawings() {
   const drawings = [
     await startedDrawing(authored, listOf(MACHINE), 'Yard'),
     await startedDrawing(authored, listOf(MACHINE), 'Prices', needsThePrice),
+    await startedDrawing(authored, listOf(MACHINE), 'Wall'),
     await startedDrawing(authored, listOf(JOB), 'Board'),
   ];
-  return roleReadsRelease(...views, ...drawings, hide(MACHINE, PRICE), ownJobs);
+  // FIRST-PAGE-1: the technician meets all four views, in the company's order.
+  const firstPage = (now: Row) => ({
+    kind: 'declareFirstPage',
+    roleKey: TECHNICIAN,
+    parts: ['Yard', 'Prices', 'Board', 'Wall'].map(
+      (view) =>
+        firstPageChoices(now).find(
+          ({ value }) =>
+            value.startsWith('list ') &&
+            value.endsWith(`_list_${view.toLowerCase()}`),
+        )!.value,
+    ),
+  });
+  return roleReadsRelease(
+    ...views,
+    ...drawings,
+    hide(MACHINE, PRICE),
+    ownJobs,
+    firstPage,
+  );
 }

@@ -1,4 +1,9 @@
-import { answerFrame, asksFromOurFrame, DRAWING } from './drawings.js';
+import {
+  answerFrame,
+  asksFromOurFrame,
+  DRAWING,
+  DRAWING_DRAFT,
+} from './drawings.js';
 import {
   isStaffFieldType,
   isStaffLineValueType,
@@ -158,6 +163,7 @@ import {
   renderWorkflowApprovals,
   withLocalDemoIdentity,
   withStaffSession,
+  drawingDraftAddress,
   renderSurfaceRuntimeWithData,
   mapFragment,
   isRecordImportSurface,
@@ -2407,6 +2413,35 @@ async function handleRequest(
         location: `${url.pathname}${url.search}`,
       });
       return;
+    }
+    // CODE-SCREEN-1: a draft's drawing is looked at by whoever may open
+    // Customize, on the list it is of, with the rows they may see.
+    const draftId = url.searchParams.get(DRAWING_DRAFT);
+    const draftGateway = gateways?.drawings;
+    if (draftId !== null && request.method === 'GET') {
+      // Its address, or null where it is none, or not theirs to look at.
+      const address =
+        gateways && draftGateway && customize
+          ? await entry.run({ headers: request.headers }, async (view) => {
+              const draft = (await customize(view))
+                ? await draftGateway.ofDraft(view, draftId)
+                : null;
+              return (
+                draft && drawingDraftAddress(view, gateways, draft, draftId)
+              );
+            })
+          : null;
+      if (address === null) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' }),
+        );
+        return;
+      }
+      if (!url.searchParams.has('surface')) {
+        writeHtml(response, { statusCode: 303, html: '', location: address });
+        return;
+      }
     }
     // Only a user-activated document navigation or the owned same-origin Map
     // form can issue a handle. Programmatic reads still get the linked stops.

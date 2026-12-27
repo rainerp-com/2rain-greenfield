@@ -35,6 +35,8 @@ import {
  * list shows them. `wall`: the picture over the whole window. */
 export const DRAWING = 'drawing';
 export const DRAWING_PROGRAM = 'program';
+/** A recorded change that draws, looked at before it is approved. */
+export const DRAWING_DRAFT = 'drawingDraft';
 
 /** A frame may hold the platform's page, and nothing else may hold it. */
 export const DRAWING_SANDBOX = 'allow-top-navigation-by-user-activation';
@@ -64,6 +66,7 @@ const day = (iso: string) =>
 export function drawingLine(drawing: Drawing, onlyOwn: boolean): string {
   return [
     DRAWING_WORDS.line,
+    ...(drawing.draftId ? [DRAWING_WORDS.draft] : []),
     ...(drawing.changedOn
       ? [`Changed last on ${day(drawing.changedOn)}.`]
       : []),
@@ -84,6 +87,7 @@ export function drawingAddresses(
 ): DrawingAddresses {
   const at = (mode?: string, program?: string) => {
     const next = new URLSearchParams(parameters);
+    if (drawing.draftId) next.set(DRAWING_DRAFT, drawing.draftId);
     if (mode) next.set(DRAWING, mode);
     if (program) next.set(DRAWING_PROGRAM, program);
     return `/?${next.toString()}`;

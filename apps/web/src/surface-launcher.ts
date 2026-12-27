@@ -103,7 +103,13 @@ export type FirstPageShown =
       /** Null: it could not be read just now. */
       readonly value: string | null;
     }
-  | { readonly kind: 'list'; readonly key: string; readonly tile: LauncherTile }
+  | {
+      readonly kind: 'list';
+      readonly key: string;
+      readonly tile: LauncherTile;
+      /** CODE-SCREEN-1: the view's drawing, in the place of its first rows. */
+      readonly drawing?: string;
+    }
   | {
       readonly kind: 'report' | 'create';
       readonly key: string;

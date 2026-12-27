@@ -503,6 +503,16 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           '',
         ]
       : []),
+    // CODE-SCREEN-1: the program and what it draws, never a row or a picture.
+    ...(targets.drawings?.length
+      ? [
+          'Drawings of views (saveLogicBlock with draws), as they are now:',
+          ...targets.drawings.map(({ compiled: _, ...block }) =>
+            JSON.stringify(block),
+          ),
+          '',
+        ]
+      : []),
     ...(targets.metricLists?.length
       ? [
           'Metric card targets:',

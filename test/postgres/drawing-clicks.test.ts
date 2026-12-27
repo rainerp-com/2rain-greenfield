@@ -58,6 +58,24 @@ test('a company draws its own machines by clicking, opens one from the picture, 
     assert.match(said, /Adds drawing “Drawing of Machine”/u);
     assert.match(said, /Draws all rows of the list “Machine”/u);
     assert.match(said, /can change, send, post and approve nothing/u);
+    // Looked at with the real records before anybody says yes to it.
+    const [seen] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('link', { name: 'See it with your own records' }).click(),
+    ]);
+    const early = seen.frameLocator('iframe.drawing-frame').locator('a');
+    await early.first().waitFor();
+    assert.equal(await early.count(), 4);
+    assert.match(
+      await seen.locator('.drawing-line').innerText(),
+      /A draft: nobody else sees it before it is approved\./u,
+    );
+    await seen.close();
+    // It is live for nobody yet.
+    const draft = await fetch(pageOf(app.baseUrl, MACHINE), {
+      headers: { cookie: 'northstar-demo-actor=manager' },
+    });
+    assert.doesNotMatch(await draft.text(), /<iframe/u);
     await page.getByRole('button', { name: 'Approve', exact: true }).click();
     await page.getByRole('button', { name: 'Activate now' }).click();
     await page.locator('[data-customize-result="activated"]').waitFor();
@@ -70,7 +88,6 @@ test('a company draws its own machines by clicking, opens one from the picture, 
     if (process.env.DRAWING_SHOTS)
       await page.screenshot({
         path: `${process.env.DRAWING_SHOTS}-list.png`,
-        fullPage: true,
       });
     // Four shapes, four links, each with the record's own name; none of B's.
     assert.deepEqual(
@@ -104,6 +121,24 @@ test('a company draws its own machines by clicking, opens one from the picture, 
     await links.first().waitFor();
     assert.equal(await links.count(), 1);
     assert.deepEqual(outside, []);
+
+    // The whole window for a wall, with the platform's line and the way back;
+    // it reads itself again, and a press on it opens the record as well.
+    await page.goto(pageOf(app.baseUrl, MACHINE, { drawing: 'wall' }));
+    await links.first().waitFor();
+    assert.equal(await links.count(), 4);
+    assert.match(
+      await page.locator('.drawing-line').innerText(),
+      /Not an approval, receipt or confirmation/u,
+    );
+    assert.equal(
+      await page.locator('meta[http-equiv=refresh]').getAttribute('content'),
+      '120',
+    );
+    if (process.env.DRAWING_SHOTS)
+      await page.screenshot({ path: `${process.env.DRAWING_SHOTS}-wall.png` });
+    await page.getByRole('link', { name: 'Leave the full screen' }).click();
+    await page.getByRole('link', { name: 'Show as a table' }).waitFor();
 
     // The frame's address is the list to whoever does not ask from our page:
     // opened by hand, by a link, from another site, or without the headers.
