@@ -1,5 +1,36 @@
-Verdict: REVISE
-eb4211579456f864b1bc1b6642ca4af20cf50679
+Verdict: ACCEPT
+d98981456ce96771e15cdc1b92bd8f9c774134fd
+
+Read of the cures of IMPORT-FILE-1: only the difference since eb4211579, by reading (`git show`, `diff`, `grep`); nothing was run. **Both points are cured. No new defect.** The lane reports its six PostgreSQL files green and 11 controls red and restored; not checked here. Hosted CI has not run.
+
+## P1, what somebody changed since: cured
+- The filter on `changed` is gone (db/migrations/0353_file_imports.sql, `file_import_worked_on`). A changed record stays and is named "It was changed after the import."; another reason, such as time or a bill, is said first. A change of the customer's role counts too.
+- It is asked inside each part of 20, after the locks: first the revisions, then the question, then the archive with that revision. A change between question and archive meets another revision and gets the same words. After the archives it is asked again for everything but changes; then the part rolls back and starts once more.
+- By hand: two customers, Maple Farm put on hold with a limit of 500. One archived, one stays, and hold and 500 are read back from the table. Thirty pumps, the first part held by a lock, W-30 changed meanwhile: 29 archived, W-30 stays (row 31, headings being row 1). The control `import-return-hold` turns both red (2 and 30 archived).
+
+## P2, an amount the design fills in: cured
+- The rule, to be clear: such an amount is TOLD and stops nothing. The file said nothing there, so nothing of it is overwritten. A cell that holds an amount is compared row by row with its record, value and currency; one difference stops the save, and the page says why. Two that make up for each other no longer pass.
+- By hand: 10.00 + 20.00 = 30.00 against 30.00, and "1 record has no Price in the file and starts at 80.00 CAD."; stored are 10, 20 and 80. What was filled in is part of what Confirm is bound to, so another start value between check and Confirm saves nothing.
+- The currency is still asked for every column of money, also when all its cells are empty.
+
+## Also in the difference
+- Check and Confirm of a file have 15 seconds instead of 5; the import job keeps 5, one statement still 1 second. "Take back" keeps 5 for each part.
+- Two companies: the question goes through the same check of right and company as before; no new grant.
+
+## Filed (no round)
+- For up to 15 seconds a large file holds the lock of its record type, and the number series where the type has one; others who add such a record then may have to try again.
+- An amount the design fills in is told only when its column is matched; with the column left out the record starts as on the page and nothing is said.
+- No test changes a start value between check and Confirm; read only.
+
+## Join notes added to those below
+- 278: a link changed later on an imported record now stays by the same rule; one test on the joined tree.
+- STAGE-BILLS-1: the test "a type billed by a stage is not offered" is still owed at the join, as the lane says.
+- FILE-OFF-1, BILL-ACCOUNT-1 or any piece that states `press_touched` again: every kind of answer it adds keeps the record here (unknown ones say "Something has happened with it since."). None of them may write a change on a record by itself, or nothing goes back.
+- Three controls now name moved text: `import-unchecked-confirm`, `import-return-uses`, `import-return-hold`.
+
+---
+
+# The first read, eb4211579456f864b1bc1b6642ca4af20cf50679, REVISE (kept as it was)
 
 Independent code review of IMPORT-FILE-1, the one full read; no design read was found, so this covers both. By reading only (`git show`, `diff`, `grep`): nothing was run and no case below was reproduced. The code the record names is all there; only its gates are open (`@@GATES@@`). **Two points, both small. The rest holds.**
 
