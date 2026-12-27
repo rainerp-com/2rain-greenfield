@@ -99,16 +99,16 @@ test(
           ) => {
             await page.goto(`${app.baseUrl}/?customize`);
             const form = page.locator('form').filter({
-              has: page.getByText('Add a button over ticked rows', {
+              has: page.getByText('Add a button', {
                 exact: true,
               }),
             });
             await form
               .locator('select[name=popup]')
-              .selectOption({ label: list });
-            await form
-              .getByRole('button', { name: 'Choose what it does' })
-              .click();
+              .selectOption({
+                label: `${list} — one action (over the ticked rows)`,
+              });
+            await form.getByRole('button', { name: 'Choose fields' }).click();
             await page.getByLabel('Button label').fill(label);
             await page
               .getByLabel('What it does on each ticked row')

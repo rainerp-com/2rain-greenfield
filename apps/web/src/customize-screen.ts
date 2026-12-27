@@ -3337,8 +3337,7 @@ function overviewGroups(
         layoutPicker(targets.layouts ?? []),
         formArrangements,
         mapPlacementForms(targets.layouts ?? []),
-        popupPicker(targets.popupActions ?? []),
-        tickedPicker(targets.tickedButtons ?? []),
+        popupPicker(targets.popupActions ?? [], targets.tickedButtons ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         pressUndoForms(targets.pressUndos ?? []),
         lineMoveForms(targets.lineMoves ?? []),
@@ -6155,18 +6154,6 @@ function layoutSubmission(
 }
 
 /** TICK-ACT-1: the same button block, for the ticked rows of a list. */
-function tickedPicker(lists: readonly TickedButtonOffer[]) {
-  if (!lists.length) return '';
-  const open = lists.filter((o) => o.type.entries.length);
-  const edit = lists.flatMap((o) =>
-    o.existing.map(
-      ({ revision, idle }) =>
-        `<li><a href="/?customize&amp;popup=${encodeURIComponent(tickedOptionId(o))}&amp;button=${encodeURIComponent(revision.actionId)}">Edit ${escapeHtml(revision.label.text)} over the ticked rows of ${escapeHtml(o.page)}</a>${idle ? ` <strong>It does nothing now.</strong> ${escapeHtml(idle)}` : ''}</li>`,
-    ),
-  );
-  return `${open.length ? `<form method="get"><fieldset class="panel"><legend>Add a button over ticked rows</legend><input type="hidden" name="customize" value=""><label>List <select name="popup">${open.map((o) => `<option value="${escapeHtml(tickedOptionId(o))}">${escapeHtml(o.page)}</option>`).join('')}</select></label><button class="primary-action">Choose what it does</button></fieldset></form>` : ''}${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
-}
-
 function tickedEditor(o: TickedButtonOffer, actionId: string | null) {
   const prior = o.existing.find(
     ({ revision }) => revision.actionId === actionId,
@@ -6246,16 +6233,20 @@ function tickedSubmission(
     lists,
   );
 }
-const POPUP_PLACES: Readonly<Record<string, string>> = {
+const POPUP_PLACES = {
   record: 'on the page',
   line: 'beside each line',
   row: 'beside each row',
   list: 'above the list',
-};
-const popupPlace = ({ place }: PopupOption) => place && POPUP_PLACES[place];
+  tickedRows: 'over the ticked rows',
+} as const;
+const popupPlace = ({ place }: PopupOption): string | undefined =>
+  place && (POPUP_PLACES as Readonly<Record<string, string>>)[place];
 
-function popupPicker(options: readonly PopupOption[]) {
-  if (!options.length) return '';
+function popupPicker(
+  options: readonly PopupOption[],
+  lists: readonly TickedButtonOffer[],
+) {
   const link = (o: PopupOption, actionId: string) =>
     `/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(actionId)}`;
   const edit = options.flatMap((o) =>
@@ -6275,8 +6266,27 @@ function popupPicker(options: readonly PopupOption[]) {
         return `<li><a href="${link(o, r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a>${changed ? ` <small data-button-idle>${escapeHtml(changed)}</small>` : ''}</li>`;
       }),
   );
-  const offered = options.filter(({ idle }) => !idle);
-  return `${offered.length ? `<form method="get"><fieldset class="panel"><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${offered.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}${popupPlace(o) ? ` (${escapeHtml(popupPlace(o)!)})` : ''}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
+  const ticked = lists.flatMap((o) =>
+    o.existing.map(
+      ({ revision: { actionId, label }, idle }) =>
+        `<li><a href="/?customize&amp;popup=${encodeURIComponent(tickedOptionId(o))}&amp;button=${encodeURIComponent(actionId)}">Edit ${escapeHtml(label.text)} over the ticked rows of ${escapeHtml(o.page)}</a>${idle ? ` <small data-button-idle>It does nothing now. ${escapeHtml(idle)}</small>` : ''}</li>`,
+    ),
+  );
+  const choices = [
+    ...options
+      .filter(({ idle }) => !idle)
+      .map((o) => ({
+        id: popupOptionId(o),
+        words: `${o.page} — ${o.label}${popupPlace(o) ? ` (${popupPlace(o)!})` : ''}`,
+      })),
+    ...lists
+      .filter((o) => o.type.entries.length)
+      .map((o) => ({
+        id: tickedOptionId(o),
+        words: `${o.page} — one action (${POPUP_PLACES.tickedRows})`,
+      })),
+  ];
+  return `${choices.length ? `<form method="get"><fieldset class="panel"><legend>Add a button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${choices.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.words)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length || ticked.length ? `<ul>${[...edit, ...ticked].join('')}</ul>` : ''}`;
 }
 
 function popupEditor(
