@@ -116,23 +116,18 @@
     },
     {
       "name": "mi1-bill-twice",
-      "claim": "A number that is there already is not brought in a second time. The mutant leaves it to the engine, row by row.",
+      "claim": "A row that is there already and says the same is not brought in a second time. The mutant makes it again. (Asked of a list without a step: with one, who comes second of two presses at one moment is a matter of time.)",
       "file": "packages/postgres-provider/src/record-file-import.ts",
       "original": "      else if (!changes.length) already.push(row);",
       "replacement": "      else if (!changes.length) rows.push(one);",
       "test": {
-        "files": ["test/postgres/opening-bills.test.ts"]
+        "files": ["test/postgres/import-rows.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/opening-bills.test.ts",
-          "name": "sent again, and typed again: nothing new",
-          "expected": "The input did not match the regular expression"
-        },
-        {
-          "file": "test/postgres/opening-bills.test.ts",
-          "name": "stopped halfway: what is in, what is not",
-          "expected": "The input did not match the regular expression"
+          "file": "test/postgres/import-rows.test.ts",
+          "name": "rows pasted, typed and compared with their total, on a type nobody knows",
+          "expected": "Ready to add 12 records"
         }
       ]
     },
@@ -188,7 +183,7 @@
         {
           "file": "test/postgres/opening-bills.test.ts",
           "name": "another company has none of it",
-          "expected": "The input did not match the regular expression"
+          "expected": "The input was expected to not match the regular expression"
         }
       ]
     },
@@ -205,7 +200,7 @@
         {
           "file": "test/postgres/opening-bills.test.ts",
           "name": "one number, whatever its spaces",
-          "expected": "The input did not match the regular expression"
+          "expected": "Missing expected rejection"
         }
       ]
     },
