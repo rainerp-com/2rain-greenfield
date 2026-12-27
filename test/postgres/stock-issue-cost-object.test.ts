@@ -17,7 +17,7 @@ import {
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
-import { costAnswers } from '../../apps/web/src/record-cost-answers.js';
+import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
 import { drawnByDefault, knownRows } from '../helpers/record-part-pages.js';
 import {
   applyCustomizationPatches,

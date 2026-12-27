@@ -1,21 +1,21 @@
-import { currencyOf } from '../../../packages/canonical-model/src/engine-source-shape.js';
+import { currencyOf } from '../../../../packages/canonical-model/src/engine-source-shape.js';
 import {
   COST_SOURCES,
   type CostSource,
-} from '../../../packages/canonical-model/src/cost-object-source.js';
+} from '../../../../packages/canonical-model/src/cost-object-source.js';
 import {
   costPlanWords,
   type ClockedHours,
-} from '../../../packages/canonical-model/src/cost-plan.js';
-import type { RecordOrdered } from '../../../packages/canonical-model/src/ordered-cost.js';
-import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
-import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
+} from '../../../../packages/canonical-model/src/cost-plan.js';
+import type { RecordOrdered } from '../../../../packages/canonical-model/src/ordered-cost.js';
+import type { RecordInvoiced } from '../../../../packages/canonical-model/src/record-invoiced.js';
+import type { LinkedFigures } from '../../../../packages/canonical-model/src/record-linked-figures.js';
 import type {
   PartCell,
   RecordPartAnswer,
-} from '../../../packages/canonical-model/src/record-parts.js';
-import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
-import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
+} from '../../../../packages/canonical-model/src/record-parts.js';
+import { finishStandingWords } from '../../../../packages/canonical-model/src/stock-finish.js';
+import type { SemanticRecordDto } from '../../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   hasOneMargin,
   invoicedWords,
@@ -24,8 +24,11 @@ import {
   marginWords,
   partsForWords,
   takenForWords,
-} from './record-invoiced.js';
-import { orderedWords } from './record-ordered.js';
+} from '../record-invoiced.js';
+import { orderedWords } from '../record-ordered.js';
+
+import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+import { composed } from './composed.js';
 
 /**
  * RECORD-PARTS-1: the margin of a record as entries of the shared catalogue.
@@ -480,3 +483,46 @@ export function costAnswers(from: CostAnswersFrom): RecordPartAnswer[] {
   }
   return found;
 }
+
+registerEngineSourceReader({
+  provider: 'northstar.costing',
+  recordSources: Object.values(COST_SOURCES).map(({ sourceId }) => sourceId),
+  record: async (at, wants) => {
+    const { view, record, company, names } = at;
+    if (!record.costObjectProfitAndLoss) return [];
+    const wanted = (...of: CostSource[]) =>
+      company !== null && wants(...of.map((one) => COST_SOURCES[one].sourceId));
+    const engines = composed(at);
+    // Whether anything bills it decides which margin the page has, so every
+    // figure that depends on it asks.
+    const invoiced = wanted(
+      'invoiced',
+      'invoices',
+      'posted',
+      'margin',
+      'linked',
+    )
+      ? await engines
+          .recordInvoiced?.(view, company!, record)
+          .catch(() => ({ status: 'withheld' }) as const)
+      : undefined;
+    const ordered = wanted('ordered', 'orderedLines')
+      ? await engines
+          .recordOrdered?.(view, company!, record)
+          .catch(() => ({ status: 'withheld' }) as const)
+      : undefined;
+    const linkedFigures = wanted('linked')
+      ? await engines.linkedFigures?.(view, company!, record)
+      : undefined;
+    return costAnswers({
+      record,
+      invoiced: invoiced ?? undefined,
+      ordered: ordered ?? undefined,
+      linkedFigures,
+      clocked: at.beside.clocked as ClockedHours | undefined,
+      typeLabel: names.type,
+      linkLabel: names.link,
+      ownLabel: names.own,
+    });
+  },
+});

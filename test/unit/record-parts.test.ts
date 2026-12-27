@@ -11,11 +11,9 @@ import {
   renderKnownPart,
   renderPlacedPart,
 } from '../../apps/web/src/component-registry.js';
-import {
-  custodyAnswers,
-  dueAnswer,
-  orderedForAnswer,
-} from '../../apps/web/src/record-part-answers.js';
+import { custodyAnswers } from '../../apps/web/src/engine-answers/custody.js';
+import { dueAnswer } from '../../apps/web/src/engine-answers/due.js';
+import { orderedForAnswer } from '../../apps/web/src/engine-answers/supply.js';
 import {
   DEFAULT_RECORD_PARTS,
   defaultPartsFor,
@@ -38,7 +36,12 @@ import { knownForPages } from '../../packages/customization/src/known-for-page.j
 import {
   knownPartLines,
   partInWords,
+  shownPage,
 } from '../../packages/customization/src/layout-revision.js';
+import {
+  answersOfRecord,
+  registerEngineSourceReader,
+} from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { layoutBindingsProblem } from '../../packages/postgres-provider/src/layout-admission.js';
 import { layoutOf, VISIT, visitPatches } from '../helpers/fill-form-fixture.js';
 
@@ -142,7 +145,7 @@ test('a company adds a part of an engine nobody named, narrows it, moves it and 
     }),
   );
   const body = bodyOf(moved);
-  assert.equal(body.order.at(0), body.parts![0]!.id);
+  assert.equal(body.order.at(-2), body.parts![0]!.id);
   assert.equal(body.parts![0]!.label.text, 'Tide');
   assert.deepEqual(body.parts![0]!.entries[0]!.columns, [{ columnId: HIGH }]);
   const off = bodyOf(
@@ -151,18 +154,19 @@ test('a company adds a part of an engine nobody named, narrows it, moves it and 
       member: member(target),
     })),
   );
-  assert.deepEqual([off.parts, off.partsOff], [[], [TIDES]]);
+  // Off for good: an arranged page shows what stands on it and no default.
+  assert.deepEqual(off.parts, []);
 });
 
 test('a design without a part keeps its bytes, and an older reader refuses one with it', () => {
   const plain = bodyOf(authored);
-  assert.ok(!('parts' in plain) && !('partsOff' in plain));
+  assert.ok(!('parts' in plain));
   // A change of a section writes no part.
   const section = plain.order[0]!;
   const renamed = bodyOf(
     arranged(() => ({ action: 'rename', member: section, label: 'Visit' })),
   );
-  assert.ok(!('parts' in renamed) && !('partsOff' in renamed));
+  assert.ok(!('parts' in renamed));
   const { surfaces } = arranged(() => ({
     action: 'addPart',
     part: { entries: [tides()] },
@@ -202,46 +206,64 @@ test('an engine that is turned off leaves its part idle and stops no later chang
   }
 });
 
-test('the first change of a default part writes the defaults as ordinary parts, once', () => {
-  const [changes, due] = [
-    'northstar.history:source.changes',
-    'northstar.due:source.due',
-  ];
-  const target: LayoutTarget = {
-    ...targetIn(authored),
-    known: {
-      sources: DEFAULT_RECORD_PARTS.filter(({ entries }) =>
-        [changes, due].includes(entries[0]!.source),
-      ).map(({ entries, title }) => ({
-        sourceId: entries[0]!.source,
+/** A page of these defaults, before or after its company arranged fields. */
+const showing = (composed: boolean): LayoutTarget => ({
+  ...targetIn(authored),
+  composed,
+  known: {
+    sources: DEFAULT_RECORD_PARTS.flatMap(({ entries, title }) =>
+      entries.map(({ source, columns }) => ({
+        sourceId: source,
         label: title,
         row: 'One row.',
-        columns: entries[0]!.columns.map(({ columnId }) => ({
+        columns: columns.map(({ columnId }) => ({
           columnId,
           label: columnId,
         })),
       })),
-      stages: [],
-    },
-  };
-  const patch = layoutCommand(target, {
-    action: 'removePart',
-    member: `default/${changes!}`,
-  });
-  assert.deepEqual(
-    patch.edits.map(({ kind }) => kind),
-    ['placePart', 'placePart', 'removePart'],
-  );
-  const { parts, partsOff } = bodyOf(designed([patch]));
-  assert.deepEqual(
-    parts!.map((part) => part.label.text),
-    ['Due'],
-  );
-  assert.deepEqual(partsOff, [changes]);
-  // An engine that is turned on later still speaks by its default.
-  const left = defaultPartsFor({ parts, partsOff });
-  assert.equal(left.length, DEFAULT_RECORD_PARTS.length - 2);
-  assert.ok(left.every(({ title }) => !['Due', 'Changes'].includes(title)));
+    ),
+    stages: [],
+  },
+});
+const DUE = 'default/northstar.due:source.due';
+const CHANGES = 'default/northstar.history:source.changes';
+
+test('the first change of a part writes exactly what the page showed, and moves nothing else', () => {
+  for (const composed of [true, false]) {
+    const target = showing(composed);
+    const before = shownPage(target);
+    const patch = layoutCommand(target, {
+      action: 'rename',
+      member: CHANGES,
+      label: 'History',
+    });
+    const after = bodyOf(designed([patch]));
+    const title = (id: string) =>
+      before.defaults.get(id)?.title ??
+      after.parts!.find((part) => part.id === id)?.label.text ??
+      id;
+    assert.deepEqual(
+      after.order.map(title),
+      before.order.map((id) => (id === CHANGES ? 'History' : title(id))),
+      'the first change moved, added or dropped a part',
+    );
+    assert.equal(
+      after.parts!.some((part) => part.label.text === 'Who has it now'),
+      composed,
+      'a page of fields alone gets a part it never showed',
+    );
+  }
+});
+
+test('an arranged page never changes by itself: an engine turned on later is offered, not shown', () => {
+  const target = showing(true);
+  const patch = layoutCommand(target, { action: 'removePart', member: DUE });
+  const { parts } = bodyOf(designed([patch]));
+  assert.ok(parts!.every((part) => part.label.text !== 'Due'));
+  assert.deepEqual(defaultPartsFor({ parts, composed: true }), []);
+  // Nor when the last part is gone.
+  assert.deepEqual(defaultPartsFor({ parts: [], composed: true }), []);
+  assert.ok(defaultPartsFor({ composed: true }).length > 0);
 });
 
 test('what is not offered for the record is refused, and the assistant says the same member', () => {
@@ -351,6 +373,54 @@ test('a rental order with two units still out shows two rows under the companyâ€
     } as never),
     '',
   );
+});
+
+test('a made-up engine answers through the shared reading half, and a page draws it by its source alone', async () => {
+  let told: () => Promise<readonly RecordPartAnswer[]> = () =>
+    Promise.resolve([
+      {
+        source: TIDES,
+        columns: [
+          { columnId: HIGH, label: 'High water' },
+          { columnId: LOW, label: 'Low water' },
+        ],
+        rows: [
+          {
+            rowId: '1',
+            cells: { [HIGH]: { text: '06:10' }, [LOW]: { text: '12:25' } },
+          },
+        ],
+        say: [],
+      },
+    ]);
+  registerEngineSourceReader({
+    provider: 'test.tides',
+    recordSources: [TIDES],
+    record: () => told(),
+  });
+  const page = async (placed = true) =>
+    text(
+      renderKnownPart(
+        context(await answersOfRecord({} as never, new Set([TIDES]))),
+        'Water',
+        [tides()],
+        'p',
+        placed,
+      ),
+    );
+  assert.equal(await page(), 'Water Ebb High water 12:25 06:10');
+  assert.deepEqual(await answersOfRecord({} as never, new Set()), []);
+  // A right that is missing and a read that failed never look like nothing.
+  told = () => Promise.reject(new Error('no'));
+  const unread = 'Water This could not be read just now. Open the page again.';
+  assert.equal(await page(), unread);
+  assert.equal(await page(false), unread);
+  told = () =>
+    Promise.resolve([
+      { source: TIDES, state: 'withheld', columns: [], rows: [], say: [] },
+    ]);
+  assert.equal(await page(), 'Water Not shown to you.');
+  assert.equal(await page(false), '');
 });
 
 test('narrowing a part hides no notice, and what is withheld stays withheld', () => {

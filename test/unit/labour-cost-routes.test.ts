@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { costAnswers } from '../../apps/web/src/record-cost-answers.js';
+import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
 import { drawnByDefault, knownText } from '../helpers/record-part-pages.js';
 import {
   journalReadBack,

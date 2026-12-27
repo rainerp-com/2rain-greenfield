@@ -18,7 +18,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { LINE_STOCK_SENTENCES } from '../../packages/customization/src/apply/line-stock.js';
 import { declaresStockCostObject } from '../../packages/canonical-model/src/document-posting.js';
-import { profitabilityCoverage } from '../../apps/web/src/record-cost-answers.js';
+import { profitabilityCoverage } from '../../apps/web/src/engine-answers/costing.js';
 import {
   InventoryPostingError,
   translateInventoryPostingError,

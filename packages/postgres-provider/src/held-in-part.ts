@@ -40,7 +40,7 @@ export async function heldInPart(
   view: RequestRuntimeView,
   company: string,
   record: { readonly entityId: string; readonly recordId: string },
-): Promise<readonly HeldInPart[]> {
+): Promise<readonly HeldInPart[] | 'withheld'> {
   const catalog = view.projections.operation.payload;
   const found: HeldInPart[] = [];
   for (const { operationId, binding } of frozenLineStockBindings(catalog)) {
@@ -66,7 +66,7 @@ export async function heldInPart(
         queryOf(`${ns}:entity.reservation`),
       ]))
     )
-      continue;
+      return 'withheld';
     const target = await storageOf();
     const storage = new LineStockStorage(target);
     const scope = {
@@ -172,7 +172,7 @@ export async function namesWithoutItem(
   view: RequestRuntimeView,
   company: string,
   record: { readonly entityId: string; readonly recordId: string },
-): Promise<readonly string[]> {
+): Promise<readonly string[] | 'withheld'> {
   const catalog = view.projections.operation.payload;
   const tables = new Set(
     frozenLineStockBindings(catalog).flatMap(({ binding: { host } }) =>
@@ -183,7 +183,9 @@ export async function namesWithoutItem(
   );
   const names: string[] = [];
   for (const lineEntityId of tables)
-    if (await mayRead([getOf(record.entityId), queryOf(lineEntityId)])) {
+    if (!(await mayRead([getOf(record.entityId), queryOf(lineEntityId)])))
+      return 'withheld';
+    else {
       const target = await storageOf();
       const lines = await moduleRead(pool, view, (client) =>
         linesWithoutItem(

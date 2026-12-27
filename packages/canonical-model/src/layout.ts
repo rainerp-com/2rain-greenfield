@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import type { CalculatedDisplayField } from './calculated-display-schema.js';
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
-import { MAX_PARTS, RecordPartSchema } from './record-parts.js';
+import {
+  HAND_MADE_MEMBERS,
+  MAX_PARTS,
+  RecordPartSchema,
+} from './record-parts.js';
 import type {
   SurfaceComposition,
   SurfaceDocumentEditor,
@@ -76,14 +80,12 @@ export const LayoutBodySchema = z.strictObject({
   order: z
     .array(id)
     .min(1)
-    .max(42 + MAX_PARTS),
+    .max(42 + MAX_PARTS + HAND_MADE_MEMBERS.length),
   /** Present only when the owner hid "Fill from file" on this form. */
   fillFromFile: z.literal(false).optional(),
   /** RECORD-PARTS-1: what the system knows, where the company placed it.
-   * Absent until a company arranges a part: then the defaults speak. */
+   * Absent until a company arranges a part: until then the defaults speak. */
   parts: z.array(RecordPartSchema).max(MAX_PARTS).optional(),
-  /** Sources of `engine-sources.ts` the company took off this page. */
-  partsOff: z.array(id).min(1).max(256).optional(),
 });
 /** Whether any stored layout says so; the reader that knows it must serve it. */
 export const hidesFillFromFile = (surfaces: readonly object[]) =>
@@ -394,14 +396,19 @@ export function layoutProblem(
     return 'The declared slot or protected block bindings differ.';
   if (body.mode === 'detail' && Object.hasOwn(body, 'fillFromFile'))
     return 'Only a form can be filled from a file.';
-  if (body.mode !== 'detail' && (body.parts ?? body.partsOff))
+  if (body.mode !== 'detail' && body.parts)
     return 'Only a record page shows what the system knows.';
   const ids = body.sections.map((s) => s.id);
   const baseIds = base.sections.map((s) => s.id);
   const order = [
     ...ids,
     ...body.blocks.map((b) => b.id),
-    ...(body.parts ?? []).map((part) => part.id),
+    ...(body.parts
+      ? [
+          ...body.parts.map((part) => part.id),
+          ...HAND_MADE_MEMBERS.map((member) => member.id),
+        ]
+      : []),
   ];
   if (
     new Set(order).size !== order.length ||

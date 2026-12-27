@@ -2,7 +2,7 @@
 // account group, and the postings behind them, escaping every value.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { costAnswers } from '../../apps/web/src/record-cost-answers.js';
+import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
 import {
   drawnByDefault,
   knownRows,

@@ -1,18 +1,25 @@
-import type { ArrangedParts, RecordPartEntry } from './record-parts.js';
+import {
+  FILES_MEMBER,
+  NOTICES_MEMBER,
+  type ArrangedParts,
+  type RecordPartEntry,
+} from './record-parts.js';
 
 /**
  * RECORD-PARTS-1: what a record page shows of the engines while its company
- * has arranged nothing. Data alone: the ID of a source, the title, how it is
- * shown and its columns, in the order of the page. A source that is not named
- * here stands on no page until a company adds it.
+ * has arranged no part of it. Data alone: the ID of a source, the title, how
+ * it is shown and its columns, in the order of the page. A source that is not
+ * named here stands on no page until a company adds it.
  *
- * The first time a company changes a part of a page these are written into its
- * layout as ordinary parts, and this list no longer speaks for them.
+ * The first time a company changes a part of a page, exactly what that page
+ * showed is written into its layout as ordinary parts, and this list never
+ * speaks for that page again.
  */
 export interface DefaultPart {
   readonly title: string;
-  /** Where on the page, among what stands there that is no part yet. */
-  readonly stands: 'top' | 'early' | 'middle' | 'costs' | 'end' | 'afterTables';
+  readonly stands: 'top' | 'body' | 'costs' | 'afterTables';
+  /** Shown on a page of fields alone too, one without lists and actions. */
+  readonly everyPage: boolean;
   readonly entries: readonly RecordPartEntry[];
 }
 type Said = readonly [
@@ -31,12 +38,13 @@ const entry = ([source, show, columns, heading]: Said): RecordPartEntry => ({
   })),
 });
 const part = (
-  stands: DefaultPart['stands'],
+  where: DefaultPart['stands'] | `${DefaultPart['stands']}, every page`,
   title: string,
   ...entries: readonly (Said | Said[0] | Said[1] | Said[2])[]
 ): DefaultPart => ({
   title,
-  stands,
+  stands: where.replace(', every page', '') as DefaultPart['stands'],
+  everyPage: where.endsWith('every page'),
   entries: (typeof entries[0] === 'string'
     ? [entries as unknown as Said]
     : (entries as readonly Said[])
@@ -44,19 +52,26 @@ const part = (
 });
 
 export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
-  part('top', 'Billed so far', 'billing/billed_shares', 'sentence', [
-    'line',
-    'said',
-  ]),
-  part('top', 'Charge so far', 'billing/charge_so_far', 'figures', [
+  part(
+    'top, every page',
+    'Billed so far',
+    'billing/billed_shares',
+    'sentence',
+    ['line', 'said'],
+  ),
+  part('top, every page', 'Charge so far', 'billing/charge_so_far', 'figures', [
     'billed',
     'unbilled',
     'total',
   ]),
-  part('top', 'Billed too much so far', 'billing/over_billed', 'sentence', [
-    'said',
-  ]),
-  part('early', 'Due', 'due/due', 'table', [
+  part(
+    'top, every page',
+    'Billed too much so far',
+    'billing/over_billed',
+    'sentence',
+    ['said'],
+  ),
+  part('body, every page', 'Due', 'due/due', 'table', [
     'due',
     'record',
     'about',
@@ -65,7 +80,7 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'last_done',
     'in_progress',
   ]),
-  part('middle', 'Ordered for this record', 'supply/ordered_for', 'table', [
+  part('body', 'Ordered for this record', 'supply/ordered_for', 'table', [
     'line',
     'order',
     'ordered',
@@ -73,27 +88,27 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'received',
     'open',
   ]),
-  part('middle', 'Held for this record', 'supply/held_in_part', 'sentence', [
+  part('body', 'Held for this record', 'supply/held_in_part', 'sentence', [
     'said',
   ]),
   part(
-    'middle',
+    'body',
     'Lines that have no item yet',
     'supply/without_item',
     'sentence',
     ['said'],
   ),
-  part('middle', 'Where it is', 'custody/where_it_is', 'sentence', ['place']),
-  part('middle', 'Who has it now', 'custody/who_has', 'sentence', [
+  part('body', 'Where it is', 'custody/where_it_is', 'sentence', ['place']),
+  part('body', 'Who has it now', 'custody/who_has', 'sentence', [
     'holder',
     'said',
   ]),
-  part('middle', 'What this record has now', 'custody/still_has', 'sentence', [
+  part('body', 'What this record has now', 'custody/still_has', 'sentence', [
     'held',
     'said',
   ]),
   part(
-    'costs',
+    'costs, every page',
     'Profit and loss',
     [
       'costing/posted_by_month',
@@ -179,7 +194,7 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
       'Time that was put right',
     ],
   ),
-  part('end', 'Changes', 'history/changes', 'table', [
+  part('costs, every page', 'Changes', 'history/changes', 'table', [
     'when',
     'who',
     'what',
@@ -189,23 +204,51 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
 ];
 
 const sourceIn = ({ entries }: DefaultPart) => entries[0]!.source;
+/** What a default part is called by, before it has a place of its own. */
+export const defaultPartId = (one: DefaultPart) => `default/${sourceIn(one)}`;
 
-/** The defaults that still speak for a page: neither placed nor taken off. */
+export interface PageKind extends ArrangedParts {
+  /** The page has lists or actions, not fields alone. */
+  readonly composed: boolean;
+}
+/** The defaults that speak for a page: none once its company arranged it. */
 export function defaultPartsFor(
-  { parts = [], partsOff = [] }: ArrangedParts,
+  { parts, composed }: PageKind,
   offered?: ReadonlySet<string>,
 ): readonly DefaultPart[] {
-  const settled = new Set([
-    ...partsOff,
-    ...parts.flatMap(({ entries }) => entries.map(({ source }) => source)),
-  ]);
+  if (parts) return [];
   return DEFAULT_RECORD_PARTS.flatMap((one) => {
+    if (!composed && !one.everyPage) return [];
     const entries = one.entries.filter(
-      ({ source }) =>
-        !settled.has(source) && (offered === undefined || offered.has(source)),
+      ({ source }) => offered === undefined || offered.has(source),
     );
     return entries.length ? [{ ...one, entries }] : [];
   });
 }
-/** What a default part is called by, before it has a place of its own. */
-export const defaultPartId = (one: DefaultPart) => `default/${sourceIn(one)}`;
+
+/**
+ * The members of a page in the order it shows them, where `own` are the
+ * page's own (its sections, its progress, its tables). A page nobody arranged
+ * is drawn by this, and the first change of a part writes this: one function,
+ * so that the change moves nothing but what it says.
+ */
+export function pageOrder<Member>(
+  own: readonly Member[],
+  tables: Member | undefined,
+  defaults: readonly DefaultPart[],
+  of: { part: (one: DefaultPart) => Member; handMade: (id: string) => Member },
+): readonly Member[] {
+  const standing = (where: DefaultPart['stands']) =>
+    defaults.filter(({ stands }) => stands === where).map(of.part);
+  const after = standing('afterTables');
+  const body = own.flatMap((one) => (one === tables ? [one, ...after] : [one]));
+  return [
+    ...standing('top'),
+    ...body,
+    of.handMade(NOTICES_MEMBER),
+    ...standing('body'),
+    of.handMade(FILES_MEMBER),
+    ...standing('costs'),
+    ...(tables !== undefined && own.includes(tables) ? [] : after),
+  ];
+}

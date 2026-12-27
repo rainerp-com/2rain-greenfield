@@ -65,13 +65,13 @@ export interface OrderedForGateway {
     view: RequestRuntimeView,
     company: string,
     record: RecordKey,
-  ) => Promise<readonly HeldInPart[]>;
+  ) => Promise<readonly HeldInPart[] | 'withheld'>;
   /** LINES-FOLLOW-1: its lines in words alone, whose item is not chosen. */
   readonly withoutItem?: (
     view: RequestRuntimeView,
     company: string,
     record: RecordKey,
-  ) => Promise<readonly string[]>;
+  ) => Promise<readonly string[] | 'withheld'>;
   /** TAKEN-LINE-1: what is still to come for a record this move ends. */
   readonly endsWith: (
     view: RequestRuntimeView,

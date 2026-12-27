@@ -21,7 +21,7 @@ import {
   STOCK_COST_OBJECT_OPERATION_READER,
 } from '../../packages/canonical-model/src/document-posting.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
-import { profitabilityCoverage } from '../../apps/web/src/record-cost-answers.js';
+import { profitabilityCoverage } from '../../apps/web/src/engine-answers/costing.js';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import {

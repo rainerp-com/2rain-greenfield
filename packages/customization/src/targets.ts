@@ -2367,7 +2367,11 @@ export function customizationTargets(definition: {
         return target
           ? [
               mode === 'detail'
-                ? { ...target, known: knownOf(s as Json) }
+                ? {
+                    ...target,
+                    known: knownOf(s as Json),
+                    composed: (s as Json).composition !== undefined,
+                  }
                 : target,
             ]
           : [];

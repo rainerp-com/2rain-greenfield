@@ -4,7 +4,8 @@ import type {
 } from '../../../packages/runtime/src/line-put-back.js';
 import {
   partShows,
-  type ArrangedParts,
+  NOTICES_MEMBER,
+  PART_STATE_WORDS,
   type PartCell,
   type PartWay,
   type RecordPart,
@@ -14,7 +15,9 @@ import {
 import {
   defaultPartId,
   defaultPartsFor,
+  pageOrder,
   type DefaultPart,
+  type PageKind,
 } from '../../../packages/canonical-model/src/record-part-defaults.js';
 import {
   PUT_BACK_PLACE,
@@ -7381,11 +7384,14 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
   );
 }
 
-/** RECORD-PARTS-1: what the company arranged on this record page. */
-export const arrangedParts = (
-  surface: Pick<CompiledSurfaceDefinition, 'layouts'>,
-): ArrangedParts =>
-  surface.layouts?.find((one) => one.body.mode === 'detail')?.body ?? {};
+/** RECORD-PARTS-1: what the company arranged on this record page, and which
+ * defaults may speak while it arranged nothing. */
+export const pageKindOf = (
+  surface: Pick<CompiledSurfaceDefinition, 'layouts' | 'composition'>,
+): PageKind => ({
+  parts: surface.layouts?.find((one) => one.body.mode === 'detail')?.body.parts,
+  composed: surface.composition !== undefined,
+});
 
 /** RECORD-PARTS-1: a way on, where this person's app has the page it opens. */
 function partWay(
@@ -7517,7 +7523,7 @@ function renderKnownEntry(
             )
             .join('');
   const ways = waysOf(answer.ways);
-  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${rows}${said(answer.say)}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
 }
 
 /** RECORD-PARTS-1: a part whose every entry has nothing to say is not there. */
@@ -7526,13 +7532,19 @@ export function renderKnownPart(
   title: string,
   entries: readonly RecordPartEntry[],
   partId: string,
+  placed = false,
 ): string {
   const answers =
     context.data?.status === 'READY' ? (context.data.known ?? []) : [];
   const html = entries
     .map((entry) => {
       const answer = answers.find((one) => one.source === entry.source);
-      return answer ? renderKnownEntry(context, entry, answer) : '';
+      if (!answer) return '';
+      // What the company placed says that something is not shown; a default
+      // says that it could not be read, for nobody can tell that from none.
+      const quiet =
+        answer.state === 'withheld' && !answer.say.length && !placed;
+      return quiet ? '' : renderKnownEntry(context, entry, answer);
     })
     .join('');
   return html
@@ -7545,59 +7557,71 @@ export const renderPlacedPart = (
   record: SemanticRecordDto,
 ): string =>
   partShows(part, record.values)
-    ? renderKnownPart(context, part.label.text, part.entries, part.id)
+    ? renderKnownPart(context, part.label.text, part.entries, part.id, true)
     : '';
 
-/** RECORD-PARTS-1: the parts no company has placed or taken off, where the
- * default arrangement has them. */
+/** RECORD-PARTS-1: the default parts that stand beside the page's tables,
+ * where those have a slot of their own. */
 export const renderDefaultParts = (
   context: SurfaceComponentContext,
   stands: DefaultPart['stands'],
 ): string =>
-  context.data?.status === 'READY' && context.data.known
-    ? defaultPartsFor(arrangedParts(context.surface))
-        .filter((one) => one.stands === stands)
-        .map((one) =>
-          renderKnownPart(context, one.title, one.entries, defaultPartId(one)),
-        )
-        .join('')
-    : '';
+  defaultPartsFor(pageKindOf(context.surface))
+    .filter((one) => one.stands === stands)
+    .map((one) => renderDefaultPart(context, one))
+    .join('');
+const renderDefaultPart = (
+  context: SurfaceComponentContext,
+  one: DefaultPart,
+): string =>
+  renderKnownPart(context, one.title, one.entries, defaultPartId(one));
 
-function renderSections(context: SurfaceComponentContext): string {
-  const known = (stands: DefaultPart['stands']) =>
-    renderDefaultParts(context, stands);
-  const documents =
-    context.data?.status === 'READY'
-      ? (context.data.recordNote
-          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}${context.data.recordNoteExpiry ? ` <a href="${escapeHtml(context.data.recordNoteExpiry)}">Expiry dates of its lots</a>` : ''}</p>`
-          : '') +
+/** What a record page still draws by hand: `HAND_MADE_MEMBERS`. */
+function renderHandMade(context: SurfaceComponentContext, id: string): string {
+  const { data } = context;
+  if (data?.status !== 'READY') return '';
+  return id === NOTICES_MEMBER
+    ? (data.recordNote
+        ? `<p class="panel" data-record-note>${escapeHtml(data.recordNote)}${data.recordNoteHref ? ` <a href="${escapeHtml(data.recordNoteHref)}">Where did a number go</a>` : ''}${data.recordNoteExpiry ? ` <a href="${escapeHtml(data.recordNoteExpiry)}">Expiry dates of its lots</a>` : ''}</p>`
+        : '') +
         renderJournalReversal(context) +
-        renderReversalsWaiting(context, context.data.reversalsWaiting) +
+        renderReversalsWaiting(context, data.reversalsWaiting) +
         renderDueBooked(context) +
-        known('early') +
         renderAccountsAsked(context) +
         renderRaisedFrom(context) +
         renderCreditsWaiting(context) +
-        renderBookedStock(context.data.bookedStock) +
-        renderLinePosition(
-          context.data.linePosition,
-          context.data.composition?.returnCredits,
-        ) +
+        renderBookedStock(data.bookedStock) +
+        renderLinePosition(data.linePosition, data.composition?.returnCredits) +
         renderReturnCredit(context) +
-        known('middle') +
         renderKindShort(context) +
         renderPurposes(context) +
         renderTaxReasons(context) +
         renderDraftProofs(context) +
         renderGiven(context) +
-        renderSlipPosition(context.data.slipPosition) +
-        renderChargeSources(context.data.chargeSources) +
-        renderRecordInquirySection(context.data.inquirySection) +
-        (context.data.documentsSection ?? '') +
-        known('costs') +
-        fileOriginPanel(context.data.fileOrigin) +
-        known('end')
-      : '';
+        renderSlipPosition(data.slipPosition) +
+        renderChargeSources(data.chargeSources)
+    : renderRecordInquirySection(data.inquirySection) +
+        (data.documentsSection ?? '') +
+        fileOriginPanel(data.fileOrigin);
+}
+
+function renderSections(context: SurfaceComponentContext): string {
+  const page = pageKindOf(context.surface);
+  /** The page as its company arranged it, else as `pageOrder` has it. */
+  const inOrder = (own: readonly string[], tables?: string): string =>
+    pageOrder<string>(
+      own,
+      tables,
+      // Without a layout the tables, and what follows them, have their own slot.
+      defaultPartsFor(page).filter(
+        ({ stands }) =>
+          stands !== 'afterTables' || tables !== undefined || !page.composed,
+      ),
+      {
+        part: (one) => renderDefaultPart(context, one),
+        handMade: (id) => renderHandMade(context, id),
+      },
+    ).join('');
   const layout =
     context.surface.layouts?.find((l) => l.body.mode === 'detail')?.body ??
     (context.data?.status === 'READY' ? context.data.addressLayout : undefined);
@@ -7606,40 +7630,35 @@ function renderSections(context: SurfaceComponentContext): string {
   if (context.data?.status === 'READY' && context.data.composition) {
     const data = context.data.composition;
     if (!layout)
-      return renderCompositionFields(context.surface, data) + documents;
+      return inOrder([renderCompositionFields(context.surface, data)]);
     const progress = layout.blocks.some((b) => b.kind === 'progression')
       ? composedProgression(context, data)
       : '';
-    return (
-      '<div class="composed-record-body">' +
-      layout.order
-        .map((id) => {
-          const block = layout.blocks.find((b) => b.id === id);
-          if (block?.kind === 'progression') return progress;
-          if (block?.kind === 'children')
-            return renderCompositionChildren(
-              data,
-              context.surface,
-              context.view,
-              'body',
-              renderDefaultParts(context, 'afterTables'),
-            );
-          const part = layout.parts?.find((one) => one.id === id);
-          if (part) return renderPlacedPart(context, part, data.record);
-          const section = layout.sections.find((s) => s.id === id)!;
-          if (data.fieldsFailed) return dataDiagnostic('QUERY_UNSUPPORTED');
-          return renderLayoutDetailSection(
-            context,
-            section,
-            data.record,
-            data.fields.cells,
-            maps?.[section.id],
-          );
-        })
-        .join('') +
-      '</div>' +
-      documents
-    );
+    let tables: string | undefined;
+    const members = layout.order.map((id) => {
+      const block = layout.blocks.find((b) => b.id === id);
+      if (block?.kind === 'progression') return progress;
+      if (block?.kind === 'children')
+        return (tables = renderCompositionChildren(
+          data,
+          context.surface,
+          context.view,
+          'body',
+        ));
+      const part = layout.parts?.find((one) => one.id === id);
+      if (part) return renderPlacedPart(context, part, data.record);
+      const section = layout.sections.find((s) => s.id === id);
+      if (!section) return renderHandMade(context, id);
+      if (data.fieldsFailed) return dataDiagnostic('QUERY_UNSUPPORTED');
+      return renderLayoutDetailSection(
+        context,
+        section,
+        data.record,
+        data.fields.cells,
+        maps?.[section.id],
+      );
+    });
+    return `<div class="composed-record-body">${layout.parts ? members.join('') : inOrder(members, tables)}</div>`;
   }
   const data = context.data ?? { status: 'UNBOUND' as const };
   if (data.status === 'UNBOUND') {
@@ -7658,35 +7677,34 @@ function renderSections(context: SurfaceComponentContext): string {
         'form',
       )?.form?.fields?.map((field) => [String(field.fieldId), field.label]),
     );
-    return (
-      slotPanel(
+    if (!record)
+      return slotPanel(
         context,
-        record
-          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${
-              layout
-                ? layout.order
-                    .map((id) => {
-                      const part = layout.parts?.find((one) => one.id === id);
-                      if (part) return renderPlacedPart(context, part, record);
-                      const section = layout.sections.find(
-                        (one) => one.id === id,
-                      );
-                      return section
-                        ? renderLayoutDetailSection(
-                            context,
-                            section,
-                            record,
-                            undefined,
-                            maps?.[section.id],
-                          )
-                        : '';
-                    })
-                    .join('')
-                : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`
-            }`
-          : dataDiagnostic('QUERY_NOT_FOUND'),
+        dataDiagnostic('QUERY_NOT_FOUND'),
         'sections-slot',
-      ) + documents
+      );
+    const section = (one: LayoutBody['sections'][number]) =>
+      renderLayoutDetailSection(
+        context,
+        one,
+        record,
+        undefined,
+        maps?.[one.id],
+      );
+    const members = layout
+      ? layout.order.map((id) => {
+          const part = layout.parts?.find((one) => one.id === id);
+          if (part) return renderPlacedPart(context, part, record);
+          const own = layout.sections.find((one) => one.id === id);
+          return own ? section(own) : renderHandMade(context, id);
+        })
+      : [
+          `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`,
+        ];
+    return slotPanel(
+      context,
+      `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout?.parts ? members.join('') : inOrder(members)}`,
+      'sections-slot',
     );
   }
   const admission = resolveFormAdmission(context, record);

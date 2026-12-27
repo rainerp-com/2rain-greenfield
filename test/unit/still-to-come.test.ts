@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { renderStillToCome } from '../../apps/web/src/component-registry.js';
-import { heldInPartAnswer } from '../../apps/web/src/record-part-answers.js';
+import { heldInPartAnswer } from '../../apps/web/src/engine-answers/supply.js';
 import {
   STILL_TO_COME,
   STILL_TO_COME_SEEN,

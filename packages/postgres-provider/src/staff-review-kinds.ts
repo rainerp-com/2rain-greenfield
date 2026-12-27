@@ -207,7 +207,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * themselves (BATCH-268). */
   untilOwnReview: {
     // RECORD-PARTS-1: what an engine knows of a record, placed on its page.
-    addLayoutRevision: ['kind=placePart', 'kind=removePart'],
+    addLayoutRevision: [
+      'kind=arrangeParts',
+      'kind=placePart',
+      'kind=removePart',
+    ],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
     addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],

@@ -8,12 +8,15 @@ import {
   layoutDigest,
   defaultPartId,
   defaultPartsFor,
+  HAND_MADE_MEMBERS,
+  pageOrder,
   RecordPartSchema,
   sourcesOf,
   layoutProblem,
   type LayoutBody,
   type LayoutDefinition,
   type LayoutMode,
+  type DefaultPart,
   type RecordPart,
   type SurfaceLayout,
 } from '@north-star/canonical-model';
@@ -66,7 +69,16 @@ export const LayoutEditSchema = z.discriminatedUnion('kind', [
     shown: z.boolean(),
     expected: expect,
   }),
-  // RECORD-PARTS-1: a new part at its position, or, for a part that stands on
+  // RECORD-PARTS-1: from here on this record page shows the parts its company
+  // placed and no default; id and parent are the slot's.
+  z.strictObject({
+    kind: z.literal('arrangeParts'),
+    schemaVersion: version,
+    id,
+    parent: id,
+    expected: expect,
+  }),
+  // A new part at its position, or, for a part that stands on
   // the page already, all that is said of it anew, where it stands.
   z.strictObject({
     kind: z.literal('placePart'),
@@ -106,6 +118,8 @@ export interface LayoutTarget {
   body: LayoutBody;
   /** RECORD-PARTS-1: what may stand on this page, for whoever authors it. */
   known?: KnownForPage;
+  /** The page has lists or actions, not fields alone. */
+  composed?: boolean;
 }
 export interface KnownForPage {
   readonly sources: readonly {
@@ -235,7 +249,9 @@ function locate(b: LayoutBody, id: string) {
   const section = b.sections.find((s) => s.id === id);
   const block = b.blocks.find((s) => s.id === id);
   const part = b.parts?.find((s) => s.id === id);
-  const member = section ?? block ?? part;
+  const handMade = b.parts && HAND_MADE_MEMBERS.find((s) => s.id === id);
+  const member =
+    section ?? block ?? part ?? (handMade && { ...handMade, slotId: b.slotId });
   if (member) return { parent: b.slotId, siblings: b.order, item: member };
   for (const s of b.sections) {
     const field = s.fields.find((f) => f.id === id);
@@ -271,6 +287,7 @@ function expectation(b: LayoutBody, e: LayoutIntent) {
     destination: dest === b.slotId ? b.order : source(b, dest),
     anchor: anchor ? source(b, anchor) : null,
     ...(e.kind === 'fillFromFile' && { shown: b.fillFromFile !== false }),
+    ...(e.kind === 'arrangeParts' && { arranged: b.parts !== undefined }),
   });
 }
 function insertAt(ids: string[], p: z.infer<typeof positionSchema>) {
@@ -278,21 +295,6 @@ function insertAt(ids: string[], p: z.infer<typeof positionSchema>) {
   const i = ids.indexOf('before' in p ? p.before : p.after);
   if (i < 0) throw new Error('The sibling anchor is outside the destination.');
   return i + Number('after' in p);
-}
-/**
- * RECORD-PARTS-1: the parts of a page after a change, and what it leaves off.
- * A source that stood in a part and stands in none now was taken off by the
- * company, so its default does not come back; one that is placed is not off.
- */
-function setParts(b: LayoutBody, parts: RecordPart[]) {
-  const before = sourcesOf(b.parts ?? []);
-  const now = sourcesOf(parts);
-  const off = [...new Set([...(b.partsOff ?? []), ...before])]
-    .filter((one) => !now.has(one))
-    .sort();
-  b.parts = parts;
-  if (off.length) b.partsOff = off;
-  else delete b.partsOff;
 }
 function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
   if (verifyDigest && expectation(b, e) !== e.expected)
@@ -310,18 +312,27 @@ function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
     else b.fillFromFile = false;
     return;
   }
+  if (e.kind === 'arrangeParts') {
+    if (b.mode !== 'detail' || e.id !== b.slotId || e.parent !== b.slotId)
+      throw new Error('Only a record page shows what the system knows.');
+    if (b.parts)
+      throw new Error('The parts of this page are arranged already.');
+    b.parts = [];
+    // What the page still draws by hand gets a place among its members.
+    b.order.push(...HAND_MADE_MEMBERS.map((member) => member.id));
+    return;
+  }
   const at = locate(b, e.id);
   if (e.kind === 'placePart' || e.kind === 'removePart') {
-    const parts = b.parts ?? [];
+    const { parts } = b;
+    if (!parts) throw new Error('No part of this page is arranged yet.');
     const k = parts.findIndex((part) => part.id === e.id);
-    if (b.mode !== 'detail')
-      throw new Error('Only a record page shows what the system knows.');
     if (e.parent !== b.slotId || (at && k < 0))
       throw new Error('A part stands in the body of the page.');
     if (e.kind === 'removePart') {
       if (k < 0) throw new Error('This part is no longer on the page.');
       b.order.splice(b.order.indexOf(e.id), 1);
-      setParts(b, parts.toSpliced(k, 1));
+      b.parts = parts.toSpliced(k, 1);
     } else {
       if (e.part.id !== e.id) throw new Error('The part has another ID.');
       if (k < 0)
@@ -330,7 +341,9 @@ function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
           0,
           e.id,
         );
-      setParts(b, k < 0 ? [...parts, e.part] : parts.toSpliced(k, 1, e.part));
+      // Its own copy: a later edit of this list never changes this one.
+      const part = structuredClone(e.part);
+      b.parts = k < 0 ? [...parts, part] : parts.toSpliced(k, 1, part);
     }
   } else if (e.kind === 'createSection') {
     if (at || e.parent !== b.slotId)
@@ -761,51 +774,124 @@ function placed(
   return { id, part: part.data };
 }
 
+/** RECORD-PARTS-1: a record page as it is shown, member by member. While its
+ * company arranged no part, the defaults stand among its own members. */
+export interface ShownPage {
+  readonly order: readonly string[];
+  /** The defaults that speak, by the ID they have until they are placed. */
+  readonly defaults: ReadonlyMap<string, DefaultPart>;
+}
+export function shownPage(target: LayoutTarget): ShownPage {
+  const { body, known, composed = false, predecessor } = target;
+  if (body.mode !== 'detail' || !known || body.parts)
+    return { order: body.order, defaults: new Map() };
+  const defaults = defaultPartsFor(
+    { composed },
+    new Set(known.sources.map(({ sourceId }) => sourceId)),
+  );
+  const tables = body.blocks.find(({ kind }) => kind === 'children')?.id;
+  // Before its first layout the tables of a page stand below all the rest.
+  const own = predecessor
+    ? body.order
+    : body.order.filter((id) => id !== tables);
+  const after =
+    !predecessor && tables
+      ? [
+          tables,
+          ...defaults
+            .filter(({ stands }) => stands === 'afterTables')
+            .map(defaultPartId),
+        ]
+      : [];
+  return {
+    order: [
+      ...pageOrder<string>(
+        own,
+        tables,
+        after.length
+          ? defaults.filter(({ stands }) => stands !== 'afterTables')
+          : defaults,
+        { part: defaultPartId, handMade: (id) => id },
+      ),
+      ...after,
+    ],
+    defaults: new Map(defaults.map((one) => [defaultPartId(one), one])),
+  };
+}
+
+/** The members that may stay where they are: the longest run of `now` that
+ * stands in the order of `wanted`. */
+function staying(now: readonly string[], wanted: readonly string[]) {
+  const at = now.map((id) => wanted.indexOf(id));
+  const best = at.map(() => ({ length: 1, from: -1 }));
+  for (let k = 0; k < at.length; k += 1)
+    for (let i = 0; i < k; i += 1)
+      if (at[i]! < at[k]! && best[i]!.length >= best[k]!.length)
+        best[k] = { length: best[i]!.length + 1, from: i };
+  let k = best.reduce(
+    (m, one, i) => (one.length > (best[m]?.length ?? 0) ? i : m),
+    0,
+  );
+  const stay = new Set<string>();
+  for (; k >= 0 && now[k] !== undefined; k = best[k]!.from) stay.add(now[k]!);
+  return stay;
+}
+
 /**
- * The page as the person sees it. While the defaults speak for a part, the
- * first change of a part writes all of them into the layout, so that each is
- * an ordinary part from then on; a change of fields alone leaves them be.
+ * The page as the person sees it. The first change of a part writes exactly
+ * what the page showed, each default as an ordinary part where it stood; a
+ * change of the fields alone leaves the defaults be.
  */
 function withDefaultParts(
   target: LayoutTarget,
-  { action, member }: { action: string; member?: string | undefined },
+  { action, member = '' }: { action: string; member?: string | undefined },
 ) {
   const before = {
     intents: [] as LayoutIntent[],
     idOf: new Map<string, string>(),
   };
-  const { body, known } = target;
-  const defaults =
-    body.mode === 'detail' && known
-      ? defaultPartsFor(
-          body,
-          new Set(known.sources.map(({ sourceId }) => sourceId)),
-        )
-      : [];
-  if (
-    !defaults.length ||
-    !(PART_ACTIONS.includes(action) || member?.startsWith('default/'))
-  )
-    return { body, before };
+  const { body } = target;
+  const { order, defaults } = shownPage(target);
+  const ofParts =
+    PART_ACTIONS.includes(action) ||
+    member.startsWith('default/') ||
+    HAND_MADE_MEMBERS.some(({ id }) => id === member);
+  if (body.mode !== 'detail' || body.parts || !ofParts) return { body, before };
   const next = structuredClone(body);
-  for (const one of defaults) {
+  const add = (intent: LayoutIntent) => {
+    before.intents.push(intent);
+    applyEdit(next, { ...intent, expected: '' } as Edit, false);
+  };
+  const slot = { schemaVersion: 'v6', parent: body.slotId } as const;
+  add({ ...slot, kind: 'arrangeParts', id: body.slotId });
+  for (const shown of order) {
+    const one = defaults.get(shown);
+    if (!one) continue;
     const id = 'part/' + randomUUID();
-    const intent = {
+    before.idOf.set(shown, id);
+    add({
+      ...slot,
       kind: 'placePart',
-      schemaVersion: 'v6',
       id,
-      parent: body.slotId,
       position: { edge: 'last' },
       part: RecordPartSchema.parse({
         id,
         label: { schemaVersion: 'v6', text: one.title },
         entries: one.entries,
       }),
-    } as const;
-    before.intents.push(intent);
-    before.idOf.set(defaultPartId(one), id);
-    applyEdit(next, { ...intent, expected: '' }, false);
+    });
   }
+  const wanted = order.map((id) => before.idOf.get(id) ?? id);
+  const stay = staying(next.order, wanted);
+  for (const [k, id] of wanted.entries())
+    if (!stay.has(id))
+      add({
+        ...slot,
+        kind: 'move',
+        id,
+        destination: body.slotId,
+        position: k ? { after: wanted[k - 1]! } : { edge: 'first' },
+      });
   return { body: next, before };
 }
 
@@ -919,9 +1005,9 @@ export function layoutCommand(
 
 /** RECORD-PARTS-1: the parts of a page and what may be added, by ID, for the
  * assistant. */
-export function knownPartLines({ body, known }: LayoutTarget): string[] {
+export function knownPartLines(target: LayoutTarget): string[] {
+  const { body, known } = target;
   if (!known) return [];
-  const offered = new Set(known.sources.map(({ sourceId }) => sourceId));
   const entries = (of: readonly RecordPart['entries'][number][]) =>
     of
       .map(
@@ -934,9 +1020,8 @@ export function knownPartLines({ body, known }: LayoutTarget): string[] {
       (part) =>
         `${part.id} part "${part.label.text}" [${entries(part.entries)}]`,
     ),
-    ...defaultPartsFor(body, offered).map(
-      (one) =>
-        `${defaultPartId(one)} part "${one.title}" [${entries(one.entries)}]`,
+    ...[...shownPage(target).defaults].map(
+      ([id, one]) => `${id} part "${one.title}" [${entries(one.entries)}]`,
     ),
     ...known.sources.map(
       (one) =>
@@ -961,17 +1046,6 @@ export function partInWords(part: RecordPart, definition: unknown): string {
   });
   return `${part.label.text} (what the system knows: ${shown.join('; ')}${part.stages ? `; only while ${part.stages.map((id) => stages.get(id) ?? 'a stage no longer known').join(' or ')}` : ''})`;
 }
-/** What the company took off a page, in words. */
-export const partsOffWords = (
-  { partsOff = [] }: LayoutBody,
-  definition: unknown,
-): string[] => {
-  const { sources } = catalogueWords(definition);
-  return partsOff.map(
-    (id) =>
-      `"${sources.get(id)?.label ?? 'something no longer known'}" not shown`,
-  );
-};
 const wordsByDefinition = new WeakMap<object, ReturnType<typeof readWords>>();
 /** Asked once for each design that is described, not once for each part. */
 function catalogueWords(definition: unknown) {

@@ -10,7 +10,7 @@ import { escapeIdentifier, type Pool } from 'pg';
 
 import type { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { billedSharesTold } from '../../apps/web/src/bill-stage-words.js';
-import { sharesAnswer } from '../../apps/web/src/record-part-answers.js';
+import { sharesAnswer } from '../../apps/web/src/engine-answers/billing.js';
 import { drawnByDefault } from './record-part-pages.js';
 import { billButtonsOf } from '../../packages/runtime/src/bill-stages.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';

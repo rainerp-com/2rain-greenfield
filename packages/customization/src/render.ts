@@ -186,11 +186,7 @@ import {
   boardPresentation,
   type BoardSource,
 } from '@north-star/canonical-model';
-import {
-  arrangeableLayoutFields,
-  partInWords,
-  partsOffWords,
-} from './layout-revision.js';
+import { arrangeableLayoutFields, partInWords } from './layout-revision.js';
 import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import {
@@ -2943,7 +2939,6 @@ export function renderReleaseDiff(input: {
             : section.label.text;
         })
         .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
-        .concat(partsOffWords(body, definition))
         .join(' → ');
     const modes = new Set(
       [...oldLayouts, ...newLayouts].map((l) => l.body.mode),

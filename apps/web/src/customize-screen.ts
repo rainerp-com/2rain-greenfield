@@ -1,15 +1,12 @@
 import {
+  HAND_MADE_MEMBERS,
   PartShowSchema,
   type RecordPart,
 } from '../../../packages/canonical-model/src/record-parts.js';
 import {
-  DEFAULT_RECORD_PARTS,
-  defaultPartId,
-  defaultPartsFor,
-} from '../../../packages/canonical-model/src/record-part-defaults.js';
-import type {
-  KnownForPage,
-  PartAsked,
+  shownPage,
+  type KnownForPage,
+  type PartAsked,
 } from '../../../packages/customization/src/layout-revision.js';
 import {
   draftBillRules,
@@ -6191,12 +6188,7 @@ function layoutEditor(target: LayoutTarget) {
     }</fieldset></form>`
     );
   };
-  const defaults = known
-    ? defaultPartsFor(
-        body,
-        new Set(known.sources.map(({ sourceId }) => sourceId)),
-      )
-    : [];
+  const page = shownPage(target);
   const partEditor = (
     id: string,
     title: string,
@@ -6213,29 +6205,35 @@ function layoutEditor(target: LayoutTarget) {
         : ''
     }<button class="primary-action" name="edit" value="changePart">Save this part</button></form></details><form method="post">${source}${input('member', id)}<button class="secondary-action" name="edit" value="removePart">Take off this page</button></form></section>`;
   };
-  // While nothing is arranged, the parts stand after the page's own members.
-  const everyId = [...body.order, ...defaults.map(defaultPartId)];
-  const partForms =
-    defaults
-      .map((one) =>
-        partEditor(defaultPartId(one), one.title, one.entries, everyId),
-      )
-      .join('') +
-    (known?.sources.length
-      ? `<section data-part-add><h2>Add what the system knows</h2>${known.sources
-          .map(
-            (one) =>
-              `<details><summary>${escapeHtml(one.label)}</summary><form method="post">${source}${partFields(target, one.label, [partOfSource(one)])}<button class="primary-action" name="edit" value="addPart">Add to this page</button></form></details>`,
-          )
-          .join('')}</section>`
-      : '');
+  const addForms = known?.sources.length
+    ? `<section data-part-add><h2>Add what the system knows</h2>${known.sources
+        .map(
+          (one) =>
+            `<details><summary>${escapeHtml(one.label)}</summary><form method="post">${source}${partFields(target, one.label, [partOfSource(one)])}<button class="primary-action" name="edit" value="addPart">Add to this page</button></form></details>`,
+        )
+        .join('')}</section>`
+    : '';
   return (
     `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
     (body.mode === 'detail'
       ? ''
       : `<form class="panel" method="post" data-layout-fill>${source}<p>${body.fillFromFile === false ? 'The "Fill from file" button is hidden on this form.' : 'People can fill this form from a file with "Fill from file", where file reading is set up. They check every value and save.'}</p><button class="secondary-action" name="edit" value="${body.fillFromFile === false ? 'showFill' : 'hideFill'}">${body.fillFromFile === false ? 'Show "Fill from file"' : 'Hide "Fill from file"'}</button></form>`) +
-    body.order
+    page.order
       .map((id) => {
+        const standing = page.defaults.get(id);
+        if (standing)
+          return partEditor(id, standing.title, standing.entries, [
+            ...page.order,
+          ]);
+        const handMade = HAND_MADE_MEMBERS.find((one) => one.id === id);
+        if (handMade)
+          return moveControls(
+            id,
+            handMade.label,
+            [...page.order],
+            false,
+            false,
+          );
         const part = body.parts?.find((one) => one.id === id);
         if (part)
           return partEditor(
@@ -6270,7 +6268,7 @@ function layoutEditor(target: LayoutTarget) {
           .join('')}</section>`;
       })
       .join('') +
-    partForms
+    addForms
   );
 }
 function layoutSubmission(
@@ -6290,8 +6288,7 @@ function layoutSubmission(
     );
   const standing =
     target.body.parts?.find((part) => part.id === form.member)?.entries ??
-    DEFAULT_RECORD_PARTS.find((one) => defaultPartId(one) === form.member)
-      ?.entries ??
+    shownPage(target).defaults.get(form.member ?? '')?.entries ??
     [];
   return layoutCommand(target, {
     ...((form.edit === 'addPart' || form.edit === 'changePart') && {

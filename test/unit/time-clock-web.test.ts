@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { timeAnswers } from '../../apps/web/src/record-part-answers.js';
+import { timeAnswers } from '../../apps/web/src/engine-answers/time.js';
 import { drawnByDefault, knownRows } from '../helpers/record-part-pages.js';
 import {
   hours,

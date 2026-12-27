@@ -1,43 +1,15 @@
 import {
-  CHARGE_SOURCE,
-  OVER_BILLED_SOURCE,
-  SHARES_SOURCE,
-} from '../../../packages/canonical-model/src/charge-source.js';
-import { COST_SOURCES } from '../../../packages/canonical-model/src/cost-object-source.js';
-import {
-  CORRECTED_SOURCE,
-  TIME_SOURCE,
-} from '../../../packages/canonical-model/src/time-entries-source.js';
-import { costAnswers } from './record-cost-answers.js';
-import {
   partShows,
   sourcesOf,
   type RecordPartAnswer,
 } from '../../../packages/canonical-model/src/record-parts.js';
 import { defaultPartsFor } from '../../../packages/canonical-model/src/record-part-defaults.js';
-import { CHANGES_SOURCE } from '../../../packages/canonical-model/src/change-history-source.js';
-import { DUE_SOURCE } from '../../../packages/canonical-model/src/due-again-source.js';
 import {
-  STILL_HAS_SOURCE,
-  WHERE_SOURCE,
-  WHO_HAS_SOURCE,
-} from '../../../packages/canonical-model/src/has-now-source.js';
-import {
-  HELD_IN_PART_SOURCE,
-  ORDERED_FOR_SOURCE,
-  WITHOUT_ITEM_SOURCE,
-} from '../../../packages/canonical-model/src/ordered-for-source.js';
-import {
-  changesAnswer,
-  chargeAnswers,
-  sharesAnswer,
-  timeAnswers,
-  custodyAnswers,
-  dueAnswer,
-  heldInPartAnswer,
-  orderedForAnswer,
-  withoutItemAnswer,
-} from './record-part-answers.js';
+  answersOfRecord,
+  type EngineRecordAt,
+} from '../../../packages/postgres-provider/src/engine-source-reads.js';
+// The engines this app is composed with register themselves.
+import './engine-answers/index.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -87,7 +59,6 @@ import {
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
-import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
@@ -158,7 +129,6 @@ import {
   type PaymentRunGateway,
   type RepeatingJournalsGateway,
 } from './monthly-books.js';
-import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
 import {
@@ -195,11 +165,7 @@ import type {
   StatedMoment,
   UnitStockRecord,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import {
-  CHANGES_PARAMETER,
-  changeWords,
-  type RecordChangesGateway,
-} from './record-changes.js';
+import { changeWords, type RecordChangesGateway } from './record-changes.js';
 import {
   bookingEndDay,
   DUE_SHOWS,
@@ -238,7 +204,6 @@ import { declaresStepDeadlines } from '../../../packages/canonical-model/src/ste
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
   chooseItems,
-  billedSharesTold,
   moveBillStopWarning,
   stoppedSources,
   type UnbilledLinesGateway,
@@ -827,7 +792,7 @@ import {
 import {
   renderSharedNames,
   FORM_EMPTY_INTENT_PREFIX,
-  arrangedParts,
+  pageKindOf,
   relationLabel,
   renderDefaultParts,
   entityLabel,
@@ -2024,349 +1989,60 @@ async function openedRecords(
   );
 }
 
-interface PartsAsked {
-  readonly view: RuntimeViewContract.RequestRuntimeView;
-  readonly surface: CompiledSurfaceDefinition;
-  readonly page: SemanticRecordDto;
-  /** Its page is composed; a page of fields alone asks fewer engines, unless
-   * the company placed a part there. */
-  readonly composed: boolean;
-  /** The one company the record belongs to. */
-  readonly scope: string | null;
-  /** That company, else the one a person works in. */
-  readonly company: string | null;
-  /** The companies chosen, and the one a figure of one company is of. */
-  readonly selected: readonly string[];
-  readonly working: string | null;
-  readonly composition: CompositionData | undefined;
-  readonly surfaces: readonly CompiledSurfaceDefinition[];
-  readonly url: URL;
-}
 /**
- * RECORD-PARTS-1: how each engine is asked for what it knows of one record.
- * An entry names the sources one read answers; it is asked only when one of
- * them stands on the page. What cannot be read never stops the page.
+ * RECORD-PARTS-1: what the engines know of the record on this page, for the
+ * parts that stand on it and no other. The page names no engine: it takes the
+ * sources out of its layout and asks the shared reading half.
  */
-const PART_READS: readonly {
-  readonly sources: readonly string[];
-  /** Asked by default on a page of fields alone too. */
-  readonly everyPage?: true;
-  read(
-    gateways: SurfaceRuntimeGateways,
-    asked: PartsAsked,
-    /** Whether one of these stands on the page: an engine with several reads
-     * leaves out the ones nobody looks at. */
-    wants: (...sources: readonly string[]) => boolean,
-  ): Promise<readonly RecordPartAnswer[]>;
-}[] = [
-  {
-    sources: [SHARES_SOURCE],
-    everyPage: true,
-    read: async (gateways, { view, page, selected }) => {
-      const answer =
-        selected.length === 1 && !page.archived
-          ? sharesAnswer(
-              await billedSharesTold(
-                view,
-                gateways.unbilledLines,
-                page,
-                selected[0]!,
-              ),
-            )
-          : null;
-      return answer ? [answer] : [];
-    },
-  },
-  {
-    sources: [CHARGE_SOURCE, OVER_BILLED_SOURCE],
-    everyPage: true,
-    read: async (gateways, { view, page, selected, working, surfaces }) => {
-      // One company's figure: with several chosen there is none.
-      const gateway =
-        selected.length <= 1 && !page.archived
-          ? gateways.chargesSoFar
-          : undefined;
-      const quoteQueryId = gateway?.quoteFor(view, page.entityId);
-      if (!gateway || !quoteQueryId || !working) return [];
-      // A figure that cannot be read never takes the record page down.
-      const read = await gateway
-        .read(view, {
-          quoteQueryId,
-          records: [{ recordId: page.recordId, revision: page.revision }],
-          company: working,
-        })
-        .catch(() => null);
-      const charge =
-        read?.status === 'read' ? read.cells[page.recordId] : undefined;
-      const zone =
-        charge?.status === 'charge'
-          ? ((await gateways.pressTold?.zoneOf(view, working)) ?? null)
-          : null;
-      return chargeAnswers(read, page.recordId, {
-        asOf: (instant) => companyMomentWords(instant, zone),
-        credits:
-          charge?.status === 'charge'
-            ? (
-                await openCreditDrafts(
-                  view,
-                  surfaces,
-                  gateways,
-                  charge.creditDrafts,
-                  working,
-                )
-              ).map((record) => ({
-                label: 'Open the drafted credit',
-                opens: { record },
-              }))
-            : [],
-      });
-    },
-  },
-  {
-    // COST-MANY-1: a page of fields alone has the same margin.
-    sources: Object.values(COST_SOURCES).map(({ sourceId }) => sourceId),
-    everyPage: true,
-    read: async (gateways, asked, wants) => {
-      const { view, page, scope, surfaces } = asked;
-      if (!page.costObjectProfitAndLoss) return [];
-      const {
-        invoiced: billed,
-        invoices,
-        posted,
-        margin,
-        linked,
-        ordered: open,
-        orderedLines,
-      } = COST_SOURCES;
-      // Whether anything bills it decides which margin the page has, so every
-      // figure that depends on it asks.
-      const invoiced =
-        scope &&
-        wants(
-          ...[billed, invoices, posted, margin, linked].map(
-            ({ sourceId }) => sourceId,
-          ),
-        )
-          ? await gateways
-              .recordInvoiced?.(view, scope, page)
-              .catch(() => ({ status: 'withheld' }) as const)
-          : undefined;
-      const ordered =
-        scope && wants(open.sourceId, orderedLines.sourceId)
-          ? await gateways
-              .recordOrdered?.(view, scope, page)
-              .catch(() => ({ status: 'withheld' }) as const)
-          : undefined;
-      const linkedFigures =
-        scope && wants(linked.sourceId)
-          ? await gateways.linkedFigures?.(view, scope, page)
-          : undefined;
-      const pageOf = (entityId: string) =>
-        surfaces.find(
-          (surface) =>
-            surface.lifecycle === 'active' &&
-            surface.surfaceRole === 'record' &&
-            surfaceSourceEntityId(view, surface) === entityId,
-        );
-      return costAnswers({
-        record: page,
-        invoiced: invoiced ?? undefined,
-        ordered: ordered ?? undefined,
-        linkedFigures,
-        clocked: asked.composition?.clocked,
-        typeLabel: (entityId) => {
-          const found = pageOf(entityId);
-          return found && entityLabel(found);
-        },
-        linkLabel: (relationId) => relationLabel({ surfaces }, relationId),
-        ownLabel: entityLabel(asked.surface),
-      });
-    },
-  },
-  {
-    sources: [TIME_SOURCE, CORRECTED_SOURCE],
-    read: async (_gateways, { composition }) =>
-      composition?.timeEntries
-        ? timeAnswers(composition.timeEntries.rows, composition.timeEntries)
-        : [],
-  },
-  {
-    sources: [DUE_SOURCE],
-    everyPage: true,
-    read: async (gateways, { view, page, scope }) => {
-      if (!scope || page.archived || !gateways.dueAgain) return [];
-      if (!dueOnType(view, page.entityId)) return [];
-      const due = await gateways.dueAgain.read(view as never, {
-        company: scope,
-        record: { entityId: page.entityId, id: page.recordId },
-      });
-      return due.kind === 'undeclared' ? [] : [dueAnswer(due, page.recordId)];
-    },
-  },
-  {
-    sources: [WHERE_SOURCE, WHO_HAS_SOURCE, STILL_HAS_SOURCE],
-    read: async (gateways, { view, page, scope }) => {
-      const now =
-        scope &&
-        (await gateways
-          .whoHas?.(view, scope, {
-            entityId: page.entityId,
-            recordId: page.recordId,
-          })
-          .catch(() => null));
-      return now ? custodyAnswers(now) : [];
-    },
-  },
-  {
-    sources: [ORDERED_FOR_SOURCE],
-    read: async (gateways, { view, page, scope }) => {
-      const supply =
-        scope &&
-        (await gateways.orderedFor
-          ?.forRecord(view, scope, page)
-          .catch(() => null));
-      const answer =
-        supply &&
-        orderedForAnswer(
-          await supplyForPerson(view, gateways, supply, scope),
-          page,
-        );
-      return answer ? [answer] : [];
-    },
-  },
-  {
-    sources: [HELD_IN_PART_SOURCE],
-    read: async (gateways, { view, page, scope }) => {
-      const lines =
-        scope &&
-        (await gateways.orderedFor
-          ?.heldInPart(view, scope, page)
-          .catch(() => []));
-      return lines && lines.length ? [heldInPartAnswer(lines)] : [];
-    },
-  },
-  {
-    sources: [WITHOUT_ITEM_SOURCE],
-    read: async (gateways, { view, page, scope }) => {
-      const lines =
-        scope &&
-        (await gateways.orderedFor
-          ?.withoutItem?.(view, scope, page)
-          .catch(() => []));
-      return lines && lines.length ? [withoutItemAnswer(lines)] : [];
-    },
-  },
-  {
-    sources: [CHANGES_SOURCE],
-    everyPage: true,
-    read: async (gateways, { view, page, company, url }) => {
-      const { entityId, recordId } = page;
-      if (
-        !gateways.recordChanges ||
-        !changeHistoryOf(view.projections.surface.payload, entityId)
-      )
-        return [];
-      const all = url.searchParams.get(CHANGES_PARAMETER) === 'all';
-      const changes = await gateways
-        .recordChanges(view, company, { entityId, recordId }, all)
-        .catch(() => 'withheld' as const);
-      return changes
-        ? [
-            changesAnswer(
-              changes,
-              (found) =>
-                changeWords(view, found, displayFieldValue, (id) =>
-                  resourceLabel(view, id),
-                ),
-              all,
-            ),
-          ]
-        : [];
-    },
-  },
-];
-
 async function readKnownParts(
   gateways: SurfaceRuntimeGateways,
-  asked: PartsAsked,
+  {
+    surface,
+    surfaces,
+    composition,
+    ...at
+  }: Omit<EngineRecordAt, 'engines' | 'beside' | 'names'> & {
+    readonly surface: CompiledSurfaceDefinition;
+    readonly surfaces: readonly CompiledSurfaceDefinition[];
+    readonly composition: CompositionData | undefined;
+  },
+  /** Only the defaults that stand here, for a page that shows no others. */
+  stands?: 'afterTables',
 ): Promise<readonly RecordPartAnswer[]> {
-  const arranged = arrangedParts(asked.surface);
-  const placed = sourcesOf(
-    (arranged.parts ?? []).filter((part) => partShows(part, asked.page.values)),
+  const page = pageKindOf(surface);
+  return answersOfRecord(
+    {
+      ...at,
+      engines: gateways,
+      beside: {
+        timeEntries: composition?.timeEntries,
+        clocked: composition?.clocked,
+      },
+      names: {
+        own: entityLabel(surface),
+        type: (entityId) => {
+          const found = surfaces.find(
+            (one) =>
+              one.lifecycle === 'active' &&
+              one.surfaceRole === 'record' &&
+              surfaceSourceEntityId(at.view, one) === entityId,
+          );
+          return found && entityLabel(found);
+        },
+        link: (relationId) => relationLabel({ surfaces }, relationId),
+      },
+    },
+    sourcesOf(
+      stands
+        ? defaultPartsFor(page).filter((one) => one.stands === stands)
+        : [
+            ...(page.parts ?? []).filter((part) =>
+              partShows(part, at.record.values),
+            ),
+            ...defaultPartsFor(page),
+          ],
+    ),
   );
-  const standing = sourcesOf(defaultPartsFor(arranged));
-  const wants = (...sources: readonly string[]) =>
-    sources.some((source) => placed.has(source) || standing.has(source));
-  const answers = await Promise.all(
-    PART_READS.filter(({ sources, everyPage }) =>
-      asked.composed || everyPage
-        ? wants(...sources)
-        : sources.some((source) => placed.has(source)),
-    ).map(({ read }) => read(gateways, asked, wants)),
-  );
-  return answers.flat();
-}
-
-/** PART-FOR-JOB-1: offered only to somebody who may make such an order and its
- * lines here; saving it is decided again by those very rights. */
-async function mayMakeOrder(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  orderEntityId: string,
-  company: string,
-): Promise<boolean> {
-  const create = (entityId: string) =>
-    entityId.replace(':entity.', ':operation.') + '_create';
-  return gateways.operationGateway
-    .previewEligibility(
-      view,
-      [create(orderEntityId), create(orderEntityId + '_lines')],
-      company,
-    )
-    .then(
-      (answer) => answer === 'eligible',
-      () => false,
-    );
-}
-
-/** What the page offers beside the figures: an order only to somebody who may
- * make one, "Let go" only to somebody who may release a reservation. */
-async function supplyForPerson(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  supply: RecordSupply,
-  company: string,
-): Promise<RecordSupply> {
-  const offered =
-    supply.offered &&
-    (await mayMakeOrder(view, gateways, supply.orderEntityId, company));
-  if (supply.status === 'withheld') return { ...supply, offered };
-  const lets =
-    supply.lines.some((line) => line.letGo.length) &&
-    (await gateways.operationGateway
-      .previewTaskEligibility(
-        view,
-        [
-          `${supply.orderEntityId.split(':')[0]!}:operation.reservation_release`,
-        ],
-        company,
-      )
-      .then(
-        (answer) => answer === 'eligible',
-        () => false,
-      ));
-  if (lets) return { ...supply, offered };
-  return supply.status === 'ready'
-    ? {
-        ...supply,
-        offered,
-        lines: supply.lines.map((line) => ({ ...line, letGo: [] })),
-      }
-    : {
-        ...supply,
-        offered,
-        lines: supply.lines.map((line) => ({ ...line, letGo: [] })),
-      };
 }
 
 async function documentEditorPage(
@@ -2441,9 +2117,21 @@ async function documentEditorPage(
             status: 'READY',
             records: [page.record],
             composition: data,
-            known: data.timeEntries
-              ? timeAnswers(data.timeEntries.rows, data.timeEntries)
-              : [],
+            known: await readKnownParts(
+              gateways,
+              {
+                view,
+                record: page.record,
+                company: scope,
+                companies: scope ? [scope] : [],
+                working: scope,
+                query: url.searchParams,
+                surface: recordSurface,
+                surfaces,
+                composition: data,
+              },
+              'afterTables',
+            ),
           },
           slot: recordSurface.slots[0]!,
           surface: recordSurface,
@@ -4106,23 +3794,14 @@ async function renderSurfaceRuntimeWithDataInContext(
         const known = await readKnownParts(gateways, {
           view,
           surface: selection.selected,
-          page: data.records[0],
-          composed: selection.selected.composition !== undefined,
-          composition: data.composition,
           surfaces: selection.surfaces,
-          scope: compositionScope,
-          company:
-            compositionScope ??
-            legalEntitySelection[0] ??
-            entry?.selected ??
-            null,
-          selected: legalEntitySelection,
+          composition: data.composition,
+          record: data.records[0],
+          company: compositionScope,
+          companies: legalEntitySelection,
           working:
-            legalEntitySelection[0] ??
-            entry?.selected ??
-            workspaceContext?.selectedRecordId ??
-            null,
-          url,
+            entry?.selected ?? workspaceContext?.selectedRecordId ?? null,
+          query: url.searchParams,
         });
         if (known.length) data = { ...data, known };
       }
@@ -11412,7 +11091,7 @@ async function checkRoute(
 
 /** BATCH-268: a link to each drafted credit the words beside it name, for who
  * may read it; nobody else learns that there is one to open. */
-async function openCreditDrafts(
+async function creditDraftsShown(
   view: RuntimeViewContract.RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
   gateways: SurfaceRuntimeGateways,
@@ -11436,11 +11115,24 @@ async function openCreditDrafts(
       open.push(draft);
   return open;
 }
+/** The drafted credits among these that this person may open. */
+export const openCreditDrafts = (
+  { view, engines }: EngineRecordAt,
+  drafts: Parameters<typeof creditDraftsShown>[3],
+  company: string,
+) =>
+  creditDraftsShown(
+    view,
+    readCompiledSurfaceManifest(view).surfaces,
+    engines as SurfaceRuntimeGateways,
+    drafts,
+    company,
+  );
 async function creditDraftLinks(
-  ...asked: Parameters<typeof openCreditDrafts>
+  ...asked: Parameters<typeof creditDraftsShown>
 ): Promise<string> {
   const [view, surfaces, , , company] = asked;
-  return (await openCreditDrafts(...asked))
+  return (await creditDraftsShown(...asked))
     .flatMap(({ entityId, recordId }) => {
       const surface = surfaces.find(
         (s) =>
@@ -15945,7 +15637,7 @@ function renderSelectedSurface(
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + renderDefaultParts({ data, legalEntitySelection, slot: selected.slots[index], surface: selected, surfaces, view }, 'top') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.

@@ -13,7 +13,7 @@ import { z } from 'zod';
 const id = z.string().min(1).max(512);
 const words = z.string().trim().min(1).max(240);
 export const PART_ID = /^part\/[0-9a-f-]{36}$/u;
-export const MAX_PARTS = 24;
+export const MAX_PARTS = 40;
 export const PartShowSchema = z.enum(['sentence', 'table', 'figures']);
 
 export const RecordPartEntrySchema = z.strictObject({
@@ -42,12 +42,23 @@ export const RecordPartSchema = z.strictObject({
 export type RecordPartEntry = z.infer<typeof RecordPartEntrySchema>;
 export type RecordPart = z.infer<typeof RecordPartSchema>;
 
-/** The parts of one layout. A company that never arranged one has neither. */
+/** The parts of one layout; absent until its company arranges one. From then
+ * on the page shows these and no other: nothing comes to it by itself. */
 export interface ArrangedParts {
   readonly parts?: readonly RecordPart[] | undefined;
-  /** Sources the company took off this page. */
-  readonly partsOff?: readonly string[] | undefined;
 }
+/**
+ * What a record page still draws by hand, as members a company places its
+ * parts around. They have no other place in a layout, and only in one that
+ * holds parts.
+ */
+export const HAND_MADE_MEMBERS = [
+  { id: 'page/notices', label: 'Notices with a button of their own' },
+  { id: 'page/files', label: 'Pictures, files and inquiries' },
+] as const;
+export const [NOTICES_MEMBER, FILES_MEMBER] = HAND_MADE_MEMBERS.map(
+  ({ id: member }) => member,
+) as [string, string];
 export const sourcesOf = (
   parts: readonly { readonly entries: readonly RecordPartEntry[] }[],
 ) =>
@@ -58,13 +69,16 @@ export const holdsParts = (surfaces: readonly object[]) =>
   surfaces.some((surface) =>
     (
       surface as { layouts?: readonly { readonly body: ArrangedParts }[] }
-    ).layouts?.some(({ body }) => body.parts ?? body.partsOff),
+    ).layouts?.some(({ body }) => body.parts),
   );
 
 // ---- What an engine answers for one record ----
 
 export interface PartCell {
   readonly text: string;
+  /** The value itself where the words say it another way: a day as
+   * `YYYY-MM-DD`, an exact number, a moment. */
+  readonly value?: string;
   /** The record it names, where this person may open it. */
   readonly record?: { readonly entityId: string; readonly recordId: string };
 }
@@ -91,6 +105,11 @@ export interface PartWay {
 }
 export interface RecordPartAnswer {
   readonly source: string;
+  /**
+   * `withheld`: a right is missing. `unread`: it could not be read now. Said
+   * in the same words whether there is something or not, and never as nothing.
+   */
+  readonly state?: 'withheld' | 'unread';
   /** Every column this answer speaks of, in the engine's own order. */
   readonly columns: readonly {
     readonly columnId: string;
@@ -113,6 +132,12 @@ export interface RecordPartAnswer {
   readonly say: readonly string[];
   readonly ways?: readonly PartWay[];
 }
+
+export const PART_STATE_WORDS = {
+  withheld: 'Not shown to you.',
+  unread: 'This could not be read just now. Open the page again.',
+} as const;
+export const CELL_NOT_SHOWN: PartCell = { text: 'Not shown to you' };
 
 /** Whether a part shows for a record that holds these values. A stage's ID is
  * the value of the record's own stage field, whatever that field is called. */

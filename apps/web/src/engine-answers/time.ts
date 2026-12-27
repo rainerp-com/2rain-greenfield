@@ -1,0 +1,121 @@
+import {
+  hours,
+  wallDay,
+  wallTime,
+  type TimeEntryRowView,
+} from '../time-clock.js';
+import {
+  TIME_VERSION_WORDS,
+  timeSpanWords,
+  type CorrectedEntryView,
+} from '../time-correction.js';
+import {
+  CORRECTED_COLUMNS,
+  CORRECTED_SOURCE,
+  TIME_COLUMNS,
+  TIME_SOURCE,
+} from '../../../../packages/canonical-model/src/time-entries-source.js';
+import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
+import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+import { named, row } from './rows.js';
+
+const at = (instant: string, zone: string | null) =>
+  `${wallDay(instant, zone)} ${wallTime(instant, zone)}`;
+/** TIME-CLOCK §6.3: the time recorded on this record; `null`: it could not be
+ * read. The hours are told to who may read time, with or without its cost. */
+export function timeAnswers(
+  entries: readonly TimeEntryRowView[] | null,
+  /** CLOCK-FIX-1: the page where an entry is put right, and what was. */
+  put: {
+    readonly correct?: Readonly<Record<string, string>>;
+    readonly corrected?: readonly CorrectedEntryView[];
+  } = {},
+): readonly RecordPartAnswer[] {
+  const base = { source: TIME_SOURCE, columns: named(TIME_COLUMNS) };
+  if (entries === null)
+    return [{ ...base, rows: [], say: ['Time could not be read. Try again.'] }];
+  const corrected = put.corrected ?? [];
+  return [
+    {
+      ...base,
+      rows: entries.map((one) => {
+        const from = wallTime(one.startedAt, one.zone);
+        const nextDay =
+          one.endedAt &&
+          wallDay(one.endedAt, one.zone) !== wallDay(one.startedAt, one.zone);
+        return {
+          ...row(TIME_COLUMNS, one.entryId, [
+            one.personName,
+            one.workDay,
+            from,
+            one.endedAt
+              ? `${wallTime(one.endedAt, one.zone)}${nextDay ? ' +1 day' : ''}`
+              : '',
+            one.seconds === null ? '' : hours(one.seconds),
+            one.state === 'open' ? `Open since ${from}` : 'Closed',
+            one.marks.join(' · '),
+            one.note ?? '',
+          ]),
+          ...(put.correct && {
+            ways: [
+              {
+                label: 'Correct',
+                about: `Correct the time of ${one.personName}, ${one.workDay}`,
+                opens: {
+                  address: { ...put.correct, correctTime: one.entryId },
+                },
+              },
+            ],
+          }),
+        };
+      }),
+      say: entries.length ? [] : ['No time recorded yet.'],
+    },
+    ...(corrected.length
+      ? [
+          {
+            source: CORRECTED_SOURCE,
+            columns: named(CORRECTED_COLUMNS),
+            rows: corrected.flatMap((entry) =>
+              entry.revisions.map((one, k) =>
+                row(
+                  CORRECTED_COLUMNS,
+                  `${entry.entryId}:${String(one.revision)}`,
+                  [
+                    k ? '' : entry.personName,
+                    TIME_VERSION_WORDS[one.cause],
+                    one.cause === 'void'
+                      ? 'Removed; it counts nowhere any more'
+                      : timeSpanWords(
+                          one.startedAt,
+                          one.endedAt,
+                          one.zone,
+                          one.seconds,
+                        ),
+                    one.by,
+                    at(one.at, one.zone),
+                    one.reason ?? '',
+                  ],
+                ),
+              ),
+            ),
+            say: [],
+          },
+        ]
+      : []),
+  ];
+}
+
+registerEngineSourceReader({
+  provider: 'northstar.time',
+  recordSources: [TIME_SOURCE, CORRECTED_SOURCE],
+  // The page reads the entries with the record: its Tasks need them too.
+  record: ({ beside }) => {
+    const entries = beside.timeEntries as
+      | (Parameters<typeof timeAnswers>[1] & {
+          readonly rows: Parameters<typeof timeAnswers>[0];
+        })
+      | undefined;
+    return Promise.resolve(entries ? timeAnswers(entries.rows, entries) : []);
+  },
+});
