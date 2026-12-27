@@ -38,8 +38,8 @@ export const LEDGER_STYLES = `
 .report-chart ul{list-style:none;margin:0;padding:0}.report-chart li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.1rem .75rem;padding:.3rem 0;overflow-wrap:anywhere}.report-chart li>span:nth-child(2){text-align:end;font-variant-numeric:tabular-nums}.report-chart li>svg{grid-column:1/-1;width:100%;height:12px;border-block-end:1px solid var(--rule)}
 .report-chart rect,.report-chart circle{fill:var(--accent)}.report-chart>svg{display:block;width:100%;max-width:40rem;height:auto}.report-chart polyline{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.report-chart circle{stroke:var(--sheet);stroke-width:2}.report-chart-zero{stroke:var(--field-border);stroke-width:1}
 .report-chart polygon{fill:var(--accent);opacity:.12}.report-chart circle:hover{r:6}.report-chart li:hover>svg>rect{fill:var(--accent-hover)}
-.report-with-chart[data-wide]{grid-template-columns:minmax(0,1fr)}.report-chart a{color:inherit;text-decoration:none}.report-chart a:is(:hover,:focus-visible){text-decoration:underline}.report-chart svg a:focus-visible{outline:2px solid var(--focus-ring-surface);outline-offset:1px}
-.report-chart li[data-chart-stack]{padding:.4rem 0}.report-chart li[data-chart-stack]>svg{height:20px;border:0}.report-chart li[data-chart-stack] rect{stroke:var(--sheet);stroke-width:2}.report-chart li[data-chart-stack]>svg:hover rect{opacity:.45}.report-chart li[data-chart-stack]>svg rect:hover,.report-chart li[data-chart-stack]>svg a:focus-visible rect{opacity:1}
+.report-with-chart[data-wide]{grid-template-columns:minmax(0,1fr)}.report-chart a{color:inherit;text-decoration:none}.report-chart a:is(:hover,:focus){text-decoration:underline}
+.report-chart li[data-chart-stack]{padding:.4rem 0}.report-chart li[data-chart-stack]>svg{height:20px;border:0}.report-chart li[data-chart-stack] rect{stroke:var(--sheet);stroke-width:2}.report-chart li[data-chart-stack]>svg:hover rect{opacity:.45}.report-chart li[data-chart-stack]>svg rect:hover,.report-chart li[data-chart-stack]>svg a:focus rect{opacity:1}
 .report-chart [data-series="1"]{fill:var(--series-1);--key:var(--series-1)}.report-chart [data-series="2"]{fill:var(--series-2);--key:var(--series-2)}.report-chart [data-series="3"]{fill:var(--series-3);--key:var(--series-3)}.report-chart [data-series="4"]{fill:var(--series-4);--key:var(--series-4)}.report-chart [data-series="5"]{fill:var(--series-5);--key:var(--series-5)}.report-chart [data-series=rest]{fill:var(--series-rest);--key:var(--series-rest)}
 .report-chart li[data-chart-stack]:hover>svg>rect[data-series],.report-chart li[data-chart-stack]:hover>svg>a>rect[data-series]{fill:var(--key)}
 .report-chart ul.report-chart-key{display:flex;flex-wrap:wrap;gap:.25rem 1rem;margin-bottom:.5rem}.report-chart .report-chart-key li{display:flex;align-items:center;gap:.4rem;padding:0;font-size:var(--t-small);color:var(--ink-2)}.report-chart-key li::before{content:"";width:10px;height:10px;border-radius:3px;background:var(--key)}
@@ -1319,13 +1319,14 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-display fieldset{display:grid;gap:2px;max-height:min(50vh,360px);margin:0;padding:0;border:0;overflow:auto}
 .list-display legend{padding:0 0 4px;font-size:var(--t-small);color:var(--muted)}
 .list-display fieldset label{display:flex;align-items:center;gap:8px;min-height:30px}
+.list-display__always{display:flex;align-items:baseline;gap:6px;margin:0;padding:4px 0}.list-display__always span{color:var(--muted);font-size:var(--t-small)}
 .list-display__actions{display:flex;gap:8px}
 .data-table-wrap .list-group th{padding-block:10px 6px;border-bottom:1px solid var(--rule-2);background:var(--sunk);color:var(--ink);font-size:var(--t-small);font-weight:600;text-align:left;text-transform:none;letter-spacing:0}
 .list-group__name[data-status-role]::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:currentColor}
 .list-group__name[data-status-role=success]::before{background:var(--success)}.list-group__name[data-status-role=attention]::before{background:var(--attention)}.list-group__name[data-status-role=blocked]::before{background:var(--blocked)}.list-group__name[data-status-role=inProgress]::before{background:var(--accent)}
 .list-group__count{margin-left:6px;color:var(--muted);font-weight:500}
 .cell-edit{display:inline-block;min-width:3ch;padding:2px 6px;margin:-3px -7px;border:1px solid transparent;border-radius:var(--r-sm);color:inherit;text-decoration:none}
-.cell-edit:hover,.cell-edit:focus-visible{border-color:var(--field-border);background:var(--sheet)}
+.cell-edit:is(:hover,:focus){border-color:var(--field-border);background:var(--sheet)}
 td[data-cell-typing] :is(input,select){width:100%;min-width:9ch;height:32px;min-height:32px;padding:0 8px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit}
 td[data-cell-typing][data-cell-kind=number] input{text-align:right}
 td[data-cell-typing] .form-empty-intent{display:none}
@@ -1533,7 +1534,7 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .form-field [data-date-time-field]~select{margin-top:6px}
 .form-field label>[data-address-editor]~details::details-content{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:10px 18px;padding-top:6px}
 .form-field label>[data-address-editor]~details>label:has(textarea){grid-column:1/-1}
-.form-field>.form-empty-intent:not([open])>summary:not(:hover,:focus-visible){color:var(--muted)}
+.form-field>.form-empty-intent:not([open])>summary:not(:hover,:focus){color:var(--muted)}
 .composition-rail>[data-composition-rail]{box-shadow:none}
 .composition-rail>[data-composition-rail][data-resolution=empty]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:10px}
 /* A slot with nothing to say yet adds no gap of its own. */

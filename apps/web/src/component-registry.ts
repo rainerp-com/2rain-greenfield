@@ -10808,8 +10808,10 @@ function listDisplayControl(
       : ''
   }<fieldset><legend>Columns</legend>${offered
     .map((column) => {
-      const title = column.role === 'title';
-      return `<label><input type="checkbox" name="column" value="${escapeHtml(column.columnId)}" aria-label="${escapeHtml(`Show ${column.label}`)}"${title || shown.includes(column) ? ' checked' : ''}${title ? ' disabled' : ''}> ${escapeHtml(column.label)}</label>`;
+      // The title always shows, so it is said and not drawn as a dead tick.
+      if (column.role === 'title')
+        return `<p class="list-display__always">${escapeHtml(column.label)} <span>always shows</span></p>`;
+      return `<label><input type="checkbox" name="column" value="${escapeHtml(column.columnId)}" aria-label="${escapeHtml(`Show ${column.label}`)}"${shown.includes(column) ? ' checked' : ''}> ${escapeHtml(column.label)}</label>`;
     })
     .join(
       '',
