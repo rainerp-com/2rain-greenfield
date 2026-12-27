@@ -736,9 +736,10 @@ export function publicImportFailure(error: unknown) {
 
 export async function boundedImportAttempt<T>(
   run: (onEvaluated: (row: number) => void) => Promise<T>,
+  milliseconds = 5000,
 ) {
   const parent = requestDeadline.getStore();
-  const end = performance.now() + 5000;
+  const end = performance.now() + milliseconds;
   let lastRow = 0;
   const timeout = () =>
     new RecordImportRefusal('import.timeout', undefined, undefined, lastRow);

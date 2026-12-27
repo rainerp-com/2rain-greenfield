@@ -87,6 +87,7 @@ import {
 } from './record-import-rehearsal.js';
 import {
   commitRecordWrites,
+  FILE_IMPORT_ATTEMPT_LIMITS,
   recordWriterRequestKey,
   rehearseRecordWrites,
   withRecordWriterChildRequest,
@@ -924,26 +925,29 @@ export function recordFileImport(
     const attempt = randomUUID();
     const before = await addedBefore(view, t, csv);
     const links = await linksOf(view, t, csv, choices);
-    return boundedImportAttempt((onEvaluated) =>
-      rehearseRecordWrites(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        attempt,
-        (client) =>
-          evaluate(
-            client,
-            'rehearsal',
-            view,
-            t,
-            csv,
-            choices,
-            file,
-            before,
-            links,
-            attempt,
-            onEvaluated,
-          ),
-      ),
+    return boundedImportAttempt(
+      (onEvaluated) =>
+        rehearseRecordWrites(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          attempt,
+          (client) =>
+            evaluate(
+              client,
+              'rehearsal',
+              view,
+              t,
+              csv,
+              choices,
+              file,
+              before,
+              links,
+              attempt,
+              onEvaluated,
+            ),
+          FILE_IMPORT_ATTEMPT_LIMITS,
+        ),
+      FILE_IMPORT_ATTEMPT_LIMITS.totalMs,
     );
   }
 
@@ -1001,59 +1005,62 @@ export function recordFileImport(
       try {
         const before = await addedBefore(view, t, csv);
         const links = await linksOf(view, t, csv, choices);
-        committed = await boundedImportAttempt((onEvaluated) =>
-          commitRecordWrites(
-            pool,
-            trustedContextForRequestRuntimeView(view),
-            attempt,
-            async (client) => {
-              const now = await evaluate(
-                client,
-                'commit',
-                view,
-                t,
-                csv,
-                choices,
-                file,
-                before,
-                links,
-                attempt,
-                onEvaluated,
-              );
-              // Every row, count, refusal and total must be the one the
-              // person confirmed; anything else rolls all of it back.
-              if (
-                !now.terms ||
-                !timingSafeEqual(
-                  Buffer.from(supplied, 'hex'),
-                  token(view, t, now.terms),
-                )
-              )
-                throw new ConfirmedCheckChanged();
-              // Which file each record came from, kept with the records.
-              await client.query(
-                'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6)',
-                [
+        committed = await boundedImportAttempt(
+          (onEvaluated) =>
+            commitRecordWrites(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+              attempt,
+              async (client) => {
+                const now = await evaluate(
+                  client,
+                  'commit',
+                  view,
+                  t,
+                  csv,
+                  choices,
+                  file,
+                  before,
+                  links,
                   attempt,
-                  t.input.entityId,
-                  t.owned ? t.input.company : null,
-                  file.name,
-                  csv.sha256,
-                  JSON.stringify(
-                    now.ids.flatMap(({ id, row }) => [
-                      { e: t.input.entityId, r: id, n: row },
-                      ...(file.kinds ?? []).map((kind) => ({
-                        e: t.part.companion!.entityId,
-                        r: kindRecordId(id, kind),
-                        n: row,
-                      })),
-                    ]),
-                  ),
-                ],
-              );
-              return now;
-            },
-          ),
+                  onEvaluated,
+                );
+                // Every row, count, refusal and total must be the one the
+                // person confirmed; anything else rolls all of it back.
+                if (
+                  !now.terms ||
+                  !timingSafeEqual(
+                    Buffer.from(supplied, 'hex'),
+                    token(view, t, now.terms),
+                  )
+                )
+                  throw new ConfirmedCheckChanged();
+                // Which file each record came from, kept with the records.
+                await client.query(
+                  'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6)',
+                  [
+                    attempt,
+                    t.input.entityId,
+                    t.owned ? t.input.company : null,
+                    file.name,
+                    csv.sha256,
+                    JSON.stringify(
+                      now.ids.flatMap(({ id, row }) => [
+                        { e: t.input.entityId, r: id, n: row },
+                        ...(file.kinds ?? []).map((kind) => ({
+                          e: t.part.companion!.entityId,
+                          r: kindRecordId(id, kind),
+                          n: row,
+                        })),
+                      ]),
+                    ),
+                  ],
+                );
+                return now;
+              },
+              FILE_IMPORT_ATTEMPT_LIMITS,
+            ),
+          FILE_IMPORT_ATTEMPT_LIMITS.totalMs,
         );
       } catch (error) {
         try {

@@ -26,6 +26,7 @@ Left out: the assistant's part (the brief forbids it); the "$" question, since t
 - A file of customers and suppliers asks once which they are; each gets that role beside the record in the same step. Both lists need the right to add roles.
 - A record moved to another step since counts as used; a file on it too.
 - 100 rows, 64 columns, 256 KB a file; four files are read at once by one server. An import goes back in parts of 20, each whole or not at all; a press that is stopped says so.
+- The check and the saving of a file have 15 seconds, not the 5 of an import job, whose limit is unchanged: a hundred rows took about four here, and a busy server refused them.
 - One currency for each column of a file: rows in another are refused and come back as a file.
 
 ## Where it meets others
