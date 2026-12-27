@@ -7,15 +7,13 @@
  * boats, and nothing is done through a service in between.
  */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import test from 'node:test';
-
-import { chromium } from '@playwright/test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { DUE_NS as NS, dueRelease } from '../helpers/due-fixture.js';
 import { plusDays } from '../helpers/due-world.js';
+import { clicksOn } from '../helpers/happened-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -60,15 +58,8 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
         port: 0,
         tenantSlug: 'source-list-clicks',
       });
-      const browser = await chromium.launch({
-        ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
-      });
+      const { o, page, close } = await clicksOn(app.baseUrl);
       try {
-        const context = await browser.newContext();
-        await context.addCookies([
-          { name: 'northstar-demo-actor', value: 'manager', url: app.baseUrl },
-        ]);
-        const page = await context.newPage();
         page.setDefaultTimeout(20_000);
         const today = new Intl.DateTimeFormat('en-CA', {
           timeZone: 'America/Edmonton',
@@ -133,6 +124,13 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
         };
         const fromMenu = async (name: string) => {
           await page.goto(app.baseUrl);
+          // Its groups are folded, except the first.
+          await page
+            .locator('nav[data-nav-memory] details')
+            .evaluateAll((groups) => {
+              for (const group of groups)
+                (group as HTMLDetailsElement).open = true;
+            });
           await page
             .getByRole('navigation', { name: 'Release navigation' })
             .getByRole('link', { name, exact: true })
@@ -146,7 +144,8 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
           );
         const heads = async () =>
           (await page.locator('main table thead th').allInnerTexts())
-            .map((head) => head.trim())
+            // The rest is how it sorts, for a screen reader.
+            .map((head) => head.split('\n')[0]!.trim())
             .filter(Boolean);
 
         await t.test('three hulls, each promised for a day', async () => {
@@ -181,7 +180,7 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
           await form()
             .getByLabel('Sort by', { exact: true })
             .selectOption({ label: 'Days late' });
-          await condition(1, 'Days late', 'more than', '6');
+          await condition(1, 'Days late', 'is more than …', '6');
           const review = await ship();
           assert.match(review, /A new list, "Hulls overdue", in the menu/u);
           assert.match(review, /Days late is more than 6/u);
@@ -206,7 +205,7 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
             await form().getByLabel('Name of the list').fill('Behind');
             await form().getByLabel('View name').fill('Any day');
             await columns('Name', 'Due', 'Days late');
-            await condition(1, 'Days late', 'more than', '0');
+            await condition(1, 'Days late', 'is more than …', '0');
             await ship();
             await fromMenu('Behind');
             assert.deepEqual(await heads(), ['Name', 'Due', 'Days late']);
@@ -230,7 +229,7 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
             .getByLabel('Order', { exact: true })
             .first()
             .selectOption({ label: 'Descending' });
-          await condition(1, 'Days late', 'more than', '0');
+          await condition(1, 'Days late', 'is more than …', '0');
           await ship();
           await page.goto(`${app.baseUrl}/?surface=${NS}:surface.${HULL}_list`);
           await page
@@ -240,7 +239,7 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
           await page.waitForLoadState('load');
           assert.deepEqual(
             (await rows()).map((row) =>
-              row.replace(/ (?:Open|Launch).*$/u, ''),
+              row.replace(/^Select Hull .*? (?=\w+ \w+ \d+)/u, ''),
             ),
             ['Blue Gull 31', 'Old Tern 1'],
           );
@@ -254,13 +253,9 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
               .first()
               .click();
             await page.waitForLoadState('load');
-            await page.getByRole('link', { name: 'Launch' }).first().click();
-            await page.waitForLoadState('load');
-            const confirm = page.getByRole('button', {
-              name: /^(?:Confirm|Launch)/u,
-            });
-            await confirm.first().click();
-            await page.waitForLoadState('load');
+            await o.press('Launch');
+            for (const step of ['Review Launch', 'Confirm Launch'])
+              if ((await o.text()).includes(step)) await o.press(step);
             await fromMenu('Behind');
             assert.deepEqual(
               (await rows()).map((row) => row.split(' ')[0]),
@@ -269,7 +264,7 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
           },
         );
       } finally {
-        await browser.close();
+        await close();
         await app.close();
       }
     },

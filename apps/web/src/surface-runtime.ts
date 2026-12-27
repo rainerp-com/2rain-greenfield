@@ -9645,7 +9645,7 @@ async function repeatingJournalsPage(
                 ? `<p>Each becomes one journal draft with these lines. Nothing is posted.</p><p><button type="submit" name="${BOOKS_STEP}" value="make">${shown.length === 1 ? 'Make this draft' : `Make these ${String(shown.length)} drafts`}</button></p></form>`
                 : '<p>You may read this page but not make a journal draft.</p>'
             }`
-          : '<p>No month stands ready.</p>',
+          : '<p>No month is due that is not made already.</p>',
       )}${running.length ? booksPanel('Prepared by itself', booksList(running)) : ''}${booksPanel(
         'What is set up',
         now.repeats.length

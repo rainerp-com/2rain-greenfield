@@ -1109,6 +1109,12 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
               const erpUrl = `http://127.0.0.1:${String((erp.address() as AddressInfo).port)}`;
               await page.goto(erpUrl + '/');
               await page
+                .locator('nav[data-nav-memory] details')
+                .evaluateAll((groups) => {
+                  for (const group of groups)
+                    (group as HTMLDetailsElement).open = true;
+                });
+              await page
                 .getByRole('navigation', { name: 'Release navigation' })
                 .getByRole('link', { name: 'Links to send again' })
                 .first()
