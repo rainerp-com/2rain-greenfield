@@ -1,6 +1,6 @@
 # SMART-LIST-1 — a list that knows what is due or waiting
 
-Status: BUILDING
+Status: BUILDING (code final, in review)
 CI tier: pull request
 
 RULE ZERO: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a
@@ -83,7 +83,6 @@ gets neither the column nor a view that filters by it.
 Code final. Slices 1 to 4 and points 32, 34, 36, 42, 43, 46, 47, 54 of BATCH-283 are in it; the open slices are named above.
 Green: tsc, eslint, 267 web contracts, the 119 nearest unit files (one red, on the base too), all other unit files at e435c51566 (its two reds are
 cured). On PostgreSQL every file named here and those of the pages it touched, each since its code last changed; 10,000 due records 750 to 907 ms.
-Controls red as they should be: sl1-written-when-drafted, -hidden-amount-is-not-there, -part-without-a-right, -links-need-the-right-to-send,
--a-sum-for-each-currency, small-gaps-271-view-part-closed, rc2-reader-floor, first-page-late-hidden-name, -hidden-date, -not-all, -no-guess,
--own-records-only. Running once more: sl1-the-assistant-asks-the-source, -ready-says-all-it-rests-on, -a-share-is-not-the-whole,
-first-page-late-one-bound, due-every-list-asked, due-new-meter-twice-said.
+Controls red as they should be, each run at the code as it is: the eight of this packet; of the moved ones first-page-late-hidden-name, -hidden-date,
+-not-all, -no-guess, -own-records-only, -one-bound, due-every-list-asked, due-new-meter-twice-said, small-gaps-271-view-part-closed; rc2-reader-floor.
+Before the last rework, not since: first-page-late-clock, -today-apart, -needs-closed-days. Nothing runs. Next: the review's answer.
