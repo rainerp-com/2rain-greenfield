@@ -425,7 +425,11 @@ export const reviewPairs = (
 ): string =>
   `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${h(columns[at] ?? '')}">${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
-export { displayFieldValue, logicalSuffix } from './field-value-format.js';
+export {
+  displayFieldValue,
+  logicalSuffix,
+  presentedField,
+} from './field-value-format.js';
 
 const compositionMessage = (
   code: Extract<SurfaceMessageCode, `COMPOSITION_${string}`>,

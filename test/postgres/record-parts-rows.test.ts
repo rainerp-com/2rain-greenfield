@@ -14,11 +14,13 @@ import {
   pagePartAnswers,
   shownParts,
 } from '../../apps/web/src/page-part-answers.js';
+import { pageReadsOf } from '../../apps/web/src/surface-runtime.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import {
   STEP_DUE,
   STEP_DUE_SOURCE,
 } from '../../packages/canonical-model/src/step-deadline-source.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import type { RecordPart } from '../../packages/canonical-model/src/index.js';
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
@@ -112,6 +114,14 @@ before(async () => {
   await w.today('2026-12-10');
 });
 
+/** What a page hands in: these entries need its names and its way to write. */
+const reads = (view: RequestRuntimeView) =>
+  pageReadsOf(
+    view,
+    w.world.runtime as never,
+    { entityId: entity(JOB), recordId: 'any', values: {} } as never,
+    COMPANY,
+  );
 /** What the part says to this person of one record, by its columns. */
 const told = (who: FirstPageWorld['ana'], local: string, recordId: string) =>
   w.run(who.actor, async (view) => {
@@ -121,6 +131,7 @@ const told = (who: FirstPageWorld['ana'], local: string, recordId: string) =>
         view,
         company: COMPANY,
         children: [],
+        page: reads(view),
         record: {
           entityId: entity(local),
           recordId,
@@ -241,6 +252,7 @@ test('a condition by the company’s own day decides which record has the part',
             view,
             company: COMPANY,
             children: [],
+            page: reads(view),
             record: {
               entityId: entity(JOB),
               recordId: 'any',
@@ -275,6 +287,7 @@ test('an amount goes with its currency: whoever may not see the one is told so o
           view,
           company: COMPANY,
           children: [],
+          page: reads(view),
           record: {
             entityId: entity(QUOTE),
             recordId: 'any',

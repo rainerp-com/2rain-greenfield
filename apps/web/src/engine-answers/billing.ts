@@ -23,7 +23,6 @@ import { composed } from './composed.js';
 import { named, row } from './rows.js';
 import { billedSharesTold } from '../bill-stage-words.js';
 import { companyMomentWords } from '../../../../packages/runtime/src/company-time.js';
-import { openCreditDrafts } from '../surface-runtime.js';
 
 /** RUNNING-CHARGE-2: what the price rules have charged of this record so far.
  * `null`: it could not be read now. */
@@ -152,7 +151,7 @@ registerEngineSourceReader({
       ? ((await pressTold?.zoneOf(view, company)) ?? null)
       : null;
     const drafts = charge
-      ? await openCreditDrafts(at, charge.creditDrafts, company)
+      ? await at.page.openDrafts(charge.creditDrafts, company)
       : [];
     return [
       ...found,

@@ -6,7 +6,10 @@ import { renderKnownPart } from '../../apps/web/src/component-registry.js';
 import '../../apps/web/src/engine-answers/index.js';
 import { linkedStepsAnswer } from '../../apps/web/src/engine-answers/presses.js';
 import { recordTypeLabel } from '../../apps/web/src/surface-composition.js';
-import type { SurfaceRuntimeGateways } from '../../apps/web/src/surface-runtime.js';
+import {
+  pageForEngines,
+  type SurfaceRuntimeGateways,
+} from '../../apps/web/src/surface-runtime.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   answersOfRecord,
@@ -117,7 +120,8 @@ export async function linkedStepsHtml(
     view,
     record: { entityId, recordId },
     company,
-    gateways,
+    operationGateway: gateways.operationGateway,
+    page: pageForEngines(view, gateways as SurfaceRuntimeGateways),
     names: {
       own: 'Record',
       type: (id) => recordTypeLabel(view, id),
