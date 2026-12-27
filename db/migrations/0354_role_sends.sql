@@ -623,6 +623,150 @@ $$;
 REVOKE ALL ON FUNCTION platform.contact_record_activity(uuid,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.contact_record_activity(uuid,text,uuid) TO north_star_runtime;
 
+-- 0130's parties of a receipt: the company by the name its papers print, where
+-- the link was sent by the tick, which reads no company.
+CREATE OR REPLACE FUNCTION platform.signature_parties(t uuid,e uuid,co uuid,entity text,record_key uuid,release uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE master text; app jsonb:=platform.document_app(t,e,release); caption text; BEGIN
+  SELECT value->>'entityId' INTO master FROM jsonb_array_elements(platform.document_storage(t,e)->'entities') WHERE value ? 'legalEntityMaster';
+  caption:=platform.contact_record_caption(t,e,co,entity,record_key,release);
+  RETURN jsonb_build_object(
+    'company',jsonb_build_object('id',co::text,'legalName',coalesce(platform.contact_record_caption(t,e,co,master,co,release),
+      (SELECT p.name FROM platform.document_paper_company(co::text,entity) p),co::text)),
+    'record',jsonb_build_object('entityId',entity,'recordId',record_key::text,'displayId',coalesce(caption,record_key::text),
+      'label',coalesce((SELECT value->>'label' FROM jsonb_array_elements(app->'entities') WHERE value->>'entityId'=entity),entity))); END $$;
+
+-- 0237's receipt, with the signer's name as the sender of the link sees it.
+CREATE OR REPLACE FUNCTION platform.signature_sign_body(g platform.contact_grants,o platform.signature_obligations,c platform.signature_challenges,
+  cer platform.contact_ceremonies,capture text,occurred text,outcome uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE app jsonb:=platform.document_app(g.tenant_id,g.environment_id,g.release_id); link jsonb; slot jsonb; signer jsonb;
+  v platform.document_versions; blob_length integer; served timestamptz; root text; a platform.contact_accounts; caption text; key bytea; parties jsonb; BEGIN
+  SELECT value INTO link FROM jsonb_array_elements(app->'customerLinks') WHERE value->>'definitionId'=g.definition_id;
+  slot:=platform.signature_slot(app,o.field_id);
+  SELECT value INTO signer FROM jsonb_array_elements(slot->'signers') WHERE (value->>'position')::int=c.position;
+  SELECT * INTO v FROM platform.document_versions x WHERE (x.tenant_id,x.environment_id,x.version_id)=(g.tenant_id,g.environment_id,o.version_id);
+  SELECT b.byte_length INTO blob_length FROM platform.document_blobs b WHERE (b.tenant_id,b.environment_id,b.owner_scope,b.digest)=
+    (g.tenant_id,g.environment_id,g.company_id::text,o.digest);
+  SELECT x.occurred_at INTO served FROM platform.contact_access_events x WHERE x.event_id=c.disclose_event_id;
+  SELECT r.content_hash INTO root FROM platform.tenant_releases r WHERE (r.tenant_id,r.environment_id,r.release_id)=(g.tenant_id,g.environment_id,g.release_id);
+  SELECT * INTO a FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=(g.tenant_id,g.environment_id,g.company_id,g.account_id);
+  SELECT k.public_key INTO key FROM platform.contact_credentials k WHERE k.credential_id=cer.credential_id;
+  caption:=coalesce(platform.contact_name_shown(g.tenant_id,g.environment_id,g.company_id,a.contact_type,a.contact_id,g.release_id),a.contact_id::text);
+  IF slot IS NULL OR signer IS NULL OR v.version_id IS NULL OR blob_length IS NULL OR served IS NULL OR key IS NULL THEN RETURN NULL; END IF;
+  parties:=platform.signature_parties(g.tenant_id,g.environment_id,g.company_id,g.entity_id,g.record_id,g.release_id);
+  IF NOT platform.signature_title_disclosed(app,link) THEN
+    parties:=jsonb_set(parties,'{record,displayId}',to_jsonb(g.record_id::text)); END IF;
+  RETURN parties || jsonb_build_object(
+    'schema','northstar.signature-receipt/v1','receiptId',outcome::text,'kind','signed','occurredAt',occurred,
+    'slot',jsonb_build_object('fieldId',o.field_id,'label',slot->>'label','position',c.position,'pointerRevision',o.pointer_revision),
+    'document',jsonb_build_object('versionId',o.version_id::text,'sha256',o.digest,'byteLength',blob_length,'fileName',v.file_name,
+      'templateId',v.generated_source->>'templateId','templateRevisionId',v.generated_source->>'revisionId','releaseRoot',root,
+      'servedAt',platform.signature_time_text(served)),
+    'consent',(slot->'consent')||jsonb_build_object('sha256',o.consent_digest),
+    'signer',jsonb_build_object('kind','contact','principalId',a.account_id::text,'displayName',caption,'roleId',signer->>'roleId',
+      'roleLabel',signer->>'label','capacityLabel',signer->>'capacityLabel','onBehalfOf',caption),
+    'capture',jsonb_build_object('kind','typedName','value',capture,'sha256',encode(sha256(convert_to(capture,'UTF8')),'hex')),
+    'authentication',jsonb_build_object('method','webauthn-passkey','userVerified',true,'credentialId',cer.credential_id,
+      'credentialPublicKey',platform.signature_b64u(key),'intent',convert_from(c.intent,'UTF8'),
+      'authenticatorData',platform.signature_b64u(cer.authenticator_data),'clientDataJSON',platform.signature_b64u(cer.client_data_json),
+      'signature',platform.signature_b64u(cer.assertion_signature)),
+    'issuedVia',jsonb_build_object('grantId',g.grant_id::text,'definitionId',g.definition_id),
+    'reason',NULL,'voids',NULL); END $$;
+
+-- 0130's signature: that the record still stands as it was sent is asked by the
+-- right the link was sent by. contact_live_grant above asked whose it is.
+CREATE OR REPLACE FUNCTION platform.contact_sign(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid,
+  retry_key uuid,challenge bytea,receipt bytea,auth uuid)
+RETURNS TABLE(outcome uuid,receipt_sha256 text,occurred_at text)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE s platform.contact_sessions; g platform.contact_grants; o platform.signature_obligations; c platform.signature_challenges;
+  cer platform.contact_ceremonies; v platform.document_versions; done platform.signature_outcomes; request bytea; observed timestamptz;
+  proposed jsonb; occurred timestamptz; outcome_key uuid; slot jsonb; stored_consent jsonb; event uuid; invocation uuid; a platform.contact_accounts;
+  credential platform.contact_credentials; BEGIN
+  IF retry_key IS NULL OR challenge IS NULL OR octet_length(challenge)<>32 OR receipt IS NULL OR auth IS NULL THEN RETURN; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('contact-sign:'||t::text||':'||e::text||':'||retry_key::text,0));
+  SELECT * INTO s FROM platform.contact_sessions x WHERE (x.tenant_id,x.environment_id,x.handle_digest)=(t,e,handle);
+  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;
+  request:=sha256(convert_to(jsonb_build_array(s.grant_id,s.authentication_id,encode(challenge,'hex'),auth)::text,'UTF8'));
+  SELECT * INTO done FROM platform.signature_outcomes x WHERE (x.tenant_id,x.environment_id,x.request_key)=(t,e,retry_key);
+  IF FOUND THEN
+    -- An exact retry returns the stored receipt after live scope and the fence.
+    g:=platform.contact_live_grant(s.grant_id,epoch);
+    observed:=platform.staff_observed_time();
+    IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at
+      OR done.grant_id<>s.grant_id OR done.request_digest<>request THEN RETURN; END IF;
+    RETURN QUERY SELECT done.outcome_id,done.receipt_sha256,platform.signature_time_text(done.occurred_at); RETURN; END IF;
+  -- Lock order: issuer, account, grant, release, policy, lines, company, header, obligation, challenge, ceremony.
+  SELECT * INTO g FROM platform.contact_grants x WHERE x.grant_id=s.grant_id;
+  PERFORM FROM platform.staff_accounts x WHERE (x.tenant_id,x.environment_id,x.principal_id)=(g.tenant_id,g.environment_id,g.issuer_id) FOR SHARE;
+  PERFORM FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=
+    (g.tenant_id,g.environment_id,g.company_id,g.account_id) FOR UPDATE;
+  PERFORM FROM platform.contact_grants x WHERE x.grant_id=g.grant_id FOR NO KEY UPDATE;
+  PERFORM FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
+  PERFORM FROM platform.current_policy_epochs x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
+  SELECT * INTO v FROM platform.document_versions x WHERE (x.tenant_id,x.environment_id,x.owner_scope,x.entity_id,x.record_id,x.version_id,x.digest)=
+    (t,e,g.company_id::text,g.entity_id,g.record_id,g.version_id,g.digest);
+  IF v.version_id IS NULL OR g.obligation_id IS NULL
+    OR platform.signature_lock_record(t,e,g.company_id,g.entity_id,g.record_id,v.generated_source) IS NULL THEN RETURN; END IF;
+  SELECT * INTO o FROM platform.signature_obligations x WHERE x.obligation_id=g.obligation_id FOR UPDATE;
+  SELECT * INTO c FROM platform.signature_challenges x WHERE x.challenge_digest=challenge FOR UPDATE;
+  SELECT * INTO cer FROM platform.contact_ceremonies x WHERE x.authentication_id=auth FOR UPDATE;
+  g:=platform.contact_live_grant(s.grant_id,epoch); -- every grant term again, under the held locks
+  observed:=platform.staff_observed_time();
+  IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN
+    SELECT * INTO g FROM platform.contact_grants x WHERE x.grant_id=s.grant_id;
+    PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
+    RETURN; END IF;
+  slot:=platform.signature_slot(platform.document_app(t,e,g.release_id),o.field_id);
+  SELECT convert_from(x.canonical_bytes,'UTF8')::jsonb INTO stored_consent FROM platform.consent_text_revisions x
+    WHERE (x.tenant_id,x.environment_id,x.consent_digest)=(t,e,o.consent_digest);
+  SELECT * INTO a FROM platform.contact_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=(t,e,g.company_id,g.account_id);
+  SELECT * INTO credential FROM platform.contact_credentials x WHERE x.credential_id=cer.credential_id;
+  proposed:=platform.signature_json(receipt);
+  occurred:=platform.signature_time_parse(proposed->>'occurredAt');
+  outcome_key:=CASE WHEN proposed->>'receiptId' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN (proposed->>'receiptId')::uuid END;
+  IF (platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true)
+      OR (platform.paper_sender(g.company_id::text,g.entity_id)
+        AND platform.document_paper_by_tick(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true))) IS DISTINCT FROM true -- R6: the record's terms still match
+    OR NOT platform.signature_grant_current(g) -- R2: the pointer, again under the obligation lock
+    OR (c.version_id,c.digest,c.consent_digest) IS DISTINCT FROM (o.version_id,o.digest,o.consent_digest) -- R3: the exact version
+    OR stored_consent IS DISTINCT FROM slot->'consent' OR slot IS NULL
+    OR NOT EXISTS(SELECT FROM platform.document_blobs b WHERE (b.tenant_id,b.environment_id,b.owner_scope,b.digest)=(t,e,g.company_id::text,o.digest))
+    OR c.consumed_at IS NOT NULL OR observed<c.issued_at OR observed>=c.expires_at OR c.outcome<>'sign'
+    OR (c.handle_digest,c.grant_id,c.obligation_id) IS DISTINCT FROM (handle,g.grant_id,o.obligation_id)
+    OR cer.purpose IS DISTINCT FROM 'sign' OR cer.challenge IS DISTINCT FROM platform.signature_b64u(challenge)
+    OR cer.verified_at IS NULL -- R5: only a verified assertion signs
+    OR cer.answered_at IS NULL OR cer.answered_at<observed-interval '5 minutes' OR cer.consumed_at IS NOT NULL
+    OR cer.credential_id IS DISTINCT FROM s.credential_id OR cer.account_id IS DISTINCT FROM g.account_id OR cer.grant_id IS DISTINCT FROM g.grant_id
+    OR credential.generation IS DISTINCT FROM a.generation OR credential.restore_generation IS DISTINCT FROM epoch
+    OR o.status<>'open'
+    -- The contact login proposes the time from the database clock; stored only within the bound.
+    OR occurred IS NULL OR occurred<cer.answered_at OR occurred>observed OR occurred<observed-interval '5 seconds'
+    OR outcome_key IS NULL OR proposed->'capture'->>'value' IS NULL
+    OR encode(sha256(convert_to(proposed->'capture'->>'value','UTF8')),'hex')<>c.capture_digest
+    OR proposed IS DISTINCT FROM platform.signature_sign_body(g,o,c,cer,proposed->'capture'->>'value',proposed->>'occurredAt',outcome_key) THEN
+    PERFORM platform.contact_grant_event(g,'refuse',g.account_id,s.authentication_id);
+    RETURN; END IF;
+  UPDATE platform.signature_challenges x SET consumed_at=observed WHERE x.challenge_digest=c.challenge_digest;
+  UPDATE platform.contact_ceremonies x SET consumed_at=observed WHERE x.authentication_id=cer.authentication_id;
+  event:=platform.contact_grant_event(g,'sign',g.account_id,s.authentication_id);
+  invocation:=platform.signature_trust_receipt(t,e,g.company_id,g.release_id,g.account_id,retry_key,
+    'northstar.documents:operation.sign',g.entity_id,g.record_id,o.field_id,'open','complete',outcome_key,observed);
+  INSERT INTO platform.signature_outcomes(tenant_id,environment_id,company_id,outcome_id,obligation_id,pointer_revision,position,kind,
+    signer_account_id,contact_type,contact_id,display_name,role_id,role_label,capacity_label,on_behalf_of,version_id,digest,consent_digest,
+    capture,capture_digest,authentication_id,intent,authenticator_data,client_data_json,assertion_signature,credential_id,credential_public_key,
+    served_at,disclose_event_id,grant_id,request_key,request_digest,release_id,fence,occurred_at,receipt,receipt_sha256,event_id,invocation_id)
+    SELECT t,e,g.company_id,outcome_key,o.obligation_id,o.pointer_revision,c.position,'signed',g.account_id,a.contact_type,a.contact_id,
+      proposed #>> '{signer,displayName}',proposed #>> '{signer,roleId}',proposed #>> '{signer,roleLabel}',proposed #>> '{signer,capacityLabel}',
+      proposed #>> '{signer,onBehalfOf}',o.version_id,o.digest,o.consent_digest,proposed->'capture',c.capture_digest,cer.authentication_id,c.intent,
+      cer.authenticator_data,cer.client_data_json,cer.assertion_signature,cer.credential_id,credential.public_key,ev.occurred_at,c.disclose_event_id,
+      g.grant_id,retry_key,request,g.release_id,g.fence,occurred,receipt,encode(sha256(receipt),'hex'),event,invocation
+      FROM platform.contact_access_events ev WHERE ev.event_id=c.disclose_event_id;
+  -- One signer in 4a-1: the obligation is complete once its position signed.
+  UPDATE platform.signature_obligations SET status='complete' WHERE obligation_id=o.obligation_id;
+  RETURN QUERY SELECT outcome_key,encode(sha256(receipt),'hex'),proposed->>'occurredAt'; END $$;
+
 -- The email of a paper by the tick is an action of its own, `<action>.send_paper`,
 -- so the history says by which right it went. This one reads both endings, and
 -- every step of an email asks it: what 0284's entry says of the action, and which
@@ -889,13 +1033,13 @@ DECLARE m platform.document_emails; live uuid; target jsonb; doc record; party r
       -- ROLE-SEND-1: what the person's roles hide by now, and by the tick the
       -- right to open this very paper.
       IF (SELECT platform.paper_kept_from_roles(v.generated_source,m.company_id::text,m.entity_id,m.record_id)
-            OR ((target->>'byRole')::boolean AND NOT platform.document_paper_by_tick(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,false))
+            OR (target ? 'byRole' AND NOT platform.document_paper_by_tick(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,false))
           FROM platform.document_versions v WHERE (v.tenant_id,v.environment_id,v.version_id)=(t,e,m.version_id)) IS DISTINCT FROM false THEN
         why := 'notPermitted'; END IF;
       PERFORM set_config('north_star.principal_id',before,true); END IF;
     IF why IS NULL AND NOT (target->'email'->>'issued')::boolean THEN
       PERFORM set_config('north_star.principal_id',m.principal_id::text,true);
-      IF (SELECT CASE WHEN (target->>'byRole')::boolean THEN platform.document_paper_by_tick(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,true)
+      IF (SELECT CASE WHEN target ? 'byRole' THEN platform.document_paper_by_tick(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,true)
             ELSE platform.document_generated_allowed(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,true) END
           FROM platform.document_versions v WHERE (v.tenant_id,v.environment_id,v.version_id)=(t,e,m.version_id)) IS DISTINCT FROM true THEN
         why := 'documentChanged'; END IF;

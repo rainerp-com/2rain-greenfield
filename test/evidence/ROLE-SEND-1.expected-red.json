@@ -296,6 +296,24 @@
           "expected": "false !== true"
         }
       ]
+    },
+    {
+      "name": "role-sends-old-price-signed",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "A contract sent by the tick is signed only while its record stands as it was sent.",
+      "original": "platform.document_paper_by_tick(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true))) IS DISTINCT",
+      "replacement": "platform.document_paper_by_tick(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,false))) IS DISTINCT",
+      "test": {
+        "files": ["test/postgres/role-sends-links.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by a link"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-links.test.ts",
+          "name": "the desk makes the contract of 270.00 and sends it, the customer signs",
+          "expected": "the old price was signed"
+        }
+      ]
     }
   ]
 }

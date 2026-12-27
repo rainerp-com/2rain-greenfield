@@ -252,7 +252,7 @@ test(
         (
           await world.create(
             'custom_hire',
-            { name, price: '270.00' },
+            { name, price: '270' },
             { customer },
           )
         ).recordId;
@@ -280,6 +280,10 @@ test(
         );
         assert.equal(rows[0]!.ok, true);
       };
+      const companyName = async () =>
+        (await world.read('legal_entity', company)).values[
+          `${N}field.legal_entity_name`
+        ];
       const access = (of: string, record: string) =>
         as((view) =>
           f.app.runtime.documents!.contactAccess!(view, papers.at(of, record)),
@@ -325,23 +329,56 @@ test(
           const { terms, confirm, done } = await press(asked);
           assert.equal(terms.recipientLabel, 'Morgan Ellison');
           assert.equal(terms.file, paper.fileName);
-          // A double press gives the same link.
-          assert.equal(
-            (await confirm()).contactInvitation,
-            done.contactInvitation,
-          );
+          // A second yes on the same page sends nothing more.
+          await assert.rejects(confirm(), /open Request signature again/u);
           assert.equal((await grants(record)).length, 1);
           const invitation = claimsOf(done);
           const handle = await f.redeem(invitation, await f.account(f.morgan));
           assert.ok(handle, 'the customer could not open it');
           const read = await f.read(handle);
           assert.match(documentPdfText(read.rows[0]!.bytes), /270\.00/u);
-          await signed(handle, invitation.claims.grant, 'Morgan Ellison');
+          // The price changed since: nobody signs what no longer stands.
+          const priced = async (price: string) => {
+            const { revision } = await world.read('custom_hire', record);
+            const done = await world.invoke('custom_hire_update', {
+              recordId: record,
+              expectedRevision: revision,
+              patch: { [field('price')]: price },
+            });
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          };
+          await priced('300');
+          assert.equal(
+            await signed(handle, invitation.claims.grant, 'Morgan Ellison'),
+            null,
+            'the old price was signed',
+          );
+          await priced('270');
+          const again = await papers.make(papers.at('hire', record), contract);
+          const last = claimsOf(
+            (await press({ ...asked, version: again.versionId })).done,
+          );
+          const second = await f.redeem(last, await f.account(f.morgan));
+          await f.read(second!);
+          const receipt = await signed(
+            second!,
+            last.claims.grant,
+            'Morgan Ellison',
+          );
+          assert.ok(receipt, 'the customer could not sign');
+          // It names the parties, though the desk reads no company.
+          assert.deepEqual(
+            [
+              (receipt.company as { legalName: string }).legalName,
+              (receipt.signer as { displayName: string }).displayName,
+            ],
+            [await companyName(), 'Morgan Ellison'],
+          );
           const { events } = await access('hire', record);
           const issued = events.find(({ event }) => event === 'issue');
           assert.deepEqual(
             [issued?.actorLabel, issued?.recipient, issued?.paper],
-            ['Theo Desk', 'Morgan Ellison', paper.fileName],
+            ['Theo Desk', 'Morgan Ellison', again.fileName],
           );
         },
       );
@@ -394,12 +431,19 @@ test(
             papers.at('bench_card', record),
             bench,
           );
+          const before = (await grants(record)).length;
           const first = await press({
             ...link,
             action: 'issue',
             version: versionId,
           });
           const one = claimsOf(first.done);
+          assert.equal(
+            (await first.confirm()).contactInvitation,
+            first.done.contactInvitation,
+            'a double press made a second link',
+          );
+          assert.equal((await grants(record)).length, before + 1);
           const handle = await f.redeem(one, await f.account(f.morgan));
           assert.equal((await f.read(handle!)).rows.length, 1);
           const second = await press({
@@ -511,11 +555,12 @@ test(
         'own records only: a role withdraws and sends its own',
         async () => {
           // Its recipient link names the person who signs in.
-          await pool.query(
-            `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
-           VALUES($1,$2,$3,$4,$5,$3)`,
-            [tenantId, environmentId, person, `${N}entity.party`, f.morgan],
+          const { recordId: ownCard } = await world.create(
+            f.local,
+            { name: 'Own bench card' },
+            { recipient: await papers.party('Sam Own', true) },
           );
+          await enroll(ownCard, f.link.definitionId);
           await enroll(f.other.recordId, f.link.definitionId);
           const theirs = await papers.make(
             papers.at('bench_card', f.other.recordId),
@@ -524,7 +569,7 @@ test(
           );
           await hold(BENCH, TICKS, { key: 'mechanic-driver' });
           const mine = await papers.make(
-            papers.at('bench_card', f.job.recordId),
+            papers.at('bench_card', ownCard),
             bench,
           );
           const issue = {
@@ -535,7 +580,7 @@ test(
             (
               await press({
                 ...issue,
-                record: f.job.recordId,
+                record: ownCard,
                 version: mine.versionId,
               })
             ).done.contactInvitation,
@@ -639,7 +684,7 @@ test(
           'SELECT * FROM platform.contact_sign($1,$2,$3,$4,$5,$6,$7,$8,$9)',
           [...scope, randomUUID(), challenge, receipt, auth],
         );
-        assert.equal(rows.length, 1, 'the customer could not sign');
+        return rows.length === 1 ? draft : null;
       }
     }),
 );
