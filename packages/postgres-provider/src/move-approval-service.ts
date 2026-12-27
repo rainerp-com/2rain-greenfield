@@ -402,6 +402,51 @@ export interface StagedChangeInvoker {
   ): Promise<unknown>;
 }
 
+/**
+ * Every approval of a release as the database asks for it: who decides, who may
+ * ask, and one binding for each step with its approver. The worklist, a record's
+ * history and the rows of a list are asked with these same ones.
+ */
+export function approvalBindings(view: RequestRuntimeView, entityId?: string) {
+  return parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((operation) => {
+    const effect = operation.effect;
+    const move =
+      effect.kind === 'transitionStateEffect' ? effect.approval : undefined;
+    const change =
+      'changeApproval' in operation ? operation.changeApproval : undefined;
+    const approval = move ?? change;
+    if (operation.lifecycle !== 'active' || !approval) return [];
+    const headerType = change?.header.entityId ?? approval.deciderResourceId;
+    if (entityId !== undefined && entityId !== headerType) return [];
+    const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
+    if (narrowing.deny) return [];
+    const requester = requesterNarrowing(view, operation);
+    // APPROVE-BY-AMOUNT-1: one binding for each step, with its approver.
+    const steps = move?.steps?.length ?? 1;
+    return Array.from({ length: steps }, (_, at) => {
+      const [approverRole] = approverArguments(approval, at + 1);
+      return {
+        approver_role: approverRole,
+        step: at + 1,
+        steps,
+        operation: operation.operationId,
+        record_type: headerType,
+        permission: approval.deciderPermissionId,
+        resource: approval.deciderResourceId,
+        excluded: narrowing.excluded,
+        requester_permission: requester.deny ? null : operation.permissionId,
+        requester_resource:
+          effect.kind === 'registeredCapabilityEffect'
+            ? null
+            : effect.entity.targetId,
+        requester_excluded: requester.excluded,
+      };
+    });
+  });
+}
+
 export class PostgresMoveApprovalService {
   constructor(
     private readonly pool: pg.Pool,
@@ -462,41 +507,7 @@ export class PostgresMoveApprovalService {
     const operations = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
-    const bindings = operations.flatMap((operation) => {
-      const effect = operation.effect;
-      const move =
-        effect.kind === 'transitionStateEffect' ? effect.approval : undefined;
-      const change =
-        'changeApproval' in operation ? operation.changeApproval : undefined;
-      const approval = move ?? change;
-      if (operation.lifecycle !== 'active' || !approval) return [];
-      const headerType = change?.header.entityId ?? approval.deciderResourceId;
-      if (record && record.entityId !== headerType) return [];
-      const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
-      if (narrowing.deny) return [];
-      const requester = requesterNarrowing(view, operation);
-      // APPROVE-BY-AMOUNT-1: one binding for each step, with its approver.
-      const steps = move?.steps?.length ?? 1;
-      return Array.from({ length: steps }, (_, at) => {
-        const [approverRole] = approverArguments(approval, at + 1);
-        return {
-          approver_role: approverRole,
-          step: at + 1,
-          steps,
-          operation: operation.operationId,
-          record_type: headerType,
-          permission: approval.deciderPermissionId,
-          resource: approval.deciderResourceId,
-          excluded: narrowing.excluded,
-          requester_permission: requester.deny ? null : operation.permissionId,
-          requester_resource:
-            effect.kind === 'registeredCapabilityEffect'
-              ? null
-              : effect.entity.targetId,
-          requester_excluded: requester.excluded,
-        };
-      });
-    });
+    const bindings = approvalBindings(view, record?.entityId);
     if (bindings.length === 0) return [];
     const found = await this.#begin(
       view,

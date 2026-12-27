@@ -1,0 +1,211 @@
+// postgres-suite: postgres-751 (estimate 150 s)
+/**
+ * SOURCES-MORE-1 on PostgreSQL: what waits for a yes and what was decided, as
+ * rows of a list that Customize makes over record types a company invented. For
+ * every person the rows that are theirs to decide are those the approval engine
+ * lets them decide, and nobody is told of a request it keeps from them.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  APPROVALS,
+  APPROVALS_SOURCE,
+  approvalFigureId,
+  WAITS_FOR,
+} from '../../packages/canonical-model/src/index.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import {
+  withAmounts,
+  type AmountWorld,
+  type Asked,
+  type Run,
+} from '../helpers/approve-by-amount-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
+import { readSourceView } from '../helpers/source-lists.js';
+
+const LIST = `${NS}:surface.custom_approvals_list`;
+const CLAIMS = `${NS}:surface.custom_claim_list`;
+const WAITS = approvalFigureId(`${NS}:entity.custom_claim`);
+
+const listOf = ({ app }: AmountWorld, who: Run, label: string) =>
+  who((view) =>
+    readSourceView(app.runtime.queryGateway, view, LIST, label, COMPANY),
+  );
+const records = ({ rows }: Awaited<ReturnType<typeof listOf>>) =>
+  rows.map(({ recordId }) => recordId).sort();
+/** What stands beside each claim for this person. */
+const beside = ({ app }: AmountWorld, who: Run) =>
+  who(async (view) => {
+    const { records: rows } = await app.runtime.queryGateway.invoke(
+      view as never,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: `${NS}:query.custom_claim_list`,
+        arguments: {
+          [`${NS}:parameter.custom_claim_list_legal_entity_scope`]: COMPANY,
+          includeArchived: false,
+          list: {
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: 25,
+            relationLabels: [],
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            search: '',
+            sort: [],
+            engine: [WAITS],
+          },
+        },
+      } as never,
+    );
+    return new Map(
+      rows.map(({ recordId, values }) => [recordId, values[WAITS] ?? null]),
+    );
+  });
+
+test(
+  'what waits for a yes is a list a company makes itself',
+  { timeout: 1_800_000 },
+  async (t) => {
+    await withAmounts('approval-source', false, async (c) => {
+      const offered = (await c.service.targets()).lists.find(
+        ({ surfaceId }) => surfaceId === APPROVALS_SOURCE,
+      );
+      const ready = offered?.ofSource?.ready?.[0];
+      assert.ok(ready, 'Customize offers no list of approvals');
+      await c.publish([
+        ...ready.patches,
+        {
+          kind: 'saveListView',
+          surface: CLAIMS,
+          label: 'With approvals',
+          columns: [`${NS}:list_column.custom_claim_list_name`, WAITS],
+          sort: [],
+          filters: [],
+        },
+      ]);
+      const buyer: Run = (work) =>
+        c.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=buyer' } },
+          work,
+        );
+      const small = await c.claim('1200');
+      const large = await c.claim('12000');
+      const note = await c.note('1500');
+      const order = await c.order('2', '900');
+      for (const asked of [small, large, note, order]) await c.ask(asked);
+      const ids = (...asked: Asked[]) =>
+        asked.map((one) => one.recordId).sort();
+      const { lea, ada } = c.people;
+
+      await t.test(
+        'each person has theirs, as the engine lets them decide',
+        async () => {
+          for (const [name, who] of Object.entries({
+            lea,
+            ada,
+            owner: c.owner,
+            buyer,
+          })) {
+            const decidable = (await c.list(who))
+              .filter(({ viewerMayDecide }) => viewerMayDecide)
+              .map(({ recordId }) => recordId)
+              .sort();
+            assert.deepEqual(
+              records(await listOf(c, who, 'Mine to decide')),
+              decidable,
+              name,
+            );
+          }
+          assert.deepEqual(
+            records(await listOf(c, lea, 'Mine to decide')),
+            ids(small, large, note),
+          );
+        },
+      );
+
+      await t.test('who asked reads their own, and decides none', async () => {
+        const mine = await listOf(c, buyer, 'Asked by me');
+        assert.deepEqual(records(mine), ids(small, large, note, order));
+        assert.ok(
+          mine.rows.every(({ values }) => values[APPROVALS.mine] === 'false'),
+        );
+        assert.equal((await listOf(c, buyer, 'Mine to decide')).total, 0);
+      });
+
+      await t.test(
+        'a yes moves it on, a no ends it, and both are told',
+        async () => {
+          const [waits] = await c.waiting(large);
+          assert.equal(await c.decide(lea, waits!.id), 'nextStep');
+          const second = (await listOf(c, c.owner, 'Mine to decide')).rows.find(
+            ({ recordId }) => recordId === large.recordId,
+          );
+          assert.deepEqual(
+            [second?.values[APPROVALS.step], second?.values[APPROVALS.steps]],
+            ['2', '2'],
+          );
+          // She gave the first step: the second is not hers.
+          assert.ok(
+            !records(await listOf(c, lea, 'Mine to decide')).includes(
+              large.recordId,
+            ),
+          );
+          const [no] = await c.waiting(note);
+          assert.equal(await c.decide(lea, no!.id, 'DECLINED'), 'decided');
+          const told = (await listOf(c, lea, 'All')).rows.find(
+            ({ recordId }) => recordId === note.recordId,
+          );
+          assert.equal(told?.text[APPROVALS.state], 'Sent back');
+          assert.ok(told?.text[APPROVALS.reason]);
+        },
+      );
+
+      await t.test(
+        'beside a claim: whose yes it waits for, or nothing',
+        async () => {
+          const hers = await beside(c, lea);
+          assert.equal(hers.get(small.recordId), WAITS_FOR.me);
+          const asker = await beside(c, buyer);
+          assert.equal(asker.get(small.recordId), WAITS_FOR.others);
+          // An Admin approves orders and notes, and is told of no claim.
+          for (const waits of (await beside(c, ada)).values())
+            assert.equal(waits, null);
+        },
+      );
+
+      await t.test('without one list, each in turn', async () => {
+        const { asked } = await oneListAway({
+          admin: c.pool,
+          gateway: c.app.runtime.queryGateway,
+          run: (work) =>
+            c.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) => work(view as never),
+            ),
+          company: COMPANY,
+        });
+        assert.deepEqual(asked, ['northstar.approvals:source.requests', WAITS]);
+      });
+
+      await t.test('a right that is taken away counts at once', async () => {
+        const before = records(await listOf(c, lea, 'Mine to decide'));
+        assert.ok(before.includes(small.recordId));
+        const { rows } = await c.pool.query<Record<string, unknown>>(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+            WHERE permission_id=$1 AND revoked_at IS NULL RETURNING tenant_id,environment_id,role_id,permission_id`,
+          [`${NS}:permission.custom_claim_approve_agree`],
+        );
+        assert.ok(rows.length);
+        assert.ok(
+          !records(await listOf(c, lea, 'Mine to decide')).includes(
+            small.recordId,
+          ),
+        );
+        assert.equal((await beside(c, lea)).get(small.recordId), null);
+      });
+    });
+  },
+);

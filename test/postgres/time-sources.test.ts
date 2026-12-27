@@ -1,0 +1,290 @@
+// postgres-suite: postgres-750 (estimate 90 s)
+/**
+ * SOURCES-MORE-1 on PostgreSQL: clocked time as rows of lists that Customize
+ * makes, in a repair shop whose record types the code names nowhere. The hours
+ * were worked out by hand. Whoever may not see the time on a type is told of it
+ * by no row, no sum and no count, and a part is never told as the whole.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  TIME,
+  TIME_SOURCES,
+  timeFigureId,
+} from '../../packages/canonical-model/src/index.js';
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import { releaseOf, repairAuthored } from '../helpers/clocks-fixture.js';
+import { at, clocksWorld } from '../helpers/clocks-world.js';
+import {
+  applied,
+  JOB,
+  JOB_ID,
+  TASK,
+  TASK_PARENT,
+} from '../helpers/line-host-fixture.js';
+import { oneListAway } from '../helpers/one-list-away.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
+import { ENTRIES_PERMISSION } from '../helpers/time-clock-world.js';
+
+const LISTS = {
+  entries: `${NS}:surface.custom_time_list`,
+  days: `${NS}:surface.custom_time_by_day_list`,
+  shifts: `${NS}:surface.custom_whole_days_list`,
+};
+const JOBS = `${NS}:surface.${JOB}_list`;
+const JUNE = '2031-06-03';
+
+function design() {
+  let authored = repairAuthored();
+  for (const source of [
+    TIME_SOURCES.entries,
+    TIME_SOURCES.days,
+    TIME_SOURCES.shifts,
+  ])
+    authored = applied(authored, [
+      readyList(source)(authored) as unknown as CustomizationPatch,
+    ]);
+  // The hours beside a record, for whoever wants them there.
+  const made = applied(authored, [
+    {
+      kind: 'saveListView',
+      surface: JOBS,
+      label: 'With hours',
+      columns: [`${NS}:list_column.${JOB}_list_name`, timeFigureId(JOB_ID)],
+      sort: [{ column: timeFigureId(JOB_ID), direction: 'descending' }],
+      filters: [],
+      totals: [timeFigureId(JOB_ID)],
+    } as unknown as CustomizationPatch,
+  ]);
+  return { ...made, package: repairAuthored().package };
+}
+
+test('clocked time as rows of any list, in the figures worked out by hand', async (t) => {
+  const c = await clocksWorld('time-sources', releaseOf(design()));
+  const { w } = c;
+  const gateway = w.world.runtime.queryGateway;
+  const read = (
+    list: keyof typeof LISTS,
+    label: string,
+    who = w.ana,
+    company: string = COMPANY,
+  ) =>
+    w.run(who.actor, (view) =>
+      readSourceView(gateway, view, LISTS[list], label, company),
+    );
+  const said = (
+    { rows }: Awaited<ReturnType<typeof read>>,
+    ...columns: string[]
+  ) => rows.map(({ text }) => columns.map((column) => text[column] ?? ''));
+
+  const job = await w.record(JOB, 'Gearbox');
+  const other = await w.record(JOB, 'Pump');
+  const task = randomUUID();
+  const made = await w.world.invoke(`${TASK}_create`, {
+    recordId: task,
+    legalEntityId: COMPANY,
+    values: {
+      [`${NS}:field.${TASK}_line_number`]: '1',
+      [`${NS}:field.${TASK}_description`]: 'Strip it',
+    },
+    relations: { [TASK_PARENT]: job },
+  });
+  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+  // Ana: 08:00 to 10:15 on the task, 10:35 to 10:55 on the pump, day to 16:30.
+  await w.clock(at(JUNE, '08:00'));
+  await w.clockIn(w.ana, TASK, task);
+  await w.clock(at(JUNE, '09:00'));
+  await w.clockIn(w.ben, JOB, other);
+  await w.clock(at(JUNE, '10:15'));
+  await c.stop(w.ana, false);
+  await w.clock(at(JUNE, '10:35'));
+  await w.clockIn(w.ana, JOB, other);
+  await w.clock(at(JUNE, '10:55'));
+  await c.stop(w.ana, false);
+  await w.clock(at(JUNE, '16:30'));
+  await c.stop(w.ana, true);
+
+  await t.test(
+    'each time is a row, newest first, with its record',
+    async () => {
+      const all = await read('entries', 'Everybody');
+      assert.deepEqual(
+        said(all, TIME.title, TIME.person, TIME.hours, TIME.state),
+        [
+          ['Pump', 'Ana Ruiz', '0.33 h', 'Closed'],
+          ['Pump', 'Ben Okafor', '', 'Still running'],
+          ['Strip it', 'Ana Ruiz', '2.25 h', 'Closed'],
+        ],
+      );
+      assert.deepEqual(
+        all.rows.map(({ recordId }) => recordId),
+        [other, other, task],
+      );
+      // What is still running is in no sum.
+      assert.deepEqual(all.totals, [
+        { fieldId: TIME.hours, sums: [{ in: 'h', value: '2.58' }] },
+      ]);
+      assert.equal(all.rows[2]!.values[TIME.from], '2031-06-03T14:00:00.000Z');
+    },
+  );
+
+  await t.test('“Mine” is the time of the person who looks', async () => {
+    assert.deepEqual(said(await read('entries', 'Mine'), TIME.title), [
+      ['Pump'],
+      ['Strip it'],
+    ]);
+    const ben = await read('entries', 'Mine', w.ben);
+    assert.deepEqual(said(ben, TIME.title, TIME.hours), [['Pump', '']]);
+  });
+
+  await t.test('a day is one row of one person with its sum', async () => {
+    const days = await read('days', 'Everybody');
+    // 8,100 and 1,200 seconds are 9,300: 2.58 hours, rounded once.
+    assert.deepEqual(
+      said(days, TIME.person, TIME.hours, TIME.entries, TIME.running).sort(),
+      [
+        ['Ana Ruiz', '2.58 h', '2', 'No'],
+        ['Ben Okafor', '0 h', '1', 'Yes'],
+      ],
+    );
+  });
+
+  await t.test('a whole day says how much of it was on jobs', async () => {
+    assert.deepEqual(
+      said(
+        await read('shifts', 'Mine'),
+        TIME.day,
+        TIME.hours,
+        TIME.onJobs,
+        TIME.onNoJob,
+      ),
+      [['Jun 3, 2031', '8.5 h', '2.58 h', '5.92 h']],
+    );
+    // Ben's day still runs: 09:00 to 16:30, all of it on the pump.
+    assert.deepEqual(
+      said(
+        await read('shifts', 'Mine', w.ben),
+        TIME.hours,
+        TIME.onJobs,
+        TIME.onNoJob,
+        TIME.to,
+      ),
+      [['7.5 h', '7.5 h', '0 h', '']],
+    );
+  });
+
+  await t.test('the hours of a record stand beside it, added up', async () => {
+    const { records, listCoverage } = await w.run('manager', (view) =>
+      gateway.invoke(
+        view as never,
+        {
+          schemaVersion: 'northstar.semantic-query-request/v1',
+          queryId: `${NS}:query.${JOB}_list`,
+          arguments: {
+            [`${NS}:parameter.${JOB}_list_legal_entity_scope`]: COMPANY,
+            includeArchived: false,
+            list: {
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: 25,
+              relationLabels: [],
+              schemaVersion: 'northstar.shared-list-query/v1',
+              search: '',
+              sort: [
+                { fieldId: timeFigureId(JOB_ID), direction: 'descending' },
+              ],
+              engine: [timeFigureId(JOB_ID)],
+              totals: [timeFigureId(JOB_ID)],
+            },
+          },
+        } as never,
+      ),
+    );
+    assert.deepEqual(
+      records.map(({ recordId, values }) => [
+        recordId,
+        values[timeFigureId(JOB_ID)] ?? null,
+      ]),
+      [
+        [other, '0.33'],
+        [job, null],
+      ],
+    );
+    assert.deepEqual(listCoverage!.totals, [
+      { fieldId: timeFigureId(JOB_ID), sums: [{ in: 'h', value: '0.33' }] },
+    ]);
+  });
+
+  await t.test('another company is told nothing of it', async () => {
+    for (const list of ['entries', 'days', 'shifts'] as const) {
+      const there = await read(list, 'Everybody', w.ana, w.companyB);
+      assert.deepEqual([there.total, there.rows.length], [0, 0]);
+    }
+  });
+
+  await t.test('without the right to the time on tasks', async () => {
+    const without = async (work: () => Promise<void>) => {
+      const permission = ENTRIES_PERMISSION(TASK);
+      const { rows } = await w.admin.query<Record<string, unknown>>(
+        'DELETE FROM platform.current_policy_permission_grants WHERE permission_id=$1 RETURNING *',
+        [permission],
+      );
+      assert.ok(rows.length);
+      try {
+        await work();
+      } finally {
+        await w.admin.query(
+          'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_recordset(NULL::platform.current_policy_permission_grants,$1)',
+          [JSON.stringify(rows)],
+        );
+      }
+    };
+    await without(async () => {
+      const all = await read('entries', 'Everybody');
+      assert.deepEqual([all.total, all.partly], [2, true]);
+      assert.deepEqual(all.totals[0]!.sums, [{ in: 'h', value: '0.33' }]);
+      // A day's sum would be another figure, and so would "on jobs": neither is
+      // shown at all, on nobody's day, so that no row tells what is missing.
+      const kept = (sourceId: string) =>
+        w.run(w.ana.actor, async (view) =>
+          [
+            ...(await gateway.previewSourceColumns(
+              view as never,
+              sourceId,
+              COMPANY,
+            ))!,
+          ].sort(),
+        );
+      assert.deepEqual(await kept(TIME_SOURCES.days), [
+        TIME.entries,
+        TIME.from,
+        TIME.hours,
+        TIME.running,
+        TIME.to,
+      ]);
+      assert.deepEqual(await kept(TIME_SOURCES.shifts), [
+        TIME.onJobs,
+        TIME.onNoJob,
+      ]);
+      assert.deepEqual(await kept(TIME_SOURCES.entries), []);
+    });
+  });
+
+  await t.test('without one list, each in turn', async () => {
+    const { asked } = await oneListAway({
+      admin: w.admin,
+      gateway,
+      run: (work) => w.run(w.ana.actor, (view) => work(view as never)),
+      company: COMPANY,
+    });
+    assert.deepEqual(asked, [
+      'northstar.time:source.days',
+      'northstar.time:source.entries',
+      'northstar.time:source.shifts',
+      timeFigureId(JOB_ID),
+    ]);
+  });
+});

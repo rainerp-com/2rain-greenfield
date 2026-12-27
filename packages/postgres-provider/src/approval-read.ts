@@ -1,0 +1,108 @@
+/**
+ * The reading half of `approval-source.ts` (SOURCES-MORE-1). The database tells
+ * each request to whom the worklist, or the history of its record, tells it, and
+ * says whose it is to decide; nothing here decides that again. No proposed value
+ * and no amount is told: those are read before the yes, not in a list.
+ */
+import {
+  APPROVAL_STATES,
+  APPROVALS,
+  APPROVALS_PROVIDER,
+  approvalFigureId,
+  WAITS_FOR,
+} from '../../canonical-model/src/approval-source.js';
+import {
+  registerEngineSourceReader,
+  type EngineRelation,
+} from './engine-source-reads.js';
+import {
+  recordsAsked,
+  sqlOptions,
+  sqlText,
+  typedRecords,
+} from './engine-typed-rows.js';
+import { approvalBindings } from './move-approval-service.js';
+
+registerEngineSourceReader({
+  provider: APPROVALS_PROVIDER,
+   
+  source: async (at, sourceId, partIds, only): Promise<EngineRelation> => {
+    const { view, companies } = at;
+    const values: unknown[] = [companies[0]!.company];
+    const bind = (value: unknown) => `$${String(values.push(value))}`;
+    const types = typedRecords(
+      at,
+      sourceId,
+      partIds,
+      APPROVALS_PROVIDER,
+      values,
+    );
+    const bindings = types.flatMap(({ entityId }) =>
+      approvalBindings(view, entityId),
+    );
+    if (bindings.length === 0) return { kind: 'rows', rows: [] };
+    const records = recordsAsked(only);
+    const asked = records ? bind(records) : null;
+    const these = only?.rowIds ? bind(only.rowIds) : null;
+    return {
+      kind: 'statement',
+      steps: `asked AS MATERIALIZED (SELECT * FROM north_star_internal.move_approval_rows(${bind(JSON.stringify(bindings))}::jsonb, $1::uuid, ${bind(view.release.releaseId)}::uuid, ${bind(view.pointer.fence)}::bigint))`,
+      // A request on a record that was archived since still waits: it is told.
+      text: types
+        .map(
+          ({ entityId, at: of, title, from, where }) => `
+          SELECT a.approval_id::text AS row_id, a.record_type || ' ' || a.record_id::text AS of_record,
+                 ${title} AS title, a.record_type AS type, a.operation_id AS what, a.step, a.steps,
+                 ${sqlOptions('a.standing', APPROVAL_STATES)} AS state, a.mine, a.asked,
+                 a.requested_by_name AS asked_by, a.requested_at AS since,
+                 a.decided_by_name AS decided_by, a.decided_at AS decided_on, a.decision_reason AS reason
+            FROM asked a JOIN ${from} ON r.${of.id} = a.record_id
+           WHERE a.record_type = ${sqlText(entityId)} AND ${where}
+             ${asked ? `AND a.record_id = ANY(${asked}::uuid[])` : ''}
+             ${these ? `AND a.approval_id::text = ANY(${these}::text[])` : ''}`,
+        )
+        .join('\nUNION ALL\n'),
+      values,
+      columns: {
+        of_record: APPROVALS.record,
+        title: APPROVALS.title,
+        type: APPROVALS.type,
+        what: APPROVALS.what,
+        step: APPROVALS.step,
+        steps: APPROVALS.steps,
+        state: APPROVALS.state,
+        mine: APPROVALS.mine,
+        asked: APPROVALS.asked,
+        asked_by: APPROVALS.by,
+        since: APPROVALS.since,
+        decided_by: APPROVALS.decidedBy,
+        decided_on: APPROVALS.decidedOn,
+        reason: APPROVALS.reason,
+      },
+    };
+  },
+   
+  figure: async ({ view, companies }, figureId, recordIds) => {
+    const { ofTypeId } = view.engines!.figures.find(
+      (one) => one.figureId === figureId,
+    )!;
+    const bindings = approvalBindings(view, ofTypeId);
+    if (bindings.length === 0) return { kind: 'rows', rows: [] };
+    return {
+      kind: 'statement',
+      text: `SELECT a.record_id::text AS row_id,
+                    CASE WHEN bool_or(a.mine) THEN ${sqlText(WAITS_FOR.me)} ELSE ${sqlText(WAITS_FOR.others)} END AS waits
+               FROM north_star_internal.move_approval_rows($1::jsonb, $2::uuid, $3::uuid, $4::bigint) a
+              WHERE (a.standing = 'PENDING' OR a.mine) AND ($5::uuid[] IS NULL OR a.record_id = ANY($5::uuid[]))
+              GROUP BY a.record_id`,
+      values: [
+        JSON.stringify(bindings),
+        companies[0]!.company,
+        view.release.releaseId,
+        view.pointer.fence,
+        recordIds ?? null,
+      ],
+      columns: { waits: approvalFigureId(ofTypeId) },
+    };
+  },
+});
