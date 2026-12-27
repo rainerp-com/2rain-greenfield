@@ -11,24 +11,23 @@ export const withoutOrders = () => shippedApplication() as Json;
 
 export const PURCHASE = 'custom_purchases';
 /** A second kind of order, whose goods come by a type of arrival of its own. */
-export const withPurchases = (authored: Json): Json =>
-  changed(
+export const purchasesChange = (authored: Json) =>
+  draftLinkedDocument(
     authored,
-    draftLinkedDocument(
-      authored,
-      entity('location'),
-      'Purchases',
-      'exactDecimal',
-      {
-        linesLabel: 'Entries',
-        valueLabel: 'Requested',
-        columns: [{ label: 'Unit', format: 'shortCode' }],
-        headerReference: { label: 'Supplier', target: entity('party') },
-        reference: { label: 'Product', target: entity('item') },
-        stock: 'supply',
-      },
-    ),
+    entity('location'),
+    'Purchases',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      columns: [{ label: 'Unit', format: 'shortCode' }],
+      headerReference: { label: 'Supplier', target: entity('party') },
+      reference: { label: 'Product', target: entity('item') },
+      stock: 'supply',
+    },
   );
+export const withPurchases = (authored: Json): Json =>
+  changed(authored, purchasesChange(authored));
 
 /** A second record type that brings goods in at a cost, as the form drafts it. */
 export const deliveriesChange = (authored: Json) =>

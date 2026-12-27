@@ -8,6 +8,7 @@
  * member's posting and stock effects; every record type it adds is live.
  * After the last set every record type of the whole chain is live.
  */
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 
 import { checkPublishedSet } from '../helpers/combined-business-sets.js';

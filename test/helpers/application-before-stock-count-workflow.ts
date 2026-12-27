@@ -2,12 +2,8 @@ import { JOURNAL_INQUIRY_CAPABILITY } from '../../packages/canonical-model/src/l
 import assert from 'node:assert/strict';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
 
-import {
-  narrowAcknowledgementToDeclared,
-  readUnboundPermissionAcknowledgementFor,
-} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { acknowledgementFor } from './acknowledgement-for.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -270,21 +266,9 @@ function compileAfter(
   const normalizedDefinitionBytes = new TextEncoder().encode(
     canonicalize(normalized),
   );
-  // A base recorded while the built-in orders stood declares their permissions,
-  // which only the design frozen with them acknowledges.
-  const shipped = readUnboundPermissionAcknowledgementFor(
-    resolve('apps/web/release/app.authored.json'),
+  const acknowledgement = acknowledgementFor(
+    normalized.permissions.map((p) => p.permissionId),
     normalized.package.packageId,
-  );
-  const known = new Set(shipped.entries.map((entry) => entry.permissionId));
-  const acknowledgement = narrowAcknowledgementToDeclared(
-    normalized.permissions.every((p) => known.has(p.permissionId))
-      ? shipped
-      : readUnboundPermissionAcknowledgementFor(
-          resolve('test/fixtures/orders-design/app.authored.json'),
-          normalized.package.packageId,
-        ),
-    new Set(normalized.permissions.map((p) => p.permissionId)),
   );
   const compiled = compileApplicationRelease(
     {

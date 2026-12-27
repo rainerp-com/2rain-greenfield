@@ -19,6 +19,7 @@
  * - An invoice of more records than its page lists says how many more, and
  *   reads a few of them at a time.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

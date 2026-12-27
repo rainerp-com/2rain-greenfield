@@ -30,6 +30,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { deliveriesChange, purchasesChange } from './cost-home-designs.js';
 import { readApp } from './labour-cost-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
 
@@ -99,6 +100,12 @@ const recordType = (label: string, fields: readonly unknown[]) => ({
   fields,
 });
 const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
+
+/** Jobs take stock at cost, so the company first says how goods come in. */
+const ARRIVALS: readonly ((authored: Row) => unknown)[] = [
+  (authored) => purchasesChange(authored as never),
+  (authored) => deliveriesChange(authored as never),
+];
 
 const STEPS: readonly ((authored: Row) => unknown)[] = [
   (authored) =>
@@ -187,7 +194,11 @@ export function timeBillingAuthored(
   const applier = createChainApplier();
   const patches: CustomizationPatch[] = [];
   let authored = base;
-  for (const [at, step] of [...STEPS.slice(0, count), ...more].entries()) {
+  for (const [at, step] of [
+    ...ARRIVALS,
+    ...STEPS.slice(0, count),
+    ...more,
+  ].entries()) {
     const parsed = parseCustomizationPatch(step(authored));
     assert.ok(
       parsed.status === 'parsed',

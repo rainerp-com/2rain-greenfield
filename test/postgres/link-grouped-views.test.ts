@@ -1,4 +1,5 @@
 // postgres-suite: postgres-350 (estimate 331 s)
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';

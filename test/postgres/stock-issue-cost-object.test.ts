@@ -8,6 +8,7 @@
  * own panel shows it once, as parts. Without stock accounting nothing posts
  * and the panel counts the part as not included.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

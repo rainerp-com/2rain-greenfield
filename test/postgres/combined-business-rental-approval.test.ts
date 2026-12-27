@@ -10,6 +10,7 @@
  * combined-business-rental-role (two go-lives in one file left no room under
  * its limit on a slow runner).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

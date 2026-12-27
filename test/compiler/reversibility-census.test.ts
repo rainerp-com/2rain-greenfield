@@ -241,9 +241,10 @@ test('profile v4 is v3 plus the stored search key and nothing else', () => {
     };
   };
   const file = readCompiledRelease('apps/web/release/app.compiled') as {
-    applications: Application[];
+    application?: Application;
+    applications?: Application[];
   };
-  const head = file.applications.at(-1)!;
+  const head = file.applications?.at(-1) ?? file.application!;
   assert.equal(
     head.releaseManifest.compilerSemanticProfileVersion,
     COMPILER_SEMANTIC_PROFILE_V4_VERSION,
@@ -290,10 +291,12 @@ test('the adopted v4 head carries the declaration at floor 5; the v2 entries bef
     };
   };
   const file = readCompiledRelease('apps/web/release/app.compiled') as {
-    applications: Application[];
+    application?: Application;
+    applications?: Application[];
   };
-  const entries = file.applications;
-  assert.ok(entries.length > 1);
+  // One entry after a pre-tenant re-baseline (ADR-0066), more after it.
+  const entries = file.applications ?? [file.application!];
+  assert.ok(entries.length > 0);
   for (const entry of entries)
     assert.deepEqual(agentCapability(entry.releaseManifest), {
       capabilityId: 'northstar.runtime:capability.agent-discovery',

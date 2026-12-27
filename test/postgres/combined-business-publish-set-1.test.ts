@@ -7,6 +7,7 @@
  * of the earlier sets; its draft carries one section per member and every
  * member's posting and stock effects; every record type it adds is live.
  */
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 
 import { checkPublishedSet } from '../helpers/combined-business-sets.js';
