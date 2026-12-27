@@ -273,6 +273,7 @@ export const reachabilityProducers = [
     'test/unit/charge-page.test.ts',
     'test/unit/made-unit.test.ts',
     'test/unit/link-later.test.ts',
+    'test/unit/layout-show-when.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -351,6 +352,7 @@ export const reachabilityProducers = [
     'test/unit/cost-home-sources.test.ts',
     'test/unit/opened-fills.test.ts',
     'test/unit/link-later-counted.test.ts',
+    'test/unit/declare-company-look-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -434,6 +436,7 @@ export const reachabilityProducers = [
     'test/unit/line-prices.test.ts',
     'test/unit/kind-count.test.ts',
     'test/unit/passing-cause.test.ts',
+    'test/unit/timeline-chart.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -514,6 +517,7 @@ export const reachabilityProducers = [
     'test/unit/starter-complete-own.test.ts',
     'test/unit/pick-sheet.test.ts',
     'test/unit/company-time.test.ts',
+    'test/unit/list-display-state.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -595,6 +599,7 @@ export const reachabilityProducers = [
     'test/unit/starter-complete.test.ts',
     'test/unit/link-start.test.ts',
     'test/unit/lock-order.test.ts',
+    'test/unit/page-look.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

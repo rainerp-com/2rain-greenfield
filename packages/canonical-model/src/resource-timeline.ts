@@ -21,7 +21,7 @@ export const BOOKING_TIMELINE_READER = 80;
 export const WORK_PLAN_READER = 207;
 /** SCREENS-UPGRADE-1: bars that also say how far along, what they wait for or
  * that they overlap. */
-export const TIMELINE_DETAIL_SURFACE_READER = 248;
+export const TIMELINE_DETAIL_SURFACE_READER = 258;
 /** The kinds of number that read as percent done. */
 export const PROGRESS_FIELD_KINDS: readonly string[] = [
   'integerFieldType',
