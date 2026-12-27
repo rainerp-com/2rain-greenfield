@@ -246,6 +246,10 @@ const WORKFLOW_ID_PATTERN = String(
   ).properties.workflowId.pattern,
 );
 
+/** A list that is there; a source is one only once a change makes it. */
+const isMade = (list: CustomizationTargets['lists'][number]) =>
+  !list.ofSource?.isNew;
+
 function draftingTool(
   kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
   askable: readonly DrafterKindName[] = [],
@@ -810,7 +814,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // SMALL-GAPS-275: the stages in which a record is ready to bill.
     ...(targets.readyButtons?.length
       ? [
-          'Live billing buttons that can have a page “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes the page off):',
+          'Live billing buttons whose records can stand on the list “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes them off it):',
           ...targets.readyButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
@@ -1340,20 +1344,35 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           .join('; '),
     ),
     'Lists you can arrange:',
-    ...targets.lists.map(
-      (list) =>
-        `- ${list.surfaceId} — ${list.label}: ${list.columns
-          .map(
-            (column) =>
-              `${column.fieldId} "${column.label}"${column.hidden ? ' (available, hidden)' : ''}`,
-          )
-          .join(', ')}`,
-    ),
+    ...targets.lists
+      .filter(isMade)
+      .map(
+        (list) =>
+          `- ${list.surfaceId} — ${list.label}: ${list.columns
+            .map(
+              (column) =>
+                `${column.fieldId} "${column.label}"${column.hidden ? ' (available, hidden)' : ''}`,
+            )
+            .join(', ')}`,
+      ),
     'Saved view targets:',
     ...targets.lists.flatMap((list) =>
       list.savedView
         ? [
-            `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}`).join(', ')}`,
+            `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}${column.extra ? ' (a figure, not shown yet)' : ''}`).join(', ')}`,
+            ...(list.ofSource
+              ? [
+                  `  ${list.ofSource.isNew ? 'A source, not a list yet' : 'Rows an engine gives'}: ${list.ofSource.row}`,
+                ]
+              : []),
+            ...(list.savedView.columns.some(({ adds }) => adds)
+              ? [
+                  `  Can be added up: ${list.savedView.columns.flatMap(({ adds, columnId }) => (adds ? [columnId] : [])).join(', ')}`,
+                ]
+              : []),
+            ...(list.views ?? []).map(
+              (view) => `  Has the view ${view.viewId} "${view.label}"`,
+            ),
             ...list.savedView.filters.map(
               (filter) =>
                 `  Filter ${filter.field} "${filter.label}": ${filter.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
@@ -1369,9 +1388,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               (choice) =>
                 `  Linked ${choice.link} "${choice.linkLabel}" ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
             ),
-            ...(list.savedView.chargeSoFar
-              ? ['  Charge so far: available']
-              : []),
+            ...(list.savedView.compared ?? []).map(
+              ({ operand, label, kind, currency, options }) =>
+                `  Condition value ${JSON.stringify(operand)} "${label}" (${kind}${currency ? `, ${currency.kind === 'fixed' ? currency.code : currency.codes.join(' or ')}` : ''})${options ? `: ${options.map((option) => `${option.optionId} "${option.label}"`).join(', ')}` : ''}`,
+            ),
           ]
         : [],
     ),
@@ -2062,7 +2082,7 @@ function draftContext(
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
-        : targets.lists.map(({ surfaceId, label, columns }) => ({
+        : targets.lists.filter(isMade).map(({ surfaceId, label, columns }) => ({
             surfaceId,
             label,
             columns,

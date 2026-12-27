@@ -87,12 +87,17 @@ import type {
   DueAnswer,
   DueRow,
 } from '../../../packages/canonical-model/src/due-again.js';
-import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
-import type {
-  LateAnswer,
-  LateRow,
-} from '../../../packages/canonical-model/src/step-deadline.js';
-import { LATE_PARAMETER, LATE_REFUSALS, lateWords } from './step-late.js';
+import {
+  engineNotesOf,
+  engineNumbers,
+  engineColumnsOf,
+  engineRowsWritten,
+  recordInCell,
+  sourceOfList,
+  staffPageInCell,
+  standsForRecord,
+  totalsWords,
+} from './engine-list.js';
 import {
   accountOf,
   answerWords,
@@ -117,14 +122,8 @@ import {
   type TaxPage,
   type TaxUse,
 } from './tax-settings.js';
-import {
-  dueHref,
-  DUE_PARAMETER,
-  DUE_REFUSALS,
-  DUE_SHOWS,
-  dueWords,
-  type DueAsk,
-} from './due-again.js';
+import { dueWords } from '../../../packages/canonical-model/src/due-again-words.js';
+import { DUE_REFUSALS } from './due-again.js';
 import {
   boundCompanyBudget,
   type BoundCompanyBudget,
@@ -354,6 +353,7 @@ import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   isViewerBoundView,
+  hasCondition,
   linkedFilterWords,
   isViewerOperand,
   SavedDateTimeSchema,
@@ -395,15 +395,11 @@ import {
 } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
-import {
-  atEndNote,
-  type ChargeSoFar,
-  type ChargesSoFar,
-} from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import { evaluateRegisteredOperationPrecondition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
+  SOURCE_LIST_EXPORT,
   type SemanticAggregateResultEnvelope,
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
@@ -466,12 +462,12 @@ import {
   orderedViews,
   overdueDays,
   listTones,
-  moneyText,
   startOfTodayUtc,
   type DeclaredListColumn,
   type DeclaredListRowAction,
   type DeclaredListState,
   type FieldPresenter,
+  viewLinks,
 } from './list-declaration.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
@@ -673,12 +669,13 @@ export interface DeclaredListRenderData {
    * RUNNING-CHARGE: each running charge column's read for this page, by
    * column id. A column whose read is absent or withheld is not shown.
    */
-  readonly charges?: Readonly<Record<string, ChargesSoFar>>;
   /** TOTALS-SHOWN-1: the totals of the records this page shows. */
   readonly totals?: ListTotals;
   /** MARK-SENT-1: absent on a type whose documents nobody sends. */
   readonly sending?: ListSending;
   readonly state: DeclaredListState;
+  /** Where the staff sign-in is served. */
+  readonly staffOrigin?: string;
 }
 
 export interface StaffChargeChoice {
@@ -1008,8 +1005,6 @@ export type SurfaceDataRenderState =
         readonly actions: readonly CompiledTickAction[];
         readonly rows: ReadonlySet<string>;
       };
-      /** LINK-DAYS-1: customer links a published change ended. */
-      readonly linksToSend?: { readonly count: number; readonly href: string };
       /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
       readonly openingBills?: string;
       readonly orderFromList?: string;
@@ -1583,7 +1578,9 @@ function collectionSwitcher(context: SurfaceComponentContext) {
           !view.supply &&
           !view.band &&
           // SMALL-GAPS-271: these pages do not read linked records.
-          (s === list || !view.linked?.length);
+          (s === list || !view.linked?.length) &&
+          // SMART-LIST-1: nor do they compare values.
+          (s === list || !hasCondition(view));
         if (compatible) params.set('view', view.viewId);
         if (
           s.board &&
@@ -1766,6 +1763,7 @@ function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
   return (
     view.filters.length === 0 &&
     !view.linked?.length &&
+    !hasCondition(view) &&
     !view.open &&
     !view.before &&
     !view.band &&
@@ -1866,46 +1864,73 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       context.view,
       context.surface,
     );
-    const detailHref = (record: SemanticRecordDto) =>
-      detail
+    // SMART-LIST-1: rows an engine gives open the record they stand for.
+    const source = sourceOfList(context.view, context.surface.list);
+    const engine = engineColumnsOf(context.view, context.surface.list);
+    const notes = engineNotesOf(context.view, context.surface.list);
+    const { on } = data.result.listCoverage;
+    const { staffOrigin } = data.declaredList;
+    const pageOf = (of: ReturnType<typeof standsForRecord>) => {
+      const page = of && recordPageOf(context, of.entityId);
+      return page ? surfaceHref(page, of.recordId, false, context) : null;
+    };
+    const detailHref = (record: SemanticRecordDto) => {
+      if (source) return pageOf(standsForRecord(source, record));
+      return detail
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
+    };
     const sent = withSentColumn(
       context.surface.list,
-      data.records,
+      engine.length
+        ? engineRowsWritten(engine, data.records, { ...on, staffOrigin })
+        : data.records,
       data.declaredList.sending,
     );
-    const charged = withRunningCharges(
+    const totalled = withListTotals(
       sent.list,
       sent.records,
-      data.declaredList.charges ?? {},
-    );
-    const totalled = withListTotals(
-      charged.list,
-      charged.records,
       data.declaredList.totals,
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${dueListLink(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${renderDeclaredList(
         {
           base: declaredListBase(context),
           ...(context.data?.status === 'READY' && context.data.places
             ? { places: context.data.places }
             : {}),
-          chargeRefusal: (record, column) =>
-            charged.refusal(record, column) ?? totalled.missing(record, column),
-          chargeSplit: charged.split,
+          chargeRefusal: totalled.missing,
           ...(data.result.listCoverage.totalCount === 0 && {
             unfilteredHref: unfilteredListHref(context),
           }),
           coverage: data.result.listCoverage,
           detailHref,
-          exportLimit:
-            'exportMaximumResultCount' in binding.query
+          ...(engine.length && {
+            engine: {
+              numbers: engineNumbers(engine),
+              totals: totalsWords(
+                engine,
+                data.result.listCoverage.totals ?? [],
+              ),
+              ...(on && { day: on.day }),
+              note: (record: SemanticRecordDto, columnId: string) => {
+                const of = notes.get(columnId);
+                const said = of && record.values[of];
+                return typeof said === 'string' ? said : null;
+              },
+              cellHref: (record: SemanticRecordDto, columnId: string) =>
+                pageOf(recordInCell({ columns: engine }, columnId, record)),
+              pageHref: (record: SemanticRecordDto, columnId: string) =>
+                staffPageInCell(engine, columnId, record, staffOrigin),
+            },
+          }),
+          exportLimit: source
+            ? SOURCE_LIST_EXPORT
+            : 'exportMaximumResultCount' in binding.query
               ? (binding.query.exportMaximumResultCount ?? null)
               : null,
-          createLink: listCreateLink(context),
+          createLink: source ? null : listCreateLink(context),
           list: totalled.list,
           ...(context.surface.presentation
             ? { presentation: context.surface.presentation }
@@ -1935,6 +1960,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ),
               except === true,
             ),
+          ...(context.surface.conditionWords && {
+            conditionWords: context.surface.conditionWords,
+          }),
           ...(data.declaredList.labelsWithheld
             ? { labelsWithheld: data.declaredList.labelsWithheld }
             : {}),
@@ -1955,6 +1983,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               : null;
           },
           selectionCell:
+            !source &&
             hasNamedSlot(context.surface, 'bulkActions') &&
             // TICK-ACT-1: no button for this person, so no box either.
             (!data.ticks || data.ticks.actions.length > 0)
@@ -2021,7 +2050,11 @@ function renderDataGrid(context: SurfaceComponentContext): string {
 }
 
 function renderBulkActions(context: SurfaceComponentContext): string {
-  if (context.surface.report || context.surface.openItemAccount)
+  if (
+    context.surface.report ||
+    context.surface.openItemAccount ||
+    context.surface.list?.source
+  )
     return slotPanel(context, '', 'bulk-actions-slot');
   const data = context.data ?? { status: 'UNBOUND' as const };
   if (data.status === 'UNBOUND' || data.status === 'DIAGNOSTIC') {
@@ -6279,22 +6312,6 @@ export function budgetPasteBody(
   );
 }
 
-/** SERVICE-DUE-1: from a type's list to what is due on it. */
-function dueListLink(context: SurfaceComponentContext): string {
-  const type = surfaceSourceEntityId(context.view, context.surface);
-  if (
-    !dueAgainOf(context.view.projections.surface.payload).rules.some(
-      (rule) => rule.entityId === type,
-    )
-  )
-    return '';
-  const company =
-    context.legalEntitySelection?.length === 1
-      ? context.legalEntitySelection[0]!
-      : null;
-  return `<p><a data-due-list-link href="${escapeHtml(dueHref({ company, type }))}">What is due</a></p>`;
-}
-
 /** SERVICE-DUE-1: beside a booking: due before the booked unit is back. */
 function renderDueBooked(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
@@ -6305,92 +6322,6 @@ function renderDueBooked(context: SurfaceComponentContext): string {
         : `<section class="panel" role="note" data-due-booked><h2>Due before this booking ends</h2><p>${unit ? `${escapeHtml(unit)} is` : 'The booked record is'} booked until ${until}. The booking stands; plan this before, or choose another.</p>${dueTable(answer.rows, context, `Due by ${until}`)}${dueMore(answer)}</section>`,
     )
     .join('');
-}
-
-/** SERVICE-DUE-1: the body of the Due page. */
-export function duePageBody(
-  ask: DueAsk,
-  answer: DueAnswer | null,
-  companies: readonly { readonly recordId: string; readonly label: string }[],
-  types: readonly { readonly entityId: string; readonly label: string }[],
-  links: DueLinks,
-): string {
-  const known = companies.some((c) => c.recordId === ask.company);
-  const form = `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${DUE_PARAMETER}" value="">${
-    companies.length
-      ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label>`
-      : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
-  }${
-    types.length > 1
-      ? `<label>Record type <select name="type"><option value="">Every type</option>${types.map((t) => `<option value="${escapeHtml(t.entityId)}"${t.entityId === ask.type ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>`
-      : ''
-  }<label>Show <select name="show">${Object.entries(DUE_SHOWS)
-    .map(
-      ([value, { label }]) =>
-        `<option value="${value}"${value === ask.show ? ' selected' : ''}>${escapeHtml(label)}</option>`,
-    )
-    .join('')}</select></label><button type="submit">Show</button></form>`;
-  const body =
-    answer === null
-      ? '<p>Choose a company.</p>'
-      : answer.kind !== 'due'
-        ? `<p role="alert" data-due-refusal="${answer.kind}">${escapeHtml(DUE_REFUSALS[answer.kind])}</p>`
-        : `<p data-due-counts>Overdue: ${String(answer.counts.overdue)} · Due soon: ${String(answer.counts.soon)} · Not known: ${String(answer.counts.unknown)} · Not due yet: ${String(answer.counts.later)}</p>${answer.rows.length ? dueTable(answer.rows, links, `Worked out for ${answer.today}`) : '<p>Nothing to show here.</p>'}${dueMore(answer)}`;
-  return `<section class="panel open-accounts" data-due-page><header><h1>Due</h1></header>${form}${body}</section>`;
-}
-
-/** FIRST-PAGE-1: rows of what is late, or due today, or not known. */
-function lateTable(
-  rows: readonly LateRow[],
-  links: DueLinks,
-  caption: string,
-  part: string,
-): string {
-  const columns = ['Record', 'Stage', 'Due', 'How long'];
-  const cell = (column: string, html: string) =>
-    `<td role="cell" data-column-label="${column}">${html}</td>`;
-  return `<div class="data-table-wrap"><table class="review-pairs" role="table" data-late-part="${part}"><caption class="sr-only">${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
-    .map((row) => {
-      const page = recordPageOf(links as SurfaceComponentContext, row.entityId);
-      const name = escapeHtml(row.title || 'Open');
-      return `<tr role="row" data-late data-record-id="${escapeHtml(row.recordId)}"><th scope="row" role="rowheader">${
-        page
-          ? `<a href="${escapeHtml(surfaceHref(page, row.recordId, false, links as SurfaceComponentContext))}">${name}</a>`
-          : name
-      }<br>${escapeHtml(row.entityLabel)}</th>${cell('Stage', escapeHtml(row.stage) + (row.began ? `<br>since ${escapeHtml(row.began)}` : ''))}${cell('Due', escapeHtml(row.dueOn ?? 'Not known'))}${cell('How long', escapeHtml(lateWords(row) + (row.place ? `. ${row.place}` : '')))}</tr>`;
-    })
-    .join('')}</tbody></table></div>`;
-}
-
-export function latePageBody(
-  company: string | null,
-  answer: LateAnswer | null,
-  companies: readonly { readonly recordId: string; readonly label: string }[],
-  links: DueLinks,
-): string {
-  const form =
-    companies.length > 1
-      ? `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${LATE_PARAMETER}" value=""><label>Company <select name="company" required>${companies.some((c) => c.recordId === company) ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label><button type="submit">Show</button></form>`
-      : '';
-  const part = (
-    title: string,
-    rows: readonly LateRow[],
-    count: number,
-    key: string,
-    none: string,
-  ) =>
-    `<h2>${title}: ${String(count)}</h2>${rows.length ? lateTable(rows, links, title, key) : none && `<p>${none}</p>`}${count > rows.length ? `<p>${String(count - rows.length)} more are not on this page.</p>` : ''}`;
-  const body =
-    answer === null
-      ? '<p>Choose a company.</p>'
-      : answer.kind !== 'late'
-        ? `<p role="alert" data-late-refusal="${answer.kind}">${escapeHtml(LATE_REFUSALS[answer.kind])}</p>`
-        : `<p>Worked out for ${escapeHtml(answer.today)}. The oldest stands first.</p>${part('Late', answer.late, answer.counts.late, 'late', 'Nothing is late.')}${part('Due today', answer.dueToday, answer.counts.today, 'today', 'Nothing is due today.')}${answer.counts.unknown ? part('Not known', answer.unknown, answer.counts.unknown, 'unknown', '') : ''}${
-            answer.withheld
-              ? '<p data-late-withheld>Something else can be late too, but it is not shown: you may not see all it is worked out from.</p>'
-              : ''
-          }`;
-  return `<section class="panel open-accounts" data-late-page><header><h1>Late</h1></header>${form}${body}</section>`;
 }
 
 /** FIRST-PAGE-1: a role's page; parts of one kind in a row stand together. */
@@ -6418,31 +6349,14 @@ export function firstPageBody(
       case 'card':
         return [
           'tiles',
-          tile(part.key, part.label, part.href, part.value ?? 'Unavailable'),
+          tile(
+            part.key,
+            part.label,
+            part.href,
+            part.value ?? 'Unavailable',
+            part.note,
+          ),
         ];
-      case 'late': {
-        const { answer } = part;
-        return [
-          'tiles',
-          answer.kind === 'late'
-            ? tile(
-                part.key,
-                'Late',
-                part.href,
-                String(answer.counts.late),
-                `Due today: ${String(answer.counts.today)}${answer.counts.unknown ? ` · Not known: ${String(answer.counts.unknown)}` : ''}${answer.withheld ? ' · Not all is shown' : ''}`,
-              )
-            : tile(
-                part.key,
-                'Late',
-                part.href,
-                'Unavailable',
-                answer.kind === 'narrow'
-                  ? 'Too much to count at once'
-                  : 'It could not be counted just now',
-              ),
-        ];
-      }
       case 'list':
         return [
           'panel',
@@ -9931,92 +9845,6 @@ function declaredStatusRole(
   return column.statusRoles?.find((entry) => entry.value === raw)?.role ?? null;
 }
 
-/** What of a charge so far is on an invoice already, and what is not. */
-export const chargeSplit = (
-  charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
-) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
-
-/**
- * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer
- * may not read (withheld, or not read) left out of its columns and views --
- * and each row's charge text beside its values. A row whose quote refused has
- * no text; its reason stands in the cell.
- */
-export function withRunningCharges(
-  list: SurfaceList,
-  records: readonly SemanticRecordDto[],
-  charges: Readonly<Record<string, ChargesSoFar>>,
-): {
-  readonly list: SurfaceList;
-  readonly records: readonly SemanticRecordDto[];
-  readonly refusal: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
-  readonly split: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
-} {
-  const chargeColumns = list.columns.filter((column) => column.charge);
-  if (chargeColumns.length === 0)
-    return { list, records, refusal: () => null, split: () => null };
-  const hidden = new Set(
-    chargeColumns
-      .filter((column) => charges[column.columnId]?.status !== 'read')
-      .map((column) => column.columnId),
-  );
-  const shown = chargeColumns.filter((column) => !hidden.has(column.columnId));
-  const cell = (recordId: string, columnId: string) => {
-    const read = charges[columnId];
-    return read?.status === 'read' ? read.cells[recordId] : undefined;
-  };
-  return {
-    list: {
-      ...list,
-      columns: list.columns.filter((column) => !hidden.has(column.columnId)),
-      views: list.views.map((view) =>
-        view.layout
-          ? {
-              ...view,
-              layout: {
-                ...view.layout,
-                columns: view.layout.columns.filter((id) => !hidden.has(id)),
-              },
-            }
-          : view,
-      ),
-    },
-    records: records.map((record) => {
-      const texts = Object.fromEntries(
-        shown.flatMap((column) => {
-          const charge = cell(record.recordId, column.columnId);
-          return charge?.status === 'charge'
-            ? [[column.field, `${moneyText(charge.total)} ${charge.currency}`]]
-            : [];
-        }),
-      );
-      return Object.keys(texts).length === 0
-        ? record
-        : {
-            ...record,
-            displayValues: { ...(record.displayValues ?? {}), ...texts },
-          };
-    }),
-    refusal: (record, column) => {
-      if (!column.charge) return null;
-      const charge = cell(record.recordId, column.columnId);
-      return charge?.status === 'refused' ? charge.reason : null;
-    },
-    split: (record, column) => {
-      if (!column.charge) return null;
-      const charge = cell(record.recordId, column.columnId);
-      return charge?.status === 'charge' ? chargeSplit(charge) : null;
-    },
-  };
-}
-
 /** TOTALS-SHOWN-1: a list page's totals, by record and by total. */
 export interface ListTotals {
   /** Totals the viewer may see on no row: their columns are left out. */
@@ -10117,15 +9945,10 @@ export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
   /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
   readonly sending?: ListSending;
-  /** RUNNING-CHARGE: why a row's running charge cell is blank, if it is. */
   /** RENT-STOPS-1: one more column at the end, “Where it is”. */
   readonly places?: ReadonlyMap<string, string>;
+  /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
   readonly chargeRefusal?: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
-  /** RUNNING-CHARGE-2: the billed and not yet billed parts of a cell. */
-  readonly chargeSplit?: (
     record: SemanticRecordDto,
     column: DeclaredListColumn,
   ) => string | null;
@@ -10144,6 +9967,30 @@ export interface DeclaredListRenderInput {
     link: string,
     linked: NonNullable<SurfaceList['views'][number]['linked']>[number],
   ) => string;
+  /** SMART-LIST-1: of values an engine gives: which are numbers, what the
+   * view adds up, and the company's day it was worked out for. */
+  readonly engine?: {
+    readonly numbers: ReadonlySet<string>;
+    readonly totals: ReturnType<typeof totalsWords>;
+    readonly day?: string;
+    /** What an engine says under a value, or in its place. */
+    readonly note?: (
+      record: SemanticRecordDto,
+      columnId: string,
+    ) => string | null;
+    /** The page of the record a cell names. */
+    readonly cellHref?: (
+      record: SemanticRecordDto,
+      columnId: string,
+    ) => string | null;
+    /** The staff page a cell opens. */
+    readonly pageHref?: (
+      record: SemanticRecordDto,
+      columnId: string,
+    ) => string | null;
+  };
+  /** SMART-LIST-1: the condition of each view that has one, in words. */
+  readonly conditionWords?: Readonly<Record<string, string>>;
   /** The label queries current policy withheld (SHARED-LISTS-2). */
   readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */
@@ -10243,17 +10090,19 @@ function withheldNamesNote(
   },
 ): string {
   const cut = refused
-    ? (list.views.find((saved) => saved.viewId === refused.state.viewId)
-        ?.linked ?? [])
+    ? viewLinks(
+        list,
+        list.views.find((saved) => saved.viewId === refused.state.viewId),
+      )
     : [];
   if (cut.length)
     return `<p class="muted" data-view-linked-withheld>${escapeHtml(
       `This view chooses its rows by ${[
         ...new Set(
           cut.map(
-            ({ relation }) =>
-              list.columns.find((column) => column.field === relation)?.label ??
-              'a linked record',
+            ({ relationId }) =>
+              list.columns.find((column) => column.field === relationId)
+                ?.label ?? 'a linked record',
           ),
         ),
       ].join(
@@ -10417,6 +10266,18 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         : '';
     })
     .join(' ');
+  // SMART-LIST-1: and one that goes by a condition.
+  const conditionWords =
+    activeView && input.conditionWords?.[activeView.viewId];
+  const comparedPins = conditionWords
+    ? `<span class="muted" data-view-conditions>${escapeHtml(
+        `This view keeps only records where ${conditionWords}.`,
+      )}</span>${
+        coverage.notCompared
+          ? ` <span class="muted" role="status" data-not-compared>${coverage.notCompared === 1 ? '1 is' : `${String(coverage.notCompared)} are`} in another currency and not compared.</span>`
+          : ''
+      }`
+    : '';
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -10510,12 +10371,23 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const notes =
     viewerNotice ||
     linkedPins ||
+    comparedPins ||
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
-  const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  // SMART-LIST-1: the day it speaks of, and that not all is shown.
+  const workedOut = input.engine?.day
+    ? `<p class="muted" data-worked-out="${escapeHtml(input.engine.day)}">Worked out for ${escapeHtml(input.engine.day)}.</p>`
+    : '';
+  const partly = coverage.partly
+    ? '<p role="status" data-list-partly>Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>'
+    : '';
+  const totals = input.engine?.totals.length
+    ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
+    : '';
+  const controlBar = `${workedOut}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -10523,7 +10395,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // and the List's declared sums, totals, progress and supply figures.
   const numeric = numericListFields(list);
   const kind = (column: (typeof columns)[number]) =>
-    column.format === 'money' || column.total || numeric.has(column.field)
+    column.format === 'money' ||
+    column.total ||
+    numeric.has(column.field) ||
+    input.engine?.numbers.has(column.field)
       ? ' data-cell-kind="number"'
       : '';
   // UI-CUSTOM-1: declared tones (the release's own first), column sizing
@@ -10686,9 +10561,19 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
               : null;
           if (refused !== null)
             return `<td ${label}><span class="muted" data-charge-refused>—<br>${escapeHtml(refused)}</span>${pill}</td>`;
-          const split = input.chargeSplit?.(record, column) ?? null;
-          if (split !== null && text !== null)
-            return `<td ${label}>${escapeHtml(text)}<br><span class="muted" data-charge-split>${escapeHtml(split)}</span>${pill}</td>`;
+          const named =
+            text === null
+              ? null
+              : (input.engine?.cellHref?.(record, column.field) ?? null);
+          const opens = input.engine?.pageHref?.(record, column.field) ?? null;
+          if (opens !== null)
+            return `<td ${label}><a class="secondary-action" href="${escapeHtml(opens)}">${escapeHtml(text!)}</a>${pill}</td>`;
+          if (named !== null)
+            return `<td ${label}>${clipped(column, `<a class="record-link" href="${escapeHtml(named)}">${escapeHtml(text!)}</a>`)}${pill}</td>`;
+          // SMART-LIST-1: what an engine says under its value, or in its place.
+          const note = input.engine?.note?.(record, column.field) ?? null;
+          if (note !== null)
+            return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}<br><span class="muted" data-figure-note>${escapeHtml(note)}</span>${pill}</td>`;
           return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
         })
         .join('');
@@ -10745,7 +10630,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${totals}${paging}</section>`;
 }
 
 export function renderDocumentSection(

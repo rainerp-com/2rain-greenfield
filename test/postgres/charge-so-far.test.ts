@@ -347,9 +347,12 @@ test(
               // The records share one name, so which of them page 2 holds is
               // not fixed: one of the earlier cases' may be there too, and the
               // one without a start shows its reason instead of a figure.
-              const shown = [...html.matchAll(/data-charge-split/gu)].length;
-              const refused = [...html.matchAll(/data-charge-refused/gu)]
-                .length;
+              const shown = [
+                ...html.matchAll(/data-figure-note>[^<]* billed, /gu),
+              ].length;
+              const refused = [
+                ...html.matchAll(/data-figure-note>(?![^<]* billed, )/gu),
+              ].length;
               assert.equal(shown + refused, 25, 'every row must be answered');
               assert.ok(shown >= 20, `${String(shown)} rows show a figure`);
               t.diagnostic(

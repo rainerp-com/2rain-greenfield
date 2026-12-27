@@ -29,8 +29,6 @@ const part = (id: z.ZodType<string>) =>
     z.strictObject({ kind: z.literal('report'), surface: id }),
     /** The empty form of a record type. */
     z.strictObject({ kind: z.literal('create'), surface: id }),
-    /** What is late, and what is due today (`stepDeadlines`). */
-    z.strictObject({ kind: z.literal('late') }),
   ]);
 
 export const firstPageSchemas = (id: z.ZodType<string>) => ({
@@ -66,7 +64,6 @@ export interface FirstPage {
 
 /** One spelling of a part: what a form and the assistant choose it by. */
 export function firstPagePartKey(one: FirstPagePart): string {
-  if (one.kind === 'late') return one.kind;
   return [
     one.kind,
     one.surface,
@@ -125,7 +122,11 @@ function firstViewNarrows(views: readonly Row[]): boolean {
 }
 
 /** Everything a first page can be made of, by the names people know. */
-export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
+export function firstPageChoices(
+  def: unknown,
+  /** The sources that give rows; asked for when what goes away is judged. */
+  known?: ReadonlySet<string>,
+): readonly FirstPageChoice[] {
   const queries = new Map(rows(def, 'queries').map((q) => [q.queryId, q]));
   const fields = new Map(
     [
@@ -151,8 +152,6 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
     permissionId: string | null,
   ) =>
     choices.push({ value: firstPagePartKey(part), label, part, permissionId });
-  if (rows(def, 'stepDeadlines').length)
-    add({ kind: 'late' }, 'Late: what is late and what is due today', null);
   const surfaces = [...rows(def, 'surfaces')]
     .filter(active)
     .sort((a, b) => compareCodeUnits(String(a.label), String(b.label)));
@@ -178,7 +177,11 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
       query.readModel
     )
       continue;
-    const read = ref(query.permission);
+    // SMART-LIST-1: rows an engine gives ask for rights of their own, which
+    // the page's query does not say; what is not a person's is not shown.
+    const source = list.source as { readonly sourceId: string } | undefined;
+    if (source && known && !known.has(source.sourceId)) continue;
+    const read = source ? null : ref(query.permission);
     const views = rows(list, 'views');
     const sums =
       list.progress || list.figures
@@ -220,10 +223,11 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
 /** The role a page of the design is for, and what is wrong with it. */
 export function firstPageProblem(
   def: unknown,
+  sources?: ReadonlySet<string>,
 ): { readonly rule: string; readonly subject: string } | null {
   const pages = firstPagesOf(def);
   if (pages.length === 0) return null;
-  const known = new Set(firstPageChoices(def).map((one) => one.value));
+  const known = new Set(firstPageChoices(def, sources).map((one) => one.value));
   const roles = new Map(
     rows(def, 'staffRoles').map((r) => [r.roleKey, String(r.label)]),
   );
@@ -241,10 +245,7 @@ export function firstPageProblem(
     if (gone)
       return {
         subject: page.roleKey,
-        rule:
-          gone.kind === 'late'
-            ? `The first page of “${role}” shows what is late, and no stage would have a day it must be done by. Take Late off that page first.`
-            : `The first page of “${role}” shows ${names.get(gone.surface) ? `“${names.get(gone.surface)!}”` : 'a part'} in a way that would no longer be there. Take that part off the page first.`,
+        rule: `The first page of “${role}” shows ${names.get(gone.surface) ? `“${names.get(gone.surface)!}”` : 'a part'} in a way that would no longer be there. Take that part off the page first.`,
       };
   }
   return null;

@@ -227,25 +227,6 @@ export interface LinkSetDisclosure {
   /** Null when no open customer link would stop working. */
   readonly sentence: string | null;
 }
-/** A link of days that a newer release ended before the customer answered. */
-export interface EndedCustomerLink {
-  readonly recordId: string;
-  readonly record: string;
-  readonly recipient: string;
-  readonly definitionId: string;
-  readonly label: string;
-  /** Null when the record has changed since: a new document comes first. */
-  readonly versionId: string | null;
-  /** READ-LINK-90-1: the day its time to answer was over, and the day a new
-   * link would take an answer until. */
-  readonly lapsed: string | null;
-  readonly again: string | null;
-}
-/** One page of them; `next` is where the following page starts. */
-export interface EndedCustomerLinks {
-  readonly links: readonly EndedCustomerLink[];
-  readonly next: string | null;
-}
 /** FILE-OFF-1: one press: a file is taken off its record, or put back. */
 export interface FileTurn {
   readonly linkId: string;
@@ -299,20 +280,6 @@ export interface DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
   ): Promise<ContactRecordAccess>;
-  /** LINK-DAYS-1: what a published change ended and this person may resend. */
-  contactLinksEnded?(
-    view: RequestRuntimeView,
-    target: {
-      readonly companyId: string;
-      readonly entityId: string;
-      readonly after?: string | undefined;
-    },
-  ): Promise<EndedCustomerLinks>;
-  /** How many there are at most: it judges no record and takes no lock. */
-  contactLinksEndedCount?(
-    view: RequestRuntimeView,
-    target: { readonly companyId: string; readonly entityId: string },
-  ): Promise<number>;
   /** LINK-SET-LATER S2: the open customer links a set would stop. */
   linkSetDisclosure?(
     view: RequestRuntimeView,

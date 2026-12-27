@@ -450,11 +450,11 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     readonly target?: { readonly kind?: unknown; readonly words?: unknown };
   };
   if (member.kind !== 'declareDocumentGeneration') return null;
-  // SMALL-GAPS-275: nor does the page of what is ready to bill.
+  // SMALL-GAPS-275: nor does the list of what is ready to bill.
   if (target?.kind === 'ready')
     return (target as { readonly states?: readonly unknown[] }).states?.length
       ? 'Says what is ready to bill with'
-      : 'Takes off the page “Ready to bill” of';
+      : 'Takes from the list “Ready to bill” what is billed by';
   if (target?.kind === 'condition')
     return (target as { readonly facts?: readonly unknown[] }).facts?.length
       ? 'Says when a button is there on'

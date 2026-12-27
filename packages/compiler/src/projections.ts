@@ -2,6 +2,7 @@ import {
   bindTickActions,
   declaresTickActions,
 } from '../../canonical-model/src/tick-actions.js';
+import { figuresInList } from '../../canonical-model/src/figure-columns.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
@@ -135,6 +136,23 @@ import {
   readsLinkedRecords,
   surfacesReadLinkedRecords,
 } from '../../canonical-model/src/linked-view-filter.js';
+import { conditionWords } from '../../canonical-model/src/condition.js';
+import {
+  hasSource,
+  SOURCE_LIST_SURFACE_READER,
+  conditionValuesOf,
+  surfacesListSources,
+  surfacesShowFigures,
+} from '../../canonical-model/src/source-list.js';
+import {
+  engineCatalogue,
+  type EngineCatalogue,
+} from '../../canonical-model/src/engine-sources.js';
+import {
+  hasCondition,
+  surfacesHaveConditions,
+  VIEW_CONDITION_SURFACE_READER,
+} from '../../canonical-model/src/list-conditions.js';
 import {
   BUYING_ORDER_SURFACE_READER,
   buyingOrdersDeclared,
@@ -282,14 +300,8 @@ import {
   readsPapers,
   REPORT_PAPERS_SURFACE_READER,
 } from '../../canonical-model/src/report-papers.js';
-import {
-  billingReleaseTerms,
-  RUNNING_CHARGE_SURFACE_READER,
-} from '../../canonical-model/src/billing.js';
-import {
-  listNeedsRunningChargeReader,
-  surfacesShowTotals,
-} from '../../canonical-model/src/surface-list.js';
+import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
+import { surfacesShowTotals } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   ENGINE_ACTION_SURFACE_READER,
@@ -2573,12 +2585,6 @@ function surfaceManifestPayload(
     )
       ? LIST_FILTER_SURFACE_READER
       : 0,
-    // RUNNING-CHARGE: a List column read per row through a plan's quote.
-    original.surfaces.some((surface) =>
-      listNeedsRunningChargeReader((surface as { list?: unknown }).list),
-    )
-      ? RUNNING_CHARGE_SURFACE_READER
-      : 0,
     // TOTALS-SHOWN-1: a total in a List or under a dataset.
     surfacesShowTotals(original.surfaces) ? SHOWN_TOTAL_SURFACE_READER : 0,
     original.entities.some(
@@ -2691,6 +2697,14 @@ function surfaceManifestPayload(
     surfacesReadLinkedRecords(original.surfaces)
       ? LINKED_VIEW_SURFACE_READER
       : 0,
+    // SMART-LIST-1: an older reader refuses the view's key.
+    surfacesHaveConditions(original.surfaces)
+      ? VIEW_CONDITION_SURFACE_READER
+      : 0,
+    surfacesListSources(original.surfaces) ||
+      surfacesShowFigures(original.surfaces)
+      ? SOURCE_LIST_SURFACE_READER
+      : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -2724,10 +2738,43 @@ function surfaceManifestPayload(
     : navigation
       ? GROUPED_SURFACE_MANIFEST_PAYLOAD_VERSION
       : FLAT_SURFACE_MANIFEST_PAYLOAD_VERSION;
+  let catalogue: EngineCatalogue | undefined;
+  const engines = () => (catalogue ??= engineCatalogue(original));
+  // SMART-LIST-1: of the sources, only those a List of this design is over.
+  const listed = new Set<string>(
+    original.surfaces.flatMap((surface) =>
+      'list' in surface && hasSource(surface.list)
+        ? [surface.list.source.sourceId]
+        : [],
+    ),
+  );
+  // And of the figures, only those a List of this design shows or goes by.
+  const figured = new Set<string>(
+    original.surfaces.flatMap((surface) =>
+      'list' in surface && surface.list ? [...figuresInList(surface.list)] : [],
+    ),
+  );
   return {
     payload: {
       kind: 'surfaceManifestPayload',
       ...(uniqueFields.length ? { uniqueFields } : {}),
+      ...(listed.size
+        ? {
+            // What an engine suggests is for Customize, never for a page.
+            engineSources: [...engines().sources.values()].flatMap((one) => {
+              const { ready, ...source } = one;
+              void ready;
+              return listed.has(source.sourceId) ? [source] : [];
+            }),
+          }
+        : {}),
+      ...(figured.size
+        ? {
+            engineFigures: [...engines().figures.values()].filter(
+              ({ figureId }) => figured.has(figureId),
+            ),
+          }
+        : {}),
       ...(navigation ? { navigation } : {}),
       schemaVersion: payloadSchemaVersion,
       surfaces: packageRevision.surfaces.map((surface) => {
@@ -2831,6 +2878,15 @@ function surfaceManifestPayload(
             : {}),
           ...(declared && 'report' in declared && declared.report
             ? { report: declared.report }
+            : {}),
+          // SMART-LIST-1: each view's condition in words, by the names of now.
+          ...(declared && 'list' in declared && declared.list
+            ? viewConditionWords(
+                original,
+                declared.list as SurfaceList,
+                declared.dataSource,
+                engines,
+              )
             : {}),
           ...(declared && 'measure' in declared && declared.measure
             ? { measure: declared.measure }
@@ -3668,6 +3724,8 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
           .filter((view) => !isViewerBoundView(view))
           // SMALL-GAPS-271: nor one that reads the records its rows link to.
           .filter((view) => !readsLinkedRecords(view))
+          // SMART-LIST-1: nor one that compares values.
+          .filter((view) => !hasCondition(view))
           .map((view) => ({
             fieldFilters: view.filters.map((filter) => ({
               fieldId: filter.field,
@@ -3770,6 +3828,32 @@ function agentSupply(supply: SurfaceListSupply) {
  * runtime sends the same shape; a view's band adds `keep` -- and, beside it,
  * each band's labels by value for a reader to show.
  */
+/** SMART-LIST-1: what the page says of a view that goes by a condition. */
+function viewConditionWords(
+  model: VersionedNormalizedApplicationPackage,
+  list: SurfaceList,
+  dataSource: { readonly targetId: string },
+  catalogue: () => EngineCatalogue,
+): { conditionWords?: Readonly<Record<string, string>> } {
+  if (!list.views.some(hasCondition)) return {};
+  const query = model.queries.find(
+    (one) => one.queryId === dataSource.targetId,
+  );
+  const values = conditionValuesOf(
+    model,
+    String(query?.sourceEntity.targetId),
+    list,
+    catalogue(),
+  );
+  return {
+    conditionWords: Object.fromEntries(
+      list.views.flatMap(({ viewId, conditions }) =>
+        conditions ? [[viewId, conditionWords(conditions.where, values)]] : [],
+      ),
+    ),
+  };
+}
+
 function agentFigures(figures: SurfaceListFigures) {
   type Within = NonNullable<SurfaceListFigures['sums'][number]['within']>;
   const within = (value: Within) => ({

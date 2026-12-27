@@ -4,6 +4,8 @@ import {
   pricesTellingCosts,
   roleReadsProblem,
 } from '../../canonical-model/src/role-reads.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { surfacesListSources } from '../../canonical-model/src/source-list.js';
 import { firstPageProblem } from '../../canonical-model/src/first-page.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
@@ -474,7 +476,16 @@ export function applyCustomizationPatches(
     // FIRST-PAGE-1: a part, a stage or a date taken away that a first page or
     // Late still needs, whichever came last.
     const deadline = recorded ? null : stepDeadlineProblem(authored);
-    const page = recorded ? null : firstPageProblem(authored);
+    // SMART-LIST-1: with a list that nothing gives its rows any more. Asked of
+    // the engines only where such a list is.
+    const page = recorded
+      ? null
+      : firstPageProblem(
+          authored,
+          surfacesListSources(list(authored, 'surfaces'))
+            ? new Set(engineCatalogue(authored).sources.keys())
+            : undefined,
+        );
     if (deadline || page)
       return Object.freeze({
         status: 'refused' as const,

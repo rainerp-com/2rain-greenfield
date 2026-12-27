@@ -22,13 +22,20 @@ import {
   type BuyingOrdersDeclaration,
 } from './buying-orders.js';
 import { linkedViewProblem } from './linked-view-filter.js';
+import { figureColumnProblem, figuresInList } from './figure-columns.js';
+import { sourceListProblem } from './source-list.js';
+import { engineCatalogue, type EngineCatalogue } from './engine-sources.js';
+import {
+  comparedFieldIds,
+  listConditionProblem,
+  listConditionValues,
+} from './list-conditions.js';
 import {
   madePlanOf,
   makingLists,
   type MadePlanDeclaration,
 } from './made-plan.js';
 import { searchChildProblem } from './picker-eligibility.js';
-import { BILLING_QUOTE_CAPABILITY } from './billing.js';
 import { readsRollups } from './line-totals.js';
 import {
   CONTEXT_OPERAND_IDS,
@@ -83,19 +90,6 @@ export function listNeedsListFilterReader(list: unknown): boolean {
         // saved (layout) view needs the reader for one.
         return isObject(view.layout) && !offered(filter.field, filter.value);
       }),
-  );
-}
-
-/**
- * RUNNING-CHARGE (rung RUNNING_CHARGE_SURFACE_READER): whether a declared List
- * shows a running charge column. Over the stored JSON shape, so the compiler
- * and the release repository ask the same question of the same bytes.
- */
-export function listNeedsRunningChargeReader(list: unknown): boolean {
-  return (
-    isObject(list) &&
-    Array.isArray(list.columns) &&
-    list.columns.some((column) => isObject(column) && isObject(column.charge))
   );
 }
 
@@ -188,69 +182,8 @@ function shownTotalProblem(
     );
 }
 
-/** The most rows a page of a List with a running charge column shows. */
+/** The most rows a page that shows the charge so far has: each costs a read. */
 export const RUNNING_CHARGE_PAGE_LIMIT = 25;
-
-/**
- * A running charge column reads one bound rate plan's quote query for each
- * row on the page: an active `get` of the List's own record type whose read
- * model is the billing quote, named by a plan's bindings. The cell is that
- * query's explanation, shown as money, never sorted, filtered or counted (it
- * exists only after paging), and the page is capped so the reads stay bounded.
- */
-function runningChargeProblem(
-  model: VersionedNormalizedApplicationPackage,
-  listQuery: VersionedNormalizedApplicationPackage['queries'][number],
-  list: SurfaceList,
-  column: SurfaceList['columns'][number],
-  fail: (id: string, reason: string) => never,
-): void {
-  const queryId = column.charge!.query.targetId;
-  const quote = model.queries.find((q) => String(q.queryId) === queryId);
-  const readModel = quote && 'readModel' in quote ? quote.readModel : undefined;
-  const plans =
-    'billingPlans' in model && Array.isArray(model.billingPlans)
-      ? (model.billingPlans as readonly {
-          readonly bindings?: {
-            readonly quoteQueryId?: string;
-            readonly drafts?: unknown;
-          };
-        }[])
-      : [];
-  const bound = plans.some(
-    (plan) =>
-      plan.bindings?.quoteQueryId === queryId &&
-      plan.bindings.drafts !== undefined,
-  );
-  if (
-    !quote ||
-    quote.queryType !== 'get' ||
-    quote.lifecycle !== 'active' ||
-    quote.sourceEntity.targetId !== listQuery.sourceEntity.targetId ||
-    readModel?.capability.targetId !== BILLING_QUOTE_CAPABILITY ||
-    readModel.resultFields.explanation !== column.field ||
-    !bound
-  )
-    fail(
-      column.columnId,
-      "a running charge column reads the quote of a price rule that drafts charges for the List's record type",
-    );
-  if (
-    column.relation ||
-    column.sortable ||
-    column.role !== 'value' ||
-    column.format !== 'money' ||
-    column.reference ||
-    column.statusRoles ||
-    column.overdue
-  )
-    fail(column.columnId, 'a running charge column is an unsorted money value');
-  if (list.pageSize > RUNNING_CHARGE_PAGE_LIMIT)
-    fail(
-      column.columnId,
-      `a List with a running charge column shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page`,
-    );
-}
 
 /** A to-one reference link from `source` to the entity declaring the account link. */
 function isViewerLink(
@@ -436,6 +369,8 @@ export function validateSurfaceLists(
       query.queryType !== 'list'
     )
       fail(String(query.queryId), 'only a list query declares an export limit');
+  // Asked once for the design, and only where a view goes by a condition.
+  let catalogue: EngineCatalogue | undefined;
   for (const surface of model.surfaces) {
     if (!('list' in surface) || !surface.list) continue;
     const list: SurfaceList = surface.list;
@@ -445,6 +380,22 @@ export function validateSurfaceLists(
     const query = queries.get(String(surface.dataSource.targetId));
     if (!query || query.queryType !== 'list' || query.lifecycle !== 'active')
       return fail(id, 'a declared List reads an active list query');
+    if (list.source) {
+      const problem = sourceListProblem(
+        list,
+        (catalogue ??= engineCatalogue(model)),
+        { rowLabel: surface.label },
+      );
+      if (problem) fail(problem.subject, problem.rule);
+      unique(
+        [...list.columns, ...list.views].map((one) =>
+          'viewId' in one ? one.viewId : one.columnId,
+        ),
+        id,
+        'column and view ids',
+      );
+      continue;
+    }
     const selected = new Set(
       query.selections.map((selection) => String(selection.field.targetId)),
     );
@@ -516,18 +467,18 @@ export function validateSurfaceLists(
       id,
       'relation columns',
     );
-    unique(
-      list.columns.flatMap((column) =>
-        column.charge ? [column.charge.query.targetId] : [],
-      ),
-      id,
-      'running charge columns',
-    );
+    if (figuresInList(list).size) {
+      const problem = figureColumnProblem(
+        list,
+        String(query.sourceEntity.targetId),
+        (catalogue ??= engineCatalogue(model)),
+        'legalEntityScope' in query &&
+          query.legalEntityScope?.cardinality === 'exactlyOne',
+      );
+      if (problem) fail(problem.subject, problem.rule);
+    }
     for (const column of list.columns) {
-      if (column.charge) {
-        runningChargeProblem(model, query, list, column, fail);
-        continue;
-      }
+      if (column.figure) continue;
       if (column.total) {
         shownTotalProblem(model, query, list, column, fail);
         continue;
@@ -776,6 +727,32 @@ export function validateSurfaceLists(
       );
       if (view.linked && !view.layout)
         fail(view.viewId, 'only a saved view reads a linked record');
+      if (view.conditions) {
+        if (!view.layout)
+          fail(view.viewId, 'only a saved view compares values');
+        const listed = String(query.sourceEntity.targetId);
+        const values = listConditionValues(
+          model,
+          listed,
+          list.columns,
+          (catalogue ??= engineCatalogue(model)),
+        );
+        const problem = listConditionProblem(values, view.conditions, {
+          rowLabel: String(
+            model.entities.find((entity) => entity.entityId === listed)
+              ?.label ?? listed,
+          ),
+          ofCompany:
+            'legalEntityScope' in query && query.legalEntityScope !== undefined,
+        });
+        if (problem) fail(view.viewId, problem);
+        if (
+          comparedFieldIds(view.conditions).some(
+            (field) => !selected.has(field),
+          )
+        )
+          fail(view.viewId, 'a view compares values its query selects');
+      }
       if (view.layout) {
         if (view.open || view.before || view.band || view.supply)
           fail(

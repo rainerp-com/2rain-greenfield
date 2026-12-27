@@ -1,3 +1,6 @@
+import type { ProvidedFigure } from '../../canonical-model/src/engine-sources.js';
+import { pinnedEngineEntries, restsAsker } from './engine-rests.js';
+import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
@@ -139,11 +142,13 @@ import {
 import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-runtime-view.js';
 import {
   authorizeSharedListFields,
+  type AuthorizedEngineFigures,
   parseSharedListArguments,
   requireSharedListEcho,
   requireSharedListResult,
   SharedListContractError,
   sharedListSupplyReads,
+  type SharedListQueryRequest,
   type AuthorizedSharedListFigures,
   type AuthorizedSharedListProgress,
   type AuthorizedSharedListRelatedFilter,
@@ -762,6 +767,45 @@ export class NoSuchRegisteredQueryError extends Error {
 export class UnsupportedSemanticAggregateQueryError extends Error {
   readonly code = 'SEMANTIC_AGGREGATE_UNSUPPORTED' as const;
   override readonly name = 'UnsupportedSemanticAggregateQueryError';
+}
+
+/** The most rows of a source on one page, and in one file. */
+const SOURCE_LIST_PAGE = 100;
+/** The most rows of a source one file holds. */
+export const SOURCE_LIST_EXPORT = 10_000;
+/** SMART-LIST-1: reads a list over an engine's source. */
+export interface SourceListReader {
+  /** Null: the person may be told nothing of it. */
+  read(
+    view: IssuedRequestRuntimeView,
+    request: {
+      readonly queryId: string;
+      readonly company: string;
+      readonly query: SharedListQueryRequest;
+    },
+  ): Promise<SemanticQueryResultEnvelope | null>;
+  /** The columns that are kept from the person, null when all of it is. */
+  /** The figures that are known for shown records only, for those of a page, by
+   * record; asked once the page's own read is over. */
+  shownFigures(
+    view: IssuedRequestRuntimeView,
+    engine: AuthorizedEngineFigures,
+    records: readonly {
+      readonly recordId: string;
+      readonly revision: number;
+    }[],
+  ): Promise<ReadonlyMap<string, Readonly<Record<string, string | null>>>>;
+  /** Asked of the engine of a figure that says it judges by itself. */
+  mayFigure(
+    view: IssuedRequestRuntimeView,
+    figure: ProvidedFigure,
+    company: string,
+  ): Promise<boolean>;
+  withheldColumns(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<ReadonlySet<string> | null>;
 }
 
 /** Sole application read ingress for the request-pinned semantic contract. */
@@ -1925,6 +1969,175 @@ export class SemanticQueryGateway {
     }
   }
 
+  #sources: SourceListReader | undefined;
+  /** SMART-LIST-1: who reads lists over an engine's source. */
+  listSourcesWith(reader: SourceListReader): void {
+    this.#sources = reader;
+  }
+
+  /** The columns of a source that are kept from the person, null when the
+   * source is. A page leaves out what would show or go by one of them. */
+  async previewSourceColumns(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<ReadonlySet<string> | null> {
+    assertRequestRuntimeView(view);
+    return (
+      (await this.#sources?.withheldColumns(view, sourceId, company)) ?? null
+    );
+  }
+
+  /** Of the figures these IDs name, those that are kept from the person or are
+   * not there. A page leaves out what would show or go by one of them. */
+  async previewFigures(
+    view: IssuedRequestRuntimeView,
+    figureIds: readonly string[],
+    company: string,
+  ): Promise<ReadonlySet<string>> {
+    assertRequestRuntimeView(view);
+    const allowed = new Set(
+      (await this.#allowedFigures(view, figureIds, company)).map(
+        ({ figure }) => figure.figureId,
+      ),
+    );
+    return new Set(figureIds.filter((id) => !allowed.has(id)));
+  }
+
+  async #allowedFigures(
+    view: IssuedRequestRuntimeView,
+    figureIds: readonly string[],
+    company: string,
+    ofTypeId?: string,
+  ): Promise<AuthorizedEngineFigures['figures']> {
+    const asked = new Set(figureIds);
+    const declared = pinnedEngineEntries<ProvidedFigure>(
+      view,
+      'engineFigures',
+    ).filter(
+      (figure) =>
+        asked.has(figure.figureId) &&
+        (ofTypeId === undefined || figure.ofTypeId === ofTypeId),
+    );
+    const ask = restsAsker(
+      { gateway: this, policy: this.currentPolicy },
+      view,
+      company,
+    );
+    const allowed = [];
+    for (const figure of declared) {
+      const may = await ask(figure.rests);
+      if (
+        may &&
+        figure.judged &&
+        !(await this.#sources?.mayFigure(view, figure, company))
+      )
+        continue;
+      if (may) allowed.push({ figure, own: may.own, hidden: may.hidden });
+    }
+    return allowed;
+  }
+
+  /** What the person may have of the figures a list names, in its company. */
+  async #engineFigures(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredQueryDefinition,
+    query: SharedListQueryRequest,
+    companies: readonly string[] | null,
+  ): Promise<AuthorizedEngineFigures | null> {
+    if (!query.engine) return null;
+    const [company, ...others] = companies ?? [];
+    const figures =
+      company === undefined || others.length
+        ? []
+        : await this.#allowedFigures(
+            view,
+            query.engine,
+            company,
+            definition.sourceEntityId,
+          );
+    const missing = query.engine.find(
+      (id) => !figures.some(({ figure }) => figure.figureId === id),
+    );
+    if (missing !== undefined || company === undefined)
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'a list goes by a figure its engine declares',
+        missing ?? definition.queryId,
+      );
+    return { company, figures };
+  }
+
+  /** SMART-LIST-1: a page with the figures that are known for its rows only. */
+  async #withShownFigures(
+    view: IssuedRequestRuntimeView,
+    { engine, query }: AuthorizedSharedListRequest,
+    result: SemanticQueryResultEnvelope,
+  ): Promise<SemanticQueryResultEnvelope> {
+    const figures = (engine?.figures ?? []).filter(
+      ({ figure }) => figure.known === 'shown',
+    );
+    if (!engine || !figures.length || !result.records.length) return result;
+    if (query.outputMode || !this.#sources) return result;
+    const found = await this.#sources.shownFigures(
+      view,
+      { ...engine, figures },
+      result.records.map(({ recordId, revision }) => ({ recordId, revision })),
+    );
+    return Object.freeze({
+      ...result,
+      records: Object.freeze(
+        result.records.map((record) =>
+          Object.freeze({
+            ...record,
+            values: Object.freeze({
+              ...record.values,
+              ...found.get(record.recordId),
+            }),
+          }),
+        ),
+      ),
+    });
+  }
+
+  async #listSource(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredQueryDefinition,
+    argumentsValue: ImmutableJsonValue,
+  ): Promise<SemanticQueryResultEnvelope> {
+    const query = parseSharedListArguments(argumentsValue, {
+      declaredParameterIds:
+        definition.parameters?.map((parameter) => parameter.parameterId) ?? [],
+      exportMaximumResultCount: SOURCE_LIST_EXPORT,
+      maximumResultCount: SOURCE_LIST_PAGE,
+      queryId: definition.queryId,
+    });
+    const companies = definition.legalEntityScope
+      ? acceptedLegalEntityScopeSelection(
+          definition,
+          definition.legalEntityScope,
+          argumentsValue,
+        )
+      : null;
+    if (!this.#sources || !query?.source || companies?.length !== 1)
+      throw new NoSuchRegisteredQueryError(definition.queryId, view);
+    const result = await this.#sources.read(view, {
+      queryId: definition.queryId,
+      company: companies[0]!,
+      query,
+    });
+    if (!result) {
+      await this.#recordDenied(
+        view,
+        definition.queryId,
+        view.entryPolicyVersion,
+      );
+      throw new SemanticQueryPolicyDeniedError(definition.queryId, view);
+    }
+    requireSharedListEcho(query, requireSharedListResult(result).listCoverage);
+    return result;
+  }
+
   async #answer(
     view: IssuedRequestRuntimeView,
     requestInput: unknown,
@@ -1960,6 +2173,16 @@ export class SemanticQueryGateway {
       view,
       request.queryId,
     );
+    // SMART-LIST-1: rows of an engine's source. The query says in which company
+    // and how the request is spelled; what may be told is asked of everything
+    // the source rests on, by whoever reads it, and never of this query.
+    if (
+      registered?.queryType === 'list' &&
+      isRecord(request.arguments) &&
+      isRecord(request.arguments.list) &&
+      request.arguments.list.source !== undefined
+    )
+      return this.#listSource(view, registered, request.arguments);
     if (!registered || !this.executor) {
       throw new NoSuchRegisteredQueryError(request.queryId, view);
     }
@@ -2240,6 +2463,12 @@ export class SemanticQueryGateway {
               : null,
             hidden,
             own,
+            await this.#engineFigures(
+              view,
+              definition,
+              listQuery,
+              scopeSelection,
+            ),
           )
         : null;
     if (listQuery && !list) {
@@ -2660,6 +2889,7 @@ export class SemanticQueryGateway {
         list.query,
         requireSharedListResult(result).listCoverage,
       );
+      result = await this.#withShownFigures(view, list, result);
     }
     if (
       result.kind === 'semanticAggregateResult' &&
@@ -3637,6 +3867,8 @@ async function authorizeSharedListProjection(
   hidden: ReadonlySet<string> = new Set(),
   /** READ-SCOPE-1: the types of which the reader sees only their own. */
   own: OwnRecords = new Map(),
+  /** SMART-LIST-1: the figures the reader may have, asked by their own rights. */
+  engine: AuthorizedEngineFigures | null = null,
 ): Promise<AuthorizedSharedListRequest | null> {
   const listed = (from: IssuedRequestRuntimeView, queryId: string) =>
     dependentQueryWithoutFields(from, queryId, hidden);
@@ -3666,6 +3898,7 @@ async function authorizeSharedListProjection(
     selectedFieldIds: new Set(
       sourceDefinition.selections.map((selection) => selection.fieldId),
     ),
+    engine,
   });
   let progress: AuthorizedSharedListProgress | undefined;
   if (query.progress) {
@@ -4274,6 +4507,10 @@ async function authorizeSharedListProjection(
   for (const linked of [
     ...(query.linkedFilters ?? []),
     ...(query.viewCounts ?? []).flatMap((count) => count.linkedFilters ?? []),
+    // SMART-LIST-1: and by any other value of it that a condition compares.
+    ...[query, ...(query.viewCounts ?? [])].flatMap(({ conditions }) =>
+      conditions ? linkedReadsOf(conditions) : [],
+    ),
   ]) {
     const target = listed(view, linked.queryId);
     if (
@@ -4321,6 +4558,7 @@ async function authorizeSharedListProjection(
   }
   return Object.freeze({
     query,
+    ...(engine ? { engine } : {}),
     ...(Object.keys(linkedTargets).length
       ? { linkedTargets: Object.freeze(linkedTargets) }
       : {}),

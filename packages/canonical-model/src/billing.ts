@@ -52,7 +52,6 @@ export const BILLING_ROLE_SOURCE_READER = 60;
  * through a bound plan's quote query after paging. An older reader would show
  * the quote's raw explanation or drop the column. Provisional: renumbered at
  * merge (node scripts/renumber-rungs.mjs). */
-export const RUNNING_CHARGE_SURFACE_READER = 144;
 /** Cumulative meter readings on the billed record beside an interval or
  * service-use source (BILLING-G8): time and metered use on one plan. Rung 59
  * refuses the key, and so does rung 60, so a plan that declares it takes its

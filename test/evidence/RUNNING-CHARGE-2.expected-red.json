@@ -130,8 +130,8 @@
       "name": "rc2-reader-floor",
       "claim": "A release with the column is refused by a reader that does not know it (silent harm: an older server shows the quote’s raw text as money). The probe leaves the column out of the reader floor.",
       "file": "packages/compiler/src/projections.ts",
-      "original": "      ? RUNNING_CHARGE_SURFACE_READER\n",
-      "replacement": "      ? 0\n",
+      "original": "      surfacesShowFigures(original.surfaces)\n",
+      "replacement": "      false\n",
       "test": {
         "files": ["test/unit/charge-so-far.test.ts"]
       },

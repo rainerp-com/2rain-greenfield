@@ -281,6 +281,7 @@ export const reachabilityProducers = [
     'test/unit/approved-amount.test.ts',
     'test/unit/file-import-plan.test.ts',
     'test/unit/step-buttons.test.ts',
+    'test/unit/view-conditions.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -539,6 +540,7 @@ export const reachabilityProducers = [
     'test/unit/bill-line-words.test.ts',
     'test/unit/bill-rules-draft.test.ts',
     'test/unit/ticked-button-customize.test.ts',
+    'test/unit/source-lists.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',

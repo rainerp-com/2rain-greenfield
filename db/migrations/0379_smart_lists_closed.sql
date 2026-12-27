@@ -1,6 +1,6 @@
--- TICK-ACT-1: a button over the ticked rows of a list stays closed for a signed-in owner until a
--- review of its own (STAFF_PARTS_CLOSED holds the same). 0378 whole, plus that row;
--- CREATE OR REPLACE keeps the grants.
+-- SMART-LIST-1: a saved view that compares days, numbers and amounts is a new part of a kind that may be
+-- opened in the real sign-in. It stays closed there until its own review: staff_member_closed_part (0378's
+-- text), with its new parts. No table, no permission, no role and no grant.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -13,8 +13,6 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
       -- BUTTON-ACTS-1: a button that starts an engine's action.
       ('addPopupActionRevision','$.**.kind ? (@ == "engineAction")'),
-      -- TICK-ACT-1: a button over the ticked rows of a list.
-      ('addPopupActionRevision','$.**.kind ? (@ == "tickedRows")'),
       ('declareDocumentGeneration','$.**.taxCode'),
       ('declareDocumentGeneration','$.**.perLinked'),
       ('declareDocumentGeneration','$.**.share'),
@@ -122,6 +120,14 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('extendLifecycle','$.**.linesFollow'),
       ('extendLifecycle','$.**.itemLater'),
       -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
-      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")')
+      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")'),
+      -- SMART-LIST-1: a view that compares days, numbers and amounts.
+      ('saveListView','$.**.conditions'),
+      -- And a list of its own over an engine's rows, a changed or taken off
+      -- view, and what is added up.
+      ('saveListView','$.**.listLabel'),
+      ('saveListView','$.**.view'),
+      ('saveListView','$.**.off'),
+      ('saveListView','$.**.totals')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

@@ -21,6 +21,11 @@ import {
   TRADES,
 } from '../helpers/ready-lines-fixture.js';
 import { N } from '../helpers/proof-names.js';
+import {
+  READY_LIST,
+  readReadyRows,
+  readyToBillList,
+} from '../helpers/ready-list.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
 
 test('what is done and still to bill', { timeout: 900_000 }, (t) =>
@@ -32,6 +37,7 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
       readyWhen(SECTION, 'Done'),
       ...HOURS,
       aheadBy('20'),
+      readyToBillList,
     ],
     async (w) => {
       const customer = await w.party('Birch Dairy');
@@ -48,13 +54,38 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
           },
           actor,
         );
-      /** The rows of the page, each up to its amount. */
+      const read = (
+        actor: 'manager' | 'buyer' = 'manager',
+        company: string = w.company,
+      ) =>
+        w.app.runtime.entry.run(
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+          (view) =>
+            readReadyRows(w.app.runtime.queryGateway, view as never, company),
+        );
+      /** The rows of one type, each with its amount, as the list writes them. */
       const ready = async (type: string) =>
-        [
-          ...(await list(type, { ready: '1' })).matchAll(
-            /(Job \w+) Birch Dairy \(C-1\) (CAD [\d,.]+)/gu,
-          ),
-        ].map(([, name, amount]) => `${name!} ${amount!}`);
+        (await read()).rows
+          .filter(({ entityId }) => entityId?.endsWith(`.${type}`))
+          .map(({ name, customer, amount }) => {
+            assert.equal(customer, 'Birch Dairy (C-1)');
+            return `${name!} ${amount!}`;
+          });
+      /** The list itself, as a person opens it. */
+      const page = (company: string = w.company, actor = 'manager') =>
+        fetch(
+          `${w.app.baseUrl}/?${new URLSearchParams({
+            surface: READY_LIST,
+            [`${N}parameter.${ORDER}_list_legal_entity_scope`]: company,
+          }).toString()}`,
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+        ).then(async (answer) => ({
+          status: answer.status,
+          text: (await answer.text())
+            .replace(/<script[\s\S]*?<\/script>/gu, ' ')
+            .replace(/<[^>]+>/gu, ' ')
+            .replace(/\s+/gu, ' '),
+        }));
       const job = async (type: string, name: string, ...agreed: string[]) => {
         const id = await w.create(
           type,
@@ -95,7 +126,8 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
       await t.test(
         'an installer: whole lines, the first one done on top',
         async () => {
-          assert.match(await list(ORDER), /Ready to bill/u);
+          // The list of the type has no page of its own for it any more.
+          assert.doesNotMatch(await list(ORDER), /ready=1/u);
           const a = await job(ORDER, 'Job Alpha', '400', '250.5');
           const b = await job(ORDER, 'Job Bravo', '99.99');
           assert.deepEqual(await ready(ORDER), []);
@@ -103,30 +135,37 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
           await w.move(ORDER, b.id, 'finish');
           await w.move(ORDER, a.id, 'finish');
           assert.deepEqual(await ready(ORDER), [
-            'Job Bravo CAD 99.99',
-            'Job Alpha CAD 650.50',
+            'Job Bravo 99.99 CAD',
+            'Job Alpha 650.50 CAD',
           ]);
+          const { text } = await page();
+          assert.match(text, /Ready to bill/u);
+          assert.match(
+            text,
+            /Job Bravo Birch Dairy \(C-1\) 99\.99 CAD .*Job Alpha Birch Dairy \(C-1\) 650\.50 CAD/u,
+          );
+          assert.match(text, /Still to bill, before tax in all 750\.49 CAD/u);
           // Billed in part: what was billed stays off, what was added is on.
           await bill(ORDER, a.id);
-          assert.deepEqual(await ready(ORDER), ['Job Bravo CAD 99.99']);
+          assert.deepEqual(await ready(ORDER), ['Job Bravo 99.99 CAD']);
           await w.create(
             `${ORDER}_lines`,
             { line_number: '3', what: 'Extra', agreed: '49.5' },
             { parent: a.id },
           );
           assert.deepEqual(await ready(ORDER), [
-            'Job Bravo CAD 99.99',
-            'Job Alpha CAD 49.50',
+            'Job Bravo 99.99 CAD',
+            'Job Alpha 49.50 CAD',
           ]);
           // Reopened it leaves the page; done again it comes last. A stage the
           // owner named as well keeps the day it was done.
           await w.move(ORDER, b.id, 'work_again');
-          assert.deepEqual(await ready(ORDER), ['Job Alpha CAD 49.50']);
+          assert.deepEqual(await ready(ORDER), ['Job Alpha 49.50 CAD']);
           await w.move(ORDER, b.id, 'finish');
           await w.move(ORDER, a.id, 'close');
           assert.deepEqual(await ready(ORDER), [
-            'Job Alpha CAD 49.50',
-            'Job Bravo CAD 99.99',
+            'Job Alpha 49.50 CAD',
+            'Job Bravo 99.99 CAD',
           ]);
         },
       );
@@ -136,9 +175,9 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
         const upTo = (percent: string) =>
           bill(SECTION, id, { shares: [{ lineId: lines[0], upTo: percent }] });
         await w.move(SECTION, id, 'finish');
-        assert.deepEqual(await ready(SECTION), ['Job North CAD 100.01']);
+        assert.deepEqual(await ready(SECTION), ['Job North 100.01 CAD']);
         await upTo('33');
-        assert.deepEqual(await ready(SECTION), ['Job North CAD 67.01']);
+        assert.deepEqual(await ready(SECTION), ['Job North 67.01 CAD']);
         await upTo('100');
         assert.deepEqual(await ready(SECTION), []);
       });
@@ -147,8 +186,14 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
       // cannot be kept to its own records of such a type: Customize refuses
       // both. What is left is the right to read the lines and the bills.
       await t.test('who may not see prices is told none', async () => {
-        const seen = () => list(ORDER, { ready: '1' }, 'buyer');
-        assert.match(await seen(), /Job Alpha .*CAD 49\.50/u);
+        const seen = async () => (await read('buyer')).rows;
+        assert.deepEqual(
+          (await seen()).map(({ name, amount }) => [name, amount]),
+          [
+            ['Job Alpha', '49.50 CAD'],
+            ['Job Bravo', '99.99 CAD'],
+          ],
+        );
         for (const right of [`${ORDER}_lines_read`, `${BILL}_read`]) {
           const set = (value: string) =>
             w.pool.query(
@@ -157,9 +202,16 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
             );
           assert.ok((await set('now()')).rowCount, right);
           try {
-            const page = await seen();
-            assert.match(page, /you may not see both/u, right);
-            assert.doesNotMatch(page, /Job \w+|CAD|49\.50|99\.99/u, right);
+            // Without the invoices nothing is told at all; without the lines of
+            // orders the sections still are, and that a part is left out.
+            const shown = await page(w.company, 'buyer');
+            assert.doesNotMatch(
+              shown.text,
+              /Job \w+|49\.50|99\.99/u,
+              `${right} ${String(shown.status)}`,
+            );
+            if (right === `${BILL}_read`) await assert.rejects(seen(), right);
+            else assert.deepEqual(await seen(), [], right);
           } finally {
             await set('NULL');
           }
@@ -168,13 +220,11 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
 
       await t.test('another company reads nothing of it', async () => {
         const other = await w.secondCompany('Southfield', 'SF');
-        assert.match(await list(ORDER, { ready: '1' }), /Job Alpha/u);
-        const page = await list(ORDER, {
-          ready: '1',
-          [`${N}parameter.${ORDER}_list_legal_entity_scope`]: other,
-        });
-        assert.match(page, /Nothing that is done is left to bill\./u);
-        assert.doesNotMatch(page, /Job \w+|CAD/u);
+        assert.match((await page()).text, /Job Alpha/u);
+        const shown = await page(other);
+        assert.equal(shown.status, 200);
+        assert.doesNotMatch(shown.text, /Job \w+|CAD/u);
+        assert.deepEqual((await read('manager', other)).rows, []);
       });
 
       await t.test('new work behind old work that is billed', async () => {
@@ -201,54 +251,27 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
           Array.from({ length: 26 }, (_, at) => nr(first + at));
         for (const billed of await done(...from(1))) await billed();
         await done('Job Late');
-        assert.deepEqual(await ready(SECTION), ['Job Late CAD 10.00']);
+        assert.deepEqual(await ready(SECTION), ['Job Late 10.00 CAD']);
 
-        // More than one page of open ones: the next page starts after the last.
+        // Every open one is told and added up, however many are billed.
         const bills = await done(...from(27));
-        const page = async (href: string) => {
-          const html = await (
-            await fetch(new URL(href, w.app.baseUrl), {
-              headers: { cookie: 'northstar-demo-actor=manager' },
-            })
-          ).text();
-          const link = (words: string) =>
-            new RegExp(`href="([^"]+)"[^>]*>${words}<`, 'u')
-              .exec(html)?.[1]
-              ?.replaceAll('&amp;', '&');
-          return {
-            html,
-            jobs: [...html.matchAll(/>(Job \w+)<\/a>/gu)].map(([, one]) => one),
-            next: link('Look at the next ones'),
-            first: link('Look from the first one again'),
-          };
-        };
-        const start = `/?${new URLSearchParams({
-          surface: `${N}surface.${SECTION}_list`,
-          [`${N}parameter.${SECTION}_list_legal_entity_scope`]: w.company,
-          ready: '1',
-        }).toString()}`;
-        const one = await page(start);
-        assert.deepEqual(one.jobs, [
-          'Job Late',
-          ...Array.from({ length: 24 }, (_, at) => nr(at + 27)),
+        const all = await read();
+        assert.deepEqual(
+          (await ready(SECTION)).map((row) => row.replace(' 10.00 CAD', '')),
+          ['Job Late', ...Array.from({ length: 26 }, (_, at) => nr(at + 27))],
+        );
+        assert.deepEqual(all.totals, [
+          {
+            fieldId: 'northstar.ready:column.amount',
+            // 27 sections of 10.00, and the two orders above.
+            sums: [{ in: 'CAD', value: '419.49' }],
+          },
         ]);
-        assert.equal(one.first, undefined);
-        // Billing what the first page showed moves nothing off the second.
         await bills[0]!();
-        const two = await page(one.next!);
-        assert.deepEqual(two.jobs, [nr(51), nr(52)]);
-        assert.equal(two.next, undefined);
-        assert.deepEqual((await page(two.first!)).jobs.slice(0, 2), [
-          'Job Late',
-          nr(28),
-        ]);
         await bills.at(-1)!();
-        await bills.at(-2)!();
-        const empty = await page(one.next!);
-        assert.deepEqual(empty.jobs, []);
-        assert.match(
-          empty.html,
-          /Nothing further on is left to bill\. There may be some on earlier pages\./u,
+        assert.deepEqual(
+          (await ready(SECTION)).map((row) => row.replace(' 10.00 CAD', '')),
+          ['Job Late', ...Array.from({ length: 24 }, (_, at) => nr(at + 28))],
         );
       });
 

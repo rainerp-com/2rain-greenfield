@@ -1,4 +1,7 @@
-import { hasStageMeaning } from '../../../packages/canonical-model/src/bill-stages.js';
+import {
+  chooseItems,
+  hasStageMeaning,
+} from '../../../packages/canonical-model/src/bill-stages.js';
 import {
   BILLED_STANDS,
   type RestAsked,
@@ -22,7 +25,6 @@ import type {
 import type { DocumentGenerationDeclaration } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import type { ReadyLines } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 
 export interface UnbilledLinesGateway {
@@ -56,13 +58,6 @@ export interface UnbilledLinesGateway {
     company: string,
     record: { readonly entityId: string; readonly recordId: string },
   ): Promise<readonly string[]>;
-  /** SMALL-GAPS-275: what is done and not billed in full, oldest first. */
-  ready?(
-    view: RequestRuntimeView,
-    company: string,
-    button: DocumentGenerationDeclaration,
-    after: string | null,
-  ): Promise<ReadyLines>;
   drafts(
     view: RequestRuntimeView,
     company: string,
@@ -110,10 +105,6 @@ export function billStopSentences(
     ),
   ];
 }
-
-/** LINES-FOLLOW-1: the lines no bill takes, and what they wait for. */
-export const chooseItems = (lines: readonly string[]): string =>
-  `${lines.join(' and ')}: choose ${lines.length === 1 ? 'its item' : 'their items'} first, no bill takes ${lines.length === 1 ? 'it' : 'them'} before.`;
 
 /** A stage marked as a success, or one that no action leads on from. */
 const isEnd = (

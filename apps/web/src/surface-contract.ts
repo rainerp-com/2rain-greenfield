@@ -417,6 +417,8 @@ export interface CompiledSurfaceDefinition {
   readonly calendar?: SurfaceCalendar;
   readonly calendarResourceRows?: SurfaceTimeline;
   readonly calendarFactLabels?: BoardPresentation['facts'];
+  /** SMART-LIST-1: the condition of each view that has one, in words. */
+  readonly conditionWords?: Readonly<Record<string, string>>;
   readonly board?: SurfaceBoard;
   /** The Board's labels and roles, compiled from this release beside `board`. */
   readonly boardPresentation?: BoardPresentation;
@@ -717,7 +719,11 @@ export function surfaceSourceEntityId(
   surface: CompiledSurfaceDefinition,
 ): string | null {
   try {
-    return readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId;
+    // SMART-LIST-1: rows an engine gives are no list of the query's records.
+    return (
+      surface.list?.source?.sourceId ??
+      readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId
+    );
   } catch {
     return null;
   }
@@ -1629,6 +1635,16 @@ function parseSurface(
             contractDigest: m.contractDigest,
             body: m.body,
           }))(MeasureRevisionSchema.parse(value.measure)),
+        }
+      : {}),
+    ...(isRecord(value.conditionWords)
+      ? {
+          conditionWords: Object.fromEntries(
+            Object.entries(value.conditionWords).map(([viewId, words]) => [
+              viewId,
+              String(words),
+            ]),
+          ),
         }
       : {}),
     ...(archetype === 'calendar'

@@ -34,6 +34,7 @@ import {
   StepFieldValue,
   StepLine,
 } from '../../canonical-model/src/linked-step.js';
+import { MAXIMUM_VIEW_TOTALS } from '../../canonical-model/src/list-conditions.js';
 import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
@@ -85,6 +86,7 @@ import {
   DATE_TIME_PATCH_VERSION,
   DateTimeZoneSourceSchema,
   CalculatedDisplayFieldDefinitionSchema,
+  ConditionSchema,
   FormulaValidationRuleDefinitionSchema,
   canonicalize,
   OperationRoleKeySchema,
@@ -660,11 +662,25 @@ const saveListView = z.strictObject({
       ]),
     )
     .max(3),
+  // SMART-LIST-1: a condition in the one language (`condition.ts`): days
+  // against the company's own day, numbers, amounts, choices, what is filled
+  // in, and values of the record a link names. Apply adds what it rests on.
+  conditions: ConditionSchema.optional(),
   // RUNNING-CHARGE-2: the view also shows "Charge so far (before tax)" per
   // row: what the record type's price rules have billed and would bill now.
   // The record type needs a price rule that drafts onto an invoice; apply
   // adds the column and writes nothing else.
   chargeSoFar: z.literal(true).optional(),
+  // SMART-LIST-1: `surface` may name a source of the catalogue
+  // (`engine-sources.ts`): a list of its own whose rows that engine gives, with
+  // this view as its first. `listLabel` names it, and later renames it.
+  listLabel: label.optional(),
+  // A saved view that is changed: everything said here takes its place.
+  view: canonicalId.optional(),
+  // It is taken off instead; with its last view a source's list goes too.
+  off: z.literal(true).optional(),
+  // Columns that are added up under the rows, each currency on its own.
+  totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
 });
 
 // ADR-0087: a versioned add-only member with a discriminated target that a

@@ -6,8 +6,8 @@
  * - Customize `saveListView` `chargeSoFar` adds the column for a record type a
  *   price rule drafts charges for, caps the page at 25, refuses otherwise, and
  *   the AI drafter is offered it where the form offers it.
- * - The canonical model refuses a charge column that is not an unsorted money
- *   value over such a rule's quote.
+ * - It is a figure of the catalogue (SMART-LIST-1): the canonical model refuses
+ *   a column that shows it in another way or on another record type.
  * - A release with the column lifts the surface reader to its rung; one
  *   without it keeps its floor.
  * - The change preview says where the number comes from and who sees it.
@@ -18,11 +18,13 @@ import test from 'node:test';
 
 import {
   CanonicalModelError,
-  listNeedsRunningChargeReader,
+  chargeFigureId,
+  engineCatalogue,
+  figureColumnProblem,
   normalizeApplicationPackage,
   RUNNING_CHARGE_PAGE_LIMIT,
+  SOURCE_LIST_SURFACE_READER,
 } from '../../packages/canonical-model/src/index.js';
-import { RUNNING_CHARGE_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import {
   centsAmount,
   chargeSoFarOf,
@@ -42,7 +44,8 @@ import { compileOpenItems } from '../helpers/open-item-fixture.js';
 
 type Json = Record<string, unknown>;
 const NS = 'northstar.app';
-const QUOTE = `${NS}:query.custom_agreement_billing_quote`;
+const LIST = `${NS}:query.custom_agreement_list`;
+const FIGURE = chargeFigureId(`${NS}:entity.custom_agreement`);
 
 const rule = (over: Partial<ReviewedCharge> = {}): ReviewedCharge => ({
   live: [],
@@ -203,14 +206,15 @@ test('saveListView adds the charge so far column where a price rule drafts charg
   const applied = apply(authored, [view]);
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
   const list = listOf((applied as { authored: Json }).authored);
-  const charge = (list.columns as Json[]).find((c) => c.charge)!;
+  const charge = (list.columns as Json[]).find((c) => c.figure)!;
+  const declared = engineCatalogue(authored).figures.get(FIGURE)!;
   assert.deepEqual(
     {
       label: charge.label,
       format: charge.format,
       sortable: charge.sortable,
       role: charge.role,
-      query: (charge.charge as { query: { targetId: string } }).query.targetId,
+      query: declared.rests.queryIds,
       field: charge.field,
     },
     {
@@ -218,9 +222,22 @@ test('saveListView adds the charge so far column where a price rule drafts charg
       format: 'money',
       sortable: false,
       role: 'value',
-      query: QUOTE,
-      field: `${NS}:metric.custom_agreement_billing_explanation`,
+      query: [LIST],
+      field: FIGURE,
     },
+  );
+  // Naming the figure's column says the same as the older spelling.
+  const { chargeSoFar, ...plain } = view;
+  assert.equal(chargeSoFar, true);
+  assert.deepEqual(
+    listOf(
+      (
+        apply(authored, [{ ...plain, columns: [...view.columns, FIGURE] }]) as {
+          authored: Json;
+        }
+      ).authored,
+    ),
+    list,
   );
   assert.ok(Number(list.pageSize) <= RUNNING_CHARGE_PAGE_LIMIT);
   const saved = (list.views as Json[]).find((v) => v.label === 'Charges')!;
@@ -237,7 +254,7 @@ test('saveListView adds the charge so far column where a price rule drafts charg
   assert.equal(again.status, 'applied', JSON.stringify(again));
   assert.equal(
     (listOf((again as { authored: Json }).authored).columns as Json[]).filter(
-      (c) => c.charge,
+      (c) => c.figure,
     ).length,
     1,
   );
@@ -254,13 +271,13 @@ test('saveListView adds the charge so far column where a price rule drafts charg
   const offered = (from: Json) =>
     customization
       .customizationTargets(from as never)
-      .lists.find((l) => l.surfaceId === AGREEMENT_LIST)!.savedView!
-      .chargeSoFar;
+      .lists.find((l) => l.surfaceId === AGREEMENT_LIST)!
+      .savedView!.columns.some(({ columnId }) => columnId === FIGURE);
   assert.equal(offered(authored), true);
-  assert.equal(offered(unbound), undefined);
+  assert.equal(offered(unbound), false);
 });
 
-test('the canonical model refuses a charge so far column that is not an unsorted money value over a bound quote', () => {
+test('the canonical model refuses a charge so far column that is not an unsorted money value of its own record type', () => {
   const applied = apply(bound(), [chargeSoFarView(bound() as never)]);
   assert.equal(applied.status, 'applied');
   const good = (applied as { authored: Json }).authored;
@@ -273,13 +290,12 @@ test('the canonical model refuses a charge so far column that is not an unsorted
       },
     });
   normalize(good);
-  assert.equal(listNeedsRunningChargeReader(listOf(good)), true);
   const mutate = (change: (list: Json, charge: Json) => void) => {
     const copy = structuredClone(good);
     const list = listOf(copy);
     change(
       list,
-      (list.columns as Json[]).find((c) => c.charge)!,
+      (list.columns as Json[]).find((c) => c.figure)!,
     );
     return copy;
   };
@@ -290,9 +306,7 @@ test('the canonical model refuses a charge so far column that is not an unsorted
         error instanceof CanonicalModelError &&
         error.diagnostics.some((d) => reason.test(d.rule)),
     );
-  const quoteReason =
-    /quote of a price rule that drafts charges for the List's record type/u;
-  const moneyReason = /unsorted money value/u;
+  const moneyReason = /A figure is shown as its engine declares it/u;
   refusedWith(
     mutate((list) => {
       list.pageSize = RUNNING_CHARGE_PAGE_LIMIT + 1;
@@ -311,26 +325,35 @@ test('the canonical model refuses a charge so far column that is not an unsorted
     }),
     moneyReason,
   );
-  // The quote's explanation is the cell, nothing else.
-  refusedWith(
-    mutate((_, c) => {
-      c.field = `${NS}:field.custom_agreement_name`;
-    }),
-    quoteReason,
+  // A figure of another record type is refused on this list.
+  const stranger = structuredClone(good);
+  const plan = (stranger.billingPlans as Json[]).find(
+    ({ id }) => id === WEEKLY_PLAN,
+  )!;
+  const quote = (stranger.queries as Json[]).find(
+    ({ queryId }) => queryId === (plan.bindings as Json).quoteQueryId,
+  )!;
+  (quote.sourceEntity as Json).targetId = `${NS}:entity.custom_fee_note`;
+  const list = listOf(stranger);
+  const column = (list.columns as Json[]).find((c) => c.figure)!;
+  column.field = column.columnId = chargeFigureId(
+    `${NS}:entity.custom_fee_note`,
   );
-  // Another query, or a quote no plan is bound through, is refused.
-  refusedWith(
-    mutate((_, c) => {
-      (c.charge as { query: Json }).query.targetId =
-        `${NS}:query.custom_agreement_get`;
-    }),
-    quoteReason,
+  assert.equal(
+    figureColumnProblem(
+      list as never,
+      `${NS}:entity.custom_agreement`,
+      engineCatalogue(stranger),
+      true,
+    )?.rule,
+    '“Charge so far (before tax)” is a figure of another record type.',
   );
+  // Without a price rule that bills it there is no such figure: the column is
+  // idle and nothing is shown in its place.
   const unboundPlan = structuredClone(good);
-  for (const plan of unboundPlan.billingPlans as Json[])
-    if (plan.id === WEEKLY_PLAN)
-      (plan.bindings as Json).quoteQueryId = `${NS}:query.custom_agreement_get`;
-  refusedWith(unboundPlan, quoteReason);
+  for (const one of unboundPlan.billingPlans as Json[])
+    if (one.id === WEEKLY_PLAN) delete (one.bindings as Json).drafts;
+  assert.equal(engineCatalogue(unboundPlan).figures.has(FIGURE), false);
 });
 
 test('a release with a charge so far column lifts the surface reader; one without keeps its floor; the preview says who sees it', () => {
@@ -354,7 +377,7 @@ test('a release with a charge so far column lifts the surface reader; one withou
   };
   const without = floorOf(bound());
   assert.ok(
-    without < RUNNING_CHARGE_SURFACE_READER,
+    without < SOURCE_LIST_SURFACE_READER,
     'a release without the column moved its floor',
   );
   const authored = bound();
@@ -363,7 +386,7 @@ test('a release with a charge so far column lifts the surface reader; one withou
   const withColumn = (applied as { authored: Json }).authored;
   assert.equal(
     floorOf(withColumn),
-    RUNNING_CHARGE_SURFACE_READER,
+    SOURCE_LIST_SURFACE_READER,
     'the column must raise the reader floor',
   );
   const definition = (a: Json) =>
@@ -387,6 +410,6 @@ test('a release with a charge so far column lifts the surface reader; one withou
   }).text;
   assert.match(
     preview,
-    /Charge so far \(before tax\) is what each row shown has been charged so far: .* people who cannot see the prices and the invoices do not see the column\. Pages show at most 25 rows\./u,
+    /Charge so far \(before tax\) is what each row shown has been charged so far: .* people who may not see what it rests on do not see the column\. Pages show at most 25 rows\./u,
   );
 });

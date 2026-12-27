@@ -13,6 +13,7 @@ import {
   CRATE,
   CRATE_STAGES,
   HELPER,
+  LATE_LIST,
   PRICES,
 } from '../helpers/first-page-fixture.js';
 import {
@@ -33,6 +34,8 @@ import {
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import { entity } from '../helpers/role-reads-fixture.js';
 
+/** The page of what is late is opened in a company like any other list. */
+const LATE_COMPANY = `northstar.app:parameter.${JOB}_list_legal_entity_scope`;
 let w: FirstPageWorld;
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 before(async () => {
@@ -81,17 +84,17 @@ test('the page opens on one connection, for whoever may not open every list behi
   await page();
   const { status, parts } = await onPoolOfOne('the first page', () => page());
   assert.equal(status, 200);
-  assert.ok(parts.includes('late'), parts.join());
+  assert.ok(parts.includes(PART.late), parts.join());
 });
 
 test('Late never says 0 without saying that something is not shown', async () => {
   await w.holdsOnly(w.ben, { key: TECHNICIAN, may: technicianMay });
   assert.match(
-    (await page()).part('late'),
-    /^Late 0 Due today: 0 · Not all is shown$/u,
+    (await page()).part(PART.late),
+    /^Late, Late 0 Not all is shown$/u,
   );
   await w.holdsOnly(w.ben, { key: OFFICE, may });
-  assert.match((await page()).part('late'), /^Late 2 Due today: 0$/u);
+  assert.match((await page()).part(PART.late), /^Late, Late 2$/u);
 });
 
 test('a sum and a view that rest on what is kept from the person are not there', async () => {
@@ -193,7 +196,7 @@ test('who has no company to open is told so, not to try again', async () => {
     /data-first-page-no-company>No company is open to you, so what belongs to a company is not shown here\./u,
   );
   assert.doesNotMatch(html, /data-first-page-failed/u);
-  for (const key of ['late', PART.jobs, PART.jobsList])
+  for (const key of [PART.late, PART.jobs, PART.jobsList])
     assert.ok(!parts.includes(key), key);
 });
 
@@ -233,9 +236,12 @@ test('a name kept from the role is not told by Late either', async () => {
   assert.deepEqual(await calls(w.ana), ['C-1', 'Miller Ltd']);
   await w.holdsOnly(w.ben, { key: HELPER, may });
   assert.deepEqual(await calls(w.ben), ['', 'C-1']);
-  const { html } = await page(`/?late&company=${COMPANY}`);
+  const { html } = await page(
+    `/?surface=${LATE_LIST}&${LATE_COMPANY}=${COMPANY}`,
+  );
   assert.doesNotMatch(html, /Baker|Miller/u);
-  assert.match(html, />Open<\/a><br>Calls/u);
+  assert.match(html, /data-list-total="\d+"/u);
+  assert.match(html, />Calls</u);
   await w.clear(CALL);
 });
 
@@ -282,10 +288,10 @@ test('a part that cannot be read says so and takes nothing with it', async () =>
     shown.html,
     /data-first-page-failed>A part of this page could not be read just now\. Try again\./u,
   );
-  assert.deepEqual(shown.parts, ['late', PART.jobs, PART.newJob]);
+  assert.deepEqual(shown.parts, [PART.late, PART.jobs, PART.newJob]);
   assert.match(
-    shown.part('late'),
-    /^Late Unavailable It could not be counted just now$/u,
+    shown.part(PART.late),
+    /^Late, Late Unavailable It could not be counted just now$/u,
   );
   assert.ok((await page()).parts.includes(PART.jobsList));
 });
@@ -316,24 +322,25 @@ test('a page of which nothing could be read gives way to one that has parts', as
   }
 });
 
-test('10,000 open records at a stage: worked out in time, 200 shown, the rest counted; one bound for all stages together', async (t) => {
+test('10,000 open records at a stage: worked out in time, a page shown, the rest counted; one bound for all stages together', async (t) => {
   await w.clear(ROUND);
   // Jobs of the tests before this one may be late as well.
   const others = (await w.lateList(w.ana)).counts.late;
   const round = await w.round('Pattern', '2026-12-01');
   await w.copies(ROUND, round, 9_999);
   const times: number[] = [];
-  let answer = await w.lateList(w.ana);
+  const answer = await w.lateList(w.ana);
   for (let n = 0; n < 5; n += 1) {
+    // One page of the list, with the count on each of its tabs.
     const start = performance.now();
-    answer = await w.lateList(w.ana);
+    await w.latePage(w.ana);
     times.push(performance.now() - start);
   }
   t.diagnostic(
     `10,000 open records: ${times.map((ms) => ms.toFixed(0)).join(', ')} ms`,
   );
   assert.equal(answer.counts.late, 10_000 + others);
-  assert.equal(answer.late.length, 200);
+  assert.equal(answer.late.length, 100);
   assert.ok(Math.min(...times) < 2_000, times.join());
   // Twelve stages of 10,000 each: no stage passes the bound, together they do.
   const crate = await w.made(CRATE, { name: 'Pattern' });
@@ -355,7 +362,7 @@ test('10,000 open records at a stage: worked out in time, 200 shown, the rest co
   const opened = await page();
   assert.equal(opened.status, 200);
   assert.match(
-    opened.part('late'),
-    /^Late Unavailable Too much to count at once$/u,
+    opened.part(PART.late),
+    /^Late, Late Unavailable Too much to count at once$/u,
   );
 });

@@ -1,3 +1,12 @@
+import { atEndNote } from '../../canonical-model/src/billing-running-charge.js';
+import {
+  CHARGE,
+  CHARGE_PROVIDER,
+} from '../../canonical-model/src/charge-figure-source.js';
+import type { ProvidedFigure } from '../../canonical-model/src/engine-sources.js';
+import { moneyText } from '../../canonical-model/src/money-text.js';
+import { pinnedEngineEntries } from '../../runtime/src/engine-rests.js';
+import { registerEngineSourceReader } from './engine-source-reads.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -1565,3 +1574,81 @@ export function chargesSoFar(
       }),
   };
 }
+
+/** What of a charge so far is on an invoice already, and what is not. */
+const chargeSplit = (
+  charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
+): string =>
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
+
+/** The quote a figure is read through: of the first of its type's rules that
+ * drafts onto an invoice. */
+const quoteOf = (view: RequestRuntimeView, figureId: string): string => {
+  const entityId = pinnedEngineEntries<ProvidedFigure>(
+    view,
+    'engineFigures',
+  ).find((figure) => figure.figureId === figureId)?.ofTypeId;
+  const quotes = billingPlansIn(view.projections.surface.payload).flatMap(
+    ({ id, bindings }) =>
+      bindings?.drafts &&
+      registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId)
+        ?.sourceEntityId === entityId
+        ? [{ id, quoteQueryId: bindings.quoteQueryId }]
+        : [],
+  );
+  const [first] = quotes.sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (!first) throw new Error(`No price rule behind ${figureId}`);
+  return first.quoteQueryId;
+};
+
+// SMART-LIST-1: the same reader as a figure beside the records of a list.
+registerEngineSourceReader({
+  provider: CHARGE_PROVIDER,
+  mayFigure: async ({ view, company, pool, queryGateway }, figureId) =>
+    (
+      await chargesSoFar(pool, queryGateway).read(view, {
+        quoteQueryId: quoteOf(view, figureId),
+        records: [],
+        company,
+      })
+    ).status === 'read',
+  shownFigure: async (
+    { view, company, pool, queryGateway },
+    figureId,
+    records,
+  ) => {
+    const read = await chargesSoFar(pool, queryGateway)
+      .read(view, {
+        quoteQueryId: quoteOf(view, figureId),
+        records: records.map(({ recordId, revision }) => ({
+          recordId,
+          revision,
+        })),
+        company,
+      })
+      .catch(() => null);
+    return new Map(
+      records.map(({ recordId }) => {
+        const charge =
+          read?.status === 'read' ? read.cells[recordId] : undefined;
+        return [
+          recordId,
+          charge?.status === 'charge'
+            ? {
+                [figureId]: charge.total,
+                [CHARGE.currency]: charge.currency,
+                [CHARGE.billed]: charge.billed,
+                [CHARGE.unbilled]: charge.unbilled,
+                [CHARGE.note]: chargeSplit(charge),
+              }
+            : {
+                [CHARGE.note]:
+                  charge?.reason ??
+                  // Every row says so; the list itself still shows.
+                  'The charge so far cannot be shown now.',
+              },
+        ];
+      }),
+    );
+  },
+});
