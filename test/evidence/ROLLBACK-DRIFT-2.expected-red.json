@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "ROLLBACK-DRIFT-2",
+  "entries": [
+    {
+      "name": "leftover-choice-nobody-declared-refused",
+      "claim": "The rule of a list that was taken back is explained only when every choice in it is one a stored plan names. The mutant accepts a choice no release ever had.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    if (![...options].every((option) => named.has(option))) return false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a list that lost two choices, then the field itself, stops nobody",
+          "expected": "a leftover rule with a choice no release had was accepted"
+        }
+      ]
+    },
+    {
+      "name": "once-live-choices-only-of-a-live-list",
+      "claim": "Choices of a release that was live are kept only in a list a live design has. The mutant keeps them for a field only the rolled back design had: another design takes its rule over with other choices.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      ([key]) => liveNames.has(lastSegment(key)),\n",
+      "replacement": "      ([key]) => key !== '',\n",
+      "test": {
+        "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a new design that gives a rolled back field another shape is refused in words",
+          "expected": "a rolled back field with other options was not refused in words"
+        }
+      ]
+    }
+  ]
+}

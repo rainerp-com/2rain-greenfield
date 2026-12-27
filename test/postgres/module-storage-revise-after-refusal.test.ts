@@ -365,35 +365,42 @@ test('a refused record type whose table holds a row is not converged, and the re
   });
 });
 
-/** The widened choice list is refused; the optional column Notes is not named. */
-const onlyTheChoiceList =
-  /^(?!.*managed column )CATALOG_DRIFT: .*altered managed constraint /u;
+/** The words for a record type a release that was live left: another label. */
+const wasLiveBefore =
+  /^INERT_STORAGE_CONFLICT: a design that was live before and is no longer .*another label/u;
+
+/**
+ * A record type with Notes goes live and the empty application comes back; its
+ * generation is EXPIRED, as a refused change's is. People may have written
+ * with it, so it is not a refused change's table: the same record type with
+ * Memo is never converged over it. (Restated by ROLLBACK-DRIFT-1 and -2: what
+ * such a release added to a live table, an optional column or a choice, is
+ * explained by its own plan and stops nobody.)
+ */
+async function recordTypeThatWasLive(harness: Harness) {
+  const withField = (local: string, label: string) =>
+    withFields(ordinaryModuleV1(), [{ local, label, type: textType(80) }]);
+  const empty = await stage(harness, emptyModuleDefinition(), null);
+  await goLive(harness, empty);
+  const wide = await stage(
+    harness,
+    withField('notes', 'Notes'),
+    empty.compiled,
+  );
+  const generationId = await prepare(harness, wide);
+  await goLive(harness, wide);
+  await goLive(harness, empty);
+  await expire(harness, generationId);
+  const again = await stage(harness, withField('memo', 'Memo'), empty.compiled);
+  return { again: () => refusal(prepare(harness, again)), wide };
+}
 
 test('a release that was live once is never read as a refused change, even with a prepared generation', async () => {
   await withHarness('revise-was-live', async (harness) => {
-    const v1 = await liveV1(harness);
-    // Notes goes live (the activation history records the swap), then the
-    // pointer goes back to v1. The Notes release keeps a PREPARED generation
-    // and is no accounted root, but people may have written with it: it is not
-    // inert. Restated by ROLLBACK-DRIFT-1: its optional column Notes stops
-    // nobody any more; the choice list it widened, which a refused change's
-    // plan would explain, is still reported, never silently accepted.
-    const wide = await stage(
-      harness,
-      withRoleOptions(
-        withFields(ordinaryModuleV1(), [
-          { local: 'notes', label: 'Notes', type: textType(200) },
-        ]),
-        ['Broker'],
-      ),
-      v1.compiled,
-    );
-    await prepare(harness, wide);
-    await goLive(harness, wide);
-    await goLive(harness, v1);
+    const { again } = await recordTypeThatWasLive(harness);
     assert.match(
-      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      onlyTheChoiceList,
+      await again(),
+      wasLiveBefore,
       'a target the activation history shows was live is never inert',
     );
   });
@@ -460,20 +467,7 @@ test('a design another company staged and has not yet recorded is never converge
 // from it still proves it was live, so it is never read as inert.
 test('a release the history shows was swapped away from is never read as a refused change', async () => {
   await withHarness('revise-was-live-from', async (harness) => {
-    const v1 = await liveV1(harness);
-    const wide = await stage(
-      harness,
-      withRoleOptions(
-        withFields(ordinaryModuleV1(), [
-          { local: 'notes', label: 'Notes', type: textType(200) },
-        ]),
-        ['Broker'],
-      ),
-      v1.compiled,
-    );
-    await prepare(harness, wide);
-    await goLive(harness, wide);
-    await goLive(harness, v1);
+    const { again, wide } = await recordTypeThatWasLive(harness);
     // Only the swap away from it remains (rules and foreign-key triggers do
     // not fire in this session's replica role).
     const client = await harness.admin.connect();
@@ -489,8 +483,8 @@ test('a release the history shows was swapped away from is never read as a refus
       client.release();
     }
     assert.match(
-      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      onlyTheChoiceList,
+      await again(),
+      wasLiveBefore,
       'a release a swap replaced is never inert',
     );
     // STORAGE-ON-1: nor when its generation went through its go-live, as every
@@ -501,8 +495,8 @@ test('a release the history shows was swapped away from is never read as a refus
       [wide.release],
     );
     assert.match(
-      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      onlyTheChoiceList,
+      await again(),
+      wasLiveBefore,
       'a past go-live is never read as one that failed',
     );
   });

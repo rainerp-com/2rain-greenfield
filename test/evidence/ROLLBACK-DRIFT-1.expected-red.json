@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "once-live-never-explains-a-live-rule",
-      "claim": "A rolled back design explains no change to a live design's own object but a required column made optional. The mutant explains every one.",
+      "claim": "A rolled back or older design explains no change to a live design's own object but a required column made optional (and the choices it added to a live list, ROLLBACK-DRIFT-2). The mutant explains every one: a rule narrowed to an older release's choices is accepted, and refuses a choice that is live.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "      label === 'managed column' &&\n      shape ===",
       "replacement": "      label !== 'managed column' ||\n      shape ===",
@@ -14,8 +14,8 @@
       "kills": [
         {
           "file": "test/postgres/module-storage-after-roll-back.test.ts",
-          "name": "a live field's choices a rolled back design widened are refused and named",
-          "expected": "a live field's own rule a rolled back design changed was accepted"
+          "name": "a choice rule no stored plan explains is refused, wider or narrower",
+          "expected": "a rule that refuses a live choice was accepted"
         }
       ]
     },
