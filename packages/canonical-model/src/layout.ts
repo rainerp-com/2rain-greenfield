@@ -126,11 +126,38 @@ const ref = (value: unknown) =>
   (value as { targetId?: string } | undefined)?.targetId;
 const byOrder = (a: { orderKey: number }, b: { orderKey: number }) =>
   a.orderKey - b.orderKey;
-export function baseLayout(
+export const baseLayout = (
   def: LayoutDefinition,
   surface: Row,
   mode: LayoutMode,
   contracts?: Map<string, Record<string, unknown>>,
+): LayoutBody | null => bodyOf(def, surface, mode, contracts, false);
+
+/**
+ * RECORD-PARTS-1: the page a company can arrange. Where the fields of a type
+ * are not its own to arrange (a line, a built-in record) `closed` is true: such
+ * a page takes parts and their place, and its sections stay as they are.
+ */
+export function pageLayout(
+  def: LayoutDefinition,
+  surface: Row,
+  mode: LayoutMode,
+  contracts?: Map<string, Record<string, unknown>>,
+): { readonly body: LayoutBody; readonly closed: boolean } | null {
+  const body = baseLayout(def, surface, mode, contracts);
+  if (body) return { body, closed: false };
+  const closed =
+    mode === 'detail' ? bodyOf(def, surface, mode, contracts, true) : null;
+  return closed && { body: closed, closed: true };
+}
+
+function bodyOf(
+  def: LayoutDefinition,
+  surface: Row,
+  mode: LayoutMode,
+  contracts: Map<string, Record<string, unknown>> | undefined,
+  /** Also a page whose fields nobody arranges. */
+  closed: boolean,
 ): LayoutBody | null {
   if (
     def.languageVersion !== 'v6' ||
@@ -142,8 +169,9 @@ export function baseLayout(
   const query = def.queries.find((q) => q.queryId === ref(surface.dataSource));
   const entity = ref(query?.sourceEntity);
   if (!entity || query?.queryType !== 'get') return null;
-  if (!isCustomizableRecordType(entity)) return null;
+  if (!closed && !isCustomizableRecordType(entity)) return null;
   if (
+    !closed &&
     def.relations?.some(
       (r) =>
         r.ownership === 'parentScopedChild' && ref(r.sourceEntity) === entity,
@@ -384,9 +412,15 @@ export function baseLayout(
 export function layoutProblem(
   layout: SurfaceLayout,
   base: LayoutBody | null,
+  /** The fields of this page are not the company's to arrange. */
+  closed = false,
 ): string | null {
   if (!base) return 'This surface and mode do not declare a compatible slot.';
   const { body } = layout;
+  const placed = (sections: LayoutBody['sections']) =>
+    canonicalize(sections.map((s) => [s.id, s.fields.map((f) => f.id)]));
+  if (closed && placed(body.sections) !== placed(base.sections))
+    return 'The fields of this page stay as they are; only what the system knows can be arranged on it.';
   if (layoutDigest(body) !== layout.resultLayoutDigest)
     return 'The effective layout digest differs.';
   if (

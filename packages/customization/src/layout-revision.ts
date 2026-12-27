@@ -1,7 +1,7 @@
 import type { EditLocation, ReplayConflict } from './upgrade-diagnostics.js';
 import { randomUUID } from 'node:crypto';
 import {
-  baseLayout,
+  pageLayout,
   canonicalize,
   LayoutModeSchema,
   LayoutTextSchema,
@@ -133,6 +133,8 @@ export interface LayoutTarget {
   body: LayoutBody;
   /** RECORD-PARTS-1: what may stand on this page, for whoever authors it. */
   known?: KnownForPage;
+  /** The fields are not the company's to arrange: only parts and their place. */
+  closed?: true;
   /** The page has lists or actions, not fields alone. */
   composed?: boolean;
 }
@@ -158,15 +160,16 @@ export function currentLayout(
   surface: Record<string, unknown>,
   mode: LayoutMode,
 ): LayoutTarget | null {
-  const base = baseLayout(def, surface, mode);
-  if (!base) return null;
+  const page = pageLayout(def, surface, mode);
+  if (!page) return null;
   const current = (surface.layouts as SurfaceLayout[] | undefined)?.find(
     (l) => l.body.mode === mode,
   );
   return {
     label: String(surface.label),
     predecessor: current?.revisionId ?? null,
-    body: current?.body ?? base,
+    body: current?.body ?? page.body,
+    ...(page.closed && { closed: true as const }),
   };
 }
 /** The document editor declares at least one header input. Ordinary forms bind their own fields. */
@@ -192,7 +195,13 @@ export function placeAddedLayoutField(def: LayoutDefinition, fieldId: string) {
     for (const layout of (surface.layouts as SurfaceLayout[] | undefined) ??
       []) {
       const body = layout.body;
-      const base = baseLayout(def, surface, body.mode);
+      const page = pageLayout(def, surface, body.mode);
+      const base = page?.body;
+      if (page?.closed) {
+        body.sections = page.body.sections;
+        layout.resultLayoutDigest = layoutDigest(body);
+        continue;
+      }
       const section = base?.sections.find((s) =>
         s.fields.some((f) => f.id === fieldId),
       );
@@ -226,8 +235,10 @@ export function reseatAdoptedLayouts(
 ) {
   for (const layout of (surface.layouts as SurfaceLayout[] | undefined) ?? []) {
     const body = layout.body;
-    const base = baseLayout(def, surface, body.mode);
-    if (!base) continue;
+    const page = pageLayout(def, surface, body.mode);
+    if (!page) continue;
+    const base = page.body;
+    if (page.closed) body.sections = base.sections;
     const wanted = new Set(
       base.sections.flatMap((s) => s.fields.map((f) => f.id)),
     );
@@ -564,7 +575,7 @@ export function historicalLayout(
   const surface = parent?.surfaces.find((s) => s.surfaceId === patch.surface);
   if (!parent || !surface) return;
   const sourceContracts: LayoutReplay['sourceContracts'] = new Map();
-  const base = baseLayout(parent, surface, patch.mode, sourceContracts);
+  const base = pageLayout(parent, surface, patch.mode, sourceContracts)?.body;
   if (!base) return;
   const saved = (surface.layouts as SurfaceLayout[] | undefined)?.find(
     (l) => l.body.mode === patch.mode,
@@ -624,10 +635,22 @@ export function applyLayoutRevision(
     patch.predecessor === patch.revisionId
   )
     return 'The predecessor of this layout revision differs.';
+  if (
+    target.closed &&
+    patch.edits.some(
+      (edit) =>
+        !['arrangeParts', 'placePart', 'removePart'].includes(edit.kind) &&
+        target.body.sections.some(
+          ({ id, fields }) =>
+            id === edit.id || fields.some((one) => one.id === edit.id),
+        ),
+    )
+  )
+    return 'The fields of this page stay as they are; only what the system knows can be arranged on it.';
   const body = structuredClone(target.body);
   const original = replay && structuredClone(replay.source);
   const contracts: LayoutReplay['sourceContracts'] = new Map();
-  const base = baseLayout(def, s, patch.mode, replay && contracts)!;
+  const base = pageLayout(def, s, patch.mode, replay && contracts)!.body;
   const setAside = new Set<string>();
   if (original) {
     const known = new Set(
@@ -724,7 +747,8 @@ export function applyLayoutRevision(
     revisionId: patch.revisionId,
     resultLayoutDigest: replay ? layoutDigest(body) : patch.resultLayoutDigest,
   };
-  const problem = layoutProblem(layout, baseLayout(def, s, patch.mode));
+  const page = pageLayout(def, s, patch.mode);
+  const problem = layoutProblem(layout, page?.body ?? null, page?.closed);
   if (problem) return problem;
   const existing = (s.layouts as SurfaceLayout[] | undefined) ?? [];
   s.layouts = [

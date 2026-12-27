@@ -731,3 +731,84 @@ test('the links under an entry are the company’s: its words, its order, or non
   );
   assert.equal(drawn([]), 'Water Two tides.');
 });
+
+test('a page whose fields nobody arranges takes parts and their place, and its fields stay', () => {
+  const definition = authored as Definition;
+  const target = customizationTargets(definition).layouts!.find(
+    ({ closed, known }) => closed && known!.sources.length > 0,
+  )!;
+  const surface = target.body.surfaceId;
+  const { sections } = target.body;
+  const facts = target.known!.sources[0]!;
+  const patch = layoutCommand(target, {
+    action: 'addPart',
+    part: {
+      label: 'In short',
+      entries: [
+        {
+          source: facts.sourceId,
+          show: 'figures',
+          columns: [{ columnId: facts.columns[0]!.columnId }],
+        },
+      ],
+    },
+  });
+  const built = designed([patch]);
+  const { body } = layoutOf(built, surface, 'detail');
+  assert.equal(body.parts!.at(-1)!.label.text, 'In short');
+  assert.deepEqual(body.sections, sections);
+  // Its place may change; a section, a field and their names may not.
+  const again = layoutOf(built, surface, 'detail');
+  designed([
+    patch,
+    layoutCommand(again, { action: 'up', member: body.parts!.at(-1)!.id }),
+  ]);
+  const refused = applyCustomizationPatches(built as never, [
+    CustomizationPatchSchema.parse(
+      layoutCommand(again, {
+        action: 'rename',
+        member: sections[0]!.id,
+        label: 'Mine',
+      }),
+    ),
+  ]);
+  assert.ok(refused.status !== 'applied');
+  assert.match(
+    JSON.stringify(refused),
+    /fields of this page stay as they are/u,
+  );
+});
+
+test('the page of a line can be arranged', () => {
+  const definition = authored as Definition;
+  const lines = new Set(
+    (
+      definition as unknown as {
+        relations: {
+          ownership: string;
+          sourceEntity: { targetId: string };
+        }[];
+      }
+    ).relations
+      .filter(({ ownership }) => ownership === 'parentScopedChild')
+      .map(({ sourceEntity }) => sourceEntity.targetId),
+  );
+  const ofLine = customizationTargets(definition).layouts!.filter(
+    ({ body }) => {
+      const page = definition.surfaces.find(
+        (one) => one.surfaceId === body.surfaceId,
+      );
+      const query = (
+        definition as unknown as {
+          queries: { queryId: string; sourceEntity: { targetId: string } }[];
+        }
+      ).queries.find(
+        ({ queryId }) =>
+          queryId === (page!.dataSource as { targetId: string }).targetId,
+      );
+      return body.mode === 'detail' && lines.has(query!.sourceEntity.targetId);
+    },
+  );
+  assert.ok(ofLine.length > 0);
+  assert.ok(ofLine.every(({ closed }) => closed));
+});

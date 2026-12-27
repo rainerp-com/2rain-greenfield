@@ -1291,7 +1291,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         ' ' +
         t.body.mode +
         ' ' +
-        t.body.sections
+        (t.closed ? '(only parts and their place) ' : '') +
+        (t.closed ? [] : t.body.sections)
           .map(
             (s) =>
               s.id +
@@ -2887,6 +2888,7 @@ function mapMember(
   const layouts = (targets.layouts ?? []).filter(
     (t) =>
       t.body.mode === 'detail' &&
+      !t.closed &&
       (req.surface === undefined || t.body.surfaceId === req.surface),
   );
   const layout =

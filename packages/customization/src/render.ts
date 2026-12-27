@@ -193,7 +193,7 @@ import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
-  baseLayout,
+  pageLayout,
   type LayoutBody,
   type LayoutDefinition,
   type SurfaceLayout,
@@ -3013,8 +3013,8 @@ export function renderReleaseDiff(input: {
       const previous = oldLayouts.find((l) => l.body.mode === mode);
       const next = newLayouts.find((l) => l.body.mode === mode);
       if (previous?.resultLayoutDigest === next?.resultLayoutDigest) continue;
-      const oldBody = previous?.body ?? baseLayout(from, before, mode);
-      const newBody = next?.body ?? baseLayout(to, after, mode);
+      const oldBody = previous?.body ?? pageLayout(from, before, mode)?.body;
+      const newBody = next?.body ?? pageLayout(to, after, mode)?.body;
       if (!oldBody || !newBody)
         throw new Error('Cannot describe the original and revised layout.');
       lines.push(
