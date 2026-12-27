@@ -821,7 +821,7 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
     /** The live customers by their names. */
     const customers = async () =>
       Object.fromEntries(
-        (await w.world.list(`${N}query.party_list`)).flatMap((one) => {
+        (await w.contacts()).flatMap((one) => {
           const name = String(one.values[`${N}field.party_name`]);
           return (CUSTOMERS as readonly string[]).includes(name)
             ? [[name, one.recordId]]

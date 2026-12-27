@@ -14,6 +14,7 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { RecordInquirySchema } from '../../packages/runtime/src/record-inquiry.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
@@ -476,6 +477,27 @@ export async function openTasksWorld(
       amount: money(minor),
     }));
   };
+  /** The live contacts, which every company shares: a list of no company. */
+  const contacts = () =>
+    runtime.entry.run(as(OWNER), async (view) => {
+      const { records } = await runtime.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: `${N}query.party_list`,
+        arguments: {
+          includeArchived: false,
+          list: {
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: 100,
+            relationLabels: [],
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            search: '',
+            sort: [],
+          },
+        },
+      });
+      return records;
+    });
   /** One of the company's statements for the month, as its page reads it. */
   const statement = (
     local: 'income_statement' | 'balance_sheet',
@@ -683,6 +705,7 @@ export async function openTasksWorld(
     app,
     pool,
     world,
+    contacts,
     live,
     startClock,
     clock,
