@@ -264,7 +264,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO platform.ledger_journal_repeat_drafts (tenant_id, environment_id, company_id, repeat_id, month, version, record_id, principal_id,
       item_id, line_step, line_keys, line_table, line_parent)
     VALUES (t, e, company, repeated, for_month, speaks.version, made_as, person, item.item_id, line[1], keys, line[2], line[3]);
-
   RETURN jsonb_build_object('day', to_char(booked, 'YYYY-MM-DD'), 'journal', speaks.journal, 'lineKeys', to_jsonb(keys)); END $$;
 
 -- 0255's two guards of a run's accepted write. A run of `ledger.repeat` writes nothing while it only lists,
