@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/FEE-AT-28-1` from `packet/BATCH-277` 13bc904ac. Critical: money. Finding F3 of TASKS-RENTAL.
+Branch `packet/FEE-AT-28-1` from `packet/BATCH-277` 13bc904ac. Critical: money. Finding F3 of TASKS-RENTAL. **Joined in BATCH-281: 0353 is `0366_fee_with_time`, surface reader 262.**
 Trades: equipment hire (delivery), storage and leasing (a set-up fee with the first month), lending out tools. No trade word is in the code.
 
 ## What was missing
