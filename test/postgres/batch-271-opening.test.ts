@@ -14,12 +14,17 @@ import {
   firstOf,
   NS,
   paysBills,
-  showsCashFlow,
   supplierTypes,
   today,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import {
+  booksReportUrl,
+  cashFlowReport,
+} from '../helpers/source-report-designs.js';
 import { formOf } from '../helpers/move-in-world.js';
+
+const CASH_FLOW = cashFlowReport();
 
 test(
   'an opening supplier bill is paid in a run, and only the payment is cash',
@@ -30,7 +35,7 @@ test(
       [
         supplierTypes(),
         paysBills(),
-        showsCashFlow(),
+        CASH_FLOW,
         {
           kind: 'declareOpenItemCarryIn',
           entity: BILL_TYPE,
@@ -49,13 +54,10 @@ test(
           .slice(0, 10);
         const cash = async (from: string, through: string) => {
           const page = await w.visit(
-            `${w.app.baseUrl}/?${new URLSearchParams({
-              surface: `${NS}:surface.legal_entity_detail`,
-              record: COMPANY,
-              books: 'cash',
+            booksReportUrl(w.app.baseUrl, CASH_FLOW, COMPANY, {
               from,
               through,
-            }).toString()}`,
+            }),
           );
           assert.equal(page.status, 200, page.text.slice(0, 500));
           return page.text;

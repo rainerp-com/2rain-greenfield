@@ -16,19 +16,16 @@ import {
   firstOf,
   NS,
   PAYMENT_TYPE,
-  baseAuthored,
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
-import { sourceReportPatch } from '../helpers/source-report-designs.js';
+import {
+  booksReportUrl,
+  cashFlowReport,
+} from '../helpers/source-report-designs.js';
 import { withoutTags } from '../helpers/visible-text.js';
 
-const LIST = `${NS}:surface.bookkeeping_draft_list`;
-const REPORT = sourceReportPatch(baseAuthored(), LIST, { ready: 'cash_flow' });
-const PAGE = String(REPORT.reportId).replace(
-  ':report.custom_',
-  ':surface.custom_report_',
-);
+const REPORT = cashFlowReport();
 
 type Line = readonly [account: string, side: 'D' | 'C', cents: number];
 
@@ -72,13 +69,7 @@ test(
           .slice(0, 10);
         const page = (from = inside, through = last, company = COMPANY) =>
           w.visit(
-            `${w.app.baseUrl}/?${new URLSearchParams({
-              surface: PAGE,
-              [`${NS}:parameter.bookkeeping_draft_list_legal_entity_scope`]:
-                company,
-              from,
-              through,
-            }).toString()}`,
+            booksReportUrl(w.app.baseUrl, REPORT, company, { from, through }),
           );
         const rows = (html: string) =>
           [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gu)]

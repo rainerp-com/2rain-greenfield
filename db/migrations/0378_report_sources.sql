@@ -102,7 +102,10 @@ GRANT EXECUTE ON FUNCTION north_star_internal.ledger_source_days(uuid, uuid, big
   north_star_internal.ledger_source_lines(uuid, uuid, bigint, text, date, date),
   north_star_internal.ledger_source_balances(uuid, uuid, bigint, text, date) TO north_star_module_runtime;
 
--- 4. Such a report stays closed in the real sign-in until a ruling names it: STAFF_PARTS_CLOSED in
+-- 4. The cash flow statement written by hand (0310) goes: a report of the company takes its place.
+DROP FUNCTION platform.ledger_cash_flow_page(uuid, uuid, bigint, text, date, date);
+
+-- 5. Such a report stays closed in the real sign-in until a ruling names it: STAFF_PARTS_CLOSED in
 --    staff-review-kinds.ts holds the same. 0372's text, one line more.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$

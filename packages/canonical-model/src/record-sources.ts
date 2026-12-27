@@ -16,7 +16,7 @@ import {
   baseReportOffer,
   type ReportCatalogSource,
 } from './declared-report.js';
-import { active, rows, target } from './record-fact.js';
+import { active, rows } from './record-fact.js';
 
 export const RECORDS_PROVIDER = 'northstar.records';
 const LIST = ':surface.';

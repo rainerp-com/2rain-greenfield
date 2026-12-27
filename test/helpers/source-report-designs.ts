@@ -13,7 +13,7 @@ import {
   READY_SOURCE_REPORTS,
   sourceReportTargets,
 } from '../../packages/customization/src/index.js';
-import type { Json } from './monthly-books-designs.js';
+import { baseAuthored, type Json } from './monthly-books-designs.js';
 
 const plain = (text: string) =>
   text
@@ -72,3 +72,24 @@ export function sourceReportPatch(
     ...filled,
   }) as unknown as Json;
 }
+
+const JOURNALS = 'northstar.app:surface.bookkeeping_draft_list';
+/** The ready-made cash flow statement, beside the journal drafts. */
+export const cashFlowReport = (): Json =>
+  sourceReportPatch(baseAuthored(), JOURNALS, { ready: 'cash_flow' });
+/** The address of a report over the books, for one company and some days. */
+export const booksReportUrl = (
+  baseUrl: string,
+  report: Json,
+  company: string,
+  days: Readonly<Record<string, string>> = {},
+): string =>
+  `${baseUrl}/?${new URLSearchParams({
+    surface: String(report.reportId).replace(
+      ':report.custom_',
+      ':surface.custom_report_',
+    ),
+    'northstar.app:parameter.bookkeeping_draft_list_legal_entity_scope':
+      company,
+    ...days,
+  }).toString()}`;

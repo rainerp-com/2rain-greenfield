@@ -7,7 +7,6 @@ import { draftProofsRead } from './tax-proofs.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
-import { cashFlowRead } from './cash-flow-read.js';
 import { paymentRun } from './payment-run.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
@@ -405,7 +404,6 @@ export interface ComposedApplicationRuntime {
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly paymentRun: ReturnType<typeof paymentRun>;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
-  readonly cashFlow: ReturnType<typeof cashFlowRead>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** KIND-COUNT-1: bookings by kind that can no longer be served. */
   readonly kindShort: ReturnType<typeof kindShortRead>;
@@ -825,7 +823,6 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
-      cashFlow: cashFlowRead(runtimePool, queryGateway),
       workPlanDates: workPlanDates(
         runtimePool,
         queryGateway,

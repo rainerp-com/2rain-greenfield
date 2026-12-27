@@ -15,10 +15,10 @@ import {
   NS,
   paysBills,
   repeats,
-  showsCashFlow,
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { cashFlowReport } from '../helpers/source-report-designs.js';
 import { ownerClicks } from '../helpers/owner-clicks.js';
 
 test(
@@ -27,7 +27,7 @@ test(
   async () => {
     await withMonthlyBooks(
       'monthly-books-clicks',
-      [supplierTypes(), repeats(), paysBills(), showsCashFlow()],
+      [supplierTypes(), repeats(), paysBills(), cashFlowReport()],
       async (w) => {
         let browser: Browser | undefined;
         try {
@@ -102,10 +102,8 @@ test(
           assert.match(await o.text(), /Settled/u);
           assert.equal((await w.books())['1010'], '-15000');
 
-          // The statement, from the company's page.
-          await o.visit(
-            `${origin}/?surface=${NS}:surface.legal_entity_detail&record=${COMPANY}`,
-          );
+          // The statement, from the list of journals it stands beside.
+          await o.visit(w.listUrl('bookkeeping_draft'));
           await link('Cash flow statement');
           assert.equal(await o.heading(), 'Cash flow statement');
           assert.match(
@@ -116,7 +114,10 @@ test(
           await main.getByLabel('Through').fill(firstOf(-1));
           await main.getByLabel('From').fill(firstOf(-1));
           await o.press('Show');
-          assert.match(await o.text(), /No money moved/u);
+          assert.match(
+            await o.text(),
+            /0\.00 at the start, plus 0\.00 of movement|There is nothing to list/u,
+          );
           await shot('cash');
         } finally {
           await browser?.close();

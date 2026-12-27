@@ -27,7 +27,6 @@ import {
   PAYMENT_TYPE,
   paysBills,
   repeats,
-  showsCashFlow,
   supplierTypes,
   type Json,
 } from '../helpers/monthly-books-designs.js';
@@ -101,15 +100,11 @@ test('a payment run stands only beside a payment type it can fill in whole', () 
         return `${part} ${entityId}`;
       })
       .sort();
-  const always = [
-    'cashFlow northstar.app:entity.legal_entity',
-    `repeatingJournal ${DRAFT}`,
-  ];
+  const always = [`repeatingJournal ${DRAFT}`];
   assert.deepEqual(parts(baseAuthored()), always);
   assert.deepEqual(parts(booksAuthored([supplierTypes()])), [
-    always[0],
     `paymentRun ${PAYMENT_TYPE}`,
-    always[1],
+    ...always,
   ]);
   const asks = {
     kind: 'addField',
@@ -117,12 +112,12 @@ test('a payment run stands only beside a payment type it can fill in whole', () 
     field: { label: 'Reason', type: 'text', required: true },
   };
   assert.deepEqual(parts(booksAuthored([supplierTypes(), asks])), always);
-  const on = booksAuthored([supplierTypes(), paysBills(), showsCashFlow()]);
+  const on = booksAuthored([supplierTypes(), paysBills(), repeats()]);
   const words = monthlyBooksSentences(booksAuthored([supplierTypes()]), on);
   assert.equal(words.length, 2);
   assert.match(words.join(' '), /all of them, or none/u);
   assert.match(words.join(' '), /No bank file is made and nothing is sent/u);
-  assert.match(words.join(' '), /A move between own accounts counts nowhere/u);
+  assert.match(words.join(' '), /Nothing is posted by itself/u);
 });
 
 test('it is closed where people sign in, by its kind and by its pages', () => {
@@ -131,7 +126,7 @@ test('it is closed where people sign in, by its kind and by its pages', () => {
     'the kind is open in the real sign-in',
   );
   const pilot = readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8');
-  for (const page of ['repeatingJournals', 'paymentRun', 'cashFlow'])
+  for (const page of ['repeatingJournals', 'paymentRun'])
     assert.ok(!pilot.includes(page), `${page} is composed for the sign-in`);
 });
 
