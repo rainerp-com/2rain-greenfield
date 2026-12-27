@@ -1,6 +1,7 @@
 /**
  * SMART-LIST-1: what the engines of ONE release declare, as far as its lists use
- * it, and the words of the conditions its views go by. It is worked out by the
+ * it, the words of the conditions its views go by, and (TICK-ACT-1) the buttons
+ * over ticked rows with what each does. It is worked out by the
  * code of today from the release's own design whenever a release is loaded, and
  * stands in neither: a design or a compiled release that held a label of ours
  * could not be compiled to the same bytes again after we changed it.
@@ -16,6 +17,17 @@ import { figuresInList } from './figure-columns.js';
 import { hasCondition } from './list-conditions.js';
 import type { SurfaceList } from './schemas.js';
 import { conditionValuesOf } from './source-list.js';
+import {
+  OPEN_DOCUMENTS_SOURCE,
+  openDocumentTypes,
+  type OpenDocumentType,
+} from './open-document-source.js';
+import {
+  reminderDueTypes,
+  REMINDERS_SOURCE,
+  type ReminderDueType,
+} from './reminder-source.js';
+import { bindTickActions, type CompiledTickAction } from './tick-actions.js';
 
 export interface EnginesInUse {
   /** Without the lists an engine suggests: those are for Customize. */
@@ -25,6 +37,13 @@ export interface EnginesInUse {
   readonly conditionWords: Readonly<
     Record<string, Readonly<Record<string, string>>>
   >;
+  /** TICK-ACT-1: every button over ticked rows whose act is there as it was
+   * agreed to. One whose act went or changed is idle, and is not here. */
+  readonly tickActions: readonly CompiledTickAction[];
+  /** What the source of open documents is read from. */
+  readonly openDocuments: readonly OpenDocumentType[];
+  /** What the source of due reminders is read from. */
+  readonly reminders: readonly ReminderDueType[];
 }
 
 interface Design {
@@ -40,7 +59,8 @@ interface Design {
   }[];
 }
 
-/** Null for a release none of whose lists uses an engine or a condition. */
+/** Null for a release none of whose lists uses an engine, a condition or a button
+ * over ticked rows. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
   const { surfaces = [], queries = [] } = (definition ?? {}) as Design;
   const lists = surfaces.flatMap(
@@ -62,9 +82,18 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     lists.flatMap(({ list }): string[] => [...figuresInList(list)]),
   );
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
-  if (!sources.size && !figures.size && !compared.length) return null;
+  const tickActions = bindTickActions(definition);
+  if (!sources.size && !figures.size && !compared.length && !tickActions.length)
+    return null;
   const catalogue = engineCatalogue(definition);
   return Object.freeze({
+    tickActions,
+    openDocuments: sources.has(OPEN_DOCUMENTS_SOURCE)
+      ? openDocumentTypes(definition)
+      : [],
+    reminders: sources.has(REMINDERS_SOURCE)
+      ? reminderDueTypes(definition)
+      : [],
     sources: [...catalogue.sources.values()].flatMap((one) => {
       const { ready, ...source } = one;
       void ready;

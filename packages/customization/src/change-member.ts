@@ -186,6 +186,7 @@ const KIND_EFFECTS: Readonly<
  */
 const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   guardMove: 'Adds a rule on an action',
+  addPopupActionRevision: 'Adds a button',
   declareJournalCostObject: 'Posts a cost object to the journal',
   declareResourceBlock: 'Plans a resource',
   declareResourceEligibility: 'Sets who a resource may serve',

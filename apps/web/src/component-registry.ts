@@ -21,6 +21,8 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
+import { tickButtons, type tickBox } from './tick-actions.js';
+import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   COST_PLAN_HEADS,
   costPlanWords,
@@ -33,13 +35,8 @@ import {
   type JournalReversalPanel,
   type ReversalsWaiting,
 } from './journal-reversal.js';
-import {
-  draftValues,
-  emailOutcome,
-  reminderValues,
-  type EmailDraft,
-  type ReminderRow,
-} from './document-email.js';
+import { emailOutcome } from '../../../packages/runtime/src/document-email-words.js';
+import { draftValues, type EmailDraft } from './document-email.js';
 import {
   DOCUMENT_EMAIL_LABEL,
   EMAIL_ADDRESS_MAXIMUM,
@@ -233,29 +230,9 @@ import {
   type RecordMergeStanding,
 } from './record-merge.js';
 import {
-  LINE_MOVE_REFUSALS,
-  lineMoveEffects,
-  lineMoveHref,
-  type LineMoveAnswer,
-  type LineMoveAsk,
-} from './line-cost-move.js';
-import {
   calledByNumber,
   labelOrName,
 } from '../../../packages/canonical-model/src/called-by-number.js';
-import {
-  AFTER_NEWER_WORDS,
-  giveNumbersHref,
-  givenWords,
-  leftOutWords,
-  offerWords,
-  records as recordsWord,
-  sumFields,
-  type GiveNumbersAsk,
-  type NumberingDone,
-  type NumberingOfferNow,
-  type NumberingSum,
-} from './give-numbers.js';
 import {
   COSTS_NOT_SHOWN,
   entryKindWords,
@@ -1016,19 +993,21 @@ export type SurfaceDataRenderState =
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
-      /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
-      readonly readyToCheck?: string;
-      /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
+      /** TICK-ACT-1: the buttons for ticked rows this person may press here,
+       * and the rows of this page they may press them on. */
+      readonly ticks?: {
+        readonly actions: readonly CompiledTickAction[];
+        readonly rows: ReadonlyMap<string, ReturnType<typeof tickBox>>;
+        /** Several companies are shown: a yes is for one of them. */
+        readonly chooseCompany?: true;
+      };
       readonly openingBills?: string;
-      readonly orderFromList?: string;
       /** BOOKS-MONTH-1: the pages of the parts beside this one. */
       readonly books?: readonly {
         readonly href: string;
         readonly label: string;
         readonly note?: string;
       }[];
-      /** MADE-PLAN-1: what open orders still need, beside it. */
-      readonly planForMade?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -1047,7 +1026,7 @@ export type SurfaceDataRenderState =
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
-      readonly unnumbered?: NumberingOfferNow;
+      readonly stepButtons?: string;
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
@@ -1907,7 +1886,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${renderDeclaredList(
         {
           base: declaredListBase(context),
           ...(context.data?.status === 'READY' && context.data.places
@@ -1927,6 +1906,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                 data.result.listCoverage.totals ?? [],
               ),
               ...(on && { day: on.day }),
+              ...(source?.explains && { explains: source.explains }),
               note: (record: SemanticRecordDto, columnId: string) => {
                 const of = notes.get(columnId);
                 const said = of && record.values[of];
@@ -1995,9 +1975,18 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               : null;
           },
           selectionCell:
-            !source && hasNamedSlot(context.surface, 'bulkActions')
+            (!source || data.ticks) &&
+            hasNamedSlot(context.surface, 'bulkActions') &&
+            // TICK-ACT-1: no button for this person, so no box either.
+            (!data.ticks || data.ticks.actions.length > 0)
               ? (record, title) =>
-                  selectionCell(formId, record, recordLabel, title)
+                  selectionCell(
+                    formId,
+                    record,
+                    recordLabel,
+                    title,
+                    data.ticks?.rows,
+                  )
               : null,
           ...(data.declaredList.sending
             ? { sending: data.declaredList.sending }
@@ -2056,7 +2045,9 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   if (
     context.surface.report ||
     context.surface.openItemAccount ||
-    context.surface.list?.source
+    // Rows an engine gives are ticked for a button of the company's own only.
+    (context.surface.list?.source &&
+      !(context.data?.status === 'READY' && context.data.ticks))
   )
     return slotPanel(context, '', 'bulk-actions-slot');
   const data = context.data ?? { status: 'UNBOUND' as const };
@@ -2064,6 +2055,22 @@ function renderBulkActions(context: SurfaceComponentContext): string {
     return slotPanel(context, '', 'bulk-actions-slot');
   }
   const formId = bulkSelectionFormId(context.surface);
+  // TICK-ACT-1: the buttons a company put under this list, for this person.
+  const ticks = data.status === 'READY' ? data.ticks : undefined;
+  if (ticks?.chooseCompany)
+    return slotPanel(
+      context,
+      '<p class="form-hint" data-choose-company>This list has buttons over its rows. Choose one company to use them.</p>',
+      'bulk-actions-slot',
+    );
+  if (ticks && !ticks.actions.length)
+    return slotPanel(context, '', 'bulk-actions-slot');
+  if (ticks)
+    return slotPanel(
+      context,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      'bulk-actions-slot',
+    );
   return slotPanel(
     context,
     `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong></div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
@@ -2758,7 +2765,7 @@ function recordTitle(
   return listRecordTitle(context.surface, record, context);
 }
 
-function listRecordTitle(
+export function listRecordTitle(
   surface: CompiledSurfaceDefinition,
   record: SemanticRecordDto,
   linkContext?: Pick<SurfaceComponentContext, 'view'>,
@@ -6202,19 +6209,6 @@ function withStandInNames(
   });
 }
 
-/** NUMBER-OWN-1: from a type's list to its records without a number. */
-function unnumberedNote(context: SurfaceComponentContext): string {
-  const offer =
-    context.data?.status === 'READY' ? context.data.unnumbered : undefined;
-  const entityId = surfaceSourceEntityId(context.view, context.surface);
-  if (!offer || !entityId) return '';
-  const company =
-    context.legalEntitySelection?.length === 1
-      ? context.legalEntitySelection[0]!
-      : null;
-  return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
-}
-
 /** BUDGET-CHARTS-1: what stands on "Paste rows", from the text to the yes. */
 export type BudgetPasteState =
   | { readonly kind: 'notAllowed' }
@@ -6315,90 +6309,6 @@ export function budgetPasteBody(
     );
   return page(
     `${changed}${notes}<p>Nothing is added yet. Compare the rows with your spreadsheet. An account code the company does not have is named on the income statement and left out of its budget.</p>${table}${addForm(`Add ${amounts(rows.length)}`)}<h2>Something wrong?</h2>${form}`,
-  );
-}
-
-/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
-export function giveNumbersBody(
-  ask: GiveNumbersAsk,
-  offer: NumberingOfferNow | 'notAllowed' | null,
-  /** The part just done, and the sum of all parts of this yes. */
-  after: {
-    readonly done: NumberingDone | 'notAllowed' | 'changed';
-    readonly sum: NumberingSum;
-  } | null,
-  listHref: string | null,
-  requestKey: string,
-  releaseId: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Give numbers';
-  const back = listHref
-    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
-    : '';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}${back}`,
-  });
-  const done = after?.done;
-  if (done === 'notAllowed' || offer === 'notAllowed')
-    return page(
-      '<p role="alert" data-numbers-refused="notAllowed">You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.</p>',
-    );
-  const did =
-    after && (done !== 'changed' || after.sum.given > 0)
-      ? `<p role="status" data-numbers-given="${String(after.sum.given)}">${escapeHtml(givenWords(after.sum))}</p>${leftOutWords(
-          after.sum.leftOut,
-        )
-          .map(
-            (sentence) =>
-              `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
-          )
-          .join('')}`
-      : '';
-  const halted =
-    done === 'changed'
-      ? '<p role="alert" data-numbers-changed>The application was changed since you pressed, so nothing more was given. Read below what comes now, and press again if you want it.</p>'
-      : done?.stopped
-        ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
-        : '';
-  if (!offer)
-    return page(
-      `${did}${halted}<p data-numbers-none>Every record has its number.</p>`,
-    );
-  const next = done && done !== 'changed' ? done.next : undefined;
-  const goesOn = next !== undefined && !halted;
-  const hidden = (name: string, value: string) =>
-    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const form = (button: string, carried = '') =>
-    `<form method="post"${goesOn ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${carried}${hidden('numbersKey', requestKey)}${hidden('numbersRelease', releaseId)}<button type="submit" class="primary-action">${button}</button></form>`;
-  // The end is reached: what is left are records it had to leave out.
-  if (after && !next && !halted)
-    return page(
-      `${did}<p data-numbers-still="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” still ${offer.count === 1 ? 'has' : 'have'} no number.</p>${form('Try these again')}`,
-    );
-  return page(
-    `${did}${halted}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
-      goesOn
-        ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
-        : offer.count > 100 || next
-          ? '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
-          : ''
-    }${form(
-      after ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers',
-      after
-        ? [
-            ...sumFields(after.sum),
-            ...(next
-              ? [
-                  ['numbersMade', next.made] as const,
-                  ['numbersAfter', next.recordId] as const,
-                ]
-              : []),
-          ]
-            .map(([name, value]) => hidden(name, value))
-            .join('')
-        : '',
-    )}`,
   );
 }
 
@@ -9011,9 +8921,14 @@ function selectionCell(
   record: SemanticRecordDto,
   recordLabel: string,
   title: string,
+  /** TICK-ACT-1: the rows this person may act on; the others have no box. */
+  ticked?: ReadonlyMap<string, ReturnType<typeof tickBox>>,
 ): string {
+  const box = record.archived ? undefined : ticked?.get(record.recordId);
+  if (ticked && !box)
+    return '<td class="selection-cell" data-column-label="Select"></td>';
   const label = `Select ${recordLabel} ${title}`;
-  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"></label></td>`;
+  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" ${box ? `name="${escapeHtml(box.name)}" type="checkbox" value="${escapeHtml(box.value)}"` : `name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"`}></label></td>`;
 }
 
 function declaredStatusRoles(surface: CompiledSurfaceDefinition): string {
@@ -10059,6 +9974,8 @@ export interface DeclaredListRenderInput {
     readonly numbers: ReadonlySet<string>;
     readonly totals: ReturnType<typeof totalsWords>;
     readonly day?: string;
+    /** How the figures of its source come about. */
+    readonly explains?: string;
     /** What an engine says under a value, or in its place. */
     readonly note?: (
       record: SemanticRecordDto,
@@ -10467,6 +10384,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const workedOut = input.engine?.day
     ? `<p class="muted" data-worked-out="${escapeHtml(input.engine.day)}">Worked out for ${escapeHtml(input.engine.day)}.</p>`
     : '';
+  const explains = input.engine?.explains
+    ? `<details class="list-notes" data-list-explains><summary>How this is worked out</summary><p>${escapeHtml(input.engine.explains)}</p></details>`
+    : '';
   const partly = coverage.partly
     ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}. Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>`
     : '';
@@ -10476,7 +10396,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const reaches = coverage.reaches
     ? `<p class="muted" data-list-reaches>${escapeHtml(reachWords(coverage.reaches))}. Customize, this list, says how far back it goes.</p>`
     : '';
-  const controlBar = `${workedOut}${reaches}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  const controlBar = `${workedOut}${explains}${reaches}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -11842,61 +11762,6 @@ export function linePutBackForm(
   )}</p>${rows.join('')}<p>One yes puts it back and saves the line. If one of the two cannot be done, neither is.</p></div>`;
 }
 
-/** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */
-export function lineMoveBody(
-  ask: LineMoveAsk,
-  answer: LineMoveAnswer,
-  link: (entityId: string, recordId: string) => string | null,
-  requestKey: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Move a line';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}`,
-  });
-  const again = `<p><a href="${escapeHtml(lineMoveHref({ ...ask, to: null }))}">Choose another one</a></p>`;
-  if (answer.kind === 'refused')
-    return page(
-      `<p role="alert" data-line-move-refused="${escapeHtml(answer.reason)}">${escapeHtml(answer.sentence ?? LINE_MOVE_REFUSALS[answer.reason] ?? LINE_MOVE_REFUSALS.unavailable!)}</p>${
-        answer.reason === 'changed'
-          ? `<p><a href="${escapeHtml(lineMoveHref(ask))}">Check it again</a></p>`
-          : ask.to
-            ? again
-            : ''
-      }`,
-    );
-  const named = (entityId: string, side: MergeSide) => {
-    const href = link(entityId, side.recordId);
-    return href
-      ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
-      : escapeHtml(side.label);
-  };
-  const record = named(answer.record.entityId, answer.record);
-  const line = answer.line ? `Line ${escapeHtml(answer.line)}` : 'The line';
-  const from = answer.from ? named(answer.partEntity, answer.from) : 'none yet';
-  if (answer.kind === 'moved')
-    return page(
-      `<p role="status" data-line-moved>${line} of ${record} counts for ${named(answer.partEntity, answer.to)} now.</p>`,
-    );
-  if (answer.kind === 'choose')
-    return page(
-      `<p>${line} of ${record} counts for: ${from}. Which one are its parts for?</p>${
-        answer.choices.length
-          ? `<ul data-line-move-choices>${answer.choices.map((one) => `<li><a href="${escapeHtml(lineMoveHref({ ...ask, to: one.recordId }))}">${escapeHtml(one.label)}</a></li>`).join('')}</ul>`
-          : `<p>There is no other one that belongs to the same record and that you can open.</p>`
-      }`,
-    );
-  return page(
-    `<dl class="record-fields"><div><dt>Line</dt><dd>${line} of ${record}</dd></div><div><dt>From</dt><dd>${from}</dd></div><div><dt>To</dt><dd>${named(answer.partEntity, answer.to)}</dd></div></dl><h2>What happens</h2><ul data-line-move-effects>${lineMoveEffects(
-      answer,
-    )
-      .map((effect) => `<li>${escapeHtml(effect)}</li>`)
-      .join(
-        '',
-      )}</ul><form method="post" action="${escapeHtml(lineMoveHref(ask))}"><input type="hidden" name="lineMoveToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="lineMoveDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="lineMoveKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Move the line</button></form>${again}`,
-  );
-}
-
 /** Probable duplicates: names or codes equal but for how they are written. */
 function mergeAlikeHtml(
   ask: RecordMergeAsk,
@@ -12746,7 +12611,7 @@ function reviewRequestSentence(status: string, reason: string): string {
   );
 }
 
-// SEND-MAIL-1: "Send by email" on a document, and the list of reminders.
+// SEND-MAIL-1: "Send by email" on a document.
 
 const emailHidden = (values: Readonly<Record<string, string | number>>) =>
   Object.entries(values)
@@ -12831,35 +12696,10 @@ export function renderEmailReview(input: {
   readonly grant: string;
 }): string {
   const { draft, said } = input;
-  const { toFieldId, reminder, owed, ...rest } = said;
+  const { toFieldId, owed, reminder: _reminder, ...rest } = said;
+  void _reminder;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
-}
-
-/** The unpaid documents due for a reminder today; each is approved by itself. */
-export function renderReminders(input: {
-  readonly label: string;
-  readonly rows: readonly ReminderRow[];
-  /** More are due that this person may read. */
-  readonly more: boolean;
-  readonly back: string;
-  readonly may: boolean;
-  readonly sender: Pick<MailSender, 'nothingLeaves'>;
-}): string {
-  const h = escapeHtml;
-  const days = (count: number) =>
-    `${String(count)} ${count === 1 ? 'day' : 'days'}`;
-  const rows = input.rows
-    .map(
-      (row) =>
-        `<tr><td><a href="${h(row.path)}">${h(row.name)}</a></td><td>${h(row.customer ?? NAME_NOT_SHOWN)}</td><td>${h(row.owed)}</td><td>${h(row.due)}, ${h(days(row.late))} late</td><td>${h(days(row.days))} after it was due${row.last ? `<br><strong data-last-reminder>${h(row.last)}</strong>` : ''}${row.noAddress ? `<br><strong data-no-address>${h(row.noAddress)}</strong>` : ''}</td><td>${input.may ? `<form method="post" action="${h(row.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: row.revision, remind: row.days })}<button type="submit">Read and approve</button></form>` : ''}</td></tr>`,
-    )
-    .join('');
-  return `<h1>Reminders to send</h1><p>${h(input.label)} that are not fully paid. Nothing goes by itself: read each one and say yes to it.</p>${noticeHtml(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : [])}${input.may ? '' : '<p>Only somebody who may issue this document can send a reminder.</p>'}${
-    rows
-      ? `<table data-email-reminders><thead><tr><th>Document</th><th>Customer</th><th>Still to pay</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>${rows}</tbody></table>${input.more ? `<p>These are the ${String(input.rows.length)} that are latest. More are due; they follow when these are done.</p>` : ''}`
-      : '<p data-no-reminders>No reminder is due today.</p>'
-  }<a class="secondary-action" href="${h(input.back)}">Back to the list</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** Each line that the void would make due again, and the lines it would not. */

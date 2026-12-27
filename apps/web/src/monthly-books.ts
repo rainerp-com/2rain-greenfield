@@ -1,4 +1,3 @@
-import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
 import {
   dayInMonth,
   repeatDayWords as dayWords,
@@ -25,16 +24,10 @@ import type {
   RepeatWords,
 } from '../../../packages/postgres-provider/src/repeating-journals.js';
 import type { CashFlow } from '../../../packages/postgres-provider/src/cash-flow-read.js';
-import type {
-  OpenBill,
-  PaymentRun,
-  PaymentRunInput,
-} from '../../../packages/postgres-provider/src/payment-run.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { moneyText } from './list-declaration.js';
 import { refusalSentence } from './plain-refusals.js';
 
-export type { OpenBill };
 export { monthWords };
 
 /**
@@ -45,7 +38,6 @@ export { monthWords };
 export const BOOKS = 'books';
 export const BOOKS_STEP = 'booksStep';
 export const REPEAT = 'repeat';
-export const PAY = 'pay';
 export const CASH = 'cash';
 /** Drafts one press makes. The next press makes the next ones. */
 export const MOST_MONTHS = 25;
@@ -104,42 +96,6 @@ export interface CashFlowGateway {
     company: string,
     period: { readonly from?: string; readonly through?: string },
   ): Promise<CashFlow | 'narrow' | null>;
-}
-
-export interface PaymentRunGateway {
-  beside(
-    view: RequestRuntimeView,
-    entityId: string,
-  ): Promise<{
-    readonly supplierEntityId: string;
-    readonly operationIds: readonly string[];
-  } | null>;
-  bills(
-    view: RequestRuntimeView,
-    company: string,
-    entityId: string,
-  ): Promise<
-    | {
-        readonly today: string;
-        readonly bills: readonly OpenBill[];
-        readonly total: number;
-      }
-    | 'withheld'
-  >;
-  review(
-    view: RequestRuntimeView,
-    company: string,
-    entityId: string,
-    wanted: PaymentRunInput,
-  ): Promise<PaymentRun>;
-  pay(
-    view: RequestRuntimeView,
-    company: string,
-    entityId: string,
-    key: string,
-    wanted: PaymentRunInput,
-    digest: string,
-  ): Promise<PaymentRun>;
 }
 
 type Submission = Readonly<Record<string, string>>;
@@ -385,29 +341,13 @@ export const madeWords = (name: string, month: string, made: MonthMade) =>
 export const dayOfMonth = (day: string) => String(Number(day.slice(8, 10)));
 export { dayInMonth, dayWords };
 
-// ---- A payment run -----------------------------------------------------------
-export const BILL = 'bill_';
-const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+// ---- Days and amounts ---------------------------------------------------------
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 export const isDay = (value: string | undefined): value is string =>
   value !== undefined &&
   DAY.test(value) &&
   !Number.isNaN(Date.parse(value)) &&
   new Date(value).toISOString().slice(0, 10) === value;
-
-/** The bills a form names, each with the revision that was read. */
-export const tickedBills = (submission: Submission) =>
-  Object.entries(submission).flatMap(([name, value]) => {
-    const match = new RegExp(`^${BILL}(${UUID})$`, 'u').exec(name);
-    return match && /^[1-9]\d{0,8}$/u.test(value)
-      ? [{ billId: match[1]!, revision: Number(value) }]
-      : [];
-  });
-
-/** The day a bill is due by: its due date, else its own date. */
-export const dueBy = (bill: OpenBill) => bill.due ?? bill.date;
-export const billName = (bill: OpenBill) =>
-  bill.number ? `${bill.number}, ${bill.name}` : bill.name;
 
 const cents = (amount: string) => {
   const [whole = '0', part = ''] = amount.split('.');
@@ -436,36 +376,6 @@ export function sumWords(
       );
     })
     .join(' and ');
-}
-
-const AFTER_TODAY =
-  'the payment date is after today. Choose today or an earlier day, or pay on that day.';
-/** What is wrong with the day a person typed, or null. */
-export const payDateProblem = (day: string | undefined, today: string) =>
-  !isDay(day)
-    ? 'Give the payment date first.'
-    : day > today
-      ? `Nothing was paid: ${AFTER_TODAY}`
-      : null;
-
-/** Why nothing was paid, for a refusal of one payment of the run. */
-export function runRefusal(error: unknown): string {
-  const said = error instanceof Error ? error.message : '';
-  const code = (error as { code?: unknown } | null)?.code;
-  const closed = /\bledger\.closedBooks(?:: (\d{4}-\d{2}-\d{2}))?/u.exec(said);
-  if (closed)
-    return `the books are closed through ${closed[1] ? dayWords(closed[1]) : 'that day'}. Choose a later payment date.`;
-  if (/\bledger\.beforeBooksStart/u.test(said))
-    return 'the payment date is before the books start.';
-  if (/\bledger\.booksNotStarted/u.test(said))
-    return 'the books of this company have not started yet.';
-  if (/\bopenItemPost\.forwardDate/u.test(said)) return AFTER_TODAY;
-  if (code === MOVE_APPROVAL_REQUIRED)
-    return 'this payment needs an approval first. Make it on its own form.';
-  return (
-    refusalSentence(error) ??
-    'it was refused. Make this payment on its own form to see why.'
-  );
 }
 
 // ---- The cash flow statement -------------------------------------------------

@@ -1,6 +1,6 @@
--- SMART-LIST-1: a saved view that compares days, numbers and amounts is a new part of a kind that may be
--- opened in the real sign-in. It stays closed there until its own review: staff_member_closed_part (0372's
--- text), with its new parts. No table, no permission, no role and no grant.
+-- TICK-ACT-1: a button over the ticked rows of a list stays closed for a signed-in owner until a
+-- review of its own (STAFF_PARTS_CLOSED holds the same). 0379 whole, plus that row;
+-- CREATE OR REPLACE keeps the grants.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -11,6 +11,10 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
       ('addLink','$.**.recipientScope'),
       ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      -- BUTTON-ACTS-1: a button that starts an engine's action.
+      ('addPopupActionRevision','$.**.kind ? (@ == "engineAction")'),
+      -- TICK-ACT-1: a button over the ticked rows of a list.
+      ('addPopupActionRevision','$.**.kind ? (@ == "tickedRows")'),
       ('declareDocumentGeneration','$.**.taxCode'),
       ('declareDocumentGeneration','$.**.perLinked'),
       ('declareDocumentGeneration','$.**.share'),
@@ -127,7 +131,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('saveListView','$.**.view'),
       ('saveListView','$.**.off'),
       ('saveListView','$.**.totals'),
-      -- And whatever a change takes over of an engine.
+      -- What a change takes over of an engine is ours to write, at drafting.
       ('saveListView','$.**.written'),
       ('arrangeLayout','$.**.written')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))

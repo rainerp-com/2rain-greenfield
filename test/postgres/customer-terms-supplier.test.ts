@@ -13,7 +13,7 @@ import {
   BILL_TYPE,
   firstOf,
   NS,
-  paysBills,
+  ticksToPay,
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
@@ -21,13 +21,21 @@ import { formOf } from '../helpers/move-in-world.js';
 
 const plus = (day: string, days: number) =>
   new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+/** As a list writes a day. */
+const shownDay = (day: string) =>
+  new Date(day).toLocaleDateString('en-US', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+    year: 'numeric',
+  });
 
 test('a supplier’s bill is due after his days', { timeout: 900_000 }, () =>
   withMonthlyBooks(
     'customer-terms-supplier',
     [
       supplierTypes(),
-      paysBills(),
+      ticksToPay(),
       { kind: 'declareDueTerms', entity: BILL_TYPE, companyDays: '30' },
       {
         kind: 'declareOpenItemCarryIn',
@@ -68,11 +76,12 @@ test('a supplier’s bill is due after his days', { timeout: 900_000 }, () =>
         plus(day, 60),
       );
 
-      const open = await w.visit(
-        w.listUrl('custom_office_payment', { books: 'pay' }),
-      );
+      const open = await w.visit(w.listUrl('custom_office_bill'));
       for (const shown of [plus(day, 14), plus(day, 30), plus(day, 60)])
-        assert.ok(open.text.includes(shown), open.text.slice(0, 1200));
+        assert.ok(
+          open.text.includes(shownDay(shown)),
+          open.text.slice(0, 1200),
+        );
       const owed = await w.visit(
         `${w.app.baseUrl}/?openAccounts=payable&company=${COMPANY}&account=${steel}`,
       );

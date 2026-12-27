@@ -587,7 +587,7 @@ export const DRAFTER_KINDS = {
       button: PopupCommandSchema,
     }),
     guidance:
-      'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
+      'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task. An option with "does" is an action of an engine: keep all its inputs, in the order the person wants them asked; an input may carry label, the company\'s own words for it; title and yes word its page and its yes; a constant for a choice, a record or a company is what it is called, and asked lets the person still change it. Such a button gives nobody a right. A listed list takes a button over its ticked rows: one action on several rows with one yes. Give option, label, inputs [] and ticked: action is one of its listed actions; together all does every row or none, together each does each row by itself and names a refused one; askOnce lists fields typed once for all rows, askInRow fields typed in each row; addUp is a listed number that the page adds up. To change or retire a button there, repeat its actionId and predecessor.',
   },
   // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
   ...drafterKindEntries(

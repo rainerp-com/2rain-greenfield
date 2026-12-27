@@ -42,7 +42,7 @@ test('a list over an engine keeps a person to their own jobs', async (t) => {
       readyList(APPROVAL_SOURCES.waiting),
     ),
   );
-  const job = (name: string, technician: string, company = COMPANY) =>
+  const job = (name: string, technician: string, company: string = COMPANY) =>
     w.made(JOB, { name, value: '10' }, { technician }, w.ana, company);
   const [alpha, bravo, elsewhere] = [
     await job('Alpha', w.ben.worker),
@@ -61,7 +61,12 @@ test('a list over an engine keeps a person to their own jobs', async (t) => {
   await clocked(w.ana, bravo, '10:00', '13:00');
   await clocked(w.ana, elsewhere, '13:00', '14:00');
   await clocked(w.ben, alpha, '14:00', '15:00');
-  const read = (who: Person, list: string, label: string, company = COMPANY) =>
+  const read = (
+    who: Person,
+    list: string,
+    label: string,
+    company: string = COMPANY,
+  ) =>
     w.run(who.actor, (view) =>
       readSourceView(w.world.runtime.queryGateway, view, list, label, company),
     );

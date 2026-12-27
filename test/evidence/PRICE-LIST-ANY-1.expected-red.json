@@ -187,10 +187,10 @@
     },
     {
       "name": "pla-made-before-read",
-      "claim": "A price that is another one for the typed quantity is read before the orders are made.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "  if (otherPrices.length)\n",
-      "replacement": "  if (otherPrices.length > 99)\n",
+      "claim": "What is read before the yes is the price for the typed quantity, not for the one it started with.",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "          supplierId,\n          quantity,\n          currency: typedCurrency ||",
+      "replacement": "          supplierId,\n          quantity: quantity && row.proposed,\n          currency: typedCurrency ||",
       "test": {
         "files": ["test/postgres/line-prices-buying.test.ts"]
       },
@@ -198,7 +198,7 @@
         {
           "file": "test/postgres/line-prices-buying.test.ts",
           "name": "made from the buying list: the same prices",
-          "expected": "2.2"
+          "expected": "did not match"
         }
       ]
     },
@@ -307,9 +307,9 @@
     {
       "name": "pla-proposal-in-another-currency",
       "claim": "A price proposed in one currency is not ordered in another.",
-      "file": "apps/web/src/order-from-list.ts",
-      "original": "(exactUnits(before) !== exactUnits(quantity) || inCurrency !== currency)",
-      "replacement": "(exactUnits(before) !== exactUnits(quantity) || inCurrency === '')",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "          currency: typedCurrency || (usual.get(supplierId) ?? ''),\n",
+      "replacement": "          currency: typedCurrency.slice(3) || (usual.get(supplierId) ?? ''),\n",
       "test": {
         "files": ["test/postgres/line-prices-buying.test.ts"]
       },
@@ -317,7 +317,7 @@
         {
           "file": "test/postgres/line-prices-buying.test.ts",
           "name": "made from the buying list: the same prices",
-          "expected": "'' !== '2.2'"
+          "expected": "200 !== 422"
         }
       ]
     },
@@ -358,7 +358,7 @@
     {
       "name": "pla-word-open-in-the-sign-in",
       "claim": "The word that keeps typed amounts stays closed in the real sign-in.",
-      "file": "db/migrations/0372_fee_with_time.sql",
+      "file": "db/migrations/0380_ticked_rows_closed.sql",
       "original": "      ('addDerivedValue','$.**.savedRecords'),",
       "replacement": "      ('addDerivedValue','$.**.savedRecordsOpen'),",
       "test": {

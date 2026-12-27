@@ -1,7 +1,7 @@
 // postgres-suite: postgres-541 (estimate 230 s)
 /**
- * MADE-PLAN-1 clicked in a real browser: from the Buying worklist to the plan
- * for made parts, a job and an order drafted from it, the job opened on its own
+ * MADE-PLAN-1 clicked in a real browser: from the list “Plan for
+ * made parts” a job and an order drafted, the job opened on its own
  * page, and its planned cost there. By hand: 4 frames of 3 parts are 12; 5 on
  * hand and 2 on the way leave 5; 12 at 2.00 are planned at 24.00.
  */
@@ -10,12 +10,12 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { type Browser, chromium } from '@playwright/test';
 import { COMPANY } from '../agent/agent-world.js';
-import { buyingPages } from '../helpers/buying-orders-pages.js';
+import { withBuyingList, buyingPages } from '../helpers/buying-orders-pages.js';
 import { KEEPING, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { ownerClicks } from '../helpers/owner-clicks.js';
 import { partForRecordBooks } from '../helpers/part-for-record-books.js';
-import { companyDay, ns } from '../helpers/part-for-record-designs.js';
+import { companyDay, ns, ORDER } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -30,8 +30,7 @@ test(
       'made-plan-clicks',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          withoutPlan(),
-          PLANNING_DAYS,
+          ...withBuyingList(withoutPlan(), PLANNING_DAYS, 'plan'),
           'made-plan-clicks',
           connection,
           pool,
@@ -74,42 +73,42 @@ test(
           const o = ownerClicks(tab, w.origin, w.origin);
           await o.visit(
             `${w.origin}/?${new URLSearchParams({
-              surface: `${ns}surface.item_buying_list`,
-              [`${ns}parameter.item_buying_list_legal_entity_scope`]: COMPANY,
+              surface: `${ns}surface.custom_plan_for_made_parts_list`,
+              [`${ns}parameter.${ORDER}_list_legal_entity_scope`]: COMPANY,
             }).toString()}`,
           );
           const main = tab.locator('main');
-          await main.getByRole('link', { name: 'Plan for made parts' }).click();
           assert.equal(await o.heading(), 'Plan for made parts');
           const row = main.locator('tr', { hasText: 'PART · Sample PART' });
           assert.match(
             (await row.innerText()).replace(/\s+/gu, ' '),
-            new RegExp(`12 EA 5 EA 0 EA 2 EA 0 EA 5 EA ${companyDay(15)}`, 'u'),
+            new RegExp(
+              `Buy 5 EA 12 EA 5 EA 0 EA 2 EA — 0 EA ${companyDay(15)}`,
+              'u',
+            ),
           );
           if (process.env.MADE_PLAN_SHOTS)
             await tab.screenshot({
               path: `${process.env.MADE_PLAN_SHOTS}-plan.png`,
               fullPage: true,
             });
-          for (const item of ['Sample FRAME', 'Sample PART'])
-            await main.getByLabel(`Draft ${item}`, { exact: true }).check();
-          await o.press('Read the drafts');
-          assert.equal(await o.heading(), 'Read the drafts');
+          for (const item of ['FRAME', 'PART'])
+            await main
+              .getByRole('checkbox', {
+                name: new RegExp(`Sample ${item}$`, 'u'),
+              })
+              .check();
+          await o.press('Make the drafts');
+          assert.equal(await o.heading(), 'Make the drafts');
           const field = (label: string) =>
             main.getByLabel(label, { exact: true });
-          assert.equal(
-            await field('How many Sample FRAME to make').inputValue(),
-            '4',
-          );
-          assert.equal(
-            await field('Quantity of Sample PART').inputValue(),
-            '5',
-          );
-          await field('Where Sample FRAME is made').selectOption({
-            label: 'MAIN',
-          });
-          await o.press('Confirm: make the drafts');
-          assert.equal(await o.heading(), 'Drafts made');
+          assert.equal(await field('Quantity, Sample FRAME').inputValue(), '4');
+          assert.equal(await field('Quantity, Sample PART').inputValue(), '5');
+          await field('Make at').selectOption({ label: 'MAIN' });
+          await o.press('Read what will happen');
+          // Five parts at the last price, 2.00.
+          await o.press('Confirm: Make the drafts, CAD 10.00');
+          assert.match(await o.text(), /Done: 2 rows/u);
           await main
             .getByRole('link', {
               name: `Sample FRAME ${companyDay()}`,
@@ -148,7 +147,7 @@ test(
           );
           assert.deepEqual(rows, [{ kept: 1 }]);
           const plan = await buyingPages(w, pool, 'plan').open();
-          assert.match(plan.text, /Nothing is missing for the open orders/u);
+          assert.doesNotMatch(plan.html, /name="tick_/u);
         } finally {
           await browser?.close();
           await w.close();

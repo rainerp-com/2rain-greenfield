@@ -53,8 +53,6 @@ import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runt
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
   renderBudgetPaste,
-  renderGiveNumbers,
-  renderLineMove,
   renderLinkChange,
   renderRecordMerge,
   returnShown,
@@ -72,10 +70,8 @@ import {
 } from './daily-stock.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
-import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
 import { LINK_CHANGE_PARAMETER } from './link-change.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
-import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
 import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -144,7 +140,6 @@ import {
   renderOpenAccounts,
   renderMyTime,
   clockInNamed,
-  timeCorrectionPage,
   recordApprovalWarnings,
   renderStockNumberPage,
   renderRecordApprovals,
@@ -1672,42 +1667,6 @@ async function handleRequest(
       );
       return;
     }
-    // PARTS-BY-SECTION-1: choose, read what moves and say yes (the POST).
-    if (
-      gateways?.lineCostMoves &&
-      url.searchParams.has(LINE_MOVE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.lineMoveToken ||
-          !submission.lineMoveDigest ||
-          !submission.lineMoveKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLineMove(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
     // LINK-SET-LATER S3: choose, read what changes and say yes (the POST).
     if (
       gateways?.linkChanges &&
@@ -1854,39 +1813,6 @@ async function handleRequest(
       );
       return;
     }
-    // NUMBER-OWN-1: what a press gives, and the press itself.
-    if (
-      gateways?.recordNumbers &&
-      url.searchParams.has(GIVE_NUMBERS_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) || !submission.numbersKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderGiveNumbers(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
     if (
       gateways?.recordApprovals &&
       url.searchParams.has('recordApprovals') &&
@@ -1999,30 +1925,6 @@ async function handleRequest(
         ),
       );
       return;
-    }
-    // CLOCK-FIX-1: correct or remove one time entry; only on the page's own
-    // form, and only for a person named for it.
-    if (gateways?.timeClock && url.searchParams.has('correctTime')) {
-      if (submission && !sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      if (!submission || !Object.hasOwn(submission, 'localDemoActAs')) {
-        const result = await entry.run({ headers: request.headers }, (view) =>
-          timeCorrectionPage(view, gateways, url, submission ?? null),
-        );
-        writeHtml(
-          response,
-          withLocalDemoIdentity(
-            result,
-            demoActors,
-            (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-              'buyer',
-            workflowApprovals && WORKFLOW_APPROVALS_HREF,
-          ),
-        );
-        return;
-      }
     }
     // LOT-SERIAL-2 part C: where one lot or serial number went.
     if (

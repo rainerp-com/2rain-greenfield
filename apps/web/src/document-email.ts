@@ -5,15 +5,11 @@
  */
 import {
   DocumentEmailArguments,
-  EMAIL_OUTCOMES,
-  EMAIL_REASONS,
   type DocumentEmailBinding,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
-import type { DocumentSend } from '../../../packages/canonical-model/src/document-send.js';
 import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import { howSent, sentTo } from './document-send.js';
 
 export interface DocumentEmailGateway {
   /** The emails of documents the page has already read, newest first. */
@@ -23,19 +19,6 @@ export interface DocumentEmailGateway {
     companies: readonly string[],
     recordIds: readonly string[],
   ) => Promise<ReadonlyMap<string, readonly DocumentEmailRecord[]>>;
-  /** The unpaid documents of a company that are due for a reminder. */
-  readonly reminders?: (
-    view: RequestRuntimeView,
-    email: Pick<DocumentEmailBinding, 'operationId'>,
-    company: string,
-    most: number,
-  ) => Promise<
-    readonly {
-      readonly recordId: string;
-      readonly days: number;
-      readonly late: number;
-    }[]
-  >;
   readonly sender: Pick<MailSender, 'id' | 'nothingLeaves'>;
 }
 
@@ -51,15 +34,12 @@ export interface EmailDraft {
   readonly earlier: number;
   readonly earlierGone: number;
   readonly standingSend: number;
-  readonly reminder: DocumentEmailArguments['reminder'];
   readonly owed: DocumentEmailArguments['owed'];
 }
 export type EmailForm =
   | {
       readonly action: 'prepare';
       readonly expectedRevision: number;
-      /** Which reminder it is, in days after it was due. */
-      readonly remind: number | null;
     }
   | { readonly action: 'edit' | 'review'; readonly draft: EmailDraft }
   | {
@@ -80,23 +60,10 @@ export function readEmailForm(
   const revision = Number(expectedRevision);
   const only = (...names: string[]) =>
     Object.keys(submission).every((key) =>
-      [
-        'emailAction',
-        'expectedRevision',
-        'statement',
-        'remind',
-        ...names,
-      ].includes(key),
+      ['emailAction', 'expectedRevision', 'statement', ...names].includes(key),
     );
-  if (
-    submission.remind !== undefined &&
-    !/^[1-9]\d{0,2}$/u.test(submission.remind)
-  )
-    return null;
-  const remind = submission.remind ? Number(submission.remind) : null;
   if (action === 'prepare')
-    return only() ? { action, expectedRevision: revision, remind } : null;
-  const reminder = remind === null ? null : { days: remind };
+    return only() ? { action, expectedRevision: revision } : null;
   const owed = submission.owed || null;
   const fields = [
     'to',
@@ -135,7 +102,7 @@ export function readEmailForm(
       earlier: Number(earlier),
       earlierGone: Number(earlierGone),
       standingSend: Number(standingSend),
-      reminder,
+      reminder: null,
       owed,
       sender: submission.sender,
     });
@@ -170,19 +137,11 @@ export function readEmailForm(
       earlier: Number(earlier),
       earlierGone: Number(earlierGone),
       standingSend: Number(standingSend),
-      reminder,
       owed,
     },
   };
 }
 
-export const reminderValues = ({
-  reminder,
-  owed,
-}: Pick<EmailDraft, 'reminder' | 'owed'>) => ({
-  ...(reminder && { remind: reminder.days }),
-  ...(owed !== null && { owed }),
-});
 export const draftValues = (draft: EmailDraft) => ({
   expectedRevision: draft.expectedRevision,
   linkId: draft.linkId,
@@ -191,91 +150,5 @@ export const draftValues = (draft: EmailDraft) => ({
   earlier: draft.earlier,
   earlierGone: draft.earlierGone,
   standingSend: draft.standingSend,
-  ...reminderValues(draft),
+  ...(draft.owed !== null && { owed: draft.owed }),
 });
-
-/** What the person has to know before the yes, on both pages. */
-export function emailNotices(input: {
-  readonly emails: readonly DocumentEmailRecord[];
-  readonly standing: DocumentSend | null;
-  readonly sender: Pick<MailSender, 'nothingLeaves'>;
-}): readonly string[] {
-  const { emails, standing } = input;
-  const sent = emails.find(({ outcome }) => outcome === 'sent');
-  return [
-    ...(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : []),
-    ...(emails.some(({ outcome }) => outcome === 'unknown')
-      ? [
-          'An earlier email of this document may have gone. Check that first, or the customer may get it twice.',
-        ]
-      : []),
-    ...(emails.some(({ outcome }) => outcome === 'signature')
-      ? [
-          'An earlier email of this document waits for a passkey. Your yes replaces it: then only yours can be signed.',
-        ]
-      : []),
-    ...(sent && !standing
-      ? [
-          `This document already went by email, approved on ${sent.approvedOn}${sent.said ? `, to ${sent.said.to}` : ''}.`,
-        ]
-      : []),
-    ...(standing
-      ? [
-          `This document is already recorded as sent on ${standing.sentOn}, ${howSent(standing)}, to ${sentTo(standing)}.`,
-        ]
-      : []),
-  ];
-}
-/** Where the address comes from, as the person reads it. */
-export const addressSource = (
-  field: string | null,
-  customer: string,
-): string =>
-  field
-    ? `From “${field}” of ${customer}.`
-    : `Typed by you, not the address of ${customer}.`;
-
-/** What became of an email, in one or two sentences. */
-export const emailOutcome = ({
-  outcome,
-  reason,
-}: Pick<DocumentEmailRecord, 'outcome' | 'reason'>): string =>
-  outcome === 'sent' || outcome === 'waiting' || !reason
-    ? EMAIL_OUTCOMES[outcome]
-    : outcome === 'notSent'
-      ? (EMAIL_REASONS[reason] ?? EMAIL_OUTCOMES.notSent)
-      : `${EMAIL_OUTCOMES[outcome]}. ${EMAIL_REASONS[reason] ?? ''}`;
-
-/** The last reminder of a document, where it surely sent nothing. */
-export function lastReminder(
-  emails: readonly DocumentEmailRecord[],
-): string | null {
-  const last = emails.find(({ reminder }) => reminder !== null);
-  return last && ['stopped', 'notSent', 'lapsed'].includes(last.outcome)
-    ? `The one approved on ${last.approvedOn} did not go. ${emailOutcome(last)}`
-    : null;
-}
-
-/** One document on the list of reminders. */
-export interface ReminderRow {
-  readonly name: string;
-  /** Null: not for this person. */
-  readonly customer: string | null;
-  readonly owed: string;
-  readonly due: string;
-  readonly late: number;
-  readonly days: number;
-  readonly path: string;
-  readonly revision: number;
-  /** Why nothing can be filled in as its address; null: there is one. */
-  readonly noAddress: string | null;
-  /** What became of the last reminder, when it surely sent nothing. */
-  readonly last: string | null;
-}
-
-export const remindersHref = (
-  surface: string,
-  scope: string,
-  company: string,
-) =>
-  `/?${new URLSearchParams({ surface, [scope]: company, emailReminders: 'due' }).toString()}`;

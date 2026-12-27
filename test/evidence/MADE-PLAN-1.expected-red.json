@@ -252,7 +252,7 @@
         {
           "file": "test/postgres/made-plan-edges.test.ts",
           "name": "all or none: a refused job leaves no order behind",
-          "expected": "422 !== 200"
+          "expected": "200 !== 422"
         }
       ]
     },
@@ -290,18 +290,23 @@
     },
     {
       "name": "mp-right-not-asked",
-      "claim": "Who may not read one of the kinds of record gets no plan, not one with holes.",
-      "file": "packages/postgres-provider/src/made-plan-read.ts",
-      "original": "          'eligible' ||\n        // Of a part",
-      "replacement": "          'eligible' &&\n        // Of a part",
+      "claim": "A plan for made parts is told only to who may read every list it is worked out from; who may not is told so, never shown a list that looks whole (rights; silent harm: too few made or bought).",
+      "file": "packages/canonical-model/src/buying-needs-source.ts",
+      "original": "            ...partsLists,\n",
+      "replacement": "            ...partsLists.slice(99),\n",
       "test": {
         "files": ["test/postgres/made-plan-edges.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "without one list, each in turn, no other plan",
+          "expected": "made_plan without"
+        },
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
           "name": "one kind of record not to be read: no plan, and it says so",
-          "expected": "200 !== 403"
+          "expected": "200 !== 422"
         }
       ]
     },
@@ -552,7 +557,7 @@
     {
       "name": "mt-open-in-database",
       "claim": "The same, closed by the database.",
-      "file": "db/migrations/0372_fee_with_time.sql",
+      "file": "db/migrations/0380_ticked_rows_closed.sql",
       "original": "('saveListView','$.**.link'),\n      ('addDerivedValue','$.**.kind ? (@ == \"made\")')",
       "replacement": "('saveListView','$.**.link')",
       "test": {

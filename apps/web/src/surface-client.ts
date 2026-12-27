@@ -2054,9 +2054,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   });
 })();
 (() => {
-  // NUMBER-OWN-1: after the person's press the page asks for the next part by
+  // BUTTON-ACTS-1: after the person's yes the page asks for the next part by
   // itself, until none is left, a fault stops it or the person leaves.
-  const form = document.querySelector('form[data-numbers-go-on]');
+  const form = document.querySelector('form[data-step-go-on]');
   if (form) setTimeout(() => form.requestSubmit(), 400);
 })();`;
 

@@ -1,6 +1,7 @@
 // postgres-suite: postgres-331 (estimate 135 s)
 /**
- * BOOKS-MONTH-1, part 2 on PostgreSQL: three bills of two suppliers, 100.00 and
+ * TICK-ACT-1 on PostgreSQL ("Pay several bills" of BOOKS-MONTH-1, made again from
+ * the block "Action on ticked rows"; the page of its own is gone): three bills of two suppliers, 100.00 and
  * 50.00 of one and 25.00 of the other, paid with one yes: 150.00 and 25.00, one
  * payment and one entry each, all of them or none. Never twice, never a bill that
  * was paid meanwhile, never into a closed month.
@@ -14,22 +15,22 @@ import {
   firstOf,
   NS,
   PAYMENT_TYPE,
-  paysBills,
   supplierTypes,
+  ticksToPay,
   today,
   withMonthlyBooks,
   type Page,
 } from '../helpers/monthly-books-world.js';
 
 test(
-  'BOOKS-MONTH-1: several bills are paid with one yes, whole or not at all, and once',
+  'TICK-ACT-1: several ticked bills are paid with one yes, whole or not at all, and once',
   { timeout: 900_000 },
   async (t) => {
     await withMonthlyBooks(
       'payment-run',
-      [supplierTypes(), paysBills()],
+      [supplierTypes(), ticksToPay()],
       async (w) => {
-        const page = w.listUrl('custom_office_payment', { books: 'pay' });
+        const page = w.listUrl('custom_office_bill');
         const a = await w.supplier('Supplier A');
         const b = await w.supplier('Supplier B');
         const bank = w.accounts.get(`${COMPANY} 1010`)!;
@@ -40,24 +41,28 @@ test(
         const tick = (open: Page, ...bills: string[]) =>
           Object.fromEntries(
             bills.map((id) => [
-              `bill_${id}`,
-              new RegExp(`name="bill_${id}" value="(\\d+)"`, 'u').exec(
-                open.html,
-              )![1]!,
+              `tick_${id}`,
+              new RegExp(
+                `name="tick_${id}" type="checkbox" value="([^"]+)"`,
+                'u',
+                // Further down than the first page of the list: issued, no more.
+              ).exec(open.html)?.[1] ?? '2',
             ]),
           );
+        const pay = { tickButton: 'Pay the ticked bills' };
         /** From the list to the review, with the bank account picked. */
         const review = async (...bills: string[]) => {
           const open = await w.visit(page);
           return w.visit(page, {
             ...tick(open, ...bills),
-            payDate: today(),
-            payAccount: bank,
-            booksStep: 'review',
+            ...pay,
+            ask_date: today(),
+            ask_account: bank,
+            tickStep: 'review',
           });
         };
         const confirm = (read: Page) =>
-          w.visit(page, { ...read.fields, booksStep: 'pay' });
+          w.visit(page, { ...read.fields, tickStep: 'press' });
         const payments = async () =>
           (await w.documents(PAYMENT_TYPE)).map((p) => [
             p.total,
@@ -78,36 +83,41 @@ test(
         };
 
         await t.test(
-          'the list shows what is due, and asks which account pays',
+          'the list has the button and a box for each bill, and asks the day and which account pays',
           async () => {
-            const list = await w.visit(w.listUrl('custom_office_payment'));
-            assert.match(list.text, /Pay several bills/u);
             const open = await w.visit(page);
             assert.equal(open.status, 200, open.text.slice(0, 500));
-            assert.match(open.text, /In all: CAD 175\.00/u);
-            assert.match(open.text, /Supplier A/u);
-            const asked = await w.visit(page, {
+            assert.match(open.text, /Pay the ticked bills/u);
+            const day = await w.visit(page, {
+              ...pay,
               ...tick(open, a1, a2, b1),
-              payDate: today(),
-              booksStep: 'review',
+            });
+            assert.match(day.text, /Nothing is done yet/u);
+            assert.equal(day.fields.ask_date, today());
+            const asked = await w.visit(page, {
+              ...day.fields,
+              tickStep: 'review',
             });
             assert.match(asked.text, /more than one cash account/u);
             assert.match(asked.text, /1000 Till.*1010 Bank/u);
             const none = await w.visit(page, {
-              payDate: today(),
-              booksStep: 'review',
+              ...pay,
+              ask_date: today(),
+              tickStep: 'review',
             });
-            assert.match(none.text, /Tick the bills to pay first/u);
+            assert.match(none.text, /Tick the rows first/u);
             const ahead = await w.visit(page, {
+              ...pay,
               ...tick(open, a1),
-              payDate: new Date(Date.now() + 2 * 86_400_000)
+              ask_date: new Date(Date.now() + 2 * 86_400_000)
                 .toISOString()
                 .slice(0, 10),
-              payAccount: bank,
-              booksStep: 'review',
+              ask_account: bank,
+              tickStep: 'review',
             });
             assert.equal(ahead.status, 422);
-            assert.match(ahead.text, /the payment date is after today/u);
+            assert.match(ahead.text, /The date is after today/u);
+            assert.deepEqual(await payments(), []);
           },
         );
 
@@ -116,16 +126,19 @@ test(
           async () => {
             const read = await review(a1, a2, b1);
             assert.equal(read.status, 200, read.text.slice(0, 900));
-            assert.match(read.text, /2 payments, CAD 175\.00/u);
-            assert.match(
-              read.text,
-              /Supplier A OB-\d+, A one: CAD 100\.00 OB-\d+, A two: CAD 50\.00 CAD 150\.00/u,
-            );
-            assert.match(
-              read.text,
-              /Supplier B OB-\d+, B one: CAD 25\.00 CAD 25\.00/u,
-            );
-            assert.match(read.text, /No bank file is made/u);
+            assert.match(read.text, /3 rows, CAD 175\.00/u);
+            assert.match(read.text, /Supplier A: CAD 150\.00/u);
+            assert.match(read.text, /Supplier B: CAD 25\.00/u);
+            for (const [who, bill, amount] of [
+              ['Supplier A', 'A one', '100'],
+              ['Supplier A', 'A two', '50'],
+              ['Supplier B', 'B one', '25'],
+            ])
+              assert.match(
+                read.text,
+                new RegExp(`${who!} ${bill!} CAD ${amount!}\\.00`, 'u'),
+              );
+            assert.match(read.text, /All of it is done, or none/u);
             assert.deepEqual(await payments(), [], 'reading the review paid');
             assert.deepEqual(await bills(), owed);
             assert.equal(await w.entries(), 3);
@@ -149,7 +162,7 @@ test(
             assert.equal(refused.status, 422, refused.text.slice(0, 600));
             assert.match(
               refused.text,
-              /No payment was made\. The one to Supplier [AB] was stopped/u,
+              /Nothing was done Supplier [AB] : It cannot be done now/u,
             );
             assert.deepEqual(await payments(), []);
             assert.deepEqual(await bills(), owed);
@@ -162,7 +175,7 @@ test(
           await w.closeThrough(today());
           const refused = await confirm(read);
           assert.equal(refused.status, 422);
-          assert.match(refused.text, /the books are closed through/u);
+          assert.match(refused.text, /The books are closed through/u);
           await w.closeThrough(null);
           assert.deepEqual(await payments(), []);
         });
@@ -173,19 +186,19 @@ test(
             const [mine, theirs] = [await review(a1, a2, b1), await review(a2)];
             assert.match(
               (await confirm(theirs)).text,
-              /Paid 1 payment, CAD 50\.00/u,
+              /Done: 1 row, CAD 50\.00/u,
             );
             const again = await confirm(mine);
             assert.equal(again.status, 422);
             assert.match(
               again.text,
-              /Nothing was paid yet A bill you ticked is not open any more/u,
+              /Nothing was done yet A two : it changed, was done or was taken off/u,
               'a bill paid meanwhile was not named',
             );
-            assert.match(again.text, /2 payments, CAD 125\.00/u);
+            assert.match(again.text, /2 rows, CAD 125\.00/u);
             assert.deepEqual(await payments(), [['50', '0', 'settled']]);
             const paid = await confirm(again);
-            assert.match(paid.text, /Paid 2 payments, CAD 125\.00/u);
+            assert.match(paid.text, /Done: 2 rows, CAD 125\.00/u);
             assert.deepEqual(await payments(), [
               ['100', '0', 'settled'],
               ['25', '0', 'settled'],
@@ -203,10 +216,13 @@ test(
             });
             assert.equal(await w.entries(), 6);
             // The same form once more, and the page of an hour ago.
-            assert.match((await confirm(again)).text, /Paid before/u);
+            assert.match(
+              (await confirm(again)).text,
+              /This form was sent before/u,
+            );
             assert.match(
               (await confirm(mine)).text,
-              /A bill you ticked is not open any more/u,
+              /it changed, was done or was taken off/u,
             );
             assert.equal(await w.entries(), 6, 'a bill was paid twice');
           },
@@ -230,7 +246,7 @@ test(
             assert.equal(books['1010'], String(-17500 - 1010 - 2025), said);
             assert.equal(books['2000'], '0');
             assert.equal((await payments()).length, 5, said);
-            assert.match(said, /Paid 2 payments, CAD 30\.35/u);
+            assert.match(said, /Done: 2 rows, CAD 30\.35/u);
           },
         );
 
@@ -278,11 +294,11 @@ test(
             const old = await confirm(read);
             assert.match(
               old.text,
-              /changed since you read it: CAD 50\.00 is still to pay/u,
+              /E : it changed, was done or was taken off since you read it/u,
               'a bill that changed meanwhile was not named',
             );
             const rest = await confirm(await review(e));
-            assert.match(rest.text, /Paid 1 payment, CAD 50\.00/u);
+            assert.match(rest.text, /Done: 1 row, CAD 50\.00/u);
             assert.equal((await bills()).E, '0 settled');
           },
         );
@@ -294,8 +310,8 @@ test(
             const read = await review(f);
             const swapped = await w.visit(page, {
               ...read.fields,
-              payAccount: w.accounts.get(`${COMPANY} 1000`)!,
-              booksStep: 'pay',
+              ask_account: w.accounts.get(`${COMPANY} 1000`)!,
+              tickStep: 'press',
             });
             assert.equal(
               swapped.status,
@@ -327,10 +343,11 @@ test(
             const own = await w.bill(b, 'G', '7');
             const before = (await payments()).length;
             const crossed = await w.visit(page, {
-              [`bill_${theirs}`]: '2',
-              payDate: today(),
-              payAccount: bank,
-              booksStep: 'review',
+              ...pay,
+              [`tick_${theirs}`]: '2',
+              ask_date: today(),
+              ask_account: bank,
+              tickStep: 'review',
             });
             assert.equal(
               crossed.status,
@@ -339,20 +356,20 @@ test(
             );
             assert.match(
               crossed.text,
-              /A bill you ticked is not open any/u,
+              /None of the rows you ticked can be opened now/u,
               'a bill of another company was read into a run',
             );
             assert.doesNotMatch(crossed.text, /Theirs/u);
             // Slipped into the yes to a bill of this company.
             const slipped = await w.visit(page, {
               ...(await review(own)).fields,
-              [`bill_${theirs}`]: '2',
-              booksStep: 'pay',
+              [`tick_${theirs}`]: '2',
+              tickStep: 'press',
             });
             assert.equal(slipped.status, 422);
             assert.match(
               slipped.text,
-              /Nothing was paid yet/u,
+              /Nothing was done yet/u,
               'the review did not leave the bill of this company open',
             );
             assert.equal((await payments()).length, before);
@@ -454,7 +471,7 @@ test(
               '10',
             );
             const more = await review(...ids.slice(1), eleventh);
-            assert.match(more.text, /are of 11 suppliers and currencies/u);
+            assert.match(more.text, /The ticked rows make 11 documents/u);
             const open = await w.visit(page);
             const timed = async (press: () => Promise<Page>) => {
               const began = performance.now();
@@ -463,14 +480,15 @@ test(
             const [read, reading] = await timed(() =>
               w.visit(page, {
                 ...tick(open, ...ids),
-                payDate: today(),
-                payAccount: bank,
-                booksStep: 'review',
+                ...pay,
+                ask_date: today(),
+                ask_account: bank,
+                tickStep: 'review',
               }),
             );
-            assert.match(read.text, /10 payments, CAD 500\.00/u);
+            assert.match(read.text, /50 rows, CAD 500\.00/u);
             const [paid, paying] = await timed(() => confirm(read));
-            assert.match(paid.text, /Paid 10 payments, CAD 500\.00/u);
+            assert.match(paid.text, /Done: 50 rows, CAD 500\.00/u);
             full.diagnostic(
               `read in ${reading.toFixed(0)} ms, paid in ${paying.toFixed(0)} ms`,
             );
@@ -489,15 +507,18 @@ test(
             [w.tenantId],
           );
           const open = await w.visit(page);
-          assert.match(open.text, /You may read this page but not make/u);
+          // No button for this person, so no box either.
+          assert.doesNotMatch(open.text, /Pay the ticked bills/u);
+          assert.doesNotMatch(open.html, /name="tick_/u);
           const [f] = (await w.documents(BILL_TYPE)).filter(
             (x) => x.name === 'F',
           );
           const denied = await w.visit(page, {
-            [`bill_${f!.id}`]: '2',
-            payDate: today(),
-            payAccount: bank,
-            booksStep: 'review',
+            ...pay,
+            [`tick_${f!.id}`]: '2',
+            ask_date: today(),
+            ask_account: bank,
+            tickStep: 'review',
           });
           assert.equal(denied.status, 403);
         });

@@ -51,6 +51,7 @@ import type { TimeCorrectionsOffer } from './change-kinds/declare-time-correctio
 import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
 import type { ClockStagesOffer } from './change-kinds/declare-clock-stages.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
+import { tickedButtonOffers, type TickedButtonOffer } from './ticked-button.js';
 import type { MonthlyBooksOffer } from './change-kinds/declare-monthly-books.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
@@ -242,7 +243,7 @@ import {
   type RecordTemplateOffer,
 } from '@north-star/canonical-model';
 import {
-  popupOptions,
+  allPopupOptions,
   type PopupOption,
 } from '../../canonical-model/src/popup-actions.js';
 import type {
@@ -536,6 +537,8 @@ export interface CustomizationTargets {
   readonly presentation?: readonly PresentationTarget[];
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
+  /** TICK-ACT-1: the lists whose ticked rows can have a button. */
+  readonly tickedButtons?: readonly TickedButtonOffer[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
@@ -2460,9 +2463,8 @@ export function customizationTargets(definition: {
       definition as unknown as Parameters<typeof presentationTargets>[0],
       () => catalogue,
     ),
-    popupActions: definition.surfaces.flatMap((s) =>
-      popupOptions(definition, s),
-    ),
+    tickedButtons: tickedButtonOffers(definition),
+    popupActions: allPopupOptions(definition),
     // CHANGE-KIND-SCAFFOLD-1: the offers of every descriptor kind.
     ...changeKindTargets(
       CHANGE_KINDS,

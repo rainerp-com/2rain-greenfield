@@ -13,6 +13,7 @@ import { statementIssuePermission } from '../../canonical-model/src/customer-sta
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import { NO_MAIL_SERVICE } from '../../runtime/src/mail-sender.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
@@ -69,6 +70,11 @@ import './paper-read.js';
 import './approval-read.js';
 import './automation-read.js';
 import './ready-to-bill-read.js';
+import './open-documents-read.js';
+import './reminders-read.js';
+import { buyingNeeds } from './buying-needs.js';
+import { buyingOrders } from './buying-orders.js';
+import './prepared-source-read.js';
 import './repeat-months-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
@@ -76,10 +82,19 @@ import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
-import { createLineCostMoveGateway } from './line-cost-move.js';
+import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
-import { createRecordNumberingGateway } from './give-numbers.js';
+import { prepareDueEngine } from './prepare-due-action.js';
+import { sendReminderEngine } from './send-reminder.js';
+import { settleRows } from './settle-rows.js';
+import {
+  createStepButtonGateway,
+  formReceipts,
+  stepEngines,
+} from './step-engines.js';
+import { giveNumbersEngine } from './give-numbers-action.js';
+import { timeCorrectionEngine } from './time-correction-action.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -910,13 +925,6 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
-  // PARTS-BY-SECTION-1: a saved line goes to another record its parts are for.
-  const lineCostMoves = createLineCostMoveGateway({
-    pool: runtimePool,
-    operationGateway,
-    mediation: operationMediation,
-    queryGateway,
-  });
   // LINK-SET-LATER S3: a link of a saved record goes to another one.
   const linkChanges = createLinkChangeGateway({
     pool: runtimePool,
@@ -927,13 +935,57 @@ export function composeServingGateways(
     // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
     storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
-  // NUMBER-OWN-1: numbers for records from before their type was numbered.
-  const recordNumbers = createRecordNumberingGateway({
-    pool: runtimePool,
-    policy,
+  // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
+  // its own; the catalogue says what each is, this list only hands it over.
+  const receipts = formReceipts(runtimePool);
+  const acting = { operationGateway, mediation: operationMediation, receipts };
+  const engines = stepEngines([
+    lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    timeCorrectionEngine('correct', { ...acting, queryGateway }),
+    timeCorrectionEngine('remove', { ...acting, queryGateway }),
+    giveNumbersEngine({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    }),
+    prepareDueEngine(
+      runtimePool,
+      queryGateway,
+      operationGateway,
+      operationMediation,
+    ),
+    sendReminderEngine({
+      ...acting,
+      pool: runtimePool,
+      queryGateway,
+      documents,
+      sender: NO_MAIL_SERVICE,
+    }),
+    ...buyingNeeds(
+      runtimePool,
+      buyingOrders(
+        runtimePool,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      queryGateway,
+      operationGateway,
+    ).engines(),
+    settleRows(
+      runtimePool,
+      policy,
+      queryGateway,
+      operationGateway,
+      operationMediation,
+    ),
+  ]);
+  const stepButtons = createStepButtonGateway({
+    receipts,
     operationGateway,
-    mediation: operationMediation,
-    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    queryGateway,
+    engines,
   });
   return {
     companyCivilDays,
@@ -948,9 +1000,9 @@ export function composeServingGateways(
     fileImports,
     pressTold,
     recordMerges,
-    lineCostMoves,
     linkChanges,
-    recordNumbers,
+    engines,
+    stepButtons,
     operationGateway,
     queryGateway,
     recordApprovals,

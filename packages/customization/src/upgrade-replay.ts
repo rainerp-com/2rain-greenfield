@@ -122,10 +122,16 @@ function referencedIds(
     if ((value as { kind?: unknown }).kind === 'declareFirstPage')
       for (const part of (value as { parts: readonly string[] }).parts)
         referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
+    const { kind } = value as { kind?: unknown };
+    // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
+    // and a brought one whose page went is left out: neither stops an upgrade.
+    if (kind === 'engineAction') return out;
     const keys =
-      (value as { kind?: unknown }).kind === 'saveLogicBlock'
+      kind === 'saveLogicBlock'
         ? logicBlockProseKeys
-        : skipped;
+        : changeKindDescriptor(kind)?.brings
+          ? [...skipped, 'buttons']
+          : skipped;
     for (const [key, child] of Object.entries(value))
       if (!keys.includes(key)) referencedIds(child, out, keys);
   }
@@ -345,11 +351,25 @@ function applyRefusal(
         observed: problem.message,
       };
   }
-  if (patch.kind === 'addPopupActionRevision') {
+  // A button of a catalogue's entry is idle where the entry went or changed; it
+  // never stops an upgrade.
+  if (
+    patch.kind === 'addPopupActionRevision' &&
+    patch.target.kind !== 'engineAction'
+  ) {
     const model = normalizeApplicationPackage(
       target,
     ) as unknown as LayoutDefinition;
     const surface = model.surfaces.find((s) => s.surfaceId === patch.surface);
+    // TICK-ACT-1: such a button whose action went is idle, and stops nothing;
+    // refused is only one that has no list to stand under.
+    if (patch.target.kind === 'tickedRows')
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.surface,
+        expected: patch.surface,
+        observed: outcome.message,
+      };
     const option =
       surface && boundPopupOption(popupOptions(model, surface), patch);
     if (

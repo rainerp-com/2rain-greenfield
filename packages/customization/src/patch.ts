@@ -41,7 +41,10 @@ import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
 import { AddMeasureRevisionSchema } from './measure-revision.js';
-import { PopupRevisionSchema } from '../../canonical-model/src/popup-actions.js';
+import {
+  EngineActionTarget,
+  PopupRevisionSchema,
+} from '../../canonical-model/src/popup-actions.js';
 import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { CalendarViewRevisionSchema } from './calendar-revision.js';
@@ -127,6 +130,7 @@ import { DeclareStructureSchema } from './structure.js';
 import { DeclareItemFlowSchema } from './item-flow.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
+import { TickedRowsTarget } from '../../canonical-model/src/tick-actions.js';
 import { GuardMovePatch, SignedMoveMember } from './guard-move.js';
 import {
   asksFactElsewhere,
@@ -1300,9 +1304,16 @@ export type SingleCustomizationPatch =
  * payload stays under the 64 KiB record limit (refused plainly before it).
  */
 export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
+/** TICK-ACT-1: the buttons a set may hold, so that a ready-made list comes with
+ * them: over its ticked rows, and an engine's act on the whole list. */
+const ListButtonMember = PopupRevisionSchema.extend({
+  kind: z.literal('addPopupActionRevision'),
+  target: z.discriminatedUnion('kind', [TickedRowsTarget, EngineActionTarget]),
+});
 const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
   ...ChangeMemberSchema.options,
   SignedMoveMember,
+  ListButtonMember,
 ]);
 const changeSet = z
   .strictObject({

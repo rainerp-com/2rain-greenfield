@@ -8,6 +8,7 @@ import type {
 import type { declareCorrectedTimeCredit } from '../apply/document-generation.js';
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
+import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: one declarative descriptor per Customize change
@@ -121,6 +122,22 @@ export interface ChangeKindDescriptor<
    * is a RETIRED_TARGET, a live one an INCOMPATIBLE_TYPE.
    */
   readonly replayEntity?: (patch: PatchOf<K>) => string;
+  /**
+   * BUTTON-ACTS-1: the acts of an engine it turns on, and the record type they
+   * stand on, in the design it leads to. Their buttons are written into the
+   * change while it is drafted (`buttons`), and only copied ever after.
+   */
+  readonly brings?: (
+    patch: PatchOf<K>,
+    design: Json,
+  ) => {
+    readonly entityId: string;
+    readonly acts: readonly {
+      readonly action: StepEngineKind;
+      /** Else the act's own name. */
+      readonly label?: string;
+    }[];
+  } | null;
   readonly refusal: {
     readonly code: C;
     /** May the AI drafter repair a draft refused under this code? */

@@ -148,6 +148,7 @@ import {
 } from './patch.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import { popupCommand, popupOptionId } from './popup-revision.js';
+import { tickedOptionId } from './ticked-button.js';
 import { presentationMember } from './presentation-revision.js';
 import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
@@ -1214,21 +1215,69 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.popupActions?.length
       ? [
-          ...targets.popupActions.map((o) =>
+          ...targets.popupActions
+            .filter(({ idle }) => !idle)
+            .map((o) =>
+              JSON.stringify({
+                option: popupOptionId(o),
+                page: o.page,
+                operation: o.label,
+                ...(o.engine && {
+                  does: o.engine.button.does,
+                  on: o.engine.button.on,
+                }),
+                inputs: o.fields.map((f) => ({
+                  binding: f.id,
+                  label: f.label,
+                  sources: f.automatic
+                    ? ['entry', 'constant', 'record']
+                    : ['entry'],
+                })),
+                recordFields: o.sources.map((s) => ({
+                  fieldId: s.id,
+                  label: s.label,
+                })),
+              }),
+            ),
+        ]
+      : []),
+    ...(targets.tickedButtons?.length
+      ? [
+          'Lists whose ticked rows can have a button (option, page, actions with what each always asks, fields a person may type, numbers to add up, buttons there now):',
+          ...targets.tickedButtons.map((o) =>
             JSON.stringify({
-              option: popupOptionId(o),
+              option: tickedOptionId(o),
               page: o.page,
-              operation: o.label,
-              inputs: o.fields.map((f) => ({
-                binding: f.id,
-                label: f.label,
-                sources: f.automatic
-                  ? ['entry', 'constant', 'record']
-                  : ['entry'],
+              actions: o.type.entries.map((e) => ({
+                action: e.operationId,
+                label: e.name,
+                together: e.ticked.together,
+                ...(e.mustAsk.length ? { mustAsk: e.mustAsk } : {}),
+                ...(e.ownAsks?.length
+                  ? {
+                      mayAsk: e.ownAsks.map(({ fieldId, label }) => ({
+                        id: fieldId,
+                        label,
+                      })),
+                    }
+                  : {}),
               })),
-              recordFields: o.sources.map((s) => ({
-                fieldId: s.id,
-                label: s.label,
+              ...(o.type.entries.some((e) => e.mayAsk)
+                ? {
+                    fields: o.type.fields.map((f) => ({
+                      id: f.fieldId,
+                      label: f.label,
+                    })),
+                  }
+                : {}),
+              numbers: o.type.figures.map((f) => ({
+                id: f.fieldId,
+                label: f.label,
+              })),
+              buttons: o.existing.map(({ revision }) => ({
+                label: revision.label.text,
+                actionId: revision.actionId,
+                predecessor: revision.revisionId,
               })),
             }),
           ),
@@ -2712,7 +2761,13 @@ function convertMember(
     case 'addPresentationRevision':
       return [presentationMember(local().presentation ?? [], input)];
     case 'addPopupActionRevision':
-      return [popupCommand(base.popupActions ?? [], req.button)];
+      return [
+        popupCommand(
+          base.popupActions ?? [],
+          req.button,
+          base.tickedButtons ?? [],
+        ),
+      ];
     case 'addLinkedStep':
       return [
         (input as { opens?: unknown }).opens !== undefined

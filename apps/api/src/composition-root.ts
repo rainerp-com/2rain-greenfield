@@ -386,12 +386,12 @@ export async function startComposedApplication(
         returnCredit: runtime.returnCredit,
         stockDifferences: runtime.stockDifferences,
         chargesSoFar: runtime.chargesSoFar,
-        preparedBills: runtime.preparedBills,
+        // TICK-ACT-1: only a design an installer put there has such a button.
+        tickRun: runtime.tickRun,
         documentSends: runtime.documentSends,
         itemVoids: runtime.itemVoids,
         documentEmails: {
           read: runtime.documentEmails,
-          reminders: runtime.documentReminders,
           sender: NO_MAIL_SERVICE,
         },
         recordInvoiced: runtime.recordInvoiced,
@@ -401,12 +401,10 @@ export async function startComposedApplication(
         journalReversals: runtime.journalReversals,
         linkedFigures: runtime.linkedFigures,
         orderedFor: runtime.orderedFor,
-        buyingOrders: runtime.buyingOrders,
         openingBills: runtime.openingBills,
         // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
-          paymentRun: runtime.paymentRun,
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
           cashFlow: runtime.cashFlow,
@@ -436,9 +434,8 @@ export async function startComposedApplication(
         fileImport: runtime.fileImport,
         pressTold: runtime.pressTold,
         recordMerges: runtime.recordMerges as never,
-        lineCostMoves: runtime.lineCostMoves as never,
         linkChanges: runtime.linkChanges as never,
-        recordNumbers: runtime.recordNumbers as never,
+        stepButtons: runtime.stepButtons,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,
