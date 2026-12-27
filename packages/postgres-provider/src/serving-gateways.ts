@@ -70,6 +70,7 @@ import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
+import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import {
@@ -946,6 +947,7 @@ export function composeServingGateways(
       policy,
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
+    ...companyMoveEngines({ moves: companyMoves, queryGateway }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,

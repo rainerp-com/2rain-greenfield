@@ -1,33 +1,29 @@
 # INTERCO-STOCK-1 — Goods go from one of your own companies to another with one press, at cost
 
-**Which blocks make this, and can a company build the same in Customize without us?** The button block, the general form and the general "read it and say yes": yes, as soon as `ENGINE_ACTIONS` of BUTTON-ACTS-1 is there. Until then no: so only the ENGINE is built, and the hand-made page the brief asked for is taken out again (RULE ZERO, 27 December).
+**Which blocks make this, and can a company build the same in Customize without us?** Yes: the button block (`addPopupActionRevision`), the general form and the general "read it and say yes" of BUTTON-ACTS-1, on any record type, a made-up one too (`company-moves-step.test.ts`). The hand-made page the brief asked for was taken out again (RULE ZERO, 27 December). Two things wait: the act over a LIST's rows and a list of the moves (below).
 
-Status: ENGINE BUILT, the screen waits for ENGINE_ACTIONS (BUTTON-ACTS-1)
+Status: BUILDING
 CI tier: pending full
-Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21). Critical: stock and money of two companies. Migrations 0363 and 0364, shards 787 to 792: provisional.
+Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with the named contract commit 6c459ef95d of BUTTON-ACTS-1 (BATCH-281 below it) merged in. Critical: stock and money of two companies. Migrations 0379 and 0380 and the shards: provisional.
 Trades: a shop and a rental company, a fabricator. No trade word in the code. No new role, permission, ledger role, account or tax rule.
 
 **Question for the owner (the orchestrator asks it):** may a company let a role of its own do this? Prepared in ONE place, `north_star_internal.stock_company_move_right`, which asks only the present rights. Until then nothing changes.
 
-## What the engine offers, and to which catalogue
-`createCompanyMoveGateway` (`company-moves.ts`) knows no page, no block and no address; it answers with figures and whole sentences. Nothing in the web app calls it yet.
-| Catalogue | Entry | From the engine |
-|---|---|---|
-| can be DONE | `moveToCompany`: on a product or a place; right: `inventory_transaction_post`, in both companies | `preview` (lines, cost, both entries, `told`: what follows, a digest), `confirm`, `companies` (the choices) |
-| can be DONE | `takeMoveBack`: on either stock document | the same two calls, with `undoes` |
-| is KNOWN | of a stock document: "These goods left in a move to …" | `ofDocument` |
-| can be LISTED | the moves of this person's companies | `recent`, `read` |
+## The act, for every block
+- `STEP_CATALOG.moveToCompany` stands on every record type; it asks from, from place, to, to place and up to 100 lines of goods, and starts with the company, the product or the place it was pressed on. `takeMoveBack` stands on the stock document and shows only on half of a move that still stands. Both say `onlyByYes: posts`, are no step, rule or import, and rest on the stock document's own three actions.
+- The engine half (`company-move-step.ts`: may, read, run, did) turns answers into the engine's words and back and decides nothing. The engine (`company-moves.ts`) knows no page and no block. No private wire: only the catalogue is read.
+- The yes, in this order: the right in both companies; did this very form move already (then it says what); the comparison with what was read; the engine, again under its locks.
+- `locks` is null, so a move never shares a transaction: it writes two journal entries, which the ledger lets one move do. The order of its locks is below.
 
-**The screen waits for this general block: `ENGINE_ACTIONS` (step-catalog.ts, the general form and review) of BUTTON-ACTS-1**, as designed at fffff7b6b, not pushed as code. The catalogue of today cannot carry it: an entry of `STEP_CATALOG` is a step of another action, takes a record and asks the person nothing. For this act the design has to be widened, for every engine, by:
-1. an ask of type **quantity** (a number with the unit of the chosen product); it has `choice`, `minute` and `text`;
-2. a **choice of a record** out of a list too long to show (product, place), searched under the person's own reads, and a choice of a company the person holds;
-3. **rows of asks** (product, quantity, number; up to 100), not one answer each;
-4. a right asked in **two companies**: the engine's own answer to `offered`, beside the one operation in the record's company;
-5. in the review, **figures of more than one company** side by side; in the result, links to more than one document.
-And FACTS (`record-fact.ts`) is asked by a move of a record only; a record's page has to be able to show an entry of it as a sentence. A list of the moves waits for `ENGINE-SOURCES` of SMART-LIST-1.
+**Widened for all:** `record-choices.ts` (a record of any type by its name; before, only the web's own code had it); `DesignIndex.operation` (an action by its ID, no second walk); the assistant reads each act once and not once for every page (the prompt grew by 62 kB with this act, now by 7); a named record may say its own company, so both documents open; a value of the record is offered only to what is asked once.
+
+**What general block is still missing, by name:**
+1. ENGINE SOURCES (SMART-LIST-1): a list of the moves. The engine has `recent` and `read` ready.
+2. FACTS (`record-fact.ts`) are asked by a move of a record only: a record's page cannot show one. "These goods left in a move to RENTAL" is ready in `ofDocument`.
+3. An entry of the catalogue stands on ONE of record, line or list: "move the ticked products" waits for TICK-ACT-1's place on this same entry.
 
 ## How
-1. **Two ordinary stock documents, one transaction**, tied by one immutable row (`platform.stock_company_moves`). An undo is a row of its own: two exact mirrors, once.
+1. **Two ordinary stock documents, one transaction**, tied by one immutable row (`platform.stock_company_moves`, 0380). An undo is a row of its own: two exact mirrors, once.
 2. **At cost.** What leaves is valued by the sender's own rule (`stock_ship_relief`); the row keeps the cents of each line; the receiver takes exactly those, never its average. Sending: due-from / stock. Receiving: stock / due-to, on the pair's accounts. The stock gate (0103) stays shut: a claim, as every stock entry.
 3. **Both or neither, in the database.** A check at commit wants both documents, the same goods with opposite sign, the same cents and an entry in each. A half without its row is refused.
 4. **The review is a rehearsal**: both documents are made and checked by the posting kernel and taken back, so short, held, booked, numbered and closed are said before the yes. The yes is bound to a digest and worked out again under the locks.
@@ -38,7 +34,7 @@ And FACTS (`record-fact.ts`) is asked by a move of a record only; a record's pag
 3. **A later cost** (freight, a bill at another price) stays with the sender: said by the engine before the yes (`told`). The undo is refused while one stands in either company.
 4. **Amounts** only for who reads costs in BOTH companies, also on the two documents; else the "withheld" digest.
 5. **One right function at all doors**; it knows no assistant, robot or automation.
-Tax: `north_star_internal.companies_taxed` (0363), one function with INTERCO-BILL-1.
+Tax: `north_star_internal.companies_taxed` (0379), one function with INTERCO-BILL-1.
 
 ## Refused in words, nothing moved
 One of the two keeps no stock in its books · no pair accounts, or one switched off · sales tax in either · another currency · a closed month or stock period · two days · short, held, promised, booked · too much for one yes · number missing, not switched on, there already · a lot with two dates · figures changed. For an undo: left since, cost since, moved on, undone already.
@@ -54,7 +50,7 @@ Kernel: `postCompanyMoveHalf`; the ordinary doors do not know the new fields.
 - A release whose Post has a review of its own is refused in words, as a merge is.
 
 ## Meets
-INTERCO-REPORT-1: balance sheet accounts of the pair only, nothing to add to its income and cost. INTERCO-BILL-1: takes 0363; an invoice's goods are not moved here as well. NUMBERS-MANY-1: one number in one line. LINES-FOLLOW-1: a held line keeps its goods.
+INTERCO-REPORT-1: balance sheet accounts of the pair only, nothing to add to its income and cost. INTERCO-BILL-1: takes `companies_taxed`; an invoice's goods are not moved here as well. NUMBERS-MANY-1: one number in one line. LINES-FOLLOW-1: a held line keeps its goods.
 
 ## The figures, by hand (through the gateway, `company-moves.test.ts`)
 12 filters for 58.80 in the shop: move 5. Shop 34.30, rental 24.50, owed 24.50 on both sides. Take it back: 58.80 and 0.00.

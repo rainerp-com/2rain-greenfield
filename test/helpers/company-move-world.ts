@@ -23,7 +23,10 @@ import {
 
 type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
 type Parts = Awaited<ReturnType<typeof partReturns>>;
-type Preview = Extract<CompanyMoveAnswer, { kind: 'preview' }>;
+type Preview = Extract<CompanyMoveAnswer, { kind: 'preview' }> & {
+  readonly token: string;
+  readonly requestKey: string;
+};
 type Moved = Extract<CompanyMoveAnswer, { kind: 'moved' }>;
 
 /** One has a lower ID than the shop, one a higher: each way round is tried. */
@@ -282,10 +285,14 @@ export async function companyMoves(
       lines,
     },
   });
+  /** What is read, with what the form carries to the yes. */
   const preview = (subject: CompanyMoveSubject, key: string = randomUUID()) =>
-    runtime.entry.run(manager, (view) =>
-      runtime.companyMoves.preview(view, subject, key),
-    );
+    runtime.entry.run(manager, async (view) => {
+      const shown = await runtime.companyMoves.preview(view, subject);
+      return shown.kind === 'preview'
+        ? { ...shown, token: shown.grant(), requestKey: key }
+        : shown;
+    });
   const confirm = (subject: CompanyMoveSubject, shown: Preview) =>
     runtime.entry.run(manager, (view) =>
       runtime.companyMoves.confirm(view, subject, shown),

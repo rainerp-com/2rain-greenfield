@@ -22,6 +22,7 @@
  * or of an import; never by a company rule, and never with nobody there.
  */
 import type { LinkedStepRefusal } from './linked-step.js';
+import { stockDocumentOf } from './stock-document.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -33,7 +34,12 @@ export type StepKind =
   'handOver' | 'return' | 'move' | StepActionKind | StepEngineKind;
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
-  'moveLine' | 'correctTime' | 'removeTime' | 'giveNumbers';
+  | 'moveLine'
+  | 'correctTime'
+  | 'removeTime'
+  | 'giveNumbers'
+  | 'moveToCompany'
+  | 'takeMoveBack';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -179,6 +185,8 @@ export interface DesignIndex {
   /** Live operations of a type with an effect (`createRecordEffect`, ...). */
   readonly operationsOf: (entityId: string, effect: string) => readonly Row[];
   readonly fieldsOf: (entityId: string) => readonly Row[];
+  /** A live operation by its ID. */
+  readonly operation: (operationId: string) => Row | undefined;
   /** Another part of the design by its name (`ownCompanyBills`); empty where
    * there is none. */
   readonly part: (name: string) => readonly Row[];
@@ -286,6 +294,35 @@ const TIME_REFUSALS = {
 const TIME_COMPARED = {
   before:
     'The entry itself is compared again under the lock. The stage and the approval of its record, which only the sentences speak of, are compared before that.',
+} as const;
+/** INTERCO-STOCK-1: a move between own companies is made and posted as two
+ * ordinary stock documents, so it rests on the actions of one. */
+const makesMoves = ({ part, operation }: DesignIndex) => {
+  const found = stockDocumentOf(
+    part('entities').map(({ entityId }) => String(entityId).split(':')[0]!),
+    operation,
+  );
+  return (
+    found && {
+      documentType: found.entityId,
+      operationIds: [
+        found.create,
+        found.createLine,
+        String(found.post.operationId),
+      ],
+    }
+  );
+};
+const MOVE_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them. Nothing was moved in either company.',
+  notFound:
+    'This move does not exist, or you cannot open it. Nothing was moved in either company.',
+  changed:
+    'Something changed since you read this. Read it again before you say yes. Nothing was moved in either company.',
+  refused:
+    'These goods cannot be moved like this. Nothing was moved in either company.',
 } as const;
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
@@ -552,12 +589,145 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  moveToCompany: engine('moveToCompany', ['record', 'figures'], {
+    notAStep:
+      'a person chooses what goes where, and says yes to what is booked in both companies',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Move to another company',
+      does: 'It takes goods out of one of your own companies and puts them into another at what they cost, with one stock document and one journal entry in each: both or neither. It is no sale.',
+      asks: [
+        {
+          id: 'from',
+          label: 'From company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'fromPlace',
+          label: 'From place',
+          type: 'record',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'to',
+          label: 'To company',
+          type: 'company',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'toPlace',
+          label: 'To place',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'goods',
+          label: 'Goods',
+          type: 'lines',
+          most: 100,
+          asks: [
+            {
+              id: 'item',
+              label: 'Product',
+              type: 'record',
+              required: true,
+              starts: 'now',
+            },
+            {
+              id: 'quantity',
+              label: 'Quantity',
+              type: 'quantity',
+              required: true,
+              starts: 'empty',
+            },
+            {
+              id: 'number',
+              label: 'Lot or serial number',
+              type: 'text',
+              required: false,
+              starts: 'empty',
+              maximumLength: 80,
+            },
+          ],
+        },
+      ],
+      // From any record a company puts it on: the goods are always chosen.
+      offered: {
+        byDesign: (index) => {
+          const { operationIds } = makesMoves(index) ?? {};
+          return operationIds
+            ? index
+                .part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds,
+                }))
+            : [];
+        },
+      },
+      company: { ask: 'from' },
+      reads: [
+        'which goods leave one company and come to the other',
+        'what they cost and the journal entry in each company, where the person may see costs in both',
+        'that a cost that comes later stays with the company the goods left',
+      ],
+      refusals: MOVE_REFUSALS,
+      again: 'A second press says what the first one moved and moves nothing.',
+      undo: { entry: 'takeMoveBack' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  takeMoveBack: engine('takeMoveBack', ['record', 'figures'], {
+    notAStep: 'a person says yes to what goes back in both companies',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Take this move back',
+      does: 'It takes a whole move between two of your own companies back, from either of its stock documents, at exactly what it was booked at: in both companies or in neither.',
+      asks: [],
+      offered: {
+        byDesign: (index) => {
+          const found = makesMoves(index);
+          return found
+            ? [
+                {
+                  entityId: found.documentType,
+                  operationIds: found.operationIds,
+                },
+              ]
+            : [];
+        },
+      },
+      reads: [
+        'which goods go back',
+        'the journal entry in each company, where the person may see costs in both',
+      ],
+      refusals: MOVE_REFUSALS,
+      again: 'A second press says what the first one did and does nothing.',
+      undo: 'Move the goods again. A move that took another one back is not taken back itself.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
 };
 
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: { readonly notAStep: string; readonly button: StepButton },
+  more: Pick<StepCatalogEntry, 'onlyByYes'> & {
+    readonly notAStep: string;
+    readonly button: StepButton;
+  },
 ): StepCatalogEntry {
   return {
     kind,
@@ -662,6 +832,7 @@ export function buttonOffers(
     (kind) => buttonEntry(kind) ?? [],
   );
   const operations = new Map<string, Row[]>();
+  const byId = new Map<string, Row>();
   const found = new Map<StepKind, Map<string, StepOffer>>(
     entries.map(({ kind }) => [kind, new Map()]),
   );
@@ -677,6 +848,7 @@ export function buttonOffers(
   };
   for (const operation of rows('operations')) {
     if (operation.lifecycle === 'retired') continue;
+    byId.set(String(operation.operationId), operation);
     const effect = operation.effect as Row | undefined;
     const of = (effect?.entity as Row | undefined)?.targetId;
     if (of) add(operations, `${String(effect!.kind)} ${String(of)}`, operation);
@@ -703,6 +875,7 @@ export function buttonOffers(
   const index: DesignIndex = {
     operationsOf,
     fieldsOf: (entityId) => fields.get(entityId) ?? [],
+    operation: (operationId) => byId.get(operationId),
     part: rows,
   };
   for (const { kind, button } of byDesign)

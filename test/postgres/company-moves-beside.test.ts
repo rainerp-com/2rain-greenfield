@@ -305,7 +305,17 @@ test(
               const told = JSON.stringify({ ...shown, token: '' });
               assert.doesNotMatch(told, /4\.90|24\.50|34\.30|minor/u);
               assert.notEqual(shown.digest, seen.digest);
-              const moved = m.done(await m.confirm(one, shown));
+              // What they cost moved since: not shown, and still said.
+              await p.receive(item, [['7', '9']]);
+              const late = await m.confirm(one, shown);
+              assert.equal(late.kind, 'refused', JSON.stringify(late));
+              assert.match(
+                (late as { sentence: string }).sentence,
+                /Something changed since you read/u,
+              );
+              const moved = m.done(
+                await m.confirm(one, m.said(await m.preview(one))),
+              );
               assert.doesNotMatch(JSON.stringify(moved), /4\.90|minor/u);
               const booked = await w.runtime.entry.run(w.manager, (view) =>
                 w.runtime.stockDifferences(

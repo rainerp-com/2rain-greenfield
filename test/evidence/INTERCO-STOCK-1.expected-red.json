@@ -421,6 +421,23 @@
           "expected": "\"kind\":\"refused\""
         }
       ]
+    },
+    {
+      "name": "ics-unseen-change",
+      "claim": "Who may not see costs says yes to the movements behind them: when these change, the yes is asked again, without telling a figure.",
+      "file": "db/migrations/0380_company_moves.sql",
+      "original": "      ||jsonb_build_object('unseen',unseen) END::text,'UTF8')),'hex')); END $$;",
+      "replacement": " END::text,'UTF8')),'hex')); END $$;",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "the right to press and none to costs: no amount, nor a code one can be guessed from",
+          "expected": "\"kind\":\"moved\""
+        }
+      ]
     }
   ]
 }

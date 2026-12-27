@@ -15526,7 +15526,8 @@ async function submitStepButton(
   await loadShellMenu(view, gateways);
   const { title, html, status } = stepPage(answer, asked, {
     url: url.pathname + url.search,
-    link: mergeRecordLink(view, selection.surfaces, company),
+    link: (entityId, recordId, own = company) =>
+      mergeRecordLink(view, selection.surfaces, own)(entityId, recordId),
     requestKey: randomUUID(),
   });
   return Object.freeze({

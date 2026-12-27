@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
+
 import type { Pool, PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import { postsStockDifference } from '../../canonical-model/src/stock-difference.js';
+import { stockDocumentOf } from '../../canonical-model/src/stock-document.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -108,7 +110,12 @@ export interface CompanyMoveShown {
   readonly total: string | null;
 }
 export type CompanyMoveAnswer =
-  | { readonly kind: 'refused'; readonly sentence: string }
+  | {
+      readonly kind: 'refused';
+      /** `changed`: read it again; `notAllowed`: nothing more is told. */
+      readonly reason: 'notAllowed' | 'changed' | 'refused';
+      readonly sentence: string;
+    }
   | (CompanyMoveShown & {
       readonly kind: 'preview';
       readonly entries: {
@@ -119,8 +126,8 @@ export type CompanyMoveAnswer =
       readonly told: readonly string[];
       /** What the yes carries back. */
       readonly digest: string;
-      readonly token: string;
-      readonly requestKey: string;
+      /** The person's own grant to the one move that was read. */
+      readonly grant: () => string;
     })
   | (CompanyMoveShown & {
       readonly kind: 'moved';
@@ -149,6 +156,8 @@ export type CompanyMoveSubject =
   { readonly ask: CompanyMoveAsk } | { readonly undoes: string };
 
 export interface CompanyMoveGateway {
+  /** The stock document of the design, by its type; null: none is there. */
+  documentType(view: RequestRuntimeView): string | null;
   /** The person's companies, when there are two or more and it is open here. */
   companies(view: RequestRuntimeView): Promise<readonly CompanyMoveNamed[]>;
   recent(view: RequestRuntimeView): Promise<readonly CompanyMoveRecent[]>;
@@ -156,8 +165,12 @@ export interface CompanyMoveGateway {
   preview(
     view: RequestRuntimeView,
     subject: CompanyMoveSubject,
-    requestKey: string,
   ): Promise<CompanyMoveAnswer>;
+  /** What the press with this key moved already; null where it moved nothing. */
+  pressed(
+    view: RequestRuntimeView,
+    requestKey: string,
+  ): Promise<CompanyMoveAnswer | null>;
   confirm(
     view: RequestRuntimeView,
     subject: CompanyMoveSubject,
@@ -191,8 +204,6 @@ export interface CompanyMoveGateway {
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const QUANTITY = /^(?:0|[1-9]\d{0,17})(?:\.\d{1,18})?$/u;
-/** What both halves are: the ordinary stock document. */
-const STOCK_DOCUMENT = 'inventory_transaction';
 export const COMPANY_MOVE_LINES = 100;
 /** The ID the press with this key gives one of the things it makes. */
 const pressId = (requestKey: string, name: string) =>
@@ -302,26 +313,24 @@ export function createCompanyMoveGateway(options: {
     const catalog = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
-    // One name, the stock document's own; its actions are named after it.
-    const active = (id: string) =>
-      catalog.find((op) => op.operationId === id && op.lifecycle === 'active');
-    for (const op of catalog) {
-      if (op.lifecycle !== 'active' || !postsStockDifference(op)) continue;
-      const ns = op.operationId.split(':')[0]!;
-      const of = `${ns}:operation.${STOCK_DOCUMENT}`;
-      if (op.operationId !== `${of}_post`) continue;
-      const create = active(`${of}_create`)?.operationId;
-      const createLine = active(`${of}_line_create`)?.operationId;
-      if (create && createLine)
-        return {
-          ns,
-          post: op,
-          create,
-          createLine,
-          entity: `${ns}:entity.${STOCK_DOCUMENT}`,
-        };
-    }
-    return null;
+    const live = new Map(
+      catalog.flatMap((op) =>
+        op.lifecycle === 'active' ? [[op.operationId, op] as const] : [],
+      ),
+    );
+    const found = stockDocumentOf(
+      [...live.keys()].map((id) => id.split(':')[0]!),
+      (id) => live.get(id),
+    );
+    return (
+      found && {
+        ns: found.namespace,
+        post: found.post,
+        create: found.create,
+        createLine: found.createLine,
+        entity: found.entityId,
+      }
+    );
   };
   type Documents = NonNullable<ReturnType<typeof documents>>;
 
@@ -396,10 +405,16 @@ export function createCompanyMoveGateway(options: {
     requestKey: string,
   ) => {
     const id = (name: string) => pressId(requestKey, name);
-    const lineIds = (line: string) => ({
-      fromLine: id(`from line ${line}`),
-      toLine: id(`to line ${line}`),
-    });
+    // Cents are shared out by the order of these IDs: they stand in the order of
+    // the lines, so that every look and the yes share them out alike.
+    const inOrder = (side: string, count: number) =>
+      Array.from({ length: count }, (_, at) =>
+        id(`${side} ${String(at)}`),
+      ).sort();
+    const lineIds = (count: number) => {
+      const [out, into] = [inOrder('from', count), inOrder('to', count)];
+      return (at: number) => ({ fromLine: out[at]!, toLine: into[at]! });
+    };
     const keys = {
       move: id('move'),
       from: id('from document'),
@@ -416,19 +431,23 @@ export function createCompanyMoveGateway(options: {
       if (!stored || !('move' in stored))
         throw new Refused('companyMove.unavailable');
       await admitted(view, docs, stored);
+      const idsAt = lineIds(stored.lines.length);
       return {
         keys,
         from: stored.to,
         to: stored.from,
-        lines: stored.lines.map((l) => ({
+        lines: stored.lines.map((l, at) => ({
           ...l,
           from: l.to,
           to: l.from,
-          ...lineIds(l.line),
+          ...idsAt(at),
         })),
         asked: {
           undoes: stored.move,
-          lines: stored.lines.map(({ line }) => ({ line, ...lineIds(line) })),
+          lines: stored.lines.map(({ line }, at) => ({
+            line,
+            ...idsAt(at),
+          })),
         },
       };
     }
@@ -461,6 +480,7 @@ export function createCompanyMoveGateway(options: {
         throw new Refused('companyMove.invalid');
       units.set(item, unit);
     }
+    const idsAt = lineIds(a.lines.length);
     const lines: PlanLine[] = a.lines.map((l, index) => {
       const line = String(index + 1);
       const number = canonicalStockTrackingNumber(l.number ?? '');
@@ -472,7 +492,7 @@ export function createCompanyMoveGateway(options: {
         number: number || null,
         from: a.fromPlace,
         to: a.toPlace,
-        ...lineIds(line),
+        ...idsAt(index),
       };
     });
     return {
@@ -770,15 +790,15 @@ export function createCompanyMoveGateway(options: {
     error: unknown,
   ): Promise<CompanyMoveAnswer> => {
     const message = error instanceof Error ? error.message : '';
-    const said = (sentence: string): CompanyMoveAnswer => ({
-      kind: 'refused',
-      sentence,
-    });
+    const said = (
+      sentence: string,
+      reason: 'notAllowed' | 'changed' | 'refused' = 'refused',
+    ): CompanyMoveAnswer => ({ kind: 'refused', reason, sentence });
     if (
       error instanceof SemanticQueryPolicyDeniedError ||
       error instanceof SemanticOperationPolicyDeniedError
     )
-      return said(`${COMPANY_MOVE_UNAVAILABLE} ${NOTHING_MOVED}`);
+      return said(`${COMPANY_MOVE_UNAVAILABLE} ${NOTHING_MOVED}`, 'notAllowed');
     // Before both rights are proved no company is named.
     const own = prepared ? await companyIds(view) : [];
     const known =
@@ -800,7 +820,15 @@ export function createCompanyMoveGateway(options: {
       },
     };
     const sentence = companyMoveSentence(message, names);
-    if (sentence) return said(sentence);
+    if (sentence)
+      return said(
+        sentence,
+        /^companyMove\.(?:unavailable|notOpen)\b/u.test(message)
+          ? 'notAllowed'
+          : /^companyMove\.changed\b/u.test(message)
+            ? 'changed'
+            : 'refused',
+      );
     // Asked again at commit, where no half is left to say it.
     const late = translateInventoryPostingError(error);
     if (
@@ -849,7 +877,8 @@ export function createCompanyMoveGateway(options: {
     prepared: Prepared,
     digest: string,
   ): ImmutableJsonValue => ({
-    recordId: prepared.keys.move,
+    // Bound to what was read, never to the form it is said on.
+    recordId: uuidV5(prepared.from, `company-move|${digest}`),
     expectedRevision: 1,
     arguments: {
       companyMove: digest,
@@ -866,6 +895,7 @@ export function createCompanyMoveGateway(options: {
     const docs = documents(view);
     const none: CompanyMoveAnswer = {
       kind: 'refused',
+      reason: 'notAllowed',
       sentence: 'This move does not exist, or you cannot open it.',
     };
     if (!docs || !UUID.test(moveId)) return none;
@@ -972,6 +1002,18 @@ export function createCompanyMoveGateway(options: {
         .map(company)
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     },
+    documentType: (view) => documents(view)?.entity ?? null,
+    async pressed(view, requestKey) {
+      const docs = documents(view);
+      if (!docs || !UUID.test(requestKey)) return null;
+      const move = pressId(requestKey, 'move');
+      const stored = await ask<StoredAnswer>(
+        view,
+        'platform.stock_company_move_read($1,$2,$3,$4,$5,$6,NULL)',
+        [...pinned(view, docs), move],
+      );
+      return stored && 'move' in stored ? read(view, move) : null;
+    },
     async recent(view) {
       const docs = documents(view);
       if (!docs) return [];
@@ -1003,16 +1045,17 @@ export function createCompanyMoveGateway(options: {
       }));
     },
     read,
-    async preview(view, subject, requestKey) {
+    async preview(view, subject) {
       const docs = documents(view);
-      if (!docs || !UUID.test(requestKey))
+      if (!docs)
         return {
           kind: 'refused',
+          reason: 'notAllowed',
           sentence: `${COMPANY_MOVE_UNAVAILABLE} ${NOTHING_MOVED}`,
         };
       let prepared: Prepared | null = null;
       try {
-        prepared = await prepare(view, docs, subject, requestKey);
+        prepared = await prepare(view, docs, subject, randomUUID());
         const plan = await ask<Plan>(
           view,
           'platform.stock_company_move_review($1,$2,$3,$4,$5,$6::jsonb)',
@@ -1036,6 +1079,8 @@ export function createCompanyMoveGateway(options: {
         const undo = 'undoes' in prepared.asked;
         const stock = (a: PlanAccounts) => `${a.stockCode} ${a.stockName}`;
         const pair = (a: PlanAccounts) => `${a.pairCode} ${a.pairName}`;
+        const post = docs.post.operationId;
+        const bound = token(docs, prepared, plan.digest);
         return {
           kind: 'preview',
           from: company(plan.from),
@@ -1069,15 +1114,7 @@ export function createCompanyMoveGateway(options: {
               }
             : null,
           digest: plan.digest,
-          token: await mediation.renderConfirmationGrant(
-            view,
-            mediation.issueOrdinaryGrant(
-              view,
-              docs.post.operationId,
-              token(docs, prepared, plan.digest),
-            ),
-          ),
-          requestKey,
+          grant: () => mediation.issueOrdinaryGrant(view, post, bound),
         };
       } catch (error) {
         return refusal(view, docs, prepared, error);
@@ -1088,6 +1125,7 @@ export function createCompanyMoveGateway(options: {
       if (!docs || !UUID.test(yes.requestKey))
         return {
           kind: 'refused',
+          reason: 'notAllowed',
           sentence: `${COMPANY_MOVE_UNAVAILABLE} ${NOTHING_MOVED}`,
         };
       let prepared: Prepared | null = null;

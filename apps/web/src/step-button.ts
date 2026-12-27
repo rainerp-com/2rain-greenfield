@@ -159,14 +159,18 @@ export function stepPage(
   page: {
     /** The page the button stands on; its form comes back to it. */
     readonly url: string;
-    readonly link: (entityId: string, recordId: string) => string | null;
+    readonly link: (
+      entityId: string,
+      recordId: string,
+      company?: string,
+    ) => string | null;
     readonly requestKey: string;
   },
 ): { readonly title: string; readonly html: string; readonly status: number } {
   const { button } = answer;
   const said: Said = (value) => {
     if (typeof value === 'string') return h(value);
-    const href = page.link(value.entityId, value.recordId);
+    const href = page.link(value.entityId, value.recordId, value.company);
     return href ? `<a href="${h(href)}">${h(value.label)}</a>` : h(value.label);
   };
   /** The stage stands before the rest: a button of the form that names another

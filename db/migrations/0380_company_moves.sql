@@ -83,6 +83,18 @@ DECLARE ent jsonb; cols jsonb; numbered text; back text; BEGIN
       ent->>'physicalTableName',cols->>'sourceType',cols->>'sourceId')
     USING north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,tx::text; END $$;
 
+-- What an amount depends on, for a person who may not see it: the movements of these goods there, and the costs added
+-- to them. It says that something changed, never what.
+CREATE FUNCTION north_star_internal.stock_company_move_unseen(c uuid,tx uuid,items uuid[]) RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH at AS (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e)
+  SELECT encode(sha256(convert_to(jsonb_build_object(
+    'movements',(SELECT jsonb_agg(m.movement_id ORDER BY m.movement_id) FROM at JOIN platform.inventory_movement_facts m
+      ON (m.tenant_id,m.environment_id,m.company_id)=(at.t,at.e,c) WHERE m.transaction_id<>tx AND m.item_id=ANY(items)),
+    'costs',(SELECT jsonb_agg(DISTINCT s.addition_id) FROM at JOIN platform.stock_cost_shares s ON (s.tenant_id,s.environment_id,s.company_id)=(at.t,at.e,c)
+      WHERE s.item_id=ANY(items)))::text,'UTF8')),'hex')
+$$;
+
 -- What a move does, worked out in full or refused by name. `m` is {from, to, lines} or {undoes, lines}, the lines
 -- of an undo naming only their two new line IDs. It writes nothing: what leaves is valued on trial rows that
 -- are taken back, by the function that values a shipment, an issue and a shortage.
@@ -129,7 +141,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   answer:=jsonb_build_object('from',a,'to',b,'undoes',was.move_id,'books',books);
   IF NOT books THEN
     SELECT jsonb_agg(l||jsonb_build_object('minor',NULL) ORDER BY o) INTO lines FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o);
-    RETURN answer||jsonb_build_object('lines',lines,'withheld',false,'digest',encode(sha256(convert_to((answer||jsonb_build_object('lines',lines))::text,'UTF8')),'hex')); END IF;
+    RETURN answer||jsonb_build_object('lines',lines,'withheld',false,'digest',encode(sha256(convert_to((answer||jsonb_build_object('lines',
+      (SELECT jsonb_agg(l-'fromLine'-'toLine' ORDER BY o) FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o))))::text,'UTF8')),'hex')); END IF;
   FOR side IN SELECT * FROM (VALUES ('from',a),('to',b)) s(name,c) LOOP
     SELECT * INTO period FROM platform.ledger_companies x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,side.c);
     day:=north_star_internal.ledger_business_day(side.c,instant);
@@ -188,7 +201,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
           FROM (SELECT x.value,(days->>'from')::date FROM jsonb_array_elements(lines) x) s(l,d);
       cur:=north_star_internal.stock_ship_relief(t,e,a,tx);
       PERFORM north_star_internal.stock_require_append(t,e,a,tx);
-      SELECT jsonb_build_object('currency',cur,'unseen',north_star_internal.stock_difference_unseen(a,tx,(accounts#>>'{from,pair}')::uuid),
+      SELECT jsonb_build_object('currency',cur,'unseen',north_star_internal.stock_company_move_unseen(a,tx,(SELECT array_agg((l->>'item')::uuid) FROM jsonb_array_elements(lines) l)),
           'minor',jsonb_object_agg(f.source_line_id,(-k.minor_delta)::text)) INTO costs
         FROM platform.inventory_movement_facts f JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
         WHERE (f.tenant_id,f.environment_id,f.company_id,f.transaction_id)=(t,e,a,tx);
@@ -210,8 +223,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   answer:=answer||jsonb_build_object('lines',lines,'currency',cur,'scale',digits,'days',days,'accounts',accounts,
     'amount',(SELECT sum((l->>'minor')::numeric)::text FROM jsonb_array_elements(lines) l));
   -- A person who reads no costs says yes to which movements there are, never to a code an amount can be guessed from.
+  -- The IDs the press gives its two documents' lines are no part of what was read: every look has its own.
   RETURN answer||jsonb_build_object('withheld',NOT shown,'digest',encode(sha256(convert_to(
-    CASE WHEN shown THEN answer ELSE jsonb_set(answer-'amount','{lines}',(SELECT jsonb_agg(l-'minor' ORDER BY o) FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o)))
+    CASE WHEN shown THEN jsonb_set(answer,'{lines}',(SELECT jsonb_agg(l-'fromLine'-'toLine' ORDER BY o) FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o)))
+      ELSE jsonb_set(answer-'amount','{lines}',(SELECT jsonb_agg(l-'minor'-'fromLine'-'toLine' ORDER BY o) FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o)))
       ||jsonb_build_object('unseen',unseen) END::text,'UTF8')),'hex')); END $$;
 
 -- Both rights, one refusal: a company that is not yours is a company that is not there.
@@ -749,6 +764,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 
 REVOKE ALL ON FUNCTION north_star_internal.stock_company_moves_open(),north_star_internal.stock_company_move_right(uuid,bigint,text,text,text,uuid),
   north_star_internal.stock_company_move_rows(uuid,uuid,uuid),north_star_internal.stock_company_move_plan(uuid,text,text,jsonb,timestamptz),
+  north_star_internal.stock_company_move_unseen(uuid,uuid,uuid[]),
   north_star_internal.stock_company_move_admit(uuid,bigint,text,text,text,jsonb),north_star_internal.stock_check_company_move(uuid,uuid,uuid,uuid),
   north_star_internal.stock_company_move_whole(),north_star_internal.stock_company_move_asked(jsonb,uuid,uuid),north_star_internal.stock_company_move_second(uuid,uuid),north_star_internal.stock_company_move_booked(uuid,uuid),north_star_internal.stock_company_move_counter(uuid,uuid),
   platform.stock_company_move_companies(uuid,bigint,text,text,text),platform.stock_company_move_review(uuid,bigint,text,text,text,jsonb),
