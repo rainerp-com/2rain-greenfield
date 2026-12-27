@@ -716,7 +716,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF NOT FOUND THEN RETURN NULL; END IF;
   tx:=(a.reviewed->>'transaction')::uuid;
   answer:=jsonb_build_object('bookedOn',north_star_internal.ledger_business_day(c,(a.reviewed->>'effectiveAt')::timestamptz),
-    'countedOn',north_star_internal.ledger_business_day(c,(a.reviewed->>'countedAt')::timestamptz),
+    -- Only a count was counted: asked for no moment, the calendar refuses, and nothing at all was said of an adjustment.
+    'countedOn',CASE WHEN a.reviewed ? 'countedAt' THEN north_star_internal.ledger_business_day(c,(a.reviewed->>'countedAt')::timestamptz) END,
     'opening',coalesce(a.reviewed->'opening'='true'::jsonb,false));
   IF NOT north_star_internal.stock_difference_costs_read(c,released)
     -- The cents of a move between two companies are the cost of both.

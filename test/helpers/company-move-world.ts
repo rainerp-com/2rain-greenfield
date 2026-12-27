@@ -29,6 +29,7 @@ type Moved = Extract<CompanyMoveAnswer, { kind: 'moved' }>;
 /** One has a lower ID than the shop, one a higher: each way round is tried. */
 export const RENTAL = '10000000-0000-4000-8000-000000000001';
 export const FABRICATION = 'e0000000-0000-4000-8000-000000000001';
+export const ISLAND = 'c0000000-0000-4000-8000-000000000001';
 /** Two that keep no stock in their books. */
 export const VAN = '20000000-0000-4000-8000-000000000001';
 export const HUT = 'd0000000-0000-4000-8000-000000000001';
@@ -56,7 +57,13 @@ export async function companyMoves(w: World, p: Parts) {
         [company, id, code, `northstar.ledger:role.${role}`, label, active],
       ),
     );
-  const company = async (id: string, code: string, books: boolean) => {
+  const company = async (
+    id: string,
+    code: string,
+    books: boolean,
+    /** A calendar of its own, which has to be there before its books. */
+    zone?: string,
+  ) => {
     const made = await world.invoke('legal_entity_create', {
       recordId: id,
       relations: {},
@@ -69,6 +76,11 @@ export async function companyMoves(w: World, p: Parts) {
       },
     });
     assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+    if (zone)
+      await pool.query(
+        "SELECT north_star_internal.business_calendar_put($1,$2,$3,'-infinity',$4,'00:00',1::smallint,1::smallint)",
+        [scope.t, scope.e, id, zone],
+      );
     const s = COMPOSED_APPLICATION_INVENTORY_SCOPE;
     await pool.query(
       `SELECT platform.provision_inventory_scope($1,$2,$3,$4,$5,$6,$7,
