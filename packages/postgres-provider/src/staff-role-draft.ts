@@ -72,6 +72,7 @@ export type StaffRoleDraftResult =
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
       readonly papersOpen?: boolean;
+      readonly sendsOpen?: boolean;
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
@@ -87,6 +88,7 @@ export type StaffRoleDraftResult =
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
       readonly papersOpen?: boolean;
+      readonly sendsOpen?: boolean;
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
@@ -199,17 +201,19 @@ function lossesOfTicks(
         ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
         : id.includes(':permission.document_paper_')
           ? ROLE_CHOICE_LABELS.makePapers
-          : id.startsWith('northstar.documents:permission.')
-            ? ROLE_CHOICE_LABELS[
-                id.endsWith('.upload') ? 'addFiles' : 'openFiles'
-              ]
-            : id.includes(':permission.document_attach_')
-              ? ROLE_CHOICE_LABELS.addFiles
-              : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
-                    id,
-                  )
-                ? ROLE_CHOICE_LABELS.reportFigures
-                : undefined;
+          : id.includes(':permission.document_send_')
+            ? ROLE_CHOICE_LABELS.sendPapers
+            : id.startsWith('northstar.documents:permission.')
+              ? ROLE_CHOICE_LABELS[
+                  id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                ]
+              : id.includes(':permission.document_attach_')
+                ? ROLE_CHOICE_LABELS.addFiles
+                : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                      id,
+                    )
+                  ? ROLE_CHOICE_LABELS.reportFigures
+                  : undefined;
   const shown = new Map<
     string,
     { permissionId: string; people: number; label?: string }
@@ -351,9 +355,13 @@ export function staffRoleDraft(
     const ticksOpen = opened?.has('roleChoices') === true;
     // ROLE-PDF-1: the tick for papers waits for one of its own.
     const papersOpen = ticksOpen && opened?.has('rolePapers') === true;
+    // ROLE-SEND-1: and the one for sending them for another.
+    const sendsOpen = papersOpen && opened?.has('roleSends') === true;
     const waits = (ticks: readonly RoleChoice[] | undefined) =>
       Boolean(ticks?.length) &&
-      (!ticksOpen || (!papersOpen && ticks!.includes('makePapers')));
+      (!ticksOpen ||
+        (!papersOpen && ticks!.includes('makePapers')) ||
+        (!sendsOpen && ticks!.includes('sendPapers')));
     const ticked = new Set(
       (
         (
@@ -366,6 +374,7 @@ export function staffRoleDraft(
     const beside = {
       ticksOpen,
       papersOpen,
+      sendsOpen,
       anyTicked: ticked.size > 0,
       ownFields: ownFieldsNotShown(definition),
       // Who was not given a role's newer version yet, for a role with a tick: a

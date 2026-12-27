@@ -287,6 +287,7 @@ import {
   lastReminder,
   remindersHref,
   type ReminderRow,
+  ADDRESS_NOT_SHOWN,
   type DocumentEmailGateway,
   type EmailDraft,
 } from './document-email.js';
@@ -295,12 +296,14 @@ import {
   statementEmailOf,
   type DocumentEmailOperation,
 } from '../../../packages/runtime/src/document-email-operations.js';
+import { mayReadAddress } from '../../../packages/runtime/src/document-send-operations.js';
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
 import {
   DOCUMENT_EMAIL_LABEL,
   DOCUMENT_EMAIL_REFUSALS,
   type DocumentEmailBinding,
   DocumentEmailArguments,
+  DocumentPaperEmailArguments,
   emailGone,
   emailNamesIn,
   EMAIL_REASONS,
@@ -4661,6 +4664,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(shown.unread?.length && { unread: shown.unread }),
                   ticksOpen: shown.ticksOpen === true,
                   papersOpen: shown.papersOpen === true,
+                  sendsOpen: shown.sendsOpen === true,
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
@@ -4684,6 +4688,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                   choices: shown.choices,
                   ticksOpen: shown.ticksOpen === true,
                   papersOpen: shown.papersOpen === true,
+                  sendsOpen: shown.sendsOpen === true,
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
@@ -5604,6 +5609,24 @@ async function remindersPage(
     view,
     email.counterpartyEntityId.replace(':entity.', ':query.') + '_get',
   );
+  const may = async (one: DocumentEmailOperation | null) =>
+    one !== null &&
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [one.operationId],
+      company,
+    )) === 'eligible';
+  const mayAsBefore = await may(operation);
+  // ROLE-SEND-1: or by the tick of a role.
+  const byRole =
+    !mayAsBefore &&
+    (await may(
+      documentEmailOf(
+        parsePinnedOperationCatalog(view.projections.operation.payload),
+        email.entityId,
+        true,
+      ),
+    ));
   const rows: ReminderRow[] = [];
   let more = false;
   for await (const { recordId, days, late, record, scope } of readableReminders(
@@ -5661,7 +5684,9 @@ async function remindersPage(
       noAddress:
         typeof own === 'string' && isEmailAddress(own.trim())
           ? null
-          : 'No email address to fill in; you type it.',
+          : byRole
+            ? 'Its email address is empty or not shown to you.'
+            : 'No email address to fill in; you type it.',
       last: lastReminder(
         (await documentEmails.read(view, email, [company], [recordId])).get(
           recordId,
@@ -5669,12 +5694,6 @@ async function remindersPage(
       ),
     });
   }
-  const may =
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      [operation!.operationId],
-      company,
-    )) === 'eligible';
   return {
     statusCode: 200,
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reminders to send · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card">${renderReminders(
@@ -5683,7 +5702,7 @@ async function remindersPage(
         rows,
         more,
         back: `/?${new URLSearchParams({ surface: selection.selected.surfaceId, [listScope]: company }).toString()}`,
-        may,
+        may: mayAsBefore || byRole,
         sender: documentEmails.sender,
       },
     )}</main></body></html>`,
@@ -6459,6 +6478,40 @@ async function submitBillAgain(
   }
 }
 
+/**
+ * ROLE-SEND-1: the email of a record's paper by the right this person has. Who
+ * holds the tick of a role, and may not issue the document or does not open
+ * its paper without that tick, sends by the tick. Everybody else as before.
+ */
+async function emailOperationFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  entityId: string,
+  target: { surfaceId: string; recordId: string; companyId: string },
+): Promise<DocumentEmailOperation | null> {
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const ordinary = documentEmailOf(operations, entityId);
+  const byRole = documentEmailOf(operations, entityId, true);
+  const may = async (operation: DocumentEmailOperation) =>
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [operation.operationId],
+      target.companyId,
+    )) === 'eligible';
+  return ordinary &&
+    byRole &&
+    (await may(byRole)) &&
+    (!(await may(ordinary)) ||
+      (await gateways.documents
+        ?.papersByTick?.(view, target)
+        // A record this person may not read is refused by the read itself.
+        .catch(() => true)))
+    ? byRole
+    : ordinary;
+}
+
 /** SEND-MAIL-1: "Email" on the page of a document this app sends. */
 async function documentEmailPanel(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -6469,10 +6522,11 @@ async function documentEmailPanel(
   surface: CompiledSurfaceDefinition,
 ): Promise<string> {
   const { documentEmails } = gateways;
-  const operation = documentEmailOf(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
-    record.entityId,
-  );
+  const operation = await emailOperationFor(view, gateways, record.entityId, {
+    surfaceId: surface.surfaceId,
+    recordId: record.recordId,
+    companyId: company,
+  });
   const scope = detail.query.legalEntityScope?.operand.parameterId;
   if (!documentEmails || !operation || !scope) return '';
   const { stateFieldId, stateIds } = operation.documentEmail;
@@ -6535,20 +6589,24 @@ const sha256Of = (bytes: Uint8Array) =>
   createHash('sha256').update(bytes).digest('hex');
 
 /** SEND-MAIL-1: the record of the page. The PDF is made by the press. */
-function recordEmailSubject(
+async function recordEmailSubject(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
   detail: CompiledSurfaceDataBinding,
   surface: CompiledSurfaceDefinition,
   url: URL,
   company: string,
-): EmailSubject | null {
-  const operation = documentEmailOf(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
-    detail.query.sourceEntityId,
-  );
+): Promise<EmailSubject | null> {
   const scope = detail.query.legalEntityScope?.operand.parameterId;
   const [recordId, ...others] = url.searchParams.getAll('record');
+  const operation =
+    recordId === undefined
+      ? null
+      : await emailOperationFor(view, gateways, detail.query.sourceEntityId, {
+          surfaceId: surface.surfaceId,
+          recordId,
+          companyId: company,
+        });
   const link = operation?.documentEmail.customerRelationId;
   if (
     !operation ||
@@ -6729,7 +6787,14 @@ async function submitDocumentEmail(
           company,
           submission.statement,
         )
-      : recordEmailSubject(view, gateways, detail, surface, url, company));
+      : await recordEmailSubject(
+          view,
+          gateways,
+          detail,
+          surface,
+          url,
+          company,
+        ));
   if (!company || !subject || !documentEmails) return invalid();
   const { operation, path, recordId, statement } = subject;
   const email = operation.documentEmail;
@@ -6843,6 +6908,24 @@ async function submitDocumentEmail(
       email.addressFieldId && customer.values[email.addressFieldId];
     const own = typeof stored === 'string' ? stored.trim() : '';
     const field = email.addressLabel ?? null;
+    // ROLE-SEND-1: by the tick of a role it goes to the address on the
+    // customer's record and to no typed one. Who may not see that address is
+    // told so; the database takes it from the record.
+    const byRole = operation.emailByRole === true;
+    const addressShown =
+      !byRole ||
+      (await mayReadAddress(view, gateways.queryGateway, email, [company]));
+    if (
+      byRole &&
+      (!email.addressFieldId || (addressShown && !isEmailAddress(own)))
+    )
+      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailNoAddress']!);
+    if (
+      byRole &&
+      form.action !== 'prepare' &&
+      form.draft.to !== (addressShown ? own : '')
+    )
+      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailTyped']!);
 
     const emails =
       (await documentEmails.read(view, email, [company], [recordId])).get(
@@ -6889,7 +6972,7 @@ async function submitDocumentEmail(
       const values = { ...document.names, customer: name };
       draft = {
         expectedRevision: document.revision,
-        to: isEmailAddress(own) ? own : '',
+        to: addressShown && isEmailAddress(own) ? own : '',
         // Held to one line and to the limit; the person reads and may change it.
         subject: fillEmailNames(start.subject, values)
           .replace(/\s+/gu, ' ')
@@ -6925,20 +7008,29 @@ async function submitDocumentEmail(
           fileHref,
           fileName,
           customer: name,
-          address: !field
-            ? 'This app has no field for its address, so type it.'
-            : isEmailAddress(own)
-              ? `Its address is taken from “${field}”.`
-              : own
-                ? `“${field}” of this customer reads “${own}”, which is not one email address. Correct it there, or type one address here.`
-                : `“${field}” of this customer is empty or not shown to you, so type the address.`,
+          byRole,
+          address: byRole
+            ? addressShown
+              ? `It goes to ${own}, the address on this customer’s record.`
+              : `It goes to ${ADDRESS_NOT_SHOWN}.`
+            : !field
+              ? 'This app has no field for its address, so type it.'
+              : isEmailAddress(own)
+                ? `Its address is taken from “${field}”.`
+                : own
+                  ? `“${field}” of this customer reads “${own}”, which is not one email address. Correct it there, or type one address here.`
+                  : `“${field}” of this customer is empty or not shown to you, so type the address.`,
           notices,
         }),
       );
-    const said = DocumentEmailArguments.safeParse({
-      to: draft.to,
+    const said = (
+      byRole ? DocumentPaperEmailArguments : DocumentEmailArguments
+    ).safeParse({
+      to: byRole ? draft.to || null : draft.to,
       toFieldId:
-        email.addressFieldId && draft.to === own ? email.addressFieldId : null,
+        email.addressFieldId && (byRole || draft.to === own)
+          ? email.addressFieldId
+          : null,
       subject: draft.subject,
       words: draft.words,
       versionId: draft.versionId,
@@ -6972,7 +7064,9 @@ async function submitDocumentEmail(
         path,
         fileHref,
         fileName,
-        source: addressSource(said.data.toFieldId ? field : null, name),
+        source: byRole
+          ? `The address on the record of ${name}.`
+          : addressSource(said.data.toFieldId ? field : null, name),
         notices,
         grant: await gateways.operationMediation.renderConfirmationGrant(
           view,

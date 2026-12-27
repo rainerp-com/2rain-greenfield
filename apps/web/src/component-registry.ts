@@ -23,6 +23,7 @@ import {
   type ReversalsWaiting,
 } from './journal-reversal.js';
 import {
+  ADDRESS_NOT_SHOWN,
   draftValues,
   emailOutcome,
   reminderValues,
@@ -35,6 +36,7 @@ import {
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   type DocumentEmailArguments,
+  type DocumentPaperEmailArguments,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
 import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
@@ -1234,7 +1236,7 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
           (events ?? [])
             .map(
               (e) =>
-                `<li>${escapeHtml(labels[e.event] ?? e.event)} · <time>${escapeHtml(e.at)}</time> · ${escapeHtml(e.actorLabel ?? e.actor)}${e.version ? ' · Version ' + escapeHtml(e.version) : ''}</li>`,
+                `<li>${escapeHtml(labels[e.event] ?? e.event)} · <time>${escapeHtml(e.at)}</time> · ${escapeHtml(e.actorLabel ?? e.actor)}${e.recipient && e.recipient !== e.actorLabel ? ' · To ' + escapeHtml(e.recipient) : ''}${e.paper ? ' · ' + escapeHtml(e.paper) : ''}${e.version ? ' · Version ' + escapeHtml(e.version) : ''}</li>`,
             )
             .join('') +
           '</ol></section>'
@@ -4069,7 +4071,9 @@ function roleTicks(role: StaffRoleScreen): string {
     '<fieldset><legend>What this role may see and do beside its permissions</legend>' +
     (role.ticksOpen
       ? ROLE_CHOICE_ORDER.filter(
-          (tick) => tick !== 'makePapers' || role.papersOpen,
+          (tick) =>
+            (tick !== 'makePapers' || role.papersOpen) &&
+            (tick !== 'sendPapers' || role.sendsOpen),
         )
           .map(
             (tick) =>
@@ -12534,7 +12538,7 @@ const emailHidden = (values: Readonly<Record<string, string | number>>) =>
 /** One email of the history: who, when, to whom, what, and what became of it. */
 function emailLine(email: DocumentEmailRecord): string {
   const outcome = emailOutcome(email);
-  const who = `${email.reminder === null ? '' : `Reminder, ${String(email.reminder)} days after it was due. `}Approved by ${recordedBy(email.approvedBy)} on ${email.approvedOn}, to ${email.said ? email.said.to : `(${NAME_NOT_SHOWN})`}, with ${email.fileName}.`;
+  const who = `${email.reminder === null ? '' : `Reminder, ${String(email.reminder)} days after it was due. `}Approved by ${recordedBy(email.approvedBy)} on ${email.approvedOn}, to ${email.said ? (email.said.to ?? ADDRESS_NOT_SHOWN) : `(${NAME_NOT_SHOWN})`}, with ${email.fileName}.`;
   return `<li data-email-outcome="${escapeHtml(email.outcome)}"><strong>${escapeHtml(outcome)}</strong> ${escapeHtml(who)}${email.said ? `<details><summary>${escapeHtml(email.said.subject)}</summary><p class="work-log-body">${escapeHtml(email.said.words)}</p></details>` : ''}</li>`;
 }
 
@@ -12588,17 +12592,19 @@ export function renderEmailForm(input: {
   readonly customer: string;
   /** What is known, or missing, about the customer's own address. */
   readonly address: string;
+  /** ROLE-SEND-1: by the tick of a role no address is typed. */
+  readonly byRole: boolean;
   readonly notices: readonly string[];
 }): string {
   const { draft } = input;
-  return `<h1>${DOCUMENT_EMAIL_LABEL}</h1>${noticeHtml(input.notices)}<p>To ${escapeHtml(input.customer)}. ${escapeHtml(input.address)}</p><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'review', ...draftValues(draft), ...(input.statement && { statement: input.statement }) })}<div class="form-fields"><label><span>Email address</span><input name="to" type="text" inputmode="email" maxlength="${String(EMAIL_ADDRESS_MAXIMUM)}" value="${escapeHtml(draft.to)}" autocomplete="off" required></label><label><span>Subject</span><input name="subject" maxlength="${String(EMAIL_SUBJECT_MAXIMUM)}" value="${escapeHtml(draft.subject)}" autocomplete="off" required></label><label><span>Words</span><textarea name="words" rows="10" maxlength="${String(EMAIL_WORDS_MAXIMUM)}" required>\n${escapeHtml(draft.words)}</textarea></label></div><p>Attached: <a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></p><button class="primary-action" type="submit">Review the email</button><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a></form>`;
+  return `<h1>${DOCUMENT_EMAIL_LABEL}</h1>${noticeHtml(input.notices)}<p>To ${escapeHtml(input.customer)}. ${escapeHtml(input.address)}</p><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'review', ...draftValues(draft), ...(input.statement && { statement: input.statement }) })}${input.byRole ? emailHidden({ to: draft.to }) : ''}<div class="form-fields">${input.byRole ? '' : `<label><span>Email address</span><input name="to" type="text" inputmode="email" maxlength="${String(EMAIL_ADDRESS_MAXIMUM)}" value="${escapeHtml(draft.to)}" autocomplete="off" required></label>`}<label><span>Subject</span><input name="subject" maxlength="${String(EMAIL_SUBJECT_MAXIMUM)}" value="${escapeHtml(draft.subject)}" autocomplete="off" required></label><label><span>Words</span><textarea name="words" rows="10" maxlength="${String(EMAIL_WORDS_MAXIMUM)}" required>\n${escapeHtml(draft.words)}</textarea></label></div><p>Attached: <a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></p><button class="primary-action" type="submit">Review the email</button><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a></form>`;
 }
 
 /** The email exactly as it will go, and the yes. */
 export function renderEmailReview(input: {
   readonly statement: string | null;
   readonly draft: EmailDraft;
-  readonly said: DocumentEmailArguments;
+  readonly said: DocumentEmailArguments | DocumentPaperEmailArguments;
   readonly path: string;
   readonly fileHref: string;
   readonly fileName: string;
@@ -12607,9 +12613,9 @@ export function renderEmailReview(input: {
   readonly grant: string;
 }): string {
   const { draft, said } = input;
-  const { toFieldId, reminder, owed, ...rest } = said;
+  const { to, toFieldId, reminder, owed, ...rest } = said;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to ?? ADDRESS_NOT_SHOWN)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to: to ?? '', ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: to ?? '', subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** The unpaid documents due for a reminder today; each is approved by itself. */

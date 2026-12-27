@@ -20,6 +20,7 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
       'Takes stock for a record and puts it back, without seeing what it cost',
     openFiles: 'Opens and downloads files and photos',
     makePapers: 'May make and open papers of records it reads whole',
+    sendPapers: 'May send customers the papers it can open',
     addFiles: 'Adds files and photos',
     reportFigures: 'Reads figures in reports',
   });
@@ -33,6 +34,7 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'openFiles',
   'addFiles',
   'makePapers',
+  'sendPapers',
   'reportFigures',
 ]);
 
@@ -158,7 +160,9 @@ export function roleChoiceOpens(
     addFiles:
       'Adds files and photos to every record of its company that this role may see. It does not make the PDF of such a record.',
     makePapers:
-      'Makes the PDF of a record of its company with “Generate PDF”, opens and downloads it, and opens the PDFs others made of such records. Only for record types this role has the view permission for, and only a paper on which this person may read everything: every field, line, amount and name. Otherwise it is not made and does not open. The paper shows the name of your company, and this role sees nothing else of the company’s own record. Not a signed paper, not a customer’s statement, and not the sending of a paper to anybody. The role has to be given again after each new record type.',
+      'Makes the PDF of a record of its company with “Generate PDF”, opens and downloads it, and opens the PDFs others made of such records. Only for record types this role has the view permission for, and only a paper on which this person may read everything: every field, line, amount and name. Otherwise it is not made and does not open. The paper shows the name of your company, and this role sees nothing else of the company’s own record. Not a signed paper and not a customer’s statement. Sending a paper to a customer needs a right of its own. The role has to be given again after each new record type.',
+    sendPapers:
+      'Sends a paper this person can open to the customer of that record: by email, also as a reminder of an unpaid document, or by a link to read or to sign, and withdraws such a link. Each time the person reads who it goes to and which paper, and says yes; nothing goes by itself. An email goes only to the address on the customer’s record, never to a typed one, with that paper and nothing else; who may not see the address is told so and is not shown it. At most five a person in 15 minutes. The history names who sent what to whom. A link needs a customer whose passkey was registered before, and registering or replacing one stays with who has that right today. Not a customer’s statement, not a link that asks for files or for a yes or no, not signing for your company, and not one mail to many. When this box is taken off, open links this role sent stop working. The role has to be given again after each new record type.',
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
   }[choice];

@@ -5,6 +5,7 @@
  */
 import {
   DocumentEmailArguments,
+  DocumentPaperEmailArguments,
   EMAIL_OUTCOMES,
   EMAIL_REASONS,
   type DocumentEmailBinding,
@@ -15,11 +16,18 @@ import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { howSent, sentTo } from './document-send.js';
 
+/** ROLE-SEND-1: in place of an address that is not shown to this person. */
+export const ADDRESS_NOT_SHOWN =
+  'the email address on the customer’s record, which is not shown to you';
+
 export interface DocumentEmailGateway {
   /** The emails of documents the page has already read, newest first. */
   readonly read: (
     view: RequestRuntimeView,
-    email: Pick<DocumentEmailBinding, 'entityId' | 'counterpartyEntityId'>,
+    email: Pick<
+      DocumentEmailBinding,
+      'entityId' | 'counterpartyEntityId' | 'addressFieldId'
+    >,
     companies: readonly string[],
     recordIds: readonly string[],
   ) => Promise<ReadonlyMap<string, readonly DocumentEmailRecord[]>>;
@@ -65,7 +73,7 @@ export type EmailForm =
   | {
       readonly action: 'confirm';
       readonly expectedRevision: number;
-      readonly arguments: DocumentEmailArguments;
+      readonly arguments: DocumentEmailArguments | DocumentPaperEmailArguments;
       readonly grant: string;
     };
 
@@ -125,8 +133,11 @@ export function readEmailForm(
   if (action === 'confirm') {
     if (!only(...fields, 'toFieldId', 'sender', 'confirmationGrant'))
       return null;
-    const said = DocumentEmailArguments.safeParse({
-      to,
+    // By the tick of a role, an address the person was not shown is not named.
+    const said = (
+      to ? DocumentEmailArguments : DocumentPaperEmailArguments
+    ).safeParse({
+      to: to || null,
       toFieldId: submission.toFieldId || null,
       subject,
       words,
@@ -216,7 +227,7 @@ export function emailNotices(input: {
       : []),
     ...(sent && !standing
       ? [
-          `This document already went by email, approved on ${sent.approvedOn}${sent.said ? `, to ${sent.said.to}` : ''}.`,
+          `This document already went by email, approved on ${sent.approvedOn}${sent.said?.to ? `, to ${sent.said.to}` : ''}.`,
         ]
       : []),
     ...(standing

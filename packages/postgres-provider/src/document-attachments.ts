@@ -13,6 +13,7 @@ import {
   documentAttachOperation,
   documentGenerateOperation,
   documentPaperPermission,
+  documentSendPermission,
   staysOpenForDays,
 } from '../../canonical-model/src/documents.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
@@ -187,6 +188,17 @@ export function documentPaperBindings(
   }));
 }
 
+/** ROLE-SEND-1: the right that the tick for sending brings, for each type. */
+export function documentSendBindings(
+  entities: readonly { readonly entityId: string }[],
+): CurrentPolicyPermissionBinding[] {
+  return entities.map(({ entityId }) => ({
+    action: 'send',
+    permissionId: documentSendPermission(entityId),
+    resourceId: entityId,
+  }));
+}
+
 const PARTS_LEFT_OUT = ' (parts left out)';
 /** Said to who makes papers by the tick; none of these tells a value. */
 export const PAPER_NOT_WHOLE =
@@ -234,9 +246,18 @@ export class PostgresDocumentGateway implements DocumentGateway {
     return this.withRecord(
       view,
       target,
-      [DOCUMENT_PERMISSIONS.view],
+      [],
       documentDeadline(),
       async (c, record) => {
+        // ROLE-SEND-1: a role that may send papers reads their history too.
+        if (
+          !(await this.holds(c, view, record.scope, [
+            documentSendPermission(record.entity.entityId),
+          ]))
+        )
+          await this.authorizeFor(c, view, record.scope, [
+            DOCUMENT_PERMISSIONS.view,
+          ]);
         const links =
           documentDefinition(view)?.customerLinks?.filter(
             (l) => l.entityId === record.entity.entityId,
@@ -246,11 +267,12 @@ export class PostgresDocumentGateway implements DocumentGateway {
           event: string;
           actor: string;
           actorLabel: string | null;
+          recipient: string | null;
           grant: string | null;
           version: string | null;
           at: Date;
         }>(
-          'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,actor_label AS "actorLabel",grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
+          'SELECT definition_id AS "definitionId",event_type AS event,actor_id AS actor,actor_label AS "actorLabel",recipient_label AS recipient,grant_id AS "grant",version_id AS version,occurred_at AS at FROM platform.contact_record_activity($1,$2,$3)',
           [record.scope, record.entity.entityId, record.recordId],
         );
         const commands = [];
@@ -264,7 +286,17 @@ export class PostgresDocumentGateway implements DocumentGateway {
               )
             ).rows[0]
           : null;
-        for (const link of authority?.can_issue ? links : []) {
+        const papers = new Map<string, string>();
+        for (const link of links) {
+          if (
+            !(
+              await c.query<{ may: boolean }>(
+                'SELECT platform.contact_may_send($1,$2,$3,$4) AS may',
+                [...scope, link.definitionId],
+              )
+            ).rows[0]?.may
+          )
+            continue;
           const choices = await c.query<{ id: string; label: string }>(
             'SELECT version_id AS id,file_name AS label FROM platform.contact_publications($1,$2,$3,$4)',
             [
@@ -274,6 +306,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
               link.definitionId,
             ],
           );
+          for (const { id, label } of choices.rows) papers.set(id, label);
           const newest = await c.query<{ left_out: boolean }>(
             'SELECT platform.contact_left_out($1,$2,$3,$4) AS left_out',
             [...scope, link.definitionId],
@@ -338,7 +371,11 @@ export class PostgresDocumentGateway implements DocumentGateway {
         const notices = [...incomplete, ...held];
         return {
           commands,
-          events: events.rows.map((e) => ({ ...e, at: e.at.toISOString() })),
+          events: events.rows.map((e) => ({
+            ...e,
+            at: e.at.toISOString(),
+            paper: (e.version && papers.get(e.version)) ?? null,
+          })),
           ...(notices.length && { notices }),
         };
       },
@@ -864,19 +901,21 @@ export class PostgresDocumentGateway implements DocumentGateway {
       [],
       deadline,
       async (client, record) => {
-        const byTick = await this.onlyByTick(client, view, record, [
-          DOCUMENT_PERMISSIONS.view,
-          DOCUMENT_PERMISSIONS.upload,
-          OPERATION_BOUNDARY_PERMISSION_ID,
-          documentAttachPermission(record.entity.entityId),
-        ]);
+        const byTick = await this.makesByTick(client, view, record);
         if (!byTick)
           await this.authorizeFor(client, view, record.scope, [
             DOCUMENT_PERMISSIONS.view,
           ]);
         // ROLE-PDF-1: the tick makes papers for use here. An email is the one
         // caller that has nobody to answer for a part left out.
-        else if (agreedWithout === undefined)
+        // ROLE-SEND-1: but where the role may send them: a paper by the tick
+        // is whole, or it is not made.
+        else if (
+          agreedWithout === undefined &&
+          !(await this.holds(client, view, record.scope, [
+            documentSendPermission(record.entity.entityId),
+          ]))
+        )
           throw new DocumentRequestError(403, PAPER_NOT_EMAILED);
         const { rows } = await client.query<{
           metadata: DocumentMetadata | null;
@@ -1853,6 +1892,36 @@ export class PostgresDocumentGateway implements DocumentGateway {
       company &&
       (await this.holds(client, view, record.scope, permissions)) &&
       (await this.holds(client, view, 'shared', [company.permissionId]))
+    );
+  }
+
+  private makesByTick(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    record: GoverningRecord,
+  ): Promise<boolean> {
+    return this.onlyByTick(client, view, record, [
+      DOCUMENT_PERMISSIONS.view,
+      DOCUMENT_PERMISSIONS.upload,
+      OPERATION_BOUNDARY_PERMISSION_ID,
+      documentAttachPermission(record.entity.entityId),
+    ]);
+  }
+
+  /**
+   * ROLE-SEND-1: whether this person makes and opens the papers of a record
+   * by the tick of a role and by nothing else, and so sends them by it too.
+   */
+  papersByTick(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+  ): Promise<boolean> {
+    return this.withRecord(
+      view,
+      target,
+      [],
+      documentDeadline(),
+      (client, record) => this.makesByTick(client, view, record),
     );
   }
 

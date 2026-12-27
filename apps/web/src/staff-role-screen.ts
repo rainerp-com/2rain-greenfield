@@ -69,6 +69,7 @@ export type StaffRoleResult =
       readonly unread?: readonly StaffRoleUnread[];
       readonly ticksOpen?: boolean;
       readonly papersOpen?: boolean;
+      readonly sendsOpen?: boolean;
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
@@ -81,6 +82,7 @@ export type StaffRoleResult =
       readonly unread?: readonly StaffRoleUnread[];
       readonly ticksOpen?: boolean;
       readonly papersOpen?: boolean;
+      readonly sendsOpen?: boolean;
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
@@ -124,6 +126,8 @@ export interface StaffRoleScreen {
   readonly ticksOpen?: boolean;
   /** ROLE-PDF-1: and the one for papers, which waits for its own yes. */
   readonly papersOpen?: boolean;
+  /** ROLE-SEND-1: and the one for sending them. */
+  readonly sendsOpen?: boolean;
   /** Whether a role of the company has a box ticked already. */
   readonly anyTicked?: boolean;
   /** The company's own fields that no box shows, in words. */

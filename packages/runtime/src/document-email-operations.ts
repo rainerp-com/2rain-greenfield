@@ -9,9 +9,11 @@ import {
   DOCUMENT_EMAIL_LABEL,
   DOCUMENT_EMAIL_SUFFIX,
   DocumentEmailBindingSchema,
+  PAPER_EMAIL_SUFFIX,
   type DocumentEmailBinding,
 } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_EMAIL_CAPABILITY } from '../../canonical-model/src/document-send.js';
+import { documentSendPermission } from '../../canonical-model/src/documents.js';
 import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
 import type {
   RegisteredCapabilityOperationDefinition,
@@ -37,7 +39,7 @@ export function documentEmailOperations(
 ): readonly DocumentEmailOperation[] {
   return DocumentEmailBindingSchema.array()
     .parse(declared)
-    .map((documentEmail) => {
+    .flatMap((documentEmail) => {
       const gate = operations.find(
         (operation) => operation.operationId === documentEmail.operationId,
       );
@@ -61,7 +63,7 @@ export function documentEmailOperations(
       )
         throw new Error('the action a document email relies on is missing');
       const schemaVersion = gate?.effect.schemaVersion ?? 'v6';
-      return Object.freeze({
+      const send = Object.freeze({
         confirmation: 'humanRequired',
         documentEmail: Object.freeze(documentEmail),
         effect: Object.freeze({
@@ -94,6 +96,21 @@ export function documentEmailOperations(
         readBackQueryId,
         tier: 'o1',
       } satisfies DocumentEmailOperation);
+      if (statementSurfaceId) return [send];
+      // ROLE-SEND-1: the same press under the right that the tick of a role
+      // brings, as an action of its own, so the history says which right it was.
+      const { excludedRoleKeys: _, ...rest } = send as typeof send & {
+        readonly excludedRoleKeys?: unknown;
+      };
+      return [
+        send,
+        Object.freeze({
+          ...rest,
+          emailByRole: true,
+          operationId: documentEmail.operationId + PAPER_EMAIL_SUFFIX,
+          permissionId: documentSendPermission(documentEmail.entityId),
+        } satisfies DocumentEmailOperation),
+      ];
     });
 }
 
@@ -101,11 +118,14 @@ export function documentEmailOperations(
 export function documentEmailOf(
   operations: readonly RegisteredOperationDefinition[],
   entityId: string,
+  /** ROLE-SEND-1: the action of a role that may send papers. */
+  byRole = false,
 ): DocumentEmailOperation | null {
   for (const operation of operations)
     if (
       'documentEmail' in operation &&
-      operation.documentEmail?.entityId === entityId
+      operation.documentEmail?.entityId === entityId &&
+      (operation.emailByRole === true) === byRole
     )
       return operation as DocumentEmailOperation;
   return null;

@@ -324,6 +324,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   roleChoices    what a company ticks for a role of its own
  * and ROLE-PDF-1 (migration 0353), one of those ticks, with a yes of its own:
  *   rolePapers     a role makes and opens papers of records it reads whole
+ * and ROLE-SEND-1 (migration 0354), another of them, with its own as well:
+ *   roleSends      a role sends customers the papers it can open
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
@@ -342,15 +344,16 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'approvalAmount',
   'roleChoices',
   'rolePapers',
+  'roleSends',
   'lotExpiry',
   'pickList',
   'directDelivery',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
-const ticksPapers = (role: unknown): boolean => {
-  const choices = (role as { choices?: unknown } | undefined)?.choices;
-  return Array.isArray(choices) && choices.includes('makePapers');
+const ticks = (change: unknown, tick: string): boolean => {
+  const { role } = change as { role?: { choices?: unknown } };
+  return Array.isArray(role?.choices) && role.choices.includes(tick);
 };
 
 const partsHeld = (change: unknown): readonly StaffPart[] => {
@@ -387,9 +390,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
-    ...(ticksPapers((change as { role?: unknown }).role)
-      ? ['rolePapers' as const]
-      : []),
+    ...(ticks(change, 'makePapers') ? ['rolePapers' as const] : []),
+    ...(ticks(change, 'sendPapers') ? ['roleSends' as const] : []),
   ];
 };
 

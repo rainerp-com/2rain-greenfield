@@ -307,6 +307,30 @@ export function papersBesideRoleReads(definition: unknown): boolean {
   );
 }
 
+/**
+ * ROLE-SEND-1: whether this part only sends a paper of the record itself to
+ * its customer: the email of it, or a link to read it. Who sends is asked
+ * whose the record is, by the database (`paper_kept_from_roles`, 0354).
+ */
+const sendsItsPaper = (section: string, row: Json): boolean =>
+  section === 'documentEmails' ||
+  (section === 'customerLinks' &&
+    isObject(row.purpose) &&
+    row.purpose.kind === 'view');
+
+/** Whether a type of which some role sees only its own records is sent so. An
+ * older runtime would not ask whose the record is. */
+export const sendsBesideOwnRecords = (definition: unknown): boolean =>
+  roleReadsOf(definition).some(
+    ({ entityId, ownRelationId }) =>
+      ownRelationId !== undefined &&
+      ['documentEmails', 'customerLinks'].some((section) =>
+        rowsOf(definition, section).some(
+          (row) => row.entityId === entityId && sendsItsPaper(section, row),
+        ),
+      ),
+  );
+
 /** What an owner calls each part of the application. */
 const PART_WORDS: Readonly<Record<string, string>> = {
   billingPlans: 'a price or billing rule',
@@ -927,6 +951,7 @@ function ownRecordsProblem(
         continue;
       if (section === 'documentTemplateRevisions' && printsOnlyOwn(row))
         continue;
+      if (sendsItsPaper(section, row)) continue;
     } else if (OWN_NAMED_BY_OTHERS.some((allowed) => allowed.test(path)))
       continue;
     return ownRefusal(definition, mention, type, role);

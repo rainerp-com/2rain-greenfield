@@ -325,10 +325,12 @@ import {
 import {
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
+  ROLE_SENDS_OPERATION_READER,
   declaresRoleChoices,
   declaresRolePapers,
+  declaresRoleSends,
 } from './role-choices.js';
-import { papersBesideRoleReads } from './role-reads.js';
+import { papersBesideRoleReads, sendsBesideOwnRecords } from './role-reads.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
   declaresGoodsMarks,
@@ -686,6 +688,9 @@ export function postingOperationReaderFloors(
   // nor that a paper asks what a role does not see.
   if (declaresRolePapers(revision) || papersBesideRoleReads(revision))
     declared.push(ROLE_PAPERS_OPERATION_READER);
+  // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
+  if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
+    declared.push(ROLE_SENDS_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

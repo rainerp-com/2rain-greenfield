@@ -99,6 +99,12 @@ export function documentPaperPermission(entityId: string): string {
   return `${namespace}:permission.document_paper_${local}`;
 }
 
+/** ROLE-SEND-1: a role sends customers papers of this type, by its tick alone. */
+export function documentSendPermission(entityId: string): string {
+  const [namespace, local] = entityId.split(':entity.');
+  return `${namespace}:permission.document_send_${local}`;
+}
+
 export function documentAttachOperation(entityId: string): string {
   const [namespace, local] = entityId.split(':entity.');
   return `${namespace}:operation.document_attach_${local}`;
