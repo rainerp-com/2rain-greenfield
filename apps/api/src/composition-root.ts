@@ -4,9 +4,7 @@ import {
 } from './form-fill-services.js';
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
-import {
-  slipStockPositionRead,
-} from '../../../packages/postgres-provider/src/line-stock-position-read.js';
+import { slipStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
