@@ -6,11 +6,17 @@ import {
   fileAmounts,
   profileCsv,
   readRows,
+  readsTwoWays,
   repeatedRows,
   type FileAmounts,
   type ImportField,
   type ReadRows,
 } from '../../runtime/src/import-profile/plan.js';
+import type { NumberStyle } from '../../runtime/src/import-profile/exact-decimal.js';
+import {
+  spread,
+  type Across,
+} from '../../runtime/src/import-profile/pasted-table.js';
 import type { TableProfile } from '../../runtime/src/import-profile/profile.js';
 import {
   readImportCsv,
@@ -45,17 +51,31 @@ export interface FileReadRequest {
   readonly choices?: readonly (string | null)[];
   /** Per column: the currency the person said its amounts are in. */
   readonly currencies?: readonly (string | null)[];
+  /** IMPORT-BOOKS-1: the headings are values of one column. */
+  readonly across?: Across;
+  /** How the numbers are written, as the person said where it was unclear. */
+  readonly style?: NumberStyle;
+  /** The currency fields that take what the person said for all rows. */
+  readonly filled?: readonly string[];
 }
 export interface FileRead {
   readonly headers: string[];
   readonly rows: string[][];
   readonly sha256: string;
   readonly profile: TableProfile;
+  /** Where each row stood, when one line of the file is several rows. */
+  readonly origins?: readonly {
+    readonly row: number;
+    readonly heading: string;
+  }[];
+  readonly notes: readonly string[];
   /** Null until every column has a usable choice. */
   readonly plan: {
     readonly read: ReadRows;
     readonly amounts: readonly FileAmounts[];
     readonly repeated: readonly (readonly number[])[];
+    /** The person has to say how the numbers are written. */
+    readonly asksStyle: boolean;
   } | null;
 }
 type Answer =
@@ -78,32 +98,72 @@ export async function readRecordFile({
   fields,
   choices,
   currencies: stated,
+  across,
+  style,
+  filled,
 }: FileReadRequest): Promise<Answer> {
   try {
-    const { headers, rows, sha256 } = withoutReasons(
+    const file = withoutReasons(
       await readImportCsv([bytes], limits),
     );
+    const wide = across ? spread(file.headers, file.rows, across) : null;
+    const { sha256 } = file;
+    const { headers, rows } = wide ?? file;
+    if (limits.records && rows.length > limits.records)
+      throw new RecordImportInputError(
+        'import.tooManyRecords',
+        'The file exceeds the data record limit.',
+        0,
+        0,
+      );
+    const said = {
+      notes: wide?.notes ?? [],
+      ...(wide && { origins: wide.origins }),
+    };
     const currencies = new Set(
       fields.flatMap((f) => (f.currency ? [f.currency] : [])),
     );
     // The profile's own currency only names sums the import never uses.
-    const profile = profileCsv(
+    const written = profileCsv(
       headers,
       rows,
       currencies.size === 1 ? [...currencies][0]! : 'XXX',
     );
+    // What the person said counts only where the file itself does not say it.
+    const profile: TableProfile = style
+      ? {
+          ...written,
+          columns: written.columns.map((column) =>
+            column.secret ||
+            (column.numberStyle && column.numberStyle !== 'ambiguous')
+              ? column
+              : { ...column, numberStyle: style },
+          ),
+        }
+      : written;
     const chosen = chosenFields(fields, choices, headers.length);
     if (!chosen)
-      return { read: { headers, rows, sha256, profile, plan: null } };
-    const read = readRows(headers, rows, profile, chosen, stated);
+      return { read: { headers, rows, sha256, profile, ...said, plan: null } };
+    const read = readRows(
+      headers,
+      rows,
+      profile,
+      chosen,
+      stated,
+      new Set(filled),
+    );
     return {
       read: {
         headers,
         rows,
         sha256,
         profile,
+        ...said,
         plan: {
-          read,
+          read: wide?.stops.length
+            ? { ...read, stops: [...wide.stops, ...read.stops] }
+            : read,
+          asksStyle: readsTwoWays(rows, profile, chosen),
           amounts: fileAmounts(headers, rows, profile, chosen, stated),
           repeated: repeatedRows(
             rows,

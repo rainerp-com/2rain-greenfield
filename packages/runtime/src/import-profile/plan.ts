@@ -599,6 +599,8 @@ export function typedNumber(
   const read = amountOf(text.trim(), style);
   return read === 'ambiguous' ? read : (read?.value ?? null);
 }
+const styleOf = (column: ColumnProfile | undefined) =>
+  column && !column.secret ? column.numberStyle : null;
 /** Whether a column that was chosen for a number can be read two ways. */
 export const readsTwoWays = (
   source: readonly (readonly string[])[],
@@ -611,10 +613,8 @@ export const readsTwoWays = (
       NUMERIC_KINDS.has(field.kind) &&
       source.some(
         (cells) =>
-          amountOf(
-            cells[column]!,
-            profile.columns[column]?.numberStyle ?? null,
-          ) === 'ambiguous',
+          amountOf(cells[column]!, styleOf(profile.columns[column])) ===
+          'ambiguous',
       ),
   );
 

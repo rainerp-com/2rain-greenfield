@@ -56,7 +56,14 @@ export interface FileImportDesign {
 }
 export interface FileImportDeclaration extends FileImportDesign {
   readonly entityId: string;
+  /** A type may have several pages. The first from before IMPORT-BOOKS-1 has no
+   * ID of its own and goes by its type's. */
+  readonly id?: string | undefined;
 }
+export const importIdOf = (one: {
+  readonly entityId: string;
+  readonly id?: string | undefined;
+}): string => one.id ?? one.entityId;
 export const FILE_IMPORT_WORDS = Object.freeze({ title: 80, button: 60 });
 
 const columnId = z.string().min(1).max(256);
@@ -71,6 +78,7 @@ export const fileImportSchemas = (id: z.ZodType<string>) => ({
     .array(
       z.strictObject({
         entityId: id,
+        id: id.optional(),
         title: words(FILE_IMPORT_WORDS.title).optional(),
         button: words(FILE_IMPORT_WORDS.button).optional(),
         columns: z
@@ -107,8 +115,9 @@ export const fileImportSchemas = (id: z.ZodType<string>) => ({
     .min(1)
     .max(MAX_FILE_IMPORTS)
     .refine(
-      (all) => new Set(all.map((one) => one.entityId)).size === all.length,
-      'fileImports: one entry per record type',
+      (all) =>
+        new Set(all.map((one) => one.id ?? one.entityId)).size === all.length,
+      'fileImports: each entry has an ID of its own',
     )
     .optional(),
 });
@@ -120,8 +129,9 @@ export const fileImportDeclarations = (
 /** Whether a design says more of its rows than that it takes a file. */
 export const declaresFileImportDesign = (def: unknown): boolean =>
   rows(def, 'fileImports').some((row) => Object.keys(row).length > 1);
-export const fileImportsOf = (def: unknown): readonly string[] =>
-  rows(def, 'fileImports').map((row) => String(row.entityId));
+export const fileImportsOf = (def: unknown): readonly string[] => [
+  ...new Set(rows(def, 'fileImports').map((row) => String(row.entityId))),
+];
 export const declaresFileImport = (def: unknown): boolean =>
   fileImportsOf(def).length > 0;
 
@@ -155,15 +165,116 @@ const BOOKED_ACTIONS = [
   'progress',
 ] as const;
 
+/** The parts of a design a type's rows are judged by, for one type at a time.
+ * One walk of the design serves every type and every entry: a change is applied
+ * in a sandbox with a limit, and a design has hundreds of types. */
+export type TypeDesigns = (entityId: string) => Json;
+export function typeDesigns(def: unknown): TypeDesigns {
+  const found = new Map<string, Record<string, Json[]>>();
+  const add = (entityId: string, section: string, row: Json) => {
+    if (!entityId) return;
+    const own = found.get(entityId) ?? {};
+    found.set(entityId, own);
+    (own[section] ??= []).push(row);
+  };
+  const entities = rows(def, 'entities');
+  const labels = new Map(entities.map((e) => [String(e.entityId), e]));
+  for (const row of entities) add(String(row.entityId), 'entities', row);
+  const ofField = new Map<string, string>();
+  for (const row of rows(def, 'fields')) {
+    ofField.set(String(row.fieldId), target(row.entity));
+    add(target(row.entity), 'fields', row);
+  }
+  for (const row of rows(def, 'relations')) {
+    const from = target(row.sourceEntity);
+    add(from, 'relations', row);
+    const to = labels.get(target(row.targetEntity));
+    if (to && target(row.targetEntity) !== from) add(from, 'entities', to);
+  }
+  const ofQuery = new Map<string, string>();
+  for (const row of rows(def, 'queries')) {
+    ofQuery.set(String(row.queryId), target(row.sourceEntity));
+    add(target(row.sourceEntity), 'queries', row);
+  }
+  for (const row of rows(def, 'surfaces'))
+    add(ofQuery.get(target(row.dataSource)) ?? '', 'surfaces', row);
+  const ofTransition = new Map<string, string>();
+  for (const row of rows(def, 'stateMachines')) {
+    add(target(row.entity), 'stateMachines', row);
+    for (const transition of rows(row, 'transitions'))
+      ofTransition.set(String(transition.transitionId), target(row.entity));
+  }
+  for (const row of rows(def, 'operations')) {
+    const effect = row.effect as Json | undefined;
+    add(
+      target(effect?.entity) ||
+        (ofTransition.get(target(effect?.transition)) ?? ''),
+      'operations',
+      row,
+    );
+  }
+  for (const section of WORKED_OUT)
+    for (const row of rows(def, section))
+      add(ofField.get(String(row.fieldId)) ?? '', section, row);
+  for (const section of BOOKED_SECTIONS)
+    for (const row of rows(def, section)) {
+      const own = [
+        ...new Set(
+          [
+            row.entityId,
+            target(row.entity),
+            row.openItemEntityId,
+            row.sourceTypeId,
+            row.sourceEntityId,
+          ].filter((id) => typeof id === 'string' && id !== ''),
+        ),
+      ] as string[];
+      for (const id of own) add(id, section, row);
+    }
+  for (const row of rows(def, 'documentGenerations'))
+    add(String(row.sourceEntityId), 'documentGenerations', row);
+  for (const row of rows(def, 'documentTemplateRevisions')) {
+    const text = JSON.stringify(row);
+    if (/"kind":"signature/u.test(text))
+      for (const id of new Set(
+        [...text.matchAll(/"([^"\\]*:entity\.[^"\\]+)"/gu)].map((m) => m[1]!),
+      ))
+        add(id, 'signedPapers', row);
+  }
+  const budget = JSON.stringify((def as Json | null)?.companyBudget ?? null);
+  return (entityId) => ({
+    ...found.get(entityId),
+    // The rows of a type whose figures a statement reads, and nothing posts.
+    ...(budget.includes(`"${entityId}"`) && { readAsFigures: true }),
+  });
+}
+const WORKED_OUT = [
+  'calculatedDisplayFields',
+  'derivedDecimals',
+  'derivedTotals',
+  'rollups',
+] as const;
+
 const PAPER =
   'its records are issued, signed, posted or counted, and a file never does that. Bring the names in from a file, and make each paper by hand';
 
 /** Null: a file can make these records. Otherwise why not, as part of a
  * sentence ("..., because it has no list of its own"). */
-export function fileImportRefusal(
+export const fileImportRefusal = (
   def: unknown,
   entityId: string,
-  /** Types that post are offered only with a step that posts them. */
+  step?: RowStep,
+): string | null => refusalIn(typeDesigns(def)(entityId), entityId, step);
+
+/**
+ * The door between a list and rows from outside. A type that is issued, posted
+ * or counted opens only with a step that the engine which books it offers for
+ * its new records (`rowStepsOf`), never with another step; nothing here goes by
+ * the name of a type or an engine.
+ */
+export function refusalIn(
+  def: Json,
+  entityId: string,
   step?: RowStep,
 ): string | null {
   const entity = rows(def, 'entities').find((e) => e.entityId === entityId);
@@ -181,6 +292,8 @@ export function fileImportRefusal(
   if (!name.startsWith('custom_') && !BUILT_IN_LISTS.has(name)) return PAPER;
   const own = (row: Json) =>
     row.entityId === entityId || target(row.entity) === entityId;
+  if (step && !rowStepOf(def, entityId, step.operationId))
+    return 'the chosen step is not offered for its new records';
   const actions = rows(def, 'operations').filter(
     (op) =>
       active(op) &&
@@ -231,18 +344,21 @@ export function fileImportRefusal(
 export function fileImportProblem(
   def: unknown,
 ): { readonly entityId: string; readonly message: string } | null {
+  const designs = typeDesigns(def);
   for (const one of fileImportDeclarations(def)) {
     const { entityId } = one;
-    const why = fileImportRefusal(def, entityId, stepOf(def, one));
+    const design = designs(entityId);
+    const step = stepOf(design, one);
+    const why = refusalIn(design, entityId, step);
     const problem = why
       ? `This list cannot take a file of records, because ${why}.`
-      : fileImportDesignProblem(def, one);
+      : designProblemIn(design, one);
     if (problem) return { entityId, message: problem };
   }
   return null;
 }
 
-const stepOf = (def: unknown, one: FileImportDeclaration) =>
+const stepOf = (def: Json, one: FileImportDeclaration) =>
   one.step && rowStepOf(def, one.entityId, one.step.operationId);
 
 /** A column a row may have: a field or link the ordinary form fills, or what
@@ -255,8 +371,14 @@ export interface FileImportColumnChoice {
   readonly required: boolean;
   readonly linkTo?: string;
 }
-export function fileImportColumns(
+export const fileImportColumns = (
   def: unknown,
+  entityId: string,
+  step?: RowStep,
+): readonly FileImportColumnChoice[] =>
+  columnsIn(typeDesigns(def)(entityId), entityId, step);
+export function columnsIn(
+  def: Json,
   entityId: string,
   step?: RowStep,
 ): readonly FileImportColumnChoice[] {
@@ -275,14 +397,9 @@ export function fileImportColumns(
         `${namespace!}:derived_state_field.${name!}`,
       ];
     }),
-    ...[
-      'calculatedDisplayFields',
-      'derivedDecimals',
-      'derivedTotals',
-      'rollups',
-    ]
-      .flatMap((key) => rows(def, key))
-      .map((row) => String(row.fieldId)),
+    ...WORKED_OUT.flatMap((key) => rows(def, key)).map((row) =>
+      String(row.fieldId),
+    ),
   ]);
   return [
     ...(step?.asks ?? []).map((ask) => ({
@@ -361,15 +478,19 @@ function linkLabels(def: unknown): (relation: Json) => string {
 }
 
 /** What does not hold together in what a company says of its rows, or null. */
-export function fileImportDesignProblem(
+export const fileImportDesignProblem = (
   def: unknown,
+  one: FileImportDeclaration,
+): string | null => designProblemIn(typeDesigns(def)(one.entityId), one);
+export function designProblemIn(
+  def: Json,
   one: FileImportDeclaration,
 ): string | null {
   const step = stepOf(def, one);
   if (one.step && !step)
     return 'Choose a step this record type offers for a new record.';
   const choices = new Map(
-    fileImportColumns(def, one.entityId, step).map((c) => [c.column, c]),
+    columnsIn(def, one.entityId, step).map((c) => [c.column, c]),
   );
   const named = one.columns?.map(({ column }) => column);
   const labels = (one.columns ?? []).map(({ column, label }) =>
@@ -423,24 +544,30 @@ export function fileImportDesignProblem(
   )
     return 'A column has one total.';
   if (one.same) {
-    const odd = one.same.columns.find(
-      (column) => !has(column) || column.startsWith(ASKED),
-    );
+    const odd = one.same.columns.find((column) => !has(column));
     if (odd !== undefined)
-      return `What makes two rows the same is one of the columns that a record keeps; ${label(odd)} is none.`;
+      return `What makes two rows the same is one of the columns; ${label(odd)} is none.`;
     if (new Set(one.same.columns).size !== one.same.columns.length)
       return 'Each column that makes two rows the same is named once.';
     if (one.same.then === 'replace') {
       if (step)
-        return 'A record that did a step is not replaced by a row: leave the step out, or refuse the row.';
+        return 'A record that did a step is not replaced by a row: leave the step out, or let the row be refused.';
       if (!editOf(def, one.entityId))
         return 'A row can replace a record only where a person can edit one.';
     }
   }
+  // Without it, the same list with another heading would be new records.
+  if (step?.posts) {
+    const key = [...new Set([...step.key, ...(one.same?.columns ?? [])])];
+    if (!one.same || key.length !== one.same.columns.length)
+      return `Each record is posted, so a row has to be known again when the list comes a second time: say that rows are the same when ${step.key.length ? `${step.key.map(label).join(' and ')} ${step.key.length === 1 ? 'agrees' : 'agree'}` : 'the columns agree that name one record'}.`;
+  }
+  if (def.readAsFigures && !one.same)
+    return 'Its rows are read as figures, and two rows for one place would be read as none: say which columns make two rows the same.';
   return null;
 }
 /** The type's own ordinary Edit. */
-export const editOf = (def: unknown, entityId: string): Json | undefined => {
+export const editOf = (def: Json, entityId: string): Json | undefined => {
   const found = rows(def, 'operations').filter(
     (op) =>
       active(op) &&
@@ -473,6 +600,7 @@ export interface BoundFileImport extends Omit<
   'columns' | 'step'
 > {
   readonly entityId: string;
+  readonly id?: string | undefined;
   readonly columns?: readonly BoundFileImportColumn[];
   readonly step?: RowStep;
   /** The type's own read right: who may see where a record came from. */
@@ -513,14 +641,20 @@ function companionOf(def: unknown, entityId: string) {
 }
 
 export const bindFileImports = (def: unknown): readonly BoundFileImport[] =>
+  bindWith(typeDesigns(def), def);
+const bindWith = (
+  designs: TypeDesigns,
+  def: unknown,
+): readonly BoundFileImport[] =>
   fileImportDeclarations(def).map((one) => {
     const { entityId, columns, step: _named, ...design } = one;
-    const step = stepOf(def, one);
+    const own = designs(entityId);
+    const step = stepOf(own, one);
     const labels = new Map(
-      fileImportColumns(def, entityId, step).map((c) => [c.column, c.label]),
+      columnsIn(own, entityId, step).map((c) => [c.column, c.label]),
     );
     const read = recordReadQuery(
-      { operations: rows(def, 'operations'), queries: rows(def, 'queries') },
+      { operations: rows(own, 'operations'), queries: rows(own, 'queries') },
       entityId,
     ) as Json | undefined;
     const companion = companionOf(def, entityId);
@@ -540,13 +674,22 @@ export const bindFileImports = (def: unknown): readonly BoundFileImport[] =>
     };
   });
 
-/** The declaration of one type in a pinned surface payload. */
-export const fileImportOf = (
+/** The entries of one type in a pinned surface payload, in their order. */
+export const fileImportsFor = (
   surfacePayload: unknown,
   entityId: string,
-): BoundFileImport | undefined =>
+): readonly BoundFileImport[] =>
   (
     surfacePayload as {
       readonly fileImports?: readonly BoundFileImport[];
     } | null
-  )?.fileImports?.find((one) => one.entityId === entityId);
+  )?.fileImports?.filter((one) => one.entityId === entityId) ?? [];
+/** One entry: the one of this ID, or a type's first. */
+export const fileImportOf = (
+  surfacePayload: unknown,
+  entityId: string,
+  id?: string,
+): BoundFileImport | undefined => {
+  const all = fileImportsFor(surfacePayload, entityId);
+  return id === undefined ? all[0] : all.find((one) => importIdOf(one) === id);
+};

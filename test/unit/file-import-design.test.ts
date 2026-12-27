@@ -105,9 +105,30 @@ test('a company says its columns, its total and what is the same', () => {
   assert.ok(!plain.includes(FILE_IMPORT_DESIGN_OPERATION_READER));
   // Said anew, and taken off: nothing of the first stays.
   assert.deepEqual(
-    authoredWith([...clinic(), takes(whole), takes({ title: 'Other' })])
-      .fileImports,
+    authoredWith([
+      ...clinic(),
+      takes(whole),
+      takes({ page: VACCINATION, title: 'Other' }),
+    ]).fileImports,
     [{ entityId: VACCINATION, title: 'Other' }],
+  );
+  // A second page of the same list, with a name and an ID of its own.
+  const id = `${NS}:fileimport.custom_vaccination_from_the_clinic_next_door`;
+  const second = takes({ title: 'From the clinic next door' });
+  const two = authoredWith([...clinic(), takes(whole), second]);
+  assert.deepEqual((two.fileImports as Json[])[1], {
+    entityId: VACCINATION,
+    id,
+    title: 'From the clinic next door',
+  });
+  assert.deepEqual(
+    authoredWith([
+      ...clinic(),
+      takes(whole),
+      second,
+      { kind: 'declareFileImport', entity: VACCINATION, take: false, page: id },
+    ]).fileImports,
+    design.fileImports,
   );
   assert.equal(
     authoredWith([
@@ -190,15 +211,26 @@ test('a type that posts is offered only with a step that posts', () => {
       [carry.operationId],
       'offered without a step that posts',
     );
+    const said = (more: Json) =>
+      fileImportProblem({ ...design, fileImports: [{ entityId, ...more }] })
+        ?.message ?? null;
+    assert.match(said({})!, /issued, signed, posted or counted/u);
+    const step = { operationId: carry.operationId };
+    // Without a key the same list under another heading would post twice.
+    assert.match(said({ step })!, /known again/u);
     assert.match(
-      fileImportProblem({ ...design, fileImports: [{ entityId }] })!.message,
-      /issued, signed, posted or counted/u,
+      said({
+        step,
+        same: { columns: ['asked.outstanding'], then: 'refuse' },
+      })!,
+      /known again/u,
+    );
+    assert.match(
+      said({ step, same: { columns: carry.key, then: 'replace' } })!,
+      /not replaced/u,
     );
     assert.equal(
-      fileImportProblem({
-        ...design,
-        fileImports: [{ entityId, step: { operationId: carry.operationId } }],
-      }),
+      said({ step, same: { columns: carry.key, then: 'refuse' } }),
       null,
     );
     // What the step writes is no column.
@@ -206,4 +238,32 @@ test('a type that posts is offered only with a step that posts', () => {
     assert.ok(columns.includes('asked.number'));
     assert.ok(!columns.some((one) => /_(?:total|balance|name)$/u.test(one)));
   }
+});
+
+test('one walk of the design, however many types it has', () => {
+  const base = authoredWith(clinic());
+  const walks = (types: number) => {
+    const entities = base.entities as Json[];
+    const design: Json = {
+      ...base,
+      entities: [
+        ...entities,
+        ...Array.from({ length: types }, (_, at) => ({
+          ...entities[0],
+          entityId: `${NS}:entity.custom_made_${String(at)}`,
+        })),
+      ],
+    };
+    let asked = 0;
+    fileImportOffers(
+      new Proxy(design, {
+        get(whole, key) {
+          asked++;
+          return Reflect.get(whole, key) as unknown;
+        },
+      }),
+    );
+    return asked;
+  };
+  assert.equal(walks(200), walks(10));
 });

@@ -20,6 +20,8 @@ export interface RowStepAsk {
   readonly currencyFieldId?: string;
   /** The fields of the record that take the same value when it is made. */
   readonly fills: readonly string[];
+  /** Where the record keeps it afterwards, to find it again. */
+  readonly keptIn?: string;
 }
 export interface RowStep {
   readonly kind: StepKind;

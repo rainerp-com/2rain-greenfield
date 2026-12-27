@@ -16,6 +16,9 @@ export const FILE_IMPORT_LIMITS = Object.freeze({
   bytes: 256 * 1024,
   /** What one whole-or-nothing write fits with room to spare (measured). */
   records: 100,
+  /** IMPORT-BOOKS-1: where the rows have a key, as those of a budget do: 25
+   * accounts for twelve months. */
+  keyedRecords: 300,
   columns: 64,
   /** The longest text a field holds is 4,000 characters. */
   cellBytes: 8 * 1024,
@@ -27,6 +30,8 @@ export interface FileImportTarget {
   readonly entityLabel: string;
   /** The record type's list, as the page offers it (never an authority). */
   readonly listQueryId: string;
+  /** Which page of the type's design; none: its first. */
+  readonly page?: string;
   /** Labels, choices and currencies of the ordinary form's fields. */
   readonly fields: readonly ImportField[];
 }
@@ -54,6 +59,32 @@ export interface FileImportFilled {
   /** The one figure all of them start at, when it is the same. */
   readonly each: string | null;
   readonly sum: string;
+}
+
+/** A total a person typed, beside the sum of every row of the list. */
+export interface FileImportTyped {
+  readonly label: string;
+  readonly currency: string | null;
+  readonly typed: string;
+}
+/** What a row changes on a record that is there. */
+export interface FileImportReplaced {
+  readonly row: number;
+  readonly name: string;
+  readonly changes: readonly {
+    readonly label: string;
+    readonly from: string;
+    readonly to: string;
+  }[];
+}
+/** Every row as it was read, for the person to read before the yes. */
+export interface FileImportRead {
+  readonly columns: readonly string[];
+  readonly rows: readonly {
+    readonly row: number;
+    readonly cells: readonly string[];
+    readonly replaces?: true;
+  }[];
 }
 
 export interface FileImportRefusedRow {
@@ -90,6 +121,8 @@ export type FileImportState = {
       readonly money: readonly string[];
       /** What the person said, per column. */
       readonly currencies?: readonly (string | null)[];
+      /** The numbers can be read two ways: the person says which. */
+      readonly asksStyle?: true;
       /** A person is a customer or a supplier by a role: which these are. */
       readonly kinds?: readonly {
         readonly optionId: string;
@@ -114,6 +147,10 @@ export type FileImportState = {
       readonly ignored: readonly string[];
       readonly totals: readonly FileImportTotal[];
       readonly filled?: readonly FileImportFilled[];
+      readonly typed?: readonly FileImportTyped[];
+      readonly replaces?: readonly FileImportReplaced[];
+      readonly read?: FileImportRead;
+      readonly notes?: readonly string[];
       /** Rows that are the same in every cell and not all added before. */
       readonly repeated: readonly (readonly number[])[];
       /** What the person said they are; unanswered, nothing can be added. */
@@ -134,6 +171,9 @@ export type FileImportState = {
       }[];
       readonly totals: readonly FileImportTotal[];
       readonly filled?: readonly FileImportFilled[];
+      readonly typed?: readonly FileImportTyped[];
+      /** How many records took what a row says. */
+      readonly replaced?: number;
       readonly refused?: readonly FileImportRefusedRow[];
       readonly givenBack?: FileImportGivenBack;
       /** What was made, for "Take this import back". */
@@ -155,6 +195,10 @@ export interface FileImportFile {
   readonly repeats?: 'each' | 'one';
   /** One per column: the currency the person said its amounts are in. */
   readonly currencies?: readonly (string | null)[];
+  /** How the numbers are written, where the file does not say it. */
+  readonly style?: 'dot' | 'comma';
+  /** The totals the person typed, by column. */
+  readonly typed?: Readonly<Record<string, string>>;
   /** What each of them is (customer, supplier), where the type has such roles. */
   readonly kinds?: readonly string[];
 }
@@ -202,6 +246,8 @@ export interface FileImportSummary {
   readonly by: string | null;
   readonly records: number;
   readonly returned: number;
+  /** Records that were there and took what a row says. */
+  readonly changed: number;
 }
 /** What one press of "Take this import back" did. */
 export interface FileImportReturn {
@@ -230,7 +276,7 @@ export interface RecordFileOrigin {
 
 export interface RecordFileImportGateway {
   /**
-   * Whether this record type has a create a file can fill (the List's link).
+   * Whether this record type has a create a file can fill (the List's links).
    * It reads nothing: the List already offers New only to who may create, and
    * every step below asks for the live right again.
    */

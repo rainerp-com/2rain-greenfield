@@ -187,6 +187,8 @@ export function equal(left: ExactDecimal, right: ExactDecimal): boolean {
   return rescale(left, scale) === rescale(right, scale);
 }
 
+export const negated = (value: ExactDecimal): ExactDecimal => negate(value);
+
 export const ZERO: ExactDecimal = Object.freeze({ units: 0n, scale: 0 });
 
 export function toDecimalString(value: ExactDecimal): string {

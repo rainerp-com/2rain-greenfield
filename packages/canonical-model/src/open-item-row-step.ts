@@ -85,6 +85,7 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
           kind: 'textFieldType',
           maximumLength: 120,
           fills: named ? [nameId] : [],
+          keptIn: item.numberFieldId,
         },
         {
           name: 'outstanding',

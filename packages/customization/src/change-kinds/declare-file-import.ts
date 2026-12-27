@@ -1,15 +1,16 @@
 import { z } from 'zod';
 import {
+  columnsIn,
   editOf,
   FILE_IMPORT_WORDS,
-  fileImportColumns,
   fileImportDeclarations,
-  fileImportRefusal,
+  importIdOf,
+  refusalIn,
+  typeDesigns,
   type FileImportColumnChoice,
   type FileImportDeclaration,
 } from '../../../canonical-model/src/file-import.js';
 import {
-  ASKED,
   rowStepOf,
   rowStepsOf,
   type RowStep,
@@ -19,13 +20,15 @@ import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
 /** A record type whose list rows can fill, once for each step the catalogue
- * offers for its new records; and, for one that takes them, taking that off. */
+ * offers for its new records; and each page there is, to change or take off. */
 export interface FileImportOffer {
   readonly entityId: string;
   readonly label: string;
   /** Its list takes rows now. */
   readonly taken: boolean;
-  /** Absent: this offer adds the part, or says it anew. */
+  /** The page this offer is about; absent, it adds one. */
+  readonly page?: string;
+  /** It takes that page off. */
   readonly off?: true;
   readonly step?: { readonly operationId: string; readonly label: string };
   readonly columns: readonly {
@@ -44,6 +47,8 @@ export const FileImportPatch = z.strictObject({
   kind: z.literal('declareFileImport'),
   entity: draftId,
   take: z.boolean(),
+  /** Which page is changed or taken off; none: a page is added. */
+  page: draftId.optional(),
   title: z.string().trim().min(1).max(FILE_IMPORT_WORDS.title).optional(),
   button: z.string().trim().min(1).max(FILE_IMPORT_WORDS.button).optional(),
   columns: z.array(draftId).max(40).optional(),
@@ -70,36 +75,53 @@ const kindOf = (choice: FileImportColumnChoice) =>
 export function fileImportOffers(
   definition: Readonly<Record<string, unknown>>,
 ): FileImportOffer[] {
-  const taken = new Map(
-    fileImportDeclarations(definition).map((one) => [one.entityId, one]),
-  );
+  const all = fileImportDeclarations(definition);
+  const designs = typeDesigns(definition);
   return ((definition.entities ?? []) as readonly Row[])
     .flatMap((entity): FileImportOffer[] => {
       const entityId = String(entity.entityId);
       const label = String(entity.label);
-      const now = taken.get(entityId);
-      const offer = (step?: RowStep): FileImportOffer => ({
+      const pages = all.filter((one) => one.entityId === entityId);
+      const design = designs(entityId);
+      const steps = [undefined, ...rowStepsOf(design, entityId)].filter(
+        (step) => !refusalIn(design, entityId, step),
+      );
+      const offer = (
+        step: RowStep | undefined,
+        now?: FileImportDeclaration,
+      ): FileImportOffer => ({
         entityId,
         label,
-        taken: now !== undefined,
+        taken: pages.length > 0,
+        ...(now && { page: importIdOf(now) }),
         ...(step && {
           step: { operationId: step.operationId, label: step.label },
         }),
-        columns: fileImportColumns(definition, entityId, step).map((c) => ({
+        columns: columnsIn(design, entityId, step).map((c) => ({
           column: c.column,
           label: c.label,
           is: kindOf(c),
         })),
-        ...(!step && editOf(definition, entityId) && { mayReplace: true }),
-        ...(now && now.step?.operationId === step?.operationId && { now }),
+        ...(!step && editOf(design, entityId) && { mayReplace: true }),
+        ...(now && { now }),
       });
       return [
-        ...[undefined, ...rowStepsOf(definition, entityId)]
-          .filter((step) => !fileImportRefusal(definition, entityId, step))
-          .map(offer),
-        ...(now
-          ? [{ entityId, label, taken: true, off: true as const, columns: [] }]
-          : []),
+        ...steps.map((step) => offer(step)),
+        ...pages.flatMap((now): FileImportOffer[] => [
+          offer(
+            steps.find((step) => step?.operationId === now.step?.operationId),
+            now,
+          ),
+          {
+            entityId,
+            label,
+            taken: true,
+            page: importIdOf(now),
+            off: true,
+            columns: [],
+            now,
+          },
+        ]),
       ];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
@@ -117,9 +139,11 @@ function designSentences(
   one: FileImportDeclaration,
 ): string[] {
   const type = labelIn(def, one.entityId);
-  const step = one.step && rowStepOf(def, one.entityId, one.step.operationId);
+  const design = typeDesigns(def)(one.entityId);
+  const step =
+    one.step && rowStepOf(design, one.entityId, one.step.operationId);
   const labels = new Map(
-    fileImportColumns(def, one.entityId, step).map((c) => [c.column, c.label]),
+    columnsIn(design, one.entityId, step).map((c) => [c.column, c.label]),
   );
   const own = new Map(one.columns?.map((c) => [c.column, c.label]));
   const name = (column: string) =>
@@ -146,7 +170,7 @@ function designSentences(
       : []),
     ...(one.same
       ? [
-          `A row with the ${names(one.same.columns)} of a “${type}” that is there ${one.same.then === 'replace' ? `replaces what stands on it: the page shows both values before the yes, and it takes the right to edit a “${type}”. Taking an import back does not bring the earlier value back` : 'is refused and named'}.`,
+          `A row with the ${names(one.same.columns)} of a “${type}” that is there ${one.same.then === 'replace' ? `replaces what stands on it: the page shows both values before the yes, and it takes the right to edit a “${type}”. Taking an import back does not bring the earlier value back` : 'is refused and named'}. The same list again, from a file or pasted, is known by them and brings nothing twice.`,
         ]
       : []),
     ...(step
@@ -167,11 +191,13 @@ export function fileImportSentences(
 ): string[] {
   const before = fileImportDeclarations(from);
   const after = fileImportDeclarations(to);
-  const at = (all: readonly FileImportDeclaration[], id: string) =>
-    all.find((one) => one.entityId === id);
+  const at = (
+    all: readonly FileImportDeclaration[],
+    of: FileImportDeclaration,
+  ) => all.find((one) => importIdOf(one) === importIdOf(of));
   return [
     ...after
-      .filter((one) => !at(before, one.entityId))
+      .filter((one) => !at(before, one))
       .flatMap((one) => [
         one.step
           ? `The list of “${labelIn(to, one.entityId)}” takes rows from a file or pasted from a spreadsheet: whoever may add one of them by hand, and may do the step below, can add up to 100 at once, after reading every row. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted.`
@@ -179,7 +205,7 @@ export function fileImportSentences(
         ...designSentences(to, one),
       ]),
     ...after.flatMap((one) => {
-      const old = at(before, one.entityId);
+      const old = at(before, one);
       return old && JSON.stringify(old) !== JSON.stringify(one)
         ? [
             `The list of “${labelIn(to, one.entityId)}” takes its rows in another way from now on. Records that came in before stay as they are.`,
@@ -188,7 +214,7 @@ export function fileImportSentences(
         : [];
     }),
     ...before
-      .filter((one) => !at(after, one.entityId))
+      .filter((one) => !at(after, one))
       .map(
         ({ entityId }) =>
           `The list of “${labelIn(from, entityId)}” no longer takes a file of records. The records stay; which file they came from stays stored and is no longer shown.`,
@@ -233,7 +259,7 @@ export const fileImportKind = defineChangeKind({
       ),
     ],
     guidance:
-      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting: an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: button (its text); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made). Repeating it says all of it anew. Publishing adds no permissions and changes no record.',
+      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting: an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: button (its text); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareFileImport',
@@ -253,6 +279,7 @@ export const fileImportKind = defineChangeKind({
         control: 'text',
         maxLength: FILE_IMPORT_WORDS.title,
         shown: (offer) => !offerOf(offer).off,
+        // Two pages of one list need two names.
         now: (offer) => offerOf(offer).now?.title ?? '',
       },
       {
@@ -333,8 +360,7 @@ export const fileImportKind = defineChangeKind({
         name: 'same',
         label: 'A row is the same as a record that is there when these agree',
         control: 'checkboxes',
-        options: (offer) =>
-          choices(offer, ({ column }) => !column.startsWith(ASKED)),
+        options: (offer) => choices(offer),
         chosen: (offer) => offerOf(offer).now?.same?.columns ?? [],
       },
       {
@@ -359,18 +385,23 @@ export const fileImportKind = defineChangeKind({
       },
     ],
     offerInput: (offer) => {
-      const { entityId, off, step } = offerOf(offer);
+      const { entityId, off, page, step } = offerOf(offer);
       return {
         entity: entityId,
         take: !off,
+        ...(page && { page }),
         ...(step && { step: step.operationId }),
       };
     },
     offerLabel: (offer) => {
-      const { label, off, taken, step } = offerOf(offer);
+      const { label, off, taken, step, page, now } = offerOf(offer);
+      const does = step ? `, and each does “${step.label}”` : '';
+      const which = now?.title ? ` (“${now.title}”)` : '';
       return off
-        ? `${label}: its list no longer takes a file`
-        : `${label}: ${taken ? 'change how its list takes a file' : 'its list takes a file of records'}${step ? `, and each does “${step.label}”` : ''}`;
+        ? `${label}: its list no longer takes a file${which}`
+        : page
+          ? `${label}: change how its list takes a file${which}${does}`
+          : `${label}: ${taken ? 'another page for rows from a file' : 'its list takes a file of records'}${does}`;
     },
     listed: true,
   },

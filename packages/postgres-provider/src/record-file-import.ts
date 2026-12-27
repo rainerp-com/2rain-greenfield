@@ -14,9 +14,11 @@ import {
   chosenFields,
   equal,
   IMPORT_FIELD_KINDS,
+  NUMERIC_KINDS,
   proposeColumns,
   sumAmounts,
   toDecimalString,
+  typedNumber,
   ZERO,
   type CellRefusal,
   type ExactDecimal,
@@ -24,6 +26,8 @@ import {
 } from '../../runtime/src/import-profile/plan.js';
 import {
   ISO_4217_CODES,
+  negated,
+  normalize,
   parseStoredNumber,
 } from '../../runtime/src/import-profile/exact-decimal.js';
 import {
@@ -32,6 +36,7 @@ import {
   type FileImportFile,
   type FileImportFilled,
   type FileImportGivenBack,
+  type FileImportReplaced,
   type FileImportState,
   type FileImportTarget,
   type FileImportTotal,
@@ -39,6 +44,7 @@ import {
 } from '../../runtime/src/record-file-import.js';
 import {
   fileImportOf,
+  importIdOf,
   type BoundFileImport,
 } from '../../canonical-model/src/file-import.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
@@ -95,6 +101,12 @@ import {
   type RecordWriterMode,
 } from './record-writer-transaction.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
+import {
+  comparedAs,
+  recordsOfKeys,
+  takenIds,
+  type KeyColumn,
+} from './row-matches.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { fileImportReturns } from './file-import-return.js';
@@ -133,12 +145,25 @@ interface Target {
     /** Null: a link, resolved by name and given to the create beside it. */
     readonly scalar: ScalarImportField | null;
   })[];
+  /** A currency field no column names takes what the person said for all. */
+  readonly currencies: readonly ImportField[];
+  /** The type's own Edit, where a row may replace what stands on a record and
+   * this person may do it by hand. */
+  readonly edit?: {
+    readonly operationId: string;
+    readonly confirmation: string;
+  };
 }
 interface Checked {
   readonly state: Extract<FileImportState, { stage: 'check' }>;
   /** Everything the person was shown and everything that would be written. */
   readonly terms: unknown;
-  readonly ids: readonly { readonly id: string; readonly row: number }[];
+  readonly ids: readonly {
+    readonly id: string;
+    readonly row: number;
+    /** What stood there before, for a record that a row changed. */
+    readonly before?: string;
+  }[];
 }
 type Links = (
   column: number,
@@ -178,7 +203,11 @@ export function recordFileImport(
     view: RequestRuntimeView,
     input: Omit<FileImportTarget, 'company'>,
   ) {
-    const part = fileImportOf(view.projections.surface.payload, input.entityId);
+    const part = fileImportOf(
+      view.projections.surface.payload,
+      input.entityId,
+      input.page,
+    );
     if (!part) return null;
     const creates = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -253,8 +282,20 @@ export function recordFileImport(
       )
     )
       return null;
-    return fields.length
-      ? { create, contract, part, fields: [...fields, ...links] }
+    if (!fields.length) return null;
+    const all = [...fields, ...links];
+    const currencies = all.filter(({ fieldId }) =>
+      all.some((field) => field.currencyFieldId === fieldId),
+    );
+    if (!part.columns)
+      return { create, contract, part, fields: all, currencies };
+    // The company's own columns, in its order and under its names.
+    const chosen = part.columns.flatMap(({ column, label, month }) => {
+      const field = all.find((one) => one.fieldId === column);
+      return field ? [{ ...field, label, ...(month && { month }) }] : [];
+    });
+    return chosen.length === part.columns.length
+      ? { create, contract, part, fields: chosen, currencies }
       : null;
   }
 
@@ -265,7 +306,7 @@ export function recordFileImport(
     assertRequestRuntimeView(view);
     const found = uuid.test(input.company) ? creating(view, input) : null;
     if (!found) throw new FileImportUnavailable();
-    const { create, contract, fields, part } = found;
+    const { create, contract, fields, part, currencies } = found;
     const owned = Boolean(contract.systemInput);
     const owner = owned ? input.company : null;
     const role =
@@ -322,23 +363,80 @@ export function recordFileImport(
       companyName,
       owned,
       part,
+      currencies,
+      ...(await editing(view, input, part, owner)),
       operationId: create.operationId,
       readBackQueryId: create.readBackQueryId,
       provisional: scalarCreateProvisional(contract.assignedFields),
       fields: fields.map((field) => ({
         ...field,
         formLabel: field.label,
-        label: labels.get(field.fieldId) ?? field.label,
+        label: part.columns
+          ? field.label
+          : (labels.get(field.fieldId) ?? field.label),
       })),
     };
   }
+
+  /** Only a row that replaces something asks for the right to edit. */
+  async function editing(
+    view: RequestRuntimeView,
+    input: FileImportTarget,
+    part: BoundFileImport,
+    owner: string | null,
+  ): Promise<Pick<Target, 'edit'>> {
+    if (part.same?.then !== 'replace') return {};
+    const [edit, ...more] = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).filter(
+      (o) =>
+        o.effect.kind === 'updateRecordEffect' &&
+        o.lifecycle === 'active' &&
+        o.effect.entity.targetId === input.entityId,
+    );
+    return edit &&
+      !more.length &&
+      (await operations.previewTaskEligibility(
+        view,
+        [edit.operationId],
+        owner,
+      )) === 'eligible'
+      ? {
+          edit: {
+            operationId: edit.operationId,
+            confirmation: edit.confirmation,
+          },
+        }
+      : {};
+  }
+
+  /** The columns whose values make two rows the same, or null: the whole row. */
+  const keyOf = (t: Target): readonly (KeyColumn & { column: string })[] | null =>
+    t.part.same?.columns.map((column) => {
+      const field = t.fields.find((f) => f.fieldId === column)!;
+      const asked = t.part.step?.asks.find((ask) => ask.column === column);
+      return {
+        column,
+        stored: asked?.keptIn ?? column,
+        as: field.month
+          ? ('month' as const)
+          : NUMERIC_KINDS.has(field.kind)
+            ? ('number' as const)
+            : field.kind === 'textFieldType'
+              ? ('text' as const)
+              : ('plain' as const),
+      };
+    }) ?? null;
 
   /** The whole read, plan included, off this thread and under a time limit. */
   const read = (file: FileImportFile, t: Target): Promise<FileRead> =>
     boundedFileRead({
       bytes: file.bytes,
-      limits: FILE_IMPORT_LIMITS,
+      limits: { ...FILE_IMPORT_LIMITS, records: rowsAtOnce(t.part) },
       fields: t.fields.map((field) => ({ ...field, scalar: undefined })),
+      filled: t.currencies.map(({ fieldId }) => fieldId),
+      ...(file.style ? { style: file.style } : {}),
+      ...acrossOf(t),
       ...(file.choices ? { choices: file.choices } : {}),
       ...(file.currencies ? { currencies: file.currencies } : {}),
     });

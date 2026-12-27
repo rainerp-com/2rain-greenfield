@@ -1,15 +1,24 @@
 import {
-  FILE_IMPORT_WORDS,
-  fileImportColumns,
+  columnsIn,
+  designProblemIn,
   fileImportDeclarations,
-  fileImportDesignProblem,
-  fileImportRefusal,
+  importIdOf,
+  refusalIn,
+  typeDesigns,
   type FileImportDeclaration,
   type FileImportDesign,
 } from '../../../canonical-model/src/file-import.js';
 import { rowStepOf } from '../../../canonical-model/src/row-step.js';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { type Json, type Outcome, list, refusal } from './shared.js';
+import {
+  type Json,
+  type Outcome,
+  list,
+  localOf,
+  namespaceOf,
+  refusal,
+  slug,
+} from './shared.js';
 
 type Patch = Extract<SingleCustomizationPatch, { kind: 'declareFileImport' }>;
 
@@ -44,7 +53,7 @@ function designOf(authored: Json, patch: Patch): FileImportDesign | string {
   if (patch.step && !step)
     return 'Choose a step this record type offers for a new record.';
   const labels = new Map(
-    fileImportColumns(authored, patch.entity, step || undefined).map((c) => [
+    columnsIn(authored, patch.entity, step || undefined).map((c) => [
       c.column,
       c.label,
     ]),
@@ -82,8 +91,9 @@ function designOf(authored: Json, patch: Patch): FileImportDesign | string {
   };
 }
 
-/** IMPORT-FILE-1: one entry in `fileImports`, added, said anew (IMPORT-BOOKS-1)
- * or taken off. No permission, action, field or stored value is written. */
+/** One entry in `fileImports`, added or taken off. No permission, action, field
+ * or stored value is written. A type may have several (IMPORT-BOOKS-1): each
+ * has its own ID, but the first keeps none, as it was stored before. */
 export function applyFileImport(authored: Json, patch: Patch): Outcome | null {
   const refuse = (sentence: string) =>
     refusal('CUSTOMIZE_FILE_IMPORT_INVALID', sentence);
@@ -94,32 +104,68 @@ export function applyFileImport(authored: Json, patch: Patch): Outcome | null {
     return refuse(`Choose a record type that is in use (${patch.entity}).`);
   const type = String(entity.label);
   const all = fileImportDeclarations(authored);
-  const now = all.find((one) => one.entityId === patch.entity);
-  const design = patch.take ? designOf(authored, patch) : {};
-  if (typeof design === 'string') return refuse(design);
-  const next: FileImportDeclaration = { entityId: patch.entity, ...design };
-  if (patch.take && now && JSON.stringify(now) === JSON.stringify(next))
-    return refuse(`The list of “${type}” already takes a file of records.`);
-  if (!patch.take && !now)
-    return refuse(`The list of “${type}” does not take a file of records.`);
-  if (patch.take) {
-    const why = fileImportRefusal(
-      authored,
-      patch.entity,
-      design.step && rowStepOf(authored, patch.entity, design.step.operationId),
-    );
-    if (why)
+  const own = all.filter((one) => one.entityId === patch.entity);
+  const named =
+    patch.page === undefined
+      ? patch.take
+        ? undefined
+        : (own.find((one) => one.id === undefined) ??
+          (own.length === 1 ? own[0] : undefined))
+      : own.find((one) => importIdOf(one) === patch.page);
+  if (patch.page !== undefined && !named)
+    return refuse(`“${type}” has no such page for rows.`);
+  if (!patch.take) {
+    if (!named)
       return refuse(
-        `The list of “${type}” cannot take a file of records, because ${why}.`,
+        own.length
+          ? `“${type}” has several pages for rows. Say which one goes.`
+          : `The list of “${type}” does not take a file of records.`,
       );
-    const problem = fileImportDesignProblem(authored, next);
-    if (problem) return refuse(problem);
+    return keep(
+      authored,
+      all.filter((one) => one !== named),
+    );
   }
-  const rest = all.filter((one) => one.entityId !== patch.entity);
-  const kept = patch.take ? [...rest, next] : rest;
-  if (kept.length) authored.fileImports = kept;
+  const parts = typeDesigns(authored)(patch.entity);
+  const step =
+    (patch.step && rowStepOf(parts, patch.entity, patch.step)) || undefined;
+  const why = refusalIn(parts, patch.entity, step);
+  if (why)
+    return refuse(
+      `The list of “${type}” cannot take a file of records, because ${why}.`,
+    );
+  const design = designOf(parts, patch);
+  if (typeof design === 'string') return refuse(design);
+  if (!named && own.length && !design.title)
+    return refuse(
+      `The list of “${type}” already takes a file of records. Give another page a name of its own.`,
+    );
+  const id = named
+    ? named.id
+    : own.length
+      ? `${namespaceOf(authored)}:fileimport.${localOf(patch.entity)}_${slug(design.title!)}`
+      : undefined;
+  const next: FileImportDeclaration = {
+    entityId: patch.entity,
+    ...(id !== undefined && { id }),
+    ...design,
+  };
+  const others = own.filter((one) => one !== named);
+  if (others.some((one) => importIdOf(one) === importIdOf(next)))
+    return refuse(`“${type}” has a page called “${design.title!}” already.`);
+  if (others.some((one) => one.title === next.title))
+    return refuse('Two pages of one list need two names.');
+  if (named && JSON.stringify(named) === JSON.stringify(next))
+    return refuse(`This page of “${type}” says all of that already.`);
+  const problem = designProblemIn(parts, next);
+  if (problem) return refuse(problem);
+  return keep(
+    authored,
+    named ? all.map((one) => (one === named ? next : one)) : [...all, next],
+  );
+}
+function keep(authored: Json, all: readonly FileImportDeclaration[]): null {
+  if (all.length) authored.fileImports = all;
   else delete authored.fileImports;
   return null;
 }
-
-export { FILE_IMPORT_WORDS };

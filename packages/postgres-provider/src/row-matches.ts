@@ -1,0 +1,137 @@
+import type { PoolClient } from 'pg';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+
+/**
+ * IMPORT-BOOKS-1: the records that are there already for the rows of a list, by
+ * the columns a company says make two rows the same. Asked inside the writing
+ * transaction and under the lock of its record type, so that two people with
+ * one list are seen in order. It answers IDs only: whether the person may see
+ * one is asked of the ordinary read, by the caller.
+ */
+export interface KeyColumn {
+  /** The field or link of the record that keeps it. */
+  readonly stored: string;
+  readonly as: 'text' | 'number' | 'month' | 'plain';
+}
+/** The same word whatever spaces, capitals and unseen characters it has. */
+export const foldedKey = (text: string): string =>
+  text
+    .normalize('NFC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .toLowerCase();
+
+const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+
+function columnOf(
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  stored: string,
+): string {
+  const entity = storage.entities.find((e) => e.entityId === entityId)!;
+  const name =
+    entity.columns.find((c) => c.canonicalFieldId === stored)?.physicalName ??
+    entity.derivedStateFields?.find((d) => d.fieldId === stored)
+      ?.physicalName ??
+    storage.relations.find(
+      (r) => r.relationId === stored && r.sourceEntityId === entityId,
+    )?.relationColumn.physicalName;
+  if (!name) throw new Error('A column of a list has no place in its record');
+  return 'r.' + quoted(name);
+}
+
+/** How a row's own cell, as it is read, is compared. */
+export function comparedAs(as: KeyColumn['as'], cell: string): string {
+  if (as === 'text') return foldedKey(cell);
+  if (as === 'month') return cell.slice(0, 7);
+  if (as === 'number') {
+    const [whole, part = ''] = cell.split('.') as [string, string?];
+    const short = part.replace(/0+$/u, '');
+    return short ? `${whole}.${short}` : whole;
+  }
+  return cell;
+}
+
+/** The live records of each key; a key nobody has is not in the answer. */
+export async function recordsOfKeys(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  of: {
+    readonly entityId: string;
+    readonly company: string | null;
+    readonly columns: readonly KeyColumn[];
+    /** Records in one of these stages are undone for good. */
+    readonly gone?: {
+      readonly fieldId: string;
+      readonly values: readonly string[];
+    };
+  },
+  wanted: ReadonlySet<string>,
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const entity = storage.entities.find((e) => e.entityId === of.entityId)!;
+  const id = 'r.' + quoted(entity.recordIdentity.column);
+  const columns = of.columns.map(({ stored, as }) => {
+    const column = columnOf(storage, of.entityId, stored);
+    return as === 'number'
+      ? `trim_scale(${column}::numeric)::text`
+      : as === 'month'
+        ? `to_char(${column}::date,'YYYY-MM')`
+        : `${column}::text`;
+  });
+  // Every column but words is looked for as it is; words are compared here,
+  // where spaces, capitals and unseen characters count for nothing.
+  const values: unknown[] = [
+    entity.legalEntity ? of.company : null,
+    of.gone ? of.gone.values : null,
+  ];
+  const keys = [...wanted].map((key) => JSON.parse(key) as string[]);
+  const asked = of.columns.flatMap(({ as }, at) => {
+    if (as === 'text') return [];
+    values.push([...new Set(keys.map((key) => key[at]!))]);
+    return [`AND ${columns[at]!} = ANY ($${String(values.length)}::text[])`];
+  });
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string; key: (string | null)[] }>(
+      `SELECT ${id}::text AS id, ARRAY[${columns.join(',')}] AS key
+         FROM north_star_module.${quoted(entity.physicalTableName)} r
+        WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+          AND r.environment_id = north_star_internal.trusted_environment_id()
+          AND r.${quoted(entity.archive.archivedAtColumn)} IS NULL
+          AND ${entity.legalEntity && of.company ? `r.${quoted(entity.legalEntity.column)} = $1::uuid` : '$1::text IS NULL'}
+          ${of.gone ? `AND ${columnOf(storage, of.entityId, of.gone.fieldId)}::text <> ALL ($2::text[])` : 'AND $2::text[] IS NULL'}
+          ${asked.join(' ')}`,
+      values,
+    ),
+  );
+  const found = new Map<string, string[]>();
+  for (const row of rows) {
+    const key = JSON.stringify(
+      row.key.map((value, at) => comparedAs(of.columns[at]!.as, value ?? '')),
+    );
+    if (wanted.has(key)) found.set(key, [...(found.get(key) ?? []), row.id]);
+  }
+  return found;
+}
+
+/** Which of these IDs a record of the type has already, archived ones too. */
+export async function takenIds(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const entity = storage.entities.find((e) => e.entityId === entityId)!;
+  const id = quoted(entity.recordIdentity.column);
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string }>(
+      `SELECT ${id}::text AS id FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+          AND ${id} = ANY($1::uuid[])`,
+      [ids],
+    ),
+  );
+  return new Set(rows.map((row) => row.id));
+}
