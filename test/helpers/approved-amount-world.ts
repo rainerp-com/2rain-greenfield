@@ -42,6 +42,8 @@ import {
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { withStaffOwner } from './staff-role-assignment.js';
 
+const LOCATION = '71000000-0000-4000-8000-000000000021';
+
 export type Run = <T>(
   work: (view: RequestRuntimeView) => Promise<T>,
 ) => Promise<T>;
@@ -78,6 +80,15 @@ export interface ApprovedAmountWorld {
   approve(operation: string, of: string, id: string): Promise<void>;
   /** A record as an older version left it: written past every check. */
   before(of: string, id: string, name: string, value: string): Promise<void>;
+  /** So many of an order's line arrive, without a cost. */
+  receive(
+    order: string,
+    line: string,
+    item: string,
+    quantity: string,
+  ): Promise<void>;
+  /** "Close open remainder" of an order's line. */
+  closeRest(line: string): Promise<string>;
   history(of: string, id: string): Promise<readonly RecordApprovalRequest[]>;
   /** The request of this record that waits now. */
   waiting(id: string): Promise<{ readonly id: string; readonly role: string }>;
@@ -304,6 +315,48 @@ export async function withApprovedAmounts(
                 );
                 assert.equal(written.rowCount, 1);
               },
+              async receive(order, line, item, quantity) {
+                const receipt = await world.create(
+                  'goods_receipt',
+                  {
+                    state: `${NS}:option.goods_receipt_state_draft`,
+                    kind: `${NS}:option.goods_receipt_kind_initial`,
+                    effective_at: new Date().toISOString(),
+                    location_id: LOCATION,
+                    reason_code: 'RECEIVE',
+                    reason_narrative: 'Part of it',
+                  },
+                  { order },
+                );
+                await world.create(
+                  'goods_receipt_line',
+                  {
+                    line_number: '1',
+                    item_id: item,
+                    quantity,
+                    unit_id: 'EA',
+                    cost_status: `${NS}:option.goods_receipt_line_cost_status_absent`,
+                    unit_cost: null,
+                    currency: null,
+                    reversal_of_movement_id: null,
+                  },
+                  { receipt: receipt.recordId, order_line: line },
+                );
+                assert.equal(
+                  await press(
+                    'goods_receipt_post',
+                    'goods_receipt',
+                    receipt.recordId,
+                  ),
+                  'succeeded',
+                );
+              },
+              closeRest: async (line) =>
+                invoke(manager, 'purchase_order_line_amend', {
+                  recordId: line,
+                  expectedRevision: await revision('purchase_order_line', line),
+                  arguments: { reason: 'The rest is not coming' },
+                }),
               history: (of, id) =>
                 manager((view) =>
                   runtime.recordApprovals.history(view, {

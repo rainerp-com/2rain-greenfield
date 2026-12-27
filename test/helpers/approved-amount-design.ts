@@ -95,6 +95,7 @@ export const design: readonly (readonly object[])[] = [
     link(VISIT, 'Rate', RATE),
     link(TRIP, 'Visit', VISIT),
     link(ORDER, 'Estimate', EST),
+    link(ORDER, 'Purchase', PO),
   ],
   [
     lifecycle(EST),
@@ -148,6 +149,24 @@ export const design: readonly (readonly object[])[] = [
           { from: field(`${EST}_amount`), to: field(`${ORDER}_price`) },
         ],
         repeat: 'once',
+      },
+    },
+    {
+      kind: 'declareDocumentGeneration',
+      schemaVersion: 'v6',
+      label: 'Make delivery',
+      source: entity(PO),
+      target: {
+        kind: 'create',
+        entity: entity(ORDER),
+        backLink: relation(`${ORDER}_purchase`),
+        header: [
+          {
+            from: field(`${PO}_supplier_reference`),
+            to: field(`${ORDER}_name`),
+          },
+        ],
+        repeat: 'eachPress',
       },
     },
     approval(EST),
