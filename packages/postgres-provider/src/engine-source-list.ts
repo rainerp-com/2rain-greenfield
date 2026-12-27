@@ -273,7 +273,9 @@ export function createSourceListReader(options: {
               )
                 return null;
               await client.query(
-                "SELECT set_config('statement_timeout',$1,true)",
+                // A statement of an engine is never compiled, as its own reads
+                // are not: a page is read once.
+                "SELECT set_config('statement_timeout',$1,true), set_config('jit','off',true)",
                 [
                   String(
                     Math.min(REPORT_READER_POLICY.statementMs, remaining()),

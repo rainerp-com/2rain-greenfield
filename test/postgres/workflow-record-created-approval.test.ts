@@ -27,7 +27,13 @@ import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workfl
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import {
+  AUTOMATIONS,
+  AUTOMATIONS_SOURCE,
+} from '../../packages/canonical-model/src/automation-source.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
+import { readSourceView } from '../helpers/source-lists.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -306,6 +312,13 @@ test(
             ],
           );
 
+          // SOURCES-MORE-1: the same plans as rows of a list the company makes.
+          const offered = (await service.targets()).lists.find(
+            ({ surfaceId }) => surfaceId === AUTOMATIONS_SOURCE,
+          )?.ofSource?.ready?.[0];
+          assert.ok(offered, 'Customize offers no list of waiting plans');
+          await activate(offered.patches[0]);
+
           const otherCompany = randomUUID();
           await world.invoke('legal_entity_create', {
             recordId: otherCompany,
@@ -418,6 +431,33 @@ test(
               [waiting],
             )
           ).rows[0]!;
+          const planned = async (company: string) =>
+            (
+              await readSourceView(
+                runtime.queryGateway,
+                await gateways.loadView(operator),
+                `${NS}:surface.custom_automations_that_wait_list`,
+                'Waiting for a yes',
+                company,
+              )
+            ).rows.map(({ rowId, recordId, values, text }) => [
+              rowId,
+              recordId,
+              values[AUTOMATIONS.what],
+              text[AUTOMATIONS.by],
+            ]);
+          // It is to make a record, so there is none to open yet.
+          assert.deepEqual(await planned(otherCompany), [
+            [waiting, undefined, followCreate, 'follow-up-approval'],
+          ]);
+          assert.deepEqual(await planned(COMPANY), []);
+          const { asked } = await oneListAway({
+            admin: pool,
+            gateway: runtime.queryGateway,
+            run: async (work) => work(await gateways.loadView(operator)),
+            company: otherCompany,
+          });
+          assert.deepEqual(asked, ['northstar.automations:source.waiting']);
           const worklist = (runId = waiting) =>
             withTrustedRequestTransaction(
               runtimePool,

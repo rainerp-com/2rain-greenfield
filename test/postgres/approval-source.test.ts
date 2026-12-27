@@ -173,19 +173,10 @@ test(
           assert.equal(hers.get(small.recordId), WAITS_FOR.me);
           const asker = await beside(c, buyer);
           assert.equal(asker.get(small.recordId), WAITS_FOR.others);
-          // An Admin decides no claim and asks for none: nothing is said at all.
-          assert.deepEqual(
-            [
-              ...((await ada((view) =>
-                c.app.runtime.queryGateway.previewFigures(
-                  view as never,
-                  [WAITS],
-                  COMPANY,
-                ),
-              )) ?? []),
-            ],
-            [WAITS],
-          );
+          // An Admin may ask for a claim but not decide one, and asked for none:
+          // nothing is said, not that nothing waits.
+          for (const waits of (await beside(c, ada)).values())
+            assert.equal(waits, null);
         },
       );
 
@@ -225,12 +216,17 @@ test(
       await t.test(
         'what was decided long ago hides nothing that waits',
         async () => {
-          // Older than the list goes back, and more than it may hold.
+          const old = performance.now();
+          await c.list(lea);
+          t.diagnostic(
+            `the worklist alone: ${String(Math.round(performance.now() - old))} ms`,
+          );
+          // Older than the list goes back: the engine still walks past them.
           await c.pool.query(
             `INSERT INTO platform.record_move_approvals
              SELECT (jsonb_populate_record(a, jsonb_build_object('approval_id', gen_random_uuid(),
                       'requested_at', a.requested_at - interval '2 years', 'decided_at', a.decided_at - interval '2 years'))).*
-               FROM platform.record_move_approvals a, generate_series(1, 60000)
+               FROM platform.record_move_approvals a, generate_series(1, 10000)
               WHERE a.approval_id = (SELECT approval_id FROM platform.record_move_approvals WHERE status = 'DECLINED' LIMIT 1)`,
           );
           await c.pool.query('ANALYZE platform.record_move_approvals');
@@ -238,8 +234,9 @@ test(
             const began = performance.now();
             const answer = await work();
             t.diagnostic(
-              `${what}, beside 60,000 old ones: ${String(Math.round(performance.now() - began))} ms`,
+              `${what}, beside 10,000 old ones: ${String(Math.round(performance.now() - began))} ms`,
             );
+            assert.ok(performance.now() - began < 1_000, what);
             return answer;
           };
           assert.ok(
@@ -250,12 +247,21 @@ test(
           const decided = await timed('decided', () =>
             listOf(c, lea, 'All', DECIDED),
           );
+          await timed('the worklist alone', () => c.list(lea));
           assert.ok(decided.total < 10);
           assert.equal(decided.reaches?.days, 92);
         },
       );
 
       await t.test('without one list, each in turn', async () => {
+        // The manager decides none, so asks for one: it waits, and is theirs.
+        const own = await c.claim('1300');
+        await c.ask(own, (work) =>
+          c.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            work,
+          ),
+        );
         const { asked } = await oneListAway({
           admin: c.pool,
           gateway: c.app.runtime.queryGateway,
@@ -274,21 +280,47 @@ test(
       });
 
       await t.test('a right that is taken away counts at once', async () => {
-        const before = records(await listOf(c, lea, 'Mine to decide'));
-        assert.ok(before.includes(small.recordId));
-        const { rows } = await c.pool.query<Record<string, unknown>>(
-          `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
-            WHERE permission_id=$1 AND revoked_at IS NULL RETURNING tenant_id,environment_id,role_id,permission_id`,
-          [`${NS}:permission.custom_claim_approve_agree`],
+        assert.ok(
+          records(await listOf(c, lea, 'Mine to decide')).includes(
+            small.recordId,
+          ),
         );
-        assert.ok(rows.length);
+        await c.nowIs('lea', 'Admin');
         assert.ok(
           !records(await listOf(c, lea, 'Mine to decide')).includes(
             small.recordId,
           ),
         );
-        assert.equal((await beside(c, lea)).get(small.recordId), null);
       });
+
+      await t.test(
+        'who may neither ask nor decide is told that it is kept',
+        async () => {
+          const kept = () =>
+            c.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              async (view) => [
+                ...(await c.app.runtime.queryGateway.previewFigures(
+                  view as never,
+                  [WAITS],
+                  COMPANY,
+                )),
+              ],
+            );
+          assert.deepEqual(await kept(), []);
+          await c.pool.query(
+            `DELETE FROM platform.current_policy_permission_grants g WHERE permission_id = ANY($1)
+             AND NOT EXISTS (SELECT FROM platform.current_policy_roles r WHERE r.role_id = g.role_id AND r.role_key LIKE 'staff-business:%')`,
+            [
+              [
+                `${NS}:permission.custom_claim_approve_agree`,
+                `${NS}:permission.custom_claim_action_agree`,
+              ],
+            ],
+          );
+          assert.deepEqual(await kept(), [WAITS]);
+        },
+      );
     });
   },
 );

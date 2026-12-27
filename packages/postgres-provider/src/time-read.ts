@@ -40,6 +40,16 @@ const hoursOf = (seconds: string) =>
 const LEFT_OUT = sqlText(
   'Some time of this day is not shown here: it is on a record or in a company you may not see here, or on a record that was archived.',
 );
+/** What of each day was on jobs, and the days that hold time which is not told.
+ * Two clocks at one time count once. */
+const INSIDE_A_DAY = `on_jobs AS MATERIALIZED (
+    SELECT t.entry_id, range_agg(tstzrange(greatest(j.started_at, t.started_at), least(j.counted_to, t.counted_to))) AS parts
+      FROM time_all t JOIN time_all j ON j.principal_id = t.principal_id
+     WHERE t.is_day AND NOT j.is_day AND j.started_at < t.counted_to AND j.counted_to > t.started_at
+     GROUP BY t.entry_id),
+  unknown AS MATERIALIZED (
+    SELECT DISTINCT t.entry_id FROM time_all t JOIN elsewhere s ON s.principal_id = t.principal_id
+     WHERE t.is_day AND s.started_at < t.counted_to AND s.counted_to > t.started_at)`;
 const permissionOf = (view: RequestRuntimeView, queryId: string) =>
   registeredQueryFromPinnedView(view, queryId)!.permissionId;
 
@@ -115,8 +125,8 @@ registerEngineSourceReader({
         sourceId === TIME_SOURCES.entries
           ? 'SELECT NULL AS nobody WHERE false'
           : `SELECT s.* FROM north_star_internal.time_spans_of(ARRAY(SELECT DISTINCT principal_id FROM time_all), ${since}) s
-              WHERE NOT EXISTS (SELECT FROM time_all j WHERE j.entry_id = s.entry_id${sourceId === TIME_SOURCES.days ? ' AND j.is_live' : ''})`
-      })`;
+              WHERE s.entry_id NOT IN (SELECT j.entry_id FROM time_all j${sourceId === TIME_SOURCES.days ? ' WHERE j.is_live' : ''})`
+      })${sourceId === TIME_SOURCES.shifts ? `, ${INSIDE_A_DAY}` : ''}`;
     const mine = `COALESCE(t.principal_id = ${me}::uuid, false) AS mine`;
     const marks = `(SELECT string_agg(m, ' · ' ORDER BY n) FROM (
         SELECT m, n FROM jsonb_array_elements_text(t.marks) WITH ORDINALITY AS a(m, n)
@@ -171,7 +181,7 @@ registerEngineSourceReader({
                   CASE WHEN bool_and(t.ended_at IS NOT NULL) THEN max(t.ended_at) END AS ends,
                   ${hoursOf('COALESCE(sum(t.seconds), 0)::bigint')} AS hours,
                   count(*) AS entries, bool_or(t.state = 'open') AS running,
-                  CASE WHEN EXISTS (SELECT FROM elsewhere s WHERE s.principal_id = t.principal_id AND s.work_day = t.work_day) THEN ${LEFT_OUT} END AS left_out
+                  CASE WHEN (t.principal_id, t.work_day) IN (SELECT s.principal_id, s.work_day FROM elsewhere s) THEN ${LEFT_OUT} END AS left_out
              FROM time_all t WHERE t.is_live AND NOT t.is_day AND t.work_day >= ${since}
             GROUP BY t.principal_id, t.work_day`,
           {
@@ -191,22 +201,17 @@ registerEngineSourceReader({
           `SELECT t.entry_id::text AS row_id, ${onRecord}, t.person_name AS person, ${mine},
                   t.work_day AS day, t.started_at AS begins, t.ended_at AS ends,
                   ${hoursOf('d.length')} AS hours,
-                  CASE WHEN k.known THEN ${hoursOf('d.on_jobs')} END AS on_jobs,
-                  CASE WHEN k.known THEN ${hoursOf('d.length')} - ${hoursOf('d.on_jobs')} END AS on_no_job,
-                  t.state = 'open' AS running, CASE WHEN NOT k.known THEN ${LEFT_OUT} END AS left_out, ${marks}
+                  CASE WHEN d.known THEN ${hoursOf('d.on_jobs')} END AS on_jobs,
+                  CASE WHEN d.known THEN ${hoursOf('d.length')} - ${hoursOf('d.on_jobs')} END AS on_no_job,
+                  t.state = 'open' AS running, CASE WHEN NOT d.known THEN ${LEFT_OUT} END AS left_out, ${marks}
              FROM time_all t
+             LEFT JOIN on_jobs o ON o.entry_id = t.entry_id
             CROSS JOIN LATERAL (
               SELECT extract(epoch FROM t.counted_to - t.started_at)::bigint AS length,
                      COALESCE((SELECT sum(extract(epoch FROM upper(part) - lower(part)))::bigint
-                        FROM unnest((SELECT range_agg(tstzrange(greatest(j.started_at, t.started_at), least(j.counted_to, t.counted_to)))
-                                       FROM time_all j
-                                      WHERE NOT j.is_day AND j.principal_id = t.principal_id
-                                        AND j.started_at < t.counted_to AND j.counted_to > t.started_at)) AS part), 0) AS on_jobs) d
-            CROSS JOIN LATERAL (
-              -- Every time inside the day has to be known, or "on no job" is not so.
-              SELECT NOT EXISTS (SELECT FROM elsewhere s
-                       WHERE s.principal_id = t.principal_id
-                         AND s.started_at < t.counted_to AND s.counted_to > t.started_at) AS known) k
+                                 FROM unnest(o.parts) AS part), 0) AS on_jobs,
+                     -- Every time inside the day has to be known, or "on no job" is not so.
+                     t.entry_id NOT IN (SELECT u.entry_id FROM unknown u) AS known) d
             WHERE t.is_live AND t.is_day AND t.work_day >= ${since}${records ? ` AND t.record_id = ANY(${bind(records)}::uuid[])` : ''}`,
           {
             ...shared,

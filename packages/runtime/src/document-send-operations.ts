@@ -10,11 +10,13 @@ import {
   DOCUMENT_SEND_CAPABILITY,
   DOCUMENT_SEND_LABEL,
   DOCUMENT_SEND_SUFFIX,
-  issuedStates,
-  paperSentByUs,
   type DocumentSendAction,
   type DocumentSendOperationBinding,
 } from '../../canonical-model/src/document-send.js';
+import {
+  issuedStates,
+  paperSentByUs,
+} from '../../canonical-model/src/issued-paper.js';
 import { sharedNameFieldIds } from '../../canonical-model/src/shared-names.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import type {

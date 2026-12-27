@@ -360,6 +360,7 @@ export * from './ready-source.js';
 export * from './time-source.js';
 export * from './paper-source.js';
 export * from './approval-source.js';
+export * from './automation-source.js';
 export * from './engines-in-use.js';
 export * from './repeat-months-source.js';
 export * from './billing-rhythm.js';

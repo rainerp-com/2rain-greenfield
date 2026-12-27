@@ -67,6 +67,7 @@ import './links-again-read.js';
 import './time-read.js';
 import './paper-read.js';
 import './approval-read.js';
+import './automation-read.js';
 import './ready-to-bill-read.js';
 import './repeat-months-read.js';
 import { createSourceListReader } from './engine-source-list.js';

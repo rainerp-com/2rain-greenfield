@@ -1147,6 +1147,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.open_item_receipt_cost',
       'platform.booking_moments_for_records',
       'platform.time_seconds_for_records',
+      'north_star_internal.time_entries_read',
       // They read the definition of a workflow, not who is calling.
       'north_star_internal.workflow_condition_source',
       'platform.workflow_date_occurrence',

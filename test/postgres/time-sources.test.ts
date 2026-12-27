@@ -323,4 +323,85 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
       timeFigureId(JOB_ID),
     ]);
   });
+
+  await t.test(
+    '10,000 entries cost no more statements than three',
+    async () => {
+      /** The quickest of three, and the fewest transactions: the application's
+       * own workers look at the same database now and then. */
+      const cost = async (work: () => Promise<unknown>) => {
+        const commits = async () => {
+          await new Promise((done) => setTimeout(done, 1_100));
+          const { rows } = await w.admin.query<{ n: string }>(
+            'SELECT xact_commit + xact_rollback AS n FROM pg_stat_database WHERE datname = current_database()',
+          );
+          return Number(rows[0]!.n);
+        };
+        let [ms, transactions] = [Infinity, Infinity];
+        for (let n = 0; n < 3; n += 1) {
+          const before = await commits();
+          const began = performance.now();
+          await work();
+          ms = Math.min(ms, Math.round(performance.now() - began));
+          transactions = Math.min(transactions, (await commits()) - before);
+        }
+        return { ms, transactions };
+      };
+      const page = () => read('entries', 'Everybody');
+      await page();
+      const few = await cost(page);
+      // 40 people, an hour each on the same record and a day around it: 10,000
+      // jobs and 3,200 days, over the last 80 days.
+      const template = async (day: boolean) =>
+        (
+          await w.admin.query<{ id: string }>(
+            "SELECT entry_id AS id FROM platform.time_entry_heads WHERE is_day = $1 AND state = 'closed' LIMIT 1",
+            [day],
+          )
+        ).rows[0]!.id;
+      const [job, day] = [await template(false), await template(true)];
+      const client = await w.admin.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL session_replication_role='replica'");
+        await client.query(
+          `CREATE TEMP TABLE people ON COMMIT DROP AS SELECT n, gen_random_uuid() AS id FROM generate_series(0, 39) n;
+         INSERT INTO platform.staff_accounts SELECT (jsonb_populate_record(a, jsonb_build_object('principal_id', p.id, 'display_name', 'Hand ' || p.n,
+            'user_handle', '\\x' || md5(p.id::text) || md5(p.id::text)))).*
+           FROM people p, platform.staff_accounts a WHERE a.principal_id = '${w.ana.principal}';
+         CREATE TEMP TABLE more ON COMMIT DROP AS
+           SELECT gen_random_uuid() AS id, p.id AS person, '${job}'::uuid AS of_entry, d.begins + make_interval(mins => 90 * (g.n / 3200)) AS began, interval '1 hour' AS long
+             FROM generate_series(0, 9999) AS g(n) JOIN people p ON p.n = g.n % 40
+            CROSS JOIN LATERAL (SELECT date_trunc('day', now()) - make_interval(days => 1 + (g.n / 40) % 80) + interval '14 hours' AS begins) d
+           UNION ALL
+           SELECT gen_random_uuid(), p.id, '${day}'::uuid, date_trunc('day', now()) - make_interval(days => 1 + g.n / 40) + interval '14 hours', interval '8 hours'
+             FROM generate_series(0, 3199) AS g(n) JOIN people p ON p.n = g.n % 40`,
+        );
+        for (const table of ['time_entry_revisions', 'time_entry_heads'])
+          await client.query(
+            `INSERT INTO platform.${table} SELECT (jsonb_populate_record(t, jsonb_build_object('entry_id', m.id, 'principal_id', m.person, 'revision', 1,
+              'started_at', m.began, 'ended_at', m.began + m.long, 'seconds', extract(epoch FROM m.long)::bigint, 'work_day', m.began::date))).*
+             FROM more m JOIN platform.time_entry_heads h ON h.entry_id = m.of_entry
+             JOIN platform.${table} t ON (t.entry_id, t.revision) = (h.entry_id, h.revision)`,
+          );
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+      const loaded = await cost(page);
+      await w.admin.query(
+        'ANALYZE platform.time_entry_heads; ANALYZE platform.time_entry_revisions',
+      );
+      const many = await cost(page);
+      const days = await cost(() => read('days', 'Everybody'));
+      const shifts = await cost(() => read('shifts', 'Everybody'));
+      t.diagnostic(JSON.stringify({ few, loaded, many, days, shifts }));
+      const all = await page();
+      assert.equal(all.total, 10_003);
+      assert.equal(all.totals[0]!.sums[0]!.value, '10002.58');
+      assert.ok(many.transactions <= few.transactions + 2);
+      for (const { ms } of [loaded, many, days, shifts])
+        assert.ok(ms < 1_500, `${String(ms)} ms`);
+    },
+  );
 });

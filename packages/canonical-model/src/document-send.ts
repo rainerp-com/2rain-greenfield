@@ -1,13 +1,5 @@
 import { z } from 'zod';
 
-import {
-  isHeldMoney,
-  isOpenItemIssue,
-  isOpenItemTargetIssue,
-  type OpenItemOperationBinding,
-  type OpenItemTypeBinding,
-} from './open-item.js';
-
 /**
  * MARK-SENT-1: "Mark as sent" on any document that can be issued.
  *
@@ -26,37 +18,6 @@ export const DOCUMENT_SEND_CAPABILITY =
 export const DOCUMENT_EMAIL_CAPABILITY =
   'northstar.openitem:capability.open_item_email';
 export const DOCUMENT_SEND_BINDING_VERSION = 'openItem.send/v1' as const;
-
-/** The type an operation is the own Issue of; a combined extra one is not. */
-function issuedItem(
-  binding: OpenItemOperationBinding | undefined,
-): OpenItemTypeBinding | null {
-  if (!binding) return null;
-  if (isOpenItemIssue(binding)) return binding.item;
-  if (isOpenItemTargetIssue(binding)) return binding.issue.item;
-  return null;
-}
-/**
- * The paper an Issue issues, where it is one we give to a customer. A supplier's
- * bill is the supplier's own paper and money held for a record is an internal
- * one: nobody sends either, and "Not sent yet" on it would be false. A design may
- * say otherwise, either way (`sending`). The buttons and the rows of papers ask
- * this one question.
- */
-export function paperSentByUs(
-  binding: OpenItemOperationBinding | undefined,
-): OpenItemTypeBinding | null {
-  const item = issuedItem(binding);
-  return item &&
-    (item.sending
-      ? item.sending === 'marked'
-      : item.direction === 'receivable' && !isHeldMoney(item))
-    ? item
-    : null;
-}
-/** Every state of a paper that is issued and stands. */
-export const issuedStates = ({ states }: OpenItemTypeBinding) =>
-  Object.freeze([states.open, states.partiallySettled, states.settled]);
 
 export type DocumentSendAction = 'sent' | 'notSent';
 /** Fixed here and in 0243, which finds the Issue by taking the suffix off. */

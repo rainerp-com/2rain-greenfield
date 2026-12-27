@@ -12,18 +12,14 @@ import {
   recordColumns,
   typeParts,
 } from './engine-listed-types.js';
-import {
-  DOCUMENT_SEND_WAYS,
-  issuedStates,
-  paperSentByUs,
-  type DocumentSendWay,
-} from './document-send.js';
+import { DOCUMENT_SEND_WAYS, type DocumentSendWay } from './document-send.js';
 import {
   MOST_DAYS_BACK,
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
   type EngineRests,
 } from './engine-sources.js';
+import { issuedStates, paperSentByUs } from './issued-paper.js';
 import { normalizeApplicationPackage } from './normalize.js';
 import { bindOpenItems, type OpenItemTypeBinding } from './open-item.js';
 import { sharedNameFieldIds } from './shared-names.js';

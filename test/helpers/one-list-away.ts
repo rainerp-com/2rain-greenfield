@@ -175,7 +175,10 @@ export async function oneListAway({
   /** The right to one list goes, and comes back. */
   const without = async <T>(permissionId: string, work: () => Promise<T>) => {
     const { rows } = await admin.query<Record<string, unknown>>(
-      'DELETE FROM platform.current_policy_permission_grants WHERE permission_id = $1 AND revoked_at IS NULL RETURNING *',
+      `DELETE FROM platform.current_policy_permission_grants g WHERE permission_id = $1 AND revoked_at IS NULL
+         -- A version of a role of the company is never changed; the reader holds none.
+         AND NOT EXISTS (SELECT FROM platform.current_policy_roles r WHERE r.role_id = g.role_id AND r.role_key LIKE 'staff-business:%')
+       RETURNING *`,
       [permissionId],
     );
     try {

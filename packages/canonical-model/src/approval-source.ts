@@ -314,7 +314,8 @@ registerEngineSourceProvider({
     ).map(({ entityId, queryId }) => ({
       figureId: approvalFigureId(entityId),
       ofTypeId: entityId,
-      label: 'Waits for approval',
+      // Empty is not a no: the heading says how far it goes.
+      label: 'Waits for approval, as far as you may know',
       about:
         'whether a request on each record waits for a yes, as far as the person looking may decide it or asked for it. Of any other request nothing is said',
       value: {
