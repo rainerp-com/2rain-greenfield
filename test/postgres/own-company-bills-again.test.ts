@@ -129,7 +129,9 @@ test(
 
       await t.test('issued, voided, made again: a second draft', async () => {
         const invoice = await w.invoiceTo(customer);
-        const first = await make(invoice);
+        const form = await w.review(invoice.recordId);
+        w.drafted(await w.confirm(invoice.recordId, form));
+        const first = (await w.bills()).at(-1)!.id;
         await w.issue(BILL, first, undefined, w.rental);
         await w.press(BILL, first, 'action_void');
         assert.match(
@@ -147,6 +149,19 @@ test(
           [invoice.recordId],
         );
         assert.equal(rows[0]!.n, 2, 'the old link was not kept');
+        // The first yes, sent again because its answer was lost.
+        assert.deepEqual(
+          await w.confirm(invoice.recordId, form),
+          {
+            status: 'already',
+            bill: first,
+            billEntity: w.id('entity', BILL),
+            buyer: w.rental,
+            over: true,
+          },
+          'a yes that was given before made something',
+        );
+        assert.equal((await standing(invoice.recordId)).length, 1);
       });
 
       await t.test('two companies bill each other at one moment', async () => {
@@ -242,18 +257,7 @@ test(
       await t.test(
         'what the linked papers owe on a day, for a page that adds up',
         async () => {
-          const owed = (day: string) =>
-            w.app.runtime.entry.run(
-              { headers: { cookie: 'northstar-demo-actor=manager' } },
-              (view) =>
-                w.app.runtime.ownCompanyBills.owedOnDay(
-                  view,
-                  w.app.runtime.openAccounts,
-                  w.shop,
-                  w.rental,
-                  day,
-                ),
-            );
+          const owed = (day: string) => w.owed(w.shop, w.rental, day);
           const before = await owed(today());
           const units = (text: string) => Math.round(Number(text) * 100);
           const of = (rows: Awaited<ReturnType<typeof owed>>) => [
@@ -274,6 +278,126 @@ test(
           });
         },
       );
+
+      await t.test(
+        'a part of the links is never told as all of them',
+        async () => {
+          const third = '0d5d8a5e-6a8e-4c55-9d0e-5a4a4d7c2f10';
+          await w.company(third, 'Lakeside Storage');
+          await w.openBooks(third);
+          const lakeside = await w.supplier('Lakeside');
+          await w.nameThem(w.shop, lakeside, null, third);
+          await w.nameThem(third, null, supplier, w.shop);
+          const ours = (await w.pairs(w.shop)).pairs.length;
+          assert.ok(ours > 3);
+          const whole = await w.owed(w.shop, w.rental);
+          assert.ok(whole?.length);
+          const there = await w.invoiceTo(lakeside);
+          w.drafted(
+            await w.confirm(there.recordId, await w.review(there.recordId)),
+          );
+          assert.deepEqual(
+            [
+              (await w.pairs(w.shop)).pairs.length,
+              (await w.pairs(w.shop)).more,
+            ],
+            [ours + 1, false],
+          );
+          const two = await w.pairs(w.shop, 2);
+          assert.deepEqual([two.pairs.length, two.more], [2, true]);
+          // Who holds two of the three.
+          await w.worksInBoth(w.shop, w.rental, async () => {
+            const some = await w.pairs(w.shop);
+            assert.deepEqual(
+              [some.pairs.length, some.more],
+              [ours, true],
+              'what was left out was not said',
+            );
+            const last = await w.pairs(w.shop, 2);
+            assert.deepEqual([last.pairs.length, last.more], [1, true]);
+            // The links with a third company are no part of this pair.
+            assert.deepEqual(await w.owed(w.shop, w.rental), whole);
+            assert.equal(await w.owed(w.shop, third), null);
+          });
+          // A bill type that is not in the part any more, with 314.00 open.
+          const link = await w.pool.connect();
+          const as = async (type: string) => {
+            await link.query('BEGIN');
+            await link.query("SET LOCAL session_replication_role='replica'");
+            await link.query(
+              'UPDATE platform.intercompany_bills SET bill_entity_id=$2 WHERE invoice_record_id=$1',
+              [there.recordId, w.id('entity', type)],
+            );
+            await link.query('COMMIT');
+          };
+          try {
+            await as('custom_no_longer_in_it');
+            assert.equal(
+              await w.owed(w.shop, third),
+              null,
+              '314.00 of a bill was told as nothing owed',
+            );
+            const left = await w.pairs(w.shop);
+            assert.deepEqual([left.pairs.length, left.more], [ours, true]);
+            assert.deepEqual(await w.owed(w.shop, w.rental), whole);
+          } finally {
+            await as(BILL);
+            link.release();
+          }
+          assert.equal((await w.owed(w.shop, third))?.length, 1);
+        },
+      );
+
+      await t.test('two hundred links are read in time', async () => {
+        const { pairs } = await w.pairs(w.shop);
+        const one = pairs.find((p) => p.invoice.company === w.shop)!;
+        const client = await w.pool.connect();
+        const copy = async (type: string, record: string, ids: string[]) => {
+          const at = w.table(w.id('entity', type));
+          const number = at.column(w.id('field', `${type}_number`));
+          // Every column that the database does not work out itself.
+          const { rows } = await client.query<{ cells: string }>(
+            `SELECT string_agg(quote_ident(attname), ',') AS cells FROM pg_attribute
+              WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = ''`,
+            [at.name],
+          );
+          const { cells } = rows[0]!;
+          await client.query(
+            `INSERT INTO ${at.name} (${cells}) SELECT ${cells} FROM (SELECT (jsonb_populate_record(h, jsonb_build_object('record_id', n.id, $3::text, 'COPY-' || n.id))).*
+               FROM ${at.name} h CROSS JOIN unnest($2::uuid[]) n(id) WHERE h.record_id = $1) x`,
+            [record, ids, number.replaceAll('"', '')],
+          );
+        };
+        const make = () => Array.from({ length: 200 }, () => randomUUID());
+        const [invoices, bills] = [make(), make()];
+        try {
+          await client.query('BEGIN');
+          await client.query("SET LOCAL session_replication_role='replica'");
+          await copy(INVOICE, one.invoice.recordId, invoices);
+          await copy(BILL, one.bill.recordId, bills);
+          await client.query(
+            `INSERT INTO platform.intercompany_bills SELECT (jsonb_populate_record(b, jsonb_build_object('invoice_record_id', n.i, 'bill_record_id', n.j,
+                 'request_key', n.j, 'made_at', clock_timestamp()))).*
+               FROM platform.intercompany_bills b CROSS JOIN unnest($2::uuid[], $3::uuid[]) n(i, j) WHERE b.bill_record_id = $1`,
+            [one.bill.recordId, invoices, bills],
+          );
+          await client.query('COMMIT');
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+        const from = performance.now();
+        const read = await w.pairs(w.shop);
+        const middle = performance.now();
+        const owed = await w.owed(w.shop, w.rental);
+        const end = performance.now();
+        t.diagnostic(
+          `200 links: pairs ${String(Math.round(middle - from))} ms, owedOnDay ${String(Math.round(end - middle))} ms`,
+        );
+        assert.deepEqual([read.pairs.length, read.more], [200, true]);
+        assert.ok(owed);
+        assert.ok(end - from < 15_000, 'too slow for one page');
+      });
 
       await t.test(
         'the database links no draft that says something else',

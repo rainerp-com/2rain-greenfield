@@ -121,14 +121,18 @@ test(
       });
 
       await t.test('the same yes again, and a second one: told', async () => {
-        for (const again of [
-          await w.confirm(first.recordId, read),
-          (await w.review(first.recordId)).press,
-        ])
-          assert.match(
-            w.refusal(again),
-            /has its bill in Quayside Rentals already/u,
-          );
+        const [bill] = await w.bills();
+        assert.deepEqual(await w.confirm(first.recordId, read), {
+          status: 'already',
+          bill: bill!.id,
+          billEntity: w.id('entity', BILL),
+          buyer: w.rental,
+          over: false,
+        });
+        assert.match(
+          w.refusal((await w.review(first.recordId)).press),
+          /has its bill in Quayside Rentals already/u,
+        );
         assert.equal((await w.bills()).length, 1);
       });
 
@@ -230,7 +234,13 @@ test(
             !JSON.stringify(names).includes(w.rental),
             'the other company was named',
           );
-          assert.deepEqual((await w.pairs(w.shop)).pairs, []);
+          assert.deepEqual(
+            await w.pairs(w.shop),
+            { pairs: [], more: false },
+            'it was told that there is something',
+          );
+          assert.equal(await w.did(first.recordId, read.key), null);
+          assert.equal(await w.owed(w.shop, w.rental), null);
         });
         await w.worksOnlyIn(w.rental, async () => {
           assert.equal(

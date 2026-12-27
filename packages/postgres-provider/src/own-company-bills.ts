@@ -53,6 +53,7 @@ import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
   withConfirmedStepRequest,
+  recordWriterAttempt,
   withRecordWrite,
 } from './record-writer-transaction.js';
 import {
@@ -151,6 +152,14 @@ export interface OwnBillDraft {
   /** Stands for all of it: the press compares it before it commits. */
   readonly digest: string;
 }
+/** What a form made before, however it stands now. */
+export interface OwnBillDid {
+  readonly bill: string;
+  readonly billEntity: string;
+  readonly buyer: string;
+  /** Removed, voided or replaced since. */
+  readonly over: boolean;
+}
 export type OwnBillPress =
   | { readonly status: 'ready' | 'made'; readonly draft: OwnBillDraft }
   | {
@@ -160,6 +169,8 @@ export type OwnBillPress =
       readonly bill: string | null;
       readonly billEntity: string;
     }
+  /** This very form made it before: its answer was lost. Nothing is made. */
+  | ({ readonly status: 'already' } & OwnBillDid)
   /** Something of it is no longer what the person read. Nothing was made. */
   | { readonly status: 'changed' }
   | {
@@ -814,11 +825,12 @@ export function ownCompanyBills(
       }),
     );
   };
-  /** Both papers of each of these links, where this person reads both whole. */
+  /** Both papers of each of these links, where this person reads both whole;
+   * `more` when one of the links is left out. */
   const readPairs = async (
     view: RequestRuntimeView,
     links: readonly Link[],
-  ): Promise<OwnPapersRead[]> => {
+  ): Promise<{ readonly pairs: OwnPapersRead[]; readonly more: boolean }> => {
     const found: OwnPapersRead[] = [];
     const groups = Map.groupBy(links, (l) =>
       [l.invoiceEntity, l.seller, l.buyer].join(' '),
@@ -867,24 +879,57 @@ export function ownCompanyBills(
           });
       }
     }
-    return found;
+    return { pairs: found, more: found.length < links.length };
   };
-  const linksOf = (
+  /** One answer of the database about links (0364), or null. */
+  const answerOf = <T>(
     view: RequestRuntimeView,
-    sql: string,
-    values: readonly unknown[],
+    call:
+      | 'links($1,$2,$3,$4)'
+      | 'pairs($1,$2,$3)'
+      | 'between($1,$2,$3)'
+      | 'did($1,$2,$3,$4,$5)',
+    ...values: readonly unknown[]
   ) =>
     withTrustedRequestRead(
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) =>
         (
-          await client.query<{ link: Link | null }>(sql, [
-            view.release.releaseId,
-            ...values,
-          ])
-        ).rows.flatMap(({ link }) => link ?? []),
+          await client.query<{ answer: T | null }>(
+            `SELECT platform.intercompany_bill_${call} AS answer`,
+            [view.release.releaseId, ...values],
+          )
+        ).rows[0]?.answer ?? null,
     );
+  /** What this form made of the invoice before; null when it made nothing. */
+  const didOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+    key: string,
+  ): Promise<OwnBillDid | null> => {
+    const did = await answerOf<OwnBillDid>(
+      view,
+      'did($1,$2,$3,$4,$5)',
+      company,
+      record.entityId,
+      record.recordId,
+      key,
+    );
+    return (
+      did && {
+        bill: did.bill,
+        billEntity: did.billEntity,
+        buyer: did.buyer,
+        over: did.over,
+      }
+    );
+  };
+  /** Inside a list that is written as a whole nothing of ours is undone alone. */
+  const insideList = (view: RequestRuntimeView) =>
+    recordWriterAttempt(pool, trustedContextForRequestRuntimeView(view))
+      ?.whole === true;
   /** What was done on the invoice before the bill is made. */
   const doneOn = async (
     view: RequestRuntimeView,
@@ -935,6 +980,8 @@ export function ownCompanyBills(
       company: string,
       record: { readonly entityId: string; readonly recordId: string },
     ): Promise<OwnBillPress | null> {
+      if (insideList(view))
+        throw new Error('Inside an open list this review would not be undone');
       const shape = await shapeOf(view, record.entityId);
       if (!shape || !(await readsInvoice(view, company, shape))) return null;
       try {
@@ -954,7 +1001,14 @@ export function ownCompanyBills(
       }
     },
 
-    /** The person's yes to the review with this digest. */
+    /** What the form with this key did already; null where it did nothing. */
+    did: didOf,
+
+    /**
+     * The person's yes to the review with this digest. Inside a list that is
+     * written as a whole a refusal that comes after the first row is thrown, so
+     * that the list ends and keeps nothing.
+     */
     async make(
       view: RequestRuntimeView,
       company: string,
@@ -964,6 +1018,8 @@ export function ownCompanyBills(
     ): Promise<OwnBillPress | null> {
       const shape = await shapeOf(view, record.entityId);
       if (!shape || !(await readsInvoice(view, company, shape))) return null;
+      const did = await didOf(view, company, record, key);
+      if (did) return { status: 'already', ...did };
       try {
         const done = await doneOn(view, company, shape, record.recordId);
         return {
@@ -987,6 +1043,11 @@ export function ownCompanyBills(
           ),
         };
       } catch (error) {
+        if (
+          insideList(view) &&
+          (error instanceof Changed || error instanceof Refused)
+        )
+          throw error;
         return answered(error);
       }
     },
@@ -1005,33 +1066,36 @@ export function ownCompanyBills(
         )
       )
         return null;
-      const links = await linksOf(
+      const link = await answerOf<Link>(
         view,
-        'SELECT platform.intercompany_bill_links($1,$2,$3,$4) AS link',
-        [company, record.entityId, record.recordId],
+        'links($1,$2,$3,$4)',
+        company,
+        record.entityId,
+        record.recordId,
       );
-      return (await readPairs(view, links))[0] ?? null;
+      return link ? ((await readPairs(view, [link])).pairs[0] ?? null) : null;
     },
 
-    /** The last links of this company, on either side, and whether there are
-     * more than one read looks at. */
+    /** The last links of this company, on either side, and `more` when these are
+     * not all: too many for one read, or one that is not shown. To somebody who
+     * holds none of the other companies it is as if there were none. */
     async pairs(
       view: RequestRuntimeView,
       company: string,
+      most = MOST_OWN_PAIRS,
     ): Promise<{
       readonly pairs: readonly OwnPapersRead[];
       readonly more: boolean;
     }> {
-      if (!partsOf(view).length) return { pairs: [], more: false };
-      const links = await linksOf(
+      const found = await answerOf<{ links: readonly Link[]; more: boolean }>(
         view,
-        'SELECT platform.intercompany_bill_pairs($1,$2,$3) AS link',
-        [company, MOST_OWN_PAIRS + 1],
+        'pairs($1,$2,$3)',
+        company,
+        most,
       );
-      return {
-        pairs: await readPairs(view, links.slice(0, MOST_OWN_PAIRS)),
-        more: links.length > MOST_OWN_PAIRS,
-      };
+      if (!found) return { pairs: [], more: false };
+      const { pairs, more } = await readPairs(view, found.links);
+      return { pairs, more: found.more || more };
     },
 
     /**
@@ -1039,7 +1103,9 @@ export function ownCompanyBills(
      * still owe at the end of a day, by the open items of that very day (never
      * by what stands now). `owedToSeller` stands on the seller's receivables,
      * `owedByBuyer` on the buyer's payables: the smaller of the two is what one
-     * may take out, the rest does not match. Null: this person may not see it.
+     * may take out, the rest does not match. All of the links or nothing: null
+     * when this person may not see them all, or a type of theirs is not in the
+     * part any more. Whoever reads null says so, and never shows it as 0.00.
      */
     async owedOnDay(
       view: RequestRuntimeView,
@@ -1055,14 +1121,10 @@ export function ownCompanyBills(
         }[]
       | null
     > {
-      const links = await linksOf(
-        view,
-        'SELECT platform.intercompany_bill_pairs($1,$2,1000) AS link',
-        [seller],
-      );
-      // More than it reads whole is no answer.
-      if (links.length === 1000) return null;
-      const own = links.filter((l) => l.seller === seller && l.buyer === buyer);
+      const own = await answerOf<
+        readonly { readonly invoice: string; readonly bill: string }[]
+      >(view, 'between($1,$2,$3)', seller, buyer);
+      if (!own) return null;
       const [receivable, payable] = await Promise.all([
         accounts.read(view, {
           direction: 'receivable',

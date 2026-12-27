@@ -390,6 +390,25 @@ async function ownWorld(w: MonthlyBooksWorld) {
       await set(null);
     }
   };
+  /** The same for two companies of three. */
+  const worksInBoth = (one: string, two: string, check: () => Promise<void>) =>
+    worksOnlyIn(one, async () => {
+      const { rows } = await pool.query<{ id: string }>(
+        `INSERT INTO platform.current_policy_memberships
+           SELECT (jsonb_populate_record(m, jsonb_build_object('membership_id', gen_random_uuid(), 'legal_entity_id', $2::text))).*
+             FROM platform.current_policy_memberships m WHERE m.principal_id=$1
+         RETURNING membership_id AS id`,
+        [await manager(), two],
+      );
+      try {
+        await check();
+      } finally {
+        await pool.query(
+          'DELETE FROM platform.current_policy_memberships WHERE membership_id = ANY($1::uuid[])',
+          [rows.map((row) => row.id)],
+        );
+      }
+    });
   /** One right, taken from everybody meanwhile. */
   const without = async (permission: string, check: () => Promise<void>) => {
     const set = (to: string) =>
@@ -444,11 +463,19 @@ async function ownWorld(w: MonthlyBooksWorld) {
     refusal,
     papers,
     told,
-    pairs: (at: string) => as((view) => own.pairs(view, at)),
+    pairs: (at: string, most?: number) =>
+      as((view) => own.pairs(view, at, most)),
+    did: (recordId: string, key: string) =>
+      as((view) => own.did(view, shop, of(INVOICE, recordId), key)),
+    owed: (seller: string, buyer: string, day = today()) =>
+      as((view) =>
+        own.owedOnDay(view, app.runtime.openAccounts, seller, buyer, day),
+      ),
     companies: (at: string) => as((view) => own.companies(view, at)),
     nameThem,
     bills,
     worksOnlyIn,
+    worksInBoth,
     without,
     invoiceTo,
     creditOf,

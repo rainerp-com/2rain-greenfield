@@ -13868,7 +13868,7 @@ async function prepareMutationBody(
     if (back.rows[0]?.back !== true)
       throw failure(
         'MODULE_OPERATION_PRECONDITION_REFUSED',
-        'Another bill was made in its place since, so it cannot come back. The invoice it came from makes the next one.',
+        'Another bill was made in its place since, so it cannot come back.',
         input.recordId,
       );
   }

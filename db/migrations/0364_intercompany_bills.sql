@@ -135,10 +135,12 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- Whether a bill is over: removed, or in the void state of its own type. An open item has no ordinary
--- moves, so `docgen_raised_over` would call a voided one standing. One that is not there is not over.
+-- moves, so `docgen_raised_over` would call a voided one standing. One that is not there, or whose type is
+-- not issued any more, is not over.
 CREATE FUNCTION north_star_internal.intercompany_bill_over(shape jsonb, bill uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE over boolean; BEGIN
+  IF shape IS NULL THEN RETURN false; END IF;
   EXECUTE format('SELECT h.archived_at IS NOT NULL OR h.%I::text = $4 FROM north_star_module.%I h
       WHERE (h.tenant_id, h.environment_id, h.record_id) = ($1, $2, $3)', shape->>'state', shape->>'table')
     INTO over USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), bill, shape#>>'{item,states,void}';
@@ -244,22 +246,48 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       invoice_record_id, selling_company_id, invoice_revision, request_key, made_by)
     VALUES (t, e, bill, facts->>'billEntity', (facts->>'buyer')::uuid, entity, record, company, (facts->>'revision')::bigint, request, person); END $$;
 
+-- Whether this person may read both papers of such a link, and the live release still makes the one of
+-- the other. Asked once for each pair of companies and types: it reads the release several times.
+CREATE FUNCTION north_star_internal.intercompany_pair_may(released uuid, seller uuid, invoice_entity text, buyer uuid, bill_entity text) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE invoice jsonb; bill jsonb; BEGIN
+  IF NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d
+      WHERE (d->>'invoiceEntityId', d->>'billEntityId') = (invoice_entity, bill_entity)) THEN RETURN false; END IF;
+  invoice := north_star_internal.intercompany_shape(released, invoice_entity);
+  bill := north_star_internal.intercompany_shape(released, bill_entity);
+  RETURN invoice IS NOT NULL AND bill IS NOT NULL AND north_star_internal.intercompany_may(released, seller, invoice, false)
+    AND north_star_internal.intercompany_may(released, buyer, bill, false); END $$;
+
+CREATE FUNCTION north_star_internal.intercompany_link(b platform.intercompany_bills) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('invoiceEntity', b.invoice_entity_id, 'invoice', b.invoice_record_id, 'seller', b.selling_company_id,
+    'billEntity', b.bill_entity_id, 'bill', b.bill_record_id, 'buyer', b.buying_company_id)
+$$;
+
 -- The two papers of a link, from either of them; NULL without one, and to whoever may not read both.
 CREATE FUNCTION platform.intercompany_bill_links(released uuid, company uuid, entity text, record uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  b platform.intercompany_bills; invoice jsonb; bill jsonb; BEGIN
-  SELECT * INTO b FROM platform.intercompany_bills x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.replaced_at IS NULL
-    AND ((x.invoice_entity_id, x.invoice_record_id, x.selling_company_id) = (entity, record, company)
-      OR (x.bill_entity_id, x.bill_record_id, x.buying_company_id) = (entity, record, company));
-  IF NOT FOUND OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d
-      WHERE (d->>'invoiceEntityId', d->>'billEntityId') = (b.invoice_entity_id, b.bill_entity_id)) THEN RETURN NULL; END IF;
-  invoice := north_star_internal.intercompany_shape(released, b.invoice_entity_id);
-  bill := north_star_internal.intercompany_shape(released, b.bill_entity_id);
-  IF invoice IS NULL OR bill IS NULL OR NOT north_star_internal.intercompany_may(released, b.selling_company_id, invoice, false)
-     OR NOT north_star_internal.intercompany_may(released, b.buying_company_id, bill, false) THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('invoiceEntity', b.invoice_entity_id, 'invoice', b.invoice_record_id, 'seller', b.selling_company_id,
-    'billEntity', b.bill_entity_id, 'bill', b.bill_record_id, 'buyer', b.buying_company_id); END $$;
+DECLARE b platform.intercompany_bills; BEGIN
+  SELECT * INTO b FROM platform.intercompany_bills x
+    WHERE (x.tenant_id, x.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id()) AND x.replaced_at IS NULL
+      AND ((x.invoice_entity_id, x.invoice_record_id, x.selling_company_id) = (entity, record, company)
+        OR (x.bill_entity_id, x.bill_record_id, x.buying_company_id) = (entity, record, company));
+  IF NOT FOUND OR NOT north_star_internal.intercompany_pair_may(released, b.selling_company_id, b.invoice_entity_id, b.buying_company_id, b.bill_entity_id)
+    THEN RETURN NULL; END IF;
+  RETURN north_star_internal.intercompany_link(b); END $$;
+
+-- What the form with this key made of the invoice, also when that bill is over or was replaced since: a yes
+-- whose answer was lost is told it. NULL when it made nothing, and to whoever may not read both papers.
+CREATE FUNCTION platform.intercompany_bill_did(released uuid, company uuid, entity text, record uuid, request uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE b platform.intercompany_bills; BEGIN
+  SELECT * INTO b FROM platform.intercompany_bills x
+    WHERE (x.tenant_id, x.environment_id, x.invoice_entity_id, x.invoice_record_id, x.selling_company_id, x.request_key)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, record, company, request);
+  IF NOT FOUND OR NOT north_star_internal.intercompany_pair_may(released, b.selling_company_id, b.invoice_entity_id, b.buying_company_id, b.bill_entity_id)
+    THEN RETURN NULL; END IF;
+  RETURN north_star_internal.intercompany_link(b) || jsonb_build_object('over', b.replaced_at IS NOT NULL
+    OR north_star_internal.intercompany_bill_over(north_star_internal.intercompany_shape(released, b.bill_entity_id), b.bill_record_id)); END $$;
 
 -- Whether a removed bill may come back: not one that another bill has replaced since. It would stand
 -- beside that one, or come back as a bill no invoice shows. The invoice makes the next one. The key is the
@@ -277,15 +305,38 @@ REVOKE ALL ON FUNCTION north_star_internal.intercompany_bill_back(text,uuid) FRO
 -- Asked beside docgen_restore_raised, by the same role.
 GRANT EXECUTE ON FUNCTION north_star_internal.intercompany_bill_back(text,uuid) TO north_star_module_runtime;
 
--- The last links of this company, as seller or as buyer, whose two papers this person may both read.
-CREATE FUNCTION platform.intercompany_bill_pairs(released uuid, company uuid, most integer) RETURNS SETOF jsonb
+-- The last links of this company, as seller or as buyer, whose two papers this person may both read, and
+-- `more` when that is not all of them: above `most`, counted before anything is left out, or a type that is
+-- not in the part any more, or a company that is not theirs. Who holds no other company of any link is
+-- answered as if there were none: that there is one is not theirs to know.
+CREATE FUNCTION platform.intercompany_bill_pairs(released uuid, company uuid, most integer) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT l.link FROM (SELECT b.* FROM platform.intercompany_bills b
+  WITH own AS MATERIALIZED (SELECT b.*, row_number() OVER (ORDER BY b.made_at DESC, b.bill_record_id) AS n FROM platform.intercompany_bills b
       WHERE (b.tenant_id, b.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
-        AND company IN (b.selling_company_id, b.buying_company_id) AND b.replaced_at IS NULL ORDER BY b.made_at DESC, b.bill_record_id LIMIT least(most, 1000)) b
-    CROSS JOIN LATERAL (SELECT platform.intercompany_bill_links(released, b.selling_company_id, b.invoice_entity_id, b.invoice_record_id) AS link) l
-   WHERE l.link IS NOT NULL ORDER BY b.made_at DESC, b.bill_record_id
+        AND company IN (b.selling_company_id, b.buying_company_id) AND b.replaced_at IS NULL
+      ORDER BY b.made_at DESC, b.bill_record_id LIMIT least(most, 1000) + 1),
+    kinds AS MATERIALIZED (SELECT k.*, north_star_internal.intercompany_pair_may(released, k.selling_company_id, k.invoice_entity_id, k.buying_company_id, k.bill_entity_id) AS ok,
+        north_star_internal.ledger_may_read(k.selling_company_id) AND north_star_internal.ledger_may_read(k.buying_company_id) AS holds
+      FROM (SELECT DISTINCT selling_company_id, invoice_entity_id, buying_company_id, bill_entity_id FROM own) k)
+  SELECT jsonb_build_object(
+    'links', (SELECT coalesce(jsonb_agg(jsonb_build_object('invoiceEntity', o.invoice_entity_id, 'invoice', o.invoice_record_id, 'seller', o.selling_company_id,
+        'billEntity', o.bill_entity_id, 'bill', o.bill_record_id, 'buyer', o.buying_company_id) ORDER BY o.n), '[]')
+      FROM own o JOIN kinds k USING (selling_company_id, invoice_entity_id, buying_company_id, bill_entity_id) WHERE k.ok AND o.n <= least(most, 1000)),
+    'more', (SELECT coalesce(bool_or(k.ok OR k.holds) AND (bool_or(NOT k.ok) OR (SELECT count(*) FROM own) > least(most, 1000)), false) FROM kinds k))
 $$;
+
+-- Every link of one pair of companies, one way, also of bills that were replaced since: for what the papers
+-- owed on a day. All of them or NULL, never a part: NULL to whoever may not read both companies' books, and
+-- when a type among them is not in the part any more or may not be read.
+CREATE FUNCTION platform.intercompany_bill_between(released uuid, seller uuid, buyer uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT coalesce(north_star_internal.ledger_may_read(seller) AND north_star_internal.ledger_may_read(buyer), false) OR EXISTS (
+      SELECT FROM (SELECT DISTINCT b.invoice_entity_id, b.bill_entity_id FROM platform.intercompany_bills b
+        WHERE (b.tenant_id, b.environment_id, b.selling_company_id, b.buying_company_id) = (t, e, seller, buyer)) k
+      WHERE NOT north_star_internal.intercompany_pair_may(released, seller, k.invoice_entity_id, buyer, k.bill_entity_id)) THEN RETURN NULL; END IF;
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('invoice', b.invoice_record_id, 'bill', b.bill_record_id)), '[]') FROM platform.intercompany_bills b
+    WHERE (b.tenant_id, b.environment_id, b.selling_company_id, b.buying_company_id) = (t, e, seller, buyer)); END $$;
 
 -- The other companies this person may name a record for, and what stands named; NULL without the right.
 CREATE FUNCTION platform.intercompany_parties_read(released uuid, company uuid) RETURNS jsonb
@@ -361,6 +412,8 @@ DO $access$ DECLARE routine text; BEGIN
       'north_star_internal.intercompany_shape(uuid,text)',
       'north_star_internal.intercompany_may(uuid,uuid,jsonb,boolean)',
       'north_star_internal.intercompany_bill_over(jsonb,uuid)',
+      'north_star_internal.intercompany_pair_may(uuid,uuid,text,uuid,text)',
+      'north_star_internal.intercompany_link(platform.intercompany_bills)',
       'north_star_internal.intercompany_declared(uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP;
   FOREACH routine IN ARRAY ARRAY[
@@ -368,7 +421,9 @@ DO $access$ DECLARE routine text; BEGIN
       'platform.intercompany_bill_open(uuid,uuid,text,uuid)',
       'platform.intercompany_bill_link(uuid,uuid,text,uuid,uuid,uuid)',
       'platform.intercompany_bill_links(uuid,uuid,text,uuid)',
+      'platform.intercompany_bill_did(uuid,uuid,text,uuid,uuid)',
       'platform.intercompany_bill_pairs(uuid,uuid,integer)',
+      'platform.intercompany_bill_between(uuid,uuid,uuid)',
       'platform.intercompany_parties_read(uuid,uuid)',
       'platform.intercompany_party_name(uuid,uuid,uuid,text,text,uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine);
