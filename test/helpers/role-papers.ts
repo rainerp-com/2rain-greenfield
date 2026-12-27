@@ -16,6 +16,7 @@ import {
   documentDeadline,
   DocumentRequestError,
 } from '../../packages/runtime/src/document-gateway.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import { documentPdfText } from './document-pdf-text.js';
 import { NS, PIXEL } from './role-papers-design.js';
@@ -43,7 +44,7 @@ export async function rolePapers({
   const { tenantId, environmentId } = runtime.identity;
   const documents = runtime.documents!;
   const as = <T>(
-    work: Parameters<typeof runtime.entry.run<T>>[1],
+    work: (view: RequestRuntimeView) => Promise<T>,
     actor = 'buyer',
   ) =>
     runtime.entry.run(
@@ -74,7 +75,13 @@ export async function rolePapers({
   const hold = async (
     reads: readonly string[],
     choices: readonly RoleChoice[],
-    { at = COMPANY as string | null, alone = true, key = 'clerk' } = {},
+    {
+      at = COMPANY as string | null,
+      alone = true,
+      key = 'clerk',
+      /** Other permissions of the application, beside the reads. */
+      may = [] as readonly string[],
+    } = {},
   ) => {
     if (alone)
       await pool.query(
@@ -87,7 +94,10 @@ export async function rolePapers({
       'INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1, $2, $3, $4)',
       [tenantId, environmentId, role, `staff-business:${key}:${role}`],
     );
-    const permissions = reads.map((one) => `${NS}permission.${one}_read`);
+    const permissions = [
+      ...reads.map((one) => `${NS}permission.${one}_read`),
+      ...may,
+    ];
     const brought = roleChoiceGrants(live, {
       applicationPermissions: permissions,
       choices,

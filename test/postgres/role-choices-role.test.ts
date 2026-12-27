@@ -125,10 +125,11 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         assert.ok(sentAnyway.html.includes(ROLE_CHOICES_CLOSED));
         await setStaffPart(f, 'open-kinds', 'roleChoices');
         // A box waits for a name of its own; sent all the same it is not
-        // previewed (ROLE-PDF-1, ROLE-SHARED-1). Adding contacts is offered under
+        // previewed (ROLE-PDF-1, ROLE-SEND-1, ROLE-SHARED-1). Adding contacts is offered under
         // no name, and ONE-SHOP-ROLE-1's box needs a part this company has not.
         const own = [
           ['rolePapers', 'makePapers'],
+          ['roleSends', 'sendPapers'],
           ['roleMonthPrepare', 'prepareMonth'],
         ] as const;
         const never = ['addParties', 'ownResult'];

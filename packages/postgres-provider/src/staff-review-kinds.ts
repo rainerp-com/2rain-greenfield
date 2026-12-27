@@ -363,6 +363,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ROLE-SHARED-1, rights (migration 0378), beside `roleChoices`; the tick for
  * customers and suppliers has no name here, so nothing opens it:
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
+ * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
+ *   roleSends      a role sends customers the papers it can open
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
@@ -385,6 +387,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'rolePapers',
   'ownResult',
   'roleMonthPrepare',
+  'roleSends',
   'lotExpiry',
   'pickList',
   'directDelivery',
@@ -393,12 +396,13 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
 /** A tick that waits for a yes of its own beside the ticks': ROLE-PDF-1,
- * ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
+ * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
   Object.freeze({
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
+    sendPapers: 'roleSends',
   });
 const tickParts = (change: unknown): readonly StaffPart[] => {
   const choices = (change as { role?: { choices?: unknown } }).role?.choices;

@@ -90,6 +90,7 @@ import {
   PostgresDocumentGateway,
   documentPaperBindings,
   documentPermissionBindings,
+  documentSendBindings,
 } from './document-attachments.js';
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
@@ -367,16 +368,17 @@ export function composeServingGateways(
       release.normalizedDefinitionBytes,
       documentOptions !== undefined,
     );
+    const recordTypes = bindings.flatMap(({ action, resourceId }) =>
+      action === 'attach' ? [{ entityId: resourceId }] : [],
+    );
     return new PostgresCurrentPolicyGateway(
       runtimePool,
       [
         ...bindings,
         // ROLE-PDF-1: bound here alone, so that nothing gives it but the tick.
-        ...documentPaperBindings(
-          bindings.flatMap(({ action, resourceId }) =>
-            action === 'attach' ? [{ entityId: resourceId }] : [],
-          ),
-        ),
+        ...documentPaperBindings(recordTypes),
+        // ROLE-SEND-1: the same.
+        ...documentSendBindings(recordTypes),
         ADDRESS_CONNECTOR_CONFIGURE_BINDING,
         // TAX-2: the tax catalog's fixed platform permissions (0072).
         ...TAX_CATALOG_BINDINGS,

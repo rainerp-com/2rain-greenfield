@@ -113,7 +113,7 @@ const HISTORY: Answers = {
     address_geocodes communication_discussion_anchors
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
-    document_versions personal_inbox`),
+    document_versions paper_openings personal_inbox`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
     document_email_events document_email_queue document_email_signatures

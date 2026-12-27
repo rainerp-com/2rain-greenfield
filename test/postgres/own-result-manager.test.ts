@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 110 s)
+// postgres-suite: postgres-626 (estimate 110 s)
 /**
  * ONE-SHOP-ROLE-1, the review's P1: a shop that was there long before is given its
  * manager on its own page, though bills name it, and he is replaced there. Every

@@ -353,10 +353,12 @@ import {
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   declaresPressTicks,
+  ROLE_SENDS_OPERATION_READER,
   declaresRoleChoices,
   declaresRolePapers,
+  declaresRoleSends,
 } from './role-choices.js';
-import { papersBesideRoleReads } from './role-reads.js';
+import { papersBesideRoleReads, sendsBesideOwnRecords } from './role-reads.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
   declaresGoodsMarks,
@@ -737,6 +739,9 @@ export function postingOperationReaderFloors(
     declared.push(ROLE_PAPERS_OPERATION_READER);
   // ROLE-SHARED-1: nor the ticks that open a press of its own.
   if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
+  // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
+  if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
+    declared.push(ROLE_SENDS_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

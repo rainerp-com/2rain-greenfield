@@ -51,7 +51,7 @@
     {
       "name": "read-link-closed-in-sql",
       "claim": "The real sign-in keeps the days to read closed in the database.",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": " || exists(@.readableDays)",
       "replacement": "",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "read-link-field-still-asks-its-right",
       "claim": "A readable paper asks, at every opening, for the right to show each of its fields to customers.",
-      "file": "db/migrations/0366_read_links.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId'))",
       "replacement": "      WHERE false)",
       "test": {

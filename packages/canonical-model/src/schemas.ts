@@ -4227,6 +4227,10 @@ export const RoleChoicesSchema = z
   .refine(
     (ticks) => !ticks.includes('addFiles') || ticks.includes('openFiles'),
     { message: 'Who may add files may open them' },
+  )
+  .refine(
+    (ticks) => !ticks.includes('sendPapers') || ticks.includes('makePapers'),
+    { message: 'Who may send papers may open them' },
   );
 
 const staffRoles = z
