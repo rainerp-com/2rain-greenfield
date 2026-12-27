@@ -29,6 +29,7 @@ import {
 import {
   applyOne,
   customPermissionBindings,
+  settleApplied,
   type AppliedCustomization,
 } from './apply.js';
 import {
@@ -1020,6 +1021,7 @@ export function replayCustomizationPatches(
         });
         return report;
       }
+      if (original) settleApplied(original);
       const created =
         before && original
           ? [...declarations(original).keys()].filter((id) => !before.has(id))
@@ -1187,6 +1189,7 @@ export function replayCustomizationPatches(
               );
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
+            settleApplied(trial);
             if (
               original &&
               patch.kind === 'addRecordType' &&

@@ -381,11 +381,7 @@ export function applyCustomizationPatches(
           ...memberOf(change, memberIndex),
         });
       previous.push(effectivePatch);
-      // KIND-COUNT-1: asking by kind keeps the rules of its role.
-      settleKindRules(authored);
-      // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
-      // type given by name only is born given by name only.
-      keepByNameFamilies(authored);
+      settleApplied(authored);
       if (
         onLastSetMember &&
         change.kind === 'changeSet' &&
@@ -825,6 +821,18 @@ function madeAsRecorded(
   if (applyOne(made, patch, previous)) return false;
   Object.assign(authored, made);
   return true;
+}
+
+/**
+ * WRITTEN-AT-APPLY-1: what every design settles after each member applied to
+ * it, at a save and at a platform upgrade alike.
+ */
+export function settleApplied(authored: Json): void {
+  // KIND-COUNT-1: asking by kind keeps the rules of its role.
+  settleKindRules(authored);
+  // LABOUR-COST-1 (owner ruling 4): a permission minted for a record type
+  // given by name only is born given by name only.
+  keepByNameFamilies(authored);
 }
 
 export function applyOne(

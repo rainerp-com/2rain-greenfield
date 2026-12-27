@@ -7,10 +7,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { KIND_STEPS } from '../helpers/kind-count-steps.js';
+import {
+  ent,
+  hostChange,
+  lineStockMember,
+  NS,
+} from '../helpers/line-stock-fixture.js';
 import {
   assertSameBothWays,
   recordedChanges,
 } from '../helpers/stored-start.js';
+import { tryStepsOn } from '../helpers/three-in-one-setup.js';
 
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -28,3 +37,36 @@ for (const [name, chain] of chains)
     assert.ok(chain.length > 1);
     assertSameBothWays(name, base, recordedChanges(chain));
   });
+
+// What a save settles after every change, a platform upgrade settles too.
+test('a line that asks for a machine by kind: the same design from the stored release, the chain and a platform upgrade', () => {
+  const { changes, failed } = tryStepsOn(base, KIND_STEPS('stop'));
+  assert.deepEqual(failed, []);
+  assertSameBothWays(
+    'asked by kind',
+    base,
+    changes.map(({ patch }): CustomizationPatch => patch),
+  );
+});
+
+test('a record type given by name only that gets lines and a stock link afterwards: their rights are by name only too, at a platform upgrade as well', () => {
+  assertSameBothWays(
+    'given by name only',
+    base,
+    recordedChanges([
+      hostChange(),
+      {
+        kind: 'declarePermissionByName',
+        permission: `${NS}:permission.custom_repair_order_read`,
+        mark: 'byName',
+      },
+      {
+        kind: 'addLineTable',
+        entity: ent('repair_order'),
+        label: 'Repair notes',
+        fields: [{ label: 'Note', type: 'text', required: true }],
+      },
+      lineStockMember(),
+    ]),
+  );
+});
