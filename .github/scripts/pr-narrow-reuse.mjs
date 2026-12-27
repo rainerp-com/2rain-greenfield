@@ -1,6 +1,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { setTimeout as pause } from 'node:timers/promises';
 import console from 'node:console';
 import { readCiJobs, fullRunJobs, runsOnQuick } from './ci-job-names.mjs';
 import { browserFile, nodeFile } from './ci-selection.mjs';
@@ -363,12 +364,27 @@ export async function decideNarrow({ env, event: given, plan, git, get }) {
 export const narrowOutputs = ({ files, runId }) =>
   `tier=quick\nfiles=${JSON.stringify(files)}\nbrowser=${files.some((path) => browserFile.test(path))}\npromote=false\nreused_run=${runId}\n`;
 
+// GitHub answers a page of 100 jobs with a 502 now and then. One hiccup must not
+// cost a full run, so a server error is asked again twice; others throw at once.
+export const patiently =
+  (get, wait = (attempt) => pause(attempt * 5_000)) =>
+  async (path) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await get(path);
+      } catch (error) {
+        if (attempt === 3 || !/^HTTP 5\d\d$/u.test(error.message)) throw error;
+        await wait(attempt);
+      }
+    }
+  };
+
 async function main() {
   const decision = await decideNarrow({
     env: process.env,
     plan: { tier: process.env.PLAN_TIER, promote: process.env.PLAN_PROMOTE },
     git: runGit(process.cwd()),
-    get: repositoryGet(),
+    get: patiently(repositoryGet()),
   });
   console.log(JSON.stringify(decision));
   if (!decision.narrow) return;
