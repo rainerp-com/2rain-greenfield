@@ -130,6 +130,7 @@ test('FILE-OFF-1: a file is taken off by a press of the same site only, with the
             }
           : null,
       ),
+    takesFilesOff: () => Promise.resolve(open),
     turnFile: (_view, _target, turn) => {
       turns.push(turn);
       return Promise.resolve();
@@ -178,7 +179,12 @@ test('FILE-OFF-1: a file is taken off by a press of the same site only, with the
       },
     ]);
     assert.match(String(file!.turns[0]!.when), /Dec 15, 2026/u);
+    // The list of files says whether the part is open; a page asks nothing.
+    const list = async () =>
+      (await fetch(`${origin}/?mode=list`)).headers.get('x-files-off');
+    assert.equal(await list(), '1');
     open = false;
+    assert.equal(await list(), null);
     assert.equal((await fetch(`${origin}/?mode=changes`)).status, 404);
   } finally {
     await new Promise<void>((resolve, reject) =>

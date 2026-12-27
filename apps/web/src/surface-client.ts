@@ -867,6 +867,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       if (after) url.searchParams.set('after', after);
       const response = await fetch(url, { cache: 'no-store' });
       if (!response.ok) throw new Error('Files are unavailable for this record.');
+      if (response.headers.get('x-files-off')) document.dispatchEvent(new Event('files-off-open'));
       const records = await response.json();
       if (request !== generation) return;
       next = response.headers.get('x-next-document-link');
@@ -1109,6 +1110,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         const url = endpoint('list', { after });
         const response = await fetch(url, { cache: 'no-store' });
         if (!response.ok) throw new Error('unavailable');
+        if (response.headers.get('x-files-off')) document.dispatchEvent(new Event('files-off-open'));
         records.push(...(await response.json()));
         after = response.headers.get('x-next-document-link');
         if (!after) break;
@@ -1361,14 +1363,16 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
 })();
 (() => {
   // FILE-OFF-1: a file is taken off with a reason, and put back.
-  const section = document.querySelector('[data-files-off]');
-  if (!section) return;
+  const parts = document.querySelector('template[data-files-off-parts]')?.content;
+  const panel = document.querySelector('[data-documents]');
+  if (!parts || !panel) return;
+  const section = parts.querySelector('[data-files-off]').cloneNode(true);
   const ask = section.querySelector('[data-files-off-ask]');
   const reason = ask.elements.namedItem('reason');
   const status = section.querySelector('[data-files-off-status]');
   const list = section.querySelector('[data-files-off-list]');
   const endpoint = (mode, params) => {
-    const url = new URL(section.dataset.filesOff, window.location.origin);
+    const url = new URL(panel.dataset.documents, window.location.origin);
     url.searchParams.set('mode', mode);
     for (const key of Object.keys(params || {})) url.searchParams.set(key, params[key]);
     return url;
@@ -1379,12 +1383,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   let busy = false;
   const seenOf = (linkId) => (told.files.find((file) => file.linkId === linkId) || { seen: 0 }).seen;
   const say = (text) => { status.textContent = text; section.hidden = !text && !told.files.length && ask.hidden; };
-  const button = (text, name, press) => {
-    const node = document.createElement('button');
-    node.type = 'button';
-    node.className = 'files-tile__action';
-    node.textContent = text;
-    node.setAttribute('aria-label', text + ' ' + name);
+  const button = (which, name, press) => {
+    const node = parts.querySelector(which).cloneNode(true);
+    node.setAttribute('aria-label', node.textContent + ' ' + name);
     node.addEventListener('click', press);
     return node;
   };
@@ -1396,14 +1397,13 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       const has = item.querySelector('[data-file-take-off]');
       if (told.mayTakeOff.indexOf(linkId) < 0) { if (has) has.remove(); continue; }
       if (has) continue;
-      const press = button('Take off', item.dataset.fileName, () => {
+      const press = button('[data-file-take-off]', item.dataset.fileName, () => {
         asked = linkId;
         section.querySelector('[data-files-off-question]').textContent = 'Why is “' + item.dataset.fileName + '” taken off?';
         ask.hidden = false;
         say('');
         reason.focus();
       });
-      press.dataset.fileTakeOff = '';
       item.append(press);
     }
   };
@@ -1418,8 +1418,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       open.setAttribute('aria-label', 'Open ' + file.fileName);
       item.append(open);
       if (file.off && file.may) {
-        const press = button('Put back', file.fileName, () => void turn('put-back', file.linkId, '', file.fileName + ' is back on the record.'));
-        press.dataset.filePutBack = '';
+        const press = button('[data-file-put-back]', file.fileName, () => void turn('put-back', file.linkId, '', file.fileName + ' is back on the record.'));
         item.append(' ', press);
       }
       const turns = document.createElement('ul');
@@ -1473,13 +1472,19 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   });
   section.querySelector('[data-files-off-keep]').addEventListener('click', keep);
   document.addEventListener('files-listed', () => {
+    if (!section.isConnected) return;
     // A file added on this page is not known yet: it may be this person's own.
     const known = Array.from(document.querySelectorAll('[data-file-link]')).every((item) => item.dataset.fileKnown);
     for (const item of document.querySelectorAll('[data-file-link]')) item.dataset.fileKnown = '1';
     mark();
     if (!known) void load().catch(() => undefined);
   });
-  void load().catch(() => undefined);
+  // The list of files says whether files are taken off here at all.
+  document.addEventListener('files-off-open', () => {
+    if (section.isConnected) return;
+    panel.closest('section').after(section);
+    void load().catch(() => undefined);
+  });
 })();
 (() => {
   const mapRegion = root => root.querySelector('[data-map-state]')?.closest('.surface-grid');

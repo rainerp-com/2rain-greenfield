@@ -369,6 +369,9 @@ export function mountDocumentHttp(
                 'x-next-document-link',
                 rows[limit - 1]!.linkId,
               );
+            // FILE-OFF-1: said with the list, so that no page asks for it.
+            if (after === null && (await gateway.takesFilesOff?.(view)))
+              response.setHeader('x-files-off', '1');
             remainingMilliseconds();
             return json(response, 200, rows.slice(0, limit));
           }

@@ -335,7 +335,8 @@ export interface DocumentGateway {
     signal: AbortSignal,
     deadline?: DocumentDeadline,
   ): Promise<DocumentMetadata>;
-  /** FILE-OFF-1: whether files are taken off and put back here at all. */
+  /** FILE-OFF-1: whether files are taken off and put back here at all; asked
+   * with the list of files, never by a page. */
   takesFilesOff?(view: RequestRuntimeView): Promise<boolean>;
   /** Null while that is closed. */
   fileChanges?(

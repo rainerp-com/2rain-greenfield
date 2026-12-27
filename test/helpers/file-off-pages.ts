@@ -24,7 +24,8 @@ const addressOf = (w: FileOffWorld, { surfaceId, recordId }: Target) => {
   return url;
 };
 
-/** Closed, a record's page is as before: no section and no word of it. */
+/** Closed, a record's page holds the parts inert, and the list does not say
+ * that they are to be used. */
 export async function closedPage(w: FileOffWorld, at: Target) {
   const page = await fetch(addressOf(w, at), {
     headers: { cookie: 'northstar-demo-actor=manager' },
@@ -32,7 +33,27 @@ export async function closedPage(w: FileOffWorld, at: Target) {
   const html = await page.text();
   assert.equal(page.status, 200);
   assert.match(html, /data-documents=/u);
-  assert.doesNotMatch(html, /<section[^>]* data-files-off/u);
+  // Its own script names the parts too.
+  const shown = html
+    .replace(/<template data-files-off-parts>.*?<\/template>/u, '')
+    .replace(/<script\b[^>]*>.*?<\/script>/gsu, '');
+  assert.match(html, /<template data-files-off-parts>/u);
+  assert.doesNotMatch(shown, /data-files-off/u);
+  const said = async () => {
+    const list = new URL('/documents', w.app.baseUrl);
+    list.search = new URLSearchParams({
+      surface: at.surfaceId,
+      record: at.recordId,
+      company: COMPANY,
+      mode: 'list',
+    }).toString();
+    const answer = await fetch(list, {
+      headers: { cookie: 'northstar-demo-actor=manager' },
+    });
+    assert.equal(answer.status, 200);
+    return answer.headers.get('x-files-off');
+  };
+  assert.equal(await said(), null);
 }
 
 export async function clickedPages(w: FileOffWorld) {
