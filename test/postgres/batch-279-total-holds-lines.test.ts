@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
 import {
   billRuleButtons,
   draftBillRules,
@@ -169,6 +170,67 @@ test(
           assert.match(await refusal(r.choose(seal, hose)), HELD);
           await refusal(generate());
           assert.equal(await lines(), 2, 'nothing is billed beside the total');
+
+          // Words that a total stands for ask for no item, before the bill and
+          // after it: nothing is left to do, and the repair is closed. Beside
+          // it an extra in words waits for its item, and is named.
+          const words = async (name: string, also: boolean) => {
+            const b = await r.open(name, [[ring, '1']], w.main, '20');
+            await r.describe(b.recordId, 'Seal, about 40 mm', '1', '2', '40');
+            const all = await r.describe(b.recordId, 'All', '1', '3', '90');
+            w.succeeded(await r.save(all, { kind: kind('agreed_total') }));
+            if (also) {
+              const top = await r.describe(b.recordId, 'Belt', '1', '4', '15');
+              w.succeeded(await r.save(top, { kind: kind('extra') }));
+            }
+            return b.recordId;
+          };
+          const asked = (record: string) =>
+            w.runtime.entry.run(w.manager, async (view) => {
+              const button = (
+                view.projections.surface.payload as unknown as {
+                  documentGenerations: DocumentGenerationDeclaration[];
+                }
+              ).documentGenerations.find(({ operationId }) =>
+                operationId.endsWith(`${JOB}_repair_bill_generate`),
+              )!;
+              return {
+                bill: await w.runtime.unbilledLines.lines(
+                  view,
+                  w.scope[2]!,
+                  button,
+                  record,
+                ),
+                page: await w.runtime.orderedFor.withoutItem(
+                  view,
+                  w.scope[2]!,
+                  { entityId: entity(JOB), recordId: record },
+                ),
+              };
+            });
+          const billed = async (record: string) =>
+            JSON.stringify(
+              await w.press(`${ns}operation.${JOB}_repair_bill_generate`, {
+                recordId: record,
+                expectedRevision: (await w.world.read(JOB, record)).revision,
+              }),
+            );
+          const alone = await words('Alone', false);
+          assert.deepEqual((await asked(alone)).page, []);
+          assert.doesNotMatch(await billed(alone), /choose its item/iu);
+          assert.equal(await lines(), 3, 'the 90.00 alone');
+          assert.deepEqual(await asked(alone), {
+            bill: { status: 'none' },
+            page: [],
+          });
+          await w.move(JOB, alone, 'close');
+          const beside = await words('Beside', true);
+          assert.match(await billed(beside), /Belt/u);
+          assert.equal(await lines(), 4, 'the 90.00 alone again');
+          const left = await asked(beside);
+          assert.match(JSON.stringify(left.bill), /Belt/u);
+          assert.doesNotMatch(JSON.stringify(left), /Seal/u);
+          assert.deepEqual(left.page, ["Line 4 'Belt'"]);
         } finally {
           await w.runtime.close();
         }

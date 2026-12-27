@@ -550,7 +550,7 @@ export function postingOperationReaderFloors(
   if (hasClockStages(revision)) declared.push(CLOCK_STAGE_OPERATION_READER);
   if (hasClockOpenWork(revision))
     declared.push(CLOCK_OPEN_WORK_OPERATION_READER);
-  // CLOCKS-1: a runtime below rung 256 would start the job's clock alone.
+  // CLOCKS-1: a runtime below rung 265 would start the job's clock alone.
   if (hasClockStarts(revision)) declared.push(CLOCK_START_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
@@ -583,7 +583,7 @@ export function postingOperationReaderFloors(
     declared.push(LINKED_STEP_STOCK_OPERATION_READER);
   if (declaresPressStep(design))
     declared.push(LINKED_STEP_PRESS_OPERATION_READER);
-  // STAGE-BILLS-1: a runtime below rung 256 would bill taken parts or time
+  // STAGE-BILLS-1: a runtime below rung 267 would bill taken parts or time
   // without their keys.
   if (declaresBillStep(design))
     declared.push(LINKED_STEP_BILL_OPERATION_READER);
