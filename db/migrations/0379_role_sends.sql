@@ -285,6 +285,8 @@ CREATE POLICY scoped_paper_openings ON platform.paper_openings USING (
   tenant_id = nullif(current_setting('north_star.tenant_id',true),'')::uuid AND
   environment_id = nullif(current_setting('north_star.environment_id',true),'')::uuid);
 REVOKE ALL ON platform.paper_openings FROM PUBLIC;
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.paper_openings
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 -- The rights a question is asked under, read before it is asked.
 CREATE FUNCTION platform.paper_opening_rights() RETURNS bigint
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

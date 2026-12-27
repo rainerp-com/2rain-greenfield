@@ -205181,6 +205181,15 @@
     },
     {
       "schema": "platform",
+      "relation": "paper_openings",
+      "name": "standing_never_a_person",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.paper_openings FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "pick_list_sources",
       "name": "row_kept",
       "definition": "CREATE TRIGGER row_kept BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.pick_list_sources FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.stock_part_row_kept()",
