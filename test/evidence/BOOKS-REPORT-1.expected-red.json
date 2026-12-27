@@ -33,6 +33,11 @@
           "file": "test/postgres/cash-flow.test.ts",
           "name": "an entry for several kinds is not sorted; one side by side is, each by its own amount",
           "expected": "an entry for several kinds was sorted"
+        },
+        {
+          "file": "test/postgres/cash-flow.test.ts",
+          "name": "another currency stands apart; another company is not here",
+          "expected": "the entries that are not listed are not counted"
         }
       ]
     },
