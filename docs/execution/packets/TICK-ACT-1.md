@@ -1,6 +1,6 @@
 # TICK-ACT-1 — Tick several rows, read once, one yes
 
-Status: CODE FINAL (nothing left to run; the short read of the two cured points is next)
+Status: BUILT (accepted at f39663eb3; five of the eight points filed there are cured since)
 CI tier: pull request
 Branch `packet/TICK-ACT-1` from `packet/BATCH-281` 8ff7509bb. Critical by content: money, stock, rights.
 **RULE ZERO, the test:** the block "Action on ticked rows" (Customize, "Add a button", on any list) makes this; a company puts the same button on its own list, for its own record type, without us.
@@ -51,9 +51,11 @@ Measured with 50 rows on this busy container: the review of each by itself 12 s,
 Without the right to invoice lines "Ready to check" showed no rows, as if nothing waited; now it is said to be kept back. A customer who may not be named was "a record you cannot open" in a column that did not say so. The two buying calculations named only the orders; they now name every list they add up.
 
 ## Answer to the review
-1. **Warnings.** One function (`wordsBeforeMove`, `surface-runtime.ts`) gives what a person reads before a move: the owner's warnings and credit figures, money still held, what is not billed, lines not billed, the record it opens, a move that posts nothing. The record's page, the board and the ticked rows call it. The runner takes it with every request (`TickRequest.beforeMove`); a sentence that cannot be read refuses that row; the digest holds them, so another figure is asked again. They stand on the review only, not on the page of what was done.
+1. **Warnings.** One function (`wordsBeforeMove`, `surface-runtime.ts`) gives what a person reads before a move: the owner's warnings, money still held, what is not billed, lines not billed, the record it opens, a move that posts nothing. The record's page, the board and the ticked rows call it. The runner takes it with every request (`TickRequest.beforeMove`); a sentence that cannot be read refuses that row; the digest holds them, so another figure is asked again. They stand on the review only, not on the page of what was done.
 2. **Moves that post.** A posting rule's step and its step back say "It posts to the books." to the approver and above the yes, and only "each by itself" is offered. So is a move with a "warn" condition: its figures are of one record, after the one before it.
 3. **Of what was filed:** a form sent again after its rows went away says what it did; a value kept from the person reads "not shown to you"; a move for all rows or none is proven on PostgreSQL. Left: the entry's amounts on the review of a posting move; "changed" does not say that a bill was paid in part.
+4. **The short read (ACCEPT, `reviews/TICK-ACT-1-delta.md`), cured since:** a move that lets a record through at the credit limit is not offered over ticked rows, for only its own page shows the figures it needs; the steps a company rule proposes count as the move's own; an ended posting rule no longer "posts"; moves of two types are one action only where both are done alike; `all` is refused in words for a move with a warning. One unit case holds all five.
+   Left for a later slice: a follower's action that is a posting rule's step is not said to post, on the ticked rows or on the record's own page; the choice to take goods off an order stays on the record's own page; the review of 50 rows was measured before each row read its warnings.
 Tests: `ticked-moves` (types no code names: 2 entries, 80.00 each side; a warning that goes away between reading and yes; all or none) and `board-held-money` (CAD 300.00 held, said on the ticked row, asked again once released).
 
 ## Controls

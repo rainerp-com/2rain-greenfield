@@ -2,12 +2,13 @@ import { z } from 'zod';
 
 import { layoutDigest } from './layout.js';
 import {
+  actionWritesEntry,
   allSettableFields,
   linkableAction,
   ratePlansOf,
   type SettableField,
 } from './linked-step.js';
-import { stepsOfMove } from './merged-steps.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import type { PopupRevision } from './popup-actions.js';
 import { active, rows, target, type Json } from './record-fact.js';
 import { engineCatalogue, type EngineCatalogue } from './engine-sources.js';
@@ -227,7 +228,9 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     string,
     { readonly entityId: string; readonly transition: Json }
   >();
-  for (const machine of rows(def, 'stateMachines'))
+  // With the steps a company rule proposes: they are the move's as well.
+  const design = mergedSteps(def);
+  for (const machine of rows(design, 'stateMachines'))
     if (active(machine))
       for (const transition of rows(machine, 'transitions'))
         moves.set(String(transition.transitionId), {
@@ -253,13 +256,6 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     ]),
   );
   const settles = settlingApplications(def);
-  /** Moves that write to the books: a posting rule posts on them, or takes back
-   * what it posted (also a rule that is taken off does the latter). */
-  const posting = new Set(
-    rows(def, 'postingRules').flatMap(({ postStepId, reverseStepId }) =>
-      [postStepId, reverseStepId].flatMap((id) => (id ? [String(id)] : [])),
-    ),
-  );
 
   for (const operation of rows(def, 'operations')) {
     if (!active(operation)) continue;
@@ -307,7 +303,8 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
           ...STEP_CATALOG[kind],
           ...(posts && { posts }),
         }),
-        same: posts ? `${same} posts` : same,
+        // Of several types in one list, only what is done alike is one action.
+        same: `${same}${posts ? ' posts' : alone ? ' alone' : ''}`,
         on: [{ entityId, operationId, contractVersion }],
       });
     };
@@ -326,15 +323,23 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
       const move = moves.get(target(effect.transition));
       if (!move || operation.confirmation !== 'humanRequired') continue;
       const asks = rows(move.transition, 'argumentFields').map(target);
+      const conditions = rows(move.transition, 'conditions');
+      const posts = actionWritesEntry(def, target(effect.transition));
       if (
         // A move with steps of its own is read with all that they do, on its
         // own page: a review of several rows would not say it.
         !stepsOfMove(
-          def as Parameters<typeof stepsOfMove>[0],
+          design as Parameters<typeof stepsOfMove>[0],
           move.transition as Parameters<typeof stepsOfMove>[1],
         ).length &&
         // Each record needs an approval of its own before it: also there.
         move.transition.approval === undefined &&
+        // To let a record through at the credit limit, its own page shows the
+        // figures and takes the name of what was read; it is refused elsewhere.
+        !conditions.some(
+          ({ kind, otherwise }) =>
+            kind === 'creditLimit' && otherwise === 'warn',
+        ) &&
         asks.every((fieldId) => TYPED.has(kinds.get(fieldId) ?? ''))
       )
         add(
@@ -343,11 +348,8 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
           move.transition.label,
           asks,
           `move ${String(move.transition.label)}`,
-          posting.has(target(effect.transition)),
-          posting.has(target(effect.transition)) ||
-            rows(move.transition, 'conditions').some(
-              ({ otherwise }) => otherwise === 'warn',
-            ),
+          posts,
+          posts || conditions.some(({ otherwise }) => otherwise === 'warn'),
         );
       continue;
     }
