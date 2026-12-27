@@ -467,52 +467,60 @@ export function engineCatalogue(revision: unknown): EngineCatalogue {
  * engines' own out of its catalogue, and those a provider only names, each
  * worked out when it is chosen. It is handed on like the catalogue.
  */
-export interface EngineSourceIndex {
+export class EngineSourceIndex {
+  readonly #revision: unknown;
+  readonly #catalogue: () => EngineCatalogue;
+  readonly #worked = new Map<string, ProvidedSource | undefined>();
+  #read: EngineCatalogue | undefined;
+  #names: readonly EngineSourceName[] | undefined;
+
+  constructor(revision: unknown, catalogue: () => EngineCatalogue) {
+    this.#revision = revision;
+    this.#catalogue = catalogue;
+  }
+  #all() {
+    return (this.#read ??= this.#catalogue()).sources;
+  }
   /** Every source by name: the engines' own first, then the named ones. */
-  readonly names: readonly EngineSourceName[];
-  readonly of: (sourceId: string) => ProvidedSource | undefined;
-  readonly ofCompany: (sourceId: string) => boolean;
-}
-export function engineSourceIndex(
-  revision: unknown,
-  catalogue: () => EngineCatalogue = () => engineCatalogue(revision),
-): EngineSourceIndex {
-  let read: EngineCatalogue | undefined;
-  let names: readonly EngineSourceName[] | undefined;
-  const all = () => (read ??= catalogue()).sources;
-  const worked = new Map<string, ProvidedSource | undefined>();
-  const ofCompany = (sourceId: string) =>
-    [...providers.values()].some((one) => one.ofCompany?.(sourceId));
-  const named = (sourceId: string): ProvidedSource | undefined => {
+  get names(): readonly EngineSourceName[] {
+    return (this.#names ??= [
+      ...[...this.#all().values()].map(({ sourceId, label, row }) => ({
+        sourceId,
+        label,
+        row,
+      })),
+      ...[...providers.values()].flatMap(
+        (provider) => provider.names?.(this.#revision) ?? [],
+      ),
+    ]);
+  }
+  of(sourceId: string): ProvidedSource | undefined {
+    if (!this.ofCompany(sourceId)) {
+      const own = this.#all().get(sourceId);
+      if (own) return own;
+    }
+    if (!this.#worked.has(sourceId))
+      this.#worked.set(sourceId, this.#named(sourceId));
+    return this.#worked.get(sourceId);
+  }
+  ofCompany(sourceId: string): boolean {
+    return [...providers.values()].some((one) => one.ofCompany?.(sourceId));
+  }
+  #named(sourceId: string): ProvidedSource | undefined {
     for (const provider of providers.values()) {
-      const one = provider.named?.(revision, sourceId);
+      const one = provider.named?.(this.#revision, sourceId);
       // One that is not well formed is not there, as in the catalogue.
       if (one && sourceProblem(one) === null)
         return { ...one, provider: provider.provider };
     }
     return undefined;
-  };
-  return {
-    get names() {
-      return (names ??= [
-        ...[...all().values()].map(({ sourceId, label, row }) => ({
-          sourceId,
-          label,
-          row,
-        })),
-        ...[...providers.values()].flatMap(
-          (provider) => provider.names?.(revision) ?? [],
-        ),
-      ]);
-    },
-    of(sourceId) {
-      if (!ofCompany(sourceId)) {
-        const own = all().get(sourceId);
-        if (own) return own;
-      }
-      if (!worked.has(sourceId)) worked.set(sourceId, named(sourceId));
-      return worked.get(sourceId);
-    },
-    ofCompany,
-  };
+  }
+  /** What it offers, by name. */
+  toJSON() {
+    return { names: this.names };
+  }
 }
+export const engineSourceIndex = (
+  revision: unknown,
+  catalogue: () => EngineCatalogue = () => engineCatalogue(revision),
+): EngineSourceIndex => new EngineSourceIndex(revision, catalogue);

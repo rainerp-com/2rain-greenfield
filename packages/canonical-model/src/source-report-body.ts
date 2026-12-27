@@ -36,7 +36,7 @@ export function resolveSourceReport(
   choices: SourceReportChoices,
 ): ReportBodyV5 | string {
   return (
-    sourceReportProblem(choices, sources.of) ??
+    sourceReportProblem(choices, (id) => sources.of(id)) ??
     ReportBodyV5Schema.parse(bodyOf(host, choices))
   );
 }
@@ -76,7 +76,7 @@ export function sourceReportBindingProblem(
     return body.source.queryId;
   // No engine is asked: what its source is today does not matter here.
   return sources.ofCompany(body.engine.sourceId)
-    ? sourceReportProblem(body.engine, sources.of)
+    ? sourceReportProblem(body.engine, (id) => sources.of(id))
     : null;
 }
 
@@ -130,7 +130,8 @@ export function openedSourceReport(
   choices: SourceReportChoices,
 ): SourceReport | null {
   const source = sources.of(choices.sourceId);
-  if (!source || sourceReportProblem(choices, sources.of) !== null) return null;
+  if (!source || sourceReportProblem(choices, (id) => sources.of(id)) !== null)
+    return null;
   const stood =
     choices.balance && source.stoodAt !== undefined
       ? sources.of(source.stoodAt)
