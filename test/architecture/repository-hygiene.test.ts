@@ -133,6 +133,7 @@ const suiteDefinitions = [
       'test/unit/clearing-relief.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/close-in-order.test.ts',
+      'test/unit/closed-parts-kept.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/companies-together-sums.test.ts',
       'test/unit/company-budget.test.ts',
