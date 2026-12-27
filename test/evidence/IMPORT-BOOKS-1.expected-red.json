@@ -159,6 +159,23 @@
           "expected": "undone without the right"
         }
       ]
+    },
+    {
+      "name": "ib-idle-without-key",
+      "claim": "A published page whose rows are posted runs only while it says what makes two rows the same, whatever the catalogue asks later. The mutant runs one without, and the same list posts twice.",
+      "file": "packages/canonical-model/src/file-import.ts",
+      "original": "    (!step.posts ||\n",
+      "replacement": "    (step.posts ||\n",
+      "test": {
+        "files": ["test/unit/rows-pages-replay.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rows-pages-replay.test.ts",
+          "name": "a page that no longer says all its step needs is idle, and says so where it is changed",
+          "expected": "Expected values"
+        }
+      ]
     }
   ]
 }
