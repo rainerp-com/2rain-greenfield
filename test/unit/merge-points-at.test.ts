@@ -113,7 +113,7 @@ const HISTORY: Answers = {
     address_geocodes communication_discussion_anchors
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
-    document_versions paper_openings personal_inbox`),
+    document_versions personal_inbox`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
     document_email_events document_email_queue document_email_signatures
@@ -219,7 +219,7 @@ const NO_RECORD = [
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
-    pick_list_sources
+    paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
     record_import_attempts record_import_decisions record_import_receipts

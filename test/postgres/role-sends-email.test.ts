@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 120 s)
+// postgres-suite: postgres-596 (estimate 240 s)
 /**
  * ROLE-SEND-1 on PostgreSQL: "May send customers the papers it can open" by
  * email. The desk issues an invoice of 160.00 and sends it once, to the

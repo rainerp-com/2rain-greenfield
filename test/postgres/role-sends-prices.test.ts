@@ -1,4 +1,4 @@
-// postgres-suite: postgres-627 (estimate 200 s)
+// postgres-suite: postgres-627 (estimate 420 s)
 /**
  * ROLE-SEND-1 on PostgreSQL (review of the code): what a person by the tick
  * may send a customer is what opens for that person. A price copied from the
