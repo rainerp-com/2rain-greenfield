@@ -1,6 +1,33 @@
-Verdict: REVISE
-543a3ee0cd0a1d00e416e2018f18f96f0184acd2
+Verdict: ACCEPT
+ce58743f97f5afe2500b497d61f79c0125e51964
 
+# BILL-ACCOUNT-1, round 3
+Read: only the difference 543a3ee0c..ce58743f9. Nothing was run by the reviewer; results of tests and controls are the lane's own.
+
+## Blocking
+None. The point of round 2 is cured.
+- `open_item_months_account` (0353) now asks the months AND the accounts kept for every line of that invoice's entry (`open_item_line_accounts`, by the entry of the months, inside tenant, environment and company). More than one account: refused, whatever the credit says. Delivery 30.00 on 4000 and hire 90.00 on 4010 never ends at 60.00 / 30.00 any more. Control `ba1-credit-asks-every-line` takes exactly that half out.
+- Owed tests are there, with the figures: two parts of 30.00 around the run of February end at 4010 30.00, and all undone at 0.00 everywhere; a credit dated in a closed month is refused and nothing is posted.
+
+## Is the way out true? Yes
+- "Make the credit note without naming this invoice, and choose the account on each line": without the link no month is looked at and none is lowered, so the credit debits the accounts it says and the months run on in full. The delivery alone: 4010 90.00, 4000 0.00. 10.00 and 30.00: 4010 60.00, 4000 20.00. Both are tests.
+- It is offered only where the link may stay empty (`relationColumn.nullable`, which is `not required`) and the credit note's lines can say an account. Elsewhere the text names only void and issue again.
+
+## Does the refusal hit ordinary papers? No
+- All lines on one account: one account is found, the credit goes there; 120.00 on 4010, credit 40.00, ends at 80.00 (test).
+- An invoice of before, or one that says no account: no kept row and months without an account, so nothing is found and plan and digest are the same bytes (test of round 1, unchanged).
+- An invoice without months: not asked at all, as before.
+
+## Filed (round 3)
+1. A line of 0.00 (free delivery) that stands on another account counts too, though no money is there: the credit is refused, with the way out. Leaving out lines without an amount would be kinder.
+2. Where the second account is of a kind the credit note's lines may not use, the first way out ends in the refusal of the kind; void and issue again stays.
+3. A credit note that names no invoice does not stop a later void of that invoice, as every such credit note today.
+
+## Join notes
+Those of rounds 1 and 2 below hold, unchanged.
+
+---
+# Round 2, at 543a3ee0cd0a1d00e416e2018f18f96f0184acd2: REVISE (its point is cured above)
 # BILL-ACCOUNT-1, round 2
 Read: only the difference 6fb437d16..543a3ee0c. Nothing was run by the reviewer; results of tests and controls are the lane's own. Line numbers are of `db/migrations/0353_line_accounts.sql`. The scene of round 1 is cured. One case beside it still books on the wrong account in silence. My cure of round 1 spoke of the months only, so the gap is in my wording as well.
 
