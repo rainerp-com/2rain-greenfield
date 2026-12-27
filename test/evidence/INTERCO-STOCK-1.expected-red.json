@@ -9,9 +9,7 @@
       "original": "SELECT t,e,c,m.movement_id,cur,digits,v.minor,north_star_internal.stock_rational_of(m.quantity_delta),",
       "replacement": "SELECT t,e,c,m.movement_id,cur,digits,v.minor-1,north_star_internal.stock_rational_of(m.quantity_delta),",
       "test": {
-        "files": [
-          "test/postgres/company-moves.test.ts"
-        ]
+        "files": ["test/postgres/company-moves.test.ts"]
       },
       "kills": [
         {
@@ -58,9 +56,7 @@
       "original": "    IF many<>jsonb_array_length(NEW.lines) OR good<>many THEN RAISE EXCEPTION 'companyMove.half'; END IF;\n    IF NEW.in_books AND",
       "replacement": "    IF false AND",
       "test": {
-        "files": [
-          "test/postgres/company-moves-refused.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-refused.test.ts"]
       },
       "kills": [
         {
@@ -77,9 +73,7 @@
       "original": "\n    OR north_star_internal.stock_company_move_right(released,fence,epoch,operation,entity,b) IS NOT TRUE THEN RAISE EXCEPTION 'companyMove.unavailable'; END IF;",
       "replacement": "\n    THEN RAISE EXCEPTION 'companyMove.unavailable'; END IF;",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -96,9 +90,7 @@
       "original": "  SELECT north_star_internal.stock_part_person(c) IS NOT NULL\n    AND platform",
       "replacement": "  SELECT true\n    AND platform",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -115,9 +107,7 @@
       "original": "    IF found IS NOT NULL THEN RAISE EXCEPTION 'companyMove.tax: %'",
       "replacement": "    IF false THEN RAISE EXCEPTION 'companyMove.tax: %'",
       "test": {
-        "files": [
-          "test/postgres/company-moves-refused.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-refused.test.ts"]
       },
       "kills": [
         {
@@ -134,9 +124,7 @@
       "original": "coalesce(bool_or(g.company_id=second),false) AS two",
       "replacement": "false AS two",
       "test": {
-        "files": [
-          "test/postgres/companies-taxed.test.ts"
-        ]
+        "files": ["test/postgres/companies-taxed.test.ts"]
       },
       "kills": [
         {
@@ -153,9 +141,7 @@
       "original": "  IF books<>other THEN RAISE",
       "replacement": "  IF false THEN RAISE",
       "test": {
-        "files": [
-          "test/postgres/company-moves-refused.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-refused.test.ts"]
       },
       "kills": [
         {
@@ -172,9 +158,7 @@
       "original": "  IF days->>'from'<>days->>'to' THEN",
       "replacement": "  IF false THEN",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -191,9 +175,7 @@
       "original": "  IF seen IS DISTINCT FROM plan->>'digest' THEN",
       "replacement": "  IF false THEN",
       "test": {
-        "files": [
-          "test/postgres/company-moves.test.ts"
-        ]
+        "files": ["test/postgres/company-moves.test.ts"]
       },
       "kills": [
         {
@@ -210,9 +192,7 @@
       "original": "    IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.costSince: %',bad; END IF;",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -254,9 +234,7 @@
       "original": "      AND archived_at IS NULL FOR NO KEY UPDATE) held',period_table) USING t,e,c; END LOOP;",
       "replacement": "      AND archived_at IS NULL) held',period_table) USING t,e,c; END LOOP;",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -273,9 +251,7 @@
       "original": "(t,e,c) FOR NO KEY UPDATE; END LOOP;",
       "replacement": "(t,e,c); END LOOP;",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -292,9 +268,7 @@
       "original": "  shown:=north_star_internal.stock_difference_costs_read(a,released) AND north_star_internal.stock_difference_costs_read(b,released);",
       "replacement": "  shown:=true;",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -316,9 +290,7 @@
       "original": "      AND NOT north_star_internal.stock_difference_costs_read(CASE c WHEN x.from_company_id THEN x.to_company_id ELSE x.from_company_id END,released))\n    THEN RETURN",
       "replacement": "      AND false)\n    THEN RETURN",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -335,9 +307,7 @@
       "original": "  IF NOT north_star_internal.stock_company_moves_open() THEN RAISE EXCEPTION 'companyMove.notOpen'; END IF;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
@@ -354,9 +324,7 @@
       "original": "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.lotDate: %',bad; END IF;",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/company-moves-numbers.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-numbers.test.ts"]
       },
       "kills": [
         {
@@ -373,9 +341,7 @@
       "original": "      THEN RAISE EXCEPTION 'companyMove.currency'; END IF; END IF;",
       "replacement": "      THEN NULL; END IF; END IF;",
       "test": {
-        "files": [
-          "test/postgres/company-moves-refused.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-refused.test.ts"]
       },
       "kills": [
         {
@@ -392,9 +358,7 @@
       "original": "            'SELECT north_star_internal.stock_company_move_booked($1,$2)',",
       "replacement": "            'SELECT $1::uuid,$2::uuid',",
       "test": {
-        "files": [
-          "test/postgres/company-moves-booked.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-booked.test.ts"]
       },
       "kills": [
         {
@@ -411,9 +375,7 @@
       "original": "coalesce((SELECT z.role FROM north_star_internal.stock_company_move_counter(c,f.transaction_id) z),",
       "replacement": "coalesce(NULL,",
       "test": {
-        "files": [
-          "test/postgres/company-moves.test.ts"
-        ]
+        "files": ["test/postgres/company-moves.test.ts"]
       },
       "kills": [
         {
@@ -450,9 +412,7 @@
       "original": "if (before) return before;",
       "replacement": "if (!before) void before;",
       "test": {
-        "files": [
-          "test/postgres/company-moves-owed.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-owed.test.ts"]
       },
       "kills": [
         {
@@ -469,9 +429,7 @@
       "original": "||jsonb_build_object('unseen',unseen) END",
       "replacement": "||jsonb_build_object('unseen','') END",
       "test": {
-        "files": [
-          "test/postgres/company-moves-beside.test.ts"
-        ]
+        "files": ["test/postgres/company-moves-beside.test.ts"]
       },
       "kills": [
         {
