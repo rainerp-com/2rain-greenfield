@@ -1,4 +1,5 @@
 // postgres-suite: postgres-291 (estimate 369 s)
+import '../helpers/use-orders-design.js';
 import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
 import { postingSnapshotPool } from '../helpers/posting-release-snapshot.js';
 import type { Authored } from '../helpers/open-item-fixture.js';

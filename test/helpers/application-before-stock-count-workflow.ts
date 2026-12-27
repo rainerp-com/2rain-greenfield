@@ -266,16 +266,24 @@ function compileAfter(
   parent: ReturnType<typeof parseCompiledApplication>['bootstrap'],
   extraBindings: readonly CustomPermissionBinding[] = [],
 ) {
-  const authoredPath = resolve('apps/web/release/app.authored.json');
   const normalized = normalizeApplicationPackage(authored);
   const normalizedDefinitionBytes = new TextEncoder().encode(
     canonicalize(normalized),
   );
+  // A base recorded while the built-in orders stood declares their permissions,
+  // which only the design frozen with them acknowledges.
+  const shipped = readUnboundPermissionAcknowledgementFor(
+    resolve('apps/web/release/app.authored.json'),
+    normalized.package.packageId,
+  );
+  const known = new Set(shipped.entries.map((entry) => entry.permissionId));
   const acknowledgement = narrowAcknowledgementToDeclared(
-    readUnboundPermissionAcknowledgementFor(
-      authoredPath,
-      normalized.package.packageId,
-    ),
+    normalized.permissions.every((p) => known.has(p.permissionId))
+      ? shipped
+      : readUnboundPermissionAcknowledgementFor(
+          resolve('test/fixtures/orders-design/app.authored.json'),
+          normalized.package.packageId,
+        ),
     new Set(normalized.permissions.map((p) => p.permissionId)),
   );
   const compiled = compileApplicationRelease(

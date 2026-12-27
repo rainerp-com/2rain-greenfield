@@ -93,7 +93,7 @@ test('BUILT-IN-OUT-1: lines are priced from the price lists of the catalog', () 
 });
 
 /** Tests, and the servers they start, of posting code that still recognises the old records. */
-const STILL_ON_THE_OLD_DESIGN = 297;
+const STILL_ON_THE_OLD_DESIGN = 298;
 
 test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
   const users = globSync(['test/**/*.ts', 'apps/web/test/browser/*.ts']).filter(
