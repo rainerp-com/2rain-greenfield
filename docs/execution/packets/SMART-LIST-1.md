@@ -80,11 +80,10 @@ Repair shop, day 2026-06-30: due 06-29 with 80.00 left, 06-30 50.00, 05-31 0.00,
 gets neither the column nor a view that filters by it.
 
 ## Where this stands
-Done and pushed: slices 1 to 4, point 32 (`written`, `engine-written.ts`, `recorded-change.ts`, `engines-in-use.ts`), points 34, 36, 42, 43, 46, 47, 54.
-Half done: nothing in the code. Next: the last controls, the reruns below, then 'CODE FINAL'.
-Green: tsc, eslint, 267 web contracts, the 119 nearest unit files (one red, on the base too); all other unit files at e435c51566 (the two reds
-there are cured). On PostgreSQL every file named in the packet, each since its code last changed, except the reruns for the last change (rows
-shown on a page are asked alone, `engine-source-list.ts`, `due-again-read.ts`): due-again-pages is green (10,000 records 750 to 907 ms); due-again,
-due-again-clicks, source-lists, engine-figures, step-late, ready-lines are running.
+Code final. Slices 1 to 4 and points 32, 34, 36, 42, 43, 46, 47, 54 of BATCH-283 are in it; the open slices are named above.
+Green: tsc, eslint, 267 web contracts, the 119 nearest unit files (one red, on the base too), all other unit files at e435c51566 (its two reds are
+cured). On PostgreSQL every file named here and those of the pages it touched, each since its code last changed; 10,000 due records 750 to 907 ms.
 Controls red as they should be: sl1-written-when-drafted, -hidden-amount-is-not-there, -part-without-a-right, -links-need-the-right-to-send,
-small-gaps-271-view-part-closed, rc2-reader-floor. Running: the other four of this packet, the moved ones of FIRST-PAGE-1 and SERVICE-DUE-1.
+-a-sum-for-each-currency, small-gaps-271-view-part-closed, rc2-reader-floor, first-page-late-hidden-name, -hidden-date, -not-all, -no-guess,
+-own-records-only. Running once more: sl1-the-assistant-asks-the-source, -ready-says-all-it-rests-on, -a-share-is-not-the-whole,
+first-page-late-one-bound, due-every-list-asked, due-new-meter-twice-said.
