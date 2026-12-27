@@ -43,9 +43,9 @@ export const documentReaders = [
 
 const shared =
   /(?:^|\/)(?:package\.json|pnpm-lock\.yaml|fixtures?|helpers?|[^/]*[-.]fixture(?:\.[^/]*)?)(?:\/|$)|^(?:\.github|db|scripts|packages\/(?:canonical-model|compiler|runtime))\//u;
-const nodeFile =
+export const nodeFile =
   /^test\/(?:architecture|unit|compiler|agent|integration|postgres)\/(?:[\w-]+\/)*[\w-]+\.test\.ts$/u;
-const browserFile =
+export const browserFile =
   /^apps\/web\/test\/browser\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
 const performance = 'test/compiler/performance-budget.test.ts';
 export function selectPaths(changes) {
@@ -231,6 +231,23 @@ export function isQueueRun(eventName, ref) {
   );
 }
 
+// CI-SMALL-CHANGES-1: a draft pull request is work in progress. It gets the
+// quick jobs at each push and no full run, until it is marked ready for review
+// (ci.yml listens to that event). `withheld` keeps its CI gate red until then: a
+// green one would still stand on the commit in the first minutes after the mark.
+export function withPromotion(plan, { forced, mainPush, draft }) {
+  const full = !mainPush && !forced && plan.tier === 'full';
+  if (full && draft)
+    return {
+      tier: 'quick',
+      files: [],
+      reason: `draft; ready for review runs full (${plan.reason})`,
+      promote: false,
+      withheld: true,
+    };
+  return { ...plan, promote: full, withheld: false };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const pr = event.pull_request;
@@ -271,7 +288,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       );
     }
   }
-  const plan = forced
+  const selected = forced
     ? { tier: 'full', reason: 'full requested' }
     : mainPush
       ? selectMainPush(event, head)
@@ -280,7 +297,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           head,
           (pr?.head.ref ?? process.env.GITHUB_REF_NAME)?.startsWith('packet/'),
         );
-  const promote = !mainPush && !forced && plan.tier === 'full';
+  const { promote, withheld, ...plan } = withPromotion(selected, {
+    forced,
+    mainPush,
+    draft: pr?.draft === true,
+  });
   // A lane opened before CI-3 may still have CI-2 on its head. Dispatch
   // from the parent that supplies the workflow GitHub actually selected.
   let dispatchRef = process.env.GITHUB_REF_NAME;
@@ -303,7 +324,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(JSON.stringify({ ...plan, head, promote }));
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    `ref=${dispatchRef}\nhead=${dispatchHead}\ntier=${plan.tier}\npromote=${Boolean(promote)}\nfiles=${JSON.stringify(files)}\nbrowser=${files.some((path) => browserFile.test(path))}\n`,
+    `ref=${dispatchRef}\nhead=${dispatchHead}\ntier=${plan.tier}\npromote=${Boolean(promote)}\nwithheld=${withheld}\nfiles=${JSON.stringify(files)}\nbrowser=${files.some((path) => browserFile.test(path))}\n`,
   );
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,

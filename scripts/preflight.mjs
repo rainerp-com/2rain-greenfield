@@ -269,7 +269,7 @@ export function steps(changed) {
       title: 'packet records and CI tier line',
       command: ['bash', 'scripts/check-records.sh'],
       remedy:
-        'a packet record under docs/execution/packets needs exactly one line "CI tier: pending <quick|full>" (on a packet/* branch; replace it with the run URL when the run exists), a record-claim block whose changedPaths equal the diff against its base, and symbols that exist in the head',
+        'a packet record under docs/execution/packets needs exactly one line "CI tier: pull request" (or "CI tier: pending <quick|full>" on a packet/* branch, replaced with the run URL when the run exists), a record-claim block whose changedPaths equal the diff against its base, and symbols that exist in the head',
     },
     {
       id: 'app-release',
