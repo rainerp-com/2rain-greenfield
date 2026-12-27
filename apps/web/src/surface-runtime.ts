@@ -13,11 +13,12 @@ import {
   companyMomentWords,
 } from '../../../packages/runtime/src/company-time.js';
 import {
-  engineActionPage,
-  engineButton,
-  readEngineActionSubmission,
-  type EngineActionPageGateway,
-} from './engine-action.js';
+  pressOf,
+  readStepSubmission,
+  stepButton,
+  stepPage,
+  type StepButtonGateway,
+} from './step-button.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
@@ -1758,7 +1759,7 @@ export interface SurfaceRuntimeGateways {
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
-  readonly engineActions?: EngineActionPageGateway;
+  readonly stepButtons?: StepButtonGateway;
   readonly linkChanges?: LinkChangePageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
@@ -3305,15 +3306,15 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.documentEmails,
       );
       if (data.status === 'READY') {
-        const engineButtons = await pageEngineButtons(
+        const stepButtons = await pageStepButtons(
           view,
           selection.selected,
           url.pathname + url.search,
           compositionScope ?? null,
           null,
-          gateways.engineActions,
+          gateways.stepButtons,
         );
-        if (engineButtons) data = { ...data, engineButtons };
+        if (stepButtons) data = { ...data, stepButtons };
       }
       if (
         gateways.bookedStock &&
@@ -12252,12 +12253,12 @@ async function submitSurfaceRuntimeIntentInContext(
     );
   }
   // BUTTON-ACTS-1: a button of this page that starts an engine's action.
-  if (Object.hasOwn(submission, 'engineAction')) {
+  if (Object.hasOwn(submission, 'stepButton')) {
     if (!sameOrigin || fragment)
       return renderApplicationDiagnostic(400, {
         code: 'UNTRUSTED_CONTEXT_REJECTED',
       });
-    return submitEngineAction(
+    return submitStepButton(
       view,
       gateways,
       selection,
@@ -15488,7 +15489,7 @@ export async function mapFragment(
  * page its button stands on. The page says what it was pressed on; which action
  * it is, whether this person may and what is read is the gateway's.
  */
-async function submitEngineAction(
+async function submitStepButton(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
   selection: SelectedSurface,
@@ -15496,59 +15497,45 @@ async function submitEngineAction(
   url: URL,
   submission: SurfaceRuntimeSubmission,
 ): Promise<SurfaceRuntimeResponse> {
-  const asked = readEngineActionSubmission(submission);
-  const actions = gateways.engineActions;
-  const missing = () =>
-    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  if (!asked || !actions)
+  const asked = readStepSubmission(submission);
+  const steps = gateways.stepButtons;
+  if (!asked || !steps)
     return renderApplicationDiagnostic(400, {
       code: 'UNTRUSTED_CONTEXT_REJECTED',
     });
+  const missing = () =>
+    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const companies = legalEntitySelectionForSurface(binding, url);
   if (companies.length > 1) return missing();
   const company = companies[0] ?? null;
-  const press = {
+  const press = pressOf(asked, {
     surfaceId: selection.selected.surfaceId,
-    actionId: asked.actionId,
     company,
     recordId: url.searchParams.get('record'),
-    on: asked.on,
-  };
-  const editing = asked.step === 'edit';
+  });
   const answer =
     asked.step === 'confirm'
-      ? await actions.confirm(view as never, press, asked.values, asked.yes)
-      : await actions.read(
-          view as never,
+      ? await steps.confirm(view, press, asked.answers, asked.yes)
+      : await steps.read(
+          view,
           press,
-          asked.step === 'review' ? asked.values : null,
+          asked.step === 'open' ? null : asked,
+          asked.step === 'edit',
         );
   if (!answer) return missing();
   await loadShellMenu(view, gateways);
-  const { title, html, status } = engineActionPage(
-    editing && answer.kind === 'ask'
-      ? {
-          ...answer,
-          asks: answer.asks.map((ask) => ({
-            ...ask,
-            value: asked.values[ask.id] ?? ask.value,
-          })),
-        }
-      : answer,
-    asked.step === 'open' ? { ...asked, values: {} } : asked,
-    {
-      url: url.pathname + url.search,
-      link: mergeRecordLink(view, selection.surfaces, company),
-      requestKey: randomUUID(),
-    },
-  );
+  const { title, html, status } = stepPage(answer, asked, {
+    url: url.pathname + url.search,
+    link: mergeRecordLink(view, selection.surfaces, company),
+    requestKey: randomUUID(),
+  });
   return Object.freeze({
     html: shellDocument(
       view,
       selection.surfaces,
       selection.navigation,
       selection.selected,
-      `<section class="panel engine-action-page">${html}</section>`,
+      `<section class="panel step-page">${html}</section>`,
       null,
       true,
       null,
@@ -15559,18 +15546,23 @@ async function submitEngineAction(
 }
 
 /** The page's buttons that act on what the page shows. */
-async function pageEngineButtons(
+async function pageStepButtons(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   url: string,
   company: string | null,
   recordId: string | null,
-  actions: SurfaceRuntimeGateways['engineActions'],
+  actions: SurfaceRuntimeGateways['stepButtons'],
 ): Promise<string> {
-  if (!actions || !surface.popupActions?.some(({ engine }) => engine))
+  if (
+    !actions ||
+    !surface.popupActions?.some(
+      ({ revision }) => revision.target.kind === 'engineAction',
+    )
+  )
     return '';
   const offered = await actions
-    .offered(view as never, {
+    .offered(view, {
       surfaceId: surface.surfaceId,
       company,
       recordId,
@@ -15578,8 +15570,8 @@ async function pageEngineButtons(
     // The page itself still shows.
     .catch(() => []);
   return offered
-    .filter(({ on }) => on !== 'timeEntry')
-    .map((button) => engineButton(url, button))
+    .filter(({ place }) => place !== 'row')
+    .map((button) => stepButton(url, button))
     .join('');
 }
 
@@ -15589,7 +15581,7 @@ async function recordPopupButtons(
   record: SemanticRecordDto,
   url: string,
   scope: string | null,
-  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway' | 'engineActions'>,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway' | 'stepButtons'>,
   composition?: CompositionData,
 ) {
   if (!surface.popupActions) return '';
@@ -15604,13 +15596,13 @@ async function recordPopupButtons(
   );
   const engines = record.archived
     ? ''
-    : await pageEngineButtons(
+    : await pageStepButtons(
         view,
         surface,
         url,
         scope,
         record.recordId,
-        gateways.engineActions,
+        gateways.stepButtons,
       );
   const tasks = offered
     .map(

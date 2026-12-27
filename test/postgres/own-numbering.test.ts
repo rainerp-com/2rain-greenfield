@@ -114,7 +114,7 @@ test('records an owner builds number themselves', { timeout: 900_000 }, (t) =>
     const listPage = mine.page;
     const offered = async () => words((await mine.open()).html);
     const give = async (key: string = randomUUID(), of = mine) =>
-      words((await of.yes({ engineKey: key })).html);
+      words((await of.yes({ stepKey: key })).html);
     const blank = (ids: readonly string[]) =>
       w.pool.query(
         `UPDATE north_star_module."${place.name}" SET "${place.column}" = NULL WHERE record_id = ANY($1::uuid[])`,

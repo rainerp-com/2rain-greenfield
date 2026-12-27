@@ -2,7 +2,6 @@ import { CustodyBinding } from './custody-schema.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
-import { ENGINE_ACTION_KINDS } from './step-catalog.js';
 import {
   compiledPresentationSchema,
   surfacePresentationRevisionSchema,
@@ -1494,23 +1493,6 @@ export const SurfaceCompositionSchema = z.strictObject({
 export const CompiledPopupSchema = z.strictObject({
   revision: PopupRevisionSchema,
   task: SurfaceCompositionSchema.shape.actions.element.optional(),
-  /** BUTTON-ACTS-1: the engine action it starts, as the catalogue has it. */
-  engine: z
-    .strictObject({
-      action: z.enum(ENGINE_ACTION_KINDS),
-      on: z.enum(['record', 'line', 'timeEntry', 'list']),
-      entityId: CanonicalIdSchema,
-      asks: z
-        .array(
-          z.strictObject({
-            id: z.string().min(1).max(60),
-            label: z.string().min(1).max(240),
-            fixed: z.string().max(2000).optional(),
-          }),
-        )
-        .max(12),
-    })
-    .optional(),
 });
 export type SurfaceComposition = z.infer<typeof SurfaceCompositionSchema>;
 /** Optional v6 workspace declarations; absence preserves historical bytes. */

@@ -107,6 +107,7 @@ import {
   renderedDiffDigest,
   storageElements,
   type customizationTargets,
+  engineButtonProblem,
   readOffers,
   draftPatchFromRequest,
   AUTHORING_RULES,
@@ -3322,9 +3323,9 @@ export class PostgresCustomizationService {
       options.length && roles.length
         ? await this.#popupGrants(context, active.releaseId, [
             ...new Set(
-              options
-                .filter(({ engine }) => !engine)
-                .map((o) => o.target.operationId),
+              options.flatMap(({ target }) =>
+                target.kind === 'engineAction' ? [] : [target.operationId],
+              ),
             ),
           ])
         : new Set();
@@ -3334,7 +3335,8 @@ export class PostgresCustomizationService {
       // who designs may not hold it (Correct time is held by name only): the
       // press asks for it.
       popupActions: options.filter(
-        (o) => o.engine || permitted.has(o.target.operationId),
+        ({ target }) =>
+          target.kind === 'engineAction' || permitted.has(target.operationId),
       ),
     };
     const base = definition as unknown as Record<string, unknown>;
@@ -4310,6 +4312,40 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_POPUP_OPERATION_DENIED',
         message: 'Your role cannot bind this operation.',
       };
+    // BUTTON-ACTS-1: applying a stored button never fails for what it does, so
+    // that an upgrade goes on; a new one is refused here.
+    const engineButton = (member: typeof change) =>
+      member.kind === 'addPopupActionRevision' &&
+      member.target.kind === 'engineAction' &&
+      member.status === 'active'
+        ? member
+        : null;
+    const members = change.kind === 'changeSet' ? change.patches : [change];
+    if (members.some(engineButton)) {
+      const { definition } = await this.#liveOffers(context, active.revisionId);
+      const problemOf = (member: typeof change) => {
+        const button = engineButton(member);
+        const surface = definition.surfaces.find(
+          ({ surfaceId }) => surfaceId === button?.surface,
+        );
+        if (!button || !surface) return null;
+        const { kind: _kind, ...revision } = button;
+        void _kind;
+        return engineButtonProblem(
+          definition as never,
+          surface as never,
+          revision,
+        );
+      };
+      const problem = members.map(problemOf).find((one) => one !== null);
+      if (problem)
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_POPUP_CONFLICT',
+          message: problem.sentence,
+          ...memberWhere(change, (m) => problemOf(m as typeof change) !== null),
+        };
+    }
     let workflowReview;
     if (change.kind === 'saveWorkflow') {
       try {

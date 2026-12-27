@@ -313,7 +313,7 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
                 (
                   await press(REPAIRS, other).post({
                     ...beforeZones,
-                    engineKey: randomUUID(),
+                    stepKey: randomUUID(),
                     ...more,
                   })
                 ).html,
@@ -323,7 +323,7 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
             assert.match(await late(), nothing);
             // Nor is the yes of a part before it; what that did is still told.
             const goesOn = await late({
-              engineCarry: JSON.stringify({
+              stepCarry: JSON.stringify({
                 made: '2026-01-01T00:00:00.000000',
                 after: other,
                 given: '4',

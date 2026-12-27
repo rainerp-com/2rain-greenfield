@@ -27,7 +27,7 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
-import type { EngineActionGateway } from './engine-actions.js';
+import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -364,7 +364,9 @@ export interface ComposedApplicationRuntime {
   readonly recordMerges: RecordMergeGateway;
   readonly linkChanges: LinkChangeGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
-  readonly engineActions: EngineActionGateway;
+  readonly stepButtons: StepButtonGateway;
+  /** The same halves, for whoever runs an act over many things. */
+  readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -692,7 +694,8 @@ export async function createComposedApplicationRuntime(
       pressTold,
       recordMerges,
       linkChanges,
-      engineActions,
+      engines,
+      stepButtons,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -760,7 +763,8 @@ export async function createComposedApplicationRuntime(
       pressTold,
       recordMerges,
       linkChanges,
-      engineActions,
+      engines,
+      stepButtons,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

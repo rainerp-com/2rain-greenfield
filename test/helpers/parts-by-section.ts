@@ -13,12 +13,12 @@ import { PROJECT } from './parts-by-section-steps.js';
 import { OUTSIDE, PART, SECTION } from './proof2-make-build.js';
 import type { Workshop } from './proof2-make-world.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
-import { ENGINE_ACTIONS } from '../../packages/canonical-model/src/step-catalog.js';
+import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import type {
-  EngineActionAnswer,
-  EngineActionValue,
-} from '../../packages/postgres-provider/src/engine-actions.js';
-import { engineGateway, N, placedButton } from './engine-press.js';
+  StepAnswer,
+  StepValue,
+} from '../../packages/postgres-provider/src/step-engines.js';
+import { engineGateway, N, partOf, placedButton } from './engine-press.js';
 import { entity } from './proof-names.js';
 
 export {
@@ -27,6 +27,9 @@ export {
   SECTION_PRICE,
   SECTION_STEPS,
 } from './parts-by-section-steps.js';
+
+const { button } = STEP_CATALOG.moveLine;
+const REFUSALS = typeof button === 'string' ? {} : button.refusals;
 
 /** What the tests read and press of sections. */
 export function sectionWorld(w: Workshop) {
@@ -183,32 +186,33 @@ export function sectionWorld(w: Workshop) {
     actionId: placedButton('moveLine', PART, 'detail'),
     company: COMPANY,
     recordId: lineId,
-    on: null,
+    rowId: null,
   });
-  const told = (value: EngineActionValue) =>
-    typeof value === 'string' ? null : value;
+  const told = (value: StepValue) => (typeof value === 'string' ? null : value);
   /** The answer's words read back as what they are about. */
-  const readBack = (answer: EngineActionAnswer | null) => {
+  const readBack = (answer: StepAnswer | null) => {
     if (answer?.kind === 'refused') {
       const { reason, sentence } = answer;
       return {
         kind: 'refused' as const,
         reason,
-        ...(sentence !== ENGINE_ACTIONS.moveLine.refusals[reason] && {
+        ...(sentence !== REFUSALS[reason] && {
           sentence,
         }),
       };
     }
-    if (answer?.kind === 'ask')
-      return { kind: 'choose' as const, choices: answer.asks[0]!.choices! };
+    if (answer?.kind === 'ask') {
+      const [to] = answer.asks;
+      assert.ok(to && to.type === 'choice');
+      return { kind: 'choose' as const, choices: to.choices! };
+    }
     if (answer?.kind === 'done')
       return { kind: 'moved' as const, says: answer.says };
     assert.ok(answer?.kind === 'review', JSON.stringify(answer));
-    const [change] = answer.changes;
-    const [cost] = answer.follows;
-    const day = /counts from (.+? \d{4})\./u.exec(
-      answer.follows.join(' '),
-    )![1]!;
+    const [change] = partOf(answer, 'changes').rows;
+    const { sentences } = partOf(answer, 'follows');
+    const [cost] = sentences;
+    const day = /counts from (.+? \d{4})\./u.exec(sentences.join(' '))![1]!;
     return {
       kind: 'preview' as const,
       from: told(change!.now),

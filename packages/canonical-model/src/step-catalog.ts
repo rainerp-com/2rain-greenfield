@@ -11,18 +11,28 @@
  * (STEPS-2) posts through the call of its own button what an earlier step of
  * the same list made: the slip is taken, the invoice issued. LOST-UNIT-1B: or
  * it takes back whole what an earlier press of this record posted and did, by
- * the buttons that undo each. Nothing here pays, refunds, banks or sends
- * anything to a customer.
+ * the buttons that undo each.
+ *
+ * BUTTON-ACTS-1: or it is the act of an engine that a company puts behind a
+ * button of its own. `button` says all a page, a list, the ticked rows and the
+ * assistant need of it; the engine half is found by the entry's kind and
+ * nothing else (`step-engines.ts` of the provider package). An entry that pays,
+ * posts or sends says so in `onlyByYes`: a person's own yes starts it, and
+ * never a step of another action, a company rule or an import.
  */
 import type { LinkedStepRefusal } from './linked-step.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
  * (STEPS-1 c) as the engine action a button of the record starts, through that
- * action's own door.
+ * action's own door, or by the engine half registered for its kind.
  */
 export type StepFamily = 'booking' | 'move' | 'action';
-export type StepKind = 'handOver' | 'return' | 'move' | StepActionKind;
+export type StepKind =
+  'handOver' | 'return' | 'move' | StepActionKind | StepEngineKind;
+/** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
+export type StepEngineKind =
+  'moveLine' | 'correctTime' | 'removeTime' | 'giveNumbers';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -43,7 +53,8 @@ export type StepPostingKind = 'takeStock' | 'issueBill';
 
 export interface StepCatalogEntry {
   readonly kind: StepKind;
-  readonly family: StepFamily;
+  /** `engine`: only behind a button of a company's own, never a step. */
+  readonly family: StepFamily | 'engine';
   /**
    * The record it acts on: the one a stored link of the record names, or
    * also the record itself.
@@ -95,6 +106,103 @@ export interface StepCatalogEntry {
   /** Which refusals the acted record's OWN rules make: only those are passed. */
   readonly mayPass?: readonly LinkedStepRefusal[];
   readonly refusals: readonly LinkedStepRefusal[];
+  /** What a button of a company's own needs of it, or why it stands behind
+   * none as itself. */
+  readonly button: StepButton | string;
+  /** Why no other action, rule or import can run it as a step. */
+  readonly notAStep?: string;
+  /** It pays, posts or sends: only a person's own yes starts it. */
+  readonly onlyByYes?: 'pays' | 'posts' | 'sends';
+}
+
+/**
+ * What a press acts on: the record of the page, a saved line, all records of a
+ * list, or one row of a source an engine declares (`engine-sources.ts`), by the
+ * source's ID. Never the name of an engine.
+ */
+export type StepOn = 'record' | 'line' | 'list' | { readonly row: string };
+
+export type StepAskType =
+  /** One of what the engine offers. */
+  | 'choice'
+  /** A record, looked for by its name. */
+  | 'record'
+  /** A company this person works in. */
+  | 'company'
+  /** An exact decimal above nothing. */
+  | 'quantity'
+  | 'amount'
+  /** `YYYY-MM-DD`. */
+  | 'day'
+  /** A minute of the wall clock, `YYYY-MM-DDTHH:MM`. */
+  | 'minute'
+  | 'yesNo'
+  | 'text';
+export interface StepAsk {
+  readonly id: string;
+  /** Our words; a company may put its own on the button. */
+  readonly label: string;
+  readonly type: StepAskType;
+  readonly required: boolean;
+  /** `now`: it starts with what the thing has. */
+  readonly starts: 'now' | 'empty';
+  readonly maximumLength?: number;
+  /** What it offers depends on the answer to this one, asked before it. */
+  readonly after?: string;
+}
+/** A group of asks that repeats: the lines of a transfer. */
+export interface StepAskLines {
+  readonly id: string;
+  readonly label: string;
+  readonly type: 'lines';
+  /** More is a refusal in words, never a cut. */
+  readonly most: number;
+  readonly asks: readonly StepAsk[];
+}
+
+/** One record type an entry is there for, and the operations it rests on:
+ * their rights are asked again at every press, whoever put the button there. */
+export interface StepOffer {
+  readonly entityId: string;
+  readonly operationIds: readonly string[];
+}
+
+type Row = Readonly<Record<string, unknown>>;
+export interface StepButton {
+  /** Raised when what a button was agreed to changes its meaning. */
+  readonly version: number;
+  readonly on: StepOn;
+  readonly label: string;
+  /** What it does, for whoever approves the button. */
+  readonly does: string;
+  readonly asks: readonly (StepAsk | StepAskLines)[];
+  /**
+   * Which record types have it, told by one operation or one field of the
+   * design at a time: `buttonOffers` walks a design once for all entries.
+   */
+  readonly offered: {
+    readonly byOperation?: (operation: Row) => StepOffer | null;
+    readonly byField?: (
+      field: Row,
+      /** The operation that edits records of a type. */
+      editOf: (entityId: string) => string | undefined,
+    ) => StepOffer | null;
+  };
+  /** What stands on the page before the yes. */
+  readonly reads: readonly string[];
+  /** Every refusal in words; an engine may say one of them more exactly. */
+  readonly refusals: Readonly<Record<string, string>>;
+  /** What a second press does. */
+  readonly again: string;
+  /** How it is undone: another entry, or words. */
+  readonly undo: string | { readonly entry: StepKind };
+  /**
+   * `underLocks`: everything read is compared again once the engine holds its
+   * locks. Else which part of it is compared before the run only.
+   */
+  readonly compared: 'underLocks' | { readonly before: string };
+  /** One yes may go on in several parts, each in a transaction of its own. */
+  readonly inParts?: true;
 }
 
 const CHANGED = [
@@ -108,6 +216,53 @@ const CHANGED = [
   'sameRecord',
 ] as const;
 
+/** Why an entry of before stands behind no button as itself. */
+const AS_TASK =
+  'The record has an action of its own for it: put that action on a button.';
+const IN_A_LIST =
+  'It works on what an earlier step of the same action made, so it is only a step.';
+
+/** What every entry behind a button may answer. */
+export const BUTTON_REFUSALS = {
+  notAllowed: 'You do not have the right to do this here.',
+  notFound: 'That is not here, or you cannot open it.',
+  changed: 'Something changed since you looked. Nothing was done.',
+  unavailable: 'This cannot be done here.',
+} as const;
+const REASON: StepAsk = {
+  id: 'reason',
+  label: 'Reason',
+  type: 'text',
+  required: true,
+  starts: 'empty',
+  maximumLength: 200,
+};
+/** TIME-CLOCK: the source whose rows are clocked time, one entry a row. */
+export const TIME_ENTRIES_SOURCE = 'northstar.time:source.entries';
+
+const correctsTime = (operation: Row): StepOffer | null => {
+  const clock = operation.timeClock as Row | undefined;
+  return clock?.operation === 'correct'
+    ? {
+        entityId: String(clock.entityId),
+        operationIds: [String(operation.operationId)],
+      }
+    : null;
+};
+const TIME_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notFound: 'This time is not here for you to correct.',
+  notAllowed: 'This time is not here for you to correct.',
+  changed: 'This entry was changed. Check it and try again.',
+  refused: 'Time could not be recorded. Try again.',
+} as const;
+const TIME_COMPARED = {
+  before:
+    'The entry itself is compared again under the lock. The stage and the approval of its record, which only the sentences speak of, are compared before that.',
+} as const;
+const BY_NAME =
+  'only a person named for it does it, with a reason of their own';
+
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   handOver: {
     kind: 'handOver',
@@ -115,6 +270,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     on: 'linked',
     shows: ['record', 'unit', 'hours', 'person'],
     right: 'operationInRecordCompany',
+    button: AS_TASK,
     does: 'handOver',
     already: 'alreadyOut',
     refusals: [
@@ -132,6 +288,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     on: 'linked',
     shows: ['record', 'unit', 'person'],
     right: 'operationInRecordCompany',
+    button: AS_TASK,
     does: 'return',
     already: 'alreadyReturned',
     refusals: [...CHANGED, 'noBooking', 'notOut'],
@@ -142,6 +299,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     on: 'linked',
     shows: ['record', 'state'],
     right: 'operationInRecordCompany',
+    button: AS_TASK,
     does: 'move',
     already: 'alreadyMoved',
     undone: 'notMoved',
@@ -214,7 +372,173 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // The pressing person's own clock, never another person's.
   clockIn: action('clockIn', ['record', 'person']),
   clockOut: action('clockOut', ['record', 'person', 'hours']),
+  moveLine: engine('moveLine', ['record', 'value', 'figures'], {
+    notAStep: 'a person chooses for each line where it goes',
+    button: {
+      version: 1,
+      on: 'line',
+      label: 'Move a line',
+      does: 'It puts a saved line on another record its parts are for, of the same record both belong to, and its cost goes along from that day.',
+      asks: [
+        {
+          id: 'to',
+          label: 'To',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+      ],
+      offered: {
+        byOperation: ({ lineStock }) => {
+          const host = (lineStock as Row | undefined)?.host as Row | undefined;
+          const setBy = (host?.costFor as Row | undefined)?.setBy;
+          return host && typeof setBy === 'string'
+            ? { entityId: String(host.lineEntity), operationIds: [setBy] }
+            : null;
+        },
+      },
+      reads: [
+        'from which record to which one the line goes',
+        'the day it counts from',
+        'the cost that goes along, where the person may see it',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        unavailable: 'Lines of this kind cannot be moved to another record.',
+        notFound: 'That line does not exist, or you cannot open its record.',
+        notAllowed: 'You need the right to edit this line to move it.',
+        archived: 'This line was removed, so it cannot be moved.',
+        otherRecord:
+          'That one does not belong to the same record, or you cannot open it. Nothing was changed.',
+        already: 'The line stands there already. Nothing was changed.',
+        state:
+          'This line cannot be changed at the stage its record is in. Nothing was changed.',
+        changed: 'Something changed since you looked. Nothing was moved.',
+      },
+      again: 'A second press finds the line there already and changes nothing.',
+      undo: { entry: 'moveLine' },
+      compared: 'underLocks',
+    },
+  }),
+  correctTime: engine('correctTime', ['record', 'person', 'hours'], {
+    notAStep: BY_NAME,
+    button: {
+      version: 1,
+      on: { row: TIME_ENTRIES_SOURCE },
+      label: 'Correct time',
+      does: 'It changes when one time entry began and ended, with a reason. The hours and the labour cost of the record follow at once.',
+      asks: [
+        {
+          id: 'startedAt',
+          label: 'From',
+          type: 'minute',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'endedAt',
+          label: 'To',
+          type: 'minute',
+          required: true,
+          starts: 'now',
+        },
+        REASON,
+      ],
+      offered: { byOperation: correctsTime },
+      reads: [
+        'whose time it is',
+        'the times as recorded and what they become',
+        'what follows for hours, cost and invoices',
+      ],
+      refusals: TIME_REFUSALS,
+      again:
+        'A second press finds the entry changed already and changes nothing.',
+      undo: { entry: 'correctTime' },
+      compared: TIME_COMPARED,
+    },
+  }),
+  removeTime: engine('removeTime', ['record', 'person', 'hours'], {
+    notAStep: BY_NAME,
+    button: {
+      version: 1,
+      on: { row: TIME_ENTRIES_SOURCE },
+      label: 'Remove time',
+      does: 'It takes one time entry out of the hours and the labour cost of the record, with a reason. The entry stays readable.',
+      asks: [REASON],
+      offered: { byOperation: correctsTime },
+      reads: [
+        'whose time it is',
+        'the times as recorded',
+        'what follows for hours, cost and invoices',
+      ],
+      refusals: {
+        ...TIME_REFUSALS,
+        running:
+          'This clock is still running. Correct its times first, or let its person clock out.',
+      },
+      again: 'A second press finds the entry removed and changes nothing.',
+      undo: 'Add the time again. The removed entry stays readable.',
+      compared: TIME_COMPARED,
+    },
+  }),
+  giveNumbers: engine('giveNumbers', ['record', 'value'], {
+    notAStep: 'it goes over all records of the list, a part at a time',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Give numbers',
+      does: 'It gives the records without a number the next ones, the oldest record first. Nothing else on them changes.',
+      asks: [],
+      offered: {
+        byField: ({ lifecycle, numbering, entity }, editOf) => {
+          const entityId = String((entity as Row | undefined)?.targetId);
+          const edit = editOf(entityId);
+          return lifecycle !== 'retired' &&
+            (numbering as Row | undefined)?.earlier === 'inOrder' &&
+            edit
+            ? { entityId, operationIds: [edit] }
+            : null;
+        },
+      },
+      reads: [
+        'how many records have no number',
+        'which numbers they get, where the person may see them',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        unavailable: 'Records of this kind are not numbered.',
+        notAllowed:
+          'You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.',
+        changed:
+          'Something changed since you looked, so nothing more was given. Read what comes now, and press again if you want it.',
+      },
+      again: 'A record that has a number is never asked again.',
+      undo: 'A number that was given stays: it is never given to another record.',
+      compared: {
+        before:
+          'The release and the button are compared. How many wait and the first number are only told: other people’s new records move them, and each record gets the number that is next when its turn comes.',
+      },
+      inParts: true,
+    },
+  }),
 };
+
+function engine(
+  kind: StepEngineKind,
+  shows: StepCatalogEntry['shows'],
+  more: { readonly notAStep: string; readonly button: StepButton },
+): StepCatalogEntry {
+  return {
+    kind,
+    family: 'engine',
+    on: 'own',
+    shows,
+    right: 'operationInRecordCompany',
+    does: 'engine',
+    refusals: CHANGED,
+    ...more,
+  };
+}
 
 function action(
   kind: StepActionKind,
@@ -226,6 +550,7 @@ function action(
     on: 'ownOrLinked',
     shows,
     right: 'operationInRecordCompany',
+    button: AS_TASK,
     does: 'run',
     refusals: [...CHANGED, 'rule'],
   };
@@ -236,6 +561,7 @@ function posting(kind: StepPostingKind): StepCatalogEntry {
     ...action(kind, ['record', 'figures']),
     on: 'madeByStep',
     posts: true,
+    button: IN_A_LIST,
   };
 }
 
@@ -272,282 +598,71 @@ export function entryOfOutcome(outcome: string): StepCatalogEntry | null {
 export const outcomeActs = (outcome: string): boolean =>
   entryOfOutcome(outcome)?.does === outcome;
 
+export type StepButtonEntry = StepCatalogEntry & {
+  readonly button: StepButton;
+};
+/** The entry a stored button names; null where there is none (any more). */
+export function buttonEntry(kind: string): StepButtonEntry | null {
+  const entry = Object.hasOwn(STEP_CATALOG, kind)
+    ? STEP_CATALOG[kind as StepKind]
+    : undefined;
+  return entry && typeof entry.button !== 'string'
+    ? (entry as StepButtonEntry)
+    : null;
+}
+
+export interface OfferedStep {
+  readonly entry: StepButtonEntry;
+  readonly offer: StepOffer;
+}
 /**
- * BUTTON-ACTS-1: the actions of engines a company may put behind a button of
- * its own. An entry says once what every reader needs; the button in Customize,
- * the button beside a line or a time entry, a list, the form, the review, the
- * approver's words and the assistant read it, and none of them names an engine.
- * An engine is found by the entry's kind and nothing else
- * (`engine-actions.ts` of the provider package).
+ * Which entries each record type of a design has, in the order of the
+ * catalogue: one walk of the design for all entries and all types. Asked afresh
+ * for each design, because a change goes on changing it.
  */
-export const ENGINE_ACTION_KINDS = [
-  'moveLine',
-  'correctTime',
-  'removeTime',
-  'giveNumbers',
-] as const;
-export type EngineActionKind = (typeof ENGINE_ACTION_KINDS)[number];
-/** What a press acts on: the record of the page, a saved line, one time entry
- * of the record, or all records of a list. */
-export type EngineActionPlace = 'record' | 'line' | 'timeEntry' | 'list';
-
-export interface EngineActionAsk {
-  readonly id: string;
-  /** Our words; a company may put its own on the button. */
-  readonly label: string;
-  /** One of what the engine offers, a minute of the wall clock, or words. */
-  readonly type: 'choice' | 'minute' | 'text';
-  readonly required: boolean;
-  /** `now`: it starts with what the thing has. */
-  readonly starts: 'now' | 'empty';
-  readonly maximumLength?: number;
-}
-
-/** One record type an entry is there for, and the operation whose right it
- * takes: always asked again at the press, whoever put the button there. */
-export interface EngineActionOffer {
-  readonly entityId: string;
-  readonly operationId: string;
-}
-
-export interface EngineActionEntry {
-  readonly kind: EngineActionKind;
-  /** Raised when what a button was agreed to changes its meaning. */
-  readonly version: number;
-  readonly on: EngineActionPlace;
-  readonly label: string;
-  /** What it does, for whoever approves the button. */
-  readonly does: string;
-  readonly asks: readonly EngineActionAsk[];
-  readonly offered: (definition: unknown) => readonly EngineActionOffer[];
-  /** What stands on the page before the yes. */
-  readonly reads: readonly string[];
-  /** Every refusal in words; an engine may say one of them more exactly. */
-  readonly refusals: Readonly<Record<string, string>>;
-  /** What a second press does. */
-  readonly again: string;
-  /** How it is undone. */
-  readonly undo: string;
-  /** One yes may go on in several parts, each in a transaction of its own. */
-  readonly inParts?: true;
-  /** Why no other action can run it as one of its steps. */
-  readonly notAStep: string;
-}
-
-type Row = Readonly<Record<string, unknown>>;
-const rowsOf = (value: unknown, key: string): readonly Row[] => {
-  const found = (value as Row | null | undefined)?.[key];
-  return Array.isArray(found) ? (found as readonly Row[]) : [];
-};
-const refOf = (value: unknown): string =>
-  String((value as Row | undefined)?.targetId);
-const liveOperations = (definition: unknown) =>
-  rowsOf(definition, 'operations').filter(
-    ({ lifecycle }) => lifecycle !== 'retired',
-  );
-const timeOffers = (definition: unknown): readonly EngineActionOffer[] =>
-  liveOperations(definition).flatMap(({ operationId, timeClock }) => {
-    const clock = timeClock as Row | undefined;
-    return clock?.operation === 'correct'
-      ? [
-          {
-            entityId: String(clock.entityId),
-            operationId: String(operationId),
-          },
-        ]
-      : [];
-  });
-
-/** What every entry may answer. */
-const COMMON = {
-  notAllowed: 'You do not have the right to do this here.',
-  notFound: 'That is not here, or you cannot open it.',
-  changed: 'Something changed since you looked. Nothing was done.',
-} as const;
-const REASON: EngineActionAsk = {
-  id: 'reason',
-  label: 'Reason',
-  type: 'text',
-  required: true,
-  starts: 'empty',
-  maximumLength: 200,
-};
-
-export const ENGINE_ACTIONS: Readonly<
-  Record<EngineActionKind, EngineActionEntry>
-> = {
-  moveLine: {
-    kind: 'moveLine',
-    version: 1,
-    on: 'line',
-    label: 'Move a line',
-    does: 'It puts a saved line on another record its parts are for, of the same record both belong to, and its cost goes along from that day.',
-    asks: [
-      {
-        id: 'to',
-        label: 'To',
-        type: 'choice',
-        required: true,
-        starts: 'empty',
-      },
-    ],
-    offered: (definition) =>
-      liveOperations(definition).flatMap(({ lineStock }) => {
-        const host = (lineStock as Row | undefined)?.host as Row | undefined;
-        const setBy = (host?.costFor as Row | undefined)?.setBy;
-        return host && typeof setBy === 'string'
-          ? [{ entityId: String(host.lineEntity), operationId: setBy }]
-          : [];
-      }),
-    reads: [
-      'from which record to which one the line goes',
-      'the day it counts from',
-      'the cost that goes along, where the person may see it',
-    ],
-    refusals: {
-      ...COMMON,
-      unavailable: 'Lines of this kind cannot be moved to another record.',
-      notFound: 'That line does not exist, or you cannot open its record.',
-      notAllowed: 'You need the right to edit this line to move it.',
-      archived: 'This line was removed, so it cannot be moved.',
-      otherRecord:
-        'That one does not belong to the same record, or you cannot open it. Nothing was changed.',
-      already: 'The line stands there already. Nothing was changed.',
-      state:
-        'This line cannot be changed at the stage its record is in. Nothing was changed.',
-      changed: 'Something changed since you looked. Nothing was moved.',
-    },
-    again: 'A second press finds the line there already and changes nothing.',
-    undo: 'Move the line back: it counts there again from that day.',
-    notAStep: 'a person chooses for each line where it goes',
-  },
-  correctTime: {
-    kind: 'correctTime',
-    version: 1,
-    on: 'timeEntry',
-    label: 'Correct time',
-    does: 'It changes when one time entry began and ended, with a reason. The hours and the labour cost of the record follow at once.',
-    asks: [
-      {
-        id: 'startedAt',
-        label: 'From',
-        type: 'minute',
-        required: true,
-        starts: 'now',
-      },
-      {
-        id: 'endedAt',
-        label: 'To',
-        type: 'minute',
-        required: true,
-        starts: 'now',
-      },
-      REASON,
-    ],
-    offered: timeOffers,
-    reads: [
-      'whose time it is',
-      'the times as recorded and what they become',
-      'what follows for hours, cost and invoices',
-    ],
-    refusals: {
-      ...COMMON,
-      notFound: 'This time is not here for you to correct.',
-      notAllowed: 'This time is not here for you to correct.',
-      changed: 'This entry was changed. Check it and try again.',
-      refused: 'Time could not be recorded. Try again.',
-    },
-    again:
-      'A second press finds the entry changed already and changes nothing.',
-    undo: 'Correct it again. Every version of the entry stays readable.',
-    notAStep: 'only a person named for it does it, with a reason of their own',
-  },
-  removeTime: {
-    kind: 'removeTime',
-    version: 1,
-    on: 'timeEntry',
-    label: 'Remove time',
-    does: 'It takes one time entry out of the hours and the labour cost of the record, with a reason. The entry stays readable.',
-    asks: [REASON],
-    offered: timeOffers,
-    reads: [
-      'whose time it is',
-      'the times as recorded',
-      'what follows for hours, cost and invoices',
-    ],
-    refusals: {
-      ...COMMON,
-      notFound: 'This time is not here for you to correct.',
-      notAllowed: 'This time is not here for you to correct.',
-      changed: 'This entry was changed. Check it and try again.',
-      running:
-        'This clock is still running. Correct its times first, or let its person clock out.',
-      refused: 'Time could not be recorded. Try again.',
-    },
-    again: 'A second press finds the entry removed and changes nothing.',
-    undo: 'Add the time again. The removed entry stays readable.',
-    notAStep: 'only a person named for it does it, with a reason of their own',
-  },
-  giveNumbers: {
-    kind: 'giveNumbers',
-    version: 1,
-    on: 'list',
-    label: 'Give numbers',
-    does: 'It gives the records without a number the next ones, the oldest record first. Nothing else on them changes.',
-    asks: [],
-    inParts: true,
-    offered: (definition) =>
-      rowsOf(definition, 'fields').flatMap((field) => {
-        if (
-          field.lifecycle === 'retired' ||
-          (field.numbering as Row | undefined)?.earlier !== 'inOrder'
-        )
-          return [];
-        const entityId = refOf(field.entity);
-        return liveOperations(definition)
-          .filter(({ effect }) => {
-            const does = effect as Row | undefined;
-            return (
-              does?.kind === 'updateRecordEffect' &&
-              refOf(does.entity) === entityId
-            );
-          })
-          .slice(0, 1)
-          .map(({ operationId }) => ({
-            entityId,
-            operationId: String(operationId),
-          }));
-      }),
-    reads: [
-      'how many records have no number',
-      'which numbers they get, where the person may see them',
-    ],
-    refusals: {
-      ...COMMON,
-      unavailable: 'Records of this kind are not numbered.',
-      notAllowed:
-        'You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.',
-      changed:
-        'Something changed since you looked, so nothing more was given. Read what comes now, and press again if you want it.',
-    },
-    again: 'A record that has a number is never asked again.',
-    undo: 'A number that was given stays: it is never given to another record.',
-    notAStep: 'it goes over all records of the list, a part at a time',
-  },
-};
-
-/** The entries there for a record type in a design, one row for each. */
-export const engineActionsFor = (
+export function buttonOffers(
   definition: unknown,
-  entityId: string,
-): readonly {
-  readonly entry: EngineActionEntry;
-  readonly offer: EngineActionOffer;
-}[] =>
-  ENGINE_ACTION_KINDS.flatMap((kind) => {
-    const entry = ENGINE_ACTIONS[kind];
-    const offer = entry
-      .offered(definition)
-      .find((one) => one.entityId === entityId);
-    return offer ? [{ entry, offer }] : [];
-  });
+): ReadonlyMap<string, readonly OfferedStep[]> {
+  const rows = (key: string): readonly Row[] => {
+    const found = (definition as Row | null | undefined)?.[key];
+    return Array.isArray(found) ? (found as readonly Row[]) : [];
+  };
+  const entries = Object.keys(STEP_CATALOG).flatMap(
+    (kind) => buttonEntry(kind) ?? [],
+  );
+  const edits = new Map<string, string>();
+  const found = new Map<StepKind, Map<string, StepOffer>>(
+    entries.map(({ kind }) => [kind, new Map()]),
+  );
+  const keep = (kind: StepKind, offer: StepOffer | null) => {
+    const of = found.get(kind)!;
+    if (offer && !of.has(offer.entityId)) of.set(offer.entityId, offer);
+  };
+  for (const operation of rows('operations')) {
+    if (operation.lifecycle === 'retired') continue;
+    const effect = operation.effect as Row | undefined;
+    if (effect?.kind === 'updateRecordEffect') {
+      const of = String((effect.entity as Row | undefined)?.targetId);
+      if (!edits.has(of)) edits.set(of, String(operation.operationId));
+    }
+    for (const { kind, button } of entries)
+      if (button.offered.byOperation)
+        keep(kind, button.offered.byOperation(operation));
+  }
+  const byField = entries.filter(({ button }) => button.offered.byField);
+  if (byField.length)
+    for (const field of rows('fields'))
+      for (const { kind, button } of byField)
+        keep(
+          kind,
+          button.offered.byField!(field, (id) => edits.get(id)),
+        );
+  const offers = new Map<string, OfferedStep[]>();
+  for (const entry of entries)
+    for (const offer of found.get(entry.kind)!.values()) {
+      const of = offers.get(offer.entityId) ?? [];
+      of.push({ entry, offer });
+      offers.set(offer.entityId, of);
+    }
+  return offers;
+}

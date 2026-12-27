@@ -185,7 +185,7 @@ test('a saved line goes to another section by one button and one yes', (t) =>
         // The button stands beside the line, under the name the design has.
         const [, path, actionId, label] = [
           ...record.matchAll(
-            /<form method="post" class="engine-action" action="([^"]+)"><input type="hidden" name="engineAction" value="([^"]+)"><button[^>]*>([^<]+)</gu,
+            /<form method="post" class="step-button" action="([^"]+)"><input type="hidden" name="stepButton" value="([^"]+)"><button[^>]*>([^<]+)</gu,
           ),
         ].find((m) => m[1]!.includes(first))!;
         assert.equal(label, 'Change “For section”');

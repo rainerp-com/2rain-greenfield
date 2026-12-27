@@ -2920,7 +2920,7 @@ export function renderReleaseDiff(input: {
       );
       if (revision.target.kind === 'engineAction') {
         if (revision.status === 'active')
-          lines.push(...engineButtonSentences(to, after, revision));
+          lines.push(...engineButtonSentences(to, revision));
         continue;
       }
       for (const input of revision.inputs)

@@ -1031,7 +1031,7 @@ export type SurfaceDataRenderState =
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
-      readonly engineButtons?: string;
+      readonly stepButtons?: string;
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
@@ -1879,7 +1879,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.engineButtons ?? '') : ''}${dueListLink(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${dueListLink(context)}${renderDeclaredList(
         {
           base: declaredListBase(context),
           ...(context.data?.status === 'READY' && context.data.places

@@ -4,9 +4,9 @@ import {
   compiledPopups,
   ENGINE_ACTION_SURFACE_READER,
   hasEngineButton,
+  popupOperationId,
   POPUP_READER,
 } from '../../canonical-model/src/popup-actions.js';
-import { ENGINE_ACTIONS } from '../../canonical-model/src/step-catalog.js';
 import { CompiledPopupSchema } from '../../runtime/src/popup-actions.js';
 type Row = Record<string, unknown>;
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value : []);
@@ -64,7 +64,7 @@ export function popupBindingsProblem(
       floor < ENGINE_ACTION_SURFACE_READER
     )
       return 'The button of an engine action needs a newer reader.';
-    for (const { revision: r, task, engine } of parsed.data) {
+    for (const { revision: r, task } of parsed.data) {
       const query = rows(object(queries).queries).find(
         (q) => q.queryId === s.dataSourceQueryId,
       );
@@ -80,31 +80,16 @@ export function popupBindingsProblem(
         )
       )
         return 'The record action has no bound page or slot.';
-      if (r.status === 'retired' && !task && !engine) continue;
+      if (r.status === 'retired' && !task) continue;
       if (r.target.kind === 'engineAction') {
-        // Without its engine on this type the button is idle.
-        if (r.status === 'active' && !engine && !task) continue;
-        const aim = r.target;
-        const op = rows(object(operations).operations).find(
-          (o) => o.operationId === aim.operationId,
-        );
-        if (
-          r.status !== 'active' ||
-          task ||
-          !engine ||
-          !op ||
-          op.lifecycle !== 'active' ||
-          engine.action !== aim.action ||
-          engine.on !== ENGINE_ACTIONS[aim.action].on ||
-          engine.entityId !== query.sourceEntityId ||
-          (engine.on === 'list') !== (s.surfaceRole === 'list')
-        )
-          return 'The button has no bound engine action.';
+        // Nothing is compiled from the entry it names: the button is idle where
+        // that went, and the right is asked at every press.
+        if (task || (r.target.place === 'list') !== (s.surfaceRole === 'list'))
+          return 'The button of an engine action stands in no place of this page.';
         continue;
       }
-      if (engine) return 'The record action has no bound operation.';
       const op = rows(object(operations).operations).find(
-        (o) => o.operationId === r.target.operationId,
+        (o) => o.operationId === popupOperationId(r),
       );
       if (
         r.status !== 'active' ||

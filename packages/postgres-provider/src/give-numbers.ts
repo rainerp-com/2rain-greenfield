@@ -19,10 +19,7 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { runNumbering } from './active-numbering.js';
-import type {
-  EngineActionEngine,
-  EngineActionThing,
-} from './engine-actions.js';
+import type { StepEngine, StepThing } from './step-engines.js';
 import {
   withRecordWriterChildRequest,
   writeTogether,
@@ -78,6 +75,12 @@ interface NumberingDone {
   readonly stopped?: true;
 }
 interface RecordNumbering {
+  /** Whether this person may give every record of the type its number. */
+  may(
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string | null,
+  ): Promise<boolean>;
   /** Null where nothing is to be numbered, or the type is not. Whoever may
    * not edit these records, or sees only their own of them, is told so before
    * anything is counted: the numbers are given to every record there is. */
@@ -367,6 +370,17 @@ export function recordNumbering(options: {
   };
 
   return Object.freeze({
+    async may(
+      view: RequestRuntimeView,
+      entityId: string,
+      asked: string | null,
+    ) {
+      const type = await typeOf(view, entityId, asked);
+      return (
+        type !== null &&
+        (await mayGive(view, entityId, type.update.operationId, type.company))
+      );
+    },
     async offer(
       view: RequestRuntimeView,
       entityId: string,
@@ -657,22 +671,25 @@ const leftOutWords = (leftOut: NumberingSum['leftOut']): string[] =>
  */
 export function giveNumbersEngine(
   options: Parameters<typeof recordNumbering>[0],
-): EngineActionEngine {
+): StepEngine {
   const numbers = recordNumbering(options);
   return Object.freeze({
-    kind: 'giveNumbers' as const,
+    kind: 'giveNumbers',
+    // Every record there is: who sees only their own of them may not.
+    may: (view: RequestRuntimeView, thing: StepThing) =>
+      numbers.may(view, thing.entityId, thing.company),
     soFar: (carry: Readonly<Record<string, string>>) => {
       const sum = fromCarry(carry)?.sum;
       return sum?.given ? [givenWords(sum)] : [];
     },
-    async offered(view: RequestRuntimeView, thing: EngineActionThing) {
+    async there(view: RequestRuntimeView, thing: StepThing) {
       const offer = await numbers.offer(view, thing.entityId, thing.company);
       return offer && offer !== 'notAllowed' ? { count: offer.count } : null;
     },
     async read(
       view: RequestRuntimeView,
-      { entityId, company }: EngineActionThing,
-    ): ReturnType<EngineActionEngine['read']> {
+      { entityId, company }: StepThing,
+    ): ReturnType<StepEngine['read']> {
       const offer = await numbers.offer(view, entityId, company);
       if (offer === 'notAllowed')
         return { kind: 'refused', reason: 'notAllowed' };
@@ -680,36 +697,52 @@ export function giveNumbersEngine(
       const { typeLabel, count, first, last } = offer;
       return {
         kind: 'review',
-        about: [
-          { label: 'Records', value: `${records(count)} of “${typeLabel}”` },
-        ],
-        changes: [
+        parts: [
           {
-            label: 'Number',
-            now: 'none',
-            becomes:
-              first === null || last === null
-                ? count === 1
-                  ? 'the next one'
-                  : 'the next ones, the oldest record first'
-                : count === 1
-                  ? first
-                  : `${first} to ${last}, the oldest record first`,
+            kind: 'facts',
+            rows: [
+              {
+                label: 'Records',
+                value: `${records(count)} of “${typeLabel}”`,
+              },
+            ],
+          },
+          {
+            kind: 'changes',
+            rows: [
+              {
+                label: 'Number',
+                now: 'none',
+                becomes:
+                  first === null || last === null
+                    ? count === 1
+                      ? 'the next one'
+                      : 'the next ones, the oldest record first'
+                    : count === 1
+                      ? first
+                      : `${first} to ${last}, the oldest record first`,
+              },
+            ],
+          },
+          {
+            kind: 'follows',
+            sentences: [
+              'Nothing else on them changes, and the history of each says who gave it.',
+              // The old ones go on after what is given already.
+              'Numbers go on after the highest one there is. If newer records have theirs already, an older record gets a higher number than they have. If somebody adds a record meanwhile, the numbers move up by one.',
+              ...(count > 100
+                ? [
+                    'This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.',
+                  ]
+                : []),
+            ],
           },
         ],
-        follows: [
-          'Nothing else on them changes, and the history of each says who gave it.',
-          // The old ones go on after what is given already.
-          'Numbers go on after the highest one there is. If newer records have theirs already, an older record gets a higher number than they have. If somebody adds a record meanwhile, the numbers move up by one.',
-          ...(count > 100
-            ? [
-                'This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.',
-              ]
-            : []),
-        ],
-        // Not the first number: other people's new records move it all day,
-        // and the page says so.
-        agreed: { entityId, company, count },
+        // Neither how many nor the first number: other people's new records and
+        // the parts of this very yes move both, and the page says so.
+        agreed: { entityId, company },
+        // Each part takes the rows it gets and then the series, by itself.
+        locks: null,
         run: async ({ requestKey, carry }) => {
           const before = fromCarry(carry);
           if (!before) return { kind: 'refused', reason: 'changed' };

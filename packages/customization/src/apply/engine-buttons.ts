@@ -10,7 +10,10 @@ import {
   popupOptions,
   type PopupRevision,
 } from '../../../canonical-model/src/popup-actions.js';
-import type { EngineActionKind } from '../../../canonical-model/src/step-catalog.js';
+import {
+  buttonOffers,
+  type StepEngineKind,
+} from '../../../canonical-model/src/step-catalog.js';
 import { type Json, list } from './shared.js';
 
 /** An ID that is the same whenever the same change is applied again. */
@@ -29,11 +32,12 @@ export function placeEngineButtons(
   authored: Json,
   entityId: string,
   buttons: readonly {
-    readonly action: EngineActionKind;
+    readonly action: StepEngineKind;
     readonly label?: string;
   }[],
 ): void {
   const definition = authored as unknown as LayoutDefinition;
+  const offers = buttonOffers(definition);
   for (const surface of list(authored, 'surfaces')) {
     if (surface.lifecycle === 'retired') continue;
     const source = list(authored, 'queries').find(
@@ -43,10 +47,10 @@ export function placeEngineButtons(
     if ((source?.sourceEntity as Json | undefined)?.targetId !== entityId)
       continue;
     for (const { action, label } of buttons) {
-      const option = popupOptions(definition, surface).find(
+      const option = popupOptions(definition, surface, offers).find(
         ({ engine }) => engine?.kind === action,
       );
-      if (!option || option.existing.length) continue;
+      if (!option || option.idle || option.existing.length) continue;
       const surfaceId = String(surface.surfaceId);
       const [namespace, local] = surfaceId.split(':surface.');
       surface.popupActions = [

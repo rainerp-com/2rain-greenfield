@@ -790,7 +790,7 @@ test('Add time asks again when the company moved to another zone before the yes'
             operationGateway: runtime.operationGateway,
             operationMediation: runtime.operationMediation,
             timeClock: runtime.timeClock as never,
-            engineActions: runtime.engineActions,
+            stepButtons: runtime.stepButtons,
           },
           (html, _data, statusCode) => ({ html, statusCode }),
         );
@@ -1168,7 +1168,7 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
     operationMediation: runtime.operationMediation,
     queryGateway: runtime.queryGateway,
     timeClock: runtime.timeClock as never,
-    engineActions: runtime.engineActions,
+    stepButtons: runtime.stepButtons,
   });
   await new Promise<void>((resolve) =>
     server.listen(0, '127.0.0.1', () => resolve()),
@@ -1206,19 +1206,16 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
     const shown = await ask(w.ana, record);
     const button = placedButton('correctTime', VISIT, 'detail');
     const beside = new RegExp(
-      `name="engineAction" value="${button}"><input type="hidden" name="engineOn" value="${String(entryId)}"`,
+      `name="stepButton" value="${button}"><input type="hidden" name="stepRow" value="${String(entryId)}"`,
       'u',
     );
     assert.match(shown.html, beside, 'no button leads to the correction');
     // Ben may clock and read; no button is shown, and a press answers no.
-    assert.doesNotMatch(
-      (await ask(w.ben, record)).html,
-      /name="engineAction"/u,
-    );
+    assert.doesNotMatch((await ask(w.ben, record)).html, /name="stepButton"/u);
     const press = (who: typeof w.ana, more: Record<string, string> = {}) =>
       ask(who, record, {
-        engineAction: button,
-        engineOn: String(entryId),
+        stepButton: button,
+        stepRow: String(entryId),
         ...more,
       });
     const denied = await press(w.ben);
@@ -1234,7 +1231,7 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
       /name="ask:startedAt" required value="2027-04-05T09:00"/u,
     );
     const typed = {
-      engineStep: 'review',
+      stepStage: 'review',
       'ask:startedAt': '2027-04-05T09:00',
       'ask:endedAt': '2027-04-05T10:30',
       'ask:reason': 'Left at half past ten',
@@ -1280,9 +1277,7 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
     assert.deepEqual(await seconds(w, VISIT, visit), [5400]);
     // A page opened before says so; nothing is written over the newer entry.
     assert.match(
-      text(
-        (await ask(w.ana, record, { ...yes, engineKey: randomUUID() })).html,
-      ),
+      text((await ask(w.ana, record, { ...yes, stepKey: randomUUID() })).html),
       /This entry was changed\. Check it and try again\./u,
     );
     const after = text((await ask(w.ben, record)).html);

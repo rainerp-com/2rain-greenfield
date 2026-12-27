@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { engineActionPage } from '../../apps/web/src/engine-action.js';
+import { stepPage } from '../../apps/web/src/step-button.js';
 import { numbersOf } from '../helpers/engine-press.js';
 import {
   roleChoiceGrants,
@@ -364,9 +364,9 @@ test('a number hidden from the role: two old records get two numbers, and neithe
   const page = (who: Person) =>
     w.run(who.actor, async (view) =>
       words(
-        engineActionPage(
-          (await w.world.runtime.engineActions.read(view, press, null))!,
-          { on: null, values: {} },
+        stepPage(
+          (await w.world.runtime.stepButtons.read(view, press, null))!,
+          { rowId: null, answers: {}, search: {} },
           { url: '/', link: () => null, requestKey: randomUUID() },
         ).html,
       ),

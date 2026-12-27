@@ -71,7 +71,7 @@ import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
-import { createEngineActionGateway } from './engine-actions.js';
+import { createStepButtonGateway, stepEngines } from './step-engines.js';
 import { giveNumbersEngine } from './give-numbers.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
 import { workLogReadModel } from './work-log.js';
@@ -911,22 +911,25 @@ export function composeServingGateways(
     // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
     storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
-  // BUTTON-ACTS-1: every engine whose actions a company may put behind a button
-  // of its own; the catalogue says what each is, this list only hands it over.
+  // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
+  // its own; the catalogue says what each is, this list only hands it over.
   const acting = { operationGateway, mediation: operationMediation };
-  const engineActions = createEngineActionGateway({
+  const engines = stepEngines([
+    lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    timeCorrectionEngine('correct', { ...acting, queryGateway }),
+    timeCorrectionEngine('remove', { ...acting, queryGateway }),
+    giveNumbersEngine({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    }),
+  ]);
+  const stepButtons = createStepButtonGateway({
+    pool: runtimePool,
     operationGateway,
-    engines: [
-      lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
-      timeCorrectionEngine('correct', { ...acting, queryGateway }),
-      timeCorrectionEngine('remove', { ...acting, queryGateway }),
-      giveNumbersEngine({
-        ...acting,
-        pool: runtimePool,
-        policy,
-        release: async (releaseId) => (await servingFor(releaseId)).openItems(),
-      }),
-    ],
+    queryGateway,
+    engines,
   });
   return {
     companyCivilDays,
@@ -943,7 +946,8 @@ export function composeServingGateways(
     pressTold,
     recordMerges,
     linkChanges,
-    engineActions,
+    engines,
+    stepButtons,
     operationGateway,
     queryGateway,
     recordApprovals,

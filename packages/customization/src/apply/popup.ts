@@ -4,6 +4,7 @@
  */
 import {
   boundPopupOption,
+  checkEngineButton,
   popupOptions,
   type PopupRevision,
 } from '../../../canonical-model/src/popup-actions.js';
@@ -34,13 +35,18 @@ export function addPopupActionRevision(
     refusal('CUSTOMIZE_POPUP_CONFLICT', message);
   if (!surface) return fail('The record page is unavailable.');
   const { kind, ...revision } = patch;
-  // Without its engine a button of its action is idle; it is never added so.
-  if (
-    revision.target.kind === 'engineAction' &&
-    revision.status === 'active' &&
-    !boundPopupOption(popupOptions(asDefinition(authored), surface), revision)
-  )
-    return fail('The engine action is not there for this page.');
+  // A release holds what the company said of such a button and compiles nothing
+  // from its entry. Where the entry went or changed since, the button is idle:
+  // an upgrade that plays old changes again is not stopped by it. A new one is
+  // refused as it is drafted (`engineButtonProblem`).
+  if (revision.target.kind === 'engineAction' && revision.status === 'active') {
+    const problem = engineButtonProblem(
+      asDefinition(authored),
+      surface,
+      revision,
+    );
+    if (problem && !problem.idle) return fail(problem.sentence);
+  }
   const revisions = (surface.popupActions ?? []) as PopupRevision[];
   const prior = revisions.find((r) => r.actionId === patch.actionId);
   if (
@@ -84,3 +90,32 @@ export function addPopupActionRevision(
 
 const asDefinition = (authored: Json) =>
   authored as unknown as LayoutDefinition;
+
+/** Why a button of a catalogue's entry cannot be added as it is, or null. */
+export function engineButtonProblem(
+  definition: LayoutDefinition,
+  surface: Json,
+  revision: PopupRevision,
+): { readonly sentence: string; readonly idle: boolean } | null {
+  const options = popupOptions(definition, surface);
+  const option = boundPopupOption(options, revision);
+  if (
+    !option ||
+    option.idle ||
+    option.target.contractVersion !== revision.target.contractVersion
+  )
+    return {
+      sentence:
+        'What this button does is not there for this page, or changed since. Open the button and choose again.',
+      idle: true,
+    };
+  try {
+    checkEngineButton(options, revision);
+    return null;
+  } catch (error) {
+    return {
+      sentence: error instanceof Error ? error.message : String(error),
+      idle: false,
+    };
+  }
+}

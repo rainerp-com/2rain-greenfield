@@ -314,9 +314,9 @@ test(
                 );
               const form: Record<string, string> = {
                 ...(await jobs.form()),
-                engineKey: randomUUID(),
+                stepKey: randomUUID(),
               };
-              assert.ok(form.engineDigest);
+              assert.ok(form.stepDigest);
               await right('clock_timestamp()');
               try {
                 const list = await fetch(
@@ -324,19 +324,19 @@ test(
                   MANAGER,
                 );
                 assert.equal(list.status, 200);
-                assert.doesNotMatch(await list.text(), /engine-action/u);
+                assert.doesNotMatch(await list.text(), /step-button/u);
                 assert.equal((await jobs.open()).status, 403);
                 assert.equal((await jobs.post(form)).status, 403);
               } finally {
                 await right('NULL');
               }
               // From another site, or without its key, it is no press at all.
-              for (const [origin, engineKey] of [
+              for (const [origin, stepKey] of [
                 ['https://elsewhere.example', randomUUID()],
                 [app.baseUrl, ''],
               ] as const)
                 assert.equal(
-                  (await jobs.post({ ...form, engineKey }, origin)).status,
+                  (await jobs.post({ ...form, stepKey }, origin)).status,
                   400,
                 );
               assert.deepEqual(await numberOf('Asked'), [null]);

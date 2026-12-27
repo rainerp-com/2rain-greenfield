@@ -6,11 +6,13 @@ import {
   type LayoutDefinition,
 } from './layout.js';
 import {
-  engineActionsFor,
-  ENGINE_ACTION_KINDS,
-  type EngineActionEntry,
-  type EngineActionKind,
-  type EngineActionPlace,
+  buttonEntry,
+  buttonOffers,
+  type OfferedStep,
+  type StepAsk,
+  type StepAskLines,
+  type StepButtonEntry,
+  type StepOn,
 } from './step-catalog.js';
 import type {
   CanonicalId,
@@ -23,8 +25,23 @@ import type {
 export const POPUP_READER = 40;
 /** BUTTON-ACTS-1: a button that starts an engine's action from the catalogue. */
 export const ENGINE_ACTION_SURFACE_READER = 272;
-const MAXIMUM_TASK_BUTTONS = 3;
-const MAXIMUM_ENGINE_BUTTONS = 6;
+/** The most buttons in one place of a page. Those beside a line or a row do
+ * not count against the page's own. */
+const MOST_IN_A_PLACE = 3;
+/**
+ * Where a button of a company stands. `tickedRows` (over the ticked rows) and
+ * `part` (in a part of a record page) are places of this same member; the
+ * lanes TICK-ACT-1 and RECORD-PARTS-1 bring what belongs to them.
+ */
+export const BUTTON_PLACES = [
+  'record',
+  'line',
+  'row',
+  'list',
+  'tickedRows',
+  'part',
+] as const;
+export type ButtonPlace = (typeof BUTTON_PLACES)[number];
 const version = z.literal('v6');
 const id = z
   .string()
@@ -57,7 +74,15 @@ export const PopupRevisionSchema = z.strictObject({
   revisionId: z.uuid(),
   predecessor: z.uuid().nullable(),
   status: z.enum(['active', 'retired']),
+  /** The words on the button. */
   label: LayoutTextSchema,
+  /** BUTTON-ACTS-1: the heading of its page, and the words of the yes. */
+  words: z
+    .strictObject({
+      title: LayoutTextSchema.optional(),
+      yes: LayoutTextSchema.optional(),
+    })
+    .optional(),
   target: z.discriminatedUnion('kind', [
     z.strictObject({
       schemaVersion: version,
@@ -79,13 +104,16 @@ export const PopupRevisionSchema = z.strictObject({
       workflowId: id,
       contractVersion: digest,
     }),
-    // BUTTON-ACTS-1: an entry of `ENGINE_ACTIONS`; `operationId` is the
-    // operation whose right it takes, asked again at every press.
+    // BUTTON-ACTS-1: an entry of `STEP_CATALOG` that has a `button`. The name
+    // stays readable when the entry is gone: the button is idle then.
     z.strictObject({
       schemaVersion: version,
       kind: z.literal('engineAction'),
-      action: z.enum(ENGINE_ACTION_KINDS),
-      operationId: id,
+      action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
+      place: z.enum(BUTTON_PLACES),
+      /** The operations it rests on; their rights are asked at every press. */
+      operationIds: z.array(id).min(1).max(8),
+      /** What the entry was when the company agreed to it. */
       contractVersion: digest,
     }),
   ]),
@@ -98,9 +126,12 @@ export const PopupRevisionSchema = z.strictObject({
         source,
         /** BUTTON-ACTS-1: the company's own words for what is asked. */
         label: LayoutTextSchema.optional(),
+        /** A fixed value or one of the record is what it starts with: the
+         * person still may change it. */
+        asked: z.literal(true).optional(),
       }),
     )
-    .max(12),
+    .max(24),
 });
 export type PopupRevision = z.infer<typeof PopupRevisionSchema>;
 type Task = SurfaceComposition['actions'][number];
@@ -112,6 +143,8 @@ type Field = {
   type: string;
   required: boolean;
   automatic: boolean;
+  /** Asked again in each line of this group. */
+  within?: string;
   maximumLength?: number;
 };
 export interface PopupOption {
@@ -124,7 +157,9 @@ export interface PopupOption {
   sources: Field[];
   existing: PopupRevision[];
   task?: Task;
-  engine?: EngineActionEntry;
+  engine?: StepButtonEntry;
+  /** Why its buttons do nothing now; they can only be taken off. */
+  idle?: string;
 }
 const ref = (v: unknown) => (v as { targetId?: string } | undefined)?.targetId;
 const canon = (value: string) => value as CanonicalId;
@@ -136,74 +171,223 @@ const systemBindings: Task['steps'][number]['bindings'] = [
   },
 ];
 
-/** Where a button of each kind of place stands on its page. */
-const engineSlot = (on: EngineActionPlace) =>
-  on === 'list' ? 'title' : 'commandBar';
+/** Where what an entry acts on is found on a page. */
+export const placeOf = (on: StepOn): 'record' | 'line' | 'row' | 'list' =>
+  typeof on === 'string' ? on : 'row';
 
-export const engineAskId = (surfaceId: string, askId: string): string =>
-  `${surfaceId.split(':')[0]!}:ask.${askId.replace(/[A-Z]/gu, (c) => `_${c.toLowerCase()}`)}`;
+/** What a company agrees to with a button: what it acts on and asks for. The
+ * words of the entry are ours to better, and are not in it. */
+export const buttonContract = ({ kind, button }: StepButtonEntry): string => {
+  const shape = (ask: StepAsk | StepAskLines): Row =>
+    ask.type === 'lines'
+      ? { id: ask.id, type: ask.type, asks: ask.asks.map(shape) }
+      : { id: ask.id, type: ask.type, required: ask.required };
+  return layoutDigest({
+    kind,
+    version: button.version,
+    on: button.on,
+    asks: button.asks.map(shape),
+  });
+};
 
-/** BUTTON-ACTS-1: the engine actions that can stand on this page. */
-function engineOptions(def: LayoutDefinition, surface: Row): PopupOption[] {
+const snake = (value: string) =>
+  value.replace(/[A-Z]/gu, (c) => `_${c.toLowerCase()}`);
+export const stepAskId = (surfaceId: string, ...path: string[]): string =>
+  `${surfaceId.split(':')[0]!}:ask.${path.map(snake).join('.')}`;
+
+/** Every ask of an entry, those of a group after it, with its path. */
+export const flatAsks = (
+  asks: readonly (StepAsk | StepAskLines)[],
+): readonly {
+  readonly path: readonly string[];
+  readonly ask: StepAsk | StepAskLines;
+}[] =>
+  asks.flatMap((ask) => [
+    { path: [ask.id], ask },
+    ...(ask.type === 'lines'
+      ? ask.asks.map((one) => ({ path: [ask.id, one.id], ask: one }))
+      : []),
+  ]);
+
+/** What a company may fill in beforehand. A choice, a record and a company are
+ * filled in by what they are called, so a design names no ID of a record. */
+const FILLED_IN: ReadonlySet<string> = new Set([
+  'text',
+  'quantity',
+  'amount',
+  'day',
+  'yesNo',
+  'choice',
+  'record',
+  'company',
+]);
+/** The field types of a record whose value an ask of a type can take. */
+const FROM_FIELD: Readonly<Record<string, readonly string[]>> = {
+  text: ['textFieldType'],
+  quantity: ['exactDecimalFieldType', 'integerFieldType'],
+  amount: ['exactDecimalFieldType'],
+  day: ['dateFieldType'],
+};
+
+export type ButtonOffers = ReturnType<typeof buttonOffers>;
+
+/** BUTTON-ACTS-1: the entries of the catalogue that can stand on this page, and
+ * the buttons on it whose entry is there no more. */
+function engineOptions(
+  def: LayoutDefinition,
+  surface: Row,
+  offers: ButtonOffers,
+): PopupOption[] {
   const role = surface.surfaceRole;
   if (role !== 'record' && role !== 'list') return [];
   const entity = ref(
     def.queries.find((q) => q.queryId === ref(surface.dataSource))
       ?.sourceEntity,
   );
-  if (!entity) return [];
-  return engineActionsFor(def, entity).flatMap(({ entry, offer }) => {
-    if ((entry.on === 'list') !== (role === 'list')) return [];
-    const slot = (surface.slots as { slot: string; slotId: string }[]).find(
-      (s) => s.slot === engineSlot(entry.on),
-    )?.slotId;
-    if (!slot) return [];
-    const surfaceId = String(surface.surfaceId);
-    const target = {
-      kind: 'engineAction' as const,
-      schemaVersion: 'v6' as const,
+  const slot = (surface.slots as { slot: string; slotId: string }[]).find(
+    (s) => s.slot === (role === 'list' ? 'title' : 'commandBar'),
+  )?.slotId;
+  if (!entity || !slot) return [];
+  const surfaceId = String(surface.surfaceId);
+  const buttons = ((surface.popupActions ?? []) as PopupRevision[]).filter(
+    (r) => r.target.kind === 'engineAction',
+  );
+  const existingOf = (kind: string) =>
+    buttons.filter(
+      (r) => r.target.kind === 'engineAction' && r.target.action === kind,
+    );
+  const common = {
+    surface: surfaceId,
+    page: String(surface.label),
+    slot,
+    sources: [] as Field[],
+  };
+  const there = (offers.get(entity) ?? []).filter(
+    ({ entry }) => (entry.button.on === 'list') === (role === 'list'),
+  );
+  const sources =
+    role === 'record' && there.length
+      ? def.fields
+          .filter((f) => ref(f.entity) === entity && f.lifecycle !== 'retired')
+          .map((f) => fieldOf(f, entity))
+      : [];
+  const option = ({ entry, offer }: OfferedStep): PopupOption => ({
+    ...common,
+    label: entry.button.label,
+    sources: sources.filter(({ type }) =>
+      flatAsks(entry.button.asks).some(({ ask }) =>
+        FROM_FIELD[ask.type]?.includes(type),
+      ),
+    ),
+    existing: existingOf(entry.kind),
+    engine: entry,
+    target: {
+      kind: 'engineAction',
+      schemaVersion: 'v6',
       action: entry.kind,
-      operationId: offer.operationId,
+      place: placeOf(entry.button.on),
+      operationIds: [...offer.operationIds],
+      contractVersion: buttonContract(entry),
+    },
+    fields: flatAsks(entry.button.asks).map(({ path, ask }) => ({
+      id: stepAskId(surfaceId, ...path),
+      label: ask.label,
+      type: ask.type,
+      required: ask.type === 'lines' || ask.required,
+      automatic: path.length === 1 && FILLED_IN.has(ask.type),
       contractVersion: layoutDigest({
-        action: entry.kind,
-        version: entry.version,
-        on: entry.on,
-        ...offer,
+        id: ask.id,
+        type: ask.type,
+        required: ask.type === 'lines' || ask.required,
       }),
-    };
-    return [
-      {
-        surface: surfaceId,
-        page: String(surface.label),
-        slot,
-        label: entry.label,
-        sources: [],
-        existing: ((surface.popupActions ?? []) as PopupRevision[]).filter(
-          (r) =>
-            r.target.kind === 'engineAction' && r.target.action === entry.kind,
-        ),
-        target,
-        engine: entry,
-        fields: entry.asks.map((ask) => ({
-          id: engineAskId(surfaceId, ask.id),
-          label: ask.label,
-          type: ask.type,
-          required: ask.required,
-          // Fixed words are the company's own; a choice or a time never is.
-          automatic: ask.type === 'text',
-          contractVersion: layoutDigest({ ask }),
-          ...(ask.maximumLength ? { maximumLength: ask.maximumLength } : {}),
-        })),
-      },
-    ];
+      ...(path.length > 1 ? { within: stepAskId(surfaceId, path[0]!) } : {}),
+      ...(ask.type !== 'lines' && ask.maximumLength
+        ? { maximumLength: ask.maximumLength }
+        : {}),
+    })),
   });
+  const gone = new Map(
+    buttons
+      .filter(
+        (r) =>
+          r.status === 'active' &&
+          r.target.kind === 'engineAction' &&
+          !there.some(({ entry }) => entry.kind === engineOf(r)),
+      )
+      .map((r) => [engineOf(r)!, r.target] as const),
+  );
+  return [
+    ...there.map(option),
+    ...[...gone].map(([kind, target]): PopupOption => ({
+      ...common,
+      label: buttonEntry(kind)?.button.label ?? kind,
+      existing: existingOf(kind),
+      target: target as Extract<
+        PopupRevision['target'],
+        { kind: 'engineAction' }
+      >,
+      fields: [],
+      idle: 'What it does is not there for these records any more, so it is not shown to anybody. It comes back with it. Take it off if you do not want it back.',
+    })),
+  ];
 }
 
+/** The operation a Task's button runs; a button of an engine has none. */
+export const popupOperationId = ({
+  target,
+}: Pick<PopupRevision, 'target'>): string | undefined =>
+  target.kind === 'engineAction' ? undefined : target.operationId;
+
+const engineOf = ({ target }: PopupRevision): string | null =>
+  target.kind === 'engineAction' ? target.action : null;
+
+/** Whether what a button was agreed to is what its entry still is. */
+export const buttonStands = ({ target }: PopupRevision): boolean => {
+  if (target.kind !== 'engineAction') return false;
+  const entry = buttonEntry(target.action);
+  return entry !== null && buttonContract(entry) === target.contractVersion;
+};
+
+/** `offers` is one walk of the design (`buttonOffers`): whoever asks for many
+ * pages of one design walks it once and hands it over. */
 export function popupOptions(
   def: LayoutDefinition,
   surface: Row,
+  offers: ButtonOffers = buttonOffers(def),
 ): PopupOption[] {
-  return [...taskOptions(def, surface), ...engineOptions(def, surface)];
+  return [...taskOptions(def, surface), ...engineOptions(def, surface, offers)];
+}
+
+const fieldOf = (field: Row, entity: string | undefined): Field => {
+  const type = field.fieldType as Row;
+  const id = String(field.fieldId);
+  return {
+    id,
+    label: String(field.label),
+    type: String(type.kind),
+    required: field.presence === 'required',
+    contractVersion: layoutDigest({
+      entity,
+      id,
+      type,
+      presence: field.presence,
+      classification: field.classification,
+    }),
+    automatic:
+      type.kind === 'textFieldType' &&
+      !['item_base_unit', 'item_lifecycle', 'location_lifecycle'].includes(
+        id.split(':field.')[1] ?? '',
+      ),
+    ...(typeof type.maximumLength === 'number'
+      ? { maximumLength: type.maximumLength }
+      : {}),
+  };
+};
+
+/** The options of every page of a design, in one walk of its steps. */
+export function allPopupOptions(def: LayoutDefinition): PopupOption[] {
+  const offers = buttonOffers(def);
+  return def.surfaces.flatMap((surface) => popupOptions(def, surface, offers));
 }
 
 function taskOptions(def: LayoutDefinition, surface: Row): PopupOption[] {
@@ -221,31 +405,7 @@ function taskOptions(def: LayoutDefinition, surface: Row): PopupOption[] {
     ),
   );
   const composition = surface.composition as SurfaceComposition | undefined;
-  const describe = (field: Row): Field => {
-    const type = field.fieldType as Row;
-    const id = String(field.fieldId);
-    return {
-      id,
-      label: String(field.label),
-      type: String(type.kind),
-      required: field.presence === 'required',
-      contractVersion: layoutDigest({
-        entity,
-        id,
-        type,
-        presence: field.presence,
-        classification: field.classification,
-      }),
-      automatic:
-        type.kind === 'textFieldType' &&
-        !['item_base_unit', 'item_lifecycle', 'location_lifecycle'].includes(
-          id.split(':field.')[1] ?? '',
-        ),
-      ...(typeof type.maximumLength === 'number'
-        ? { maximumLength: type.maximumLength }
-        : {}),
-    };
-  };
+  const describe = (field: Row) => fieldOf(field, entity);
   const sources = def.fields
     .filter(
       (f) =>
@@ -416,27 +576,13 @@ export function boundPopupOption(
       o.surface === revision.surface &&
       o.slot === revision.slot &&
       o.target.kind === target.kind &&
-      o.target.operationId === target.operationId &&
-      (target.kind !== 'operation' || o.task?.actionId === target.taskId) &&
-      (target.kind !== 'engineAction' || o.engine?.kind === target.action),
+      (target.kind === 'engineAction'
+        ? o.target.kind === 'engineAction' && o.target.action === target.action
+        : o.target.kind !== 'engineAction' &&
+          o.target.operationId === target.operationId) &&
+      (target.kind !== 'operation' || o.task?.actionId === target.taskId),
   );
 }
-/** What one ask of a pressed engine button is: asked, or fixed by the company. */
-export interface EngineButtonAsk {
-  readonly id: string;
-  readonly label: string;
-  /** Words the company fixed; absent where the person says it. */
-  readonly fixed?: string;
-}
-
-export interface CompiledEngineButton {
-  readonly action: EngineActionKind;
-  readonly on: EngineActionPlace;
-  readonly entityId: string;
-  /** In the order the company gave them. */
-  readonly asks: readonly EngineButtonAsk[];
-}
-
 export function resolvePopup(
   options: readonly PopupOption[],
   revision: PopupRevision,
@@ -447,42 +593,50 @@ export function resolvePopup(
   });
 }
 
-/** The engine action behind a button, checked against the catalogue. */
-export function resolveEngineButton(
+/**
+ * A button of a catalogue's entry, checked as it is drafted or added. Nothing
+ * is compiled from the entry: what a release holds is what the company said, so
+ * an entry that goes or changes later makes the button idle and breaks nothing.
+ */
+export function checkEngineButton(
   options: readonly PopupOption[],
   revision: PopupRevision,
-  entityId: string,
-): CompiledEngineButton {
-  return checkedPopup(options, revision, (option) => {
-    const entry = option.engine;
-    if (!entry) throw new Error('This button starts no engine action.');
-    return {
-      action: entry.kind,
-      on: entry.on,
-      entityId,
-      asks: revision.inputs.map(({ binding, source, label }) => {
-        const at = option.fields.findIndex((f) => f.id === binding);
-        const field = option.fields[at]!;
-        if (source.kind === 'recordField')
-          throw new Error('This input takes no value of the record.');
-        if (source.kind === 'constant') {
-          if (!field.automatic)
-            throw new Error(
-              'This input requires a value entered by the person.',
-            );
-          if (
-            source.value.length > (field.maximumLength ?? Infinity) ||
-            (field.required && !source.value.trim())
-          )
-            throw new Error('The constant does not fit the field.');
-        }
-        return {
-          id: entry.asks[at]!.id,
-          label: label?.text ?? field.label,
-          ...(source.kind === 'constant' ? { fixed: source.value } : {}),
-        };
-      }),
-    };
+): void {
+  checkedPopup(options, revision, ({ engine, fields, sources, target }) => {
+    if (!engine || target.kind !== 'engineAction')
+      throw new Error('This button starts no engine action.');
+    if (
+      revision.target.kind !== 'engineAction' ||
+      revision.target.place !== target.place ||
+      revision.target.operationIds.join() !== target.operationIds.join()
+    )
+      throw new Error('The operation contract changed.');
+    for (const { binding, source, asked } of revision.inputs) {
+      const field = fields.find((f) => f.id === binding)!;
+      if (source.kind === 'userEntry') {
+        if (asked) throw new Error('This input is asked already.');
+        continue;
+      }
+      if (!field.automatic)
+        throw new Error('This input requires a value entered by the person.');
+      if (source.kind === 'constant') {
+        if (
+          source.value.length > (field.maximumLength ?? Infinity) ||
+          !source.value.trim()
+        )
+          throw new Error('The constant does not fit the field.');
+      } else if (
+        !sources.some(
+          (f) =>
+            f.id === source.fieldId &&
+            f.contractVersion === source.contractVersion &&
+            FROM_FIELD[field.type]?.includes(f.type),
+        )
+      )
+        throw new Error(
+          'The record field is unavailable or has an incompatible contract.',
+        );
+    }
   });
 }
 
@@ -529,7 +683,14 @@ function checkedPopup<T>(
 }
 
 function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
-  const target = revision.target;
+  // Nothing would read them: a Task is worded where it is made.
+  if (
+    revision.words ||
+    revision.inputs.some(({ label, asked }) => label ?? asked)
+  )
+    throw new Error(
+      'A button of a Task has no words of its own but its label.',
+    );
   const inputs: Task['inputs'] = [];
   const bindings: Task['steps'][number]['bindings'] = [];
   for (const [order, input] of revision.inputs.entries()) {
@@ -613,7 +774,7 @@ function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
         operation: {
           schemaVersion: 'v6',
           kind: 'operationReference',
-          targetId: canon(target.operationId),
+          targetId: canon(popupOperationId(revision)!),
         },
         bindings: [...systemBindings, ...bindings],
       },
@@ -629,38 +790,33 @@ export const hasEngineButton = (surfaces: readonly unknown[]): boolean =>
   );
 
 export function compiledPopups(def: LayoutDefinition, surface: Row) {
-  const options = popupOptions(def, surface);
   const all = surface.popupActions as PopupRevision[];
+  // A page whose buttons all start engines asks nothing of the design.
+  const options = all.some(({ target }) => target.kind !== 'engineAction')
+    ? taskOptions(def, surface)
+    : [];
   const ids = all.map((r) => r.actionId);
-  const entityId = ref(
-    def.queries.find((q) => q.queryId === ref(surface.dataSource))
-      ?.sourceEntity,
-  );
-  const active = (engine: boolean) =>
-    all.filter(
-      (r) =>
-        r.status === 'active' && (r.target.kind === 'engineAction') === engine,
-    ).length;
+  /** Buttons that stand in each place; a Task's stand on the page. */
+  const placed = new Map<string, number>();
+  for (const { status, target } of all) {
+    const place = target.kind === 'engineAction' ? target.place : 'record';
+    if (status === 'active') placed.set(place, (placed.get(place) ?? 0) + 1);
+  }
   const base = surface.composition as SurfaceComposition | undefined;
   if (
     new Set(ids).size !== ids.length ||
     base?.actions.some((a) => ids.includes(a.actionId)) ||
-    active(false) > MAXIMUM_TASK_BUTTONS ||
-    active(true) > MAXIMUM_ENGINE_BUTTONS ||
+    [...placed.values()].some((count) => count > MOST_IN_A_PLACE) ||
     all.some((r) => r.surface !== surface.surfaceId)
   )
     throw new Error(
       'The record has conflicting action IDs, positions or button count.',
     );
-  return all.map((revision) => {
-    if (revision.status !== 'active') return { revision };
-    if (revision.target.kind !== 'engineAction')
-      return { revision, task: resolvePopup(options, revision) };
-    // Its engine was taken off this record type: the button is idle, and comes
-    // back with it. Nothing is drawn and nothing runs.
-    return boundPopupOption(options, revision)
-      ? { revision, engine: resolveEngineButton(options, revision, entityId!) }
-      : { revision };
-  });
+  return all.map((revision) => ({
+    revision,
+    ...(revision.status === 'active' && revision.target.kind !== 'engineAction'
+      ? { task: resolvePopup(options, revision) }
+      : {}),
+  }));
 }
 export type CompiledPopup = z.infer<typeof CompiledPopupSchema>;

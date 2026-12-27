@@ -43,12 +43,15 @@ import {
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
 import { hoursNotBillable } from './booking-billing-hours.js';
 import {
-  engineButton,
-  type EngineActionButton,
-  type EngineActionPageGateway,
-} from './engine-action.js';
+  stepButton,
+  type StepButtonGateway,
+  type StepButtonShown,
+} from './step-button.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
-import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
+import {
+  popupOperationId,
+  type CompiledPopup,
+} from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type {
   DescribeStepDraft,
@@ -478,12 +481,12 @@ type Row = {
 /** Buttons that stand beside each time entry, and the page they post to. */
 interface EntryButtons {
   readonly url: string;
-  readonly buttons: readonly EngineActionButton[];
+  readonly buttons: readonly StepButtonShown[];
 }
 
 export interface CompositionData {
   /** BUTTON-ACTS-1: the buttons beside each line, by the type of the line. */
-  lineButtons?: ReadonlyMap<string, readonly EngineActionButton[]>;
+  lineButtons?: ReadonlyMap<string, readonly StepButtonShown[]>;
   record: SemanticRecordDto;
   fields: Row;
   fieldsFailed: boolean;
@@ -2484,7 +2487,9 @@ async function loadCorrections(
 }
 /** Whether a page has a button that starts an engine's action. */
 const hasEngineButtons = (surface: CompiledSurfaceDefinition) =>
-  surface.popupActions?.some(({ engine }) => engine) === true;
+  surface.popupActions?.some(
+    ({ revision }) => revision.target.kind === 'engineAction',
+  ) === true;
 /** BUTTON-ACTS-1: the page's buttons that stand beside each time entry. */
 async function entryButtons(
   view: RequestRuntimeView,
@@ -2494,15 +2499,15 @@ async function entryButtons(
   company: string | null,
   gateways: CompositionGateways,
 ): Promise<{ readonly buttons?: EntryButtons }> {
-  if (!gateways.engineActions || !hasEngineButtons(surface)) return {};
-  const buttons = await gateways.engineActions
-    .offered(view as never, {
+  if (!gateways.stepButtons || !hasEngineButtons(surface)) return {};
+  const buttons = await gateways.stepButtons
+    .offered(view, {
       surfaceId: surface.surfaceId,
       company,
       recordId: record.recordId,
     })
     .catch(() => []);
-  const beside = buttons.filter(({ on }) => on === 'timeEntry');
+  const beside = buttons.filter(({ place }) => place === 'row');
   return beside.length ? { buttons: { url, buttons: beside } } : {};
 }
 /** The buttons of a line's own page that act on it, for every kind of line of
@@ -2512,9 +2517,9 @@ async function buttonsOfLines(
   composition: SurfaceComposition,
   company: string | null,
   gateways: CompositionGateways,
-): Promise<ReadonlyMap<string, readonly EngineActionButton[]>> {
-  const found = new Map<string, readonly EngineActionButton[]>();
-  if (!gateways.engineActions) return found;
+): Promise<ReadonlyMap<string, readonly StepButtonShown[]>> {
+  const found = new Map<string, readonly StepButtonShown[]>();
+  if (!gateways.stepButtons) return found;
   for (const child of composition.children) {
     const entityId =
       isLineTable(child) &&
@@ -2522,8 +2527,8 @@ async function buttonsOfLines(
         ?.sourceEntityId;
     const page = entityId && lineRecordPage(view, entityId);
     if (!page || found.has(entityId) || !hasEngineButtons(page)) continue;
-    const buttons = await gateways.engineActions
-      .offered(view as never, {
+    const buttons = await gateways.stepButtons
+      .offered(view, {
         surfaceId: page.surfaceId,
         company,
         recordId: null,
@@ -2531,7 +2536,7 @@ async function buttonsOfLines(
       .catch(() => []);
     found.set(
       entityId,
-      buttons.filter(({ on }) => on === 'line'),
+      buttons.filter(({ place }) => place === 'line'),
     );
   }
   return found;
@@ -3447,7 +3452,7 @@ interface LineLink {
   readonly href: string;
   readonly name: string | null;
   /** BUTTON-ACTS-1: the company's buttons that act on this line. */
-  readonly buttons: readonly EngineActionButton[];
+  readonly buttons: readonly StepButtonShown[];
 }
 
 /**
@@ -3621,7 +3626,7 @@ const lineLink = ({ href, name, buttons }: LineLink) =>
   buttons
     .map(
       (button) =>
-        ` ${engineButton(href, button, { described: name && `line ${name}` })}`,
+        ` ${stepButton(href, button, { described: name && `line ${name}` })}`,
     )
     .join('');
 
@@ -5833,7 +5838,7 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popupOperationId(popup.revision)!)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -9763,7 +9768,7 @@ interface CompositionGateways {
   readonly pressTold?: Pick<PressToldGateway, 'zoneOf'>;
   readonly timeClock?: TimeClockPageGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
-  readonly engineActions?: EngineActionPageGateway;
+  readonly stepButtons?: Pick<StepButtonGateway, 'offered'>;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -10417,7 +10422,7 @@ export function renderTimeEntries(
   const body = rows
     .map(
       (row) =>
-        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${beside.map((button) => `<td>${engineButton(put.buttons!.url, button, { on: row.entryId, described: `${row.personName}, ${row.workDay}` })}</td>`).join('')}</tr>`,
+        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${beside.map((button) => `<td>${stepButton(put.buttons!.url, button, { rowId: row.entryId, described: `${row.personName}, ${row.workDay}` })}</td>`).join('')}</tr>`,
     )
     .join('');
   return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
@@ -10961,7 +10966,7 @@ export function popupFillableFieldIds(
   view: RequestRuntimeView,
   popup: CompiledPopup,
 ): string[] {
-  const contract = fillInputContract(view, popup.revision.target.operationId);
+  const contract = fillInputContract(view, popupOperationId(popup.revision)!);
   if (!contract) return [];
   const writable = new Set(contract.writableFieldIds);
   const owned = new Set<string>([
@@ -11000,7 +11005,7 @@ const renderPopupFillButton = (
 ) =>
   renderFillButton({
     surfaceId: surface.surfaceId,
-    operationId: popup.revision.target.operationId,
+    operationId: popupOperationId(popup.revision)!,
     mode: 'popup',
     recordId,
     actionId: popup.revision.actionId,
@@ -11074,7 +11079,7 @@ export const resolveFormFillTarget = async (
             candidate.intent === (mode === 'edit' ? 'update' : 'create'),
         );
   const operationId =
-    popup?.revision.target.operationId ?? operation?.operationId;
+    (popup && popupOperationId(popup.revision)) ?? operation?.operationId;
   if (!query || !operationId) return refuse();
   // The company is the page's, proved through the person's workspace entry;
   // one the request merely names is never used.

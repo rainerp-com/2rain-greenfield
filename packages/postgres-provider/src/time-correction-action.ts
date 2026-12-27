@@ -27,13 +27,9 @@ import {
   wallMinute,
   type TimeEntryRowView,
 } from '../../runtime/src/time-words.js';
-import type {
-  EngineActionEngine,
-  EngineActionRefused,
-  EngineActionThing,
-} from './engine-actions.js';
+import type { StepEngine, StepRefused, StepThing } from './step-engines.js';
 
-const NOT_HERE: EngineActionRefused = { kind: 'refused', reason: 'notFound' };
+const NOT_HERE: StepRefused = { kind: 'refused', reason: 'notFound' };
 
 export function timeCorrectionEngine(
   act: 'correct' | 'remove',
@@ -42,12 +38,9 @@ export function timeCorrectionEngine(
     readonly mediation: SemanticOperationMediationAuthority;
     readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
   },
-): EngineActionEngine {
+): StepEngine {
   /** The entry and its record, as this person may read them. */
-  const entryOf = async (
-    view: RequestRuntimeView,
-    thing: EngineActionThing,
-  ) => {
+  const entryOf = async (view: RequestRuntimeView, thing: StepThing) => {
     const query = timeEntriesQuery(view, thing.entityId);
     const metric = query?.readModel?.resultFields.entries;
     const scope = query?.legalEntityScope;
@@ -75,21 +68,24 @@ export function timeCorrectionEngine(
     const rows = values?.[metric];
     const row = Array.isArray(rows)
       ? (rows as unknown as readonly TimeEntryRowView[]).find(
-          ({ entryId }) => entryId === thing.on,
+          ({ entryId }) => entryId === thing.rowId,
         )
       : undefined;
     return row && values ? { row, values } : null;
   };
 
   return Object.freeze({
-    kind:
-      act === 'correct' ? ('correctTime' as const) : ('removeTime' as const),
+    kind: act === 'correct' ? 'correctTime' : 'removeTime',
+    // The operation it rests on is the whole right: it is given by name, and
+    // asked in the record's company.
+    may: (view: RequestRuntimeView, thing: StepThing) =>
+      Promise.resolve(correctTimeOperation(view, thing.entityId) !== undefined),
     async read(
       view: RequestRuntimeView,
-      thing: EngineActionThing,
+      thing: StepThing,
       values: Readonly<Record<string, string>>,
-      filled: boolean,
-    ): ReturnType<EngineActionEngine['read']> {
+      { filled }: { readonly filled: boolean },
+    ): ReturnType<StepEngine['read']> {
       const operation = correctTimeOperation(view, thing.entityId);
       const found = operation ? await entryOf(view, thing) : null;
       if (!operation || !found) return NOT_HERE;
@@ -104,16 +100,21 @@ export function timeCorrectionEngine(
       if (!filled || problem)
         return {
           kind: 'ask',
-          about: [
-            { label: 'Who', value: row.personName },
+          parts: [
             {
-              label: 'Recorded',
-              value: timeSpanWords(
-                row.startedAt,
-                row.endedAt,
-                row.zone,
-                row.seconds,
-              ),
+              kind: 'facts',
+              rows: [
+                { label: 'Who', value: row.personName },
+                {
+                  label: 'Recorded',
+                  value: timeSpanWords(
+                    row.startedAt,
+                    row.endedAt,
+                    row.zone,
+                    row.seconds,
+                  ),
+                },
+              ],
             },
           ],
           starts,
@@ -127,12 +128,23 @@ export function timeCorrectionEngine(
       const { was, now, notes } = correctionWords(row, form, about);
       return {
         kind: 'review',
-        about: [
-          { label: 'Who', value: row.personName },
-          { label: 'Reason', value: form.reason },
+        parts: [
+          {
+            kind: 'facts',
+            rows: [
+              { label: 'Who', value: row.personName },
+              { label: 'Reason', value: form.reason },
+            ],
+          },
+          {
+            kind: 'changes',
+            rows: [{ label: 'Time', now: was, becomes: now }],
+          },
+          { kind: 'follows', sentences: notes },
         ],
-        changes: [{ label: 'Time', now: was, becomes: now }],
-        follows: notes,
+        // `time_apply` also holds the person whose time it is, found under the
+        // record: that cannot be said beforehand.
+        locks: null,
         agreed: {
           entry: [row.entryId, String(row.revision)],
           was,
@@ -199,6 +211,14 @@ export function timeCorrectionEngine(
           }
         },
       };
+    },
+    did: async (view: RequestRuntimeView, thing: StepThing) => {
+      const found = await entryOf(view, thing);
+      return found
+        ? [
+            `The time of ${found.row.personName} is ${timeSpanWords(found.row.startedAt, found.row.endedAt, found.row.zone, found.row.seconds)} now.`,
+          ]
+        : [];
     },
   });
 }

@@ -71,7 +71,28 @@ test('what a line names collects costs from then on; nothing else changes', () =
     void [_costs, _operations];
     return others;
   };
-  assert.deepEqual(rest(withIt), rest(without));
+  // The button of its act is written into the design of the line's page.
+  const { surfaces, ...others } = rest(withIt) as { surfaces: Row[] };
+  const { surfaces: before, ...same } = rest(without) as { surfaces: Row[] };
+  assert.deepEqual(others, same);
+  const button = surfaces.find((one) => one.popupActions)!;
+  assert.equal(
+    button.surfaceId,
+    'northstar.app:surface.custom_jobs_lines_detail',
+  );
+  assert.deepEqual(
+    surfaces.map(({ popupActions, ...page }) => {
+      if (popupActions)
+        assert.deepEqual(
+          (popupActions as { label: { text: string }; target: Row }[]).map(
+            ({ label, target }) => [label.text, target.action, target.place],
+          ),
+          [['Change “For section”', 'moveLine', 'line']],
+        );
+      return page;
+    }),
+    before,
+  );
 });
 
 test('the approver reads that nothing is posted, and nothing more later', () => {
