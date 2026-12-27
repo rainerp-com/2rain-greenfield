@@ -15,7 +15,7 @@ import {
   normalizedBytes,
   projectionPayload,
 } from '../compiler/helpers.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from './design-in-use.js';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import type { Authored } from './open-item-fixture.js';
 import { withoutCapabilityMoves } from './without-capability-moves.js';

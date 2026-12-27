@@ -31,10 +31,8 @@ import {
   type StorageTargetPayloadV1,
   type VerificationPlanPayloadV1,
 } from '../../packages/compiler/src/index.js';
-import {
-  APPLICATION_IDS,
-  composedApplicationDefinition,
-} from '../../packages/domain/src/app/builder.js';
+import { APPLICATION_IDS } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from './design-in-use.js';
 import { catalogModuleDefinition } from '../../packages/domain/src/catalog/definition.js';
 import {
   COMPILER_TRANSITION_FACTS_VERSION,

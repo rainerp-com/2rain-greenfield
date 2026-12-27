@@ -3,7 +3,7 @@ import {
   type LayoutDefinition,
   layoutDigest,
 } from '../../packages/canonical-model/src/layout.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from './design-in-use.js';
 import { calculatedDisplayDraft } from '../../packages/customization/src/calculated-display-draft.js';
 import { platformModuleDefinition } from '../../packages/domain/src/platform/definition.js';
 import { rentalContractAuthored } from './line-totals-fixture.js';

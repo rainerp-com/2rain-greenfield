@@ -1,0 +1,22 @@
+/**
+ * The design a test is running on: the application as it ships, or, in a test
+ * that asked for it with `use-orders-design`, the frozen design of before the
+ * built-in orders went. For helpers that both kinds of test share.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { composedApplicationDefinition as shipped } from '../../packages/domain/src/app/builder.js';
+
+const FROZEN = resolve(
+  import.meta.dirname,
+  '../fixtures/orders-design/app.authored.json',
+);
+
+export function composedApplicationDefinition(): Record<string, unknown> {
+  const asked = (globalThis as unknown as Record<symbol, true | undefined>)[
+    Symbol.for('north-star.test.orders-design')
+  ];
+  return asked
+    ? (JSON.parse(readFileSync(FROZEN, 'utf8')) as Record<string, unknown>)
+    : shipped();
+}
