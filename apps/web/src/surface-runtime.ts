@@ -79,9 +79,7 @@ import {
   BOOKS_STEP,
   cannotRepeat,
   CASH,
-  beforeWords,
   cashFlowTables,
-  closedWords,
   dayOfMonth,
   dueBy,
   dueMonths,
@@ -110,7 +108,6 @@ import {
   tickedBills,
   typedRepeat,
   undoneWords,
-  waitingWords,
   type BooksLink,
   type CashFlowGateway,
   type OpenBill,
@@ -9617,13 +9614,6 @@ async function repeatingJournalsPage(
     now = all,
   ) => {
     const due = dueMonths(now);
-    const closed = now.repeats.flatMap((repeat) =>
-      repeat.months
-        .filter((m) => m.state === 'closed')
-        .map((month) => closedWords(repeat, month, now.closedThrough!)),
-    );
-    const early = beforeWords(now);
-    const waiting = waitingWords(now);
     const running = repeatRunWords(now);
     const shown = due.slice(0, MOST_MONTHS);
     return shell(
@@ -9645,8 +9635,8 @@ async function repeatingJournalsPage(
                 ? `<p>Each becomes one journal draft with these lines. Nothing is posted.</p><p><button type="submit" name="${BOOKS_STEP}" value="make">${shown.length === 1 ? 'Make this draft' : `Make these ${String(shown.length)} drafts`}</button></p></form>`
                 : '<p>You may read this page but not make a journal draft.</p>'
             }`
-          : '<p>No month is due that is not made already.</p>',
-      )}${waiting.length ? booksPanel('Waiting', booksList(waiting)) : ''}${running.length ? booksPanel('Prepared by itself', booksList(running)) : ''}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${early.length ? booksPanel('Before the books start', booksList(early)) : ''}${booksPanel(
+          : '<p>No month stands ready.</p>',
+      )}${running.length ? booksPanel('Prepared by itself', booksList(running)) : ''}${booksPanel(
         'What is set up',
         now.repeats.length
           ? `${now.repeats

@@ -2841,6 +2841,8 @@ function surfaceManifestPayload(
                     typeof compilePresentation
                   >[0],
                   declared as unknown as Record<string, unknown>,
+                  'structural',
+                  engines,
                 ),
               }
             : {}),

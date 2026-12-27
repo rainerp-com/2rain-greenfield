@@ -105,9 +105,9 @@
     {
       "name": "due-every-list-asked",
       "claim": "A person who may not open one of the lists an answer is worked out from is shown nothing of it.",
-      "file": "packages/postgres-provider/src/due-again-read.ts",
-      "original": "    ...(rule.use\n      ? sourcesOf(",
-      "replacement": "    ...(rule.use && rule.id === ''\n      ? sourcesOf(",
+      "file": "packages/canonical-model/src/due-again-source.ts",
+      "original": "    ...(rule.use\n      ? sourcesOfMeter(",
+      "replacement": "    ...(rule.use && rule.id === ''\n      ? sourcesOfMeter(",
       "test": {
         "files": ["test/postgres/due-again.test.ts"]
       },
@@ -695,7 +695,7 @@
     {
       "name": "due-new-meter-twice-said",
       "claim": "One change of a meter said on two days is told with both days, never counted without a word.",
-      "file": "apps/web/src/due-again.ts",
+      "file": "packages/canonical-model/src/due-again-words.ts",
       "original": "...(row.newMeterTwice\n",
       "replacement": "...(row.newMeterTwice && row.newMeterTwice.first === ''\n",
       "test": {

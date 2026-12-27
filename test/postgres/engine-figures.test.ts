@@ -195,7 +195,10 @@ test('figures of an engine beside the records of a list', async (t) => {
           ['Lamp', '30'],
           ['Mower', '31'],
         ]);
-        assert.ok(!body.includes(viewId(BILL, 'Late and dear')));
+        assert.ok(
+          !body.includes(viewId(BILL, 'Late and dear')),
+          'a view that goes by a hidden amount is named',
+        );
         assert.doesNotMatch(body, /240\.00|160\.00/u);
         const asked = (figureId: string) => {
           const engine = [figureId];

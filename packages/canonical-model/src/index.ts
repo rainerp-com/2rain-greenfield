@@ -356,6 +356,7 @@ export * from './due-again-words.js';
 export * from './due-again-source.js';
 export * from './links-again-source.js';
 export * from './ready-source.js';
+export * from './repeat-months-source.js';
 export * from './billing-rhythm.js';
 export * from './due-terms.js';
 export * from './record-follower.js';

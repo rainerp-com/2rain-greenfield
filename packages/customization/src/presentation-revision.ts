@@ -1,3 +1,4 @@
+import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
@@ -64,6 +65,7 @@ export interface PresentationTarget {
 
 export function presentationTargets(
   def: PresentationSource,
+  engines?: () => EngineCatalogue,
 ): PresentationTarget[] {
   return def.surfaces.flatMap((surface: Row) => {
     const list = surface.list as
@@ -83,9 +85,9 @@ export function presentationTargets(
     let inert: string[] = [];
     if (current?.status === 'active')
       try {
-        inert = (compilePresentation(def, surface).inert ?? []).map(
-          (entry) => entry.id,
-        );
+        inert = (
+          compilePresentation(def, surface, 'structural', engines).inert ?? []
+        ).map((entry) => entry.id);
       } catch (error) {
         if (!(error instanceof PresentationProblem)) throw error;
       }
@@ -96,7 +98,7 @@ export function presentationTargets(
         revisionId: current?.revisionId ?? null,
         current,
         inert,
-        operands: presentationOperands(def, surface),
+        operands: presentationOperands(def, surface, engines),
         columns: list.columns.map((c) => ({
           fieldId: c.field,
           label: c.label,

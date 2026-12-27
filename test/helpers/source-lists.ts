@@ -37,7 +37,10 @@ export const readyList =
     ).lists.find(({ surfaceId }) => surfaceId === sourceId);
     const ready = found?.ofSource?.ready?.[at];
     assert.ok(ready, `Customize offers no ready list over ${sourceId}`);
-    return { kind: 'changeSet', patches: ready.patches };
+    // A set holds two changes or more; one stands by itself, as the form sends it.
+    return ready.patches.length === 1
+      ? (ready.patches[0] as Json)
+      : { kind: 'changeSet', patches: ready.patches };
   };
 
 export interface ReadRow {

@@ -6,6 +6,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  REPEAT_STATES,
+  REPEATS,
+} from '../../packages/canonical-model/src/repeat-months-source.js';
+import { repeatRows } from '../../packages/postgres-provider/src/repeat-months-read.js';
+import {
   dayInMonth,
   monthsOn,
   repeatMonths,
@@ -14,7 +19,6 @@ import {
   type RepeatVersion,
 } from '../../packages/canonical-model/src/monthly-books.js';
 import {
-  beforeWords,
   byRunWords,
   cashFlowTables,
   dueMonths,
@@ -33,7 +37,6 @@ import {
   tickedBills,
   typedRepeat,
   undoneWords,
-  waitingWords,
 } from '../../apps/web/src/monthly-books.js';
 import type {
   RepeatingJournal,
@@ -327,6 +330,15 @@ test('JOURNAL-READY-1: what waits is named with its reason, and a tick says who 
       ],
     };
   };
+  /** The months that are not simply ready, as the list says them. */
+  const waitingWords = (now: RepeatingJournals) =>
+    repeatRows(now, 'x').flatMap(({ values }) =>
+      values[REPEATS.state] === REPEAT_STATES.waits
+        ? [
+            `${values[REPEATS.name]!}: ${values[REPEATS.month]!} waits. ${values[REPEATS.note]!}`,
+          ]
+        : [],
+    );
   assert.deepEqual(waitingWords(all(rent('2000'))), []);
   const stuck = all(rent('2000'), ['6000']);
   assert.equal(dueMonths(stuck).length, 0, 'it stands ready all the same');
@@ -397,9 +409,24 @@ test('months before the books start are named, and never stand before a later on
     repeats: [repeat],
     run: { runs: [], left: [] },
   };
-  assert.deepEqual(beforeWords(all), [
-    'Rent: January 2025 to May 2027 (29 months). The books start on 1 June 2027, so no journal is made.',
-  ]);
+  const early29 = repeatRows(all, 'x').filter(
+    ({ values }) => values[REPEATS.state] === REPEAT_STATES.before,
+  );
+  assert.deepEqual(
+    [early29.length, early29[0]!.values, early29.at(-1)!.values].map((one) =>
+      typeof one === 'number'
+        ? one
+        : [one[REPEATS.name], one[REPEATS.month], one[REPEATS.note]],
+    ),
+    [
+      29,
+      ...['January 2025', 'May 2027'].map((month) => [
+        'Rent',
+        month,
+        'The books start on 1 June 2027, so no journal is made.',
+      ]),
+    ],
+  );
   // The journal it came from repeats already; the form's own set-up does not count.
   assert.equal(repeatsAlready(all, 'j').length, 1);
   assert.equal(repeatsAlready(all, 'j', 'r').length, 0);
@@ -590,4 +617,52 @@ test('what a run pays is added up for each currency, and a form names whole bill
   );
   assert.equal(isDay('2026-02-29'), false);
   assert.equal(isDay('2028-02-29'), true);
+});
+
+test('a list of the months: what each one is, why, and what it moves', () => {
+  const read = {
+    today: '2027-06-15',
+    closedThrough: '2027-04-30',
+    booksStart: '2027-03-01',
+  };
+  const versions = [{ ...year, from: '2027-02-01', until: '2027-12-01' }];
+  const made = { '2027-05-01': 'd1', '2027-04-01': 'd2' };
+  const rows = repeatRows(
+    {
+      ...read,
+      total: 1,
+      run: { runs: [], left: [] },
+      repeats: [
+        {
+          repeatId: 'r',
+          source: 'j',
+          removed: ['d2'],
+          versions,
+          byRun: null,
+          prepared: { d1: { by: null } },
+          ...repeatMonths({ ...read, versions, made }),
+        },
+      ],
+    },
+    'acme.app:entity.draft',
+  ).map(({ values }) => values);
+  assert.deepEqual(
+    rows.map((one) => [
+      one[REPEATS.month],
+      one[REPEATS.state]!.split('_')[1],
+      one[REPEATS.draft],
+      one[REPEATS.byRun],
+    ]),
+    [
+      ['February 2027', 'before', null, 'false'],
+      ['March 2027', 'closed', null, 'false'],
+      ['April 2027', 'removed', 'acme.app:entity.draft d2', 'false'],
+      ['May 2027', 'made', 'acme.app:entity.draft d1', 'true'],
+      ['June 2027', 'ready', null, 'false'],
+    ],
+  );
+  assert.match(
+    rows[1]![REPEATS.note]!,
+    /^The books are closed through 30 April 2027, .* if the books are reopened\.$/u,
+  );
 });

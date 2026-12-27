@@ -2442,6 +2442,7 @@ export function customizationTargets(definition: {
     maps: mapTargets(definition),
     presentation: presentationTargets(
       definition as unknown as Parameters<typeof presentationTargets>[0],
+      () => catalogue,
     ),
     popupActions: definition.surfaces.flatMap((s) =>
       popupOptions(definition, s),

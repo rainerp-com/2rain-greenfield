@@ -177,7 +177,11 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
         await w.move(SECTION, id, 'finish');
         assert.deepEqual(await ready(SECTION), ['Job North 100.01 CAD']);
         await upTo('33');
-        assert.deepEqual(await ready(SECTION), ['Job North 67.01 CAD']);
+        assert.deepEqual(
+          await ready(SECTION),
+          ['Job North 67.01 CAD'],
+          'what is left of a share is not listed',
+        );
         await upTo('100');
         assert.deepEqual(await ready(SECTION), []);
       });

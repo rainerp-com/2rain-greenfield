@@ -65,6 +65,7 @@ import { createOwnResultGateway } from './own-result-read.js';
 import './step-due-read.js';
 import './links-again-read.js';
 import './ready-to-bill-read.js';
+import './repeat-months-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';

@@ -11,6 +11,11 @@ import {
   type ValidationPredicate,
   type ValidationScalar,
 } from './formula-validation.js';
+import {
+  engineCatalogue,
+  type EngineCatalogue,
+  type EngineColumnDeclaration,
+} from './engine-sources.js';
 import { bindLineTotals } from './line-totals.js';
 import {
   CONTEXT_OPERANDS,
@@ -54,9 +59,13 @@ interface ListColumnLike {
   readonly label?: string;
   /** TOTALS-SHOWN-1: a total, read once for each row that is shown. */
   readonly total?: unknown;
+  /** SMART-LIST-1: a figure an engine gives beside each record. */
+  readonly figure?: unknown;
   readonly columnId: string;
 }
 interface ListLike {
+  /** SMART-LIST-1: its rows are those of an engine. */
+  readonly source?: { readonly sourceId: string };
   readonly columns: readonly ListColumnLike[];
   readonly views: readonly { readonly viewId: string }[];
 }
@@ -154,7 +163,15 @@ export interface PresentationOperand {
 export function presentationOperands(
   def: PresentationSource,
   surface: Row,
+  /** What the engines of this design declare, asked once by whoever looks at
+   * several lists. */
+  engines: () => EngineCatalogue = () => engineCatalogue(def),
 ): PresentationOperand[] {
+  const over = (surface.list as ListLike | undefined)?.source;
+  if (over)
+    return (engines().sources.get(over.sourceId)?.columns ?? []).flatMap(
+      engineOperand,
+    );
   const query = def.queries.find(
     (q) => q.queryId === target(surface.dataSource),
   );
@@ -246,6 +263,17 @@ export function presentationOperands(
       type: { kind: 'decimal', ...result },
     });
   }
+  for (const { field, figure, label: name } of list?.columns ?? []) {
+    const of = figure ? engines().figures.get(field) : undefined;
+    if (of)
+      out.push(
+        ...engineOperand({
+          columnId: of.figureId,
+          label: String(name ?? of.label),
+          value: of.value,
+        }),
+      );
+  }
   // SMALL-GAPS-275: "hours run ahead of the plan" is a rule on a total.
   const totals = (list?.columns ?? []).filter((column) => column.total);
   if (totals.length) {
@@ -273,6 +301,68 @@ export function presentationOperands(
     }
   }
   return out;
+}
+
+/** SMART-LIST-1: a value of an engine as a colour rule reads it. A moment, a
+ * record and an amount whose currency each row stores have no one value to
+ * compare with. */
+function engineOperand({
+  columnId: fieldId,
+  label,
+  value,
+}: Pick<
+  EngineColumnDeclaration,
+  'columnId' | 'label' | 'value'
+>): PresentationOperand[] {
+  const number = (scale: number, currency: string | null = null) => [
+    {
+      fieldId,
+      label,
+      type: {
+        kind: 'decimal' as const,
+        precision: 38,
+        scale,
+        currency,
+        unit: null,
+      },
+    },
+  ];
+  const text = (options?: PresentationOperand['options']) => [
+    {
+      fieldId,
+      label,
+      type: { kind: 'text' as const },
+      ...(options && { options }),
+    },
+  ];
+  switch (value.kind) {
+    case 'date':
+      return [{ fieldId, label, type: { kind: 'date' } }];
+    case 'count':
+      return number(0);
+    case 'quantity':
+      return typeof value.unit === 'string' ? number(6) : [];
+    case 'money':
+      return typeof value.currency === 'string'
+        ? number(4, value.currency)
+        : [];
+    case 'choice':
+      return text(
+        value.options.map(({ optionId, label: name }) => ({
+          id: optionId,
+          label: name,
+        })),
+      );
+    case 'yesNo':
+      return text([
+        { id: 'true', label: 'Yes' },
+        { id: 'false', label: 'No' },
+      ]);
+    case 'text':
+      return text();
+    default:
+      return [];
+  }
 }
 
 function sameType(
@@ -417,6 +507,7 @@ export function compilePresentation(
   def: PresentationSource,
   surface: Row,
   mode: 'authoring' | 'structural' = 'structural',
+  engines?: () => EngineCatalogue,
 ): {
   revision: SurfacePresentationRevision;
   operands?: Record<string, Record<string, PresentationOperandType>>;
@@ -451,7 +542,7 @@ export function compilePresentation(
       inert.push({ id, subject: error.subject, reason: error.message });
     }
   };
-  const operands = presentationOperands(def, surface);
+  const operands = presentationOperands(def, surface, engines);
   const bound: Record<string, Record<string, PresentationOperandType>> = {};
   for (const rule of revision.toneRules)
     check(rule.ruleId, () => {

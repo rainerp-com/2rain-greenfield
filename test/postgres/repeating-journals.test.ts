@@ -11,12 +11,18 @@ import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { monthWords } from '../../apps/web/src/monthly-books.js';
 import {
+  REPEATS,
+  REPEATS_SOURCE,
+} from '../../packages/canonical-model/src/index.js';
+import { booksAuthored } from '../helpers/monthly-books-designs.js';
+import {
   DRAFT,
   firstOf,
   NS,
   repeats,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
 
 const month = (n: number) => firstOf(n).slice(0, 7);
 const RENT = [
@@ -28,7 +34,35 @@ test(
   'BOOKS-MONTH-1: a journal that repeats is made once for each month, and only when its day has come',
   { timeout: 900_000 },
   async (t) => {
-    await withMonthlyBooks('repeating-journals', [repeats()], async (w) => {
+    const design = [
+      repeats(),
+      readyList(REPEATS_SOURCE)(booksAuthored([repeats()])) as never,
+    ];
+    await withMonthlyBooks('repeating-journals', design, async (w) => {
+      /** The list of the months, as a person who may see them reads it. */
+      const months = (label: string) =>
+        w.app.runtime.entry
+          .run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              readSourceView(
+                w.app.runtime.queryGateway,
+                view as never,
+                `${NS}:surface.custom_journals_that_repeat_list`,
+                label,
+                COMPANY,
+              ),
+          )
+          .then(({ rows }) =>
+            rows.map(({ recordId, text }) => ({
+              recordId,
+              name: text[REPEATS.name],
+              day: text[REPEATS.day],
+              amount: text[REPEATS.amount],
+              state: text[REPEATS.state],
+              note: text[REPEATS.note],
+            })),
+          );
       const page = w.listUrl('bookkeeping_draft', { books: 'repeat' });
       const rent = await w.journal(firstOf(-4), 'Rent', RENT);
       const setUp = w.listUrl('bookkeeping_draft', {
@@ -96,10 +130,13 @@ test(
               .slice(0, 10),
           );
           const before = await w.visit(page);
-          assert.match(
-            before.text,
-            /Closed months Rent: \w+ \d{4} is closed\. The books are closed through/u,
+          const [closed, ...others] = await months('Not possible now');
+          assert.deepEqual(
+            [closed?.name, closed?.amount, closed?.state, others.length],
+            ['Rent', '2,000.00 CAD', 'Its month is closed', 0],
           );
+          assert.match(closed!.note!, /^The books are closed through/u);
+          assert.equal((await months('Ready now')).length, 3);
           const due = Object.keys(before.fields)
             .filter((name) => name.startsWith('month_'))
             .sort();
@@ -559,10 +596,16 @@ test(
             booksStep: 'setUp',
           });
           const shown = await w.visit(page);
-          assert.match(
-            shown.text,
-            /Before the books start Old rent: .* \(32 months\)\. The books start on/u,
+          const early = (await months('Not possible now')).filter(
+            ({ name, state }) =>
+              name === 'Old rent' && state === 'Before the books start',
           );
+          assert.equal(early.length, 32);
+          for (const { note } of early)
+            assert.match(
+              note!,
+              /^The books start on .*, so no journal is made/u,
+            );
           const ready = Object.keys(shown.fields).filter((name) =>
             name.startsWith(`month_${form.fields.repeatKey!}`),
           );
