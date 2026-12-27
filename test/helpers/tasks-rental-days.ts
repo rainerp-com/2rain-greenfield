@@ -1130,8 +1130,8 @@ export async function machineIncome(r: Rental) {
     const cells = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
       .slice(1)
       .map(([, row]) =>
-        [...row!.matchAll(/<td[^>]*>([^<]*)/gu)].map(([, cell]) =>
-          cell!.trim(),
+        [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
+          words(cell!).trim(),
         ),
       );
     // The yard place, 160.00, has an invoice of its own kind and is not in it.
@@ -1184,6 +1184,8 @@ const CLOSED = {
     'guardMove',
   ],
   'A machine that is down is written on the hire': ['addBookingSlotTasks'],
+  // A fee that goes with the first bill of its time (FEE-AT-28-1).
+  'Hire fee': ['addRatePlanVersion'],
   'Yard rent': ['declarePreparedBills'],
   'Hire income by machine': ['addReportRevision'],
 };
