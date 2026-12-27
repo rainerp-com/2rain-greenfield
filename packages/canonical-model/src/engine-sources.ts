@@ -189,6 +189,15 @@ export interface EngineSourceDeclaration {
     readonly columnId: string;
     readonly direction: 'ascending' | 'descending';
   }[];
+  /**
+   * RECORD-PARTS-1: the ways on from its rows, each to a page that exists; going
+   * there does nothing by itself (an act is an entry of `step-catalog.ts`). A
+   * company gives them its own words, orders them and takes them off.
+   */
+  readonly ways?: readonly {
+    readonly wayId: string;
+    readonly label: string;
+  }[];
   readonly limits: EngineLimits;
 }
 

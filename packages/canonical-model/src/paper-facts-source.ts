@@ -18,7 +18,7 @@ export const FILE_COLUMNS = toldColumns('northstar.origin', [
   ['file', 'File'],
   ['row', 'Row'],
   ['by', 'Brought in by'],
-  ['when', 'When'],
+  ['when', 'When', 'instant'],
 ]);
 export const TAX_CODES_COLUMNS = toldColumns('northstar.tax', [
   ['line', 'Line'],

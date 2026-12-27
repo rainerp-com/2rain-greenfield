@@ -46,9 +46,12 @@ export function timeAnswers(
           ...row(TIME_COLUMNS, one.entryId, [
             one.personName,
             one.workDay,
-            from,
+            { text: from, value: one.startedAt },
             one.endedAt
-              ? `${wallTime(one.endedAt, one.zone)}${nextDay ? ' +1 day' : ''}`
+              ? {
+                  text: `${wallTime(one.endedAt, one.zone)}${nextDay ? ' +1 day' : ''}`,
+                  value: one.endedAt,
+                }
               : '',
             one.seconds === null ? '' : hours(one.seconds),
             one.state === 'open' ? `Open since ${from}` : 'Closed',
@@ -82,7 +85,7 @@ export function timeAnswers(
                           one.seconds,
                         ),
                     one.by,
-                    at(one.at, one.zone),
+                    { text: at(one.at, one.zone), value: one.at },
                     one.reason ?? '',
                   ],
                 ),

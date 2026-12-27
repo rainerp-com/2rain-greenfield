@@ -6204,9 +6204,45 @@ function partFields(
       )
       .join(
         '',
-      )}</select></label><ol>${[...chosen, ...rest].map((c, k) => `<li><label><input type="checkbox" name="${name}:column:${escapeHtml(c.columnId)}" value="yes"${c.shown ? ' checked' : ''}> ${escapeHtml(c.label)}</label> <label>Own name <input name="${name}:label:${escapeHtml(c.columnId)}" maxlength="240" value="${escapeHtml(c.own)}"></label> <label>Position <input type="number" min="1" max="99" name="${name}:at:${escapeHtml(c.columnId)}" value="${String(k + 1)}"></label></li>`).join('')}</ol></fieldset>`;
+      )}</select></label><ol>${[...chosen, ...rest].map((c, k) => `<li><label><input type="checkbox" name="${name}:column:${escapeHtml(c.columnId)}" value="yes"${c.shown ? ' checked' : ''}> ${escapeHtml(c.label)}</label> <label>Own name <input name="${name}:label:${escapeHtml(c.columnId)}" maxlength="240" value="${escapeHtml(c.own)}"></label> <label>Position <input type="number" min="1" max="99" name="${name}:at:${escapeHtml(c.columnId)}" value="${String(k + 1)}"></label></li>`).join('')}</ol>${partWays(name, source.ways ?? [], one.ways)}</fieldset>`;
   };
   return `<label>Title <input name="label" required maxlength="240" value="${escapeHtml(title)}"></label>${entries.map(entry).join('')}${partCondition(known?.values ?? [], entries[0]?.source ?? '', standing)}`;
+}
+/** RECORD-PARTS-1: the links under an entry, as its columns are said. */
+function partWays(
+  name: string,
+  offered: NonNullable<KnownForPage['sources'][number]['ways']>,
+  kept: RecordPart['entries'][number]['ways'],
+): string {
+  if (!offered.length) return '';
+  const chosen = (kept ?? offered).flatMap(({ wayId, label }) => {
+    const way = offered.find((one) => one.wayId === wayId);
+    return way ? [{ ...way, own: kept ? (label ?? '') : '', shown: true }] : [];
+  });
+  const rest = offered
+    .filter(({ wayId }) => !chosen.some((one) => one.wayId === wayId))
+    .map((one) => ({ ...one, own: '', shown: false }));
+  return `<p>Links under it. Each opens a page and does nothing by itself.</p><ol>${[...chosen, ...rest].map(({ wayId, label, own, shown }, k) => `<li><label><input type="checkbox" name="${name}:way:${escapeHtml(wayId)}" value="yes"${shown ? ' checked' : ''}> ${escapeHtml(label)}</label> <label>Own name <input name="${name}:wayLabel:${escapeHtml(wayId)}" maxlength="240" value="${escapeHtml(own)}"></label> <label>Position <input type="number" min="1" max="99" name="${name}:wayAt:${escapeHtml(wayId)}" value="${String(k + 1)}"></label></li>`).join('')}</ol>`;
+}
+/** The links a form left there; absent while they stand as the engine has them. */
+function waysAsked(
+  form: Readonly<Record<string, string>>,
+  name: string,
+  offered: NonNullable<KnownForPage['sources'][number]['ways']>,
+): Pick<RecordPart['entries'][number], 'ways'> {
+  const ways = offered
+    .filter(({ wayId }) => form[`${name}:way:${wayId}`] === 'yes')
+    .map(({ wayId }, k) => ({
+      wayId,
+      at: Number(form[`${name}:wayAt:${wayId}`] ?? k + 1),
+      label: form[`${name}:wayLabel:${wayId}`]?.trim(),
+    }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ wayId, label }) => ({ wayId, ...(label && { label }) }));
+  return ways.length === offered.length &&
+    ways.every((way, k) => !('label' in way) && way.wayId === offered[k]!.wayId)
+    ? {}
+    : { ways };
 }
 /** RECORD-PARTS-1: when a part shows, in the rows every condition is said in. */
 function partCondition(
@@ -6269,6 +6305,7 @@ function partAsked(
         }))
         .sort((a, b) => a.at - b.at)
         .map(({ columnId, label }) => ({ columnId, ...(label && { label }) })),
+      ...waysAsked(form, name, source.ways ?? []),
     });
   }
   const more = known?.sources.find(

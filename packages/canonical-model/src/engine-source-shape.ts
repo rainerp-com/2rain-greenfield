@@ -18,17 +18,22 @@ export interface ToldColumn {
 }
 export const toldColumns = (
   namespace: string,
-  /** `money`: an amount in the currency that stands in the column `currency`. */
-  columns: readonly (readonly [local: string, label: string, kind?: 'money'])[],
+  /** `money`: an amount in the currency that stands in the column `currency`;
+   * a day and a moment as such; the rest is said in words. */
+  columns: readonly (readonly [
+    local: string,
+    label: string,
+    kind?: 'money' | 'date' | 'instant',
+  ])[],
 ): readonly ToldColumn[] =>
   columns.map(([local, label, kind]) => ({
     columnId: `${namespace}:column.${local}`,
     label,
     ...(kind && {
-      value: {
-        kind,
-        currency: { columnId: `${namespace}:column.currency` },
-      },
+      value:
+        kind === 'money'
+          ? { kind, currency: { columnId: `${namespace}:column.currency` } }
+          : { kind },
     }),
   }));
 /** The column of a currency an amount goes with, for an answer about one. */
@@ -46,6 +51,7 @@ export function sourceOfOneRecord(
     /** The types whose reads it rests on, beyond those. */
     readonly restsOn?: readonly string[];
     readonly rows?: number;
+    readonly ways?: EngineSourceDeclaration['ways'];
   },
 ): readonly EngineSourceDeclaration[] {
   const typeIds = [...new Set(source.typeIds)].sort();
@@ -89,6 +95,7 @@ export function sourceOfOneRecord(
       ],
       speaksOf: 'now',
       order: [],
+      ...(source.ways && { ways: source.ways }),
       limits: { rows: source.rows ?? 1_000 },
     },
   ];

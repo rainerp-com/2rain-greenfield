@@ -1,6 +1,7 @@
 import {
   CHANGES_COLUMNS,
   CHANGES_SOURCE,
+  OLDER_WAY,
 } from '../../../../packages/canonical-model/src/change-history-source.js';
 import type { RecordChanges } from '../../../../packages/canonical-model/src/change-history.js';
 import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
@@ -34,7 +35,10 @@ export function changesAnswer(
   return {
     ...base,
     rows: rows.map(({ at, cells }, k) =>
-      row(CHANGES_COLUMNS, `${at}/${String(k)}`, cells),
+      row(CHANGES_COLUMNS, `${at}/${String(k)}`, [
+        { text: cells[0] ?? '', value: at },
+        ...cells.slice(1),
+      ]),
     ),
     say: [
       ...notes,
@@ -46,6 +50,7 @@ export function changesAnswer(
       !all && {
         ways: [
           {
+            wayId: OLDER_WAY,
             label: 'Show older changes',
             opens: 'thisPage' as const,
             with: { [CHANGES_PARAMETER]: 'all' },

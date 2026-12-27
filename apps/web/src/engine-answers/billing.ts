@@ -7,6 +7,7 @@ import {
 import {
   CHARGE_COLUMNS,
   CHARGE_SOURCE,
+  CREDIT_WAY,
   OVER_BILLED_COLUMNS,
   OVER_BILLED_SOURCE,
   SHARES_COLUMNS,
@@ -63,16 +64,16 @@ export function chargeAnswers(
   if (!charge) return [];
   if (charge.status === 'refused')
     return [{ ...base, say: [`No figure can be shown. ${charge.reason}`] }];
-  const money = (amount: string) => `${charge.currency} ${amount}`;
   const due = dueNote(charge);
   return [
     {
       ...base,
       rows: [
         row(CHARGE_COLUMNS, recordId, [
-          money(charge.billed),
-          money(charge.unbilled),
-          money(charge.total),
+          charge.billed,
+          charge.unbilled,
+          charge.total,
+          charge.currency,
         ]),
       ],
       say: [
@@ -158,6 +159,7 @@ registerEngineSourceReader({
       ...chargeAnswers(read, record.recordId, {
         asOf: (instant) => companyMomentWords(instant, zone),
         credits: drafts.map((draft) => ({
+          wayId: CREDIT_WAY,
           label: 'Open the drafted credit',
           opens: { record: draft },
         })),

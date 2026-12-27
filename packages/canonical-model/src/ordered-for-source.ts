@@ -10,10 +10,23 @@ export const ORDERED_FOR_COLUMNS = toldColumns('northstar.supply', [
   ['line', 'Line'],
   ['order', 'Order'],
   ['ordered', 'Ordered'],
-  ['expected', 'Expected on'],
+  ['expected', 'Expected on', 'date'],
   ['received', 'Received'],
   ['open', 'Still to deliver or bill'],
 ]);
+export const LET_GO_WAY = 'northstar.supply:way.let_go';
+export const DELIVER_WAY = 'northstar.supply:way.deliver';
+export const ORDER_WAY = 'northstar.supply:way.order';
+export const ADD_TO_DRAFT_WAY = 'northstar.supply:way.add_to_draft';
+export const ORDERED_FOR_WAYS = [
+  { wayId: LET_GO_WAY, label: 'Let go' },
+  { wayId: DELIVER_WAY, label: 'Order for delivery to the customer' },
+  { wayId: ORDER_WAY, label: 'Order for this' },
+  {
+    wayId: ADD_TO_DRAFT_WAY,
+    label: 'Or add it to an order that is still a draft',
+  },
+] as const;
 export const HELD_IN_PART_COLUMNS = toldColumns('northstar.supply', [
   ['said', 'In words'],
   ['line', 'Line'],
@@ -79,6 +92,7 @@ registerEngineSourceProvider({
         label: 'Ordered for this record',
         row: 'One order line that brings something for a line of this record.',
         columns: ORDERED_FOR_COLUMNS,
+        ways: ORDERED_FOR_WAYS,
         typeIds: orderedFor.map((host) => String(host.entity)),
         restsOn: orders,
       }),

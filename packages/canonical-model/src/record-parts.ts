@@ -44,6 +44,16 @@ export const RecordPartEntrySchema = z.strictObject({
       (all) => new Set(all.map(({ columnId }) => columnId)).size === all.length,
       'A column stands once in an entry.',
     ),
+  /** The ways on from it, in this order and with the company's own word; all
+   * of them, as its engine words them, when absent. */
+  ways: z
+    .array(z.strictObject({ wayId: id, label: words.optional() }))
+    .max(16)
+    .refine(
+      (all) => new Set(all.map(({ wayId }) => wayId)).size === all.length,
+      'A way stands once in an entry.',
+    )
+    .optional(),
 });
 export const RecordPartSchema = z.strictObject({
   id: z.string().regex(PART_ID),
@@ -98,8 +108,12 @@ export interface PartCell {
 }
 /** A way on from a part: it opens a page and does nothing by itself. */
 export interface PartWay {
+  /** Which of the ways its source declares; several may be the same one. */
+  readonly wayId: string;
   readonly label: string;
-  /** Said before the first way of a group. */
+  /** What it leads to, told after the label whatever that is ("line 2"). */
+  readonly to?: string;
+  /** Said before the first way of a group; it has the company's word then. */
   readonly before?: string;
   readonly opens:
     | {

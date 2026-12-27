@@ -145,6 +145,10 @@ export interface KnownForPage {
       readonly columnId: string;
       readonly label: string;
     }[];
+    readonly ways?: readonly {
+      readonly wayId: string;
+      readonly label: string;
+    }[];
   }[];
   /** What the condition of a part can be asked of. */
   readonly values: readonly ConditionValue[];
@@ -758,7 +762,7 @@ function placed(
   const entries = asked.entries ?? standing?.entries ?? [];
   const sources = new Map(known?.sources.map((one) => [one.sourceId, one]));
   const stood = sourcesOf(standing ? [standing] : []);
-  for (const { source, columns } of entries) {
+  for (const { source, columns, ways = [] } of entries) {
     const found = sources.get(source);
     if (!found && stood.has(source)) continue;
     if (!found)
@@ -770,6 +774,10 @@ function placed(
       )
     )
       throw new Error(`Choose columns that ${found.label} has.`);
+    if (
+      ways.some(({ wayId }) => !found.ways?.some((one) => one.wayId === wayId))
+    )
+      throw new Error(`Choose ways on that ${found.label} has.`);
   }
   const problem =
     asked.when &&
@@ -1032,8 +1040,8 @@ export function knownPartLines(target: LayoutTarget): string[] {
   const entries = (of: readonly RecordPart['entries'][number][]) =>
     of
       .map(
-        ({ source, show, columns }) =>
-          `${source} as ${show}: ${columns.map(({ columnId, label }) => columnId + (label ? ` "${label}"` : '')).join(', ')}`,
+        ({ source, show, columns, ways }) =>
+          `${source} as ${show}: ${columns.map(({ columnId, label }) => columnId + (label ? ` "${label}"` : '')).join(', ')}${ways ? `, ways ${ways.map(({ wayId, label }) => wayId + (label ? ` "${label}"` : '')).join(', ') || 'none'}` : ''}`,
       )
       .join(' | ');
   return [
@@ -1046,7 +1054,7 @@ export function knownPartLines(target: LayoutTarget): string[] {
     ),
     ...known.sources.map(
       (one) =>
-        `may show ${one.sourceId} "${one.label}" [${one.columns.map((c) => `${c.columnId} ${c.label}`).join(', ')}]`,
+        `may show ${one.sourceId} "${one.label}" [${one.columns.map((c) => `${c.columnId} ${c.label}`).join(', ')}]${one.ways ? ` ways [${one.ways.map((w) => `${w.wayId} ${w.label}`).join(', ')}]` : ''}`,
     ),
     // A field's kind is said with it; only a choice needs its answers.
     ...(known.values.length
@@ -1064,14 +1072,14 @@ export function knownPartLines(target: LayoutTarget): string[] {
 
 /** A part in the words the person who approves it reads. */
 export function partInWords(part: RecordPart, definition: unknown): string {
-  const { sources, columns, values } = catalogueWords(definition);
+  const { sources, columns, ways, values } = catalogueWords(definition);
   const shown = part.entries.map((entry) => {
     const source = sources.get(entry.source);
     const named = entry.columns.map(
       ({ columnId, label }) =>
         label ?? columns.get(columnId) ?? 'a column no longer known',
     );
-    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : 'figures'}: ${named.join(', ')}`;
+    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : 'figures'}: ${named.join(', ')}${entry.ways ? `, ${entry.ways.length ? `with the links ${entry.ways.map(({ wayId, label }) => `“${label ?? ways.get(wayId) ?? 'a link no longer known'}”`).join(', ')}` : 'without its links'}` : ''}`;
   });
   return `${part.label.text} (what the system knows: ${shown.join('; ')}${part.when ? `; only while ${conditionWords(part.when.where, values(part))}` : ''})`;
 }
@@ -1109,6 +1117,11 @@ function readWords(definition: unknown) {
     columns: new Map<string, string>(
       [...catalogue.sources.values(), ...offered].flatMap(({ columns }) =>
         columns.map(({ columnId, label }) => [columnId, label] as const),
+      ),
+    ),
+    ways: new Map<string, string>(
+      [...catalogue.sources.values()].flatMap(({ ways = [] }) =>
+        ways.map(({ wayId, label }) => [wayId, label] as const),
       ),
     ),
     values: ({ when }: RecordPart) => {

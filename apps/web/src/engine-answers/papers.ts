@@ -71,7 +71,7 @@ registerEngineSourceReader({
                   origin.fileName,
                   String(origin.row),
                   origin.by ?? nobody,
-                  when(origin.at),
+                  { text: when(origin.at), value: origin.at },
                 ]),
               ],
               say: returned

@@ -1,3 +1,7 @@
+import {
+  currencyOf,
+  type ToldColumn,
+} from '../../../../packages/canonical-model/src/engine-source-shape.js';
 import type {
   PartCell,
   RecordPartAnswer,
@@ -25,9 +29,13 @@ export const row = (
   ),
   ...(say?.length && { say }),
 });
-export const named = (
-  columns: readonly { columnId: string; label: string }[],
-) => columns.map(({ columnId, label }) => ({ columnId, label }));
+/** The columns as they are declared; an amount says where its currency is. */
+export const named = (columns: readonly ToldColumn[]): Columns =>
+  columns.map((column) => ({
+    columnId: column.columnId,
+    label: column.label,
+    ...currencyOf(column),
+  }));
 
 /** An answer that says only that this person is not told, or that nobody
  * could read it now; never that there is nothing. */

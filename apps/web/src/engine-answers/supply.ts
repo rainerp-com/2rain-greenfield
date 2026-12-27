@@ -19,6 +19,10 @@ import {
   HELD_IN_PART_COLUMNS,
   HELD_IN_PART_SOURCE,
   ORDERED_FOR_COLUMNS,
+  ADD_TO_DRAFT_WAY,
+  DELIVER_WAY,
+  LET_GO_WAY,
+  ORDER_WAY,
   ORDERED_FOR_SOURCE,
   WITHOUT_ITEM_COLUMNS,
   WITHOUT_ITEM_SOURCE,
@@ -116,7 +120,13 @@ export function orderedForAnswer(
   const words = supplyWords(supply);
   if (!words) return null;
   const columns = ORDERED_FOR_COLUMNS;
-  const order = (label: string, more?: Partial<PartWay>, deliver = false) => ({
+  const order = (
+    wayId: string,
+    label: string,
+    more?: Partial<PartWay>,
+    deliver = false,
+  ) => ({
+    wayId,
     label,
     opens: { form: supply.orderEntityId },
     with: { [ORDER_FOR]: orderForValue(record, deliver) },
@@ -142,7 +152,9 @@ export function orderedForAnswer(
       // A hold is let go on its own page, by the Release that is there already.
       ...holds.flatMap((line) =>
         line.letGo.map((hold) => ({
-          label: `Let go: line ${String(line.lineNumber)}, ${count(line, hold.quantity)}`,
+          wayId: LET_GO_WAY,
+          label: 'Let go',
+          to: `line ${String(line.lineNumber)}, ${count(line, hold.quantity)}`,
           opens: {
             record: {
               entityId: `${supply.orderEntityId.split(':')[0]!}:entity.reservation`,
@@ -152,16 +164,16 @@ export function orderedForAnswer(
         })),
       ),
       ...(supply.status === 'ready' && supply.deliverable
-        ? [order('Order for delivery to the customer', {}, true)]
+        ? [order(DELIVER_WAY, 'Order for delivery to the customer', {}, true)]
         : []),
       ...(supply.offered
         ? [
-            order('Order for this'),
+            order(ORDER_WAY, 'Order for this'),
             ...drafts.map((draft, at) =>
-              order(draft.name, {
+              order(ADD_TO_DRAFT_WAY, draft.name, {
                 opens: { form: supply.orderEntityId, recordId: draft.recordId },
                 ...(at === 0 && {
-                  before: 'Or add it to an order that is still a draft:',
+                  before: 'Or add it to an order that is still a draft',
                 }),
               }),
             ),

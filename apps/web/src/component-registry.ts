@@ -7096,7 +7096,7 @@ function partWay(
           ];
   if (!page) return '';
   const more = way.with ? `&${new URLSearchParams(way.with).toString()}` : '';
-  return `${way.before ? `<span>${escapeHtml(way.before)}</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}">${escapeHtml(way.label)}</a>`;
+  return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}">${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</a>`;
 }
 
 /** RECORD-PARTS-1: one entry of a part, drawn from its answer alone. */
@@ -7132,8 +7132,26 @@ function renderKnownEntry(
   };
   const data = context.data?.status === 'READY' ? context.data : undefined;
   const own = data?.composition?.record ?? data?.records[0];
-  const waysOf = (ways: readonly PartWay[] | undefined) =>
-    (ways ?? []).map((way) => partWay(context, way, own)).filter(Boolean);
+  /** Those the company left there, in its order and its words. */
+  const waysOf = (ways: readonly PartWay[] = []) =>
+    (
+      entry.ways?.flatMap(({ wayId, label }) =>
+        ways
+          .filter((way) => way.wayId === wayId)
+          .map((way) =>
+            label === undefined
+              ? way
+              : way.before === undefined
+                ? // The others of a group are called what they lead to.
+                  ways.some((one) => one.wayId === wayId && one.before)
+                  ? way
+                  : { ...way, label }
+                : { ...way, before: label },
+          ),
+      ) ?? ways
+    )
+      .map((way) => partWay(context, way, own))
+      .filter(Boolean);
   const { url = '', buttons = [] } = data?.partButtons ?? {};
   /** The buttons a company put beside these rows, here or wherever they are. */
   const beside = buttons.filter(

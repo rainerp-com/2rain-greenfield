@@ -54,6 +54,7 @@ export function knownForPages(
             columnId,
             label,
           })),
+          ...(source.ways && { ways: source.ways }),
         })),
         ...own(typeId),
       ],

@@ -8,10 +8,12 @@ export const CHARGE_SOURCE = 'northstar.billing:source.charge_so_far';
 export const OVER_BILLED_SOURCE = 'northstar.billing:source.over_billed';
 export const SHARES_SOURCE = 'northstar.billing:source.billed_shares';
 export const CHARGE_COLUMNS = toldColumns('northstar.billing', [
-  ['billed', 'Already on an invoice, drafts included'],
-  ['unbilled', 'Not yet billed'],
-  ['total', 'Charge so far'],
+  ['billed', 'Already on an invoice, drafts included', 'money'],
+  ['unbilled', 'Not yet billed', 'money'],
+  ['total', 'Charge so far', 'money'],
+  ['currency', 'Currency'],
 ]);
+export const CREDIT_WAY = 'northstar.billing:way.credit';
 export const OVER_BILLED_COLUMNS = toldColumns('northstar.billing', [
   ['said', 'In words'],
 ]);
@@ -54,6 +56,7 @@ registerEngineSourceProvider({
         label: 'Charge so far',
         row: 'What this record has been charged up to now, before tax.',
         columns: CHARGE_COLUMNS,
+        ways: [{ wayId: CREDIT_WAY, label: 'Open the drafted credit' }],
         typeIds: [...priced],
       }),
       ...sourceOfOneRecord(revision, {

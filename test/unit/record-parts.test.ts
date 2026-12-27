@@ -27,6 +27,10 @@ import {
   type RecordPartAnswer,
 } from '../../packages/canonical-model/src/index.js';
 import type { Condition } from '../../packages/canonical-model/src/condition.js';
+import {
+  ADD_TO_DRAFT_WAY,
+  ORDER_WAY,
+} from '../../packages/canonical-model/src/ordered-for-source.js';
 import { sourceOfOneRecord } from '../../packages/canonical-model/src/engine-source-shape.js';
 import {
   applyCustomizationPatches,
@@ -668,4 +672,62 @@ test('the page offers its own facts and the rows that link to it, by the same na
     assert.ok(pageRowsOf(sourceId), sourceId);
     assert.ok(columns.length > 0);
   }
+});
+
+test('the links under an entry are the company’s: its words, its order, or none', () => {
+  const [add, order] = [ADD_TO_DRAFT_WAY, ORDER_WAY];
+  const page = {
+    surfaceId: PAGE,
+    dataSourceQueryId: 'northstar.app:query.custom_site_visit_get',
+    lifecycle: 'active',
+  };
+  const at = {
+    data: {
+      status: 'READY',
+      records: [{ recordId: 'r', archived: false }],
+      known: [
+        {
+          source: TIDES,
+          columns: [],
+          rows: [],
+          say: ['Two tides.'],
+          ways: [
+            { wayId: order, label: 'Order for this', opens: 'thisPage' },
+            {
+              wayId: add,
+              label: 'Draft 1',
+              before: 'Or add it to a draft',
+              opens: 'thisPage',
+            },
+            { wayId: add, label: 'Draft 2', opens: 'thisPage' },
+          ],
+        } satisfies RecordPartAnswer,
+      ],
+    },
+    surface: page,
+    surfaces: [page],
+    view: {},
+  } as unknown as Parameters<typeof renderKnownPart>[0];
+  const drawn = (ways?: RecordPart['entries'][number]['ways']) =>
+    text(
+      renderKnownPart(
+        at,
+        'Water',
+        [{ ...tides(), ...(ways && { ways }) }],
+        'p',
+        true,
+      ),
+    );
+  assert.equal(
+    drawn(),
+    'Water Two tides. Order for this Or add it to a draft: Draft 1 Draft 2',
+  );
+  assert.equal(
+    drawn([
+      { wayId: add, label: 'Put it with' },
+      { wayId: order, label: 'Buy' },
+    ]),
+    'Water Two tides. Put it with: Draft 1 Draft 2 Buy',
+  );
+  assert.equal(drawn([]), 'Water Two tides.');
 });

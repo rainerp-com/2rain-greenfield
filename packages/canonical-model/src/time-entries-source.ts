@@ -8,9 +8,9 @@ export const TIME_SOURCE = 'northstar.time:source.entries';
 export const CORRECTED_SOURCE = 'northstar.time:source.corrected';
 export const TIME_COLUMNS = toldColumns('northstar.time', [
   ['who', 'Who'],
-  ['day', 'Day'],
-  ['from', 'From'],
-  ['to', 'To'],
+  ['day', 'Day', 'date'],
+  ['from', 'From', 'instant'],
+  ['to', 'To', 'instant'],
   ['hours', 'Hours'],
   ['status', 'Status'],
   ['marks', 'Marks'],
@@ -21,7 +21,7 @@ export const CORRECTED_COLUMNS = toldColumns('northstar.time', [
   ['what', 'What happened'],
   ['time', 'Time'],
   ['by', 'By'],
-  ['when', 'When'],
+  ['when', 'When', 'instant'],
   ['reason', 'Reason'],
 ]);
 
