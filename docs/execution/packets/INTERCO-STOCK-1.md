@@ -2,10 +2,9 @@
 
 **Which blocks make this, and can a company build the same in Customize without us?** Yes: the button block (`addPopupActionRevision`), the general form and the general "read it and say yes" of BUTTON-ACTS-1, on any record type, a made-up one too (`company-moves-step.test.ts`). The hand-made page the brief asked for was taken out again (RULE ZERO, 27 December). Two things wait: the act over a LIST's rows and a list of the moves (below).
 
-Status: CODE FINAL, waits for the read of the difference
+Status: BUILT (ACCEPT at 785e40048)
 CI tier: pull request
-Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with BUTTON-ACTS-1 merged in up to its BUILT, 106e1f7c9e (BATCH-281 below it). Critical: stock and money of two companies. Migrations 0379 and 0380 and the shards: provisional.
-Trades: a shop and a rental company, a fabricator. No trade word in the code. No new role, permission, ledger role, account or tax rule.
+Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with BUTTON-ACTS-1 merged in up to its BUILT, 106e1f7c9e (BATCH-281 below it). Critical: stock and money of two companies. Migrations 0379 and 0380 and the shards: provisional. Trades: a shop and a rental company, a fabricator. No trade word in the code. No new role, permission, ledger role, account or tax rule.
 
 **Question for the owner (the orchestrator asks it):** may a company let a role of its own do this? Prepared in ONE place, `north_star_internal.stock_company_move_right`, which asks only the present rights. Until then nothing changes.
 
@@ -35,19 +34,14 @@ Trades: a shop and a rental company, a fabricator. No trade word in the code. No
 4. **Amounts** only for who reads costs in BOTH companies, also on the two documents; else the "withheld" digest.
 5. **One right function at all doors**; it knows no assistant, robot or automation.
 
-## The code review (ACCEPT at d212284b4): what it asked for
-- The yes asks "did this form already do it?" right after the right: an answer that was lost is given again, also when the yes ran out.
-- A movement dated ahead in EITHER company is refused at the review, in words.
-- The seven owed tests: six in `company-moves-owed.test.ts` (stock closed in the receiver only; the lost answer; dated ahead; costs readable in the sender only; held goods in the receiver; a lot past its date, and a place for damaged goods), the bill at 5.90 for 12 pieces in `company-moves-bill.test.ts`.
-- Meant, and now written down: an expired lot moves and is expired there too; goods in a place for damaged ones move at their cost like any other.
-- What a yes is bound to no longer holds an ID made from the form's key, and cents are shared out in the order of the lines: a look and the yes always agree.
-- Every refusal code of this lane has its sentence in the one list of the web (`refusal-words.ts`), also where no name is at hand.
-
-## The last read (REVISE at c7dfec21a, two points)
-1. **One form pressed twice at once.** With BUTTON-ACTS-1's 12f3c69445 `did` is asked again after every refusal that is not the right. Tested through the button: 8 of 12, both answers say that the goods went, 19.60 and 39.20.
-2. **A wait that ran out is no refusal.** The engine has no words of its own for it any more and hands every fault of the machinery to the shared confirm (BUTTON-ACTS-1's e905e90596): "It is not known yet whether this was done", and the SAME yes under the same key. Tested through the button: the other company's books held past the wait, two posts of one form, both "not known yet"; then the same yes again, twice: moved once.
-3. **What this person's own form did** is told also when the act was closed or a right went away since (`platform.stock_company_move_did`): that the goods went, and nothing more.
-Also: a missing right no longer says that nothing was moved; a move that went and cannot be read says so; a yes that ran out is "read it again"; the review says to make no invoice for the same goods as well; a list kept per company gets its company in `record-choices.ts`; the page of an ordinary adjustment is read in `count-books-scrap.test.ts`.
+## The reads after it (ACCEPT d212284b4, REVISE c7dfec21a, ACCEPT 785e40048), all done
+- One form does its work once. What this person's own form did is said first, also when the act was closed or a right went away since (then only that the goods went: `platform.stock_company_move_did`). Two posts at once: both say that the goods went. A wait that runs out is no refusal: "not known yet", and the same yes under the same key.
+- A second form for the same goods, read before the first was pressed, is read again; the review says when some of them went the same way a few minutes ago.
+- "This press moved nothing" is said by refusals of the engine only, never of a missing right.
+- A movement dated ahead in EITHER company is refused at the review. An expired lot moves and is expired there too; goods in a place for damaged ones move at their cost.
+- No yes holds an ID made from the form's key, and cents are shared out in the order of the lines: a look and the yes always agree.
+- Tested through the button (`company-moves-step.test.ts`: twice at once, the wait, the first press that commits later, the second window), `company-moves-owed.test.ts`, `company-moves-bill.test.ts`. Every refusal code has its sentence in `refusal-words.ts`.
+- Left to the shared path: a fault that will never pass is "not known yet" for ever, with no way out named.
 
 Tax: `north_star_internal.companies_taxed` (0379), one function with INTERCO-BILL-1.
 
@@ -74,14 +68,13 @@ INTERCO-REPORT-1: balance sheet accounts of the pair only, nothing to add to its
 - Not in it: goods on the way for days, a rental unit that is equipment, a price above cost, the later cost following the goods.
 - Filed: goods that arrive do not serve lines that wait for stock until the next arrival; places are shared by all companies, so none is "not used here".
 
-## Controls (22, each run red and restored in the sandbox)
-receiver-takes-an-average · half-a-move-stands · one-company-is-enough · assistant-may · tax-not-asked · tax-one-side · one-side-in-books · other-day · changed-figures · undo-with-later-cost · undo-after-they-left · lock-late · books-late · amounts-shown · amounts-on-the-document · closed-here · lot-two-dates · currency · booked-unseen · other-account · lost-answer · unseen-change (all `ics-`).
+## Controls (23, each run red and restored in the sandbox)
+receiver-takes-an-average · half-a-move-stands · one-company-is-enough · assistant-may · tax-not-asked · tax-one-side · one-side-in-books · other-day · changed-figures · undo-with-later-cost · undo-after-they-left · lock-late · books-late · amounts-shown · amounts-on-the-document · closed-here · lot-two-dates · currency · booked-unseen · other-account · lost-answer · unseen-change · second-window (all `ics-`). After the last change of the plan the six it could touch and the new one ran again.
 Not run: the seventeen older controls that now name 0380; their test files are green and their texts are found.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16; no CI run)
-- Green: typecheck; eslint and prettier on touched files; `regen-shared --check`; compiler; unit parts 5 and compile-perf; the lane's nine PostgreSQL files (61 tests); 20 older ones of the functions and files touched (transfer-in-books, stock-books-receive, count-books and its four, merge-stock, merge-records, ledger-intercompany and its gateway, unit-stock-books, document-stock-issue, builder-line-billing, inventory-posting, inventory-reconciliation-shipments, parts-by-section-button, own-numbering and its clicks, clock-corrections).
-- Run again after the last read, on the tree with 31ec381146: the lane's nine PostgreSQL files, all 22 controls, typecheck, `check:expected-red` as a whole (8,386 entries), architecture (461 green). After the last commits (two words in the catalogue): the button's file, the catalogue's unit tests, typecheck.
-- Red and not this lane's. Seen red on the untouched 6c459ef95d as well: unit "stage 1 grows by at most 2 kB", "an older runtime refuses…", "every button in the shell renderers…", "no reader of a change document…", "every kind of field Customize knows…", "every obligation kind…"; integration "SECTION-BLOCKS-s1"; architecture: four of the test lock (shared or exclusive lease). New with e905e90596: architecture "every refusal code of the services has a sentence" for `step.notKnown`, thrown in `step-engines.ts`.
-- The full unit and integration suites ran before the last read; they run once more now, and what they say is added here.
-- Red in this sandbox only: four architecture tests that plant containers or wait for a busy lock (no docker here); three of them checked on BATCH-279, red there as well. `check:schema` differs in nothing but the order of the two overloads of `attest_booking_approval`, which this sandbox sorts the other way round. Unit part 2 lost `language-conformance-ledger` to a lack of memory; run alone it is green (24).
-- Customer B's pins moved in the offers, the assistant's text and one kind's words: the two new acts, told once.
+- Green: typecheck; eslint and prettier on touched files; `regen-shared --check`; `check:expected-red` (8,388 entries); integration, whole; unit parts 3, 4, 5 and 6, whole; the lane's nine PostgreSQL files (63 tests); before the last merges also the compiler suite and 20 older PostgreSQL files of what was touched (transfers, receipts, counts, merges, intercompany, unit stock, issues, line billing, inventory posting, parts by section, own numbering, clock corrections).
+- Unit parts 1, 2, 7 and the walkthroughs ran two at a time and lost tests to the 90 s of the isolated compile and to memory; each lost file is green when run alone.
+- Red, and not this lane's: unit "stage 1 grows by at most 2 kB" (red on 6c459ef95d too); architecture "every refusal code of the services has a sentence", for `step.notKnown` of `step-engines.ts`, and four of the test lock (shared or exclusive lease, red on 6c459ef95d too).
+- Red in this sandbox only: four architecture tests that plant containers or wait for a busy lock. `check:schema` differs in nothing but the order of the two overloads of `attest_booking_approval`.
+- Applying a whole design costs the same with and without the two acts (1.5 to 1.9 s). Customer B's pins moved in the offers, the assistant's text and one kind's words.
