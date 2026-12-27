@@ -6,6 +6,7 @@
  * step nothing is cut off or covered, the page does not scroll sideways, every
  * target is 44px, and every field has a name, 16px text and its keyboard.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

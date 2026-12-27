@@ -8,6 +8,7 @@ import {
   CAPABILITY_CHILDREN,
   type ChildRead,
 } from '../../packages/domain/src/app/capability-children.js';
+import { referenceTargets } from '../../packages/domain/src/app/record-references.js';
 
 const lines = (
   entity: string,
@@ -39,3 +40,44 @@ Object.assign(CAPABILITY_CHILDREN, {
   vendor_credit_post: [],
   vendor_payment_post: [],
 } satisfies Record<string, readonly ChildRead[]>);
+
+/** The fields of those records that hold the id of a shared one. */
+for (const [entity, fields] of Object.entries({
+  party: [
+    'customer_invoice_customer_party_id',
+    'purchase_order_supplier_party_id',
+    'sales_order_customer_party_id',
+    'sales_order_salesperson_party_id',
+    'vendor_bill_supplier_party_id',
+  ],
+  party_address: ['sales_order_ship_to_address_id'],
+  item: [
+    'customer_invoice_line_item_id',
+    'goods_receipt_line_item_id',
+    'purchase_order_line_item_id',
+    'sales_order_line_item_id',
+    'shipment_line_item_id',
+    'vendor_bill_line_item_id',
+  ],
+  location: [
+    'goods_receipt_location_id',
+    'purchase_order_receiving_location_id',
+    'shipment_location_id',
+  ],
+  tax_code: [
+    'purchase_order_line_tax_code_id',
+    'purchase_order_tax_code_id',
+    'sales_order_line_tax_code_id',
+    'sales_order_tax_code_id',
+  ],
+  inventory_movement: [
+    'goods_receipt_line_reversal_of_movement_id',
+    'shipment_line_reversal_of_movement_id',
+  ],
+  price_list: ['sales_order_line_price_list_id'],
+}))
+  for (const field of fields)
+    referenceTargets.set(
+      `northstar.app:field.${field}`,
+      `northstar.app:entity.${entity}`,
+    );

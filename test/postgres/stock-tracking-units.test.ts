@@ -3,6 +3,7 @@
  * LOT-SERIAL-2: a booked record leaves and comes back under its own number,
  * and part of an owner-built slip comes back under the number it left with.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

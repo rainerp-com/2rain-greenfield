@@ -24238,7 +24238,12 @@ function withoutUnusedList(
           ? []
           : [entry];
       const children = read(entry.children);
-      return children.length > 0 ? [{ ...entry, children }] : [];
+      if (children.length === 0) return [];
+      // The one page left for this person keeps its own name: the group's
+      // name stood for more than it.
+      return children.length === 1 && entry.children.length > 1
+        ? children
+        : [{ ...entry, children }];
     });
   return read(entries);
 }
