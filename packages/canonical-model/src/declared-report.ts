@@ -26,10 +26,7 @@ import {
 } from './declared-report-v2.js';
 import type { EngineSourceIndex } from './engine-sources.js';
 import { SOURCE_REPORT_VERSION } from './source-report.js';
-import {
-  sourceReportBindingProblem,
-  type RegisteredReportEngine,
-} from './source-report-body.js';
+import { sourceReportBindingProblem } from './source-report-body.js';
 
 type Row = Record<string, unknown>;
 export interface ReportCatalogSource {
@@ -72,8 +69,6 @@ export interface RegisteredReport {
   voidPapers?: { columnName: string; stateId: string; via?: string[] };
   /** A named measure registers its trial or approved total. */
   kind?: 'measure';
-  /** BOOKS-REPORT-1: the sources of an engine that it reads. */
-  engine?: RegisteredReportEngine;
 }
 export interface RegisteredReportLink {
   via: string[];

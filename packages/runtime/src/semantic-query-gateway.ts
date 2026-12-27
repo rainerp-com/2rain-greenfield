@@ -1,3 +1,9 @@
+import type { EngineSourceIndex } from '../../canonical-model/src/engine-sources.js';
+import {
+  openedSourceReport,
+  type SourceReport,
+} from '../../canonical-model/src/source-report-body.js';
+import { sourceChoicesOf } from './source-report.js';
 import { restsAsker } from './engine-rests.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
@@ -639,6 +645,9 @@ export interface GroupedExecution {
   remaining: () => number;
   /** BOOKS-REPORT-1: the reads of this person, for an engine's own source. */
   queries: SemanticQueryGateway;
+  /** BOOKS-REPORT-1: what it reads; null: that is not there any more. Absent
+   * for every other report. */
+  source?: SourceReport | null;
 }
 export interface OpenItemDetailExecution {
   view: IssuedRequestRuntimeView;
@@ -661,7 +670,8 @@ export interface SemanticQueryExecutor {
   /** REPORT-OPENS-1: the records behind one figure of that run. */
   /** Whether an engine shows this person anything of a report's source. */
   sourceReportReadable?(
-    request: Pick<GroupedExecution, 'view' | 'report' | 'queries'> & {
+    request: Pick<GroupedExecution, 'view' | 'queries'> & {
+      readonly source: SourceReport;
       readonly company: string;
     },
   ): Promise<boolean>;
@@ -820,6 +830,8 @@ export class SemanticQueryGateway {
     private readonly readModels: Readonly<
       Record<string, SemanticQueryReadModelExecutor>
     > = {},
+    /** BOOKS-REPORT-1: the sources of the release this gateway serves. */
+    private readonly reportSources: () => EngineSourceIndex | null = () => null,
   ) {
     // G13 fix round 2 (B3): the get withholds its totals under this
     // narrowing; the executor's write-side rule read sees the same one.
@@ -1145,6 +1157,19 @@ export class SemanticQueryGateway {
     });
   }
 
+  /** BOOKS-REPORT-1: a report over a source with that source as it is today;
+   * null: it is not there any more, or the report is of another kind. */
+  sourceReport(
+    _view: IssuedRequestRuntimeView,
+    report: RegisteredReport,
+  ): Promise<SourceReport | null> {
+    const choices = sourceChoicesOf(report);
+    const sources = choices && this.reportSources();
+    return Promise.resolve(
+      sources ? openedSourceReport(sources, choices) : null,
+    );
+  }
+
   /** The released caller: the report is the release's own registration, and
    * its own query grant is one more dependency. */
   async #authorizeReport(
@@ -1188,7 +1213,7 @@ export class SemanticQueryGateway {
     // price, in a column, a sum, a group or a filter, is withheld whole.
     // BOOKS-REPORT-1: a report over a source asks each column by itself.
     if (
-      !report.engine &&
+      !sourceChoicesOf(report) &&
       (
         await fieldsWithheldFrom(this.currentPolicy, view, report, undefined, [
           company,
@@ -1686,15 +1711,18 @@ export class SemanticQueryGateway {
         company,
         exporting,
       );
+      if (!authorized || !sourceChoicesOf(authorized.report))
+        return !!authorized;
+      const source = await this.sourceReport(view, authorized.report);
+      // One whose source has gone is still found, to be taken off.
       return (
-        !!authorized &&
-        (authorized.report.engine === undefined ||
-          (await this.executor?.sourceReportReadable?.({
-            view,
-            report: authorized.report,
-            company,
-            queries: this,
-          })) === true)
+        source === null ||
+        (await this.executor?.sourceReportReadable?.({
+          view,
+          source,
+          company,
+          queries: this,
+        })) === true
       );
     } catch {
       return false;
@@ -1722,7 +1750,7 @@ export class SemanticQueryGateway {
       req.pageSize < 1 ||
       req.pageSize > REPORT_READER_POLICY.page ||
       // An engine's source has days of its own; the run checks those.
-      (!report.engine && !validReportParameters(report, req))
+      (!sourceChoicesOf(report) && !validReportParameters(report, req))
     )
       return { kind: 'narrow' };
     const filterPlans: QueryFilterLoweringPlan[] = [];
@@ -1781,6 +1809,9 @@ export class SemanticQueryGateway {
       scope,
       remaining,
       queries: this,
+      ...(sourceChoicesOf(report) && {
+        source: await this.sourceReport(view, report),
+      }),
     };
   }
 

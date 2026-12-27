@@ -14,7 +14,7 @@ import {
 import { reportBindingProblem } from '../../packages/canonical-model/src/declared-report.js';
 import {
   resolveSourceReport,
-  registeredEngine,
+  openedSourceReport,
 } from '../../packages/canonical-model/src/source-report-body.js';
 import { SourceReportChoicesSchema } from '../../packages/canonical-model/src/source-report.js';
 
@@ -125,7 +125,7 @@ void test('forty reports walk the design as often as one', () => {
       const body = resolveSourceReport(sources, host, choices);
       assert.ok(typeof body !== 'string', JSON.stringify(body));
       assert.equal(reportBindingProblem(design, body, sources), null);
-      registeredEngine(sources, choices);
+      assert.ok(openedSourceReport(sources, choices));
     }
     return { ...walked };
   };
@@ -143,8 +143,8 @@ void test('a list is worked out when it is chosen, and once', () => {
   assert.deepEqual(walked, { all: 1, names: 0, one: 2 });
 });
 
-void test('a release keeps the columns a report uses, not all of a source', () => {
-  const { source } = registeredEngine(engineSourceIndex(design), choices);
+void test('a run is given the columns a report uses, not all of a source', () => {
+  const { source } = openedSourceReport(engineSourceIndex(design), choices)!;
   assert.deepEqual(
     source.columns.map((c) => c.label),
     ['Station', 'Rain'],

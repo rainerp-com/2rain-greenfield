@@ -21,8 +21,9 @@ import { conditionColumns } from './source-condition.js';
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 265;
 
-/** What the running release holds of the sources a report reads. */
-export interface RegisteredReportEngine {
+/** A report over a source, with what the source is today. */
+export interface SourceReport {
+  readonly choices: SourceReportChoices;
   readonly source: ProvidedSource;
   /** Where its movements stood, when the report shows a start and an end. */
   readonly stood?: ProvidedSource;
@@ -49,7 +50,12 @@ export function resolveSourceReport(
   });
 }
 
-/** A stored body on another base: the same list, and choices that still hold. */
+/**
+ * A stored body on another base: the same list, and choices that still hold.
+ * What an engine of ours lists may change or go: that report alone is idle and
+ * its page says so (`openedSourceReport`), and nothing else of the company
+ * stops. What the company's own design took away is refused, as for any report.
+ */
 export function sourceReportBindingProblem(
   definition: unknown,
   host: ReportBodyV5['source'] | undefined,
@@ -59,7 +65,8 @@ export function sourceReportBindingProblem(
   if (!host || canonicalize(host) !== canonicalize(body.source))
     return body.source.queryId;
   const bound = resolveSourceReport(sources, host, body.engine);
-  if (typeof bound === 'string') return bound;
+  if (typeof bound === 'string')
+    return sources.ofCompany(body.engine.sourceId) ? bound : null;
   return canonicalize(bound) === canonicalize(body)
     ? null
     : body.source.queryId;
@@ -107,21 +114,21 @@ const only = (
   };
 };
 
-/** The release keeps what the report uses of its sources, not all they have. */
-export function registeredEngine(
+/** The report with its source as it is today, no more of it than the report
+ * uses; null: what it reads is not there any more. The release itself holds
+ * nothing of a source, so that a name of ours can change without it. */
+export function openedSourceReport(
   sources: EngineSourceIndex,
   choices: SourceReportChoices,
-): RegisteredReportEngine {
+): SourceReport | null {
   const source = sources.of(choices.sourceId);
-  if (!source)
-    throw new Error(`REPORT_SOURCE_UNAVAILABLE: ${choices.sourceId}`);
+  if (!source || sourceReportProblem(choices, sources.of) !== null) return null;
   const stood =
     choices.balance && source.stoodAt !== undefined
       ? sources.of(source.stoodAt)
       : undefined;
-  if (choices.balance && !stood)
-    throw new Error(`REPORT_SOURCE_UNAVAILABLE: ${String(source.stoodAt)}`);
   return {
+    choices,
     source: only(source, choices),
     ...(stood && { stood: only(stood, choices) }),
   };

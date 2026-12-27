@@ -251,6 +251,9 @@ export interface EngineSourceProvider {
    */
   names?(revision: unknown): readonly EngineSourceName[];
   named?(revision: unknown, sourceId: string): EngineSourceDeclaration | null;
+  /** Whether the source is of the company's own making, such as its lists:
+   * what it needs is then the company's to keep, as for any other report. */
+  ofCompany?(sourceId: string): boolean;
   figures?(revision: unknown): readonly EngineFigureDeclaration[];
   sources?(revision: unknown): readonly EngineSourceDeclaration[];
 }
@@ -442,6 +445,7 @@ export interface EngineSourceIndex {
   /** Every source by name: the engines' own first, then the named ones. */
   readonly names: readonly EngineSourceName[];
   readonly of: (sourceId: string) => ProvidedSource | undefined;
+  readonly ofCompany: (sourceId: string) => boolean;
 }
 export function engineSourceIndex(
   revision: unknown,
@@ -479,5 +483,7 @@ export function engineSourceIndex(
       if (!worked.has(sourceId)) worked.set(sourceId, named(sourceId));
       return worked.get(sourceId);
     },
+    ofCompany: (sourceId) =>
+      [...providers.values()].some((one) => one.ofCompany?.(sourceId)),
   };
 }

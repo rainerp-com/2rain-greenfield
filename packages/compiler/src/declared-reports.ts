@@ -31,7 +31,6 @@ import {
   type EngineSourceIndex,
 } from '../../canonical-model/src/engine-sources.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
-import { registeredEngine } from '../../canonical-model/src/source-report-body.js';
 import type { StorageTargetPayloadV1 } from './storage.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -197,7 +196,6 @@ function lowerOne(
       ...scopeOf(def, body.source.queryId),
       columns: [],
       accessPath: { table: entity.physicalTableName, index: '', keys: [] },
-      engine: registeredEngine(sources, body.engine),
     } satisfies RegisteredReport;
   }
   if (

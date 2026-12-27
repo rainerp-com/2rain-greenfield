@@ -4,7 +4,7 @@
  */
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
-import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
+import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
 import {
   hasPeriod,
   type SourceReportChoices,
@@ -31,21 +31,13 @@ export interface SourceReportPage {
   readonly said: readonly string[];
   readonly resultDigest: string;
 }
-export interface SourceReport {
-  readonly choices: SourceReportChoices;
-  readonly source: ProvidedSource;
-  readonly stood: ProvidedSource | undefined;
-}
-export function sourceReportOf(report: RegisteredReport): SourceReport | null {
+/** The choices of a report over a source, or null for every other report. */
+export const sourceChoicesOf = (
+  report: RegisteredReport,
+): SourceReportChoices | null => {
   const { body } = report.revision;
-  return body.version === SOURCE_REPORT_VERSION && report.engine
-    ? {
-        choices: body.engine,
-        source: report.engine.source,
-        stood: report.engine.stood,
-      }
-    : null;
-}
+  return body.version === SOURCE_REPORT_VERSION ? body.engine : null;
+};
 
 /** The days a report asks for beside its own choice, or null. */
 export const daysAskedBy = (choices: SourceReportChoices): number | null =>

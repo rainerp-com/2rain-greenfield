@@ -169,7 +169,7 @@ void test('who asks for one answer sees its rows, their sums, and what has no an
 
 void test('only what was offered can be asked', () => {
   const ask = (parameters: Record<string, string | readonly string[]>) =>
-    sourceReportAsk({ choices, source, stood: undefined }, parameters);
+    sourceReportAsk({ choices, source }, parameters);
   const asked = ask({
     only0: ['North'],
     also: 'invented.ferry:ask.stowaways',

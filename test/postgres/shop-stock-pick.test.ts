@@ -149,6 +149,19 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
               303,
             );
             assert.equal((await page()).status, 200);
+            // A colleague in the same company, once it is chosen there.
+            const ownerIs = (held: boolean) =>
+              pool.query(
+                `UPDATE platform.current_policy_memberships m SET revoked_at=CASE WHEN $3 THEN NULL ELSE clock_timestamp() END
+                 FROM platform.current_policy_roles r
+                 WHERE (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id) AND r.role_key='staff-owner' AND (m.tenant_id,m.principal_id)=($1,$2)`,
+                [scope.tenantId, owner, held],
+              );
+            await ownerIs(false);
+            const seen = await settings();
+            await ownerIs(true);
+            assert.equal(seen, 403, 'a colleague opened the owner’s page');
+            assert.equal(await settings(), 200);
           },
         );
 
@@ -381,7 +394,10 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
           'who may not see movements gets no figure of an item with lots',
           async () => {
             const lots = await without('inventory_movement_list', '2027-05-06');
-            assert.ok('withheld' in lots);
+            assert.ok(
+              'withheld' in lots,
+              'a figure was told of an item with lots',
+            );
             // Of an item without lots nothing can be expired.
             const bolts = await without('inventory_movement_list', DAY);
             assert.ok('groups' in bolts);

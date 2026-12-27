@@ -260,6 +260,7 @@ import {
   sourceReportLinks,
   asNewReport,
   COPY_REPORT,
+  goneSourceReportForm,
   sourceReportSubmission,
 } from './customize-source-report.js';
 import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
@@ -7098,6 +7099,11 @@ function sourceReportPage(
         : sourceReportLinks(host, sources, READY_SOURCE_REPORTS),
     };
   const source = sources.of(reads);
+  if (!source && previous)
+    return {
+      form: `${pageHeading('Edit report')}${goneSourceReportForm(host, previous)}`,
+      links: '',
+    };
   if (!source) throw new Error('What this report reads is not offered here.');
   const start = READY_SOURCE_REPORTS.find(
     (one) =>

@@ -388,6 +388,13 @@ export function sourceReportChoices(
   return parsed.data;
 }
 
+/** A report whose source is not there any more can still be taken off. */
+export const goneSourceReportForm = (
+  target: SourceReportHost,
+  report: SourceReportHost['reports'][number],
+): string =>
+  `<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', 'gone')}${hidden('reportId', report.revision.reportId)}${hidden('prior', report.revision.revisionId)}${hidden('label', report.label)}<p>What “${h(report.label)}” reads is not there any more. It can be taken off; its figures come back by themselves if its source does.</p><button class="secondary-action" name="status" value="retired">Draft retirement</button></form>`;
+
 export function sourceReportSubmission(
   targets: SourceReportTargets | undefined,
   form: Form,
@@ -396,19 +403,19 @@ export function sourceReportSubmission(
     (one) => one.source.listSurfaceId === form.surface,
   );
   const source = targets?.sources.of(form.reads ?? '');
-  if (!targets || !host || !source)
+  const retired = form.status === 'retired';
+  if (!targets || !host || (!source && !retired))
     throw new Error('Report source unavailable.');
   const previous = host.reports.find(
     (r) => r.revision.reportId === form.reportId,
   );
   if ((previous?.revision.revisionId ?? '') !== form.prior)
     throw new Error('Reopen the report before editing.');
-  const retired = form.status === 'retired';
   return draftSourceReport(
     targets,
     host.source.listSurfaceId,
     form.label ?? '',
-    retired ? undefined : sourceReportChoices(source, form),
+    retired ? undefined : sourceReportChoices(source!, form),
     form.reportId || undefined,
     retired ? 'retired' : 'active',
   );

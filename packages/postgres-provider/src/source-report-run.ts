@@ -31,9 +31,9 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { restsAsker } from '../../runtime/src/engine-rests.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
 import {
   sourceReportAsk,
-  type SourceReport,
   type SourceReportPage,
 } from '../../runtime/src/source-report.js';
 import {

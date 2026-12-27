@@ -2061,12 +2061,15 @@ function draftContext(
 ): CustomizationTargets {
   if (!kinds.every((kind) => recordKinds.has(kind))) {
     const selected = new Set(kinds);
+    const { sourceReports, ...rest } = targets;
     return {
-      ...targets,
+      ...rest,
       ...(selected.has('addReportRevision') ||
       selected.has('addMeasureRevision')
         ? {}
-        : { reports: [], sourceReports: undefined }),
+        : { reports: [] }),
+      ...(sourceReports &&
+        selected.has('addReportRevision') && { sourceReports }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       lists: selected.has('saveListView')
         ? targets.lists

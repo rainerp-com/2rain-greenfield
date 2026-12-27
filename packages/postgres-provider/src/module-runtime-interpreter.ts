@@ -377,11 +377,8 @@ import {
   type ReportRecordsResult,
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
-import {
-  sourceReportCsv,
-  sourceReportOf,
-  type SourceReport,
-} from '../../runtime/src/source-report.js';
+import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
+import { sourceReportCsv } from '../../runtime/src/source-report.js';
 import {
   runSourceReport,
   sourceReadable,
@@ -1542,23 +1539,21 @@ export class PostgresModuleRuntimeInterpreter
 
   /** Whether the engine shows this person anything here (menus, links). */
   sourceReportReadable(
-    request: Pick<GroupedExecution, 'view' | 'report' | 'queries'> & {
+    request: Pick<GroupedExecution, 'view' | 'queries'> & {
+      readonly source: SourceReport;
       readonly company: string;
     },
   ): Promise<boolean> {
-    const engine = sourceReportOf(request.report);
-    return engine
-      ? sourceReadable(
-          this.#sourceRun(
-            request.view,
-            request.company,
-            request.queries,
-            () => this.#reportLimits.deadlineMs,
-            this.#reportLimits,
-          ),
-          engine,
-        )
-      : Promise.resolve(true);
+    return sourceReadable(
+      this.#sourceRun(
+        request.view,
+        request.company,
+        request.queries,
+        () => this.#reportLimits.deadlineMs,
+        this.#reportLimits,
+      ),
+      request.source,
+    );
   }
 
   /** REPORT-OPENS-1: the records behind a figure, read as the figure is. */
@@ -1597,7 +1592,8 @@ export class PostgresModuleRuntimeInterpreter
       facts: Math.min(this.#reportLimits.facts, request.maximumFacts),
     };
     if (input.pageSize > limits.page) return { kind: 'narrow' };
-    const engine = sourceReportOf(report);
+    const { source: engine } = request;
+    if (engine === null) return { kind: 'gone' };
     if (engine)
       return open
         ? { kind: 'unavailable' }

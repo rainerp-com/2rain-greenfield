@@ -185,6 +185,8 @@ export type ReportResult =
    * `hidden`: the engine shows this person nothing here. */
   | SourceReportPage
   | { kind: 'days' | 'hidden' }
+  /** What it reads is not there any more. */
+  | { kind: 'gone' }
   /** BOOKS-REPORT-1: an engine says in its own words why it tells nothing. */
   | { kind: 'refused'; why: string };
 export interface ReportSnapshot {

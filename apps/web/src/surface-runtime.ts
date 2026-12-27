@@ -437,6 +437,7 @@ import {
 } from './give-numbers.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
+import { sourceChoicesOf } from '../../../packages/runtime/src/source-report.js';
 import { sourceReportHtml, sourceReportStatus } from './source-report.js';
 import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
 import { reportOpensEntity } from '../../../packages/runtime/src/report-authorization.js';
@@ -2937,7 +2938,11 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     // A download is issued once under a fresh fence after the shell releases its page snapshot.
     await reads?.finishReads();
-    const request = reportRequest(registered, url, reportCompany);
+    const overSource = sourceChoicesOf(registered) !== null;
+    const source = overSource
+      ? await gateways.queryGateway.sourceReport(view, registered)
+      : null;
+    const request = reportRequest(registered, url, reportCompany, source);
     const note = voidPapersNote(
       registered,
       request,
@@ -3002,7 +3007,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           fileName: exportFileName(selection.selected.label, new Date()),
         },
       };
-    if (registered.engine)
+    if (overSource)
       return renderSelectedSurface(
         view,
         selection,
@@ -3013,6 +3018,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           reportCompany,
           reportHtml: sourceReportHtml(
             registered,
+            source,
             url,
             workspaceContext?.options.find(
               (option) => option.recordId === reportCompany,

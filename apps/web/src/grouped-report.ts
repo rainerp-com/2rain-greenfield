@@ -7,15 +7,18 @@ import {
   type ReportRequest,
 } from '../../../packages/runtime/src/declared-report.js';
 
+import type { SourceReport } from '../../../packages/canonical-model/src/source-report-body.js';
 import { sourceReportParameters } from './source-report.js';
 
 export function reportRequest(
   report: RegisteredReport,
   url: URL,
   company: string,
+  /** BOOKS-REPORT-1: what a report over a source reads. */
+  source: SourceReport | null = null,
 ): ReportRequest {
   const parameters: Record<string, ReportRequest['parameters'][string]> = {
-    ...sourceReportParameters(report, url),
+    ...sourceReportParameters(source, url),
   };
   for (const filter of report.revision.body.filters) {
     const id = filterParameterId(filter);

@@ -511,6 +511,7 @@ const suiteDefinitions = [
       'test/unit/sole-owner-sentences.test.ts',
       'test/unit/source-report-form.test.ts',
       'test/unit/source-report-lists.test.ts',
+      'test/unit/source-report-replay.test.ts',
       'test/unit/source-report-rights.test.ts',
       'test/unit/source-report-walks.test.ts',
       'test/unit/source-report.test.ts',

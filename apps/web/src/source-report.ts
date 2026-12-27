@@ -17,20 +17,18 @@ import type {
   ReportRequest,
   ReportResult,
 } from '../../../packages/runtime/src/declared-report.js';
+import type { SourceReport } from '../../../packages/canonical-model/src/source-report-body.js';
 import {
   daysAskedBy,
-  sourceReportOf,
-  type SourceReport,
   type SourceReportPage,
 } from '../../../packages/runtime/src/source-report.js';
 import { escapeHtml as h } from './html.js';
 
 /** What the address asks of a report over an engine's source. */
 export function sourceReportParameters(
-  report: RegisteredReport,
+  engine: SourceReport | null,
   url: URL,
 ): ReportRequest['parameters'] {
-  const engine = sourceReportOf(report);
   if (!engine) return {};
   const names = [
     ...(hasPeriod(engine.source, engine.choices) ? ['from', 'through'] : []),
@@ -243,6 +241,8 @@ function balanceHtml(
   )}<p data-report-ties="${whole.ties ? 'yes' : 'no'}"${whole.ties ? '' : ' role="alert"'}>${h(part.per ? `${part.per}: ${said}` : said)}</p>`;
 }
 
+const SOURCE_REPORT_GONE =
+  'What this report reads is not there any more. In Customize it can be taken off, or drafted again from what there is.';
 const REFUSED: Readonly<Record<string, string>> = {
   hidden:
     'There is nothing to show: nothing was kept here by that day, or you may not read it.',
@@ -262,6 +262,8 @@ export const sourceReportStatus = (kind: ReportResult['kind']): number =>
 
 export function sourceReportHtml(
   report: RegisteredReport,
+  /** What it reads; null: that is not there any more. */
+  engine: SourceReport | null,
   url: URL,
   /** The name of the company, for paper. */
   company: string,
@@ -270,8 +272,10 @@ export function sourceReportHtml(
   /** Where a record a name stands for has its page, if it has one. */
   hrefOf: RecordHref = () => null,
 ): string {
-  const engine = sourceReportOf(report);
-  if (!engine) return '';
+  // One panel, as every report: the page is a grid of such.
+  const panel = (html: string) =>
+    `<section class="panel data-panel" aria-label="${h(report.label)}">${html}</section>`;
+  if (!engine) return panel(`<p role="alert">${h(SOURCE_REPORT_GONE)}</p>`);
   const page = answer.kind === 'source' ? answer : null;
   const kept = new URLSearchParams(url.search);
   for (const name of ['export', 'result', 'after']) kept.delete(name);
@@ -337,9 +341,6 @@ export function sourceReportHtml(
   const form = inputs.length
     ? `<form method="get" action="/">${hidden}${inputs.join(' ')} <button>Show</button></form>`
     : '';
-  // One panel, as every report: the page is a grid of such.
-  const panel = (html: string) =>
-    `<section class="panel data-panel" aria-label="${h(report.label)}">${html}</section>`;
   if (!page)
     return panel(
       `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(answer.kind === 'refused' ? answer.why : (REFUSED[answer.kind] ?? 'View not available'))}</p>`,

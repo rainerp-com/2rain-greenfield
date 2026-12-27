@@ -249,7 +249,7 @@
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
           "name": "nothing is there until it is opened and the owner says what counts",
-          "expected": "Expected values to be strictly"
+          "expected": "a colleague opened the owner’s page"
         }
       ]
     },
@@ -402,7 +402,7 @@
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
           "name": "who may not see movements gets no figure of an item with lots",
-          "expected": "false"
+          "expected": "a figure was told of an item with lots"
         }
       ]
     },

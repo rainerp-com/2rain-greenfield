@@ -246,4 +246,5 @@ registerEngineSourceProvider({
   provider: RECORDS_PROVIDER,
   names: recordSourceNames,
   named: recordSource,
+  ofCompany: (sourceId) => recordSourceList(sourceId) !== null,
 });
