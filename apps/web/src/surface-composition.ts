@@ -3287,6 +3287,17 @@ function linePageHref(
   return `/?${parameters.toString()}`;
 }
 
+/** The field a record of this type is called by on its own page, if any. */
+export function displayFieldOf(
+  view: RequestRuntimeView,
+  entityId: string,
+): string | null {
+  const page = lineRecordPage(view, entityId);
+  return page
+    ? readCompiledSurfaceDataBinding(view, page).displayFieldId
+    : null;
+}
+
 /** What a line is called: its own name field, never its line number. */
 function lineName(
   view: RequestRuntimeView,
@@ -7285,6 +7296,7 @@ async function submitTaskStage(
           invoke: (v, request) => gateways.queryGateway.invoke(v, request),
           previewEligibility: (...asked) =>
             gateways.queryGateway.previewEligibility(...asked),
+          displayFieldOf: (entityId) => displayFieldOf(view, entityId),
           operationGateway: gateways.operationGateway,
           isText: (fieldId) =>
             presentedField(view, fieldId)?.kind === 'textFieldType',

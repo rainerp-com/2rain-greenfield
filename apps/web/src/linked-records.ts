@@ -20,12 +20,12 @@ import {
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
-  readCompiledSurfaceDataBinding,
-  readCompiledSurfaceManifest,
-  surfaceSourceEntityId,
-  type CompiledSurfaceDefinition,
-} from './surface-contract.js';
-import { workspaceList } from './workspace-entry.js';
+  workspaceList,
+  type resolveWorkspaceEntry,
+} from './workspace-entry.js';
+
+/** A compiled page, as the workspace entry takes it. */
+type Page = Parameters<typeof resolveWorkspaceEntry>[1];
 
 type Reads = Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>;
 const MOST_NAMED = 3;
@@ -36,7 +36,7 @@ const MOST_COMPANIES = 10;
 export async function openCompanies(
   view: RequestRuntimeView,
   gateway: SemanticQueryGateway,
-  surfaces: readonly CompiledSurfaceDefinition[],
+  surfaces: readonly Page[],
 ): Promise<readonly string[] | null> {
   const policy = surfaces.find(
     (surface) => surface.lifecycle === 'active' && surface.workspace?.entry,
@@ -59,18 +59,14 @@ export async function openCompanies(
 function nameOf(
   view: RequestRuntimeView,
   record: SemanticRecordDto,
+  /** The field its own page is called by, where it declares one. */
+  displayField: string | null,
 ): string | null {
   const catalog = view.projections.query.payload;
   const fields = Object.keys(record.values);
-  const page = readCompiledSurfaceManifest(view).surfaces.find(
-    (surface) =>
-      surface.lifecycle === 'active' &&
-      surface.surfaceRole === 'record' &&
-      surfaceSourceEntityId(view, surface) === record.entityId,
-  );
   for (const field of [
     calledByNumber(catalog, record.entityId)?.numberFieldId,
-    page && readCompiledSurfaceDataBinding(view, page).displayFieldId,
+    displayField,
     fields.find((id) => id.endsWith('_name')),
     fields.find((id) => id.endsWith('_number')),
   ]) {
@@ -104,6 +100,7 @@ export async function linkedRecords(
     readonly in?: { readonly fieldId: string; readonly value: string };
   },
   companies: readonly string[],
+  displayFieldOf: (entityId: string) => string | null,
 ): Promise<LinkedRecords | null> {
   const queryId = `${link.entityId.replace(':entity.', ':query.')}_list`;
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -152,7 +149,7 @@ export async function linkedRecords(
       );
       read = true;
       for (const record of records) {
-        const name = nameOf(view, record);
+        const name = nameOf(view, record, displayFieldOf(link.entityId));
         if (!name) unnamed = true;
         else if (names.length < MOST_NAMED) names.push(name);
         else more = true;
@@ -170,7 +167,7 @@ export async function linkedRecords(
 export async function closedLists(
   view: RequestRuntimeView,
   gateway: SemanticQueryGateway,
-  surfaces: readonly CompiledSurfaceDefinition[],
+  surfaces: readonly Page[],
   named: ReadonlySet<string>,
 ): Promise<ReadonlySet<string>> {
   const closed = new Set<string>();

@@ -429,6 +429,7 @@ import {
   compositionValueResolver,
   allowedStates,
   pageRecord,
+  displayFieldOf,
   resourceLabel,
   type CompositionData,
   type TaskInputReviewGateway,
@@ -14369,6 +14370,7 @@ async function submitSurfaceRuntimeIntentInContext(
           gateways.queryGateway,
           { ...link, recordId: submission.recordId! },
           companies,
+          (entityId) => displayFieldOf(view, entityId),
         ),
       });
     const plainSentence =

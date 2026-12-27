@@ -162,6 +162,7 @@ async function linkedMovesThatStay(
   ask: {
     readonly invoke: Invoke;
     readonly previewEligibility: SemanticQueryGateway['previewEligibility'];
+    readonly displayFieldOf: (entityId: string) => string | null;
     readonly typeLabel: (entityId: string) => string;
     readonly owner: string;
   },
@@ -199,6 +200,7 @@ async function linkedMovesThatStay(
           in: { fieldId: effect.stateFieldId, value: effect.toStateId },
         },
         [scope],
+        ask.displayFieldOf,
       );
       if (!found?.names.length) continue;
       const many = found.names.length > 1 || found.more;
@@ -228,6 +230,7 @@ export async function correctionReview(
   ask: {
     readonly invoke: Invoke;
     readonly previewEligibility: SemanticQueryGateway['previewEligibility'];
+    readonly displayFieldOf: (entityId: string) => string | null;
     readonly operationGateway: Pick<
       SemanticOperationGateway,
       'previewUnitStock'
