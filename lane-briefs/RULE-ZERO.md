@@ -20,6 +20,8 @@ THE OWNER'S WORDS: "its ok to have pre made pages, but still it must be from gen
 11. THE PROOF OWED: a test on a MADE-UP record type that the code never names. No such test: REVISE.
 12. WIDEN BEFORE YOU ADD. The owner: "make sure these blocks are as general as possible, and maybe that means adapting existing blocks". First widen a block that exists. A new block is the last way out, and the record says why no existing one could be widened. Two blocks that do nearly the same thing: REVISE.
 
+ALLOWED: A COMPANY'S OWN CODE. The owner: "engines and blocks ... or free code, nothing can be hard coded". Code that is kept with that company, seen by it alone, changed by it, and run through the shared safe actions with the rights of the person is no breach. OUR code for one company, page or feature is.
+
 What is not meant: signing in, Customize itself, the general "read it and say yes" step, refusals and error messages. They are the platform the blocks run on.
 
 Work that is already accepted (batches 277 to 281) is not torn up for this: name each hand-made page it brings in its record as DEBT TO REPLACE. Work still being built (batch 282 and later) follows this rule from now on.
