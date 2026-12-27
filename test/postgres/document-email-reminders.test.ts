@@ -125,7 +125,7 @@ test(
           assert.ok(listed.status === 'drafted', JSON.stringify(listed));
           assert.match(
             listed.renderedDiff,
-            /It sends an email to the customer of each row, with the PDF/u,
+            /It sends something out of the company\. The customer of each row gets an email with the PDF/u,
           );
           await service.approve(listed.patchId);
           await service.activate(listed.patchId);

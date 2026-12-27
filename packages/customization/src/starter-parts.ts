@@ -14,6 +14,7 @@ import {
   startingValues,
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { CREDIT_INVOICE_LINES } from '../../canonical-model/src/record-members.js';
 import { applyCustomizationPatches } from './apply.js';
 import { buyingOrderHosts } from './apply/declare-buying-orders.js';
@@ -42,6 +43,7 @@ import {
   recordAdditionOffers,
   type RecordAdditions,
 } from './record-additions.js';
+import { sourceListTargets } from './source-list-targets.js';
 import { oncePerRelease } from './release-authored.js';
 import type { StarterLive, StarterNames } from './starter.js';
 import { documentOffers } from './targets.js';
@@ -146,6 +148,9 @@ type StarterForm =
       /** Headings of the list, in order. */
       readonly columns: readonly string[];
     }
+  /** TICK-ACT-1: the first list an engine's source suggests, with its buttons,
+   * as “Draft …” under “New list” makes it. */
+  | { readonly form: 'readyList'; readonly source: string }
   /** A paper of a record type. */
   | {
       readonly form: 'paper';
@@ -407,6 +412,13 @@ function wantedHolds(
   };
 }
 
+/** Whether a list over this source is there, whatever the company calls it. */
+const listedOver = (design: Design, source: string) =>
+  rows(design, 'surfaces').some((one) => {
+    const from = (one.list as Row | undefined)?.source as Row | undefined;
+    return active(one) && from?.sourceId === source;
+  });
+
 const paperOffers = (design: Design) =>
   documentOffers(catalogDefinition(design as never) as never)
     .documentTemplateTargets ?? [];
@@ -473,6 +485,8 @@ export function starterPartThere(
       }
       case 'card':
         return cardChanges(design, place, part)?.length === 0;
+      case 'readyList':
+        return listedOver(design, part.source);
       case 'paper': {
         const entity = typeOf(place, part.on);
         const current = new Set(
@@ -653,6 +667,15 @@ function drafted(
       return changes?.length === 1
         ? changes[0]
         : changes && { kind: 'changeSet', patches: changes };
+    }
+    case 'readyList': {
+      const definition = catalogDefinition(design as never);
+      const ready = sourceListTargets(
+        definition as never,
+        engineCatalogue(definition),
+      ).find(({ surfaceId }) => surfaceId === part.source)?.ofSource
+        ?.ready?.[0];
+      return ready && { kind: 'changeSet', patches: ready.patches };
     }
     case 'paper': {
       const made = draftDocumentTemplate(

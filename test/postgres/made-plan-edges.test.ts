@@ -8,7 +8,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { finishChange, finishSteps } from '../helpers/finish-world.js';
-import { buyingPages, type Page } from '../helpers/buying-orders-pages.js';
+import {
+  withBuyingList,
+  buyingPages,
+  type Page,
+} from '../helpers/buying-orders-pages.js';
 import { LIST, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { OUTSIDE, withBills } from '../helpers/part-for-record-bills.js';
@@ -49,9 +53,9 @@ test(
     await withEphemeralPostgres(
       'made-plan-edges',
       async ({ connection, pool }) => {
+        const design = changed(finishing(), PLANNING_DAYS);
         const service = await partForRecordService(
-          changed(finishing(), PLANNING_DAYS),
-          undefined,
+          ...withBuyingList(design, undefined, 'plan'),
           'made-plan-edges',
           connection,
           pool,
@@ -229,12 +233,10 @@ test(
                 page.text,
                 /Sample FRAME has more than one parts list: “Frame list”, “Frame list B”/u,
               );
-              assert.doesNotMatch(
-                page.html,
-                new RegExp(`name="pick_${frame}"`, 'u'),
-              );
-              const refused = await p.review(page, { [frame]: null });
+              assert.equal(p.box(page, frame), false);
+              const refused = await p.press({ [`tick_${frame}`]: '1' });
               assert.equal(refused.status, 422);
+              assert.match(refused.text, /more than one parts list/u);
               const lines = await pool.query<{ id: string }>(
                 `SELECT record_id::text AS id FROM ${w.table(entity(`${LIST}_lines`)).name}
                 WHERE ${w.table(entity(`${LIST}_lines`)).link(relation(`${LIST}_lines_parent`))} = $1`,
@@ -307,10 +309,10 @@ test(
               await right(`${LIST}_read`, false);
               const page = await p.open();
               await right(`${LIST}_read`, true);
-              assert.equal(page.status, 403);
+              assert.equal(p.box(page, frame), false);
               assert.match(
                 page.text,
-                /There is no plan now\. You may not read all/u,
+                /There is no plan now [— ]*You may not read all/u,
               );
               assert.doesNotMatch(page.text, /Sample/u);
             },
@@ -325,21 +327,16 @@ test(
               assert.equal(figures(open, 'TUBE')[5], '4');
               await right(`${JOB}_create`, false);
               const page = await p.open();
-              assert.match(
-                page.text,
-                /You may read this plan but not make “Jobs”/u,
-              );
-              assert.doesNotMatch(
-                page.html,
-                new RegExp(`name="pick_${frame}"`, 'u'),
-              );
-              assert.match(page.html, new RegExp(`name="pick_${tube}"`, 'u'));
-              const forced = await p.review(open, { [frame]: null });
+              const forced = await p.ask(open, [frame]);
               await right(`${JOB}_create`, true);
+              // It is read, and only what may be made has a box.
+              assert.equal(figures(page, 'FRAME')[5], '4');
+              assert.equal(p.box(page, frame), false);
+              assert.equal(p.box(page, tube), true);
               assert.equal(forced.status, 422);
               assert.match(
                 forced.text,
-                /You may not make “Jobs” for Sample FRAME/u,
+                /None of the rows you ticked can be opened now/u,
               );
             },
           );
@@ -348,26 +345,33 @@ test(
             'all or none: a refused job leaves no order behind',
             async () => {
               const page = await p.open();
-              const review = await p.review(page, {
-                [frame]: null,
-                [tube]: w.supplier,
-              });
-              assert.equal(review.status, 200, review.text.slice(-600));
+              const asked = await p.ask(page, [frame, tube]);
+              const typed = {
+                madeAt: w.main,
+                place: w.main,
+                [`supplier_${tube}`]: w.supplier,
+                [`currency_${tube}`]: 'CAD',
+                [`price_${tube}`]: '1',
+              };
               const before = await p.count();
-              // The orders are written first; the place of the job is no place.
-              const refused = await p.confirm(review, {
-                [`work_${frame}_place`]: randomUUID(),
+              const jobs = await m.jobs(pool);
+              // The orders are written first; the number of the job is none a
+              // job may have, which only writing it tells.
+              const refused = await p.read(asked, {
+                ...typed,
+                [`quantity_${frame}`]: '99999999999999999999',
               });
-              assert.notEqual(refused.status, 200);
+              assert.equal(refused.status, 422, refused.text.slice(-600));
               assert.equal(
                 await p.count(),
                 before,
                 'a press that failed part way left an order behind',
               );
-              const made = await p.confirm(review, {
-                [`work_${frame}_place`]: w.main,
-              });
-              assert.match(made.text, /Drafts made/u);
+              assert.deepEqual(await m.jobs(pool), jobs);
+              const review = await p.read(asked, typed);
+              assert.equal(review.status, 200, review.text.slice(-600));
+              const made = await p.confirm(review);
+              assert.match(made.text, /Done: 2 rows/u);
             },
           );
 

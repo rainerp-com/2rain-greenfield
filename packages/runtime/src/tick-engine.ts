@@ -76,6 +76,20 @@ export interface TickQuestion {
   }[];
 }
 
+/** What a row starts with where an engine asks. */
+export interface TickStart {
+  /** By the engine's own name of a question. */
+  readonly starts: Readonly<Record<string, string>>;
+  /** What may be chosen here, by question. */
+  readonly choices?: Readonly<
+    Record<string, readonly { readonly id: string; readonly label: string }[]>
+  >;
+  /** Questions that make no sense for this row: they are not asked. */
+  readonly hides?: readonly string[];
+  /** What a person has to know to answer. */
+  readonly facts?: readonly string[];
+}
+
 export interface TickRun {
   readonly view: RequestRuntimeView;
   readonly company: string | null;
@@ -118,7 +132,24 @@ export interface TickedHalf {
     standing: (keys: readonly string[]) => Promise<ReadonlySet<string>>,
   ): Promise<readonly NonNullable<TickResult['made']>[] | null>;
   /** Everything, inside the one transaction of its caller, or an error. */
-  run(run: TickRun): Promise<readonly TickResult[]>;
+  run(run: TickRun, prepared: unknown): Promise<readonly TickResult[]>;
+  /** What `run` needs and reads beside the transaction, before it opens; what it
+   * goes by is compared again under the locks of `run`. */
+  prepare?(run: TickRun): Promise<unknown>;
+  /** What each row starts with, or why nothing can be done with it. */
+  starts?(
+    run: Pick<TickRun, 'view' | 'company' | 'action'>,
+    rows: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
+  ): Promise<ReadonlyMap<string, TickStart | TickRefusal>>;
+  /** Whether this person may press it at all, where that is not all operations
+   * of `operationIds` together; `mine` then says on which rows. */
+  may?(run: Pick<TickRun, 'view' | 'company' | 'action'>): Promise<boolean>;
+  /** The rows this person may do it on, where that hangs on more than the
+   * operations of `operationIds` together. */
+  mine?(
+    run: Pick<TickRun, 'view' | 'company' | 'action'>,
+    rows: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
+  ): Promise<ReadonlySet<string>>;
 }
 
 /** Rows that are no longer as they were read. Nothing was done. */
@@ -127,6 +158,11 @@ export class TickRowsLeft extends Error {
   constructor(readonly recordIds: readonly string[]) {
     super('a ticked row is no longer as it was read');
   }
+}
+/** What an engine worked out before its transaction no longer holds under its
+ * locks: it is read again, and nothing was done. */
+export class TickFiguresChanged extends Error {
+  override readonly name = 'TickFiguresChanged';
 }
 /** Refused, and at which row or for which linked record. */
 export class TickStopped extends Error {

@@ -13,7 +13,6 @@ import {
   type CompiledTickAsk,
 } from '../../../packages/canonical-model/src/tick-actions.js';
 import type { StepAsk } from '../../../packages/canonical-model/src/step-catalog.js';
-import type { TickStart } from '../../../packages/postgres-provider/src/tick-engine-rows.js';
 import type {
   TickOutcome,
   TickPressed,
@@ -30,6 +29,7 @@ import type {
   TickFile,
   TickQuestion,
   TickResult,
+  TickStart,
 } from '../../../packages/runtime/src/tick-engine.js';
 import {
   operationOf,
@@ -45,7 +45,10 @@ import { issueAccountGuidance } from './ledger-refusals.js';
 import { moneyText } from './list-declaration.js';
 import { refusalSentence } from './plain-refusals.js';
 import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
-import { moveRefusalOf } from './validation-refusal.js';
+import {
+  moveRefusalOf,
+  validationRefusalForOperation,
+} from './validation-refusal.js';
 
 export const TICK_BUTTON = 'tickButton';
 export const TICK_ROW = 'tick_';
@@ -55,6 +58,9 @@ const DIGEST = 'tickDigest';
 const SEEN = 'seen_';
 const ONCE = 'once_';
 const IN_ROW = 'row_';
+/** What an engine's question started with: an answer nobody typed over follows
+ * what the engine says by the time it is done. */
+const WAS = 'was_';
 const QUESTION = 'ask_';
 const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const NUMBER_KINDS = new Set([
@@ -284,11 +290,29 @@ const askedIn = (action: CompiledTickAction, per: 'press' | 'row') =>
 // ---- Refusals ----------------------------------------------------------------
 
 /** Why a row is refused, in words. It never leaves the page without one. */
-function refusedWords(error: unknown): string {
+function refusedWords(
+  error: unknown,
+  {
+    view,
+    action,
+  }: { readonly view: RequestRuntimeView; readonly action: CompiledTickAction },
+): string {
   if (error instanceof TickRefusal) return error.sentence;
   if (error instanceof SemanticOperationPolicyDeniedError)
     return 'You may not do this here.';
+  // A rule or a field of what the act makes says it in its own words.
+  const rule = [
+    ...new Set(
+      action.on.flatMap(({ operationId, operationIds }) => [
+        operationId,
+        ...(operationIds ?? []),
+      ]),
+    ),
+  ]
+    .map((id) => validationRefusalForOperation(view, id, error)?.message)
+    .find(Boolean);
   return (
+    rule ??
     moveRefusalOf(error)?.message ??
     issueAccountGuidance(error) ??
     refusalSentence(error) ??
@@ -364,6 +388,8 @@ const ticksOf = (submission: Submission, action: CompiledTickAction | null) =>
 export async function tickPages(
   host: TickPageHost,
   submission: Submission,
+  /** What was wrong with the answers of a form that is asked again. */
+  wrong: readonly string[] = [],
 ): Promise<TickPage> {
   const { view, draw, gateway, company } = host;
   /** How many of these rows this very form did before, whatever else changed. */
@@ -474,7 +500,9 @@ export async function tickPages(
   for (const row of ticked) {
     const start = starts.get(row.recordId);
     if (start && 'error' in start)
-      stopped.push(`${row.title}: ${refusedWords(start.error)}`);
+      stopped.push(
+        `${row.title}: ${refusedWords(start.error, { view, action })}`,
+      );
     else rows.push(row);
   }
   if (!rows.length) return say([...gone, ...stopped], 'Nothing was done');
@@ -502,8 +530,36 @@ export async function tickPages(
   };
 
   // ---- What is asked
-  const once = askedIn(action, 'press');
-  const inRow = askedIn(action, 'row');
+  /** A question of an engine that makes no sense for a row is not asked there. */
+  const hides = (one: CompiledTickAsk, recordId: string) =>
+    one.own !== undefined &&
+    startAt(recordId)?.hides?.includes(one.own.id) === true;
+  const makesSense = ({ ask: one }: { readonly ask: CompiledTickAsk }) =>
+    rows.some(({ recordId }) => !hides(one, recordId));
+  const once = askedIn(action, 'press').filter(makesSense);
+  const inRow = askedIn(action, 'row').filter(makesSense);
+  /** What one answer for all rows starts with: what they agree on. */
+  const startOnce = (one: CompiledTickAsk): string => {
+    const starts = new Set(
+      rows
+        .filter(({ recordId }) => !hides(one, recordId))
+        .map((row) => startOf(one, row, startAt(row.recordId))),
+    );
+    return one.own && starts.size === 1 ? [...starts][0]! : '';
+  };
+  /** What stands in the box, and what it started with. */
+  const boxed = (name: string, one: CompiledTickAsk, start: string) => {
+    const typedBefore = submission[name];
+    return {
+      // Nobody typed over it before: it starts with what stands now.
+      value:
+        typedBefore === undefined ||
+        (one.own && typedBefore === submission[`${WAS}${name}`])
+          ? start
+          : typedBefore,
+      was: one.own ? hidden(`${WAS}${name}`, start) : '',
+    };
+  };
   const ask = async (
     problems: readonly string[],
     extra: readonly TickQuestion[] = [],
@@ -516,16 +572,20 @@ export async function tickPages(
       ...extra.filter((one) => !questions.some((q) => q.name === one.name)),
     ];
     return host.shell(
-      `${heading(action.button)}${really(action)}${problems.length || gone.length ? panel('Read this first', listed([...gone, ...problems].map(h)), 'alert') : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
+      `${heading(action.button)}${really(action)}${wrong.length || problems.length || gone.length ? panel('Read this first', listed([...wrong, ...[...gone, ...problems].map(h)]), 'alert') : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
         once.length || all.length
           ? panel(
               'For all ticked rows',
               `<div class="form-fields">${once
                 .map(({ ask: one, at }) => {
                   const name = `${ONCE}${String(at)}`;
-                  // One answer for all: what the first row starts with, where it
-                  // may choose from the same.
-                  return `<div class="form-field"><label><span>${h(one.label)}</span>${control(name, one.label, one.fieldKind, choicesOf(one, startAt(rows[0]!.recordId)), submission[name] ?? '', one.own)}</label></div>`;
+                  const { value, was } = boxed(name, one, startOnce(one));
+                  // One answer for all: from what the first row it concerns may
+                  // choose.
+                  const first = rows.find(
+                    ({ recordId }) => !hides(one, recordId),
+                  )!;
+                  return `<div class="form-field"><label><span>${h(one.label)}</span>${control(name, one.label, one.fieldKind, choicesOf(one, startAt(first.recordId)), value, one.own)}</label>${was}</div>`;
                 })
                 .join('')}${all
                 .map((one) => {
@@ -546,10 +606,16 @@ export async function tickPages(
               `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${['Row', ...inRow.map((one) => one.ask.label)].map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
                 .map(
                   (row) =>
-                    `<tr role="row"><td role="cell" data-column-label="Row">${rowLink(row.recordId)}</td>${inRow
+                    `<tr role="row"><td role="cell" data-column-label="Row">${rowLink(row.recordId)}${(startAt(row.recordId)?.facts ?? []).map((fact) => `<br><small>${h(fact)}</small>`).join('')}</td>${inRow
                       .map(({ ask: one, at }) => {
                         const name = `${IN_ROW}${String(at)}_${row.recordId}`;
-                        return `<td role="cell" data-column-label="${h(one.label)}">${control(name, `${one.label}, ${row.title}`, one.fieldKind, choicesOf(one, startAt(row.recordId)), submission[name] ?? startOf(one, row, startAt(row.recordId)), one.own)}</td>`;
+                        const start = startAt(row.recordId);
+                        const { value, was } = boxed(
+                          name,
+                          one,
+                          startOf(one, row, start),
+                        );
+                        return `<td role="cell" data-column-label="${h(one.label)}">${hides(one, row.recordId) ? '' : `${control(name, `${one.label}, ${row.title}`, one.fieldKind, choicesOf(one, start), value, one.own)}${was}`}</td>`;
                       })
                       .join('')}</tr>`,
                 )
@@ -560,7 +626,7 @@ export async function tickPages(
               listed(rows.map((row) => rowLink(row.recordId))),
             )
       }<p>Next you read everything that will happen. Nothing is done yet.</p><p><button class="primary-action" type="submit" name="${STEP}" value="review">Read what will happen</button></p></form>${back}`,
-      problems.length ? 422 : 200,
+      problems.length || wrong.length ? 422 : 200,
     );
   };
   if (step === 'open' && (action.asks.length || questions.length))
@@ -570,12 +636,31 @@ export async function tickPages(
   const problems: string[] = [];
   const answersOnce: Record<string, ImmutableJsonValue> = {};
   const echoed: string[] = [];
+  /** An answer, `undefined` where the engine's own start still stands, or null
+   * for one that is missing or is none. It goes along to the next page. */
+  const answered = (name: string, one: CompiledTickAsk) => {
+    const raw = submission[name];
+    // It was not asked here.
+    if (one.own && raw === undefined)
+      return one.own.required ? null : undefined;
+    const was = submission[`${WAS}${name}`];
+    echoed.push(hidden(name, raw ?? ''));
+    if (one.own && was !== undefined) echoed.push(hidden(`${WAS}${name}`, was));
+    const same = (value: string | undefined) =>
+      (value ?? '').replace(/\r\n?/gu, '\n').trim();
+    if (
+      one.own &&
+      was !== undefined &&
+      same(raw) === same(was) &&
+      (same(raw) !== '' || !one.own.required)
+    )
+      return undefined;
+    return typed(draw, one, raw);
+  };
   for (const { ask: one, at } of once) {
-    const name = `${ONCE}${String(at)}`;
-    const value = typed(draw, one, submission[name]);
+    const value = answered(`${ONCE}${String(at)}`, one);
     if (value === null) problems.push(`Fill in “${one.label}”.`);
-    else answersOnce[one.fieldId] = value;
-    echoed.push(hidden(name, submission[name] ?? ''));
+    else if (value !== undefined) answersOnce[one.fieldId] = value;
   }
   for (const [name, value] of Object.entries(submission))
     if (
@@ -592,12 +677,11 @@ export async function tickPages(
   for (const row of rows) {
     const answers: Record<string, ImmutableJsonValue> = {};
     for (const { ask: one, at } of inRow) {
-      const name = `${IN_ROW}${String(at)}_${row.recordId}`;
-      const value = typed(draw, one, submission[name]);
+      if (hides(one, row.recordId)) continue;
+      const value = answered(`${IN_ROW}${String(at)}_${row.recordId}`, one);
       if (value === null)
         problems.push(`Fill in “${one.label}” for ${row.title}.`);
-      else answers[one.fieldId] = value;
-      echoed.push(hidden(name, submission[name] ?? ''));
+      else if (value !== undefined) answers[one.fieldId] = value;
     }
     const { revision } = ids.find((one) => one.recordId === row.recordId)!;
     const digest = submission[`${SEEN}${row.recordId}`];
@@ -626,8 +710,8 @@ export async function tickPages(
       : undefined;
     const { at } = refused;
     if (at && 'recordId' in at)
-      return `<strong>${rowLink(at.recordId)}:</strong> ${h(why ?? wrongStage(host, action, rowOf(at.recordId)?.record) ?? refusedWords(refused.error))}`;
-    const words = h(why ?? refusedWords(refused.error));
+      return `<strong>${rowLink(at.recordId)}:</strong> ${h(why ?? wrongStage(host, action, rowOf(at.recordId)?.record) ?? refusedWords(refused.error, { view, action }))}`;
+    const words = h(why ?? refusedWords(refused.error, { view, action }));
     if (!at) return words;
     const { entityId, recordId } = at.of;
     return `<strong>${linked(entityId, recordId, (await host.nameOf(entityId, recordId)) ?? 'A record whose name is not shown to you')}:</strong> ${words}`;
@@ -658,6 +742,28 @@ export async function tickPages(
           : [],
         [read.question],
       );
+    // What an engine asked can be put right on its form.
+    if (
+      read.status === 'refused' &&
+      read.error instanceof TickRefusal &&
+      action.asks.some(({ own }) => own)
+    ) {
+      const ticks = new Set(
+        wanted.map(({ recordId }) => `${TICK_ROW}${recordId}`),
+      );
+      return tickPages(
+        host,
+        Object.fromEntries(
+          Object.entries(submission).filter(
+            ([name]) =>
+              name !== STEP &&
+              name !== KEY &&
+              (!name.startsWith(TICK_ROW) || ticks.has(name)),
+          ),
+        ),
+        [...notes, await refusedLine(read)],
+      );
+    }
     if (read.status === 'refused')
       return host.shell(
         `${heading(action.button)}${panel('Nothing was done', `${listed([...notes, await refusedLine(read)])}<p>All ticked rows are done, or none. Go back and tick without it, or put it right first.</p>`, 'alert')}${back}`,
@@ -708,7 +814,7 @@ export async function tickPages(
         action.together === 'all'
           ? 'All of it is done, or none.'
           : 'Each row is worked out and done by itself: what one uses up, the next no longer has. If one is refused, the others are done and it is named.'
-      }</p><p><button class="primary-action" type="submit" name="${STEP}" value="press">${h(`Confirm: ${action.button}, ${total || rowsWord(counted.length)}`)}</button></p></form>${back}`,
+      }</p><p><button class="primary-action" type="submit" name="${STEP}" value="press">${h(`Confirm: ${action.button}, ${total || rowsWord(counted.length)}`)}</button>${action.asks.length || questions.length ? ` <button class="secondary-action" type="submit" name="${STEP}" value="open">Change the answers</button>` : ''}</p></form>${back}`,
       notes.length ? 422 : 200,
     );
   };

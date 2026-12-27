@@ -28,6 +28,7 @@ import {
 } from './document-email-schema.js';
 import type { LinkedStepRefusal } from './linked-step.js';
 import { preparedPresses } from './rate-plans-of.js';
+import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 
 /**
@@ -46,6 +47,8 @@ export type StepEngineKind =
   | 'giveNumbers'
   | 'prepareDue'
   | 'sendReminder'
+  | 'orderItems'
+  | 'draftNeeds'
   | 'settle';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
@@ -75,6 +78,13 @@ export interface TickedRows {
   readonly together: readonly TickTogether[];
   /** At most this many rows at a time, where one of them takes long. */
   readonly most?: number;
+  /** What an act that puts rows together asks, each with what a row starts with;
+   * an act behind a button asks what its button asks. */
+  readonly asks?: readonly StepAsk[];
+  /** Where such an act is there, for one that no operation of its own tells. */
+  readonly offered?: (def: unknown) => readonly StepOffer[];
+  /** What a person picks it by, where no button of its own names it. */
+  readonly label?: string;
   /** What it really does, whatever words a company gives its button: read by who
    * approves the button and by who presses it. */
   readonly says: string;
@@ -319,6 +329,51 @@ const REASON: StepAsk = {
   starts: 'empty',
   maximumLength: 200,
 };
+const ORDER_SUPPLIER: StepAsk = {
+  id: 'supplier',
+  label: 'Supplier',
+  type: 'choice',
+  required: false,
+  starts: 'now',
+};
+const ORDER_QUANTITY: StepAsk = {
+  id: 'quantity',
+  label: 'Quantity',
+  type: 'quantity',
+  required: true,
+  starts: 'now',
+};
+const ORDER_ASKS: readonly StepAsk[] = [
+  {
+    id: 'price',
+    label: 'Price of one',
+    type: 'amount',
+    required: false,
+    starts: 'now',
+  },
+  {
+    id: 'currency',
+    label: 'Currency',
+    type: 'text',
+    required: false,
+    starts: 'now',
+    maximumLength: 3,
+  },
+  {
+    id: 'place',
+    label: 'Deliver to',
+    type: 'choice',
+    required: false,
+    starts: 'now',
+  },
+  {
+    id: 'expected',
+    label: 'Expected on (empty: by the lead time of the items)',
+    type: 'day',
+    required: false,
+    starts: 'empty',
+  },
+];
 /** TIME-CLOCK: the source whose rows are clocked time, one entry a row. */
 export const TIME_ENTRIES_SOURCE = 'northstar.time:source.entries';
 
@@ -493,6 +548,47 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
     refusals: [...CHANGED, 'rule'],
   },
+  // TICK-ACT-1: BUY-FROM-LIST-1 and MADE-PLAN-1 over ticked items.
+  orderItems: drafting(
+    'orderItems',
+    'Order the ticked items',
+    [ORDER_SUPPLIER, ORDER_QUANTITY, ...ORDER_ASKS],
+    'One draft order is made for each supplier and currency, with a line for each item. They stay drafts: nothing is sent, received or posted.',
+    (def) => {
+      const types = needTypes(def);
+      return types
+        ? [{ entityId: types.itemEntityId, operationIds: types.orderCreates }]
+        : [];
+    },
+  ),
+  draftNeeds: drafting(
+    'draftNeeds',
+    'Draft what the ticked items need: to make, and to buy',
+    [
+      ORDER_QUANTITY,
+      ORDER_SUPPLIER,
+      ...ORDER_ASKS,
+      {
+        id: 'madeAt',
+        label: 'Make at',
+        type: 'choice',
+        required: false,
+        starts: 'now',
+      },
+    ],
+    'A draft is made for each item that is made here, with its parts, and one draft order for each supplier and currency for what is bought. They stay drafts: nothing is started, sent, received or posted.',
+    (def) => {
+      const types = needTypes(def);
+      return types?.plan
+        ? [
+            {
+              entityId: types.itemEntityId,
+              operationIds: [...types.workCreates, ...types.orderCreates],
+            },
+          ]
+        : [];
+    },
+  ),
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {
     notAStep: 'a person chooses for each line where it goes',
     button: {
@@ -788,6 +884,29 @@ function engine(
     does: 'engine',
     refusals: CHANGED,
     ...more,
+  };
+}
+
+/** An act that makes drafts out of several ticked rows. */
+function drafting(
+  kind: StepEngineKind,
+  label: string,
+  asks: readonly StepAsk[],
+  says: string,
+  offered: NonNullable<TickedRows['offered']>,
+): StepCatalogEntry {
+  return {
+    kind,
+    family: 'engine',
+    on: 'own',
+    shows: ['record', 'draft', 'figures'],
+    right: 'operationInRecordCompany',
+    does: 'engine',
+    notAStep: 'a person reads the drafts of several items together',
+    button:
+      'It puts several records together: put it over the ticked rows of a list.',
+    ticked: { by: 'link', together: ['all'], label, asks, says, offered },
+    refusals: CHANGED,
   };
 }
 

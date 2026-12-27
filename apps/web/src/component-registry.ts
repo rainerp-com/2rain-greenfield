@@ -1000,17 +1000,13 @@ export type SurfaceDataRenderState =
         /** Several companies are shown: a yes is for one of them. */
         readonly chooseCompany?: true;
       };
-      /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
       readonly openingBills?: string;
-      readonly orderFromList?: string;
       /** BOOKS-MONTH-1: the pages of the parts beside this one. */
       readonly books?: readonly {
         readonly href: string;
         readonly label: string;
         readonly note?: string;
       }[];
-      /** MADE-PLAN-1: what open orders still need, beside it. */
-      readonly planForMade?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -1909,6 +1905,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                 data.result.listCoverage.totals ?? [],
               ),
               ...(on && { day: on.day }),
+              ...(source?.explains && { explains: source.explains }),
               note: (record: SemanticRecordDto, columnId: string) => {
                 const of = notes.get(columnId);
                 const said = of && record.values[of];
@@ -9976,6 +9973,8 @@ export interface DeclaredListRenderInput {
     readonly numbers: ReadonlySet<string>;
     readonly totals: ReturnType<typeof totalsWords>;
     readonly day?: string;
+    /** How the figures of its source come about. */
+    readonly explains?: string;
     /** What an engine says under a value, or in its place. */
     readonly note?: (
       record: SemanticRecordDto,
@@ -10384,13 +10383,16 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const workedOut = input.engine?.day
     ? `<p class="muted" data-worked-out="${escapeHtml(input.engine.day)}">Worked out for ${escapeHtml(input.engine.day)}.</p>`
     : '';
+  const explains = input.engine?.explains
+    ? `<details class="list-notes" data-list-explains><summary>How this is worked out</summary><p>${escapeHtml(input.engine.explains)}</p></details>`
+    : '';
   const partly = coverage.partly
     ? '<p role="status" data-list-partly>Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>'
     : '';
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
     : '';
-  const controlBar = `${workedOut}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  const controlBar = `${workedOut}${explains}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );

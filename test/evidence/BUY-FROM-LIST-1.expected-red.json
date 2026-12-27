@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/buying-orders-safety.test.ts",
           "name": "two people at one moment: the second is told",
-          "expected": "Drafts made"
+          "expected": "200 !== 422"
         }
       ]
     },
@@ -106,10 +106,10 @@
     },
     {
       "name": "bfl-part-of-a-press",
-      "claim": "All orders of one press are made or none (silent harm: a supplier’s order missing under the words “Drafts made”).",
+      "claim": "All orders of one press are made or none, and the review is that press (silent harm: a supplier’s order missing under the word “Done”).",
       "file": "packages/postgres-provider/src/buying-orders.ts",
-      "original": "            throw new OrderNotMade('An order could not be made.');\n        });\n",
-      "replacement": "            throw new OrderNotMade('An order could not be made.');\n        }).catch(() => undefined);\n",
+      "original": "              throw new OrderNotMade('An order could not be made.');\n          },\n        );\n",
+      "replacement": "              throw new OrderNotMade('An order could not be made.');\n          },\n        ).catch(() => undefined);\n",
       "test": {
         "files": ["test/postgres/buying-orders-safety.test.ts"]
       },
@@ -117,7 +117,7 @@
         {
           "file": "test/postgres/buying-orders-safety.test.ts",
           "name": "one refused order: none is made, and it says why",
-          "expected": "Drafts made"
+          "expected": "200 !== 422"
         },
         {
           "file": "test/postgres/buying-orders-safety.test.ts",
@@ -146,9 +146,9 @@
     {
       "name": "bfl-other-currency",
       "claim": "A last price in another currency is not taken over (silent harm: USD 9.00 ordered as CAD 9.00).",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "    return last.currency !== null && last.currency !== currency\n",
-      "replacement": "    return last.currency !== null && currency === ''\n",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "      return last.currency !== null && last.currency !== currency\n",
+      "replacement": "      return last.currency !== null && currency === ''\n",
       "test": {
         "files": ["test/postgres/buying-orders-safety.test.ts"]
       },
@@ -179,10 +179,10 @@
     },
     {
       "name": "bfl-old-quantity-kept",
-      "claim": "After “something changed” the boxes hold what is still missing (harm: a second Confirm orders the old need again).",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "                quantity: stale.includes(l) ? row.proposed : l.quantity,\n",
-      "replacement": "                quantity: l.quantity,\n",
+      "claim": "After “something changed” a typed quantity stands beside what is still missing (harm: a second yes orders the old need again without a word).",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "            exactUnits(own(ticked, 'quantity')) > exactUnits(row.proposed)\n",
+      "replacement": "            exactUnits(own(ticked, 'quantity')) < 0n\n",
       "test": {
         "files": ["test/postgres/buying-orders.test.ts"]
       },
@@ -190,7 +190,7 @@
         {
           "file": "test/postgres/buying-orders.test.ts",
           "name": "a page read before somebody else ordered makes nothing",
-          "expected": "strictly equal"
+          "expected": "did not match"
         }
       ]
     },
@@ -293,7 +293,7 @@
     {
       "name": "bfl-box-on-order-as-one",
       "claim": "What the worklist misreads of an open line in another unit is put right before anything is proposed (silent harm: 11 ordered again).",
-      "file": "apps/web/src/order-from-list.ts",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
       "original": "    exactDecimal(exactUnits(figure) + exactUnits(facts.onOrderMore));\n",
       "replacement": "    exactDecimal(exactUnits(figure));\n",
       "test": {
@@ -315,7 +315,7 @@
     {
       "name": "bfl-proposed-beside-unknown",
       "claim": "Beside a line in a unit nobody explained nothing is proposed (silent harm: ordered again, for the line was left out of the sum).",
-      "file": "apps/web/src/order-from-list.ts",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
       "original": "    proposed: facts.uncounted.length\n",
       "replacement": "    proposed: facts.uncounted.length < 0\n",
       "test": {

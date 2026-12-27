@@ -8,9 +8,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { buyingOrders } from '../../packages/postgres-provider/src/buying-orders.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { BUYING } from '../helpers/buying-orders.js';
-import { buyingPages, type Page } from '../helpers/buying-orders-pages.js';
+import {
+  withBuyingList,
+  buyingPages,
+  type Page,
+} from '../helpers/buying-orders-pages.js';
 import {
   ns,
   ORDER,
@@ -30,8 +35,7 @@ test(
       'buying-orders-safety',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          withoutOrderingFor(),
-          BUYING,
+          ...withBuyingList(withoutOrderingFor(), BUYING),
           'buying-orders-safety',
           connection,
           pool,
@@ -50,7 +54,18 @@ test(
             { item: nut, quantity: '1', rate: '1.5' },
             { item: pin, quantity: '1', rate: '4' },
           ]);
-          const picks = { [nut]: null, [pin]: null };
+          /** From the list to the page before the yes. */
+          const read = async (
+            items: readonly string[],
+            typed: Readonly<Record<string, string>> = {},
+          ) => {
+            const page = await p.read(
+              await p.ask(await p.open(), items),
+              typed,
+            );
+            assert.equal(page.status, 200, page.text.slice(-900));
+            return page;
+          };
           const waits = async (n: number) => {
             for (let i = 0; ; i += 1) {
               const { rows } = await pool.query<{ on: string }>(
@@ -66,13 +81,10 @@ test(
           await t.test(
             'two people at one moment: the second is told',
             async () => {
-              const one = await p.review(await p.open(), picks);
+              const one = await read([nut, pin]);
               // The other person ticked them the other way round.
-              const two = await p.review(await p.open(), {
-                [pin]: null,
-                [nut]: null,
-              });
-              assert.notEqual(one.fields.buyKey, two.fields.buyKey);
+              const two = await read([pin, nut]);
+              assert.notEqual(one.sent.tickKey, two.sent.tickKey);
               const blocker = await pool.connect();
               const both: Promise<Page>[] = [];
               try {
@@ -98,11 +110,11 @@ test(
                 await Promise.allSettled(both);
               }
               const [first, second] = await Promise.all(both);
-              assert.match(first!.text, /Drafts made/u);
+              assert.match(first!.text, /Done: 2 rows, CAD 33\.50/u);
               assert.equal(second!.status, 422, second!.text.slice(-600));
               assert.match(
                 second!.text,
-                /Nothing was made.*Sample NUT.*9 stands on Supplier A.*Nothing more has to be ordered/u,
+                /Nothing was done.*it changed, was done or was taken off.*it changed/u,
               );
               assert.deepEqual(
                 (await p.stored(nut)).map((l) => l.quantity),
@@ -120,37 +132,33 @@ test(
             reorder_point: '3',
             preferred_supplier_id: other,
           });
-          const both = { [cap]: w.supplier, [bolt]: null };
+          const both = [cap, bolt];
           const typed = {
-            [`line_${cap}_price`]: '1',
-            [`line_${bolt}_price`]: '1',
-            [`order_${w.supplier}_currency`]: 'CAD',
-            [`order_${other}_currency`]: 'CAD',
-            [`order_${w.supplier}_place`]: w.main,
-            [`order_${other}_place`]: w.main,
+            [`supplier_${cap}`]: w.supplier,
+            [`price_${cap}`]: '1',
+            [`price_${bolt}`]: '1',
+            [`currency_${cap}`]: 'CAD',
+            [`currency_${bolt}`]: 'CAD',
+            place: w.main,
           };
           await t.test(
             'one refused order: none is made, and it says why',
             async () => {
-              const review = await p.review(await p.open(), both);
+              const asked = await p.ask(await p.open(), both);
               const before = await p.count();
-              // Three letters, but none this kind of order may have.
-              const refused = await p.confirm(review, {
+              // Three letters, but none this kind of order may have. The review
+              // is the very press, undone, so it is refused there already.
+              const refused = await p.read(asked, {
                 ...typed,
-                [`order_${other}_currency`]: 'XXX',
+                [`currency_${bolt}`]: 'XXX',
               });
               assert.equal(refused.status, 422, refused.text.slice(-600));
-              assert.match(
-                refused.text,
-                /Nothing was made\. .*CAD, USD or EUR/u,
-              );
+              assert.match(refused.text, /Nothing was done.*CAD, USD or EUR/u);
               assert.equal(
                 await p.count(),
                 before,
                 'a part of a press was kept',
               );
-              // What was typed is still there, and goes through put right.
-              assert.equal(refused.fields[`line_${cap}_price`], '1');
             },
           );
 
@@ -166,17 +174,18 @@ test(
             await t.test(
               `without ${local} nothing is offered or made`,
               async () => {
-                const review = await p.review(await p.open(), both);
+                const open = await p.open();
+                const review = await read(both, typed);
                 const before = await p.count();
                 await right(local, false);
                 try {
                   const page = await p.open();
-                  assert.match(
-                    page.text,
-                    /You may read this list but not make “Orders”/u,
-                  );
-                  assert.equal(page.fields[`pick_${cap}`], undefined);
-                  assert.equal((await p.confirm(review, typed)).status, 403);
+                  // The list is read; no button and no box is on it.
+                  assert.equal(p.row(page, 'CAP')['To order'], '2 EA');
+                  assert.doesNotMatch(page.html, /name="tickButton"/u);
+                  assert.equal(p.box(page, cap), false);
+                  assert.equal((await p.ask(open, both)).status, 403);
+                  assert.equal((await p.confirm(review)).status, 403);
                   assert.equal(await p.count(), before);
                 } finally {
                   await right(local, true);
@@ -186,7 +195,7 @@ test(
           await t.test(
             'who may not read the orders is shown no proposal',
             async () => {
-              const review = await p.review(await p.open(), both);
+              const review = await read(both, typed);
               const before = await p.count();
               await right(`${ORDER}_lines_read`, false);
               try {
@@ -196,19 +205,24 @@ test(
                   false,
                   page.text.slice(0, 300),
                 );
-                assert.doesNotMatch(page.text, /To order/u);
+                assert.doesNotMatch(page.text, /Sample CAP/u);
                 // The list refuses by itself; what is read beside it does too.
+                const { queryGateway, operationGateway, operationMediation } =
+                  w.runtime;
                 const beside = await w.runtime.entry.run(w.manager, (view) =>
-                  w.runtime.buyingOrders.read(view, COMPANY, [
-                    { itemId: cap, unit: 'EA' },
-                  ]),
+                  buyingOrders(
+                    pool,
+                    queryGateway,
+                    operationGateway,
+                    operationMediation,
+                  ).read(view, COMPANY, [{ itemId: cap, unit: 'EA' }]),
                 );
                 assert.equal(
                   beside === 'withheld' ? beside : 'told',
                   'withheld',
                   'drafts and suppliers are told without the right to read them',
                 );
-                assert.notEqual((await p.confirm(review, typed)).status, 200);
+                assert.notEqual((await p.confirm(review)).status, 200);
                 assert.equal(await p.count(), before);
               } finally {
                 await right(`${ORDER}_lines_read`, true);
@@ -219,9 +233,8 @@ test(
           await t.test(
             'with every right again the same form goes through',
             async () => {
-              const review = await p.review(await p.open(), both);
-              const made = await p.confirm(review, typed);
-              assert.match(made.text, /Drafts made/u, made.text.slice(-600));
+              const made = await p.confirm(await read(both, typed));
+              assert.match(made.text, /Done: 2 rows/u, made.text.slice(-600));
               assert.deepEqual(
                 (await p.stored(bolt)).map((l) => [l.quantity, l.supplier]),
                 [['3', other]],
@@ -256,20 +269,16 @@ test(
                 { item: last, quantity: '1', rate: '3' },
               ]);
               // One order has one currency: the first line's. Its price stands.
-              const review = await p.review(await p.open(), {
-                [last]: null,
-                [coil]: null,
-              });
-              const at = (name: string) => review.fields[name];
-              assert.equal(at(`order_${w.supplier}_currency`), 'CAD');
-              assert.equal(at(`line_${last}_price`), '3');
+              const asked = await p.ask(await p.open(), [last, coil]);
+              assert.equal(asked.fields[`currency_${last}`], 'CAD');
+              assert.equal(asked.fields[`price_${last}`], '3');
               assert.equal(
-                at(`line_${coil}_price`),
+                asked.fields[`price_${coil}`],
                 '',
                 'nine US dollars became nine Canadian ones',
               );
               assert.match(
-                review.text,
+                asked.text,
                 /Last USD 9\.00 on \d{4}-\d\d-\d\d, Order abroad: another currency/u,
               );
             },
@@ -287,9 +296,17 @@ test(
               await w.move(ORDER, recordId, 'cancel');
               const page = await p.open();
               assert.equal(p.row(page, 'MAST')['To order'], '4 EA');
-              const review = await p.review(page, { [mast]: w.supplier });
+              const asked = await p.ask(page, [mast]);
+              // Nor when that supplier is chosen.
+              const chosen = await p.read(asked, {
+                [`supplier_${mast}`]: w.supplier,
+                [`currency_${mast}`]: 'CAD',
+                place: w.main,
+              });
+              assert.match(chosen.text, /type the price of one/u);
+              assert.doesNotMatch(chosen.text, /250/u);
               assert.equal(
-                `${page.fields[`from_${mast}`]!}/${review.fields[`line_${mast}_price`]!}`,
+                `${asked.fields[`supplier_${mast}`]!}/${asked.fields[`price_${mast}`]!}`,
                 '/',
                 'the price and supplier of a cancelled order are offered',
               );
@@ -302,8 +319,11 @@ test(
               entity: BUYING.entity,
               ordering: 'no',
             });
-            assert.doesNotMatch((await p.list()).text, /Order from this list/u);
-            assert.equal((await p.open()).status, 404);
+            // The list stays, and is empty: nothing says any more what an order
+            // is. Its button does nothing.
+            const page = await p.open();
+            assert.doesNotMatch(page.html, /name="tickButton"/u);
+            assert.doesNotMatch(page.text, /Sample/u);
           });
         } finally {
           await w.close();

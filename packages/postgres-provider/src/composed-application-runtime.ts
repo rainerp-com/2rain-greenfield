@@ -4,7 +4,6 @@ import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
 import { recordOrderedRead } from './record-ordered-read.js';
-import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
@@ -392,7 +391,6 @@ export interface ComposedApplicationRuntime {
   readonly journalReversals: JournalReversals;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
-  readonly buyingOrders: ReturnType<typeof buyingOrders>;
   readonly openingBills: ReturnType<typeof openingBills>;
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
@@ -797,12 +795,6 @@ export async function createComposedApplicationRuntime(
       ),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
-      buyingOrders: buyingOrders(
-        runtimePool,
-        queryGateway,
-        operationGateway,
-        operationMediation,
-      ),
       openingBills: openingBills(
         runtimePool,
         operationGateway,

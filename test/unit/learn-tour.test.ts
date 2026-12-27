@@ -219,8 +219,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
     // ONE-SHOP-ROLE-1: Show, on the result of one's own shop.
     // SMART-LIST-1 takes two away: Show, on the pages Late and Due, which are
-    // ordinary lists now.
-    '<button type="submit">': 44,
+    // ordinary lists now. TICK-ACT-1 takes one: Send, on the page Reminders.
+    '<button type="submit">': 43,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -254,7 +254,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/step-button.ts': {
     anchored: 1,
     '<button class="primary-action" name="stepStage" value="review">': 1,
-    '<button class="primary-action">': 2,
+    '<button class="primary-action">': 3,
     '<button class="secondary-action">': 2,
     '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
   },
@@ -315,11 +315,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
-    // BUY-FROM-LIST-1: + Read the orders, on "Order from this list".
     // BOOKS-MONTH-1: + Show, for another period of the cash flow.
-    // MADE-PLAN-1: + Read the drafts, on "Plan for made parts".
     // BILLED-STANDS-1: + Go on, with the reason why the rest is never billed.
-    '<button type="submit">': 10,
+    '<button type="submit">': 8,
     // BOOKS-MONTH-1: a journal set up to repeat, its drafts, its change and its
     // end. No step of a declared Task.
     '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
@@ -348,10 +346,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // LOST-UNIT-1B adds one: the review of an action that asks for fields,
     // which is no step of a declared Task.
     '<button class="primary-action" type="submit">': 9,
-    // BUY-FROM-LIST-1: the two presses under the orders; no step of a declared
-    // Task either.
-    '<button type="submit" name="${BUY_STEP}" value="make">': 1,
-    '<button type="submit" class="secondary-action" name="${BUY_STEP}" value=': 1,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,
@@ -403,7 +397,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   // yes. They are a company's own, so no tour names them.
   'apps/web/src/tick-actions.ts': {
     '<button class="primary-action bulk-ready" type="submit" name="${TICK_BUT': 1,
+    '<button class="primary-action" type="submit" name="${STEP}" value="look"': 1,
     '<button class="primary-action" type="submit" name="${STEP}" value="press': 1,
+    '<button class="secondary-action" type="submit" name="${STEP}" value="ope': 1,
+    '<button class="secondary-action" type="submit" name="${STEP}" value="pre': 1,
     '<button class="primary-action" type="submit" name="${STEP}" value="revie': 1,
   },
   'apps/web/src/map-view.ts': {

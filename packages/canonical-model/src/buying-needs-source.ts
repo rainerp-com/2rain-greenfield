@@ -1,0 +1,285 @@
+/**
+ * TICK-ACT-1: what must be ordered (BUY-FROM-LIST-1) and what the open orders
+ * still need (MADE-PLAN-1), as rows a company lists: one item a row, with how
+ * the figure came about. The row stands for the item, so "Order" and "Make the
+ * drafts" are buttons over its ticked rows like any other.
+ */
+import { needTypes } from './buying-needs-types.js';
+import {
+  registerEngineSourceProvider,
+  type EngineColumnDeclaration,
+  type EngineSourceDeclaration,
+} from './engine-sources.js';
+import { active, rows } from './record-fact.js';
+
+const P = 'northstar.buying';
+export const BUYING_PROVIDER = P;
+export const TO_ORDER_SOURCE = `${P}:source.to_order`;
+export const MADE_PLAN_SOURCE = `${P}:source.made_plan`;
+export const BUYING_ROWS_LIMIT = 2_000;
+const column = (local: string) => `${P}:column.${local}`;
+export const TO_ORDER = {
+  item: column('item'),
+  title: column('name'),
+  unit: column('unit'),
+  need: column('to_order'),
+  there: column('will_be_there'),
+  usable: column('usable'),
+  onOrder: column('on_order'),
+  promised: column('promised'),
+  minimum: column('minimum'),
+  upTo: column('up_to'),
+  drafted: column('on_drafts'),
+  supplier: column('supplier'),
+  why: column('why'),
+  can: column('can_be_ordered'),
+} as const;
+export const TO_MAKE = {
+  item: column('plan_item'),
+  title: column('plan_name'),
+  unit: column('plan_unit'),
+  act: column('plan_act'),
+  missing: column('plan_missing'),
+  needed: column('plan_needed'),
+  onHand: column('plan_on_hand'),
+  promised: column('plan_promised'),
+  onTheWay: column('plan_on_the_way'),
+  making: column('plan_making'),
+  drafted: column('plan_on_drafts'),
+  by: column('plan_by'),
+  day: column('plan_day'),
+  why: column('plan_why'),
+  can: column('plan_can'),
+} as const;
+export const TO_MAKE_ACTS = {
+  make: `${P}:act.make`,
+  buy: `${P}:act.buy`,
+} as const;
+
+const text = (columnId: string, label: string): EngineColumnDeclaration => ({
+  columnId,
+  label,
+  value: { kind: 'text' },
+  empty: true,
+});
+
+registerEngineSourceProvider({
+  provider: P,
+  sources: (revision) => {
+    const types = needTypes(revision);
+    if (!types) return [];
+    const quantity = (
+      columnId: string,
+      label: string,
+      unit: string,
+    ): EngineColumnDeclaration => ({
+      columnId,
+      label,
+      value: { kind: 'quantity', unit: { columnId: unit } },
+      empty: true,
+    });
+    const list = (entityId: string) =>
+      `${entityId.replace(':entity.', ':query.')}_list`;
+    const live = new Set(
+      rows(revision, 'queries')
+        .filter(active)
+        .map((query) => String(query.queryId)),
+    );
+    const own = [types.orderEntityId, types.orderLineEntityId]
+      .map(list)
+      .filter((id) => live.has(id));
+    const works = types.workEntityId
+      ? [list(types.workEntityId)].filter((id) => live.has(id))
+      : [];
+    const item = (columnId: string, title: string) => ({
+      columnId,
+      label: 'Opens',
+      value: {
+        kind: 'record' as const,
+        typeIds: [types.itemEntityId],
+        title: { columnId: title },
+      },
+      empty: true as const,
+    });
+    const yes = (columnId: string, label: string): EngineColumnDeclaration => ({
+      columnId,
+      label,
+      value: { kind: 'yesNo' },
+    });
+    const part = (partId: string, queryIds: readonly string[]) => ({
+      partId,
+      label: 'What must be ordered',
+      rests: { queryIds: [...queryIds], fieldIds: [], nameFieldIds: [] },
+    });
+    const both = {
+      speaksOf: 'now' as const,
+      companies: 'one' as const,
+      limits: { rows: BUYING_ROWS_LIMIT },
+    };
+    const listLabel = (entityId: string | null) =>
+      rows(revision, 'surfaces').find(
+        (surface) =>
+          active(surface) &&
+          surface.surfaceId ===
+            `${String(entityId).replace(':entity.', ':surface.')}_list`,
+      )?.label;
+    const orderLabel = String(listLabel(types.orderEntityId) ?? 'orders');
+    const workLabel = String(listLabel(types.workEntityId) ?? 'open work');
+    const sources: EngineSourceDeclaration[] = [
+      {
+        ...both,
+        sourceId: TO_ORDER_SOURCE,
+        label: 'What must be ordered',
+        row: 'One item that is below its minimum or short for open orders.',
+        explains: `“To order” brings an item up to its level, or to its minimum without one, less what will be there and what stands on a draft already. Only drafts of “${orderLabel}” are looked at: what stands on a draft of any other kind of order is not seen here. The Buying worklist itself counts a line in another unit as if it were the item’s own, so its figures can differ from these.`,
+        columns: [
+          item(TO_ORDER.item, TO_ORDER.title),
+          text(TO_ORDER.title, 'Item'),
+          text(TO_ORDER.unit, 'Unit'),
+          quantity(TO_ORDER.need, 'To order', TO_ORDER.unit),
+          quantity(TO_ORDER.there, 'Will be there', TO_ORDER.unit),
+          quantity(TO_ORDER.usable, 'Usable', TO_ORDER.unit),
+          quantity(TO_ORDER.onOrder, 'On order', TO_ORDER.unit),
+          quantity(TO_ORDER.promised, 'Promised', TO_ORDER.unit),
+          quantity(TO_ORDER.minimum, 'Minimum', TO_ORDER.unit),
+          quantity(TO_ORDER.upTo, 'Up to', TO_ORDER.unit),
+          text(TO_ORDER.drafted, 'On drafts already'),
+          text(TO_ORDER.supplier, 'Supplier'),
+          text(TO_ORDER.why, 'Remarks'),
+          yes(TO_ORDER.can, 'Something to order'),
+        ],
+        standsFor: { columnId: TO_ORDER.item },
+        actsWhen: { columnId: TO_ORDER.can },
+        parts: [part(`${P}:part.to_order`, own)],
+        order: [
+          { columnId: TO_ORDER.can, direction: 'descending' },
+          { columnId: TO_ORDER.title, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'What to order',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  TO_ORDER.title,
+                  TO_ORDER.need,
+                  TO_ORDER.there,
+                  TO_ORDER.usable,
+                  TO_ORDER.onOrder,
+                  TO_ORDER.promised,
+                  TO_ORDER.minimum,
+                  TO_ORDER.upTo,
+                  TO_ORDER.drafted,
+                  TO_ORDER.supplier,
+                  TO_ORDER.why,
+                ],
+              },
+            ],
+            // One draft for each supplier and currency, and one yes.
+            buttons: [
+              {
+                label: 'Order',
+                does: 'orderItems',
+                together: 'all',
+                asksOnce: ['ask.place', 'ask.expected'],
+                asksInRow: [
+                  'ask.supplier',
+                  'ask.quantity',
+                  'ask.price',
+                  'ask.currency',
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    if (types.plan)
+      sources.push({
+        ...both,
+        sourceId: MADE_PLAN_SOURCE,
+        label: 'What open orders need, made and bought',
+        row: 'One item that open orders or open work need, through every level of the parts lists.',
+        explains: `Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes; “${workLabel}” count there in the stage a new one starts in and in the stages whose lines are promised, in no other. A minimum is not looked at here, and hours are not planned.${types.plan.neededOn ? '' : ' No day of the orders is named in Customize, so no latest day is known.'}`,
+        columns: [
+          item(TO_MAKE.item, TO_MAKE.title),
+          text(TO_MAKE.title, 'Item'),
+          text(TO_MAKE.unit, 'Unit'),
+          {
+            columnId: TO_MAKE.act,
+            label: 'How',
+            value: {
+              kind: 'choice',
+              options: [
+                { optionId: TO_MAKE_ACTS.make, label: 'Make' },
+                { optionId: TO_MAKE_ACTS.buy, label: 'Buy' },
+              ],
+            },
+            empty: true,
+          },
+          quantity(TO_MAKE.missing, 'Missing', TO_MAKE.unit),
+          quantity(TO_MAKE.needed, 'Needed for made parts', TO_MAKE.unit),
+          quantity(TO_MAKE.onHand, 'On hand', TO_MAKE.unit),
+          quantity(TO_MAKE.promised, 'Promised', TO_MAKE.unit),
+          quantity(TO_MAKE.onTheWay, 'On the way', TO_MAKE.unit),
+          text(TO_MAKE.making, 'Being made on'),
+          quantity(TO_MAKE.drafted, 'On drafts', TO_MAKE.unit),
+          text(TO_MAKE.by, 'Order or start by'),
+          {
+            columnId: TO_MAKE.day,
+            label: 'Latest day',
+            value: { kind: 'date' },
+            empty: true,
+          },
+          text(TO_MAKE.why, 'Remarks'),
+          yes(TO_MAKE.can, 'Something is missing'),
+        ],
+        standsFor: { columnId: TO_MAKE.item },
+        actsWhen: { columnId: TO_MAKE.can },
+        parts: [part(`${P}:part.made_plan`, [...own, ...works])],
+        order: [
+          { columnId: TO_MAKE.can, direction: 'descending' },
+          { columnId: TO_MAKE.title, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Plan for made parts',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  TO_MAKE.title,
+                  TO_MAKE.act,
+                  TO_MAKE.missing,
+                  TO_MAKE.needed,
+                  TO_MAKE.onHand,
+                  TO_MAKE.promised,
+                  TO_MAKE.onTheWay,
+                  TO_MAKE.making,
+                  TO_MAKE.drafted,
+                  TO_MAKE.by,
+                  TO_MAKE.why,
+                ],
+              },
+            ],
+            buttons: [
+              {
+                label: 'Make the drafts',
+                does: 'draftNeeds',
+                together: 'all',
+                asksOnce: ['ask.place', 'ask.madeAt', 'ask.expected'],
+                asksInRow: [
+                  'ask.quantity',
+                  'ask.supplier',
+                  'ask.price',
+                  'ask.currency',
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    return sources;
+  },
+});

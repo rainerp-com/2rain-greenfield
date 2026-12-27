@@ -18,12 +18,12 @@ import {
   TickRefusal,
   type TickAnswers,
   type TickedRow,
+  type TickStart,
   type TickResult,
 } from '../../runtime/src/tick-engine.js';
 import {
   wrongAnswer,
   type StepAnswers,
-  type StepAsking,
   type StepDone,
   type StepEngine,
   type StepPart,
@@ -33,11 +33,6 @@ import {
   type StepValue,
 } from './step-engines.js';
 
-/** What the engine starts a row with, and what it offers to choose from. */
-export type TickStart = Pick<
-  StepAsking,
-  'starts' | 'choices' | 'hints' | 'parts'
->;
 /** A row as it would be done, and one digest of everything read. */
 export interface TickRowRead {
   readonly seen: StepReading;
@@ -144,7 +139,13 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     });
     if (seen.kind === 'refused') throw refusal(seen);
     if (seen.kind === 'nothing') throw new TickRefusal(seen.says);
-    return seen.kind === 'ask' ? seen : { starts: {}, parts: seen.parts };
+    return seen.kind === 'ask'
+      ? {
+          starts: seen.starts,
+          ...(seen.choices && { choices: seen.choices }),
+          ...(seen.hints && { facts: seen.hints }),
+        }
+      : { starts: {} };
   };
   /** The row as it would be done, or why not. */
   const read = async (

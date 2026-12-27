@@ -68,6 +68,8 @@ import './links-again-read.js';
 import './ready-to-bill-read.js';
 import './open-documents-read.js';
 import './reminders-read.js';
+import { buyingNeeds } from './buying-needs.js';
+import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './repeat-months-read.js';
 import { createSourceListReader } from './engine-source-list.js';
@@ -956,6 +958,17 @@ export function composeServingGateways(
       documents,
       sender: NO_MAIL_SERVICE,
     }),
+    ...buyingNeeds(
+      runtimePool,
+      buyingOrders(
+        runtimePool,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      queryGateway,
+      operationGateway,
+    ).engines(),
     settleRows(
       runtimePool,
       policy,

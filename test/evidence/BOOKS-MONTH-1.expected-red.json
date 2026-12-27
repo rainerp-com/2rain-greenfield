@@ -230,8 +230,8 @@
       "name": "bm1-review-pays",
       "claim": "Reading the review of a payment run changes nothing: it is the press, undone.",
       "file": "packages/postgres-provider/src/tick-run.ts",
-      "original": "    rehearseConfirmedSteps(\n      pool,",
-      "replacement": "    commitConfirmedSteps(\n      pool,",
+      "original": "    return rehearseConfirmedSteps(\n      pool,",
+      "replacement": "    return commitConfirmedSteps(\n      pool,",
       "test": {
         "files": ["test/postgres/payment-run.test.ts"]
       },
@@ -319,7 +319,7 @@
       "name": "bm1-other-figures-paid",
       "claim": "The yes covers the figures and the account that were read, and no others.",
       "file": "packages/postgres-provider/src/tick-run.ts",
-      "original": "if (now !== read) throw new FiguresChanged();",
+      "original": "if (now !== read) throw new TickFiguresChanged();",
       "replacement": "",
       "test": {
         "files": ["test/postgres/payment-run.test.ts"]

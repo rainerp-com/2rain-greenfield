@@ -301,7 +301,7 @@
         {
           "file": "test/postgres/made-plan-edges.test.ts",
           "name": "one kind of record not to be read: no plan, and it says so",
-          "expected": "200 !== 403"
+          "expected": "true !== false"
         }
       ]
     },

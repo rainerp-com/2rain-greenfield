@@ -38,6 +38,7 @@ import { figuresDigest } from '../../runtime/src/step-actions.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import {
   operationOf,
+  TickFiguresChanged,
   TickRefusal,
   TickRowsLeft,
   TickStopped,
@@ -47,6 +48,7 @@ import {
   type TickQuestion,
   type TickResult,
   type TickRun,
+  type TickStart,
 } from '../../runtime/src/tick-engine.js';
 import { storageOf } from './charge-so-far.js';
 import { LineStockStorage } from './line-stock-guard.js';
@@ -59,7 +61,7 @@ import {
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
 import type { StepEngines } from './step-engines.js';
-import { tickedEngineRow, type TickStart } from './tick-engine-rows.js';
+import { tickedEngineRow } from './tick-engine-rows.js';
 import { lockStepKeys, lockStepRecords } from './step-locks.js';
 
 type Operations = Pick<
@@ -135,8 +137,6 @@ export type TickOutcome =
     }
   | { readonly status: 'changed' }
   | Exclude<TickReview, { readonly status: 'ready' }>;
-
-class FiguresChanged extends Error {}
 
 /** Everything a person read of one result, but not what no one can know
  * before: the moment, and the numbers the press gives. */
@@ -543,7 +543,12 @@ export function tickRun(
     action: CompiledTickAction,
   ): Promise<ReadonlySet<string>> => {
     const allowed = new Set<string>();
+    const half = engineOf(action);
     for (const { entityId } of action.on) {
+      if (half?.may) {
+        if (await half.may({ view, company, action })) allowed.add(entityId);
+        continue;
+      }
       const ids = await operationIds(view, action, entityId);
       if (
         ids !== null &&
@@ -570,6 +575,13 @@ export function tickRun(
     const allowed = await mayOn(view, company, action);
     const found = new Set<string>();
     const engine = engineRow(action);
+    const half = engineOf(action);
+    if (half?.mine) {
+      const types = rows.filter(({ entityId }) => allowed.has(entityId));
+      return types.length
+        ? half.mine({ view, company, action }, types)
+        : new Set();
+    }
     for (const { entityId, recordId } of rows)
       if (
         allowed.has(entityId) &&
@@ -602,9 +614,12 @@ export function tickRun(
     key: string,
     rows: readonly TickPressed[],
     follows: Follows,
+    prepared: unknown,
   ) => {
-    const engine = engineOf(request.action) ?? rowEngine(follows);
-    const results = await engine.run({ ...request, key, rows });
+    const half = engineOf(request.action);
+    const results = await (half
+      ? half.run({ ...request, key, rows }, prepared)
+      : rowEngine(follows).run({ ...request, key, rows }));
     const digests = followDigests(follows);
     return {
       results: results.map((result) => ({
@@ -614,17 +629,24 @@ export function tickRun(
       digest: digestOf(request, results, rows, digests),
     };
   };
-  const rehearsed = (
+  const rehearsed = async (
     request: TickRequest,
     rows: readonly TickPressed[],
     follows: Follows,
-  ) =>
-    rehearseConfirmedSteps(
+  ) => {
+    const key = randomUUID();
+    const prepared = await engineOf(request.action)?.prepare?.({
+      ...request,
+      key,
+      rows,
+    });
+    return rehearseConfirmedSteps(
       pool,
       trustedContextForRequestRuntimeView(request.view),
       randomUUID(),
-      () => pressed(request, randomUUID(), rows, follows),
+      () => pressed(request, key, rows, follows, prepared),
     );
+  };
 
   const review = async (request: TickRequest): Promise<TickReview> => {
     if (!(await admitted(request))) return { status: 'withheld' };
@@ -652,6 +674,14 @@ export function tickRun(
       } catch (error) {
         if (error instanceof TickRowsLeft)
           return { status: 'left', left: error.recordIds };
+        if (error instanceof TickFiguresChanged)
+          return {
+            status: 'refused',
+            at: null,
+            error: new TickRefusal(
+              'Something changed while this was worked out. Look again.',
+            ),
+          };
         const refused = refusedAt(error);
         const question = await engineOf(action)?.questionOf?.(
           { ...request, key: randomUUID() },
@@ -778,20 +808,26 @@ export function tickRun(
   ): Promise<TickOutcome> => {
     const { action, rows, view } = request;
     const context = trustedContextForRequestRuntimeView(view);
-    const commit = (
+    const commit = async (
       attempt: string,
       own: readonly TickPressed[],
       follows: Follows,
       read: string | undefined,
-    ) =>
-      commitConfirmedSteps(pool, context, attempt, async () => {
-        const done = await pressed(request, key, own, follows);
+    ) => {
+      const prepared = await engineOf(action)?.prepare?.({
+        ...request,
+        key,
+        rows: own,
+      });
+      return commitConfirmedSteps(pool, context, attempt, async () => {
+        const done = await pressed(request, key, own, follows, prepared);
         // `each` has one result for its one row.
         const now =
           action.together === 'all' ? done.digest : done.results[0]?.digest;
-        if (now !== read) throw new FiguresChanged();
+        if (now !== read) throw new TickFiguresChanged();
         return done.results;
       });
+    };
     if (action.together === 'all') {
       const before = async (): Promise<TickOutcome | null> => {
         const { rows: done, made } = await did(request, key);
@@ -817,7 +853,7 @@ export function tickRun(
           if (first) return first;
           if (error instanceof TickRowsLeft)
             return { status: 'left', left: error.recordIds };
-          if (error instanceof FiguresChanged) return { status: 'changed' };
+          if (error instanceof TickFiguresChanged) return { status: 'changed' };
           const refused = refusedAt(error);
           if (uncertainFailure(refused.error)) return { status: 'unknown' };
           return { status: 'refused', ...refused };
@@ -847,7 +883,7 @@ export function tickRun(
         [row],
         new Map(),
       );
-      if (read !== row.digest) throw new FiguresChanged();
+      if (read !== row.digest) throw new TickFiguresChanged();
       return byItself!.run(row, again, rowKey(key, row.recordId));
     };
     const open: TickPressed[] = [];
@@ -903,7 +939,7 @@ export function tickRun(
         const { error: why } = refusedAt(error);
         if (now === null || uncertainFailure(why)) unknown.push(recordId);
         else if (error instanceof TickRowsLeft) left.push(recordId);
-        else if (error instanceof FiguresChanged) changed.push(recordId);
+        else if (error instanceof TickFiguresChanged) changed.push(recordId);
         else refused.push({ at: { recordId }, error: why });
       }
     }
@@ -939,9 +975,24 @@ export function tickRun(
       rows: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
     ): Promise<ReadonlyMap<string, TickStart | TickRefused>> => {
       const found = new Map<string, TickStart | TickRefused>();
+      if (!action.asks.some(({ own }) => own)) return found;
       const engine = engineRow(action);
-      if (!engine || !action.asks.some(({ own }) => own)) return found;
       const touched = await own({ view, company, action }, rows);
+      const half = engineOf(action);
+      if (half?.starts) {
+        const given = await half.starts(
+          { view, company, action },
+          rows.filter(({ recordId }) => touched.has(recordId)),
+        );
+        for (const [recordId, start] of given)
+          found.set(
+            recordId,
+            start instanceof TickRefusal
+              ? { at: { recordId }, error: start }
+              : start,
+          );
+      }
+      if (!engine) return found;
       for (const row of rows)
         if (touched.has(row.recordId))
           found.set(

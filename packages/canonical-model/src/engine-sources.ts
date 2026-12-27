@@ -202,6 +202,9 @@ export interface EngineSourceDeclaration {
   readonly label: string;
   /** What ONE row is, as a sentence ("One line of a posted entry."). */
   readonly row: string;
+  /** TICK-ACT-1: how its figures come about and what they leave out, for whoever
+   * reads a list over it. */
+  readonly explains?: string;
   readonly columns: readonly EngineColumnDeclaration[];
   /**
    * The column, of kind `record`, that names the record a row stands for: its

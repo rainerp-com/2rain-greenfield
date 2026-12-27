@@ -40,7 +40,7 @@ export const TICK_ACTIONS_OPERATION_READER = 272;
 /** Buttons for ticked rows under one list. */
 export const TICK_ACTIONS_LIMIT = 8;
 /** Fields one button asks for. */
-export const TICK_ASKS_LIMIT = 6;
+export const TICK_ASKS_LIMIT = 8;
 /** Rows of one press, and results that a link makes of them. */
 export const MOST_TICKED = 50;
 export const MOST_TICKED_GROUPS = 10;
@@ -346,55 +346,75 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     );
     if (found?.kind && !found.problem) add(entityId, found.kind, undefined);
   }
-  // The acts of engines that take a record each, as behind its own button.
-  for (const offered of buttonOffers(def).values())
-    for (const { entry, offer } of offered) {
-      const { ticked, button, kind } = entry;
-      const [operationId] = offer.operationIds;
-      if (
-        ticked?.by !== 'row' ||
-        entry.family !== 'engine' ||
-        button.on !== 'record' ||
-        offer.entityId === undefined ||
-        operationId === undefined
-      )
-        continue;
-      const ownAsks = button.asks.flatMap((ask): TickOwnAsk[] =>
-        ask.type === 'lines'
-          ? []
-          : [{ fieldId: ownAskId(ask), label: ask.label, ask }],
-      );
-      if (ownAsks.length < button.asks.length) continue;
-      const contractVersion = layoutDigest({
-        entry: { kind, by: ticked.by, together: ticked.together },
-        version: button.version,
-        entityId: offer.entityId,
-        operationIds: offer.operationIds,
-        asks: ownAsks.map(({ ask }) => [ask.id, ask.type, ask.required]),
-      });
-      of(offer.entityId).entries.push({
-        operationId,
+  // The acts of engines: those that take a record each, as behind its own
+  // button, and those that put rows together and say themselves where they are.
+  const acts = [
+    ...[...buttonOffers(def).values()].flat().flatMap(({ entry, offer }) =>
+      entry.ticked?.by === 'row' &&
+      entry.family === 'engine' &&
+      entry.button.on === 'record'
+        ? [
+            {
+              kind: entry.kind,
+              ticked: entry.ticked,
+              offer,
+              label: entry.button.label,
+              version: entry.button.version,
+              all: entry.button.asks,
+            },
+          ]
+        : [],
+    ),
+    ...Object.values(STEP_CATALOG).flatMap(({ kind, ticked }) =>
+      (ticked?.offered?.(def) ?? []).map((offer) => ({
         kind,
-        ticked,
-        name: button.label,
-        // What it cannot start with is always typed.
-        mustAsk: ownAsks.flatMap(({ fieldId, ask }) =>
-          ask.required && ask.starts === 'empty' ? [fieldId] : [],
-        ),
-        mayAsk: false,
-        ownAsks,
-        contractVersion,
-        same: kind,
-        on: [
-          {
-            entityId: offer.entityId,
-            operationId,
-            contractVersion,
-            operationIds: offer.operationIds,
-          },
-        ],
-      });
-    }
+        ticked: ticked!,
+        offer,
+        label: ticked!.label ?? kind,
+        version: 1,
+        all: ticked!.asks ?? [],
+      })),
+    ),
+  ];
+  for (const { kind, ticked, offer, label, version, all } of acts) {
+    const [operationId] = offer.operationIds;
+    if (offer.entityId === undefined || operationId === undefined) continue;
+    const ownAsks = all.flatMap((ask): TickOwnAsk[] =>
+      ask.type === 'lines'
+        ? []
+        : [{ fieldId: ownAskId(ask), label: ask.label, ask }],
+    );
+    if (ownAsks.length < all.length) continue;
+    const contractVersion = layoutDigest({
+      entry: { kind, by: ticked.by, together: ticked.together },
+      version,
+      entityId: offer.entityId,
+      operationIds: offer.operationIds,
+      asks: ownAsks.map(({ ask }) => [ask.id, ask.type, ask.required]),
+    });
+    of(offer.entityId).entries.push({
+      operationId,
+      kind,
+      ticked,
+      name: label,
+      // What it cannot start with is always typed.
+      mustAsk: ownAsks.flatMap(({ fieldId, ask }) =>
+        ask.required && ask.starts === 'empty' ? [fieldId] : [],
+      ),
+      mayAsk: false,
+      ownAsks,
+      contractVersion,
+      same: kind,
+      on: [
+        {
+          entityId: offer.entityId,
+          operationId,
+          contractVersion,
+          operationIds: offer.operationIds,
+        },
+      ],
+    });
+  }
   return types;
 }
 /** Everything a person could type for these rows, as a form offers it: the
