@@ -131,7 +131,7 @@
     {
       "name": "aba-closed-database",
       "claim": "The database refuses limits nobody opened, whatever the worker says (wider rights).",
-      "file": "db/migrations/0353_role_papers.sql",
+      "file": "db/migrations/0354_role_sends.sql",
       "original": "      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").steps'))",
       "replacement": "      ('approvalAmount',false)",
       "test": {

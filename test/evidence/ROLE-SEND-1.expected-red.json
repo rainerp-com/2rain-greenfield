@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "packet": "ROLE-SEND-1",
+  "entries": [
+    {
+      "name": "role-sends-hidden-by-email",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "Nobody sends by email what their roles do not show them, by the tick or by the right to issue, whatever the page was made to say.",
+      "original": "  IF NOT statement AND platform.paper_kept_from_roles(",
+      "replacement": "  IF NOT statement AND false AND platform.paper_kept_from_roles(",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "a total made of a hidden rate is not sent, by the tick or by the ordinary right",
+          "expected": "a total made of a hidden rate was sent"
+        },
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "own records only: another’s work is not sent",
+          "expected": "another’s work was sent"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-compiled-list",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "What is worked out from a hidden field is hidden with it: the compiled list is asked, not the company’s own words.",
+      "original": "platform.live_role_reads() RETURNS jsonb\nLANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$\n  SELECT coalesce((SELECT north_star_internal.booking_projection(i.tenant_id,i.environment_id,p.release_id,'queryCatalogPayload')->'roleReads'",
+      "replacement": "platform.live_role_reads() RETURNS jsonb\nLANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$\n  SELECT coalesce((SELECT platform.document_app(i.tenant_id,i.environment_id,p.release_id)->'roleReads'",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "a total made of a hidden rate is not sent, by the tick or by the ordinary right",
+          "expected": "a total made of a hidden rate was sent"
+        },
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "own records only: another’s work is not sent",
+          "expected": "another’s work was sent"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-own-records",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "A role that sees only its own records sends no other.",
+      "original": "    IF stored IS NULL OR stored IS DISTINCT FROM (",
+      "replacement": "    IF stored IS NULL OR stored IS NULL AND stored IS DISTINCT FROM (",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "own records only: another’s work is not sent",
+          "expected": "another’s work was sent"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-typed-address",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "By the tick an email goes to the address on the customer’s record and to no typed one.",
+      "original": "    IF args->>'toFieldId' IS NULL THEN RAISE EXCEPTION 'openItem.emailTyped'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "no typed address, on the page or behind it, and no statement",
+          "expected": "a typed address was taken"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-changed-unseen",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "An address the person is not shown is the one that stood when the page was read.",
+      "original": "(args->>'customerRevision') IS DISTINCT FROM platform",
+      "replacement": "false AND (args->>'customerRevision') IS DISTINCT FROM platform",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "the address changed while the page was open: refused, and neither is told",
+          "expected": "the changed address was used"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-limit",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "By the tick a person approves at most five emails in 15 minutes.",
+      "original": "interval '15 minutes') >= 5 THEN",
+      "replacement": "interval '15 minutes') >= 500 THEN",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "a reminder by the tick, and the sixth in 15 minutes waits",
+          "expected": "a sixth email was approved"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-right-of-the-tick",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "By the tick its own right is asked, in the document’s own company, at the yes and at the hand-over; the right to issue does not stand for it.",
+      "original": "jsonb_build_object('byRole',true,'permission',replace(target->'email'->>'entityId',':entity.',':permission.document_send_'),\n    'resource'",
+      "replacement": "jsonb_build_object('byRole',true,\n    'resource'",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "two companies: a role of one sends nothing of the other",
+          "expected": "the right to issue sent it in another company"
+        },
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "the tick taken off counts at once, also after the yes",
+          "expected": "it went after the tick was off"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-address-to-the-passkey",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "Who was not shown the address does not read it where the passkey signs.",
+      "original": "  IF m.to_not_shown THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "where people sign in: the passkey reads no address, and it goes once",
+          "expected": "the passkey told the address"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-address-in-the-history",
+      "file": "packages/postgres-provider/src/document-email.ts",
+      "claim": "Nor in the history of the emails.",
+      "original": "to: address ? row.to_address : null,",
+      "replacement": "to: address ? row.to_address : row.to_address,",
+      "test": {
+        "files": ["test/postgres/role-sends-email.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by email"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "the desk issues 160.00 and sends its email once, to an address it is not shown",
+          "expected": "the history told the address"
+        },
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "where people sign in: the passkey reads no address, and it goes once",
+          "expected": "“Sent” told the address"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-read-and-sign-alone",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "The tick sends links to read and to sign, and none that asks for a yes or no.",
+      "original": "link #>> '{purpose,kind}' IN ('view','sign'),false)",
+      "replacement": "link #>> '{purpose,kind}' IN ('view','sign','decide'),false)",
+      "test": {
+        "files": ["test/postgres/role-sends-links.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by a link"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-links.test.ts",
+          "name": "no link that asks for a yes or no",
+          "expected": "the desk asked for an answer"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-links-ask-the-tick",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "The tick for papers alone sends none, and a link stops when the tick of who sent it is off.",
+      "original": "  SELECT platform.document_granted(co,replace(entity,':entity.',':permission.document_send_'),entity)\n    AND ",
+      "replacement": "  SELECT ",
+      "test": {
+        "files": ["test/postgres/role-sends-links.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by a link"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-links.test.ts",
+          "name": "a link to read: sent, replaced and withdrawn, only of a paper it opens",
+          "expected": "the tick for papers sends them"
+        },
+        {
+          "file": "test/postgres/role-sends-links.test.ts",
+          "name": "taken off: the open link stops, and no other goes",
+          "expected": "the link stayed open"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-withdraws-its-own-kind",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "The tick withdraws only links it may send.",
+      "original": "definition AND platform.contact_by_role(co::text,previous.entity_id,l)\n",
+      "replacement": "definition\n",
+      "test": {
+        "files": ["test/postgres/role-sends-links.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by a link"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-links.test.ts",
+          "name": "no link that asks for a yes or no",
+          "expected": "the desk withdrew an answer link"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-to-whom",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "Who sends a link by the tick reads to whom it goes, or does not send it.",
+      "original": "  IF shown_as IS NULL AND NOT platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links') THEN RETURN NULL; END IF;\n  RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'contactType',binding.contact_type,\n",
+      "replacement": "  RETURN jsonb_build_object('action',action,'issuer',actor,'company',co,'contactType',binding.contact_type,\n",
+      "test": {
+        "files": ["test/postgres/role-sends-links.test.ts"],
+        "namePattern": "a role sends customers the papers it can open, by a link"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-links.test.ts",
+          "name": "a customer whose name it may not see is told so and not sent to",
+          "expected": "sent to somebody whose name is not shown"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-wait-in-sql",
+      "file": "db/migrations/0354_role_sends.sql",
+      "claim": "Sending waits for a yes of its own in the real sign-in, also where papers are open.",
+      "original": "('roleSends',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"sendPapers\")'))",
+      "replacement": "('roleSends',false)",
+      "test": {
+        "files": ["test/postgres/role-choices-role.test.ts"],
+        "namePattern": "a box on a role waits"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-role.test.ts",
+          "name": "a box on a role waits for its own yes, and gives and takes exactly what it says",
+          "expected": "sending came with the papers"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-wait-in-the-worker",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "claim": "The worker that prepares a change waits the same.",
+      "original": "    ...(ticks(change, 'sendPapers') ?",
+      "replacement": "    ...(ticks({}, 'sendPapers') ?",
+      "test": {
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "a role with ticks waits for its own yes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-choices.test.ts",
+          "name": "a role with ticks waits for its own yes where people sign in",
+          "expected": "false !== true"
+        }
+      ]
+    }
+  ]
+}

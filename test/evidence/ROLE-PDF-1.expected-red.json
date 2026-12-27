@@ -225,7 +225,7 @@
     },
     {
       "name": "role-papers-wait-in-sql",
-      "file": "db/migrations/0353_role_papers.sql",
+      "file": "db/migrations/0354_role_sends.sql",
       "claim": "Where people sign in, papers wait for a yes of their own, also where the other ticks are open.",
       "original": "      ('rolePapers',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"makePapers\")'))",
       "replacement": "      ('rolePapers',false)",
@@ -245,8 +245,8 @@
       "name": "role-papers-wait-in-the-worker",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
       "claim": "The worker that prepares a change waits the same.",
-      "original": "    ...(ticksPapers((change as { role?: unknown }).role)\n",
-      "replacement": "    ...(ticksPapers(undefined)\n",
+      "original": "    ...(ticks(change, 'makePapers') ?",
+      "replacement": "    ...(ticks({}, 'makePapers') ?",
       "test": {
         "files": ["test/unit/role-choices.test.ts"],
         "namePattern": "a role with ticks waits for its own yes"

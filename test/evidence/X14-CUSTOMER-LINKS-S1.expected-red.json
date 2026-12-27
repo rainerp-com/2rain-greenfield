@@ -23,7 +23,7 @@
     {
       "name": "x14-field-disclosure",
       "claim": "Withdrawal of a published field’s disclosure permission withholds the exact PDF.",
-      "file": "db/migrations/0349_paper_names.sql",
+      "file": "db/migrations/0354_role_sends.sql",
       "original": "WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId')",
       "replacement": "WHERE false AND NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId')",
       "test": {
@@ -221,8 +221,8 @@
     {
       "name": "x14-activity-authority",
       "claim": "A staff principal with no record authority cannot read the access history.",
-      "file": "db/migrations/0116_customer_link_views.sql",
-      "original": "AND platform.document_fields(co::text,entity,'view') IS NOT NULL AND platform.document_record_revision(i.tenant_id,",
+      "file": "db/migrations/0354_role_sends.sql",
+      "original": "AND (platform.document_fields(co::text,entity,'view') IS NOT NULL OR platform.paper_sender(co::text,entity)) AND platform.document_record_revision(i.tenant_id,",
       "replacement": "AND platform.document_record_revision(i.tenant_id,",
       "test": {
         "files": ["test/postgres/customer-link-views.test.ts"],
@@ -239,7 +239,7 @@
     {
       "name": "x14-active-predecessor",
       "claim": "An invitation can replace only a predecessor still valid under its original release fence.",
-      "file": "db/migrations/0130_contract_signatures.sql",
+      "file": "db/migrations/0354_role_sends.sql",
       "original": "ELSIF action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
       "replacement": "ELSIF false AND action='reissue' AND (platform.contact_live_grant(prior,epoch,a.account_id)).grant_id IS NULL",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "x14-same-id-company",
       "claim": "Activity on equal job IDs remains company-specific.",
-      "file": "db/migrations/0116_customer_link_views.sql",
+      "file": "db/migrations/0354_role_sends.sql",
       "original": "WHERE (ev.company_id,ev.entity_id,ev.record_id)=(co,entity,record_key)",
       "replacement": "WHERE co IS NOT NULL AND (ev.entity_id,ev.record_id)=(entity,record_key)",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "x14-restored-credential",
       "claim": "A restored credential cannot authorize a fresh invitation.",
-      "file": "db/migrations/0130_contract_signatures.sql",
+      "file": "db/migrations/0354_role_sends.sql",
       "original": "WHERE k.restore_generation=epoch AND (k.tenant_id",
       "replacement": "WHERE (k.tenant_id",
       "test": {

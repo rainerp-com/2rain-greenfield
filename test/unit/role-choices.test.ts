@@ -13,6 +13,7 @@ import {
   ROLE_CHOICES,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
+  ROLE_SENDS_OPERATION_READER,
   VersionedNormalizedApplicationPackageSchema,
   normalizeApplicationPackage,
   postingOperationReaderFloors,
@@ -128,6 +129,13 @@ test('a tick brings only its own grants, over what the same role reads', () => {
     [`${ns}permission.document_paper_sales_order`],
     'the tick for papers brings more than papers of what the role reads',
   );
+  assert.deepEqual(
+    grants(['makePapers', 'sendPapers'], [read('sales_order')]).filter(
+      (id) => !id.includes(':permission.document_paper_'),
+    ),
+    [`${ns}permission.document_send_sales_order`],
+    'the tick for sending brings more than papers of what the role reads',
+  );
   const figures = grants(['reportFigures'], [read('item'), read('shipment')]);
   assert.ok(figures.length > 5);
   for (const id of figures) {
@@ -207,6 +215,16 @@ test('a role stores its ticks sorted, and a role without them keeps its bytes', 
       normalizeApplicationPackage(papers.authored),
     )[0],
     ROLE_PAPERS_OPERATION_READER,
+  );
+  const sends = applyCustomizationPatches(authored, [
+    changeOf(compose(['makePapers', 'sendPapers'])),
+  ]);
+  assert.ok(sends.status === 'applied', JSON.stringify(sends));
+  assert.equal(
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(sends.authored),
+    )[0],
+    ROLE_SENDS_OPERATION_READER,
   );
   // Said again, it is no change; "all rights" cannot carry one.
   assert.equal(
@@ -332,6 +350,16 @@ test('a role with ticks waits for its own yes where people sign in', () => {
   assert.equal(partWaits(papers, openedKinds(['rolePapers'])), true);
   assert.equal(
     partWaits(papers, openedKinds(['roleChoices', 'rolePapers'])),
+    false,
+  );
+  // ROLE-SEND-1: and so does sending them.
+  const sends = changeOf(compose(['makePapers', 'sendPapers']));
+  assert.equal(
+    partWaits(sends, openedKinds(['roleChoices', 'rolePapers'])),
+    true,
+  );
+  assert.equal(
+    partWaits(sends, openedKinds(['roleChoices', 'rolePapers', 'roleSends'])),
     false,
   );
 });

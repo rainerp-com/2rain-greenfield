@@ -42,7 +42,10 @@ import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/sr
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import { GOODS_MARK_OPERATION_READER } from '../../packages/canonical-model/src/ledger-dimension.js';
-import { ROLE_PAPERS_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
+import {
+  ROLE_PAPERS_OPERATION_READER,
+  ROLE_SENDS_OPERATION_READER,
+} from '../../packages/canonical-model/src/role-choices.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -377,6 +380,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BOOKING_KIND_OPERATION_READER,
     // ROLE-PDF-1, in the family of operations.
     ROLE_PAPERS_OPERATION_READER,
+    // ROLE-SEND-1, the same family.
+    ROLE_SENDS_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

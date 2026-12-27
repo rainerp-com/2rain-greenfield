@@ -1,4 +1,4 @@
-// postgres-suite: postgres-219 (estimate 120 s)
+// postgres-suite: postgres-596 (estimate 120 s)
 /**
  * ROLE-SEND-1 on PostgreSQL: "May send customers the papers it can open" by
  * email. The desk issues an invoice of 160.00 and sends it once, to the
@@ -338,6 +338,7 @@ test(
             assert.equal(
               await atTheDatabase({ ...told, to: 'elsewhere@else.example' }),
               'openItem.emailTyped',
+              'a typed address was taken',
             );
             assert.equal(
               await atTheDatabase({
@@ -390,6 +391,7 @@ test(
             const { shown } = await review(at);
             await readdress(whom, 'two@cedar.example');
             const answer = await press(at, 'confirm', shown);
+            assert.equal(answer.status, 422, 'the changed address was used');
             refused(answer, /The customer’s record changed after you opened/u);
             assert.ok(!answer.html.includes('cedar.example'));
             const none = await customer('Dune Works', null);
@@ -540,6 +542,7 @@ test(
             assert.equal(
               await atTheDatabase(asked),
               'openItem.emailNotPermitted',
+              'the right to issue sent it in another company',
             );
             await hold(WORKS, TICKS, { key: 'desk', may, at: otherId });
             assert.equal(await atTheDatabase(asked), 'approved');
@@ -620,10 +623,9 @@ test(
                 303,
               );
             const sixth = await issued('6');
-            refused(
-              await send(w.path('fee_note', sixth)),
-              /You approved five emails in the last 15 minutes/u,
-            );
+            const more = await send(w.path('fee_note', sixth));
+            assert.equal(more.status, 422, 'a sixth email was approved');
+            refused(more, /You approved five emails in the last 15 minutes/u);
             assert.deepEqual(await w.outbox(sixth), []);
             await w.work(sender);
           },
@@ -664,7 +666,10 @@ test(
                 'it went without its passkey',
               );
               const terms = await signer.review(COMPANY, email!.id);
-              assert.ok(!JSON.stringify(terms).includes(OFFICE));
+              assert.ok(
+                !JSON.stringify(terms).includes(OFFICE),
+                'the passkey told the address',
+              );
               assert.match(
                 terms.label!,
                 /^Send Fee note PDF FN-\d+\.pdf to Brightwater Farm, the email address on the customer’s record, which you may not see$/u,

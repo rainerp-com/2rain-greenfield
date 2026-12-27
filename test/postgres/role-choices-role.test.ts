@@ -142,6 +142,21 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         assert.equal(await waits(), true, 'papers came with the other ticks');
         await setStaffPart(f, 'open-kinds', 'rolePapers');
         assert.equal(await waits(), false);
+        // ROLE-SEND-1: and the one for sending them for another.
+        assert.ok(
+          !(await visit(builder)).html.includes(ROLE_CHOICE_LABELS.sendPapers),
+        );
+        const sendsWait = async () =>
+          (
+            await pool.query<{ waits: boolean }>(
+              `SELECT north_star_internal.staff_part_waits($1,$2,
+                 '{"kind":"saveStaffRole","role":{"choices":["makePapers","sendPapers"]}}') AS waits`,
+              [tenantId, environmentId],
+            )
+          ).rows[0]!.waits;
+        assert.equal(await sendsWait(), true, 'sending came with the papers');
+        await setStaffPart(f, 'open-kinds', 'roleSends');
+        assert.equal(await sendsWait(), false);
         const opened = (await visit(builder)).html;
         for (const label of Object.values(ROLE_CHOICE_LABELS))
           assert.ok(opened.includes(label), label);

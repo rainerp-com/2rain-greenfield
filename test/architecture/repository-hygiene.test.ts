@@ -457,6 +457,7 @@ const suiteDefinitions = [
       'test/unit/role-choices.test.ts',
       'test/unit/role-papers.test.ts',
       'test/unit/role-reads.test.ts',
+      'test/unit/role-sends.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',
       'test/unit/sales-tax-form.test.ts',
