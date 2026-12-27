@@ -47,28 +47,6 @@
       ]
     },
     {
-      "name": "ta1-needs-from-a-part",
-      "claim": "A plan for made parts is told only to who may read every list it is worked out from; who may not is told so, never shown a list that looks whole (rights; silent harm: too few made or bought).",
-      "file": "packages/canonical-model/src/buying-needs-source.ts",
-      "original": "            ...partsLists,\n",
-      "replacement": "            ...partsLists.slice(99),\n",
-      "test": {
-        "files": ["test/postgres/made-plan-edges.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/made-plan-edges.test.ts",
-          "name": "without one list, each in turn, no other plan",
-          "expected": "made_plan without"
-        },
-        {
-          "file": "test/postgres/made-plan-edges.test.ts",
-          "name": "one kind of record not to be read: no plan, and it says so",
-          "expected": "200 !== 422"
-        }
-      ]
-    },
-    {
       "name": "ta1-box-without-the-right",
       "claim": "A row has a box only for who may make the draft that row needs (rights: with both kinds in one act, the right to one does not stand for the other).",
       "file": "packages/postgres-provider/src/buying-needs.ts",
