@@ -356,7 +356,7 @@
     {
       "name": "count-books-ledger-line",
       "claim": "The books are checked line by line: a difference that stands on another kind of account is found. The mutant compares the amount only.",
-      "file": "db/migrations/0363_company_moves.sql",
+      "file": "db/migrations/0364_company_moves.sql",
       "original": "(x.role_id,x.side,x.amount)=(coalesce((SELECT z.role FROM north_star_internal.stock_company_move_counter(c,f.transaction_id) z),\n          CASE WHEN north_star_internal.stock_opening_booked(c,f.transaction_id)\n          THEN 'northstar.ledger:role.opening_balance' ELSE 'northstar.ledger:role.stock_differences' END),CASE",
       "replacement": "(x.side,x.amount)=(CASE",
       "test": {
