@@ -4,7 +4,7 @@
 
 Status: BUILT
 CI tier: pull request
-Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279` (d1d391b08), with BUTTON-ACTS-1 (68f899dfe with a5dc4abd3, contract 3 and point 49; BATCH-281 below it) merged in: **it cannot join without them.** Critical: money and two companies. No new role, permission, ledger role, account, posting or tax rule.
+Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279` (d1d391b08), with BUTTON-ACTS-1 (95fe029f6, contract 3 with points 49 to 52; BATCH-281 below it) merged in: **it cannot join without them.** Critical: money and two companies. No new role, permission, ledger role, account, posting or tax rule.
 
 ## Questions
 - **Owner (A):** may a person who holds only the buying company read that the invoice was voided or credited? Until the answer: no, only who holds both.
@@ -24,7 +24,7 @@ Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279` (d1d391b08), with BUTTON-
 |---|---|
 | Button and `STEP_CATALOG` | used; two entries. A record an act names may carry its own company, so its link opens there (same text as INTERCO-STOCK-1) |
 | Button that makes a record (`documentGenerations`) | left: it makes a record in the SAME company, from a link, and has no second company, no read rights of the other side, no tax stop |
-| `declareOwnCompanyBills` | new, because nothing says which invoice type becomes which bill type and which cells go where. It turns the engine on; the two buttons it brings are written into the change when it is drafted (the shared `engine-button-draft.ts`, which now takes several record types for one change), and only copied afterwards |
+| `declareOwnCompanyBills` | new, because nothing says which invoice type becomes which bill type and which cells go where. It turns the engine on; the two buttons it brings are written into the change when it is drafted (the shared `brings` of a change kind, widened here to several record types), and only copied afterwards |
 
 ## How
 1. **Who is who** is said by a person, never guessed; one record for one company in one set of books; a naming made meanwhile is not overwritten.
@@ -46,12 +46,13 @@ Migrations 0379 (`companies_taxed`, the same bytes as in INTERCO-STOCK-1: keep o
 
 ## Proof
 On this tree. **The figures**, by hand: 314.00 = 200.00 + 114.00, owed on both sides and 0.00 together; paid on both; a credit of 114.00 is told with both papers until the other company enters its own, then 200.00 on both. On types a company made up in another trade, which no code names (Berth charge into Harbour cost): 96.00 + 7.50 by the engine, 64.00 by its button, on its pages.
-- PostgreSQL: `own-company-bills` 21, `-match` 8, `-again` 18, `-published` 1. Shared drafting: step-buttons-clicks 8, own-numbering-clicks 6, parts-by-section-button 9. With 281, before contract 3: companies-taxed 1, merge-records 15, docgen-raise 27, open-accounts 22, opening-bills 18. Before 281: ledger-intercompany 12, its gateway 10.
-- Controls: 15 entries, each red and restored with the runner at 7a119ec79 (since then only point 49 in the shared path): once, replaced, tax, currency, compared, digest, links whole, pairs more, list ends, other papers, right to create, right to name, naming changed, other company not told, merge.
-- Quick: typecheck, lint, format, regen-shared, schema picture (380 migrations), expected-red validate; customization-upgrade 144, step-buttons 26, kind 8, words 6, company rule 18, descriptors 244, parity 50, language ledger 24, staff kinds 12, part pairs 115 and four of its ten large files 646 (all ten green before contract 3; this part with every other, none refused). The pins of customer B grew by this kind's own words only (compared as text).
+- PostgreSQL: `own-company-bills` 21, `-match` 8, `-again` 18, `-published` 1. Shared drafting: step-buttons-clicks 6 of 8 (below), own-numbering-clicks 6, parts-by-section-button 9. With 281, before contract 3: companies-taxed 1, merge-records 15, docgen-raise 27, open-accounts 22, opening-bills 18. Before 281: ledger-intercompany 12, its gateway 10.
+- Controls: 15 entries, each red and restored with the runner at 7a119ec79 (since then points 49 to 52 of the shared path, and how the part names its acts): once, replaced, tax, currency, compared, digest, links whole, pairs more, list ends, other papers, right to create, right to name, naming changed, other company not told, merge.
+- Quick: typecheck, lint, format, regen-shared, schema picture (380 migrations), expected-red validate; customization-upgrade 144, step-buttons 27, kind 8, words 6, company rule 18, descriptors 244, parity 50, language ledger 24, staff kinds 12, part pairs 115 and four of its ten large files 646 (all ten green before contract 3; this part with every other, none refused). The pins of customer B grew by this kind's own words only (compared as text).
 - 200 links on this machine: `pairs` 0.2 s, `owedOnDay` 0.2 s.
 
 ## Not held, not run
+- **Red, and not mine:** `step-buttons-clicks` "its button is added in one press" fails the same on BUTTON-ACTS-1's own head 95fe029f6: the test looks for a label that begins with "Glaze jars", and the page writes a space before it. To cure there.
 - Not run here: the whole suites (GitHub). `repository-hygiene` one test: needs a real Docker. `link-start` 1 was red on the base too (`declareClockStart`).
 - No control of its own, because two walls hold it: reading the invoice and the bill (provider and database); two presses at one moment (lock, buyer's row, unique index).
 - The test rows "assessed at 0.00", "registered" and "total above its lines" are written past the forms.
