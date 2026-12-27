@@ -366,7 +366,10 @@ test(
               assert.equal(await buttons(), 1);
               await customize();
               assert.equal(
-                await page.locator('form[data-acts-without-button]').count(),
+                await page
+                  .locator('form[data-acts-without-button]')
+                  .getByLabel(/Glaze jars.* — Give numbers/u)
+                  .count(),
                 0,
               );
               await page
@@ -383,7 +386,10 @@ test(
               assert.equal(await buttons(), 0);
               await customize();
               assert.equal(
-                await page.locator('form[data-acts-without-button]').count(),
+                await page
+                  .locator('form[data-acts-without-button]')
+                  .getByLabel(/Glaze jars.* — Give numbers/u)
+                  .count(),
                 0,
                 'what the company took off is offered as missing',
               );

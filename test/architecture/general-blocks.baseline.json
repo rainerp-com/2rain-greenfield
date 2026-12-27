@@ -33,12 +33,12 @@
       "${escapeHtml(entityLabel(context.surface))}": 1,
       "${escapeHtml(label)}": 1,
       "${escapeHtml(title)}": 10,
-      "${title}": 4,
       "' +": 1,
       "Due": 1,
       "Late": 1,
       "Reminders to send": 1,
-      "Send this email?": 1
+      "Send this email?": 1,
+      "${title}": 2
     },
     "apps/web/src/customize-screen.ts": {
       "${escapeHtml(`Calculate a field of ${target.label}`)}": 1,
@@ -95,7 +95,6 @@
       "Clock in": 1,
       "Confirm ${escapeHtml(label)}": 1,
       "Confirm ${escapeHtml(operation.label)}": 1,
-      "Correct time": 1,
       "Held money not used": 1,
       "Issue unavailable": 1,
       "Journals that repeat": 1,
@@ -127,7 +126,9 @@
       "Use these dates": 1
     }
   },
-  "general": {},
+  "general": {
+    "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts"
+  },
   "handMadePages": {
     "BOOKS": {
       "page": "Journals that repeat, Pay several bills, Cash flow statement",
@@ -180,18 +181,6 @@
     "BUDGET_PASTE_PARAMETER": {
       "page": "Paste rows of a budget",
       "replacedBy": "IMPORT-BOOKS-1"
-    },
-    "GIVE_NUMBERS_PARAMETER": {
-      "page": "Give numbers",
-      "replacedBy": "BUTTON-ACTS-1"
-    },
-    "'correctTime'": {
-      "page": "Correct time",
-      "replacedBy": "BUTTON-ACTS-1"
-    },
-    "LINE_MOVE_PARAMETER": {
-      "page": "Move a line",
-      "replacedBy": "BUTTON-ACTS-1"
     },
     "OPEN_ACCOUNTS_PARAMETER": {
       "page": "Who owes us, What we owe",
@@ -421,9 +410,7 @@
     "apps/web/src/calendar.ts#*",
     "apps/web/src/daily-stock.ts#*",
     "apps/web/src/due-again.ts#*",
-    "apps/web/src/give-numbers.ts#*",
     "apps/web/src/grouped-report.ts#*",
-    "apps/web/src/line-cost-move.ts#*",
     "apps/web/src/link-change.ts#*",
     "apps/web/src/list-declaration.ts#*",
     "apps/web/src/map-view.ts#*",
@@ -466,6 +453,7 @@
     "declare-monthly-books.ts": "stood on 27 December 2026",
     "declare-numbering.ts": "stood on 27 December 2026",
     "declare-ordered-cost.ts": "stood on 27 December 2026",
+    "declare-own-company-bills.ts": "turns on an engine and says what it copies; its buttons are the button block (INTERCO-BILL-1)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",
     "declare-result-mark.ts": "stood on 27 December 2026",

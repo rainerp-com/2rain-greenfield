@@ -43,6 +43,9 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   file_import_records:
     'which file a record came from; what happened with it since is asked',
   file_import_returns: 'an archive, which leaves its own change',
+  intercompany_bills: AMOUNTS,
+  intercompany_parties:
+    'which of the own companies a customer or supplier is; a record that was removed stands for none any more',
   inventory_document_grants: 'a yes to a posting; the movement is asked',
   labour_rate_lines: 'the pay of a worker, not of a record that is made',
   ledger_journal_repeat_drafts: POSTED,

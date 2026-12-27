@@ -165,3 +165,9 @@ test('a message that says itself what happened keeps its words; only general wor
     />Not done<.*This stock is booked/u,
   );
 });
+
+test('BATCH-282: a step of which it is not known whether it was done is never said to have done nothing', () => {
+  const said = refusalWords(new Error('step.notKnown'));
+  assert.equal(said?.certain, false);
+  assert.match(said!.sentence, /not known yet whether this was done/u);
+});
