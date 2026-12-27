@@ -441,7 +441,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
     ENGINE_ACTION_SURFACE_READER,
     TICK_ACTIONS_OPERATION_READER,
-  ];
+  ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,
     OPERATION_READER_RUNGS,

@@ -115,29 +115,34 @@ test('the parts that are offered, and what the approver reads of a cash flow sta
   assert.match(words[0]!, /A move between own accounts counts nowhere/u);
 });
 
-test('TICK-ACT-1: a payment run published before is applied again as the button under the list of its bills', () => {
+test('TICK-ACT-1: a payment run published before is replayed byte for byte, does nothing and is only taken off', () => {
   const run = (show: boolean): Json => ({
     kind: 'declareMonthlyBooks',
     part: 'paymentRun',
     entity: PAYMENT_TYPE,
     show,
   });
+  const plain = booksAuthored([supplierTypes()]);
   const on = booksAuthored([supplierTypes(), run(true)]);
-  assert.equal(on.monthlyBooks, undefined);
-  assert.deepEqual(
-    bindTickActions(on).map((one) => [
-      one.surfaceId,
-      one.button,
-      one.kind,
-      one.together,
-    ]),
-    [['northstar.app:surface.custom_office_bill_list', 'Pay', 'settle', 'all']],
-  );
-  assert.deepEqual(booksAuthored([supplierTypes(), run(true)]), on);
+  // The design as it was stored before, and nothing of today's catalogue in it.
+  assert.deepEqual(on, {
+    ...plain,
+    monthlyBooks: [{ part: 'paymentRun', entityId: PAYMENT_TYPE }],
+  });
   assert.deepEqual(
     booksAuthored([supplierTypes(), run(true), run(false)]),
-    booksAuthored([supplierTypes()]),
+    plain,
   );
+  assert.deepEqual(bindTickActions(normal(on)), []);
+  const offered = (authored: Json) =>
+    customization
+      .changeKindOffers(
+        monthlyBooksKind,
+        customization.customizationTargets(normal(authored)),
+      )
+      .some((one) => (one as MonthlyBooksOffer).part === 'paymentRun');
+  assert.equal(offered(plain), false);
+  assert.equal(offered(on), true);
 });
 
 test('it is closed where people sign in, by its kind and by its pages', () => {

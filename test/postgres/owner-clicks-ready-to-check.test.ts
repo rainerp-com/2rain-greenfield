@@ -214,7 +214,6 @@ test('REPEAT-BILL-1: an owner prepares what is due, checks it and issues it, by 
           assert.match(await o.text(), /No owner has switched it on yet/u);
           await o.sidebar('Ready to check');
           assert.match(await o.text(), /0 matching/u);
-          await o.sidebar('Rental invoice');
           await o.press('Prepare what is due');
           assert.match(await o.text(), /Nothing is issued or sent/u);
           await o.press('Prepare what is due');

@@ -283,15 +283,19 @@ test('a list over an engine only this test knows', async (t) => {
         source: MONEY_OUT,
         totals: [OUT.left],
       });
-      assert.deepEqual(listCoverage!.totals, [
-        {
-          fieldId: OUT.left,
-          sums: [
-            { in: 'CAD', value: '250' },
-            { in: 'USD', value: '99.5' },
-          ],
-        },
-      ]);
+      assert.deepEqual(
+        listCoverage!.totals,
+        [
+          {
+            fieldId: OUT.left,
+            sums: [
+              { in: 'CAD', value: '250' },
+              { in: 'USD', value: '99.5' },
+            ],
+          },
+        ],
+        'two currencies stand in one sum',
+      );
     });
 
     await t.test(
@@ -374,7 +378,11 @@ test('a list over an engine only this test knows', async (t) => {
           w.ben.actor,
         );
         assert.equal(status, 200, words(body).slice(0, 300));
-        assert.deepEqual(named(body), ['Roller']);
+        assert.deepEqual(
+          named(body),
+          ['Roller'],
+          'rows of a list that is not theirs',
+        );
         assert.match(
           words(body),
           /Something else can be on this list too, but it is not shown/u,

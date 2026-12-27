@@ -1,3 +1,4 @@
+import type { EnginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import type { HeldRole } from '../../canonical-model/src/role-reads.js';
 import { recordWriterHost } from './record-writer-host.js';
 import {
@@ -305,6 +306,9 @@ export interface FormerStart {
 export interface LoadedRequestRuntimeDefinition {
   /** Absent when there is none. */
   readonly formerStarts?: readonly FormerStart[];
+  /** SMART-LIST-1: what engines declare of its lists today; absent when none
+   * uses one. */
+  readonly engines?: EnginesInUse;
   readonly environmentId: string;
   readonly pointer: {
     readonly fence: number;
@@ -451,6 +455,8 @@ export interface CurrentPolicyGateway {
 export interface RequestRuntimeView {
   /** See `LoadedRequestRuntimeDefinition`. */
   readonly formerStarts?: readonly FormerStart[];
+  /** See `LoadedRequestRuntimeDefinition`. */
+  readonly engines?: EnginesInUse;
   readonly entryPolicyVersion: string;
   readonly environmentId: string;
   readonly pointer: {
@@ -1235,6 +1241,7 @@ function constructRequestRuntimeView(
     ...(definition.formerStarts?.length
       ? { formerStarts: definition.formerStarts }
       : {}),
+    ...(definition.engines ? { engines: definition.engines } : {}),
     entryPolicyVersion: policyEvidence.policyVersion,
     environmentId: context.environmentId,
     pointer: Object.freeze({ ...definition.pointer }),

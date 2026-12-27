@@ -170,8 +170,14 @@ import {
   RECORD_TEMPLATE_OPERATION_READER,
 } from '@north-star/canonical-model';
 import { recordTemplateDeclarationProblem } from './record-template-admission.js';
-import { billingReleaseMismatch } from '../../canonical-model/src/billing.js';
-import { surfacesShowTotals } from '../../canonical-model/src/surface-list.js';
+import {
+  billingReleaseMismatch,
+  RUNNING_CHARGE_SURFACE_READER,
+} from '../../canonical-model/src/billing.js';
+import {
+  listNeedsRunningChargeReader,
+  surfacesShowTotals,
+} from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   popupDeclarationProblem,
@@ -881,6 +887,23 @@ function verifyCompiledRelease(
     throw integrity(
       'LIST_FILTER_READER_MISMATCH',
       'The list-filter declaration and surface reader floor disagree.',
+    );
+  // RUNNING-CHARGE: a running charge column needs the reader that reads it.
+  const hasRunningCharge =
+    isRecord(layoutDefinition) &&
+    Array.isArray(layoutDefinition.surfaces) &&
+    layoutDefinition.surfaces.some(
+      (surface: unknown) =>
+        isRecord(surface) && listNeedsRunningChargeReader(surface.list),
+    );
+  if (
+    hasRunningCharge
+      ? surfaceFloor < RUNNING_CHARGE_SURFACE_READER
+      : surfaceFloor === RUNNING_CHARGE_SURFACE_READER
+  )
+    throw integrity(
+      'RUNNING_CHARGE_READER_MISMATCH',
+      'The running charge declaration and surface reader floor disagree.',
     );
   // TOTALS-SHOWN-1: a shown total needs the reader that reads it.
   const showsTotals =

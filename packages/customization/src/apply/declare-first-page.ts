@@ -30,7 +30,11 @@ export function applyFirstPage(
   const parts = patch.parts.map((value) => choices.get(value));
   const unknown = parts.indexOf(undefined);
   if (unknown >= 0)
-    return refuse(`Choose a listed part (${patch.parts[unknown]!}).`);
+    return refuse(
+      patch.parts[unknown] === 'late'
+        ? 'Nothing says by when a stage must be done yet. Add “When a stage is late” first.'
+        : `Choose a listed part (${patch.parts[unknown]!}).`,
+    );
   if (new Set(patch.parts).size !== patch.parts.length)
     return refuse('Choose each part once.');
   if (

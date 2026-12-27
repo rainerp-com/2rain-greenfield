@@ -9,6 +9,7 @@ import {
   conditionProblem,
   conditionReads,
   type BoundCondition,
+  type Condition,
   type ConditionCurrency,
   type ConditionValue,
 } from './condition.js';
@@ -225,8 +226,9 @@ export function listConditionValues(
   model: Model,
   entityId: string,
   columns: Columns,
-  /** Of this very design, asked once by whoever looks at it. */
-  catalogue: Pick<EngineCatalogue, 'figuresOf'>,
+  /** Of this very design, asked once by whoever looks at it; without it only
+   * what the design itself holds. */
+  catalogue?: Pick<EngineCatalogue, 'figuresOf'>,
   any: (linkedEntityId: string) => boolean = () => false,
 ): readonly ConditionValue[] {
   const own = valuesOf(model, entityId).map(
@@ -285,7 +287,7 @@ export function listConditionValues(
             }))),
     ];
   });
-  const figures = (catalogue.figuresOf.get(entityId) ?? []).flatMap(
+  const figures = (catalogue?.figuresOf.get(entityId) ?? []).flatMap(
     ({ figureId, label, value, known }) =>
       known === 'every'
         ? engineColumnValues([{ columnId: figureId, label, value }])
@@ -361,6 +363,44 @@ export function listConditionProblem(
     JSON.stringify(bound)
     ? null
     : 'A condition is stored with the currencies and links it rests on.';
+}
+
+/**
+ * What a stored condition says of the design's own fields and links, without the
+ * terms that go by a value of an engine; null when nothing else is left. Those
+ * were judged when the change was drafted: an engine that declares something
+ * else today must never make a stored design invalid.
+ */
+export function ofTheDesign(bound: BoundCondition): BoundCondition | null {
+  const engine = new Set<string>();
+  const kept = (one: Condition): Condition | null => {
+    switch (one.kind) {
+      case 'all':
+      case 'any': {
+        const terms = one.terms.flatMap((term) => kept(term) ?? []);
+        return terms.length > 1 ? { ...one, terms } : (terms[0] ?? null);
+      }
+      case 'not': {
+        const term = kept(one.term);
+        return term && { ...one, term };
+      }
+      default: {
+        const read = conditionReads(one).flatMap((operand) =>
+          operand.kind === 'engine' ? [operand.valueId] : [],
+        );
+        read.forEach((id) => engine.add(id));
+        return read.length ? null : one;
+      }
+    }
+  };
+  const where = kept(bound.where);
+  if (!where) return null;
+  const currencies = bound.currencies?.filter(({ of }) => !engine.has(of));
+  return {
+    where,
+    ...(currencies?.length && { currencies }),
+    ...(bound.links && { links: bound.links }),
+  };
 }
 
 /** What an approver is told beside the words. */

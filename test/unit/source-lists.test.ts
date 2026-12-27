@@ -31,14 +31,30 @@ import {
 import { rowsOfCondition } from '../../packages/customization/src/condition-draft.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { patch } from '../helpers/line-host-fixture.js';
-import { MONEY_OUT, OUT, OUT_PARTS } from '../helpers/money-out-engine.js';
+import {
+  BILL_LATE,
+  MONEY_OUT,
+  OUT,
+  OUT_PARTS,
+} from '../helpers/money-out-engine.js';
+import {
+  compilePresentation,
+  evaluableTones,
+  presentRow,
+} from '../../packages/canonical-model/src/surface-presentation.js';
+import {
+  presentationMember,
+  presentationTargets,
+} from '../../packages/customization/src/presentation-revision.js';
 import {
   all,
   any,
   at,
   authoredWith,
+  BILL,
   compare,
   empty,
+  listOf,
   number,
   today,
 } from '../helpers/view-condition-fixture.js';
@@ -474,4 +490,85 @@ test('a cell opens a page of the staff sign-in, and no other address', () => {
     assert.deepEqual(said(wrong, origin), [null, null], wrong);
   // Nothing goes by it.
   assert.equal(knownForAll(column), false);
+});
+
+test('a colour goes by a value of the engine, on its own list and beside records', () => {
+  const BILLS = listOf(BILL);
+  const base = applied(listing, {
+    kind: 'saveListView',
+    surface: BILLS,
+    label: 'With days late',
+    columns: [at(`list_column.${BILL}_list_name`), BILL_LATE],
+    sort: [],
+    filters: [],
+  });
+  const targets = () =>
+    presentationTargets(
+      definition(base) as unknown as Parameters<typeof presentationTargets>[0],
+      () => engineCatalogue(definition(base)),
+    );
+  const rule = (surface: string, fieldId: string, more: Json = {}) => ({
+    kind: 'addPresentationRevision',
+    surface,
+    tones: [
+      {
+        target: 'row',
+        fieldId,
+        operator: 'greaterThan',
+        compareTo: { value: '30' },
+        tone: 'attention',
+        reason: 'More than 30 days late',
+        ...more,
+      },
+    ],
+  });
+  const operands = (surface: string) =>
+    targets()
+      .find(({ surfaceId }) => surfaceId === surface)!
+      .operands.map(({ label }) => label);
+  // The rows are the engine's, so no field of a record is offered for them; an
+  // amount in the currency of each row has no one amount to compare with.
+  assert.deepEqual(operands(LIST), [
+    'Name',
+    'What it is',
+    'Due',
+    'Days late',
+    'Currency',
+    'Asked for',
+    'In words',
+  ]);
+  assert.ok(operands(BILLS).includes('Days late'));
+  for (const [surface, fieldId] of [
+    [LIST, OUT.late],
+    [BILLS, BILL_LATE],
+  ] as const) {
+    const member = presentationMember(targets(), rule(surface, fieldId));
+    const def = definition(applied(base, member as never)) as never;
+    const tones = evaluableTones(
+      compilePresentation(
+        def,
+        (def as { surfaces: Json[] }).surfaces.find(
+          ({ surfaceId }) => surfaceId === surface,
+        )!,
+      ),
+    );
+    const judged = (late: string | null | undefined) =>
+      presentRow(tones, late === undefined ? {} : { [fieldId]: late }).row
+        ?.reason;
+    assert.deepEqual(
+      ['31', '30', null, undefined].map(judged),
+      ['More than 30 days late', undefined, undefined, undefined],
+      surface,
+    );
+  }
+  // A choice is said by its label, a yes or no by its word.
+  const [asked] = presentationMember(
+    targets(),
+    rule(LIST, OUT.asked, { operator: 'equal', compareTo: { value: 'Yes' } }),
+  ).toneRules;
+  assert.match(JSON.stringify(asked), /"value":"true"/u);
+  assert.throws(
+    () => presentationMember(targets(), rule(LIST, OUT.left)),
+    /Money still|listed|value/u,
+  );
 });

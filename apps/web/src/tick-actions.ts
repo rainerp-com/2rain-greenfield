@@ -130,6 +130,9 @@ const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 const heading = (title: string) =>
   `<header class="surface-heading"><div><h1>${h(title)}</h1></div></header>`;
+/** What the button really does, in the platform's words beside the company's. */
+const really = ({ button, does, says }: CompiledTickAction) =>
+  `<p data-tick-does>${h(`${tickButtonKey(does) === tickButtonKey(button) ? '' : `“${does}”. `}${says}`)}</p>`;
 const panel = (title: string, body: string, role?: 'alert' | 'status') =>
   `<section class="panel" aria-label="${h(title)}"${role ? ` role="${role}"` : ''}><h2>${h(title)}</h2>${body}</section>`;
 const listed = (lines: readonly string[]) =>
@@ -424,7 +427,7 @@ export async function tickPages(
       ...extra.filter((one) => !questions.some((q) => q.name === one.name)),
     ];
     return host.shell(
-      `${heading(action.button)}${problems.length || gone.length ? panel('Read this first', listed([...gone, ...problems].map(h)), 'alert') : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
+      `${heading(action.button)}${really(action)}${problems.length || gone.length ? panel('Read this first', listed([...gone, ...problems].map(h)), 'alert') : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
         once.length || all.length
           ? panel(
               'For all ticked rows',
@@ -597,7 +600,7 @@ export async function tickPages(
     const figures = figureTotals(host, action, rows, counted);
     const total = totalWords(amounts.length ? amounts : figures.amounts);
     return host.shell(
-      `${heading(action.button)}${outPanel}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
+      `${heading(action.button)}${really(action)}${outPanel}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
         amounts.length
           ? totalsTable(draw, amounts)
           : totalsTable(draw, figures.amounts) +
@@ -632,7 +635,7 @@ export async function tickPages(
       ...(grouped ? ['For'] : []),
       'Row',
       ...(tells ? ['What happens'] : []),
-      ...(figure ? [action.figureLabel ?? action.does] : []),
+      ...(figure ? [action.figureLabel ?? action.button] : []),
       ...(results.some((one) => one.money) ? ['Amount'] : []),
     ];
     const lines: string[][] = [];
@@ -654,7 +657,7 @@ export async function tickPages(
                       answers,
                       pressed,
                     )
-                  : action.does,
+                  : action.button,
               ]
             : []),
           ...(figure
@@ -882,5 +885,5 @@ function whatHappens(
         `${show(move.stateFieldId, record.values[move.stateFieldId])} becomes ${show(move.stateFieldId, move.toStateId)}`,
       ]
     : [];
-  return [...stage, ...set].join('; ') || action.does;
+  return [...stage, ...set].join('; ') || action.button;
 }

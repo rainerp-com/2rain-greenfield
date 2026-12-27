@@ -7,8 +7,12 @@ import {
   spokenVersions,
   stopOf,
   undoneMonths,
+  REPEAT_DECIMALS,
+  repeatDebit,
+  repeatLineWords,
+  repeatNameOf,
+  repeatUnits,
   type RepeatedJournal,
-  type RepeatMonth,
   type RepeatVersion,
 } from '../../../packages/canonical-model/src/monthly-books.js';
 import type {
@@ -95,33 +99,12 @@ export interface CashFlowGateway {
 }
 
 type Submission = Readonly<Record<string, string>>;
-const FOUR = 4;
-const units = (amount: string) => {
-  const [whole = '0', part = ''] = amount.split('.');
-  return BigInt(whole + part.padEnd(FOUR, '0'));
-};
 /** What a journal moves: the sum of its debit lines, as money. */
-export function movedBy(journal: RepeatedJournal): string {
-  const total = journal.lines
-    .filter((line) => line.side === 'D')
-    .reduce((sum, line) => sum + units(line.amount), 0n);
-  const digits = String(total).padStart(FOUR + 1, '0');
-  const part = digits.slice(-FOUR).replace(/0{1,2}$/u, '');
-  return `${journal.currency} ${moneyText(`${digits.slice(0, -FOUR)}.${part}`)}`;
-}
-export const lineWords = (journal: RepeatedJournal) =>
-  journal.lines.map(
-    (line) =>
-      `${line.account} ${line.side === 'D' ? 'debit' : 'credit'} ${moneyText(line.amount.includes('.') ? line.amount.replace(/\.(\d)$/u, '.$10') : `${line.amount}.00`)}`,
-  );
-
-/** What it is called: its memo, or its accounts. */
-export function repeatName(repeat: RepeatingJournal): string {
-  const journal = [...repeat.versions]
-    .reverse()
-    .find((v) => v.journal)?.journal;
-  return journal?.memo || (journal ? lineWords(journal).join(', ') : 'Journal');
-}
+export const movedBy = (journal: RepeatedJournal): string =>
+  `${journal.currency} ${moneyText(repeatDebit(journal))}`;
+export const lineWords = repeatLineWords;
+export const repeatName = ({ versions }: RepeatingJournal): string =>
+  repeatNameOf(versions);
 
 /** What is set up, one sentence for each version that still says something, and
  * only for the months it still speaks for: a later one took the others. */
@@ -205,17 +188,6 @@ export const repeatsAlready = (
         repeat.months.some((m) => m.draftId === draftId)),
   );
 
-/** Months that lie before the books start, in one sentence for each journal. */
-export const beforeWords = (all: RepeatingJournals) =>
-  all.repeats.flatMap((repeat) => {
-    const months = repeat.months.filter((m) => m.state === 'before');
-    if (!months.length) return [];
-    const [first, last] = [months[0]!, months.at(-1)!];
-    return [
-      `${repeatName(repeat)}: ${monthWords(first.month)}${months.length > 1 ? ` to ${monthWords(last.month)} (${String(months.length)} months)` : ''}. ${all.booksStart ? `The books start on ${dayWords(all.booksStart)}` : 'The books have not started yet'}, so no journal is made.`,
-    ];
-  });
-
 export const dueMonths = (all: RepeatingJournals) =>
   all.repeats
     .flatMap((repeat) =>
@@ -253,26 +225,6 @@ export function repeatPreparedWords(
   }
   return null;
 }
-/** Months whose day has come and that nobody can make as they are set up. */
-export const waitingWords = (all: RepeatingJournals) => [
-  ...all.repeats.flatMap((repeat) =>
-    repeat.months.flatMap((m) =>
-      m.waits === undefined
-        ? []
-        : [
-            `${repeatName(repeat)}: ${monthWords(m.month)} waits. ${repeatRefusal(new Error(m.waits), m.month)}`,
-          ],
-    ),
-  ),
-  ...all.run.left.flatMap(({ repeatId, month, reason }) => {
-    const repeat = all.repeats.find((r) => r.repeatId === repeatId);
-    return repeat?.months.some((m) => m.month === month && !m.waits)
-      ? [
-          `${repeatName(repeat)}: the daily run could not prepare ${monthWords(month)}. ${reason}`,
-        ]
-      : [];
-  }),
-];
 /** How the daily run stands, for a company that asked for it. */
 export function repeatRunWords(all: RepeatingJournals): string[] {
   if (!all.repeats.some((r) => r.byRun?.state === 'on')) return [];
@@ -286,14 +238,6 @@ export function repeatRunWords(all: RepeatingJournals): string[] {
       : `The daily run works with the permission of ${somebody(holder)}.${days[0] ? ` ${days[0].day}: ${days[0].words}` : ''}`,
   );
 }
-
-/** A month whose day the books are closed on: named, never made. */
-export const closedWords = (
-  repeat: RepeatingJournal,
-  month: RepeatMonth,
-  closedThrough: string,
-) =>
-  `${repeatName(repeat)}: ${monthWords(month.month)} is closed. The books are closed through ${dayWords(closedThrough)}, so its journal of ${movedBy(month.journal)}, dated ${dayWords(month.day)}, is not made. It stands ready again if the books are reopened.`;
 
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
 const AMOUNT = /^\d{1,14}(?:\.\d{1,4})?$/u;
@@ -337,7 +281,7 @@ export function typedRepeat(
     const amount = (submission[`repeatAmount_${String(at)}`] ?? line.amount)
       .trim()
       .replace(/^0+(?=\d)/u, '');
-    if (!AMOUNT.test(amount) || units(amount) === 0n)
+    if (!AMOUNT.test(amount) || repeatUnits(amount) === 0n)
       problems.push(
         `Type the amount of line ${String(at + 1)} (${line.account}) as a number above 0, with a point for cents.`,
       );
@@ -351,7 +295,7 @@ export function typedRepeat(
     const sum = (side: 'D' | 'C') =>
       lines
         .filter((l) => l.side === side)
-        .reduce((all, l) => all + units(l.amount), 0n);
+        .reduce((all, l) => all + repeatUnits(l.amount), 0n);
     if (sum('D') !== sum('C'))
       problems.push(
         `Debit and credit are not the same: ${movedBy({ ...base, lines })} against ${movedBy({ ...base, lines: lines.map((l) => ({ ...l, side: l.side === 'D' ? 'C' : 'D' })) })}.`,
@@ -407,7 +351,9 @@ export const isDay = (value: string | undefined): value is string =>
 
 const cents = (amount: string) => {
   const [whole = '0', part = ''] = amount.split('.');
-  return BigInt(whole + part.padEnd(FOUR, '0').slice(0, FOUR));
+  return BigInt(
+    whole + part.padEnd(REPEAT_DECIMALS, '0').slice(0, REPEAT_DECIMALS),
+  );
 };
 export const money = (currency: string, amount: string) => {
   const [whole = '0', part = ''] = amount.split('.');
@@ -423,10 +369,10 @@ export function sumWords(
   return [...sums]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([currency, sum]) => {
-      const digits = String(sum).padStart(FOUR + 1, '0');
+      const digits = String(sum).padStart(REPEAT_DECIMALS + 1, '0');
       return money(
         currency,
-        `${digits.slice(0, -FOUR)}.${digits.slice(-FOUR)}`,
+        `${digits.slice(0, -REPEAT_DECIMALS)}.${digits.slice(-REPEAT_DECIMALS)}`,
       );
     })
     .join(' and ');

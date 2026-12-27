@@ -250,7 +250,8 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
       const { ticked } = STEP_CATALOG[kind];
       if (!ticked) return;
       const contractVersion = layoutDigest({
-        entry: { kind, ticked },
+        // Not its words: another sentence of ours is no other agreement.
+        entry: { kind, by: ticked.by, together: ticked.together },
         entityId,
         effect,
         permission: operation.permission,
@@ -497,17 +498,19 @@ export interface CompiledTickAction {
     readonly operationId: string;
   }[];
   readonly kind: StepKind;
-  /** What the action itself is called on its own button. */
+  /** What it really does, beside the company's own word for it. */
   readonly does: string;
+  readonly says: string;
   readonly asks: readonly CompiledTickAsk[];
   readonly figureFieldId?: string;
   readonly figureLabel?: string;
 }
 
 /**
- * What rides the surface manifest. A button whose action went or changed is
- * idle: it is left out here, and Customize says so. It never stops another
- * change of the company, nor an upgrade.
+ * What a page and the runner work with, worked out from the design whenever a
+ * release is loaded; nothing of it stands in the release. A button whose action
+ * went or changed is idle: it is left out here, and Customize says so. It never
+ * stops another change of the company, nor an upgrade.
  */
 export function bindTickActions(def: unknown): CompiledTickAction[] {
   if (!declaresTickActions(def)) return [];
@@ -539,6 +542,7 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
         })),
         kind: entry.kind,
         does: entry.name,
+        says: entry.ticked.says,
         asks: own.asks.map((ask) => {
           const field = fields.get(ask.fieldId);
           return {
@@ -559,11 +563,11 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
     ];
   });
 }
-/** From a pinned surface payload. */
+/** The buttons of a release (`engines-in-use.ts`), or those under one list. */
 export const compiledTickActions = (
-  surfacePayload: unknown,
+  engines: { readonly tickActions: readonly CompiledTickAction[] } | undefined,
   surfaceId?: string,
 ): readonly CompiledTickAction[] =>
-  (
-    rows(surfacePayload, 'tickActions') as unknown as CompiledTickAction[]
-  ).filter((one) => surfaceId === undefined || one.surfaceId === surfaceId);
+  (engines?.tickActions ?? []).filter(
+    (one) => surfaceId === undefined || one.surfaceId === surfaceId,
+  );

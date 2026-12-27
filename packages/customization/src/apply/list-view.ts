@@ -9,27 +9,21 @@ import {
   MAXIMUM_LINKED_FILTERS,
   bindCondition,
   comparedFieldIds,
-  engineCatalogue,
   linkedReadsOf,
   listConditionProblem,
-  chargeFigureId,
-  conditionValuesOf,
-  figureAdds,
-  figureColumn,
+  listConditionValues,
   hasSource,
-  offeredSourceColumns,
-  sourceListColumn,
   SOURCE_LIST_COLUMNS,
   SURFACE_SLOTS,
-  type EngineCatalogue,
-  type ProvidedSource,
+  RUNNING_CHARGE_PAGE_LIMIT,
+  ofTheDesign,
   type BoundCondition,
   type Condition,
   isViewerOperand,
 } from '@north-star/canonical-model';
-import type { CustomizationPatch } from '../patch.js';
+import type { CustomizationPatch, EngineWritten } from '../patch.js';
 import { unsupported } from '../patch.js';
-import { declareDefaultList, listColumn } from './editor.js';
+import { declareDefaultList, listColumn, listColumnId } from './editor.js';
 import { sourceListSurfaceId } from './source-list-id.js';
 import { ownRecordsGroup } from './own-records-group.js';
 import {
@@ -132,14 +126,7 @@ export function arrangeLayout(
       'This layout change arranges list columns. For a form, choose which added fields to show up front.',
     );
   }
-  const source = hasSource(surface.list)
-    ? engineCatalogue(authored).sources.get(surface.list.source.sourceId)
-    : null;
-  if (source === undefined)
-    return refusal(
-      'CUSTOMIZE_LIST_VIEW_INVALID',
-      'Nothing gives the rows of this list any more. Take the list off.',
-    );
+  const source = hasSource(surface.list);
   const query = list(authored, 'queries').find(
     (candidate) => candidate.queryId === (surface.dataSource as Json).targetId,
   );
@@ -161,26 +148,13 @@ export function arrangeLayout(
   const selected = new Set(
     (query!.selections as Json[]).map((s) => (s.field as Json).targetId),
   );
-  // SMART-LIST-1: a list over a source shows what its engine declares.
-  if (source)
-    offeredSourceColumns(source).forEach((column, index) => {
-      if (!byField.has(column.columnId))
-        byField.set(column.columnId, {
-          ...sourceListColumn(source, column, columns.length + index),
-          role: 'value',
-        });
-    });
-  // And a list of records any figure an engine declares of them.
-  const figures = source
-    ? []
-    : (engineCatalogue(authored).figuresOf.get(entityId) ?? []);
-  figures.forEach((figure, index) => {
-    if (!byField.has(figure.figureId))
+  // SMART-LIST-1: what an engine declares, as it was written into the change.
+  for (const column of patch.written?.columns ?? [])
+    if (!byField.has(column.columnId))
       byField.set(
-        figure.figureId,
-        figureColumn(figure, columns.length + index) as unknown as Json,
+        column.columnId,
+        writtenColumn({ ...column, title: undefined }, columns.length, !source),
       );
-  });
   for (const field of source ? [] : list(authored, 'fields')) {
     const id = String(field.fieldId);
     if ((field.entity as Json).targetId === entityId && !byField.has(id))
@@ -309,16 +283,52 @@ export function arrangeLayout(
   declared.defaultSort = (declared.defaultSort as Json[]).filter((sort) =>
     keptIds.has(String(sort.columnId)),
   );
+  if (patch.written?.page !== undefined)
+    declared.pageSize = Math.min(Number(declared.pageSize), patch.written.page);
   return null;
 }
+
+/** A column an engine declares, as the change that brings it holds it. */
+const writtenColumn = (
+  {
+    columnId,
+    label,
+    title,
+    sortable,
+    format,
+  }: Omit<WrittenColumn, 'title'> & { readonly title?: true | undefined },
+  index: number,
+  figure: boolean,
+): Json => ({
+  columnId,
+  field: columnId,
+  ...(figure && { figure: true }),
+  label,
+  orderKey: (index + 1) * 10,
+  role: title ? 'title' : 'value',
+  priority: index,
+  sortable,
+  ...(format && { format }),
+});
+type WrittenColumn = NonNullable<EngineWritten['columns']>[number];
+
+/** Whether a query can say in which company a list of its own is. */
+export const saysWhichCompany = (query: Json): boolean =>
+  query.queryType === 'list' &&
+  query.lifecycle !== 'retired' &&
+  (query.legalEntityScope as Json | undefined)?.cardinality === 'exactlyOne';
+
+/** What a view may add up. */
+export const ADDS =
+  'Add up only columns this view shows and that can be added up.';
 
 /** A list of its own over a source: the ordinary List page, listed beside the
  * company's own record types. */
 function sourceListPage(
   authored: Json,
-  source: ProvidedSource,
+  sourceId: string,
   name: string,
-  shown: readonly string[],
+  written: EngineWritten,
 ): { readonly surface: Json } | { readonly refusal: Outcome } {
   const namespace = namespaceOf(authored);
   const surfaceId = sourceListSurfaceId(namespace, name);
@@ -341,29 +351,17 @@ function sourceListPage(
       ),
     };
   // The query only says in which company the page is.
-  const query = source.parts
-    .flatMap(({ rests }) => rests.queryIds)
-    .map((id) => list(authored, 'queries').find((one) => one.queryId === id))
-    .find(
-      (one) =>
-        one?.queryType === 'list' &&
-        one.lifecycle !== 'retired' &&
-        (one.legalEntityScope as Json | undefined)?.cardinality ===
-          'exactlyOne',
-    );
-  if (!query)
+  const query = list(authored, 'queries').find(
+    (one) => one.queryId === written.query && saysWhichCompany(one),
+  );
+  const columns = written.columns ?? [];
+  if (!query || columns.length === 0)
     return {
       refusal: refusal(
-        'CUSTOMIZE_LIST_VIEW_INVALID',
-        `“${source.label}” is not kept for each company, so it cannot be a list of its own.`,
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        'Choose an existing list.',
       ),
     };
-  const offered = offeredSourceColumns(source);
-  const chosen = new Set(shown);
-  const columns = [
-    ...offered.filter(({ columnId }) => chosen.has(columnId)),
-    ...offered.filter(({ columnId }) => !chosen.has(columnId)),
-  ].slice(0, SOURCE_LIST_COLUMNS);
   const local = surfaceId.split(':surface.')[1]!;
   const surface: Json = {
     kind: 'surfaceDefinition',
@@ -408,10 +406,10 @@ function sourceListPage(
     list: {
       kind: 'surfaceList',
       schemaVersion: version,
-      source: { sourceId: source.sourceId },
+      source: { sourceId },
       pageSize: 50,
       columns: columns.map((column, index) =>
-        sourceListColumn(source, column, index),
+        writtenColumn(column, index, false),
       ),
       defaultSort: [],
       filters: [],
@@ -428,17 +426,13 @@ export function saveListView(
   authored: Json,
   patch: Extract<CustomizationPatch, { kind: 'saveListView' }>,
 ): Outcome | null {
-  // Once for the change: an engine walks the whole design to answer.
-  let known: EngineCatalogue | undefined;
-  const catalogue = () => (known ??= engineCatalogue(authored));
+  const { written = {} } = patch;
   const name = patch.listLabel?.trim();
-  const from = patch.surface.includes(':source.')
-    ? catalogue().sources.get(patch.surface)
-    : undefined;
+  const from = patch.surface.includes(':source.');
   if (from && (patch.view || patch.off))
     return refusal('CUSTOMIZE_TARGET_NOT_FOUND', 'Choose an existing list.');
   const made = from
-    ? sourceListPage(authored, from, name ?? patch.label, patch.columns)
+    ? sourceListPage(authored, patch.surface, name ?? patch.label, written)
     : null;
   if (made && 'refusal' in made) return made.refusal;
   const surface =
@@ -511,19 +505,10 @@ export function saveListView(
     }
     return null;
   }
-  // RUNNING-CHARGE-2: how a change asked for it before it was a figure.
   const charge = patch.chargeSoFar
-    ? chargeFigureId(String((query?.sourceEntity as Json).targetId))
+    ? runningChargeColumn(authored, declared, query!)
     : undefined;
-  if (charge !== undefined && !catalogue().figures.has(charge))
-    return refusal(
-      'CUSTOMIZE_LIST_VIEW_INVALID',
-      "Nothing bills this list's record type yet. Add a price rule that drafts onto an invoice first.",
-    );
-  const chosen =
-    charge === undefined || patch.columns.includes(charge)
-      ? patch.columns
-      : [...patch.columns, charge];
+  if (charge && 'refusal' in charge) return charge.refusal;
   const viewId = `${namespace}:list_view.custom_${local}_${slug(patch.label)}`;
   if (
     views.some(
@@ -552,40 +537,49 @@ export function saveListView(
   );
   // SMART-LIST-1: a view shows a figure an engine declares of these records;
   // the list then has it as one more column.
-  const figures = overSource
+  const figures = from
     ? []
-    : chosen.flatMap((id) => {
-        const figure = columns.has(id)
-          ? undefined
-          : id.includes(':figure.')
-            ? catalogue().figures.get(id)
-            : undefined;
-        return figure?.ofTypeId ===
-          String((query!.sourceEntity as Json).targetId)
-          ? [figure]
-          : [];
-      });
+    : (written.columns ?? []).filter(({ columnId }) => !columns.has(columnId));
   if (
     figures.length &&
     (query!.legalEntityScope as Json | undefined)?.cardinality !== 'exactlyOne'
   )
     return refusal('CUSTOMIZE_LIST_VIEW_INVALID', ONE_COMPANY);
-  if (columns.size + figures.length > SOURCE_LIST_COLUMNS && figures.length)
+  if (figures.length && columns.size + figures.length > SOURCE_LIST_COLUMNS)
     return refusal(
       'CUSTOMIZE_LIST_VIEW_INVALID',
       `This list already has ${String(columns.size)} columns, and it shows at most ${String(SOURCE_LIST_COLUMNS)}. Hide one first.`,
     );
+  const last = Math.max(
+    0,
+    ...(declared.columns as Json[]).map((one) => Number(one.orderKey)),
+  );
   const added = figures.map((figure, index): Json => ({
-    ...(figureColumn(figure, columns.size + index) as unknown as Json),
-    orderKey:
-      Math.max(
-        0,
-        ...(declared.columns as Json[]).map((one) => Number(one.orderKey)),
-      ) +
-      (index + 1) * 10,
+    ...writtenColumn(figure, columns.size + index, true),
+    role: 'value',
+    orderKey: last + (index + 1) * 10,
   }));
   for (const column of added) columns.set(String(column.columnId), column);
-  const shown = chosen;
+  // The charge column follows the chosen ones, unless they already name it.
+  const shown =
+    charge && !patch.columns.includes(String(charge.column.columnId))
+      ? [...patch.columns, String(charge.column.columnId)]
+      : patch.columns;
+  if (charge) {
+    if (!columns.has(String(charge.column.columnId))) {
+      if (columns.size >= 16)
+        return refusal(
+          'CUSTOMIZE_LIST_VIEW_INVALID',
+          'This list already has sixteen columns; the charge so far needs one more.',
+        );
+      columns.set(String(charge.column.columnId), charge.column);
+    }
+    if (shown.length > 16)
+      return refusal(
+        'CUSTOMIZE_LIST_VIEW_INVALID',
+        'Choose at most fifteen columns besides the charge so far.',
+      );
+  }
   if (
     firstDuplicate(patch.columns) ||
     patch.columns.some((id) => !columns.has(id)) ||
@@ -621,32 +615,25 @@ export function saveListView(
   if ('refusal' in resolved) return resolved.refusal;
   const { filters, linked } = resolved;
   const compared = patch.conditions
-    ? boundConditions(authored, query!, surface, patch.conditions, catalogue())
+    ? boundConditions(
+        authored,
+        query!,
+        surface,
+        patch.conditions,
+        written.currencies ?? [],
+      )
     : null;
   if (compared && 'refusal' in compared) return compared.refusal;
 
-  if (patch.totals) {
-    const adds = new Set(
-      overSource
-        ? catalogue()
-            .sources.get(String((declared.source as Json).sourceId))
-            ?.columns.flatMap(({ columnId, adds }) => (adds ? [columnId] : []))
-        : patch.totals.filter((id) => {
-            const figure = columns.get(id)?.figure
-              ? catalogue().figures.get(id)
-              : undefined;
-            return figure !== undefined && figureAdds(figure);
-          }),
-    );
-    if (
-      firstDuplicate(patch.totals) ||
-      patch.totals.some((id) => !adds.has(id) || !shown.includes(id))
-    )
-      return refusal(
-        'CUSTOMIZE_LIST_VIEW_INVALID',
-        'Add up only columns this view shows and that can be added up.',
-      );
-  }
+  // Whether a column can be added up was judged when the change was drafted.
+  if (
+    patch.totals &&
+    (firstDuplicate(patch.totals) ||
+      patch.totals.some(
+        (id) => !shown.includes(id) || !(overSource || columns.get(id)?.figure),
+      ))
+  )
+    return refusal('CUSTOMIZE_LIST_VIEW_INVALID', ADDS);
 
   // Without a condition there is nothing a list over a source starts with.
   if (views.length === 0 && !overSource) {
@@ -669,13 +656,23 @@ export function saveListView(
       },
     });
   }
-  // Where a figure costs a read for each row, a page stays small.
-  const page = Math.min(
-    ...figures.map(({ limits }) => limits.page ?? Infinity),
-    Number(declared.pageSize),
-  );
-  declared.pageSize = page;
   (declared.columns as Json[]).push(...added);
+  // Where a figure costs a read for each row, a page stays small.
+  if (figures.length && written.page !== undefined)
+    declared.pageSize = Math.min(Number(declared.pageSize), written.page);
+  if (
+    charge &&
+    !(declared.columns as Json[]).some(
+      (column) => column.columnId === charge.column.columnId,
+    )
+  ) {
+    (declared.columns as Json[]).push(charge.column);
+    // A quote is read per row shown: the page stays within the read's cap.
+    declared.pageSize = Math.min(
+      Number(declared.pageSize),
+      RUNNING_CHARGE_PAGE_LIMIT,
+    );
+  }
   const view = {
     viewId: changed?.viewId ?? viewId,
     label: patch.label,
@@ -693,35 +690,48 @@ export function saveListView(
 
 /**
  * SMART-LIST-1: the view's comparisons as they are stored, and what they read
- * among what the list's query reads. Every refusal is a sentence.
+ * among what the list's query reads. Every refusal is a sentence. What goes by a
+ * value of an engine was judged when the change was drafted.
  */
 function boundConditions(
   authored: Json,
   query: Json,
   surface: Json,
   where: Condition,
-  catalogue: EngineCatalogue,
+  written: NonNullable<EngineWritten['currencies']>,
 ): { conditions: BoundCondition } | { refusal: Outcome } {
   const entityId = String((query.sourceEntity as Json).targetId);
-  const values = conditionValuesOf(
-    authored as unknown as Parameters<typeof conditionValuesOf>[0],
-    entityId,
-    surface.list as never,
-    catalogue,
-    // Of a record type the owner may change, its list can be made to read it.
-    (linked) => tierBoundary(linked) === null,
-  );
-  const conditions = bindCondition(where, values);
-  const problem = listConditionProblem(values, conditions, {
-    rowLabel: String(
-      (hasSource(surface.list)
-        ? undefined
-        : list(authored, 'entities').find((e) => e.entityId === entityId)
-            ?.label) ?? surface.label,
-    ),
-    ofCompany: query.legalEntityScope !== undefined,
-  });
-  if (problem !== null)
+  const overSource = hasSource(surface.list);
+  const values = overSource
+    ? []
+    : listConditionValues(
+        authored as unknown as Parameters<typeof listConditionValues>[0],
+        entityId,
+        (surface.list as { columns: never }).columns,
+        undefined,
+        // Of a record type the owner may change, its list can be made to read
+        // it.
+        (linked) => tierBoundary(linked) === null,
+      );
+  const bound = bindCondition(where, values);
+  const currencies = [...(bound.currencies ?? []), ...written];
+  const conditions = {
+    ...bound,
+    ...(currencies.length && { currencies }),
+  } as BoundCondition;
+  const own = ofTheDesign(conditions);
+  const problem =
+    own &&
+    listConditionProblem(values, own, {
+      rowLabel: String(
+        (overSource
+          ? undefined
+          : list(authored, 'entities').find((e) => e.entityId === entityId)
+              ?.label) ?? surface.label,
+      ),
+      ofCompany: query.legalEntityScope !== undefined,
+    });
+  if (problem)
     return { refusal: refusal('CUSTOMIZE_LIST_VIEW_INVALID', problem) };
   for (const field of comparedFieldIds(conditions))
     readByList(authored, query, field);
@@ -749,6 +759,90 @@ function readByList(authored: Json, query: Json, field: string): void {
 
 const ONE_COMPANY =
   'A figure is worked out in one company, and these records are not kept for each company.';
+
+/** The label every charge so far column carries (BILLING-BINDINGS Q7). */
+const RUNNING_CHARGE_LABEL = 'Charge so far (before tax)';
+
+/**
+ * RUNNING-CHARGE-2: the price rules one Generate drafts for a record type, by
+ * plan ID; empty when nothing bills it onto an invoice. The column names the
+ * first rule's quote and reads them all, so a rule added later counts too.
+ */
+function draftingQuotes(authored: Json, entityId: string): string[] {
+  const queries = list(authored, 'queries');
+  // A package with no price rule has no `billingPlans` key at all.
+  return ((authored.billingPlans as Json[] | undefined) ?? [])
+    .filter((plan) => (plan.bindings as Json | undefined)?.drafts)
+    .map((plan) => ({
+      id: String(plan.id),
+      quote: String((plan.bindings as Json).quoteQueryId),
+    }))
+    .filter(({ quote }) =>
+      queries.some(
+        (q) =>
+          q.queryId === quote && (q.sourceEntity as Json).targetId === entityId,
+      ),
+    )
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map(({ quote }) => quote);
+}
+
+/** The List column that shows the charge so far per row: the one already
+ * declared, or a new one. Refused in the owner's words when nothing bills
+ * this list's record type. */
+function runningChargeColumn(
+  authored: Json,
+  declared: Json,
+  query: Json,
+): { column: Json } | { refusal: Outcome } {
+  const entityId = String((query.sourceEntity as Json).targetId);
+  const quotes = draftingQuotes(authored, entityId);
+  const quoteQueryId = quotes[0];
+  const quote = list(authored, 'queries').find(
+    (candidate) => candidate.queryId === quoteQueryId,
+  );
+  const explanation = (
+    (quote?.readModel as Json | undefined)?.resultFields as Json | undefined
+  )?.explanation;
+  if (typeof explanation !== 'string')
+    return {
+      refusal: refusal(
+        'CUSTOMIZE_LIST_VIEW_INVALID',
+        "Nothing bills this list's record type yet. Add a price rule that drafts onto an invoice first.",
+      ),
+    };
+  const existing = (declared.columns as Json[]).find((column) =>
+    quotes.includes(
+      ((column.charge as Json | undefined)?.query as Json | undefined)
+        ?.targetId as string,
+    ),
+  );
+  if (existing) return { column: existing };
+  const columns = declared.columns as Json[];
+  return {
+    column: {
+      columnId: listColumnId(
+        namespaceOf(authored),
+        localOf(entityId),
+        quoteQueryId!,
+      ),
+      label: RUNNING_CHARGE_LABEL,
+      orderKey: nextOrder(columns),
+      field: explanation,
+      role: 'value',
+      priority: columns.length,
+      sortable: false,
+      format: 'money',
+      charge: {
+        query: {
+          kind: 'queryReference',
+          schemaVersion: version,
+          targetId: quoteQueryId,
+        },
+      },
+    },
+  };
+}
 
 /** A stage or choice of a linked record that a view can go by. */
 export interface LinkedViewChoice {

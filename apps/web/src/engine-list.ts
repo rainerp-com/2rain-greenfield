@@ -6,16 +6,17 @@
  */
 import type {
   EngineColumnDeclaration,
-  ProvidedFigure,
   ProvidedSource,
 } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   figureAsColumn,
   figuresInList,
 } from '../../../packages/canonical-model/src/figure-columns.js';
-import { hasSource } from '../../../packages/canonical-model/src/source-list.js';
+import {
+  hasSource,
+  idleColumns,
+} from '../../../packages/canonical-model/src/source-list.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/schemas.js';
-import { pinnedEngineEntries } from '../../../packages/runtime/src/engine-rests.js';
 import type { SharedListTotal } from '../../../packages/runtime/src/list-behavior/index.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type {
@@ -32,12 +33,12 @@ interface Page {
 /** The source a list's rows come from; null when it is gone, undefined when
  * the list is one of records. */
 export function sourceOfList(
-  view: Pick<RequestRuntimeView, 'projections'>,
+  view: Pick<RequestRuntimeView, 'engines'>,
   list: SurfaceList | undefined,
 ): ProvidedSource | null | undefined {
   if (!list || !hasSource(list)) return undefined;
   return (
-    pinnedEngineEntries<ProvidedSource>(view, 'engineSources').find(
+    (view.engines?.sources ?? []).find(
       ({ sourceId }) => sourceId === list.source.sourceId,
     ) ?? null
   );
@@ -46,7 +47,7 @@ export function sourceOfList(
 /** Every value of an engine a list's rows carry, by its declaration: the columns
  * of its source, or the figures beside its records with what goes with them. */
 export function engineColumnsOf(
-  view: Pick<RequestRuntimeView, 'projections'>,
+  view: Pick<RequestRuntimeView, 'engines'>,
   list: SurfaceList | undefined,
 ): readonly EngineColumnDeclaration[] {
   const source = sourceOfList(view, list);
@@ -54,24 +55,22 @@ export function engineColumnsOf(
   const used = figuresInList(list);
   return used.size === 0
     ? []
-    : pinnedEngineEntries<ProvidedFigure>(view, 'engineFigures').flatMap(
-        (figure) =>
-          used.has(figure.figureId)
-            ? [figureAsColumn(figure), ...(figure.beside ?? [])]
-            : [],
+    : (view.engines?.figures ?? []).flatMap((figure) =>
+        used.has(figure.figureId)
+          ? [figureAsColumn(figure), ...(figure.beside ?? [])]
+          : [],
       );
 }
 
 /** The text beside each figure that is read under it, by the figure's ID. */
 export const engineNotesOf = (
-  view: Pick<RequestRuntimeView, 'projections'>,
+  view: Pick<RequestRuntimeView, 'engines'>,
   list: SurfaceList | undefined,
 ): ReadonlyMap<string, string> => {
   const used = list ? figuresInList(list) : new Set<string>();
   return new Map(
-    pinnedEngineEntries<ProvidedFigure>(view, 'engineFigures').flatMap(
-      ({ figureId, note }) =>
-        note && used.has(figureId) ? [[figureId, note.columnId] as const] : [],
+    (view.engines?.figures ?? []).flatMap(({ figureId, note }) =>
+      note && used.has(figureId) ? [[figureId, note.columnId] as const] : [],
     ),
   );
 };
@@ -131,12 +130,14 @@ export async function hiddenInList(
       company !== undefined && others.length === 0
         ? await gateway.previewFigures?.(view as never, figures, company)
         : new Set(figures);
-    return new Set([...withheld, ...(without ?? [])]);
+    // Nor is one that is declared as something else by now.
+    const other = idleColumns(
+      { columns: page.list!.columns.filter(({ figure }) => figure) },
+      engineColumnsOf(view, page.list),
+    );
+    return new Set([...withheld, ...(without ?? []), ...other]);
   }
-  const declared = new Set(source?.columns.map(({ columnId }) => columnId));
-  const gone = page.list!.columns.flatMap(({ field }) =>
-    declared.has(field) ? [] : [field],
-  );
+  const gone = source ? idleColumns(page.list!, source.columns) : [];
   const [company] = companies;
   const withheld =
     source && company !== undefined && companies.length === 1
@@ -146,7 +147,7 @@ export async function hiddenInList(
           company,
         )
       : null;
-  return new Set([...(source ? gone : []), ...(withheld ?? [])]);
+  return new Set([...gone, ...(withheld ?? [])]);
 }
 
 /** The value of a column that goes with this one: its currency or its unit. */

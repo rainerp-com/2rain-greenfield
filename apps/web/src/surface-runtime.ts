@@ -4,6 +4,7 @@ import {
 } from '../../../packages/canonical-model/src/tick-actions.js';
 import type { TickRunGateway } from '../../../packages/postgres-provider/src/tick-run.js';
 import { TICK_BUTTON, tickBox, tickPages } from './tick-actions.js';
+import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -80,9 +81,7 @@ import {
   BOOKS_STEP,
   cannotRepeat,
   CASH,
-  beforeWords,
   cashFlowTables,
-  closedWords,
   dayOfMonth,
   dueMonths,
   firstOpenMonth,
@@ -104,7 +103,6 @@ import {
   setUpWords,
   typedRepeat,
   undoneWords,
-  waitingWords,
   type BooksLink,
   type CashFlowGateway,
   type RepeatingJournalsGateway,
@@ -931,12 +929,10 @@ import type {
   StarterScreen,
 } from './starter-screen.js';
 import { sharedNamesPage } from './shared-names-page.js';
-import type { ProvidedFigure } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   comparedFigures,
   figuresInList,
 } from '../../../packages/canonical-model/src/figure-columns.js';
-import { pinnedEngineEntries } from '../../../packages/runtime/src/engine-rests.js';
 import {
   engineColumnsOf,
   engineRowsWritten,
@@ -3125,6 +3121,16 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  if (url.searchParams.has(BOOKS))
+    return booksPage(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+      null,
+    );
   if (declaredList && url.searchParams.get(OPENING_BILLS) === '1')
     return bringInBills(
       view,
@@ -9568,13 +9574,6 @@ async function repeatingJournalsPage(
     now = all,
   ) => {
     const due = dueMonths(now);
-    const closed = now.repeats.flatMap((repeat) =>
-      repeat.months
-        .filter((m) => m.state === 'closed')
-        .map((month) => closedWords(repeat, month, now.closedThrough!)),
-    );
-    const early = beforeWords(now);
-    const waiting = waitingWords(now);
     const running = repeatRunWords(now);
     const shown = due.slice(0, MOST_MONTHS);
     return shell(
@@ -9597,7 +9596,7 @@ async function repeatingJournalsPage(
                 : '<p>You may read this page but not make a journal draft.</p>'
             }`
           : '<p>No month is due that is not made already.</p>',
-      )}${waiting.length ? booksPanel('Waiting', booksList(waiting)) : ''}${running.length ? booksPanel('Prepared by itself', booksList(running)) : ''}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${early.length ? booksPanel('Before the books start', booksList(early)) : ''}${booksPanel(
+      )}${running.length ? booksPanel('Prepared by itself', booksList(running)) : ''}${booksPanel(
         'What is set up',
         now.repeats.length
           ? `${now.repeats
@@ -10373,10 +10372,7 @@ async function tickActionsHere(
   company: string | null,
 ): Promise<readonly CompiledTickAction[]> {
   const may: CompiledTickAction[] = [];
-  for (const action of compiledTickActions(
-    view.projections.surface.payload,
-    surface.surfaceId,
-  ))
+  for (const action of compiledTickActions(view.engines, surface.surfaceId))
     if (await gateways.tickRun?.may(view, company, action)) may.push(action);
   return may;
 }
@@ -10394,8 +10390,7 @@ async function ticksFor(
   if (
     company === undefined ||
     !gateways.tickRun ||
-    !compiledTickActions(view.projections.surface.payload, surface.surfaceId)
-      .length
+    !compiledTickActions(view.engines, surface.surfaceId).length
   )
     return undefined;
   const actions = await tickActionsHere(view, gateways, surface, company);
@@ -14865,9 +14860,7 @@ function withheldFieldsNote(
 ): string {
   // A figure that is kept from the person is not named either.
   const figures = new Set(
-    pinnedEngineEntries<ProvidedFigure>(view, 'engineFigures').map(
-      ({ figureId }) => figureId,
-    ),
+    (view.engines?.figures ?? []).map(({ figureId }) => figureId),
   );
   const withheldFieldIds = withheld?.filter((id) => !figures.has(id));
   if (!withheldFieldIds?.length) return '';
@@ -20401,13 +20394,15 @@ interface FirstPageGateways {
  * word that it belongs to a company and none is open to them. */
 async function shownPart(
   view: RuntimeViewContract.RequestRuntimeView,
-  part: FirstPagePart,
+  stored: FirstPagePart,
   surfaces: readonly CompiledSurfaceDefinition[],
   company: string | null,
   gateways: FirstPageGateways,
   now: Date,
 ): Promise<FirstPageShown | 'noCompany' | null> {
-  const key = firstPagePartKey(part);
+  const key = firstPagePartKey(stored);
+  const part = stored.kind === 'late' ? lateCard(surfaces) : stored;
+  if (!part) return null;
   const surface = surfaces.find((one) => one.surfaceId === part.surface);
   if (!surface) return null;
   const { queryGateway } = gateways;

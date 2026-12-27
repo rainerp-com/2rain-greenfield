@@ -237,7 +237,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareOpenItemPosting: 'Posts a document to the ledger',
   arrangeLayout: 'Arranges a layout',
   saveListView: 'Saves the list view',
-  addPopupActionRevision: 'Adds a button over the ticked rows of a list',
+  addPopupActionRevision: 'Adds a button to a list',
   declareCustomerLink: 'Adds the customer link',
   addDocumentTemplateRevision: 'Changes the document template',
   retireDocumentTemplate: 'Retires a document template',

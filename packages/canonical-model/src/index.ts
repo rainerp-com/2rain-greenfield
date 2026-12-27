@@ -276,6 +276,7 @@ export {
 export * from './surface-presentation-schema.js';
 export {
   listNeedsListFilterReader,
+  listNeedsRunningChargeReader,
   RUNNING_CHARGE_PAGE_LIMIT,
   LIST_TOTAL_PAGE_LIMIT,
   listShowsTotals,
@@ -360,6 +361,8 @@ export * from './links-again-source.js';
 export * from './ready-source.js';
 export * from './open-document-source.js';
 export * from './prepared-source.js';
+export * from './engines-in-use.js';
+export * from './repeat-months-source.js';
 export * from './billing-rhythm.js';
 export * from './due-terms.js';
 export * from './record-follower.js';

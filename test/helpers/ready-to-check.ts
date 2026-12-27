@@ -140,24 +140,21 @@ export function readyToCheck(
       });
       return send(urls.check, this.yes(read));
     },
-    /** "Prepare what is due", above the list of the invoices: what its yes
-     * sends, once it was read. */
+    /** "Prepare what is due", above the list: what its yes sends, once it was
+     * read. */
     async preparing(): Promise<Readonly<Record<string, string>>> {
-      const shown = await list('invoices');
+      const shown = await list();
       const opened = await send(
-        urls.invoices,
+        urls.check,
         fieldsOf(shown.html, /Prepare what is due/u),
       );
       return fieldsOf(opened.html, /name="stepKey"/u);
     },
     /** Presses it, and goes on for as long as the page does. */
     async prepare(yes?: Readonly<Record<string, string>>): Promise<Shown> {
-      let done = await send(urls.invoices, yes ?? (await this.preparing()));
+      let done = await send(urls.check, yes ?? (await this.preparing()));
       while (/data-step-go-on/u.test(done.html))
-        done = await send(
-          urls.invoices,
-          fieldsOf(done.html, /name="stepCarry"/u),
-        );
+        done = await send(urls.check, fieldsOf(done.html, /name="stepCarry"/u));
       return done;
     },
   };

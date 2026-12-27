@@ -203,6 +203,7 @@ registerEngineSourceProvider({
               { label: 'To check', columns: shown, totals: [PREPARED.amount] },
             ],
             buttons: [
+              { label: 'Prepare what is due', does: 'prepareDue' },
               { label: 'Issue', does: 'issueBill', together: 'each' },
               {
                 label: 'Give them a date',

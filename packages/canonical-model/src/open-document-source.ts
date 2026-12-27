@@ -201,8 +201,10 @@ const ready = (
   view: string,
   what: string,
   several: boolean,
+  buttons?: ReadySourceList['buttons'],
 ): ReadySourceList => ({
   label,
+  ...(buttons && { buttons }),
   views: [
     {
       label: view,
@@ -353,6 +355,8 @@ registerEngineSourceProvider({
                   'To pay',
                   OPEN_DOCUMENT_WHAT.owe,
                   of(OPEN_DOCUMENT_WHAT.owe).length > 1,
+                  // One payment for each supplier and currency, and one yes.
+                  [{ label: 'Pay', does: 'settle', together: 'all' }],
                 ),
               ]
             : []),
@@ -371,12 +375,3 @@ registerEngineSourceProvider({
     ];
   },
 });
-
-/** What rides the surface manifest where a list stands over the source. */
-export const boundOpenDocuments = (
-  surfacePayload: unknown,
-): readonly OpenDocumentType[] =>
-  rows(
-    surfacePayload,
-    'openDocuments',
-  ) as unknown as readonly OpenDocumentType[];

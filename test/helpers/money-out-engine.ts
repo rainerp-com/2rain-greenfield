@@ -10,6 +10,7 @@
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
+  type EngineSourceProvider,
 } from '../../packages/canonical-model/src/engine-sources.js';
 
 const P = 'acme.moneyout';
@@ -113,7 +114,11 @@ const columns: readonly EngineColumnDeclaration[] = [
   },
 ];
 
-registerEngineSourceProvider({
+/** Tests may put other answers in its place, as a later version of it would
+ * give; they put these back. */
+export const moneyOutEngine: {
+  -readonly [K in keyof EngineSourceProvider]: EngineSourceProvider[K];
+} = {
   provider: P,
   figures: (revision) => {
     const there = (
@@ -198,4 +203,5 @@ registerEngineSourceProvider({
       },
     ];
   },
-});
+};
+registerEngineSourceProvider(moneyOutEngine);

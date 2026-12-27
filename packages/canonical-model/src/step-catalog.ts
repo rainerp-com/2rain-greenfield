@@ -66,6 +66,9 @@ export interface TickedRows {
   readonly by: 'row' | 'link';
   /** What the books allow; the owner of the design chooses among these. */
   readonly together: readonly TickTogether[];
+  /** What it really does, whatever words a company gives its button: read by who
+   * approves the button and by who presses it. */
+  readonly says: string;
 }
 
 export interface StepCatalogEntry {
@@ -349,7 +352,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     already: 'alreadyMoved',
     undone: 'notMoved',
     proposable: true,
-    ticked: { by: 'row', together: ['all', 'each'] },
+    ticked: {
+      by: 'row',
+      together: ['all', 'each'],
+      says: 'Each ticked row takes this step, as by the button on its own page.',
+    },
     mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [
       ...CHANGED,
@@ -365,7 +372,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ...action('setField', ['record', 'value']),
     takesRevision: true,
     first: true,
-    ticked: { by: 'row', together: ['all', 'each'] },
+    ticked: {
+      by: 'row',
+      together: ['all', 'each'],
+      says: 'It writes what you type into each ticked row.',
+    },
   },
   // Its button: Take. The slip is Ready, never taken: a person confirms it.
   makeSlip: action('makeSlip', ['record', 'draft']),
@@ -418,7 +429,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   issueBill: {
     ...posting('issueBill'),
     // Each is an entry in the books of its own, with a number of its own.
-    ticked: { by: 'row', together: ['each'] },
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      says: 'It posts: each row is issued into the books and gets its number. Nothing is sent.',
+    },
   },
   // The pressing person's own clock, never another person's.
   clockIn: action('clockIn', ['record', 'person']),
@@ -437,7 +452,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     notAStep: 'it pays: a person reads which ones, and says yes to the sums',
     button:
       'It puts several records together: put it over the ticked rows of a list.',
-    ticked: { by: 'link', together: ['all'] },
+    ticked: {
+      by: 'link',
+      together: ['all'],
+      says: 'It pays: one document for each party and currency is made, issued into the books and used on the ticked rows. No money is moved at a bank, and nothing is sent.',
+    },
     refusals: [...CHANGED, 'rule'],
   },
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {

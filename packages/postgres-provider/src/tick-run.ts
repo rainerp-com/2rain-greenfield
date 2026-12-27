@@ -13,7 +13,7 @@
  * by row here (`rowEngine`).
  */
 import { createHash, randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
 import {
@@ -58,7 +58,7 @@ import {
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
 import type { StepEngines } from './step-engines.js';
-import { lockStepRecords } from './step-locks.js';
+import { lockStepKeys, lockStepRecords } from './step-locks.js';
 
 type Operations = Pick<
   SemanticOperationGateway,
@@ -294,7 +294,10 @@ export function tickRun(
   const rowEngine = (follows: Follows) => ({
     async run(run: TickRun): Promise<readonly TickResult[]> {
       const { view, company, action, key, rows, answers } = run;
-      await holdRows(view, company, rows);
+      // All of them in one transaction: every lock first, in the order one press
+      // takes them. A row by itself is that press, and takes its own.
+      if (rows.length > 1) await holdRows(view, company, action, rows);
+      else await unchanged(view, company, rows, null);
       const results: TickResult[] = [];
       for (const row of rows)
         try {
@@ -327,8 +330,14 @@ export function tickRun(
                     ).review
                   : null;
                 const input = review?.input ?? inputOf(action, row, answers);
-                // The engine works on the record as it stands now, under its
-                // lock; `holdRows` compared that with what the person read.
+                // What the review was made of is what the person read, or it is
+                // read again: nothing held the row between the two.
+                if (
+                  review &&
+                  (review.input as { readonly expectedRevision?: unknown })
+                    .expectedRevision !== row.revision
+                )
+                  throw new TickRowsLeft([row.recordId]);
                 const done = await operations.invoke(
                   own,
                   requestOf(
@@ -379,77 +388,113 @@ export function tickRun(
             ),
           );
         } catch (error) {
+          if (error instanceof TickRowsLeft) throw error;
           throw new TickStopped({ recordId: row.recordId }, error);
         }
       return results;
     },
   });
 
-  /** Locks the rows in the one order of a list, and compares each with what the
-   * person read: its revision, its company, and that it still stands. */
-  const holdRows = async (
+  /** What of these rows is no longer as the person read it: its revision, its
+   * company, and that it still stands. `hold`, under the module role, comes
+   * first. */
+  const unchanged = async (
     view: RequestRuntimeView,
     company: string | null,
     rows: readonly TickedRow[],
+    hold:
+      | ((
+          client: PoolClient,
+          target: Awaited<ReturnType<typeof storageOf>>,
+        ) => Promise<void>)
+      | null,
   ) => {
     const target = await storageOf(pool, view);
-    const scope = {
-      tenantId: view.tenantId,
-      environmentId: view.environmentId,
-    };
     const storage = new LineStockStorage(target);
     const types = [
       ...Map.groupBy(rows, ({ entityId }) => entityId).entries(),
-    ].sort(([a], [b]) => (a < b ? -1 : 1));
-    if (
-      types.some(
-        ([entityId]) =>
-          !target.entities.some((one) => one.entityId === entityId),
-      )
-    )
+    ].map(
+      ([entityId, own]) =>
+        [
+          target.entities.find((one) => one.entityId === entityId),
+          own,
+        ] as const,
+    );
+    if (types.some(([entity]) => !entity))
       throw new TickRowsLeft(rows.map((row) => row.recordId));
     const now = await withRecordWrite(
       pool,
       trustedContextForRequestRuntimeView(view),
-      (client) =>
-        withModuleRuntimeRole(client, async () => {
-          await lockStepRecords(
-            client,
-            target,
-            scope,
-            rows.map(({ entityId, recordId }) => ({ entityId, recordId })),
-          );
-          const found: { id: string; type: string; revision: number }[] = [];
-          for (const [entityId, own] of types) {
-            const entity = target.entities.find(
-              (one) => one.entityId === entityId,
-            )!;
-            const read = await client.query<{ id: string; revision: number }>(
-              `SELECT x.${storage.id(entity)}::text AS id, x.${storage.revision(entity)}::int AS revision
-                 FROM ${storage.table(entity)} x
+      async (client) => {
+        await hold?.(client, target);
+        return withModuleRuntimeRole(client, async () => {
+          const found = new Map<string, number>();
+          for (const [entity, own] of types) {
+            const { rows: read } = await client.query<{
+              id: string;
+              revision: number;
+            }>(
+              `SELECT x.${storage.id(entity!)}::text AS id, x.${storage.revision(entity!)}::int AS revision
+                 FROM ${storage.table(entity!)} x
                 WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
                   AND x.environment_id = north_star_internal.trusted_environment_id()
-                  AND ${entity.legalEntity ? `x.${storage.company(entity)} = $1::uuid` : '$1::uuid IS NOT DISTINCT FROM $1::uuid'}
-                  AND x.${storage.archived(entity)} IS NULL
-                  AND x.${storage.id(entity)} = ANY($2::uuid[])`,
+                  AND ${entity!.legalEntity ? `x.${storage.company(entity!)} = $1::uuid` : '$1::uuid IS NOT DISTINCT FROM $1::uuid'}
+                  AND x.${storage.archived(entity!)} IS NULL
+                  AND x.${storage.id(entity!)} = ANY($2::uuid[])`,
               [company, own.map(({ recordId }) => recordId)],
             );
-            found.push(...read.rows.map((one) => ({ ...one, type: entityId })));
+            for (const { id, revision } of read)
+              found.set(`${entity!.entityId} ${id}`, revision);
           }
           return found;
-        }),
+        });
+      },
     );
     const left = rows.filter(
-      (row) =>
-        !now.some(
-          (one) =>
-            one.id === row.recordId &&
-            one.type === row.entityId &&
-            one.revision === row.revision,
-        ),
+      ({ entityId, recordId, revision }) =>
+        now.get(`${entityId} ${recordId}`) !== revision,
     );
     if (left.length) throw new TickRowsLeft(left.map((row) => row.recordId));
   };
+
+  /** Every lock of several rows, in the order one press takes them: the keys of
+   * what the action gives (a number series), then the rows in the one order of a
+   * list (`lockStepRecords`). */
+  const holdRows = (
+    view: RequestRuntimeView,
+    company: string | null,
+    action: CompiledTickAction,
+    rows: readonly TickedRow[],
+  ) =>
+    unchanged(view, company, rows, async (client, target) => {
+      const scope = {
+        tenantId: view.tenantId,
+        environmentId: view.environmentId,
+      };
+      for (const operationId of [
+        ...new Set(rows.map((row) => operationOf(action, row.entityId) ?? '')),
+      ].sort())
+        await lockStepKeys(
+          client,
+          target,
+          view,
+          scope,
+          company ?? '',
+          [],
+          operationId,
+          // An action on ticked rows that makes a record of its own is not done
+          // for all of them in one: `each` is its only way.
+          () => Promise.reject(new Error('a company is not locked here')),
+        );
+      await withModuleRuntimeRole(client, () =>
+        lockStepRecords(
+          client,
+          target,
+          scope,
+          rows.map(({ entityId, recordId }) => ({ entityId, recordId })),
+        ),
+      );
+    });
 
   const engineOf = (action: CompiledTickAction): TickedHalf | undefined =>
     engines.of(action.kind)?.ticked;

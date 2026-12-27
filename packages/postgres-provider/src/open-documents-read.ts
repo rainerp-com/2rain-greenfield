@@ -4,7 +4,6 @@
  * those documents alone, and no name of a party that is not theirs to see.
  */
 import {
-  boundOpenDocuments,
   OPEN_DOCUMENT,
   OPEN_DOCUMENTS_PROVIDER,
   type OpenDocumentType,
@@ -99,9 +98,9 @@ registerEngineSourceReader({
           ids: `$${String(values.push(wanted))}`,
         }
       : null;
-    const types = boundOpenDocuments(
-      at.view.projections.surface.payload,
-    ).filter(({ partId }) => partIds.includes(partId));
+    const types = (at.view.engines?.openDocuments ?? []).filter(({ partId }) =>
+      partIds.includes(partId),
+    );
     return Promise.resolve<EngineRelation>(
       types.length
         ? {

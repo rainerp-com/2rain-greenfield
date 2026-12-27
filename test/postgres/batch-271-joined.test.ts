@@ -165,9 +165,7 @@ test(
 
           const run = w.runtime.tickRun;
           const paid = await w.runtime.entry.run(w.manager, async (view) => {
-            const [action] = compiledTickActions(
-              view.projections.surface.payload,
-            );
+            const [action] = compiledTickActions(view.engines);
             assert.ok(action?.on[0]?.entityId === BILL_TYPE);
             const wanted = {
               view,

@@ -87,10 +87,7 @@ test(
                 (await list.list('runs')).text,
                 /No owner has switched it on yet/u,
               );
-              assert.match(
-                (await list.list('invoices')).text,
-                /Prepare what is due/u,
-              );
+              assert.match(shown.text, /Prepare what is due/u);
             },
           );
           const ann = await p.owner();

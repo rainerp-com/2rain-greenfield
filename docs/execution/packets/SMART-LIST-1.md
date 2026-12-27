@@ -5,77 +5,76 @@ CI tier: pending full
 
 RULE ZERO, the test: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a
 company builds the same in Customize without us: it makes the list, its columns, its views, its card and its CSV by clicking.
-Base `8ff7509bbb`. Contract: commit 'contract(ENGINE-SOURCES)' (`bbedd49c96`), for BOOKS-REPORT-1 and TICK-ACT-1.
+Base `8ff7509bbb`. Contract: commit 'contract(ENGINE-SOURCES)' (`bbedd49c96`, widened `3cca63dcec`, `2ddd588d78`).
 
 ## Questions for the owner
 None stops the work. 1. A record type all companies share (items) has no company, so no company's day: there a view may compare
 fixed dates only, and "before today" is refused in words. 2. "This week" begins on Monday, as the weekly report already does.
 
-## What exists and is reused
-- One statement for page, tab count, card and CSV: `listSharedRecords` (`module-runtime-interpreter.ts:24211`); a condition put in
-  its WHERE cannot make them differ. SMALL-GAPS-271 did that for a linked record's stage: `linked-view-filter.ts`, copied in shape.
-- `saveListView` (`apply/list-view.ts:253`), its form (`customize-screen.ts:4636`), its draft (`ai-draft.ts:1331`), its words
-  (`render.ts`). The company's day: `companyAccountHorizon` (`open-item-detail.ts:15`), zone and day boundary of its calendar.
-- Rights: `previewWithheldFields`, `authorizeOwnOrWholeType`; a view that goes by a hidden field is not offered (`withheld-fields.ts`).
-- Engines, unchanged in what they work out: the stage deadlines (now `step-due-read.ts`), `due-again-read.ts`, `document-attachments.ts:364`,
-  `unbilled-lines-read.ts`, `charge-so-far.ts`, `repeating-journals.ts`.
-- The amounts of a type with their currency: `reportSource.amounts`. An amount without a stated currency is compared by no view.
-
 ## The contracts
-**ENGINE-SOURCES** (`engine-sources.ts`, `engine-source-reads.ts`; bbedd49c96, widened after the design read). FIGURE (beside each
-record of a type) and SOURCE (rows of an engine's own): typed values, unit or currency, all they rest on (lists, fields, acts),
-one or several companies each with its day, less than a whole company (`EngineOnly`), a row an act stands on (`EngineRowRef`).
-A design is asked once for all of it (`engineCatalogue`). The reading half answers with a relation the list puts into its own
-statement: filter, sort, count and total are the database's, before the page is cut, and an engine is asked once for a page with
-its tabs. An optional step before the snapshot (`prepare`), columns worked out for shown rows only (`shown`, after it), and a
-source that has gone idles its own lists alone: `2ddd588d78`. Its halves are registered apart, so a record part adds its own.
-Reading halves with columns of their real kind: `northstar.steps`, `northstar.due`. RECORD-PARTS-1 declares `northstar.due` with
-text columns under the same IDs: this one takes its place (`due-again-source.ts`), narrowed by `column.of_record`.
+**ENGINE-SOURCES** (`engine-sources.ts`, `engine-source-reads.ts`). FIGURE (beside each record of a type) and SOURCE (rows of an
+engine's own): typed values, unit or currency, all they rest on (lists, queries, fields, acts, permissions of the platform), one or
+several companies each with its day, less than a whole company (`EngineOnly`), a row an act stands on (`EngineRowRef`). A design is
+asked once for all of it. The reading half answers with a relation the list puts into its own statement: filter, sort, count and
+total are the database's, before the page is cut, and an engine is asked once for a page with its tabs. An optional step before the
+snapshot (`prepare`), values worked out for shown rows only (`shown`, `shownFigure`), a right the engine judges itself (`mayFigure`).
+A source, figure or column that has gone idles its own lists alone. Its halves are registered apart, so a record part adds its own.
+A value of kind `page` is a link to a page of the staff sign-in where the act is confirmed; only paths of its own open.
+Declared: `northstar.steps`, `.due`, `.charge`, `.links`, `.ready`, `.repeats`. RECORD-PARTS-1 declares `.due` with the same IDs:
+this one takes its place, narrowed by `column.of_record`; the list halves of its `.supply`, `.custody`, `.history` follow the join.
 **CONDITIONS** (`condition.ts`, `condition-sql.ts`): the one language. The validation language was widened, because it alone has
 all/any/not, the three-valued answer, amounts with their currency, a linked record's field and one evaluator, and the assistant
-writes it already. New operands: `today` (day, week, month, moved) and `engine` (a figure or a source's column). Askers give their
-values (`ConditionValue`), and get the check, the words, the answer for a row at hand and the SQL.
+writes it already. New operands: `today` (day, week, month, moved) and `engine` (a figure or a source's column).
+
+**Stored bytes** (BATCH-283 point 32). What a change takes over of an engine (columns with their labels, page size, query, currency)
+is written into it when it is drafted (`written`); applying copies it. No design and no release holds anything of the catalogue: the
+loader adds what is declared today (`engines-in-use.ts`). Proof: `engine-written.test.ts`.
 
 ## Blocks that exist near this one
 | Block | |
 |---|---|
-| `saveListView` | widened: `conditions`; no new kind for views |
+| `saveListView` | widened: `conditions`, `listLabel`, `view`, `off`, `totals`; no new change kind |
 | Validation predicate (`formula-validation.ts`) | widened: the one language; stored rules keep their bytes |
-| `linked` and `filters` of a view, `record-condition.ts`, `ReportFilterV2Schema`, `DerivedValueConditionSchema`, `before`, `band` | left with their bytes; to be read into the one language, a later slice: their forms move over then |
-| `chargeSoFar` on a view | absorbed: a figure of the catalogue; the old spelling adds its column |
-| The first page's part `late` | absorbed: a card or a list of the list “Late”, like any other list |
-| A second kind of list, a new change kind | not made: `saveListView` names a source instead of a list, and changes or takes off a view |
+| `addPresentationRevision` | a colour goes by an engine's value too; one with a currency in each row has no amount to compare with |
+| `chargeSoFar` on a view | absorbed: a figure of the catalogue; a stored change still writes the column it wrote, which readers meet as that figure |
+| The first page's part `late` | absorbed: a card or a list of the list “Late”; a stored page keeps its part and shows that list once it is made |
+| `linked`, `filters`, `before`, `band`, `record-condition.ts`, `ReportFilterV2Schema`, `DerivedValueConditionSchema` | left with their bytes; to be read into the one language, a later slice |
 
-## Doors that change
-| Door | Change |
-|---|---|
-| `schemas.ts` view | `conditions`: `match` all or any, one to eight tests; a List may have `source` in place of a record type |
-| `list-behavior`, its cursor and gateway | `conditions` asked, authorised and echoed; ignored is refused; the instant of "today" goes on in the cursor |
-| `listSharedRecords` | one predicate for page, count, card, CSV; figures joined |
-| `saveListView`, form, assistant, approver's words | the same member; no new kind: `listLabel`, `view`, `off`, `totals` |
-| Reader rung, `staff_member_closed_part` | an older reader refuses; closed in the real sign-in |
-| Board, Calendar, Map, timeline | the same condition; until their slice such a view opens on its List only |
+## Made again from the block, the hand-made code deleted
+| Page | Now | What the block had to learn |
+|---|---|---|
+| Late | source `northstar.steps` | one statement for page, tabs and totals (10,000 rows about a second) |
+| Due | source `northstar.due` | columns known for shown rows only |
+| Links to send again | source `northstar.links` | `prepare`; the `page` value; `permissionIds`; the list is told to nobody who may not send |
+| Ready to bill, of a button | source `northstar.ready` | `readQueryIds`; a row for each currency; no look of 200 any more: what is surely billed is left out in the database, so all of it is told and added up, to 1,000 open records, else a refusal in words |
+| Journals that repeat: waiting, closed, too early | source `northstar.repeats` | — ; “Ready now”, its press and the set-up stay (TICK-ACT-1) |
+
+What a company notices: none of these lists is there by itself. Each is offered in Customize and stands after one press; until then a
+company that used the old page has neither.
 
 ## Slices
-1. Conditions (days, numbers, money, choices, empty, a linked record's fields), all, any or not: DONE.
-2. Figures of the catalogue beside records: column, condition, sort, total; `chargeSoFar` an entry, its private wire gone: DONE.
-3. A list on a source, made, renamed, arranged and changed in Customize; tabs, totals for each currency, card, first page, CSV: DONE.
-4. Made again from the block and deleted: Late DONE (page, first-page part, menu link, gateway); Due DONE (page, menu link, link on a
-type's list; the record's own Due part is RECORD-PARTS-1's); Links to send again DONE (page, link on a type's list, gateway); Ready
-to bill DONE for what a button bills (page, link, looks of 200: what is certainly billed is left out in the database, so all of it is
-told and added up, to 1,000 open records); the page of what a price rule charges stays with its press until TICK-ACT-1. Journals: OPEN.
-5. Conditions on board, calendar, map, timeline and report rows. 6. My time, approvals and "issued, not sent" as sources or figures.
+1. Conditions, 2. figures beside records, 3. a list on a source, 4. the five pages above: DONE. Open, each by name:
+5. Conditions on board, calendar, map, timeline and report rows: until then such a view opens on its List only.
+6. “Ready to bill” of what a PRICE RULE charges (`ready-to-bill.ts`): it stays with its press, which makes the invoices of the rows
+picked at the amount shown; the press is TICK-ACT-1's, then the page goes. 7. My time, approvals and “issued, not sent” (a figure
+`yesNo`; then `notSentPlan` goes): the contract carries them, nothing is declared yet.
+
+## Limits, said in words on the page
+Steps 20,000 rows, due 50,000, months 20,000, links 2,000 and open records to bill 1,000: beyond, nothing is told as the whole. A
+button with rules for its lines or goods taken is worked out record by record, so a long history can reach the ten seconds first. Not measured: 2,000 ended links in one company.
+
+## Controls (`test/evidence/SMART-LIST-1.expected-red.json`)
+A hidden amount gives neither figure nor view; a part without its right is left out; one sum for each currency; a share is not the
+whole; links need the right to send. Moved to the new code, none dropped: 10 of FIRST-PAGE-1, 2 of SERVICE-DUE-1, 1 of SMALL-GAPS-271.
+
+On the base already red, not of this packet: `learn-tour.test.ts` counts one button of the document editor too few.
 
 ## Test it yourself
-Customize, “When a stage is late”, say by when. Then “Save a list view”, “New list: Due by a day”, “Draft “Late””, Approve, Activate
-now: the list stands in the menu. Open a tab, “Change”: another name, column, order or condition. A list of your own: the same place,
-“New list: …”, a name, columns, “By a condition”, “Add up”.
+Customize, “Save a list view”, “New list: …” (Due by a day, Due again, Links to send again, Ready to bill, Journals that repeat):
+one press drafts the list, or give it a name, columns, “By a condition” and “Add up” yourself; Approve, Activate now. It stands in
+the menu. Change it: the same place, the list, “Change” beside a view.
 
 ## Figures by hand
 Repair shop, day 2026-06-30: due 06-29 with 80.00 left, 06-30 with 50.00, 05-31 with 0.00, 05-30 with 120.00: "late" shows 2 rows,
 200.00, 1 and 31 days. Rental company, day two hours behind: at its midnight the row of 06-30 is not late. Who may not see amounts
 gets neither the column nor a view that filters by it.
-
-## Where the other branch meets this
-packet/SCREENS-UPGRADE-1 (PR 379) adds to `surface-presentation-schema.ts` and `presentation-revision.ts` how a list LOOKS; this packet
-adds which rows it HOLDS. They touch the same functions in `component-registry.ts` and `projections.ts`; neither needs the other.

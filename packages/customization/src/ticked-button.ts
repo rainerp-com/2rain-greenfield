@@ -244,7 +244,7 @@ export function tickedButtonSentences(
         .join(', ');
     const [once, inRow] = [asks('press'), asks('row')];
     return [
-      `${list(one)} ${old ? 'changes' : 'gets'} the button “${one.button}” over the ticked rows${old && old.button !== one.button ? `, which was “${old.button}”` : ''}. It does “${entry?.name ?? target.operationId}” on each ticked row, at most ${String(MOST_TICKED)} at a time.`,
+      `${list(one)} ${old ? 'changes' : 'gets'} the button “${one.button}” over the ticked rows${old && old.button !== one.button ? `, which was “${old.button}”` : ''}. It does “${entry?.name ?? target.operationId}” on each ticked row, at most ${String(MOST_TICKED)} at a time.${entry ? ` ${entry.ticked.says}` : ''}`,
       ...(once ? [`The person types ${once} once for all of them.`] : []),
       ...(inRow ? [`The person types ${inRow} in each row.`] : []),
       ...(target.figureFieldId

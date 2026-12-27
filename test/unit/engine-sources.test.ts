@@ -8,7 +8,10 @@ import {
   type EngineSourceDeclaration,
 } from '../../packages/canonical-model/src/engine-sources.js';
 import { listConditionValues } from '../../packages/canonical-model/src/list-conditions.js';
-import { sourceListProblem } from '../../packages/canonical-model/src/source-list.js';
+import {
+  idleColumns,
+  sourceListProblem,
+} from '../../packages/canonical-model/src/source-list.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
 import {
   engineSourceReader,
@@ -235,21 +238,26 @@ test('a source or a column that has gone leaves its own list idle, never the des
       },
     ],
   } as never;
-  const at = { rowLabel: 'Firing' };
-  assert.equal(sourceListProblem(list, engineCatalogue({}), at), null);
-  assert.equal(
-    sourceListProblem(list, engineCatalogue({ sources: [source] }), at),
-    null,
-  );
-  // What is there still has to be shown as it is declared.
+  // The design is asked by itself; what is declared today is asked when it is
+  // read, and only what can still be filled is shown.
+  assert.equal(sourceListProblem(list), null);
+  assert.deepEqual(idleColumns(list, source.columns), [
+    'acme.test:column.was_there',
+  ]);
+  assert.deepEqual(idleColumns(list, []), [
+    'acme.test:column.day',
+    'acme.test:column.was_there',
+  ]);
   const wrong = structuredClone(list) as { columns: { format?: string }[] };
   delete wrong.columns[0]!.format;
+  assert.deepEqual(idleColumns(wrong as never, source.columns), [
+    'acme.test:column.day',
+    'acme.test:column.was_there',
+  ]);
+  const untitled = structuredClone(list) as { columns: { role: string }[] };
+  untitled.columns[0]!.role = 'value';
   assert.match(
-    sourceListProblem(
-      wrong as never,
-      engineCatalogue({ sources: [source] }),
-      at,
-    )!.rule,
-    /as its engine declares it/u,
+    sourceListProblem(untitled as never)!.rule,
+    /one column that names its rows/u,
   );
 });

@@ -79,6 +79,17 @@ const source = z.discriminatedUnion('kind', [
     value: z.string().max(2000),
   }),
 ]);
+/** BUTTON-ACTS-1: an entry of `STEP_CATALOG` that has a `button`. The name stays
+ * readable when the entry is gone: the button is idle then. */
+export const EngineActionTarget = z.strictObject({
+  schemaVersion: version,
+  kind: z.literal('engineAction'),
+  action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
+  /** The operations it rests on; their rights are asked at every press. */
+  operationIds: z.array(id).min(1).max(8),
+  /** What the entry was when the company agreed to it. */
+  contractVersion: digest,
+});
 export const PopupRevisionSchema = z.strictObject({
   schemaVersion: version,
   surface: id,
@@ -124,17 +135,7 @@ export const PopupRevisionSchema = z.strictObject({
     }),
     // TICK-ACT-1: the button stands over the ticked rows of a list.
     TickedRowsTarget,
-    // BUTTON-ACTS-1: an entry of `STEP_CATALOG` that has a `button`. The name
-    // stays readable when the entry is gone: the button is idle then.
-    z.strictObject({
-      schemaVersion: version,
-      kind: z.literal('engineAction'),
-      action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
-      /** The operations it rests on; their rights are asked at every press. */
-      operationIds: z.array(id).min(1).max(8),
-      /** What the entry was when the company agreed to it. */
-      contractVersion: digest,
-    }),
+    EngineActionTarget,
   ]),
   inputs: z
     .array(

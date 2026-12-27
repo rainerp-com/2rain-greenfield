@@ -20,11 +20,7 @@ import { knownForAll } from '../../canonical-model/src/source-list.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
-import {
-  pinnedEngineEntries,
-  restsAsker,
-  type RestsAsker,
-} from '../../runtime/src/engine-rests.js';
+import { restsAsker, type RestsAsker } from '../../runtime/src/engine-rests.js';
 import { SharedListContractError } from '../../runtime/src/list-behavior/contract.js';
 import {
   encodeSharedListCursor,
@@ -112,10 +108,9 @@ export function createSourceListReader(options: {
     /** What is left of the read's time: the questions about rights take of it. */
     remaining: () => number = () => Infinity,
   ): Promise<AllowedSource | null> => {
-    const source = pinnedEngineEntries<ProvidedSource>(
-      view,
-      'engineSources',
-    ).find((one) => one.sourceId === sourceId);
+    const source = (view.engines?.sources ?? []).find(
+      (one) => one.sourceId === sourceId,
+    );
     if (!source) return null;
     const ask = restsAsker(
       {
@@ -182,18 +177,20 @@ export function createSourceListReader(options: {
             figure.figureId,
             ...(figure.beside ?? []).map(({ columnId }) => columnId),
           ]);
-          const values = await reader.shownFigure!(
-            at,
-            figure.figureId,
-            records,
-          );
-          for (const [recordId, row] of values)
-            found.set(recordId, {
-              ...found.get(recordId),
-              ...Object.fromEntries(
-                Object.entries(row).filter(([id]) => named.has(id)),
-              ),
-            });
+          // A list may have longer pages than this figure is read for at once.
+          const most = figure.limits.page ?? records.length;
+          for (let from = 0; from < records.length; from += most)
+            for (const [recordId, row] of await reader.shownFigure!(
+              at,
+              figure.figureId,
+              records.slice(from, from + most),
+            ))
+              found.set(recordId, {
+                ...found.get(recordId),
+                ...Object.fromEntries(
+                  Object.entries(row).filter(([id]) => named.has(id)),
+                ),
+              });
         }
         return found;
       }),

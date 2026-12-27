@@ -20,6 +20,10 @@ import {
   tickedTypes,
   type TickedType,
 } from '../../canonical-model/src/tick-actions.js';
+import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
+import { stepOptions } from '../../canonical-model/src/popup-actions.js';
+import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
+import { popupCommand, popupOptionId } from './popup-revision.js';
 import { tickedButtonMember } from './ticked-button.js';
 import { sourceListSurfaceId } from './apply/source-list-id.js';
 import type { CustomizationTargets, SavedViewTarget } from './targets.js';
@@ -118,44 +122,77 @@ export function sourceListTargets(
     ];
   });
   let types: ReadonlyMap<string, TickedType> | undefined;
+  let offers: ReturnType<typeof buttonOffers> | undefined;
+  const design = definition as unknown as LayoutDefinition;
   /** TICK-ACT-1: the buttons a ready list comes with, on the page it will be. */
   const buttonsOf = (
     source: ProvidedSource,
     { label, buttons = [] }: NonNullable<ProvidedSource['ready']>[number],
   ) => {
+    if (!buttons.length) return [];
+    const surface = sourceListSurfaceId(definition.package.namespace, label);
+    const slotOf = (slot: string) =>
+      `${surface.replace(':surface.', ':slot.')}_${slot}`;
     const stands = source.columns.find(
       ({ columnId }) => columnId === source.standsFor?.columnId,
     )?.value;
-    if (!buttons.length || stands?.kind !== 'record') return [];
-    const type = tickedTypeOf((types ??= tickedTypes(definition)), {
-      entityIds: stands.typeIds,
-    });
-    const surface = sourceListSurfaceId(definition.package.namespace, label);
-    return buttons.flatMap((button) => {
-      const entry = type?.entries.find(({ kind }) => kind === button.does);
-      return type && entry?.ticked.together.includes(button.together)
-        ? [
-            tickedButtonMember(
-              {
-                surface,
-                page: label,
-                slot: `${surface.replace(':surface.', ':slot.')}_bulk_actions`,
-                type,
-                existing: [],
-              },
-              {
-                label: button.label,
-                ticked: {
-                  action: entry.operationId,
-                  together: button.together,
-                  askOnce: [...(button.asksOnce ?? [])],
-                  askInRow: [...(button.asksInRow ?? [])],
+    const type =
+      stands?.kind === 'record'
+        ? tickedTypeOf((types ??= tickedTypes(definition)), {
+            entityIds: stands.typeIds,
+          })
+        : undefined;
+    return buttons.flatMap(
+      ({ label: button, does, together, asksOnce, asksInRow }) => {
+        if (together === undefined) {
+          // Above the list: its page stands over the first list of its rights.
+          const option = stepOptions(
+            design,
+            {
+              surfaceId: surface,
+              surfaceRole: 'list',
+              label,
+              dataSource: { targetId: source.parts[0]!.rests.queryIds[0] },
+              slots: [{ slot: 'title', slotId: slotOf('title') }],
+            },
+            (offers ??= buttonOffers(design)),
+            false,
+          ).find(({ engine }) => engine?.kind === does);
+          return option
+            ? [
+                popupCommand([option], {
+                  option: popupOptionId(option),
+                  label: button,
+                  inputs: [],
+                }),
+              ]
+            : [];
+        }
+        const entry = type?.entries.find(({ kind }) => kind === does);
+        return type && entry?.ticked.together.includes(together)
+          ? [
+              tickedButtonMember(
+                {
+                  surface,
+                  page: label,
+                  slot: slotOf('bulk_actions'),
+                  type,
+                  existing: [],
                 },
-              },
-            ),
-          ]
-        : [];
-    });
+                {
+                  label: button,
+                  ticked: {
+                    action: entry.operationId,
+                    together,
+                    askOnce: [...(asksOnce ?? [])],
+                    askInRow: [...(asksInRow ?? [])],
+                  },
+                },
+              ),
+            ]
+          : [];
+      },
+    );
   };
   const made = [...sources.values()].map((source): ListTarget => {
     const title = sourceTitleColumn(source);

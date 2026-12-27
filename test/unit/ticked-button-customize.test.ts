@@ -278,16 +278,82 @@ test('the approver reads what the button does, on how many rows, and that no rig
   assert.deepEqual(tickedButtonSentences(to, to), []);
 });
 
+test('a ready list and its button are written when they are drafted: another catalogue, or none, replays to the same bytes', () => {
+  const base = booksAuthored([supplierTypes()]);
+  const targets = customization.customizationTargets(normal(base));
+  const ready = targets.lists
+    .flatMap((one) => one.ofSource?.ready ?? [])
+    .find((one) => one.label === 'Bills to pay')!;
+  const parsed = customization.parseCustomizationPatch(
+    JSON.parse(
+      JSON.stringify({ kind: 'changeSet', patches: ready.patches }),
+    ) as Json,
+  );
+  assert.ok(parsed.status === 'parsed', JSON.stringify(parsed).slice(0, 400));
+  const recorded = customization.recordedChange(parsed.patch, normal(base));
+  const replay = () => {
+    const result = customization.applyCustomizationPatches(
+      base,
+      [recorded],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    assert.ok(result.status === 'applied', JSON.stringify(result));
+    return result.authored as Json;
+  };
+  const now = replay();
+  assert.deepEqual(
+    bindTickActions(now).map((one) => [one.button, one.kind, one.together]),
+    [['Pay', 'settle', 'all']],
+  );
+  const catalogue = STEP_CATALOG as unknown as Record<string, Json>;
+  const { settle } = catalogue;
+  const others: [string, Json | undefined, number][] = [
+    [
+      'other words',
+      {
+        ...settle,
+        ticked: { ...(settle!.ticked as Json), says: 'Something else.' },
+      },
+      1,
+    ],
+    [
+      'other ways',
+      {
+        ...settle,
+        ticked: { ...(settle!.ticked as Json), together: ['each'] },
+      },
+      0,
+    ],
+    ['no longer ticked', { ...settle, ticked: undefined }, 0],
+  ];
+  for (const [what, entry, buttons] of others) {
+    catalogue.settle = entry!;
+    try {
+      assert.equal(JSON.stringify(replay()), JSON.stringify(now), what);
+      // The button is idle, the list stays, and Customize opens.
+      assert.equal(bindTickActions(now).length, buttons, what);
+      assert.ok(customization.customizationTargets(normal(now)).lists.length);
+    } finally {
+      catalogue.settle = settle!;
+    }
+  }
+});
+
 test('it is closed where people sign in, by its place and by its runner', () => {
   assert.ok(
     STAFF_PARTS_CLOSED.untilOwnReview.addPopupActionRevision!.includes(
       'kind=tickedRows',
     ),
   );
-  assert.ok(
-    !readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8').includes(
-      'tickRun',
-    ),
+  // Whoever adds one has it reviewed first; the runner there cannot pay.
+  assert.match(
+    readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8'),
+    /tickRun: tickRun\([^;]*?withoutEngine\(engines, 'settle'\)/u,
   );
 });
 

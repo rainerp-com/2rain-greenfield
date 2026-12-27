@@ -19,8 +19,13 @@
  *   of which may stand for a record.
  *
  * The declaration is computed from the package revision's own bindings, as
- * `engine-facts.ts` does, so a release that adds no part declares nothing and
- * keeps its bytes. The reading half, keyed by the same `provider`, is
+ * `engine-facts.ts` does. It stands in no design and in no release: what a
+ * change takes over of it is written into that change when it is drafted
+ * (`engine-written.ts`), and a page reads what is declared today beside its
+ * release (`engines-in-use.ts`). So labels, order, options, limits and entries
+ * may change here at any time; a list keeps what it was made with, and what is
+ * gone is not shown. An ID never comes to mean another kind of value: that is a
+ * new ID. The reading half, keyed by the same `provider`, is
  * `packages/postgres-provider/src/engine-source-reads.ts`.
  *
  * What a reader may rely on, and an engine has to keep:
@@ -177,12 +182,14 @@ export interface ReadySourceList {
     readonly conditions?: Condition;
     readonly totals?: readonly string[];
   }[];
-  /** TICK-ACT-1: buttons over its ticked rows, by the kind of act in
-   * `step-catalog.ts`. One whose act the design does not have is left out. */
+  /** TICK-ACT-1: its buttons, by the kind of act in `step-catalog.ts`: over its
+   * ticked rows, or above the list where the act is on the whole of it. One whose
+   * act the design does not have is left out. */
   readonly buttons?: readonly {
     readonly label: string;
     readonly does: string;
-    readonly together: 'all' | 'each';
+    /** Of ticked rows; without it the button stands above the list. */
+    readonly together?: 'all' | 'each';
     /** Fields the person fills in once for all rows, or in each. */
     readonly asksOnce?: readonly string[];
     readonly asksInRow?: readonly string[];

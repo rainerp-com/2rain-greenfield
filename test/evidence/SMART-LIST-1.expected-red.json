@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "SMART-LIST-1",
+  "entries": [
+    {
+      "name": "sl1-hidden-amount-is-not-there",
+      "claim": "An amount kept from a person gives them neither its figure nor a view, an order, a sum or a count that goes by it (silent harm: who may not see amounts learns them from a list).",
+      "file": "packages/runtime/src/engine-rests.ts",
+      "original": "    if (rests.fieldIds.some((fieldId) => hidden.has(fieldId))) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/engine-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/engine-figures.test.ts",
+          "name": "who may not see what it rests on: four refusals, in the words of a figure that is not there",
+          "expected": "a view that goes by a hidden amount is named"
+        }
+      ]
+    },
+    {
+      "name": "sl1-part-without-a-right",
+      "claim": "A part of a source whose list a person may not open is left out whole (silent harm: records of a type they may not read).",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "      if (!may) continue;\n      partIds.push(partId);\n",
+      "replacement": "      partIds.push(partId);\n      if (!may) continue;\n",
+      "test": {
+        "files": ["test/postgres/source-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-lists.test.ts",
+          "name": "who may open one of its lists alone reads those rows, and that something is left out",
+          "expected": "rows of a list that is not theirs"
+        }
+      ]
+    },
+    {
+      "name": "sl1-a-sum-for-each-currency",
+      "claim": "Amounts of two currencies are never one sum (silent harm: a wrong total).",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "${besideOf(column, bind) ?? 'NULL::text'} AS \"in\", trim_scale(",
+      "replacement": "'CAD'::text AS \"in\", trim_scale(",
+      "test": {
+        "files": ["test/postgres/source-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-lists.test.ts",
+          "name": "amounts in two currencies are never one sum",
+          "expected": "two currencies stand in one sum"
+        }
+      ]
+    },
+    {
+      "name": "sl1-a-share-is-not-the-whole",
+      "claim": "A line of which bills took a part still stands on “Ready to bill” (silent harm: work that is never billed).",
+      "file": "packages/postgres-provider/src/unbilled-lines-read.ts",
+      "original": "NOT s.released AND s.issued AND s.share_percent IS NULL\n        AND jsonb_array_length(s.supply_key::jsonb)=5\n",
+      "replacement": "NOT s.released\n",
+      "test": {
+        "files": ["test/postgres/ready-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-lines.test.ts",
+          "name": "a fabricator: shares, up to the last cent",
+          "expected": "what is left of a share is not listed"
+        }
+      ]
+    },
+    {
+      "name": "sl1-links-need-the-right-to-send",
+      "claim": "Who may not send customer links is told of none that ended (silent harm: customers and records told without the right).",
+      "file": "packages/runtime/src/engine-rests.ts",
+      "original": "        ).decision !== 'ALLOW'\n      )\n        return null;\n    const names",
+      "replacement": "        ).decision === undefined\n      )\n        return null;\n    const names",
+      "test": {
+        "files": ["test/postgres/read-link-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-link-clicks.test.ts",
+          "name": "a published change ends reading too: the approver reads how many, and the sender finds those to send again",
+          "expected": "a person who may not send these links read how many there are"
+        }
+      ]
+    }
+  ]
+}
