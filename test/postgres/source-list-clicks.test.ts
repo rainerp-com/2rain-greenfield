@@ -1,4 +1,4 @@
-// postgres-suite: postgres-629 (estimate 300 s)
+// postgres-suite: postgres-631 (estimate 300 s)
 /**
  * SMART-LIST-1, clicked in a real browser: a boatyard makes a list of its own
  * over what an engine works out, names it, chooses its columns, says by a
@@ -177,7 +177,7 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
           );
           await form().getByLabel('Name of the list').fill('Hulls overdue');
           await form().getByLabel('View name').fill('A week or more');
-          await columns('Record', 'Days late', 'Due');
+          await columns('Name', 'Days late', 'Due');
           await form()
             .getByLabel('Sort by', { exact: true })
             .selectOption({ label: 'Days late' });
@@ -186,7 +186,7 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
           assert.match(review, /A new list, "Hulls overdue", in the menu/u);
           assert.match(review, /Days late is more than 6/u);
           await fromMenu('Hulls overdue');
-          assert.deepEqual(await heads(), ['Record', 'Days late', 'Due']);
+          assert.deepEqual(await heads(), ['Name', 'Days late', 'Due']);
           const [only, ...others] = await rows();
           assert.match(only!, /^Blue Gull 31 /u);
           assert.deepEqual(others, []);
@@ -205,11 +205,11 @@ test('SMART-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
             await form().waitFor();
             await form().getByLabel('Name of the list').fill('Behind');
             await form().getByLabel('View name').fill('Any day');
-            await columns('Record', 'Due', 'Days late');
+            await columns('Name', 'Due', 'Days late');
             await condition(1, 'Days late', 'more than', '0');
             await ship();
             await fromMenu('Behind');
-            assert.deepEqual(await heads(), ['Record', 'Due', 'Days late']);
+            assert.deepEqual(await heads(), ['Name', 'Due', 'Days late']);
             assert.match(await said(), /Any day/u);
             assert.doesNotMatch(await said(), /overdue|A week or more/iu);
             assert.deepEqual(
