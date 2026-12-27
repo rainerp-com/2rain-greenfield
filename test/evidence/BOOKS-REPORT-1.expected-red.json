@@ -215,6 +215,23 @@
           "expected": "is told without the right to the list it goes by"
         }
       ]
+    },
+    {
+      "name": "br1-supplier-without-its-papers",
+      "claim": "The name of a customer or supplier is told with the right to the papers it is read from. The mutant asks for the list of parties alone and counts their money as 0.00.",
+      "file": "packages/canonical-model/src/books-sources.ts",
+      "original": "withParty.flatMap((p) => [p.id, p.partyTypeId!])",
+      "replacement": "withParty.flatMap((p) => [p.partyTypeId!])",
+      "test": {
+        "files": ["test/postgres/source-report-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-report-books.test.ts",
+          "name": "a line on a supplier asks for the papers the name is read from",
+          "expected": "the payments of a supplier counted as 0.00"
+        }
+      ]
     }
   ]
 }

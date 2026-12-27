@@ -95,6 +95,21 @@ const FROM = sourceReportPatch(
     'figure0.label': 'Debit',
   },
 );
+const SUPPLIER = sourceReportPatch(
+  booksAuthored([supplierTypes()]),
+  LIST,
+  LINES,
+  {
+    label: 'Supplier A and others',
+    rows: 'lines',
+    'line0.label': 'Supplier A',
+    'line0.when0.column': C.party,
+    'line0.when0.answers': 'Supplier A (SUPPLIER-A)',
+    rest: 'Other',
+    'figure0.column': C.debit,
+    'figure0.label': 'Debit',
+  },
+);
 const CASH = cashFlowReport();
 const EXPENSES = 120;
 
@@ -104,7 +119,7 @@ test(
   async (t) => {
     await withMonthlyBooks(
       'source-books',
-      [supplierTypes(), INCOME, PARTIES, BALANCE, FROM, CASH],
+      [supplierTypes(), INCOME, PARTIES, BALANCE, FROM, CASH, SUPPLIER],
       async (w) => {
         const write = (
           day: string,
@@ -283,6 +298,27 @@ test(
             [w.tenantId],
           );
         };
+        await t.test(
+          'a line on a supplier asks for the papers the name is read from',
+          async () => {
+            assert.equal((await read(SUPPLIER)).rows[0]?.[1], '175.00');
+            const permission = `${NS}:permission.custom_office_payment_read`;
+            await without(permission);
+            const page = await read(SUPPLIER);
+            assert.deepEqual(
+              page.rows,
+              [],
+              'the payments of a supplier counted as 0.00',
+            );
+            assert.match(page.text, /you may not read it/u);
+            await w.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                WHERE tenant_id = $1 AND permission_id = $2`,
+              [w.tenantId, permission],
+            );
+          },
+        );
+
         await t.test(
           'a name that may not be read is said, and its amount stays',
           async () => {

@@ -131,7 +131,7 @@ function goneWords(
   choices: SourceReportChoices | undefined,
 ): string {
   if (!choices) return '';
-  const there = new Set(source.columns.map((c) => c.columnId));
+  const there = new Set(reportColumns(source).map((c) => c.columnId));
   const { rows, figures, keep, balance, day } = choices;
   const names = [
     ...figures.filter((f) => !there.has(f.columnId)).map((f) => f.label),

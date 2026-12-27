@@ -117,6 +117,11 @@ export function stockSources(
   const cost = rows(definition, 'fields').find(
     (f) => active(f) && f.fieldId === `${ns}:field.item_standard_cost_cad`,
   );
+  /** An amount and its currency are told together, or neither is. */
+  const worthRests = {
+    ...wholeLists(worth),
+    fieldIds: cost ? [String(cost.fieldId)] : [],
+  };
   const holds = rows(definition, 'queries').find(
     (q) => q.queryId === `${ns}:query.workspace_reservations` && active(q),
   );
@@ -250,6 +255,7 @@ export function stockSources(
                 label: 'Currency',
                 value: { kind: 'text' as const },
                 empty: true as const,
+                rests: worthRests,
               },
               {
                 columnId: C.value,
@@ -260,10 +266,7 @@ export function stockSources(
                 },
                 adds: true as const,
                 empty: true as const,
-                rests: {
-                  ...wholeLists(worth),
-                  fieldIds: cost ? [String(cost.fieldId)] : [],
-                },
+                rests: worthRests,
               },
             ]
           : []),

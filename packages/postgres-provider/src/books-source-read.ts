@@ -115,6 +115,9 @@ function jobJoins(at: EngineReadAt) {
     joins.push(job.on(`CASE WHEN ${own} THEN b.job_record END`, '$1'));
     cases.push(`WHEN ${own} THEN ${job.sql}`);
   }
+  // Told only to who may read every type of job there is; one that is hidden
+  // then is of a type the ledger names to nobody.
+  if (cases.length) cases.push(`WHEN b.job_type='hidden' THEN 'Another job'`);
   return { joins, cases, values };
 }
 
@@ -157,7 +160,6 @@ registerEngineSourceReader({
       throw new Error(`The ledger does not list ${sourceId}`);
     const named = (
       columnId: string,
-      type: string,
       found: () => ReturnType<typeof jobJoins>,
     ) => {
       if (!wanted(columnId)) return { joins: [], sql: 'NULL::text' };
@@ -170,14 +172,15 @@ registerEngineSourceReader({
         );
       return {
         joins: joins.map(placed),
-        // There is one, and this person may not see it.
-        sql: placed(
-          `CASE WHEN b.${type}='hidden' THEN 'Not shown to you' ${cases.join(' ')} END`,
-        ),
+        // Who is told this column may read every type that has one, so a
+        // hidden type that is left has none.
+        sql: cases.length
+          ? placed(`CASE ${cases.join(' ')} END`)
+          : 'NULL::text',
       };
     };
-    const party = named(C.party, 'from_type', () => partyJoins(at));
-    const job = named(C.job, 'job_type', () => jobJoins(at));
+    const party = named(C.party, () => partyJoins(at));
+    const job = named(C.job, () => jobJoins(at));
     const papers = at.declared?.columns.find(
       (c) => c.columnId === C.from,
     )?.value;
@@ -186,6 +189,7 @@ registerEngineSourceReader({
     return {
       kind: 'statement',
       text: `SELECT b.*,${group} AS account_group,
+          -- A hidden type that is left is none of those the column names.
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
           ${party.sql} AS party,${job.sql} AS job
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b

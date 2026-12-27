@@ -20,6 +20,7 @@ import {
 import { JOURNAL_INQUIRY_BINDING } from '../../packages/canonical-model/src/ledger-report.js';
 import {
   boundSourceReport,
+  ROWS_COLUMN,
   sourceReportProblem,
   type SourceReportChoices,
 } from '../../packages/canonical-model/src/source-report.js';
@@ -50,6 +51,13 @@ const sources = booksSources({
         binding: JOURNAL_INQUIRY_BINDING,
         resultFields: { incomeStatement: 'a.b:metric.income' },
       },
+    },
+    {
+      queryId: 'a.b:query.bill_get',
+      queryType: 'get',
+      tier: 'q0',
+      legalEntityScope: { cardinality: 'exactlyOne' },
+      sourceEntity: { targetId: 'a.b:entity.bill' },
     },
     {
       queryId: 'a.b:query.partner_list',
@@ -221,6 +229,22 @@ void test('a list with a name that has a comma, a sum and days survives its form
     csv: true,
   };
   assert.deepEqual(again(list), list);
+});
+
+void test('a column that is gone is named, and one that is there is not', () => {
+  const by = (columnId: string): SourceReportChoices => ({
+    sourceId: lines.sourceId,
+    rows: { kind: 'by', columns: [{ columnId, label: 'Whose' }] },
+    figures: [{ columnId: ROWS_COLUMN, label: 'How many', show: 'net' }],
+    csv: false,
+  });
+  const page = (choices: SourceReportChoices) =>
+    sourceReportEditor(target, lines, { label: 'Any', choices });
+  assert.doesNotMatch(page(by(C.how)), /Not there any more/u);
+  assert.match(
+    page(by('northstar.ledger:column.gone')),
+    /Not there any more, and left out when you save: Whose\./u,
+  );
 });
 
 void test('an answer or a line that is none is said back by its name', () => {

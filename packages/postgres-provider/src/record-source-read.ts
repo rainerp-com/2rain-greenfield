@@ -88,7 +88,9 @@ registerEngineSourceReader({
             : raw;
       return `${read} AS ${q(name)}`;
     });
-    const where = [scope('g', entity)];
+    // A list that every company shares does not go by the company, which is
+    // then named here: a statement may not be given what it does not use.
+    const where = [scope('g', entity), '$1::uuid IS NOT NULL'];
     // A line counts while the record it stands on does.
     const paper = through(
       detail.parentRelationId === undefined ? [] : [detail.parentRelationId],

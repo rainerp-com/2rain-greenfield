@@ -93,8 +93,6 @@ export const BOOKS_COLUMNS = {
   takesBack: `${NS}takes_back`,
   thisYear: `${NS}this_fiscal_year`,
 } as const;
-/** There is one, and this person may not see it. */
-export const NOT_SHOWN = 'hidden';
 export const OTHER_RECORD = 'other';
 
 const choice = (of: Readonly<Record<string, string>>): EngineValue => ({
@@ -203,9 +201,26 @@ export const booksSources = (
 ): readonly EngineSourceDeclaration[] => {
   const statement = statementOf(definition);
   if (statement === undefined) return [];
-  const papers = postingTypes(definition);
+  // The ledger tells what a line came from only for a type with one plain
+  // read; any other stands under "Another kind of record" for everybody.
+  const papers = postingTypes(definition).filter(({ id }) => {
+    const reads = rows(definition, 'queries').filter(
+      (q) =>
+        active(q) &&
+        q.queryType === 'get' &&
+        q.tier === 'q0' &&
+        q.readModel === undefined &&
+        (q.legalEntityScope as { cardinality?: unknown } | undefined)
+          ?.cardinality === 'exactlyOne' &&
+        target(q.sourceEntity) === id,
+    );
+    return reads.length === 1;
+  });
+  // The name of a customer or supplier is read from the paper, then from the
+  // list of its parties: both rights are asked.
+  const withParty = papers.filter((p) => p.partyTypeId !== undefined);
   const parties = listsOf(definition, [
-    ...new Set(papers.flatMap((p) => (p.partyTypeId ? [p.partyTypeId] : []))),
+    ...new Set(withParty.flatMap((p) => [p.id, p.partyTypeId!])),
   ]);
   const jobTypes = rows(definition, 'costObjects').map((one) =>
     String(one.entityId),
@@ -252,7 +267,6 @@ export const booksSources = (
             options: [
               ...papers.map(({ id, label }) => ({ optionId: id, label })),
               { optionId: OTHER_RECORD, label: 'Another kind of record' },
-              { optionId: NOT_SHOWN, label: 'Not shown to you' },
             ],
           },
           ...(paperLists.length && { rests: wholeLists(paperLists) }),
