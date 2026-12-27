@@ -375,7 +375,7 @@ async function listRows(
     readonly company: string;
     readonly query: SharedListQueryRequest;
   },
-  { source, columns, partIds, own, hidden }: AllowedSource,
+  { source, columns: allowed, partIds, own, hidden }: AllowedSource,
   remaining: () => number,
   prepared: EngineRelation | null,
 ): Promise<SemanticQueryResultEnvelope> {
@@ -404,6 +404,14 @@ async function listRows(
   )
     throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
 
+  // What is told of shown rows only is not worked out for the others.
+  const late = allowed.filter(
+    ({ columnId, known }) =>
+      known === 'shown' &&
+      relation.kind === 'statement' &&
+      Object.values(relation.columns).includes(columnId),
+  );
+  const columns = allowed.filter((column) => !late.includes(column));
   const values: unknown[] = [];
   const bindTo = (into: unknown[]) => (value: unknown) =>
     `$${String(into.push(value))}`;
@@ -412,7 +420,7 @@ async function listRows(
     columns,
     bindTo(values),
   );
-  const byId = new Map(columns.map((column) => [column.columnId, column]));
+  const byId = new Map(allowed.map((column) => [column.columnId, column]));
   const columnFor = (fieldId: string): EngineColumnDeclaration => {
     const column = byId.get(fieldId);
     return column && knownForAll(column)
@@ -523,8 +531,13 @@ async function listRows(
     sums: { at: number; in: string | null; value: string }[] | null;
     page: Record<string, string | null>[] | null;
   }>(
-    `WITH r AS MATERIALIZED (${text}),
-          s AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM r WHERE ${wanted}),
+    // Copied once: a search alone needs the rows before it as well.
+    `WITH ${
+      wanted === 'true'
+        ? `s AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM (${text}) r)`
+        : `r AS MATERIALIZED (${text}),
+          s AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM r WHERE ${wanted})`
+    },
           page AS (SELECT r.row_id, r.version${columns
             .map(
               (column) =>
@@ -534,7 +547,7 @@ async function listRows(
              FROM s r WHERE r.is_kept
             ORDER BY ${order}r.row_id
             LIMIT ${bind(query.effectivePageSize + 1)}::int OFFSET ${bind(query.pageOffset)}::int)
-     SELECT (SELECT count(*) FROM (SELECT 1 FROM r LIMIT ${bind(source.limits.rows + 1)}::int) limited)::text AS every,
+     SELECT (SELECT count(*) FROM (SELECT 1 FROM ${wanted === 'true' ? 's' : 'r'} LIMIT ${bind(source.limits.rows + 1)}::int) limited)::text AS every,
             count(*) FILTER (WHERE r.is_kept)::text AS total,
             count(*) FILTER (WHERE NOT r.is_kept AND ${elsewhere ?? 'false'})::text AS elsewhere,
             ARRAY[${(query.viewCounts ?? [])
@@ -572,15 +585,49 @@ async function listRows(
       ]),
     ) as EngineRow,
   }));
-  const records = shownRows.map(({ rowId, values: known }) =>
-    Object.freeze({
+  const afterwards = new Map<string, EngineRow>();
+  if (late.length && shownRows.length) {
+    const rowIds = shownRows.map(({ rowId }) => rowId);
+    // Asked again for these rows alone, in the same snapshot.
+    const these = await reader.source!(at, source.sourceId, partIds, {
+      rowIds,
+    });
+    if (these.kind === 'tooMany')
+      throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+    const lateValues: unknown[] = [];
+    const lateBind = bindTo(lateValues);
+    const told = engineRelationSql(these, late, lateBind);
+    const { rows } = await client.query<Record<string, string | null>>(
+      `SELECT l.row_id${late
+        .map(
+          (column) =>
+            `, ${columnText(`l.${told.columnName(column.columnId)}`, column)} AS ${told.columnName(column.columnId)}`,
+        )
+        .join('')} FROM (${told.text}) l
+        WHERE l.row_id = ANY(${lateBind(rowIds)}::text[])`,
+      lateValues,
+    );
+    for (const row of rows)
+      afterwards.set(
+        row.row_id!,
+        Object.fromEntries(
+          late.map(({ columnId }) => [
+            columnId,
+            row[told.columnName(columnId)] ?? null,
+          ]),
+        ),
+      );
+  }
+  const records = shownRows.map(({ rowId, values: before }) => {
+    const known = { ...before, ...afterwards.get(rowId) };
+    return Object.freeze({
       archived: false,
       entityId: source.sourceId,
       recordId: rowId,
       revision: 1,
       values: Object.freeze(known),
-    }),
-  );
+    });
+  });
   const listCoverage: SharedListCoverage = Object.freeze({
     effectivePageSize: query.effectivePageSize,
     hasMore,

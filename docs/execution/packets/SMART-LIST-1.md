@@ -81,11 +81,10 @@ gets neither the column nor a view that filters by it.
 
 ## Where this stands
 Done and pushed: slices 1 to 4, point 32 (`written`, `engine-written.ts`, `recorded-change.ts`, `engines-in-use.ts`), points 34, 36, 42, 43, 46, 47, 54.
-Half done: nothing in the code. Next: the last controls, the ten-thousand-rows time of `due-again-pages` alone on a quiet machine, then 'CODE FINAL'.
-Green at 4dd8e3e5d7 or since the file last changed: tsc, eslint, 267 web contracts; on PostgreSQL source-lists, engine-figures, step-late, first-page(-clicks),
-ready-lines, repeating-journals(-run), customer-link-days, read-link-clicks, source-list-clicks, charge-so-far (4 files), due-again(-clicks), view-conditions,
-small-gaps-clicks, linked-views, batch-280, proof2-make-contract, stage-bills-limits, stage-bills-hire, presentation-list, ready-to-bill-refusals,
-customize-ready-to-draft. All unit files at e435c51566: 6,537 pass; red there and cured since: `company-rule`, `language-coverage-recursion`.
-Red: `due-again-pages` “ten thousand records in under a second” (1.13 s, with four other test runs beside it). Unread yet: lines-follow-item,
-monthly-books-clicks, cash-flow, payment-run, bill-at-cap, ready-to-bill, owner-clicks-bill-at-cap, link-set-later, today-card.
-Controls red as they should be at 4dd8e3e5d7: sl1-written-when-drafted; the others of this packet are being run again.
+Half done: nothing in the code. Next: the last controls, the reruns below, then 'CODE FINAL'.
+Green: tsc, eslint, 267 web contracts, the 119 nearest unit files (one red, on the base too); all other unit files at e435c51566 (the two reds
+there are cured). On PostgreSQL every file named in the packet, each since its code last changed, except the reruns for the last change (rows
+shown on a page are asked alone, `engine-source-list.ts`, `due-again-read.ts`): due-again-pages is green (10,000 records 750 to 907 ms); due-again,
+due-again-clicks, source-lists, engine-figures, step-late, ready-lines are running.
+Controls red as they should be: sl1-written-when-drafted, -hidden-amount-is-not-there, -part-without-a-right, -links-need-the-right-to-send,
+small-gaps-271-view-part-closed, rc2-reader-floor. Running: the other four of this packet, the moved ones of FIRST-PAGE-1 and SERVICE-DUE-1.
