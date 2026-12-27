@@ -122,10 +122,16 @@ function referencedIds(
     if ((value as { kind?: unknown }).kind === 'declareFirstPage')
       for (const part of (value as { parts: readonly string[] }).parts)
         referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
+    const { kind } = value as { kind?: unknown };
+    // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
+    // and a brought one whose page went is left out: neither stops an upgrade.
+    if (kind === 'engineAction') return out;
     const keys =
-      (value as { kind?: unknown }).kind === 'saveLogicBlock'
+      kind === 'saveLogicBlock'
         ? logicBlockProseKeys
-        : skipped;
+        : changeKindDescriptor(kind)?.brings
+          ? [...skipped, 'buttons']
+          : skipped;
     for (const [key, child] of Object.entries(value))
       if (!keys.includes(key)) referencedIds(child, out, keys);
   }

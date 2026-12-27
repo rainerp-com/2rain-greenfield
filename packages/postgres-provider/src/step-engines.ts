@@ -345,6 +345,7 @@ export type StepAnswer =
    * yet whether it was done, so the SAME yes is offered again, under its key. */
   | (Named & {
       readonly kind: 'unknown';
+      readonly act: StepActShown | null;
       readonly sentence: string;
       readonly yes: StepConfirm;
       readonly before?: readonly string[];
@@ -365,8 +366,10 @@ export type StepAnswer =
     })
   | (Named &
       Omit<StepDone, 'carry'> & {
-        /** From where the same yes goes on, and that yes. */
+        /** From where the same yes goes on, and that yes; what it does stands
+         * beside it again. */
         readonly goesOn: string | null;
+        readonly act?: StepActShown;
         readonly digest: string;
       });
 
@@ -527,7 +530,7 @@ export const formReceipts =
 /** Never "nothing was done": another press of the same form may still be at
  * work. An engine has no words of its own for this. */
 const NOT_KNOWN =
-  'It is not known yet whether this was done: somebody else is working on the same records, or the answer got lost. Press again to find out. However often you press, it is done once at most.';
+  'It is not known yet whether this was done: somebody else is working on the same records, or the answer got lost. “Look again” only looks whether it was done. The other button does it, if it was not done; however often you press, it is done once at most.';
 const notSettled = (cause?: unknown) =>
   Object.assign(new Error('step.notKnown', { cause }), { code: 'STEP_BUSY' });
 /** An engine that found out itself that it cannot know (it catches the errors of
@@ -848,7 +851,12 @@ export function createStepButtonGateway(options: {
             }),
         },
       } as never)
-      .catch(() => null);
+      .catch((error: unknown) => {
+        // Not allowed or not there is empty, and is asked; a lost connection is
+        // no answer at all.
+        if (uncertainFailure(error)) throw error;
+        return null;
+      });
     return read?.records[0]?.values ?? null;
   };
 
@@ -1209,6 +1217,22 @@ export function createStepButtonGateway(options: {
     },
   });
 
+  /** What an act is, where nothing was read: what the company fixed itself. */
+  function plainAct(revision: PopupRevision): StepActShown | null {
+    const entry =
+      revision.target.kind === 'engineAction'
+        ? buttonEntry(revision.target.action)
+        : null;
+    if (!entry) return null;
+    const button = { revision, entry, entityId: null };
+    const fixed = Object.fromEntries(
+      wordedAsks(button).top.flatMap(({ ask, source, open }) =>
+        source.kind === 'constant' && !open ? [[ask.id, source.value]] : [],
+      ),
+    );
+    return actOf(button, fixed, fixed);
+  }
+
   function notKnown(
     revision: PopupRevision,
     yes: StepConfirm,
@@ -1217,6 +1241,7 @@ export function createStepButtonGateway(options: {
     return {
       kind: 'unknown',
       button: shownAs(revision),
+      act: plainAct(revision),
       sentence: NOT_KNOWN,
       yes,
       ...(before?.length && { before }),
@@ -1335,6 +1360,7 @@ export function createStepButtonGateway(options: {
       ...result,
       button: shown(button),
       goesOn: next ? JSON.stringify(next) : null,
+      ...(next && { act: plainAct(button.revision)! }),
       digest: yes.digest,
     };
   }
