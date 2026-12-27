@@ -1,7 +1,7 @@
 # STARTER-2: the ready-made company does what the built-in orders do
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394
 Branch `packet/STARTER-2` from `packet/BATCH-276` `cbb12a54e`. Data and one generic reader of it; no migration, permission, role, account, tax rule, change kind or AI exception. Nothing built in is taken out.
 
 **Missing blocks, named and not built around** (M1, M2, M4: PRICE-LIST-ANY-1; M3: PAPER-NAMES-1)
