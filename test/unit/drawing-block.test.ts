@@ -20,6 +20,11 @@ import {
 } from '../../packages/postgres-provider/src/logic-block.js';
 import { logicBlockDeclarations } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import {
+  DRAFTER_KINDS,
+  drafterCatalogLines,
+} from '../../packages/customization/src/ai-draft-kinds.js';
+import { draftingSystemPrompt } from '../../packages/customization/src/ai-draft.js';
+import {
   drawingStart,
   logicBlockForm,
   logicBlockFromForm,
@@ -251,4 +256,30 @@ test('the drawing a person starts from works as it stands, for any list, up to i
     today: '2030-01-15',
   });
   assert.equal(drawn.status, 'evaluated', JSON.stringify(code(drawn)));
+});
+
+test('the assistant knows of a drawing when it chooses the kind of change, and reads how one is written', () => {
+  const line = drafterCatalogLines().find((one) =>
+    one.startsWith('- saveLogicBlock:'),
+  )!;
+  assert.match(line, /a view drawn your own way/u);
+  const { guidance, input: schema } = DRAFTER_KINDS.saveLogicBlock;
+  assert.match(guidance, /First try the general blocks/u);
+  assert.match(guidance, /nothing you can see here/u);
+  assert.equal(
+    schema.safeParse({ kind: 'saveLogicBlock', block: yardBlockSource() })
+      .success,
+    true,
+  );
+  // What a drawing is now goes to the model as its program and columns; what
+  // it compiled to, or any row, does not.
+  const prompt = draftingSystemPrompt({
+    choiceFields: [],
+    lists: [],
+    recordTypes: [],
+    drawings: [{ ...yardBlock(), compiled: { executable: 'THE COMPILED' } }],
+  } as never);
+  assert.match(prompt, /Drawings of views/u);
+  assert.match(prompt, /yard-plan/u);
+  assert.doesNotMatch(prompt, /THE COMPILED/u);
 });
