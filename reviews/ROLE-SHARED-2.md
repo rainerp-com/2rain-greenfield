@@ -39,7 +39,7 @@ This is a read of the DESIGN; there is no code yet and nothing was run. **The wa
 
 ## Fit with the other lanes, and the batch: 284, not 283
 - *No fight over the form.* I compared the branches: none of BUTTON-ACTS-1, RECORD-PARTS-1, TICK-ACT-1 and SMART-LIST-1 changes the functions that draw a form's fields. They meet in `submitSurfaceRuntimeIntentInContext` and in `surface-composition.ts`, where three of the lanes delete much.
-- *BUTTON-ACTS-1.* New, Edit and a page's own Tasks are not in its catalogue. Write down that no act of `STEP_CATALOG` goes by a tick. Its general form is the place to look for a control that chooses a company, before a second one is made.
+- *BUTTON-ACTS-1.* New, Edit and a page's own Tasks are not in its catalogue. Write down that no act of `STEP_CATALOG` goes by a tick. Its general form already draws "which company" (`step-button.ts`, ask `company`): use that control, make no second one.
 - *RECORD-PARTS-1.* A tick opens no source; parts on the contact's page are read as the person.
 - *Why 284.* It needs nothing from 283, but it stands on ROLE-SHARED-1, which is not in 281 yet, and on role lists that 281 widened (`makePapers`, `ownResult`). Six lanes should not wait for a rights piece. Order: rebase on `packet/BATCH-281` once ROLE-SHARED-1 is joined; build the wall (slice 1) at once; take 283's joined tip before slice 2; join 284 as its first piece.
 - `rolePartiesAdd` becomes openable and `addParties` offered only in slice 4, as planned. CLOSED-WORDS-1 then asks `adds_parties`; the joined test with ROLE-SEND-1 is owed there.
