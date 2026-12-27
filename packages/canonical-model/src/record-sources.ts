@@ -12,7 +12,10 @@ import {
   type EngineValue,
 } from './engine-sources.js';
 import { reportOfferV2 } from './declared-report-v2.js';
-import type { ReportCatalogSource } from './declared-report.js';
+import {
+  baseReportOffer,
+  type ReportCatalogSource,
+} from './declared-report.js';
 import { active, rows, target } from './record-fact.js';
 
 export const RECORDS_PROVIDER = 'northstar.records';
@@ -210,45 +213,32 @@ export interface RecordSourceDetail {
   readonly civilDays: readonly string[];
 }
 
-/** The lists there are, by name: nothing of them is worked out yet. */
+/** The lists a report can read, by name: their columns are not worked out yet. */
 export const recordSourceNames = (
   definition: unknown,
-): readonly EngineSourceName[] => {
-  const lists = new Map(
-    rows(definition, 'queries')
-      .filter(
-        (q) =>
-          active(q) &&
-          q.queryType === 'list' &&
-          q.tier === 'q0' &&
-          q.readModel === undefined,
-      )
-      .map((q) => [String(q.queryId), target(q.sourceEntity)]),
-  );
-  return rows(definition, 'surfaces').flatMap((s) => {
-    const typeId = lists.get(target(s.dataSource));
-    return active(s) &&
-      s.archetype === 'list' &&
-      typeId !== undefined &&
-      [
-        'report',
-        'measure',
-        'openItemAccount',
-        'map',
-        'board',
-        'calendar',
-        'calendarResourceRows',
-      ].every((key) => s[key] === undefined)
+): readonly EngineSourceName[] =>
+  rows(definition, 'surfaces').flatMap((s) => {
+    const listSurfaceId = String(s.surfaceId);
+    const offer =
+      s.archetype === 'list' && active(s)
+        ? baseReportOffer(
+            definition as ReportCatalogSource,
+            listSurfaceId,
+            true,
+          )
+        : null;
+    return offer?.fields.length
       ? [
           {
-            sourceId: recordSourceId(String(s.surfaceId)),
-            label: String(s.label),
-            row: `the records or lines of “${String(s.label)}”`,
+            sourceId: recordSourceId(listSurfaceId),
+            label: offer.label,
+            row: offer.parentRelationId
+              ? 'one line of a record'
+              : 'one record of this list',
           },
         ]
       : [];
   });
-};
 
 registerEngineSourceProvider({
   provider: RECORDS_PROVIDER,

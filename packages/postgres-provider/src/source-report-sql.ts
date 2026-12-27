@@ -285,7 +285,12 @@ export async function sortSourceStatement(
   return {
     lines,
     groups: [],
-    bundles: bundles.map(({ all: _all, ...one }) => one),
+    bundles: bundles.map(({ per, number, day, value }) => ({
+      per,
+      number,
+      day,
+      value,
+    })),
     bundleCount: [
       ...new Map(bundles.map((one) => [one.per, one.all])).entries(),
     ].map(([per, all]) => ({ per, all })),

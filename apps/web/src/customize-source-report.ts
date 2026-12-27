@@ -10,7 +10,14 @@ import {
   type SourceReportTargets,
 } from '@north-star/customization';
 
-import type { EngineSourceDeclaration as EngineSource } from '../../../packages/canonical-model/src/engine-sources.js';
+import type {
+  EngineSourceDeclaration as EngineSource,
+  EngineSourceName,
+} from '../../../packages/canonical-model/src/engine-sources.js';
+import {
+  recordSourceId,
+  recordSourceList,
+} from '../../../packages/canonical-model/src/record-sources.js';
 import {
   answersThereAre,
   isFigureColumn,
@@ -116,12 +123,24 @@ export function sourceReportLinks(
   const offered = ready.filter(
     (one) => sources.of(one.choices.sourceId) !== undefined,
   );
-  return `<section class="panel" data-report-sources>${existing && `<h2>Reports that stand here</h2><nav aria-label="Reports on what the program keeps">${existing}</nav>`}<h2>Read what the program itself keeps</h2><p>Such a report stands beside this list, and whoever may not read those figures does not see it.</p><ul>${sources.names
-    .map(
-      (source) =>
-        `<li><a href="${to({ reads: source.sourceId })}">${h(source.label)}</a>: ${h(source.row)}</li>`,
-    )
+  const link = ({ sourceId, label, row }: EngineSourceName) =>
+    `<li><a href="${to({ reads: sourceId })}">${h(label)}</a>: ${h(row)}</li>`;
+  const own = recordSourceId(target.source.listSurfaceId);
+  const isRecords = ({ sourceId }: EngineSourceName) =>
+    recordSourceList(sourceId) !== null;
+  const names = sources.names;
+  const first = [
+    ...names.filter((one) => one.sourceId === own),
+    ...names.filter((one) => !isRecords(one)),
+  ];
+  const others = names.filter((one) => isRecords(one) && one.sourceId !== own);
+  return `<section class="panel" data-report-sources>${existing && `<h2>Statements that stand here</h2><nav aria-label="Statements beside this list">${existing}</nav>`}<h2>A statement, or a report on something else</h2><p>It has named lines, two periods side by side, a start and an end. It stands beside this list, and whoever may not read its figures does not see it.</p><ul>${first
+    .map(link)
     .join('')}</ul>${
+    others.length
+      ? `<details><summary>The records of another list</summary><ul>${others.map(link).join('')}</ul></details>`
+      : ''
+  }${
     offered.length
       ? `<h3>Ready to start from</h3><ul>${offered
           .map(
