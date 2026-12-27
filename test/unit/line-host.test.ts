@@ -407,7 +407,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // STAGE-BILLS-1, in the family of pages.
     DOCGEN_RULES_SURFACE_READER,
     BOOKING_KIND_OPERATION_READER,
-    // READ-LINK-90-1.
+    // READ-LINK-90-1, in the family of pages.
     CUSTOMER_LINK_READ_SURFACE_READER,
     // LINK-SET-LATER S3, in the family of operations.
     LINK_LATER_OPERATION_READER,

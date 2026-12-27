@@ -474,6 +474,7 @@ import {
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
+  tickDraw,
   readShownRecord,
   stepDraftPages,
   stepFiguresHtml,
@@ -10813,6 +10814,7 @@ async function submitTicked(
   return tickPages(
     {
       view,
+      draw: tickDraw(view),
       gateway: gateways.tickRun,
       actions: await tickActionsHere(view, gateways, selected, company),
       company,

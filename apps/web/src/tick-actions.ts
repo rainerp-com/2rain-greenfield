@@ -35,17 +35,10 @@ import {
   SemanticOperationPolicyDeniedError,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { canonicalDecimal } from './control-semantics.js';
-import {
-  displayFieldValue,
-  logicalSuffix,
-  presentedField,
-} from './field-value-format.js';
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { moneyText } from './list-declaration.js';
 import { refusalSentence } from './plain-refusals.js';
-import { reviewPairs } from './surface-composition.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import { moveRefusalOf } from './validation-refusal.js';
 
@@ -67,8 +60,28 @@ const NUMBER_KINDS = new Set([
 ]);
 
 type Submission = Readonly<Record<string, string>>;
+/** How a page of this application writes a value, a number and a table: the
+ * composition interpreter's own, handed in by the runtime. */
+export interface TickDraw {
+  readonly value: (
+    record: SemanticRecordDto,
+    fieldId: string,
+    value: ImmutableJsonValue,
+  ) => string;
+  /** The unit or currency of a field, and whether it is an amount of money. */
+  readonly unit: (
+    fieldId: string,
+    record: SemanticRecordDto,
+  ) => { readonly unit: string | null; readonly money: boolean };
+  readonly decimal: (typed: string) => string | null;
+  readonly table: (
+    columns: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) => string;
+}
 export interface TickPageHost {
   readonly view: RequestRuntimeView;
+  readonly draw: TickDraw;
   readonly gateway: TickRunGateway;
   /** The buttons of this list that this person may press here. */
   readonly actions: readonly CompiledTickAction[];
@@ -162,18 +175,13 @@ const totalWords = (amounts: readonly Amount[]) =>
 /** The figure of a row that the design adds up, or null where this person does
  * not see it or it has none. */
 function figureOf(
-  view: RequestRuntimeView,
+  draw: TickDraw,
   fieldId: string,
   record: SemanticRecordDto,
 ): Amount | null {
   const value = record.values[fieldId];
   if (typeof value !== 'string' && typeof value !== 'number') return null;
-  const logical = presentedField(view, fieldId)?.logical;
-  return {
-    unit: logical ? logicalSuffix(logical, record) : null,
-    value: String(value),
-    money: logical?.logicalType === 'money',
-  };
+  return { ...draw.unit(fieldId, record), value: String(value) };
 }
 
 // ---- What is typed -----------------------------------------------------------
@@ -199,12 +207,13 @@ function control(
 }
 /** What was typed, as the action takes it, or null when it is no such value. */
 function typed(
+  draw: TickDraw,
   { fieldKind, options }: CompiledTickAsk,
   raw: string | undefined,
 ): ImmutableJsonValue | null {
   const value = (raw ?? '').trim();
   if (value === '') return null;
-  if (NUMBER_KINDS.has(fieldKind)) return canonicalDecimal(value);
+  if (NUMBER_KINDS.has(fieldKind)) return draw.decimal(value);
   if (fieldKind === 'booleanFieldType')
     return value === 'true' ? true : value === 'false' ? false : null;
   if (fieldKind === 'enumFieldType')
@@ -241,14 +250,14 @@ function refusedWords(error: unknown): string {
 }
 /** The stage the action starts from, where the row stands in another. */
 function wrongStage(
-  view: RequestRuntimeView,
+  { view, draw }: Pick<TickPageHost, 'view' | 'draw'>,
   action: CompiledTickAction,
   record: SemanticRecordDto | undefined,
 ): string | null {
   const move = moveOf(view, action);
   const now = move && record?.values[move.stateFieldId];
   return move && record && typeof now === 'string' && now !== move.fromStateId
-    ? `It is “${displayFieldValue(view, record, move.stateFieldId, now)}”, and this starts from “${displayFieldValue(view, record, move.stateFieldId, move.fromStateId)}”.`
+    ? `It is “${draw.value(record, move.stateFieldId, now)}”, and this starts from “${draw.value(record, move.stateFieldId, move.fromStateId)}”.`
     : null;
 }
 const moveOf = (view: RequestRuntimeView, action: CompiledTickAction) => {
@@ -279,7 +288,7 @@ export async function tickPages(
   host: TickPageHost,
   submission: Submission,
 ): Promise<TickPage> {
-  const { view, gateway, company } = host;
+  const { view, draw, gateway, company } = host;
   const action = host.actions.find(
     (one) =>
       tickButtonKey(one.button) ===
@@ -411,7 +420,7 @@ export async function tickPages(
   const echoed: string[] = [];
   for (const { ask: one, at } of once) {
     const name = `${ONCE}${String(at)}`;
-    const value = typed(one, submission[name]);
+    const value = typed(draw, one, submission[name]);
     if (value === null) problems.push(`Fill in “${one.label}”.`);
     else answersOnce[one.fieldId] = value;
     echoed.push(hidden(name, submission[name] ?? ''));
@@ -432,7 +441,7 @@ export async function tickPages(
     const answers: Record<string, ImmutableJsonValue> = {};
     for (const { ask: one, at } of inRow) {
       const name = `${IN_ROW}${String(at)}_${row.recordId}`;
-      const value = typed(one, submission[name]);
+      const value = typed(draw, one, submission[name]);
       if (value === null)
         problems.push(`Fill in “${one.label}” for ${row.title}.`);
       else answers[one.fieldId] = value;
@@ -463,7 +472,7 @@ export async function tickPages(
       : undefined;
     const { at } = refused;
     if (at && 'recordId' in at)
-      return `<strong>${rowLink(at.recordId)}:</strong> ${h(why ?? wrongStage(view, action, rowOf(at.recordId)?.record) ?? refusedWords(refused.error))}`;
+      return `<strong>${rowLink(at.recordId)}:</strong> ${h(why ?? wrongStage(host, action, rowOf(at.recordId)?.record) ?? refusedWords(refused.error))}`;
     const words = h(why ?? refusedWords(refused.error));
     if (!at) return words;
     const { entityId, recordId } = at.of;
@@ -530,8 +539,8 @@ export async function tickPages(
     return host.shell(
       `${heading(action.button)}${outPanel}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
         amounts.length
-          ? totalsTable(amounts)
-          : totalsTable(figures.amounts) +
+          ? totalsTable(draw, amounts)
+          : totalsTable(draw, figures.amounts) +
             (figures.hidden ? `<p>${h(figures.hidden)}</p>` : '')
       }${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, randomUUID())}${hidden(DIGEST, read.digest)}${wanted
         .filter((row) => counted.includes(row.recordId))
@@ -578,14 +587,14 @@ export async function tickPages(
           ...(tells
             ? [
                 row
-                  ? whatHappens(view, action, move, row, answers, pressed)
+                  ? whatHappens(draw, action, move, row, answers, pressed)
                   : action.does,
               ]
             : []),
           ...(figure
             ? [
                 (() => {
-                  const found = row && figureOf(view, figure, row.record);
+                  const found = row && figureOf(draw, figure, row.record);
                   return found ? amountWords(found) : 'Not shown';
                 })(),
               ]
@@ -603,13 +612,13 @@ export async function tickPages(
             : []),
         ]);
       }
-    return reviewPairs(columns, lines);
+    return draw.table(columns, lines);
   };
   const detail = async (result: TickResult) =>
     result.summary || result.rows.length || result.said.length
       ? panel(
           `${await nameOfResult(result)}${result.money ? `: ${totalWords(moneyOf(result))}` : ''}`,
-          `${result.summary ? `<p>${h(result.summary)}</p>` : ''}${result.rows.length ? reviewPairs(result.columns, result.rows) : ''}${result.said.length ? listed(result.said.map(h)) : ''}`,
+          `${result.summary ? `<p>${h(result.summary)}</p>` : ''}${result.rows.length ? draw.table(result.columns, result.rows) : ''}${result.said.length ? listed(result.said.map(h)) : ''}`,
         )
       : '';
   if (step !== 'press') return review(pressed, [], 'Left out');
@@ -742,10 +751,10 @@ const moneyOf = (result: TickResult): readonly Amount[] =>
         },
       ]
     : [];
-const totalsTable = (amounts: readonly Amount[]): string => {
+const totalsTable = (draw: TickDraw, amounts: readonly Amount[]): string => {
   const totals = tickTotals(amounts);
   return totals.length > 1
-    ? reviewPairs(
+    ? draw.table(
         ['Total', 'Rows added up'],
         totals.map((one) => [
           amountWords(one),
@@ -759,7 +768,7 @@ const totalsTable = (amounts: readonly Amount[]): string => {
     : '';
 };
 function figureTotals(
-  { view }: Pick<TickPageHost, 'view'>,
+  { draw }: Pick<TickPageHost, 'draw'>,
   { figureFieldId }: CompiledTickAction,
   rows: readonly ShownRow[],
   counted: readonly string[],
@@ -767,7 +776,7 @@ function figureTotals(
   if (!figureFieldId) return { amounts: [], hidden: null };
   const own = rows.filter((row) => counted.includes(row.recordId));
   const amounts = own.flatMap(
-    (row) => figureOf(view, figureFieldId, row.record) ?? [],
+    (row) => figureOf(draw, figureFieldId, row.record) ?? [],
   );
   // Never a part of a sum as if it were all of it.
   return amounts.length === own.length
@@ -780,7 +789,7 @@ function figureTotals(
 }
 /** One row, before and after, in the words of its own fields. */
 function whatHappens(
-  view: RequestRuntimeView,
+  draw: TickDraw,
   action: CompiledTickAction,
   move: ReturnType<typeof moveOf>,
   row: ShownRow,
@@ -792,7 +801,7 @@ function whatHappens(
   const show = (fieldId: string, value: ImmutableJsonValue | undefined) =>
     value === undefined || value === null || value === ''
       ? 'nothing'
-      : displayFieldValue(view, record, fieldId, value);
+      : draw.value(record, fieldId, value);
   const set = action.asks.map((ask) => {
     const value = (ask.per === 'row' ? own : answers.once)?.[ask.fieldId];
     return `${ask.label}: ${show(ask.fieldId, record.values[ask.fieldId])} becomes ${show(ask.fieldId, value)}`;

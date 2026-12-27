@@ -180,8 +180,14 @@ export type StepLock =
     }
   /** A key that is no row: a party's, a series'. */
   | { readonly kind: 'key'; readonly key: string }
-  /** Journal entries of a company, for the plan of them all. */
-  | { readonly kind: 'entry'; readonly company: string };
+  /** ONE journal entry, so an act that writes two names two: together they are
+   * the plan of `planJournalEntries`. `series` is the number series it takes its
+   * number from; without one it is a slip at cost. */
+  | {
+      readonly kind: 'entry';
+      readonly company: string;
+      readonly series?: string;
+    };
 /** What an engine has read; only this can be run. */
 export interface StepReading {
   readonly kind: 'review';
@@ -238,7 +244,8 @@ export interface StepEngine {
     given: Parameters<StepEngine['read']>[3],
   ): ReturnType<StepEngine['read']>;
   /** What the form with this key did already; null where it did nothing. An
-   * act whose keys are derived from the form's has to say it. */
+   * act whose keys are derived from the form's has to say it. For a group it
+   * gets the group's first thing and the group's own key. */
   did?(
     view: RequestRuntimeView,
     thing: StepThing,

@@ -329,7 +329,7 @@
     {
       "name": "no1-sum-forgotten",
       "claim": "The last page of a yes says what all its parts gave and left out. The mutant says the last part only.",
-      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "file": "packages/postgres-provider/src/give-numbers-action.ts",
       "original": "addNumbering(before.sum, done)",
       "replacement": "addNumbering(NOTHING_YET, done)",
       "test": {

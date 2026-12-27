@@ -138,10 +138,12 @@ import {
 import {
   displayFieldValue,
   isTotal,
+  logicalSuffix,
   presentedField,
   text,
 } from './field-value-format.js';
 import { compactCardFacts } from './compact-card.js';
+import type { TickDraw } from './tick-actions.js';
 import { escapeHtml as h } from './html.js';
 import { moneyText } from './list-declaration.js';
 import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
@@ -424,6 +426,20 @@ export const reviewPairs = (
   `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${h(columns[at] ?? '')}">${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
 export { displayFieldValue, logicalSuffix } from './field-value-format.js';
+/** TICK-ACT-1: how the pages of ticked rows write a value, a number, a table. */
+export const tickDraw = (view: RequestRuntimeView): TickDraw => ({
+  value: (record, fieldId, value) =>
+    displayFieldValue(view, record, fieldId, value),
+  unit: (fieldId, record) => {
+    const logical = presentedField(view, fieldId)?.logical;
+    return {
+      unit: logical ? logicalSuffix(logical, record) : null,
+      money: logical?.logicalType === 'money',
+    };
+  },
+  decimal: canonicalDecimal,
+  table: reviewPairs,
+});
 
 const compositionMessage = (
   code: Extract<SurfaceMessageCode, `COMPOSITION_${string}`>,
