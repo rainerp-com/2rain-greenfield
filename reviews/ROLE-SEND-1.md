@@ -1,5 +1,44 @@
-Verdict: REVISE
-9b41f2d9fb2158a03e016b85e1f9a9d4707b36f4
+Verdict: ACCEPT
+d44ad9326d83bd3f1d9278b8b51a8d723a727a4c
+
+Second read: only the difference 9b41f2d9f..d44ad9326. Read only; nothing was run. The blocking point is closed: nothing goes out by the tick that does not open for the person who sends it. One small cure is owed before BUILT (below); it refuses too much and leaks nothing.
+
+## How it is closed
+The document gateway asks `mayOpen` and notes in `platform.paper_openings` that this version opened for this person, under this release and this state of everybody's rights. The database sends nothing by the tick without a note that stands. The state of the rights is read BEFORE the question, so a right taken away in between leaves a note that is already void. Every change of a role, a grant or a membership moves that number (the triggers of 0025 and 0033).
+
+| Door | Answer |
+|---|---|
+| Email, reminder | Closed at the yes, in `document_email_apply`. |
+| Link to read | Not offered; refused at the review and at the confirmation (`contact_staff_terms`). |
+| Request to sign | The same (`signature_staff_terms`). |
+| Link to approve or decline | Not by the tick at all; it needs all the older rights, `customer_disclose` for each field included. |
+| Sent again (`reissue`) | Asks as a new link does. |
+| An older version | The note is for one version; it counts for no other. |
+| Another company | The note is written only where the version, the record and the tick are of that company, and each send asks the company again. |
+| Somebody else's record | `record_kept_from_roles` is asked live in the same transaction, and a note is written only after the record was read under the person's own rights. |
+
+**Inside the transaction:** yes. The confirmation of a link or a signature request asks the terms again, with the release and the rights locked until it commits. The email asks in the transaction that spends the yes.
+
+**Tests:** 85.00 x 3 = 255.00 and 20.00 + 60 % (64.00 for two), each by link and by request to sign: not offered, refused past the page, no grant row; sent once the person may read the source. The right taken away between review and confirmation: refused. A total of a role-hidden field: such a design cannot be drafted, in either order, so my owed test is answered. **Controls:** three new ones (link, signature, email), each aimed at the line that asks for the note. They are written, not yet reported as run: the acceptance counts on all 19 going red and restored.
+
+## Owed before BUILT (not a leak; no new read needed if done as written)
+**An email by the tick is always refused for a person who also opens the paper without it.** Scene: Rosa holds a role for every company. It reads invoices and companies, and has the ticks open files, make papers and send papers, but not the right to issue. The invoice opens for her. "Send by email" chooses the action of the tick, because she may not issue. `read` writes the note only when the paper opens by the tick ALONE (`document_paper_only`, 0353), so none is written, and her yes ends in "Rights or the app changed after you read this paper", each time.
+Cure, in `read` of `document-attachments.ts`: where she holds the tick for papers and `by_tick` is false, ask `maySee` for the paper's `shown` as `contactAccess` does, and note it if yes. Opening itself stays as it is. One test: that role, one invoice, sent once; and with a withheld price on the paper: opens as before, is not sent.
+
+## Rule Zero
+It draws no page, panel or list of its own. It adds lines and one hidden field to the hand-made email page and panel of SEND-MAIL-1 and to the buttons for customer links: those are DEBT TO REPLACE and should be named so in the record.
+
+## Join, beside the notes below
+278 and READ-LINK-90-1 restate `contact_version_allowed` and `contact_staff_terms`: the last text keeps `contact_sent_as_before` and the line with `paper_opening_stands` in both terms functions, or the hole opens again without a conflict.
+
+## Filed
+- A right to price lists or costs taken away after the yes does not stop an email that waits, nor a link that is open. The record says so.
+- Any change of rights in the company voids every note, so an open confirmation page may ask to start again.
+- A record page with links asks and notes up to 20 papers a link each time it is opened by a holder of the tick.
+- Controls and gates still read RUNNING.
+
+---
+# The first read, at 9b41f2d9fb2158a03e016b85e1f9a9d4707b36f4 (REVISE), kept for the join notes
 
 The full code review. Base 4e4942a3c. Read only: the migration, every restated function against its last text on the base, the changed code and the packet's tests. Nothing was run. One blocking point; the rest holds.
 
