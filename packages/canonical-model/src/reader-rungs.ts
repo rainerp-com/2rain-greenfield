@@ -95,7 +95,10 @@ import { LINKED_NAME_SURFACE_READER } from './linked-names.js';
 import { STOCK_NUMBERS_SURFACE_READER } from './stock-numbers.js';
 import { DOCUMENT_EMAIL_OPERATION_READER } from './document-email.js';
 import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
-import { FILE_IMPORT_OPERATION_READER } from './file-import.js';
+import {
+  FILE_IMPORT_DESIGN_OPERATION_READER,
+  FILE_IMPORT_OPERATION_READER,
+} from './file-import.js';
 import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
@@ -637,6 +640,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   TARGET_ISSUE_OPERATION_READER,
   CHANGE_HISTORY_OPERATION_READER,
   FILE_IMPORT_OPERATION_READER,
+  FILE_IMPORT_DESIGN_OPERATION_READER,
   COMPANY_BUDGET_OPERATION_READER,
   MONTHLY_BOOKS_OPERATION_READER,
   DUE_AGAIN_OPERATION_READER,

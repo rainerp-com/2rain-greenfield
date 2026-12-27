@@ -1,0 +1,209 @@
+/**
+ * IMPORT-BOOKS-1: what a company says of the rows its list takes: the columns,
+ * the total, what makes two rows the same, and the one step of the catalogue
+ * that runs on each record. The block names no engine and no trade: a budget,
+ * open bills and the vaccinations of a clinic are the same part.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  bindFileImports,
+  FILE_IMPORT_DESIGN_OPERATION_READER,
+  FILE_IMPORT_OPERATION_READER,
+  fileImportProblem,
+} from '../../packages/canonical-model/src/file-import.js';
+import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { rowStepsOf } from '../../packages/canonical-model/src/row-step.js';
+import {
+  fileImportOffers,
+  fileImportSentences,
+} from '../../packages/customization/src/change-kinds/declare-file-import.js';
+import {
+  applyChain,
+  authoredWith,
+  NS,
+} from '../helpers/change-history-fixture.js';
+import { BILL, INVOICE, moveInDesign } from '../helpers/move-in-design.js';
+
+type Json = Record<string, unknown>;
+const VACCINATION = `${NS}:entity.custom_vaccination`;
+const field = (name: string) => `${NS}:field.custom_vaccination_${name}`;
+const clinic = (): Json[] => [
+  {
+    kind: 'addRecordType',
+    label: 'Vaccination',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Animal', type: 'text', required: true },
+      { label: 'Month', type: 'date', required: true },
+      {
+        label: 'Fee',
+        type: 'money',
+        currency: { kind: 'fixed', code: 'CAD' },
+        required: true,
+      },
+      { label: 'Remark', type: 'text' },
+    ],
+  },
+];
+const takes = (more: Json = {}): Json => ({
+  kind: 'declareFileImport',
+  entity: VACCINATION,
+  take: true,
+  ...more,
+});
+const whole = {
+  title: 'Paste the plan',
+  button: 'Save the plan',
+  columns: [field('animal'), field('month'), field('fee')],
+  names: 'Animal = Name of the animal\nFee = Price',
+  months: [field('month')],
+  across: field('month'),
+  totals: [field('fee')],
+  mustTotal: 'yes',
+  same: [field('animal'), field('month')],
+  ifSame: 'replace',
+};
+const refused = (more: Json) => {
+  const outcome = applyChain([...clinic(), takes(more)]);
+  assert.equal(outcome.status, 'refused', JSON.stringify(more));
+  return (outcome as { message: string }).message;
+};
+
+test('a company says its columns, its total and what is the same', () => {
+  const design = authoredWith([...clinic(), takes(whole)]);
+  assert.deepEqual(design.fileImports, [
+    {
+      entityId: VACCINATION,
+      title: 'Paste the plan',
+      button: 'Save the plan',
+      columns: [
+        { column: field('animal'), label: 'Name of the animal' },
+        { column: field('month'), month: true },
+        { column: field('fee'), label: 'Price' },
+      ],
+      across: field('month'),
+      totals: [{ column: field('fee'), must: true }],
+      same: { columns: [field('animal'), field('month')], then: 'replace' },
+    },
+  ]);
+  const [bound] = bindFileImports(design);
+  assert.deepEqual(bound?.columns, [
+    { column: field('animal'), label: 'Name of the animal' },
+    { column: field('month'), label: 'Month', month: true },
+    { column: field('fee'), label: 'Price' },
+  ]);
+  const floors = (source: Json) =>
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(structuredClone(source) as never) as never,
+    );
+  assert.ok(floors(design).includes(FILE_IMPORT_DESIGN_OPERATION_READER));
+  const plain = floors(authoredWith([...clinic(), takes()]));
+  assert.ok(plain.includes(FILE_IMPORT_OPERATION_READER));
+  assert.ok(!plain.includes(FILE_IMPORT_DESIGN_OPERATION_READER));
+  // Said anew, and taken off: nothing of the first stays.
+  assert.deepEqual(
+    authoredWith([...clinic(), takes(whole), takes({ title: 'Other' })])
+      .fileImports,
+    [{ entityId: VACCINATION, title: 'Other' }],
+  );
+  assert.equal(
+    authoredWith([
+      ...clinic(),
+      takes(whole),
+      { kind: 'declareFileImport', entity: VACCINATION, take: false },
+    ]).fileImports,
+    undefined,
+  );
+});
+
+test('what does not hold together is refused in words', () => {
+  const but = (more: Json) => refused({ ...whole, ...more });
+  assert.match(
+    but({ columns: [field('animal')], names: '' }),
+    /stands for its month is one of the named columns/u,
+  );
+  assert.match(
+    refused({ columns: [field('animal'), field('month')] }),
+    /Every record needs “Fee”/u,
+  );
+  assert.match(but({ names: 'Weight = Kilos' }), /names no column/u);
+  assert.match(but({ names: 'Fee = Animal' }), /same name/u);
+  assert.match(
+    but({ months: [], across: field('month') }),
+    /months of a date/u,
+  );
+  assert.match(but({ months: [field('animal')] }), /not a date/u);
+  assert.match(but({ totals: [field('animal')] }), /column of numbers/u);
+  assert.match(but({ totals: [] }), /has to be typed/u);
+  assert.match(but({ same: [field('remark')] }), /none/u);
+  assert.match(but({ step: `${NS}:operation.other` }), /Choose a step/u);
+  assert.match(
+    refused({ columns: [`${NS}:field.party_name`] }),
+    /not a field or a link/u,
+  );
+  // The compiler asks the same of a design written by hand.
+  const forged = {
+    ...authoredWith(clinic()),
+    fileImports: [
+      { entityId: VACCINATION, totals: [{ column: field('animal') }] },
+    ],
+  };
+  assert.match(fileImportProblem(forged)!.message, /column of numbers/u);
+});
+
+test('the approver reads the total, the key and what replaces', () => {
+  const words = fileImportSentences(
+    authoredWith(clinic()),
+    authoredWith([...clinic(), takes(whole)]),
+  ).join('\n');
+  for (const one of [
+    /called “Paste the plan”/u,
+    /“Name of the animal” \(Animal\)/u,
+    /has to type the total of “Price”/u,
+    /replaces what stands on it/u,
+    /right to edit/u,
+    /up to 300/u,
+  ])
+    assert.match(words, one);
+});
+
+test('a type that posts is offered only with a step that posts', () => {
+  const design = moveInDesign().authored;
+  for (const [local, key] of [
+    [INVOICE, 1],
+    [BILL, 2],
+  ] as const) {
+    const entityId = `${NS}:entity.${local}`;
+    const steps = rowStepsOf(design, entityId);
+    const carry = steps.find(({ kind }) => kind === 'carryIn');
+    assert.ok(carry, local);
+    assert.equal(carry.key.length, key, 'whose number it is');
+    assert.equal(carry.undo, `${NS}:operation.${local}_action_void`);
+    const offers = fileImportOffers(design).filter(
+      (one) => one.entityId === entityId,
+    );
+    assert.deepEqual(
+      offers.map((one) => one.step?.operationId),
+      [carry.operationId],
+      'offered without a step that posts',
+    );
+    assert.match(
+      fileImportProblem({ ...design, fileImports: [{ entityId }] })!.message,
+      /issued, signed, posted or counted/u,
+    );
+    assert.equal(
+      fileImportProblem({
+        ...design,
+        fileImports: [{ entityId, step: { operationId: carry.operationId } }],
+      }),
+      null,
+    );
+    // What the step writes is no column.
+    const columns = offers[0]!.columns.map(({ column }) => column);
+    assert.ok(columns.includes('asked.number'));
+    assert.ok(!columns.some((one) => /_(?:total|balance|name)$/u.test(one)));
+  }
+});

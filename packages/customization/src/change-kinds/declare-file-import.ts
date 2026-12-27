@@ -1,71 +1,209 @@
 import { z } from 'zod';
 import {
+  editOf,
+  FILE_IMPORT_WORDS,
+  fileImportColumns,
+  fileImportDeclarations,
   fileImportRefusal,
-  fileImportsOf,
+  type FileImportColumnChoice,
+  type FileImportDeclaration,
 } from '../../../canonical-model/src/file-import.js';
+import {
+  ASKED,
+  rowStepOf,
+  rowStepsOf,
+  type RowStep,
+} from '../../../canonical-model/src/row-step.js';
 import { applyFileImport } from '../apply/declare-file-import.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
-/** A record type a file can fill, and whether its list takes one. */
+/** A record type whose list rows can fill, once for each step the catalogue
+ * offers for its new records; and, for one that takes them, taking that off. */
 export interface FileImportOffer {
   readonly entityId: string;
   readonly label: string;
+  /** Its list takes rows now. */
   readonly taken: boolean;
+  /** Absent: this offer adds the part, or says it anew. */
+  readonly off?: true;
+  readonly step?: { readonly operationId: string; readonly label: string };
+  readonly columns: readonly {
+    readonly column: string;
+    readonly label: string;
+    readonly is: 'number' | 'date' | 'choice' | 'other';
+  }[];
+  readonly mayReplace?: true;
+  /** What it says now, for the form to show. */
+  readonly now?: FileImportDeclaration;
 }
 
-/** The persisted member (and the drafter input: the model emits it as is). */
+/** The persisted member (and the drafter input: the model emits it as is).
+ * What is left out is not asked: a member from before IMPORT-BOOKS-1 has none. */
 export const FileImportPatch = z.strictObject({
   kind: z.literal('declareFileImport'),
   entity: draftId,
   take: z.boolean(),
+  title: z.string().trim().min(1).max(FILE_IMPORT_WORDS.title).optional(),
+  button: z.string().trim().min(1).max(FILE_IMPORT_WORDS.button).optional(),
+  columns: z.array(draftId).max(40).optional(),
+  names: z.string().max(4000).optional(),
+  months: z.array(draftId).max(4).optional(),
+  across: draftId.optional(),
+  totals: z.array(draftId).max(4).optional(),
+  mustTotal: z.literal('yes').optional(),
+  same: z.array(draftId).max(4).optional(),
+  ifSame: z.enum(['refuse', 'replace']).optional(),
+  step: draftId.optional(),
 });
 
 type Row = Record<string, unknown>;
+const kindOf = (choice: FileImportColumnChoice) =>
+  /^(?:exactDecimal|money|quantity|integer)FieldType$/u.test(choice.kind)
+    ? ('number' as const)
+    : choice.kind === 'dateFieldType'
+      ? ('date' as const)
+      : choice.kind === 'enumFieldType'
+        ? ('choice' as const)
+        : ('other' as const);
+
 export function fileImportOffers(
   definition: Readonly<Record<string, unknown>>,
 ): FileImportOffer[] {
-  const taken = fileImportsOf(definition);
+  const taken = new Map(
+    fileImportDeclarations(definition).map((one) => [one.entityId, one]),
+  );
   return ((definition.entities ?? []) as readonly Row[])
-    .map((entity) => ({
-      entityId: String(entity.entityId),
-      label: String(entity.label),
-      taken: taken.includes(String(entity.entityId)),
-    }))
-    .filter(
-      (one) =>
-        one.taken || fileImportRefusal(definition, one.entityId) === null,
-    )
+    .flatMap((entity): FileImportOffer[] => {
+      const entityId = String(entity.entityId);
+      const label = String(entity.label);
+      const now = taken.get(entityId);
+      const offer = (step?: RowStep): FileImportOffer => ({
+        entityId,
+        label,
+        taken: now !== undefined,
+        ...(step && {
+          step: { operationId: step.operationId, label: step.label },
+        }),
+        columns: fileImportColumns(definition, entityId, step).map((c) => ({
+          column: c.column,
+          label: c.label,
+          is: kindOf(c),
+        })),
+        ...(!step && editOf(definition, entityId) && { mayReplace: true }),
+        ...(now && now.step?.operationId === step?.operationId && { now }),
+      });
+      return [
+        ...[undefined, ...rowStepsOf(definition, entityId)]
+          .filter((step) => !fileImportRefusal(definition, entityId, step))
+          .map(offer),
+        ...(now
+          ? [{ entityId, label, taken: true, off: true as const, columns: [] }]
+          : []),
+      ];
+    })
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-/** What the approver reads for each type whose page comes or goes. */
+const labelIn = (def: Readonly<Row>, id: string) =>
+  String(
+    ((def.entities ?? []) as readonly Row[]).find((e) => e.entityId === id)
+      ?.label ?? id,
+  );
+
+/** What the company says of its rows, in words. */
+function designSentences(
+  def: Readonly<Row>,
+  one: FileImportDeclaration,
+): string[] {
+  const type = labelIn(def, one.entityId);
+  const step = one.step && rowStepOf(def, one.entityId, one.step.operationId);
+  const labels = new Map(
+    fileImportColumns(def, one.entityId, step).map((c) => [c.column, c.label]),
+  );
+  const own = new Map(one.columns?.map((c) => [c.column, c.label]));
+  const name = (column: string) =>
+    `“${own.get(column) ?? labels.get(column) ?? column}”`;
+  const names = (columns: readonly string[]) => columns.map(name).join(', ');
+  return [
+    ...(one.title || one.button
+      ? [
+          `${one.title ? `The page and its link are called “${one.title}”.` : ''}${one.button ? ` Its button reads “${one.button}”.` : ''}`.trim(),
+        ]
+      : []),
+    ...(one.columns
+      ? [
+          `Its columns, in this order: ${one.columns.map((c) => name(c.column) + (own.get(c.column) ? ` (${labels.get(c.column)!})` : '') + (c.month ? ', which stands for its whole month and is stored as the first day' : '')).join('; ')}.`,
+        ]
+      : []),
+    ...(one.across
+      ? [`A row may also have one column for each ${name(one.across)}.`]
+      : []),
+    ...(one.totals
+      ? [
+          `${one.totals.some((t) => t.must) ? 'A person has to type' : 'A person may type'} the total of ${names(one.totals.map((t) => t.column))} from the list they copy. Unless the rows add up to it, nothing is saved, and the page says how much is missing.`,
+        ]
+      : []),
+    ...(one.same
+      ? [
+          `A row with the ${names(one.same.columns)} of a “${type}” that is there ${one.same.then === 'replace' ? `replaces what stands on it: the page shows both values before the yes, and it takes the right to edit a “${type}”. Taking an import back does not bring the earlier value back` : 'is refused and named'}.`,
+        ]
+      : []),
+    ...(step
+      ? [
+          `Then each record does “${step.label}”, in the step that makes it, or it is not made. ${step.says} It takes that right too; no permission is added.`,
+          step.undo
+            ? 'Taking an import back undoes that step on each record, by its own button and right; one that cannot be undone any more stays and is named.'
+            : 'An import cannot be taken back in one press, because that step has no undo of its own; the page says so.',
+        ]
+      : []),
+  ];
+}
+
+/** What the approver reads for each type whose page comes, changes or goes. */
 export function fileImportSentences(
   from: Readonly<Row>,
   to: Readonly<Row>,
 ): string[] {
-  const before = fileImportsOf(from);
-  const after = fileImportsOf(to);
-  const label = (def: Readonly<Row>, id: string) =>
-    String(
-      ((def.entities ?? []) as readonly Row[]).find((e) => e.entityId === id)
-        ?.label ?? id,
-    );
+  const before = fileImportDeclarations(from);
+  const after = fileImportDeclarations(to);
+  const at = (all: readonly FileImportDeclaration[], id: string) =>
+    all.find((one) => one.entityId === id);
   return [
     ...after
-      .filter((id) => !before.includes(id))
-      .map(
-        (id) =>
-          `The list of “${label(to, id)}” takes a file of records: whoever may add one of them by hand can add up to 100 from one file, after reading what the file holds. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted. Whoever may also archive these records can take an import back in one press: a record that something uses, or that somebody changed since, stays and is named. The page of each record names the file it came from, who brought it in and when. Nothing is posted, issued, signed or sent by it.`,
-      ),
+      .filter((one) => !at(before, one.entityId))
+      .flatMap((one) => [
+        one.step
+          ? `The list of “${labelIn(to, one.entityId)}” takes rows from a file or pasted from a spreadsheet: whoever may add one of them by hand, and may do the step below, can add up to 100 at once, after reading every row. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted.`
+          : `The list of “${labelIn(to, one.entityId)}” takes a file of records: whoever may add one of them by hand can add up to ${one.same || one.across ? '300' : '100'} from one file, or pasted from a spreadsheet, after reading what the file holds. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted. Whoever may also archive these records can take an import back in one press: a record that something uses, or that somebody changed since, stays and is named. The page of each record names the file it came from, who brought it in and when. Nothing is posted, issued, signed or sent by it.`,
+        ...designSentences(to, one),
+      ]),
+    ...after.flatMap((one) => {
+      const old = at(before, one.entityId);
+      return old && JSON.stringify(old) !== JSON.stringify(one)
+        ? [
+            `The list of “${labelIn(to, one.entityId)}” takes its rows in another way from now on. Records that came in before stay as they are.`,
+            ...designSentences(to, one),
+          ]
+        : [];
+    }),
     ...before
-      .filter((id) => !after.includes(id))
+      .filter((one) => !at(after, one.entityId))
       .map(
-        (id) =>
-          `The list of “${label(from, id)}” no longer takes a file of records. The records stay; which file they came from stays stored and is no longer shown.`,
+        ({ entityId }) =>
+          `The list of “${labelIn(from, entityId)}” no longer takes a file of records. The records stay; which file they came from stays stored and is no longer shown.`,
       ),
   ];
 }
+
+const offerOf = (offer: unknown) => offer as FileImportOffer;
+const choices = (
+  offer: unknown,
+  only?: (column: FileImportOffer['columns'][number]) => boolean,
+) =>
+  offerOf(offer)
+    .columns.filter((column) => !only || only(column))
+    .map(({ column, label }) => ({ value: column, label }));
 
 /** IMPORT-FILE-1 descriptor: one schema for the form and the drafter. */
 export const fileImportKind = defineChangeKind({
@@ -75,7 +213,7 @@ export const fileImportKind = defineChangeKind({
     code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
     repairable: true,
     rules: [
-      'declareFileImport names a listed record type; take true lets its list take a file of records, take false takes that off. Lines, and types whose records are issued, signed, posted or counted, are not listed. It is refused when it changes nothing.',
+      'declareFileImport names a listed record type; take true lets its list take a file of records or pasted rows, take false (alone) takes that off. Lines, and types whose records are issued, signed, posted or counted, are listed only with a `step`, and then need it. Columns come from the offer with the same step. It is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -83,8 +221,19 @@ export const fileImportKind = defineChangeKind({
   apply: (authored, patch) => applyFileImport(authored, patch),
   drafter: {
     input: FileImportPatch,
+    // What a form leaves empty is not said.
+    toMembers: ({ req }) => [
+      Object.fromEntries(
+        Object.entries(req).filter(
+          ([, value]) =>
+            value !== undefined &&
+            value !== '' &&
+            !(Array.isArray(value) && !value.length),
+        ),
+      ),
+    ],
     guidance:
-      'Use declareFileImport when people must bring many records of one type in from a spreadsheet or CSV file: an old customer list, a parts list, the places of a warehouse. The list of the type then has “Import from a file”. Whoever may add one record by hand may use it. Take false takes the page off. Publishing adds no permissions and changes no record.',
+      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting: an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: button (its text); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made). Repeating it says all of it anew. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareFileImport',
@@ -97,15 +246,132 @@ export const fileImportKind = defineChangeKind({
     // The Customize page asks for the heading without a name.
     reviewLabel: (label) =>
       label ? `Records from a file: “${label}”` : 'Records from a file',
-    fields: [],
-    offerInput: (offer) => ({
-      entity: (offer as FileImportOffer).entityId,
-      take: !(offer as FileImportOffer).taken,
-    }),
-    offerLabel: (offer) =>
-      (offer as FileImportOffer).taken
-        ? `${(offer as FileImportOffer).label}: its list no longer takes a file`
-        : `${(offer as FileImportOffer).label}: its list takes a file of records`,
+    fields: [
+      {
+        name: 'title',
+        label: 'Name of the link and the page (empty: Import from a file)',
+        control: 'text',
+        maxLength: FILE_IMPORT_WORDS.title,
+        shown: (offer) => !offerOf(offer).off,
+        now: (offer) => offerOf(offer).now?.title ?? '',
+      },
+      {
+        name: 'button',
+        label: 'Text of the button that saves the rows',
+        control: 'text',
+        maxLength: FILE_IMPORT_WORDS.button,
+        shown: (offer) => !offerOf(offer).off,
+        now: (offer) => offerOf(offer).now?.button ?? '',
+      },
+      {
+        name: 'columns',
+        label: 'Columns, in the order people copy them (empty: all fields)',
+        control: 'ordered',
+        places: 12,
+        options: (offer) => choices(offer),
+        chosen: (offer) =>
+          offerOf(offer).now?.columns?.map(({ column }) => column) ?? [],
+      },
+      {
+        name: 'names',
+        label:
+          'Other names for columns, one on each line, for example: Amount left = Balance',
+        control: 'textarea',
+        maxLength: 4000,
+        shown: (offer) => !offerOf(offer).off,
+        now: (offer) => {
+          const { now, columns } = offerOf(offer);
+          return (now?.columns ?? [])
+            .flatMap(({ column, label }) =>
+              label
+                ? [
+                    `${columns.find((c) => c.column === column)?.label ?? column} = ${label}`,
+                  ]
+                : [],
+            )
+            .join('\n');
+        },
+      },
+      {
+        name: 'months',
+        label: 'Dates that stand for a whole month',
+        control: 'checkboxes',
+        options: (offer) => choices(offer, ({ is }) => is === 'date'),
+        chosen: (offer) =>
+          offerOf(offer).now?.columns?.flatMap(({ column, month }) =>
+            month ? [column] : [],
+          ) ?? [],
+      },
+      {
+        name: 'across',
+        label: 'One column for each month or choice of',
+        control: 'select',
+        options: (offer) =>
+          choices(offer, ({ is }) => is === 'date' || is === 'choice'),
+        now: (offer) => offerOf(offer).now?.across ?? '',
+      },
+      {
+        name: 'totals',
+        label: 'Ask for the total of',
+        control: 'checkboxes',
+        options: (offer) => choices(offer, ({ is }) => is === 'number'),
+        chosen: (offer) =>
+          offerOf(offer).now?.totals?.map(({ column }) => column) ?? [],
+      },
+      {
+        name: 'mustTotal',
+        label: 'The total',
+        control: 'select',
+        options: (offer) =>
+          choices(offer, ({ is }) => is === 'number').length
+            ? [{ value: 'yes', label: 'has to be typed every time' }]
+            : [],
+        now: (offer) =>
+          offerOf(offer).now?.totals?.some(({ must }) => must) ? 'yes' : '',
+      },
+      {
+        name: 'same',
+        label: 'A row is the same as a record that is there when these agree',
+        control: 'checkboxes',
+        options: (offer) =>
+          choices(offer, ({ column }) => !column.startsWith(ASKED)),
+        chosen: (offer) => offerOf(offer).now?.same?.columns ?? [],
+      },
+      {
+        name: 'ifSame',
+        label: 'Then the row',
+        control: 'select',
+        options: (offer) =>
+          offerOf(offer).off
+            ? []
+            : [
+                { value: 'refuse', label: 'is refused' },
+                ...(offerOf(offer).mayReplace
+                  ? [
+                      {
+                        value: 'replace',
+                        label: 'replaces what stands on the record',
+                      },
+                    ]
+                  : []),
+              ],
+        now: (offer) => offerOf(offer).now?.same?.then ?? '',
+      },
+    ],
+    offerInput: (offer) => {
+      const { entityId, off, step } = offerOf(offer);
+      return {
+        entity: entityId,
+        take: !off,
+        ...(step && { step: step.operationId }),
+      };
+    },
+    offerLabel: (offer) => {
+      const { label, off, taken, step } = offerOf(offer);
+      return off
+        ? `${label}: its list no longer takes a file`
+        : `${label}: ${taken ? 'change how its list takes a file' : 'its list takes a file of records'}${step ? `, and each does “${step.label}”` : ''}`;
+    },
     listed: true,
   },
 });

@@ -10066,33 +10066,38 @@ export function renderChangeKindForm(
       const options = field.options?.(offer) ?? [];
       // Nothing to choose from, and nothing that must be chosen.
       if (field.options && !options.length && !field.required) return '';
+      if (field.shown?.(offer) === false) return '';
+      const stands = field.now?.(offer) ?? '';
+      const ticked = field.chosen?.(offer) ?? [];
       if (field.control === 'checkboxes')
         return `<fieldset><legend>${h(field.label)}</legend>${options
           .map(
             (o) =>
-              `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"> ${h(o.label)}</label>`,
+              `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"${ticked.includes(o.value) ? ' checked' : ''}> ${h(o.label)}</label>`,
           )
           .join('')}</fieldset>`;
       if (field.control === 'ordered') {
-        const now = field.chosen?.(offer) ?? [];
         return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
           { length: field.places ?? 0 },
           (_, at) =>
             `<label>${String(at + 1)}. <select name="${h(`${field.name}:${String(at + 1)}`)}"><option value="">Nothing</option>${options
               .map(
                 (o) =>
-                  `<option value="${h(o.value)}"${o.value === now[at] ? ' selected' : ''}>${h(o.label)}</option>`,
+                  `<option value="${h(o.value)}"${o.value === ticked[at] ? ' selected' : ''}>${h(o.label)}</option>`,
               )
               .join('')}</select></label>`,
         ).join('')}</fieldset>`;
       }
       if (field.control === 'select')
         return `<label>${h(field.label)} <select name="${h(field.name)}"${field.required ? ' required' : ''}><option value="">Choose…</option>${options
-          .map((o) => `<option value="${h(o.value)}">${h(o.label)}</option>`)
+          .map(
+            (o) =>
+              `<option value="${h(o.value)}"${o.value === stands ? ' selected' : ''}>${h(o.label)}</option>`,
+          )
           .join('')}</select></label>`;
       if (field.control === 'textarea')
-        return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></textarea></label>`;
-      return `<label>${h(field.label)} <input name="${h(field.name)}"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
+        return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(stands)}</textarea></label>`;
+      return `<label>${h(field.label)} <input name="${h(field.name)}"${stands ? ` value="${h(stands)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
     })
     .join('');
   return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${controls}<button class="primary-action">Draft change</button></form>`;

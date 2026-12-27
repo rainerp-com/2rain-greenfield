@@ -22,7 +22,11 @@ import type { LinkedStepRefusal } from './linked-step.js';
  * action's own door.
  */
 export type StepFamily = 'booking' | 'move' | 'action';
-export type StepKind = 'handOver' | 'return' | 'move' | StepActionKind;
+export type StepKind =
+  'handOver' | 'return' | 'move' | StepRowKind | StepActionKind;
+/** IMPORT-BOOKS-1: an entry that only a row of somebody's list can carry,
+ * because a person says something of each record first (a number, an amount). */
+export type StepRowKind = 'carryIn';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -87,6 +91,13 @@ export interface StepCatalogEntry {
   /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */
   readonly undone?: string;
   /**
+   * IMPORT-BOOKS-1: it may run on a record that was just made from a row (of a
+   * file, of the clipboard), in the transaction that makes it. Which operation
+   * of a record type it is, what it asks of the row and what undoes it is said
+   * by the engine, in `row-step.ts`.
+   */
+  readonly onRow?: true;
+  /**
    * COMPANY-RULES-1: a company rule may propose it. The closed list is this
    * mark, in platform code only; an entry that posts, or an operation that needs
    * an approval, never has it.
@@ -145,6 +156,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     does: 'move',
     already: 'alreadyMoved',
     undone: 'notMoved',
+    onRow: true,
     proposable: true,
     mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [
@@ -210,14 +222,21 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // Its button: Confirm on the slip.
   takeStock: posting('takeStock'),
   // Its button: Issue on the invoice, with its own separate right.
-  issueBill: posting('issueBill'),
+  issueBill: { ...posting('issueBill'), onRow: true },
+  // Its button is a page of rows: a document that was open when the books
+  // start comes in with its old number and what is left of it.
+  carryIn: {
+    ...posting('carryIn'),
+    on: 'own',
+    onRow: true,
+  },
   // The pressing person's own clock, never another person's.
   clockIn: action('clockIn', ['record', 'person']),
   clockOut: action('clockOut', ['record', 'person', 'hours']),
 };
 
 function action(
-  kind: StepActionKind,
+  kind: StepActionKind | StepRowKind,
   shows: StepCatalogEntry['shows'],
 ): StepCatalogEntry {
   return {
@@ -231,7 +250,7 @@ function action(
   };
 }
 
-function posting(kind: StepPostingKind): StepCatalogEntry {
+function posting(kind: StepPostingKind | StepRowKind): StepCatalogEntry {
   return {
     ...action(kind, ['record', 'figures']),
     on: 'madeByStep',
