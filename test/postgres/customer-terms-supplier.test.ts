@@ -17,7 +17,7 @@ import {
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
-import { formOf } from '../helpers/move-in-world.js';
+import { formOf, pastedBills } from '../helpers/move-in-world.js';
 
 const plus = (day: string, days: number) =>
   new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
@@ -33,6 +33,7 @@ test('a supplier’s bill is due after his days', { timeout: 900_000 }, () =>
         kind: 'declareOpenItemCarryIn',
         entity: BILL_TYPE,
         dueDateField: 'new',
+        page: 'yes',
       },
     ],
     async (w) => {
@@ -81,20 +82,17 @@ test('a supplier’s bill is due after his days', { timeout: 900_000 }, () =>
       assert.doesNotMatch(owed.text, /Steel 0\.00 0\.00 0\.00 125\.00/u);
 
       // Brought in from the old system: its own date, not ours.
-      const list = w.listUrl('custom_office_bill', { openingBills: '1' });
+      const list = `${w.app.baseUrl}/?${new URLSearchParams({
+        importFile: `${NS}:surface.custom_office_bill_list`,
+        importCompany: COMPANY,
+      }).toString()}`;
       const old = plus(firstOf(-8), -20);
-      const read = await w.visit(list, {
-        billsStep: 'read',
-        billsCurrency: 'CAD',
-        billsTotal: '7.00',
-        billsPasted: ['Steel', 'OLD-1', old, plus(old, 3), '7.00'].join('\t'),
-      });
-      const entered = await w.visit(list, formOf(read.html, 'enter'));
-      assert.match(
-        entered.text,
-        /Brought in: 1 bill/u,
-        read.text.slice(0, 900),
+      const read = await w.visit(
+        list,
+        pastedBills([['Steel', 'OLD-1', old, plus(old, 3), '7.00']], '7.00'),
       );
+      const entered = await w.visit(list, formOf(read.html));
+      assert.match(entered.text, /Added 1 record/u, read.text.slice(0, 900));
       const { rows } = await w.pool.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM ${w.table(BILL_TYPE).name}
           WHERE ${w.table(BILL_TYPE).column(`${NS}:field.custom_office_bill_due_date`)} = $1`,

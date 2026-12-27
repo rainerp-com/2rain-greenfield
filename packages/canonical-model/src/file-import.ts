@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { canShowChanges } from './change-history.js';
 import { active, rows, target, type Json } from './record-fact.js';
 import { recordReadQuery } from './record-read-query.js';
-import { ASKED, rowStepOf, type RowStep } from './row-step.js';
+import { rowStepOf, type RowStep } from './row-step.js';
 
 /**
  * IMPORT-FILE-1: the record types whose list takes a file of records. A type
@@ -647,9 +647,9 @@ const bindWith = (
   def: unknown,
 ): readonly BoundFileImport[] =>
   fileImportDeclarations(def).map((one) => {
-    const { entityId, columns, step: _named, ...design } = one;
+    const { entityId, columns, step: chosen, ...design } = one;
     const own = designs(entityId);
-    const step = stepOf(own, one);
+    const step = chosen && stepOf(own, one);
     const labels = new Map(
       columnsIn(own, entityId, step).map((c) => [c.column, c.label]),
     );

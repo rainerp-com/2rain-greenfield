@@ -135,8 +135,11 @@ export function renderFileImportPage(page: FileImportPage): string {
   const back = (importId: string, words = 'Take this import back') =>
     `<form method="post">${hidden('importAction', 'takeBack')}${hidden('importId', importId)}<button class="secondary-action" type="submit">${words}</button></form>`;
   const { earlier, taken } = page;
+  const mayAny = earlier?.imports.some((one) => one.mayReturn || one.stays);
+  const mine = (importId: string) =>
+    earlier?.imports.find((one) => one.importId === importId)?.mayReturn;
   const takenBack = taken
-    ? `<section class="panel" role="status" data-import-taken-back><h2>Taken back: ${count(taken.archived)} archived</h2><p>From “${h(taken.fileName)}”. ${taken.before ? `${count(taken.before)} had been archived before. ` : ''}Archived records are kept and can be restored; the same rows can be brought in again.</p>${
+    ? `<section class="panel" role="status" data-import-taken-back><h2>Taken back: ${count(taken.archived)} ${taken.undone ? 'undone' : 'archived'}</h2><p>From “${h(taken.fileName)}”. ${taken.before ? `${count(taken.before)} had been ${taken.undone ? 'undone' : 'archived'} before. ` : ''}${taken.undone ? 'Each keeps its number and its entries, the one that undoes it too; the same rows can be brought in again.' : 'Archived records are kept and can be restored; the same rows can be brought in again.'}</p>${
         taken.unfinished
           ? '<p role="alert">It was stopped before the end. What is listed as archived is archived. Press again for the rest.</p>'
           : ''
@@ -151,14 +154,14 @@ export function renderFileImportPage(page: FileImportPage): string {
       ? `${heading}<p class="panel" role="status" data-import-closed>${h(page.start.closed)}</p>${takenBack}${says(page.start.says)}`
       : `${heading}${problem(state?.problem)}${takenBack}${sentences(page.start?.follows, 'data-import-follows')}${says(page.start?.says)}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}${asked(page)}<div class="composition-inputs"><label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label></div><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to ${String(page.start?.most ?? 100)} rows, 64 columns and 256 KB. Nothing is saved until you say so.</p><button class="primary-action" type="submit">Read the file</button></form>${pasteForm(page, hidden)}${
           earlier?.imports.length
-            ? `<section class="panel" data-imports><h2>Brought in before</h2><table><thead><tr><th scope="col">File</th><th scope="col">When</th><th scope="col">Who</th><th scope="col">Records</th>${earlier.imports.some((one) => one.changed) ? '<th scope="col">Changed</th>' : ''}<th scope="col">Taken back</th>${earlier.mayReturn ? '<th scope="col"></th>' : ''}</tr></thead><tbody>${earlier.imports
+            ? `<section class="panel" data-imports><h2>Brought in before</h2><table><thead><tr><th scope="col">File</th><th scope="col">When</th><th scope="col">Who</th><th scope="col">Records</th>${earlier.imports.some((one) => one.changed) ? '<th scope="col">Changed</th>' : ''}<th scope="col">Taken back</th>${mayAny ? '<th scope="col"></th>' : ''}</tr></thead><tbody>${earlier.imports
                 .map(
                   (one) =>
-                    `<tr data-import-id="${h(one.importId)}"><th scope="row">${h(one.fileName)}</th><td>${h(displayInstant(one.at, earlier.zone))}</td><td>${h(one.by ?? nobody)}</td><td class="cell-numeric">${String(one.records)}</td>${earlier.imports.some((other) => other.changed) ? `<td class="cell-numeric">${String(one.changed)}</td>` : ''}<td class="cell-numeric">${String(one.returned)}</td>${earlier.mayReturn ? `<td>${one.returned < one.records ? back(one.importId) : ''}</td>` : ''}</tr>`,
+                    `<tr data-import-id="${h(one.importId)}"><th scope="row">${h(one.fileName)}</th><td>${h(displayInstant(one.at, earlier.zone))}</td><td>${h(one.by ?? nobody)}</td><td class="cell-numeric">${String(one.records)}</td>${earlier.imports.some((other) => other.changed) ? `<td class="cell-numeric">${String(one.changed)}</td>` : ''}<td class="cell-numeric">${String(one.returned)}</td>${mayAny ? `<td>${one.mayReturn && one.returned < one.records ? back(one.importId) : one.stays ? 'Its step has no undo of its own.' : ''}</td>` : ''}</tr>`,
                 )
                 .join(
                   '',
-                )}</tbody></table>${earlier.mayReturn ? '<p>Taking an import back archives, in one press, the records of that file that nothing uses and nobody changed since, and names the ones that stay.</p>' : ''}</section>`
+                )}</tbody></table>${mayAny ? '<p>Taking an import back archives, in one press, the records of that file that nothing uses and nobody changed since, and names the ones that stay.</p>' : ''}</section>`
             : ''
         }`;
   if (state.stage === 'match') return heading + matchStep(state);
@@ -174,7 +177,7 @@ export function renderFileImportPage(page: FileImportPage): string {
   const typedTotals = (state.typed ?? [])
     .map(
       (one) =>
-        `<p data-import-typed-total>The rows add up to ${h(one.typed)}${one.currency ? ' ' + h(one.currency) : ''}, the total of ${h(one.label)} you typed.</p>`,
+        `<p data-import-typed-total>The rows add up to ${h(one.typed)}${one.currency ? ' ' + h(one.currency) : ''}, the total of ${h(one.label)} you typed.${one.notSaved ? ` <strong>${h(one.notSaved)}${one.currency ? ' ' + h(one.currency) : ''} of it is in rows that are not saved.</strong>` : ''}</p>`,
     )
     .join('');
   const into = !shared && company ? ` to ${h(company)}` : '';
@@ -188,7 +191,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       : '';
     return state.before
       ? `${heading}${says(state.says)}<section class="panel" role="status" data-import-done><h2>Already added${into}: ${count(state.already)}</h2><p>Every good row of this file has its record. This press added nothing more.</p>${refused}${list}</section>${again}`
-      : `${heading}<section class="panel" role="status" data-import-done>${state.stopped ? stoppedWords(state.stopped, state.added) : ''}<h2>${state.added || !state.replaced ? `Added ${count(state.added)}${into}` : `Changed ${count(state.replaced)}${into}`}</h2>${state.added && state.replaced ? `<p data-import-replaced>${count(state.replaced)} that ${state.replaced === 1 ? 'was' : 'were'} there took what the rows say.</p>` : ''}${state.uncounted ? '<p>They are saved, but could not be read back to be counted just now. Open the list to see them.</p>' : ''}${leftOut ? `<p>Left out: ${leftOut}.</p>` : ''}${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${says(state.says)}${typedTotals}${totals}${filled}${refused}${list}${state.importId && earlier?.mayReturn ? back(state.importId) + '<p>This archives the records of this file that nothing uses and nobody changed since, and names the ones that stay.</p>' : ''}</section>${again}`;
+      : `${heading}<section class="panel" role="status" data-import-done>${state.stopped ? stoppedWords(state.stopped, state.added) : ''}<h2>${state.added || !state.replaced ? `Added ${count(state.added)}${into}` : `Changed ${count(state.replaced)}${into}`}</h2>${state.added && state.replaced ? `<p data-import-replaced>${count(state.replaced)} that ${state.replaced === 1 ? 'was' : 'were'} there took what the rows say.</p>` : ''}${state.uncounted ? '<p>They are saved, but could not be read back to be counted just now. Open the list to see them.</p>' : ''}${leftOut ? `<p>Left out: ${leftOut}.</p>` : ''}${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${says(state.says)}${typedTotals}${totals}${filled}${refused}${list}${state.importId && mine(state.importId) ? back(state.importId) + (page.start?.step ? '<p>This undoes the step on each record of this list by its own button, and names the ones that stay.</p>' : '<p>This archives the records of this file that nothing uses and nobody changed since, and names the ones that stay.</p>') : ''}</section>${again}`;
   }
   return heading + checkStep(state);
 

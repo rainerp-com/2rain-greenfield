@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
-import { fileImportOf } from '../../canonical-model/src/file-import.js';
+import {
+  fileImportOf,
+  fileImportsFor,
+} from '../../canonical-model/src/file-import.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
   FileImportUnavailable,
@@ -38,8 +41,11 @@ import { readRecordLabels, UNTITLED_RECORD } from './record-labels.js';
 import { lockForMerge } from './record-merge-lock.js';
 import { namingColumns, parentOf } from './record-merge-references.js';
 import {
+  commitConfirmedSteps,
   commitRecordWrites,
   recordWriterRequestKey,
+  withConfirmedStepRequest,
+  withRecordWrite,
   withRecordWriterChildRequest,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -121,6 +127,8 @@ export function fileImportReturns(options: {
     );
   const partOf = (view: RequestRuntimeView, entityId: string) =>
     fileImportOf(view.projections.surface.payload, entityId);
+  const partsOf = (view: RequestRuntimeView, entityId: string) =>
+    fileImportsFor(view.projections.surface.payload, entityId);
   const archiveOf = (view: RequestRuntimeView, entityId: string) =>
     parsePinnedOperationCatalog(view.projections.operation.payload).find(
       (o) =>
@@ -163,6 +171,92 @@ export function fileImportReturns(options: {
         owned ? input.company : null,
       )) === 'eligible'
     );
+  }
+
+  /** Whether this person may undo the step an import ran on each record. */
+  const mayUndo = async (
+    view: RequestRuntimeView,
+    input: FileImportTarget,
+    owned: boolean,
+    undo: string | null,
+  ) =>
+    undo !== null &&
+    parsePinnedOperationCatalog(view.projections.operation.payload).some(
+      (o) => o.operationId === undo && o.lifecycle === 'active',
+    ) &&
+    (await operations.previewTaskEligibility(
+      view,
+      [undo],
+      owned ? input.company : null,
+    )) === 'eligible';
+
+  /**
+   * IMPORT-BOOKS-1: records whose step was run are not archived: each is undone
+   * by the step's own button, in a transaction of its own. The import keeps
+   * which step ran and what undoes it, so a page that was changed since says
+   * nothing here. What the engine refuses stays, in its words.
+   */
+  async function undoEach(
+    view: RequestRuntimeView,
+    input: FileImportTarget,
+    owned: boolean,
+    importId: string,
+    undo: string,
+    open: readonly { readonly one: Made; readonly revision: number }[],
+    why: Map<string, string | Use>,
+  ): Promise<number> {
+    const context = trustedContextForRequestRuntimeView(view);
+    let undone = 0;
+    for (const { one, revision } of open) {
+      const request = {
+        recordId: one.recordId,
+        expectedRevision: revision,
+        arguments: {},
+      };
+      try {
+        await commitConfirmedSteps(pool, context, randomUUID(), async () => {
+          await withConfirmedStepRequest(view, randomUUID(), async (child) => {
+            const done = await operations.invoke(
+              child,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: undo,
+                input: request,
+                confirmationGrant: mediation.issueOrdinaryGrant(
+                  child,
+                  undo,
+                  request,
+                ),
+                idempotencyKey: randomUUID(),
+              },
+              mediation.issueInvocation(
+                child,
+                'UI',
+                owned ? input.company : null,
+              ),
+            );
+            if (done.outcome !== 'succeeded')
+              throw new Error('It could not be undone.');
+          });
+          await withRecordWrite(pool, context, (client) =>
+            client.query('SELECT platform.return_file_import($1,$2)', [
+              importId,
+              JSON.stringify([{ e: one.entityId, r: one.recordId }]),
+            ]),
+          );
+        });
+        undone++;
+      } catch (error) {
+        const { sentence } = error as { sentence?: unknown };
+        why.set(
+          one.recordId,
+          typeof sentence === 'string'
+            ? sentence
+            : 'It is no longer as the import left it: something stands on it, or its books are closed.',
+        );
+      }
+    }
+    return undone;
   }
 
   /** What happened with each record of the import since, if anything. */
@@ -239,8 +333,10 @@ export function fileImportReturns(options: {
           records: number;
           returned: number;
           changed: number;
+          step_id: string | null;
+          undo_id: string | null;
         }>(
-          'SELECT import_id::text, file_name, imported_at, document_id::text, records, returned, changed FROM platform.file_import_list($1,$2,$3)',
+          'SELECT import_id::text, file_name, imported_at, document_id::text, records, returned, changed, step_id, undo_id FROM platform.file_import_list($1,$2,$3)',
           [permissionId, input.entityId, company],
         );
         const names = await namesOf(
@@ -260,47 +356,72 @@ export function fileImportReturns(options: {
             records: row.records,
             returned: row.returned,
             changed: row.changed,
+            step: row.step_id,
+            undo: row.undo_id,
           })),
         };
       });
-      return { imports, zone, mayReturn: await mayReturn(view, input, owned) };
+      const archives = await mayReturn(view, input, owned);
+      const undoes = new Map<string | null, boolean>();
+      for (const { undo } of imports)
+        if (!undoes.has(undo))
+          undoes.set(undo, await mayUndo(view, input, owned, undo));
+      return {
+        imports: imports.map(({ step, undo, ...one }) => ({
+          ...one,
+          mayReturn: step ? undoes.get(undo)! : archives,
+          ...(step && !undo && { stays: true as const }),
+        })),
+        zone,
+        mayReturn: archives,
+      };
     },
 
     async takeBack(view, input, importId) {
       const t = await target(view, input);
-      if (
-        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(importId) ||
-        !(await mayReturn(view, input, t.owned))
-      )
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(importId))
         throw new FileImportUnavailable();
       const { permissionId } = partOf(view, input.entityId)!;
       const company = t.owned ? input.company : null;
       const storage = await options.storage(view.release.releaseId);
       const asked = [permissionId, input.entityId, company, importId];
-      const { made, fileName } = await read(view, async (client) => ({
-        made: (
-          await client.query<{
-            e: string;
-            r: string;
-            n: number;
-            w: string | null;
-          }>(
-            'SELECT entity_id AS e, record_id::text AS r, file_row AS n, before_words AS w FROM platform.file_import_rows($1,$2,$3,$4)',
-            asked,
-          )
-        ).rows.map(({ e, r, n, w }): Made => ({
-          entityId: e,
-          recordId: r,
-          row: n,
-          before: w,
-        })),
-        fileName: (
-          await client.query<{ name: string }>(
-            'SELECT file_name AS name FROM platform.file_import_list($1,$2,$3) WHERE import_id=$4',
-            asked,
-          )
-        ).rows[0]?.name,
-      }));
+      const { made, fileName, step, undo } = await read(
+        view,
+        async (client) => ({
+          made: (
+            await client.query<{
+              e: string;
+              r: string;
+              n: number;
+              w: string | null;
+            }>(
+              'SELECT entity_id AS e, record_id::text AS r, file_row AS n, before_words AS w FROM platform.file_import_rows($1,$2,$3,$4)',
+              asked,
+            )
+          ).rows.map(({ e, r, n, w }): Made => ({
+            entityId: e,
+            recordId: r,
+            row: n,
+            before: w,
+          })),
+          ...((
+            await client.query<{
+              fileName: string;
+              step: string | null;
+              undo: string | null;
+            }>(
+              'SELECT file_name AS "fileName", step_id AS step, undo_id AS undo FROM platform.file_import_list($1,$2,$3) WHERE import_id=$4',
+              asked,
+            )
+          ).rows[0] ?? { fileName: undefined, step: null, undo: null }),
+        }),
+      );
+      if (
+        !(step
+          ? await mayUndo(view, input, t.owned, undo)
+          : await mayReturn(view, input, t.owned))
+      )
+        throw new FileImportUnavailable();
       const mains = made.filter((one) => one.entityId === input.entityId);
       if (!storage || !mains.length || fileName === undefined)
         throw new FileImportUnavailable();
@@ -318,6 +439,14 @@ export function fileImportReturns(options: {
       let before = 0;
       let unfinished = false;
       let open: Made[] = [];
+      const undoing: { one: Made; revision: number }[] = [];
+      const undoneOf = partsOf(view, input.entityId).find(
+        (one) => one.step?.undo === undo,
+      )?.step?.gone;
+      const isGone = (values: Readonly<Record<string, unknown>>) =>
+        step !== null &&
+        undoneOf !== undefined &&
+        undoneOf.values.includes(String(values[undoneOf.fieldId]));
       for (const one of mains) {
         const { outcome, records } = await reader(one.recordId);
         if (one.before !== null)
@@ -330,9 +459,21 @@ export function fileImportReturns(options: {
           );
         else if (outcome !== 'exact')
           why.set(one.recordId, 'You may not open it.');
-        else if (records[0]!.archived) before++;
+        else if (records[0]!.archived || isGone(records[0]!.values)) before++;
+        else if (step) undoing.push({ one, revision: records[0]!.revision });
         else open.push(one);
       }
+
+      if (step)
+        archived = await undoEach(
+          view,
+          input,
+          t.owned,
+          importId,
+          undo!,
+          undoing,
+          why,
+        );
 
       const revisions = async (client: PoolClient, some: readonly Made[]) => {
         const standing = new Map<
@@ -622,6 +763,7 @@ export function fileImportReturns(options: {
       return {
         fileName,
         archived,
+        ...(step ? { undone: true as const } : {}),
         before,
         stay,
         ...(unfinished ? { unfinished: true as const } : {}),

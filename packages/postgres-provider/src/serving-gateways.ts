@@ -933,7 +933,12 @@ export function composeServingGateways(
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
     // IMPORT-BOOKS-1: what may follow on a record a row made.
-    carryInEngine({ ...acting, pool: runtimePool, openAccounts }),
+    carryInEngine({
+      ...acting,
+      pool: runtimePool,
+      openAccounts,
+      queryGateway,
+    }),
     issueEngine({ ...acting, pool: runtimePool }),
     moveEngine({ ...acting, pool: runtimePool }),
   ]);

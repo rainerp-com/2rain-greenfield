@@ -3,13 +3,21 @@
  * MOVE-IN-1 on PostgreSQL, through the pages: what customers still owe and what
  * is still owed to suppliers comes over from the old system, once. The figures
  * are the brief's: 1,200.00 and 300.00 owed by customers, 450.00 to a supplier.
+ * IMPORT-BOOKS-1: the page is a saved design of “Records from a file”; what it
+ * promised before is asked of the block here.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
-import { BILL, INVOICE, moveInWorld, NS } from '../helpers/move-in-world.js';
+import {
+  BILL,
+  formOf,
+  INVOICE,
+  moveInWorld,
+  NS,
+} from '../helpers/move-in-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -28,7 +36,13 @@ test(
           const birch = await w.party('C-02', 'Birch & Co');
           await w.party('S-01', 'Cedar Supply');
           await w.party('S-02', 'Dogwood');
-          const HEAD = ['Customer', 'Number', 'Date', 'Due', 'Open'];
+          const HEAD = [
+            'Customer',
+            'Number',
+            'Date',
+            'Due date',
+            'Amount left',
+          ];
           const TWO = [
             HEAD,
             ['Aspen', 'INV-71', '2025-11-20', '2025-12-20', '1,200.00'],
@@ -49,63 +63,69 @@ test(
           await t.test('every row that cannot be read is named', async () => {
             const said = async (row: string[], words: RegExp) => {
               const page = await w.read(INVOICE, [HEAD, row]);
-              assert.equal(page.status, 422, page.text.slice(0, 900));
               assert.match(page.text, words);
-              assert.match(page.text, /Nothing was entered/u);
+              assert.match(page.text, /Nothing to add/u);
+              assert.doesNotMatch(page.html, /confirmToken/u);
             };
             const good = ['Aspen', 'X-1', '2025-11-20', '', '5.00'];
             const but = (at: number, value: string) =>
               good.map((v, i) => (i === at ? value : v));
-            await said(but(0, 'Asp'), /no customer is called “Asp”/u);
-            await said(but(1, ''), /its number is missing/u);
-            await said(but(2, '03/04/2025'), /“03\/04\/2025” is not a day/u);
-            await said(but(2, '2026-01-15'), /your books start on 2026-01-15/u);
-            await said(but(3, '2025-11-01'), /due date is before its date/u);
-            await said(but(4, '1.200'), /“1\.200” cannot be read/u);
-            await said(but(4, '0.00'), /nothing is left to pay on it/u);
-            await said(but(4, 'USD 5'), /“USD 5” cannot be read/u);
-            const twice = await w.read(INVOICE, [HEAD, good, good]);
-            assert.match(
-              twice.text,
-              /Row 2, X-1: this number is there already/u,
+            await said(but(0, 'Asp'), /No Customer called "Asp" was found/u);
+            await said(but(1, ''), /Number Without it nobody can tell/u);
+            await said(but(2, '03/04/2025'), /not clear whether the day/u);
+            await said(but(2, '2025-02-30'), /“?"?2025-02-30"? is not a date/u);
+            await said(
+              but(2, '2026-01-15'),
+              /on or after the day the books start/u,
             );
+            await said(
+              but(3, '2025-11-01'),
+              /due on 2025-11-01, before its own/u,
+            );
+            await said(but(4, '1.200'), /comma or the point/u);
+            await said(but(4, '0.00'), /has to be more than nothing/u);
+            await said(but(4, '-5.00'), /has to be more than nothing/u);
+            await said(but(4, 'USD 5'), /The file says USD here/u);
+            const twice = await w.read(INVOICE, [HEAD, good, good]);
+            assert.match(twice.text, /3 .*The same Number as row 2/u);
             const four = await w.read(INVOICE, [good.slice(0, 4)]);
-            assert.match(four.text, /Pasted line 1 has 4 columns, not five/u);
+            assert.match(four.text, /Pasted line 1 has 4 columns, not 5/u);
             assert.deepEqual(await w.net(), {});
           });
 
           await t.test(
             'a sum that is not the old total enters nothing',
             async () => {
-              const page = await w.read(INVOICE, TWO, {
-                billsTotal: '1510.00',
-              });
-              assert.equal(
-                page.status,
-                422,
+              const page = await w.read(INVOICE, TWO, '1,600.00');
+              assert.doesNotMatch(
+                page.html,
+                /confirmToken/u,
                 'a sum that is not the old total passed',
               );
               assert.match(
                 page.text,
-                /add up to 1,500\.00, and the total of the old system is 1,510\.00: 10\.00 is missing/u,
+                /add up to 1,500\.00 CAD, and the total you typed is 1,600\.00 CAD: 100\.00 CAD is missing\. Nothing is saved/u,
               );
+              assert.deepEqual(await w.net(), {});
             },
           );
 
-          const review = await w.read(INVOICE, TWO, { billsTotal: '1,500.00' });
+          const review = await w.read(INVOICE, TWO, '1,500.00');
+          let first: Awaited<ReturnType<typeof w.confirm>>;
           await t.test('read, then confirmed: two open invoices', async () => {
             assert.equal(review.status, 200, review.text.slice(0, 900));
             assert.match(
               review.text,
-              /CAD 1,500\.00 on 2 bills, the total of the old system/u,
+              /rows add up to 1,500\.00 CAD, the total of Amount left you typed/u,
             );
             assert.match(
               review.text,
-              /CAD 1,500\.00 comes onto what customers owe, against opening balances, on 2026-01-14/u,
+              /onto what customers owe, against opening balances: CAD 1,500\.00/u,
             );
+            assert.match(review.text, /one entry on 2026-01-14/u);
             assert.match(
               review.text,
-              /Tax inside an open bill is not worked out/u,
+              /Tax inside an open one is not worked out/u,
             );
             assert.deepEqual(
               await w.net(),
@@ -113,8 +133,9 @@ test(
               'reading alone booked something',
             );
             const done = await w.confirm(INVOICE, review);
+            first = done;
             assert.equal(done.status, 200, done.text.slice(0, 1200));
-            assert.match(done.text, /Brought in: 2 bills/u);
+            assert.match(done.text, /Added 2 records/u);
             assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
             const { rows } = await pool.query<{ e: string }>(
               `SELECT entry_kind||' '||reason_code||' '||accounting_date AS e FROM platform.ledger_entries WHERE company_id=$1`,
@@ -132,12 +153,28 @@ test(
 
           await t.test('sent again, and typed again: nothing new', async () => {
             const again = await w.confirm(INVOICE, review);
-            assert.equal(again.status, 200, again.text.slice(0, 1200));
-            const typed = await w.read(INVOICE, [
+            assert.equal(again.status, 409, again.text.slice(0, 1200));
+            assert.match(again.text, /Already added.*: 2 records/u);
+            // The whole list again, under its headings and without them: every
+            // row is there, and the total still ties.
+            for (const rows of [TWO, TWO.slice(1)]) {
+              const same = await w.read(INVOICE, rows, '1,500.00');
+              assert.match(same.text, /Nothing to add/u);
+              assert.match(same.text, /not added again 2 \(rows 2, 3\)/u);
+              assert.doesNotMatch(same.html, /confirmToken/u);
+            }
+            const other = await w.read(INVOICE, [
               ['Birch & Co', 'inv-71 ', '2025-11-20', '', '1200'],
             ]);
-            assert.equal(typed.status, 422, 'a number that is there passed');
-            assert.match(typed.text, /number is there already/u);
+            assert.match(
+              other.text,
+              /this Number is there, and its Customer is another one/u,
+            );
+            assert.doesNotMatch(
+              other.html,
+              /confirmToken/u,
+              'a number that is there passed',
+            );
             assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
           });
 
@@ -153,10 +190,10 @@ test(
                 w.confirm(INVOICE, one),
                 w.confirm(INVOICE, two),
               ]);
-              assert.deepEqual(answers.map((a) => a.status).sort(), [200, 422]);
-              assert.match(
-                answers.find((a) => a.status === 422)!.text,
-                /number is there already/u,
+              assert.equal(
+                answers.filter((a) => /Added 1 record/u.test(a.text)).length,
+                1,
+                answers.map((a) => a.text.slice(0, 400)).join('\n'),
               );
               assert.equal((await w.net())['1100'], 154000);
             },
@@ -167,11 +204,17 @@ test(
               ['Aspen', 'INV-91', '2026-01-02', '', '10.00'],
             ]);
             const changed = await w.confirm(INVOICE, page, {
-              bill_0_amount: '10000.00',
+              artifact: Buffer.from(
+                Buffer.from(formOf(page.html).artifact!, 'base64')
+                  .toString()
+                  .replace('10.00', '10000.00'),
+              ).toString('base64'),
             });
-            assert.equal(changed.status, 422, 'booked without a yes to it');
-            const without = await w.confirm(INVOICE, page, { grant_0: '' });
-            assert.equal(without.status, 422, 'booked without a yes to it');
+            assert.equal(changed.status, 409, 'booked without a yes to it');
+            const without = await w.confirm(INVOICE, page, {
+              confirmToken: '',
+            });
+            assert.equal(without.status, 404, 'booked without a yes to it');
             assert.equal((await w.net())['1100'], 154000);
           });
 
@@ -235,13 +278,17 @@ test(
               row('SP 71'),
               row('sp\u00a0 71'),
             ]);
-            assert.match(both.text, /Row 2, sp 71: this number is there/u);
+            assert.match(both.text, /3 .*The same Number as row 2/u);
             const before = (await w.net())['1100']!;
             const first = await w.read(INVOICE, [row('SP\u00a0\u00a071')]);
             assert.equal((await w.confirm(INVOICE, first)).status, 200);
             for (const again of ['SP 71', 'SP  71', 'sp\u00a071']) {
               const page = await w.read(INVOICE, [row(again)]);
-              assert.equal(page.status, 422, 'one bill came in twice');
+              assert.doesNotMatch(
+                page.html,
+                /confirmToken/u,
+                'one bill came in twice',
+              );
             }
             // The action itself cleans it too, whoever calls it.
             const carry = async (number: string) => {
@@ -269,7 +316,7 @@ test(
             assert.equal((await w.net())['1100'], before + 500);
           });
 
-          await t.test('one of three refused, the rest again', async () => {
+          await t.test('stopped halfway: what is in, what is not', async () => {
             const rows = ['T-1', 'T-2', 'T-3'].map((number) => [
               'Birch & Co',
               number,
@@ -278,18 +325,54 @@ test(
               '10',
             ]);
             const before = (await w.net())['1100']!;
-            const page = await w.read(INVOICE, rows, { billsTotal: '30' });
-            const partly = await w.confirm(INVOICE, page, { grant_1: '' });
-            assert.equal(partly.status, 422);
-            assert.match(partly.text, /Brought in: 2 of 3/u);
-            assert.match(partly.text, /T-2: not brought in/u);
-            assert.match(partly.text, /type the total of the rest/u);
-            assert.equal((await w.net())['1100'], before + 2000);
-            const all = await w.read(INVOICE, rows);
-            assert.match(all.text, /Row 1, T-1: this number is there/u);
-            assert.doesNotMatch(all.text, /Row 2/u);
-            const rest = await w.read(INVOICE, [rows[1]!]);
-            assert.equal((await w.confirm(INVOICE, rest)).status, 200);
+            // Somebody uses the second number between the check and the press:
+            // all rows are tried again first, so not even the first goes in.
+            const early = await w.read(INVOICE, rows, '30');
+            const taken = await w.read(INVOICE, [
+              ['Aspen', 'T-2', '2025-10-01', '', '7'],
+            ]);
+            const other = await w.confirm(INVOICE, taken);
+            assert.equal(other.status, 200, other.text.slice(0, 600));
+            const late = await w.confirm(INVOICE, early);
+            assert.equal(late.status, 409, late.text.slice(0, 600));
+            assert.equal(
+              (await w.net())['1100'],
+              before + 700,
+              'a part of the list went in',
+            );
+            assert.match(
+              (await w.takeBack(INVOICE, other)).text,
+              /Taken back: 1 record undone/u,
+            );
+            assert.equal((await w.net())['1100'], before);
+            // Refused after that, at the very write of the second.
+            await pool.query(
+              `CREATE FUNCTION public.no_second() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                 IF NEW.legacy_number='T-2' AND EXISTS (SELECT FROM platform.record_writer_attempts
+                     WHERE transaction_id=pg_current_xact_id() AND mode='commit')
+                   THEN RAISE EXCEPTION 'openItemCarryIn.legacyNumberTaken'; END IF;
+                 RETURN NEW; END $$`,
+            );
+            await pool.query(
+              'CREATE TRIGGER no_second BEFORE INSERT ON platform.open_item_carry_ins FOR EACH ROW EXECUTE FUNCTION public.no_second()',
+            );
+            const partly = await w.confirm(
+              INVOICE,
+              await w.read(INVOICE, rows, '30'),
+            );
+            await pool.query(
+              'DROP TRIGGER no_second ON platform.open_item_carry_ins',
+            );
+            assert.match(partly.text, /It stopped at row 3/u, partly.text);
+            assert.match(partly.text, /1 record is in\. Not in: row 3, 4/u);
+            assert.match(partly.text, /10\.00 CAD is in, 20\.00 CAD is not/u);
+            assert.doesNotMatch(partly.text, /you typed/u);
+            assert.equal((await w.net())['1100'], before + 1000);
+            // The same list again brings the rest, under the same total.
+            const rest = await w.read(INVOICE, rows, '30');
+            assert.match(rest.text, /not added again 1 \(rows 2\)/u);
+            const done = await w.confirm(INVOICE, rest);
+            assert.match(done.text, /Added 2 records/u);
             assert.equal((await w.net())['1100'], before + 3000);
           });
 
@@ -301,8 +384,12 @@ test(
             const page = await w.read(INVOICE, [
               ['Elm', 'E-1', '2025-11-01', '', '1'],
             ]);
-            assert.equal(page.status, 422, 'the second of the name was missed');
-            assert.match(page.text, /more than one customer is called “Elm”/u);
+            assert.doesNotMatch(
+              page.html,
+              /confirmToken/u,
+              'the second of the name was missed',
+            );
+            assert.match(page.text, /More than one Customer is called "Elm"/u);
           });
 
           await t.test('fifty at one press, and no other door', async () => {
@@ -312,21 +399,32 @@ test(
               INVOICE,
               Array.from({ length: 50 }, (_, at) => [
                 long.trim(),
-                `OLD-${'0123456789'.repeat(4)}-${String(at)}`,
+                `OLD ${'0123 5678 '.repeat(4)}${String(at)}`,
                 '2025-10-01',
                 '2025-10-31',
                 '0.01',
               ]),
-              { billsTotal: '0.50' },
+              '0.50',
             );
             assert.equal(page.status, 200, page.text.slice(0, 900));
             const before = (await w.net())['1100']!;
             const began = performance.now();
             const done = await w.confirm(INVOICE, page);
             t.diagnostic(
-              `50 bills, ${String(w.bytes(page))} bytes, in ${String(Math.round(performance.now() - began))} ms`,
+              `50 rows tried again and written in ${String(Math.round(performance.now() - began))} ms`,
             );
-            assert.match(done.text, /Brought in: 50 bills/u);
+            assert.match(done.text, /Added 50 records/u);
+            const more = await w.read(
+              INVOICE,
+              Array.from({ length: 51 }, (_, at) => [
+                'Aspen',
+                `M-${String(at)}`,
+                '2025-10-01',
+                '',
+                '1.00',
+              ]),
+            );
+            assert.match(more.text, /more than 50 rows/u);
             assert.equal((await w.net())['1100'], before + 50);
             // A draft has its Issue; the way in for old bills is the page only.
             const recordId = randomUUID();
@@ -357,7 +455,7 @@ test(
                   ],
                   ['Dogwood', '1001', '2025-12-05', '', '20'],
                 ],
-                { billsTotal: '470' },
+                '470',
               );
               assert.equal(page.status, 200, page.text.slice(0, 900));
               const owed = (await w.net())['1100']!;
@@ -449,16 +547,34 @@ test(
               const list = await w.list(INVOICE);
               assert.doesNotMatch(list.text, /Open bills at the start day/u);
               const page = await w.open(INVOICE);
-              assert.equal(page.status, 403);
+              assert.equal(page.status, 404);
               assert.doesNotMatch(page.text, /INV-71/u);
             });
             await w.without(`${NS}permission.party_read`, async () => {
               const page = await w.read(INVOICE, [
                 ['Aspen', 'N-1', '2025-11-01', '', '5'],
               ]);
-              assert.match(page.text, /may not see the names of customers/u);
+              assert.match(page.text, /was found that you may open/u);
             });
           });
+
+          await t.test(
+            'a list taken back is voided, not archived',
+            async () => {
+              const before = await w.net();
+              const back = await w.takeBack(INVOICE, first);
+              assert.match(back.text, /Taken back: 2 records undone/u);
+              assert.equal(
+                (await w.net())['1100'],
+                before['1100']! - 150000,
+                'the books keep what was taken back',
+              );
+              const again = await w.takeBack(INVOICE, first);
+              assert.match(again.text, /2 records had been undone before/u);
+              const anew = await w.read(INVOICE, TWO, '1,500.00');
+              assert.match(anew.text, /Bring in: 2 rows/u, anew.text);
+            },
+          );
 
           await t.test('another company has none of it', async () => {
             const second = randomUUID();
@@ -475,7 +591,7 @@ test(
             await w.books(second);
             const page = await w.open(INVOICE, undefined, second);
             assert.equal(page.status, 200, page.text.slice(0, 600));
-            assert.match(page.text, /Brought in so far Nothing yet/u);
+            assert.doesNotMatch(page.text, /Brought in|INV-71/u);
             assert.deepEqual(await w.net(second), {});
           });
         } finally {

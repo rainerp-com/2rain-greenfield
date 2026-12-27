@@ -130,6 +130,9 @@ export const DeclareOpenItemApplicationSchema = z.strictObject({
  */
 export const DeclareOpenItemCarryInSchema = z.strictObject({
   kind: z.literal('declareOpenItemCarryIn'),
+  /** IMPORT-BOOKS-1: its list also gets a page for rows, as saved design. A
+   * member from before says nothing of it and writes what it wrote then. */
+  page: z.literal('yes').optional(),
   /** A tenant record type already declared an open item. */
   entity: id,
   /** An optional money field of the type for the original gross. */

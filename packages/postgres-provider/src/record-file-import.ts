@@ -60,6 +60,7 @@ import {
   type LegalEntityReadScope,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
   parsePinnedOperationCatalog,
@@ -116,6 +117,7 @@ import type { StepEngines, StepPart } from './step-engines.js';
 import {
   cleanWords,
   comparedAs,
+  foldedKey,
   recordsOfKeys,
   takenIds,
   type KeyColumn,
@@ -642,6 +644,20 @@ export function recordFileImport(
       );
       if (result.outcome === 'unsupported') return none;
       records = result.records.filter((record) => !record.archived);
+      // A code counts whatever its capitals, a name only as it is written. So
+      // the list is asked for the name too: two that differ in capitals or
+      // spaces only are two of one name.
+      const alike = await sameName(view, entityId, company, name);
+      if (alike === 'unread')
+        return {
+          reason: `The list was not read to its end, so there may be more than one ${field.label} called "${shown}". Write its code.`,
+        };
+      records = [
+        ...records,
+        ...alike.filter(
+          (one) => !records.some(({ recordId }) => recordId === one.recordId),
+        ),
+      ];
     } catch {
       // A read that is refused tells nothing about what is there.
       return none;
@@ -653,6 +669,60 @@ export function recordFileImport(
     return {
       reason: `More than one ${field.label} is called "${shown}": ${names.join(', ')}${records.length > 3 ? ' and more' : ''}. Write the code of the one you mean.`,
     };
+  }
+
+  /** The live records whose name is this one, capitals and spaces aside. */
+  async function sameName(
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string,
+    name: string,
+  ): Promise<readonly SemanticRecordDto[] | 'unread'> {
+    const queryId = `${entityId.replace(':entity.', ':query.')}_list`;
+    const query = registeredQueryFromPinnedView(view, queryId);
+    const fields = recordLabelFields(view, entityId);
+    const title = fields.name ?? fields.title;
+    if (query?.sourceEntityId !== entityId || !title) return [];
+    const scope = query.legalEntityScope;
+    const wanted = foldedKey(name);
+    const found: SemanticRecordDto[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < NAME_PAGES; page++) {
+      const result: Awaited<ReturnType<typeof queries.invoke>> =
+        await queries.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: {
+              includeArchived: false,
+              list: {
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                cursor,
+                matchMode: 'substring',
+                pageSize: query.maximumResultCount,
+                relationLabels: [],
+                search: cleanWords(name),
+                sort: [],
+              },
+              ...(scope && {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company],
+              }),
+            },
+          },
+          { acceptNamesOnly: true },
+        );
+      if (result.outcome !== 'exact') return [];
+      for (const record of result.records) {
+        const value = record.displayValues?.[title] ?? record.values[title];
+        if (typeof value === 'string' && foldedKey(value) === wanted)
+          found.push(record);
+      }
+      cursor = result.listCoverage?.nextCursor ?? null;
+      if (cursor === null) return found;
+    }
+    return 'unread';
   }
 
   /** The whole check, in one writer transaction; the mode decides its end. */
@@ -954,7 +1024,22 @@ export function recordFileImport(
       ignored: headers.filter((_, i) => !choices[i]),
       totals,
       ...(filled.length ? { filled } : {}),
-      ...(typed.typed.length ? { typed: typed.typed } : {}),
+      ...(typed.typed.length
+        ? {
+            typed: typed.typed.map(({ fieldId, field, ...one }) => {
+              const cells = plan.amounts.find((a) => a.fieldId === fieldId)!;
+              const out = [...new Set(refused.map(({ row }) => row))]
+                .flatMap((row) => cells.rows.get(row)?.value ?? [])
+                .reduce(add, ZERO);
+              return {
+                ...one,
+                ...(out.units !== 0n && {
+                  notSaved: cellWords(field, toDecimalString(out)),
+                }),
+              };
+            }),
+          }
+        : {}),
       ...(changed.length
         ? {
             replaces: changed.map(
@@ -1562,10 +1647,13 @@ export function recordFileImport(
       !cause.providerMetadata
     )
       return { reason: rowReason(cause.code, cause.message) };
-    return {
-      reason: 'Something changed since you read it. Read it again.',
-      cause,
-    };
+    const { sentence } = cause as { sentence?: unknown };
+    return typeof sentence === 'string'
+      ? { reason: sentence }
+      : {
+          reason: 'Something changed since you read it. Read it again.',
+          cause,
+        };
   };
 
   /** The person's yes to rows a step follows. All of them were just tried once
@@ -2140,6 +2228,8 @@ export function recordFileImport(
   };
 }
 
+/** Pages of names one search is read through before it says it cannot tell. */
+const NAME_PAGES = 20;
 class ConfirmedCheckChanged extends Error {}
 /** The step of a row says no, in its engine's words. */
 class RowRefused extends Error {}
@@ -2191,6 +2281,7 @@ function startOf(t: Target): FileImportStart {
       label: label(column),
       must: must === true,
     })),
+    ...(part.step && { step: true as const }),
     ...(part.across && { across: label(part.across) }),
     ...(part.same && {
       same: { columns: part.same.columns.map(label), then: part.same.then },
@@ -2400,7 +2491,13 @@ function typedTotals(
   file: FileImportFile,
 ) {
   const stops: string[] = [];
-  const typed: { label: string; currency: string | null; typed: string }[] = [];
+  const typed: {
+    fieldId: string;
+    field: ImportField;
+    label: string;
+    currency: string | null;
+    typed: string;
+  }[] = [];
   const { read, amounts } = csv.plan!;
   const lines = new Set([
     ...read.rows.map(({ row }) => row),
@@ -2440,6 +2537,8 @@ function typedTotals(
       (currency ? ` ${currency}` : '');
     if (equal(sum, said)) {
       typed.push({
+        fieldId: column,
+        field: choices[at]!,
         label,
         currency,
         typed: cellWords(choices[at]!, toDecimalString(said)),

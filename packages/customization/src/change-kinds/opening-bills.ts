@@ -36,10 +36,10 @@ export const openingBillsKind = defineChangeKind({
     }),
     // Said in every new change; one that says nothing is an older, recorded one.
     toMembers: ({ req }) => [
-      { ...req, dueDateField: req.dueDateField ?? 'new' },
+      { ...req, dueDateField: req.dueDateField ?? 'new', page: 'yes' },
     ],
     guidance:
-      'Use declareOpenItemCarryIn when a business moves in with invoices still owed to it or bills it still owes. They come from its old system. The list then has "Open bills at the start day": a person types or pastes number, date, due date and the amount left, and confirms. entity is a listed record type. dueDateField is one of its listed dates when one says when it is due; leave it out for a new date field “Due date”. It adds no permission, posts nothing by itself, and works out no tax inside an old bill.',
+      'Use declareOpenItemCarryIn when a business moves in with invoices still owed to it or bills it still owes. They come from its old system. The list then has the page "Open bills at the start day" for rows from a file, pasted or typed: name, number, date, due date and the amount left; declareFileImport changes its words, columns and total, or takes it off. entity is a listed record type. dueDateField is one of its listed dates when one says when it is due; leave it out for a new date field “Due date”. It adds no permission, posts nothing by itself, and works out no tax inside an old bill.',
     examples: [
       {
         kind: 'declareOpenItemCarryIn',

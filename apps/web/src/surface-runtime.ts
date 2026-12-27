@@ -328,7 +328,6 @@ import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.j
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import {
-  cleanOldNumber,
   countsAsCredit,
   isHeldMoney,
   isOpenItemIssue,
@@ -405,7 +404,6 @@ import {
 import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,
-  groupedAmount,
   openAccountsHref,
   readOpenAccountsAsk,
   type OpenAccountsPageGateway,
@@ -571,27 +569,6 @@ import {
   type ReadyRow,
 } from './ready-to-bill.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
-import {
-  BILLS_KEY,
-  BILLS_STEP,
-  BILLS_WORDS,
-  BLANK_ROWS as BLANK_BILLS,
-  checkedBills,
-  COLUMNS as BILLS_COLUMNS,
-  foldedName,
-  moneyWords as billMoney,
-  MOST_BILLS as MOST_OPENING_BILLS,
-  OPENING_BILLS,
-  openingCents,
-  tooLongForOnePress,
-  typedBills,
-  type OpeningBill,
-  type OpeningBillsGateway,
-  type OpeningBillsInto,
-  type OpeningBillsRead,
-  type SaidBillResult,
-  type TypedBills,
-} from './opening-bills.js';
 import {
   askedFor,
   basisOf,
@@ -1431,7 +1408,6 @@ export interface SurfaceRuntimeGateways {
   /** SHOP-PLAN-2: the dates of a work plan written onto its work. */
   readonly workPlanDates?: WorkPlanDatesGateway;
   /** MOVE-IN-1: open bills brought in at the start day. */
-  readonly openingBills?: OpeningBillsGateway;
   /** BOOKS-MONTH-1: journals that stand ready again each month. */
   readonly repeatingJournals?: RepeatingJournalsGateway;
   /** BOOKS-MONTH-1: several supplier bills paid with one yes. */
@@ -3216,16 +3192,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       url,
       workspaceContext,
     );
-  if (declaredList && url.searchParams.get(OPENING_BILLS) === '1')
-    return bringInBills(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      workspaceContext,
-      null,
-    );
   if (declaredList && url.searchParams.has(ORDER_FROM_LIST))
     return orderFromList(
       view,
@@ -3385,32 +3351,6 @@ async function renderSurfaceRuntimeWithDataInContext(
             ),
           }),
         };
-      if (
-        data.status === 'READY' &&
-        legalEntitySelection.length === 1 &&
-        selection.selected.surfaceRole === 'list'
-      ) {
-        const into = await gateways.openingBills?.into(
-          view,
-          binding.query.sourceEntityId,
-        );
-        if (
-          into &&
-          (await gateways.operationGateway.previewTaskEligibility(
-            view,
-            into.operationIds,
-            legalEntitySelection[0]!,
-          )) === 'eligible'
-        )
-          data = {
-            ...data,
-            openingBills: openingBillsPath(
-              view,
-              selection.selected,
-              legalEntitySelection,
-            ),
-          };
-      }
       if (
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
@@ -8554,404 +8494,6 @@ const orderFromListPath = (
 ) =>
   `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${ORDER_FROM_LIST}=${what}`;
 
-const openingBillsPath = (
-  view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
-  legalEntitySelection: readonly string[],
-) =>
-  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${OPENING_BILLS}=1`;
-
-interface BillsLinks {
-  readonly list: string;
-  readonly again: string;
-  readonly bill: (recordId: string) => string | null;
-}
-const billsHeading = (label: string) =>
-  `<header class="page-header"><h1>Open bills at the start day</h1><p>${escapeHtml(label)}</p></header>`;
-const NO_TAX =
-  'Tax inside an open bill is not worked out here: it was reported from the old system, so it does not come onto a tax return of this one.';
-
-/** What was brought in so far, and whether the books say the same. */
-function broughtInPanel(
-  read: OpeningBillsRead,
-  into: OpeningBillsInto,
-  names: ReadonlyMap<string, string>,
-  links: BillsLinks,
-  /** What the page “Who owes us” or “What we owe” says of that day. */
-  agrees: readonly string[],
-): string {
-  if (!read.bills.length)
-    return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><p>Nothing yet.</p></section>`;
-  const sums = new Map<string, bigint>();
-  for (const bill of read.bills)
-    sums.set(
-      bill.currency,
-      (sums.get(bill.currency) ?? 0n) + openingCents(bill.amount)!,
-    );
-  return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><div class="data-table-wrap"><table><thead><tr><th scope="col">${BILLS_WORDS[into.direction].who}</th><th scope="col">Number</th><th scope="col">Date</th><th scope="col">Amount left at the start</th></tr></thead><tbody>${read.bills
-    .map((bill) => {
-      const href = links.bill(bill.recordId);
-      const number = escapeHtml(bill.number);
-      return `<tr><td>${escapeHtml(names.get(bill.partyId ?? '') ?? '—')}</td><td>${href ? `<a href="${escapeHtml(href)}">${number}</a>` : number}</td><td>${escapeHtml(bill.date)}</td><td>${escapeHtml(bill.currency)} ${billMoney(openingCents(bill.amount)!)}</td></tr>`;
-    })
-    .join('')}</tbody></table></div>${[...sums]
-    .map(
-      ([currency, cents]) =>
-        `<p><strong>${escapeHtml(currency)} ${billMoney(cents)}</strong> on ${String(read.bills.filter((b) => b.currency === currency).length)} open bills.</p>`,
-    )
-    .join(
-      '',
-    )}${agrees.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p>A wrong one is taken back with Void on its own page, while nothing is paid on it. Its number is free again then.</p></section>`;
-}
-
-const billsField = (name: string, value: string, label: string, more = '') =>
-  `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" autocomplete="off"${more}>`;
-const problemList = (problems: readonly string[]) =>
-  problems.length
-    ? `<section class="panel" role="alert" aria-label="What to change"><p>Nothing was entered. Change this first:</p><ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul></section>`
-    : '';
-
-function renderBillsForm(
-  label: string,
-  into: OpeningBillsInto,
-  read: OpeningBillsRead,
-  links: BillsLinks,
-  soFar: string,
-  typed: TypedBills | null,
-  problems: readonly string[],
-): string {
-  const { who } = BILLS_WORDS[into.direction];
-  if (!read.start || !read.open)
-    return `${billsHeading(label)}<section class="panel" role="status"><p>${
-      read.start
-        ? `Your books start on ${read.start}. Open bills are booked on ${read.day!}, the day before, and that day is not over yet or is closed.`
-        : 'The books of this company have not started yet. Set the day they start on the company page first.'
-    }</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
-  const rows = typed?.rows ?? [];
-  const count = Math.min(MOST_OPENING_BILLS, rows.length) + BLANK_BILLS;
-  return `${billsHeading(label)}${problemList(problems)}<form method="post" class="panel" data-opening-bills="read"><input type="hidden" name="${BILLS_STEP}" value="read"><p>Bills that were still open when your books start, on ${read.start}. Enter what is left to pay on each, not its whole amount. Each becomes an ordinary open document: it ages from its own due date, and is paid and credited like any other. It is booked on ${read.day!} against opening balances; no sale, cost or tax is counted again.</p><p role="note">${NO_TAX}</p><div class="form-grid"><label class="field">Currency of these bills ${billsField('billsCurrency', typed?.currency ?? '', 'Currency of these bills', ' maxlength="3" required')}</label><label class="field">Total in the old system ${billsField('billsTotal', typed?.total ?? '', 'Total in the old system', ' inputmode="decimal"')}</label></div><p class="hint">With a total, nothing is entered unless the rows add up to it.</p><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${Array.from(
-    { length: count },
-    (_, at) =>
-      `<tr>${BILLS_COLUMNS.map((name, column) => `<td>${billsField(`bill_${String(at)}_${name}`, rows[at]?.[name] ?? '', `${[who, 'Number', 'Date', 'Due date', 'Amount left'][column]!}, row ${String(at + 1)}`, name === 'date' || name === 'due' ? ' placeholder="2026-01-31"' : '')}</td>`).join('')}</tr>`,
-  ).join(
-    '',
-  )}</tbody></table></div><label class="field">Or paste rows from a spreadsheet, with these five columns in this order<textarea name="billsPasted" rows="6"></textarea></label><button class="primary-action">Read the bills</button> <a href="${escapeHtml(links.list)}">Back to the list</a></form>${soFar}`;
-}
-
-const billsHidden = (name: string, value: string) =>
-  `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-
-function renderBillsReview(
-  label: string,
-  into: OpeningBillsInto,
-  read: OpeningBillsRead,
-  typed: TypedBills,
-  checked: { readonly cents: bigint; readonly bills: readonly OpeningBill[] },
-  key: string,
-  grants: readonly string[],
-): string {
-  const { who, entry } = BILLS_WORDS[into.direction];
-  const kept = `${billsHidden('billsCurrency', typed.currency)}${billsHidden('billsTotal', typed.total)}${typed.rows
-    .map((row, at) =>
-      BILLS_COLUMNS.map((name) =>
-        billsHidden(`bill_${String(at)}_${name}`, row[name]),
-      ).join(''),
-    )
-    .join('')}`;
-  const sum = `${typed.currency} ${billMoney(checked.cents)}`;
-  return `${billsHeading(label)}<section class="panel" aria-label="Read before you confirm"><h2>Read before you confirm</h2><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${typed.rows
-    .map(
-      (row, at) =>
-        `<tr><td>${escapeHtml(row.who)}</td><td>${escapeHtml(row.number)}</td><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.due || '—')}</td><td>${billMoney(openingCents(checked.bills[at]!.amount)!)}</td></tr>`,
-    )
-    .join(
-      '',
-    )}</tbody></table></div><p><strong>${escapeHtml(sum)}</strong> on ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}${typed.total ? ', the total of the old system' : ''}.</p><p>${escapeHtml(sum)} ${entry}, against opening balances, on ${read.day!}. Each bill is one entry. No sale, cost or tax is counted.</p><p>If you have a workflow that starts when such a document is new, it starts for each of these too. One that waits for it to become Open does not.</p><p role="note">${NO_TAX}</p><form method="post" data-opening-bills="enter">${billsHidden(BILLS_STEP, 'enter')}${billsHidden(BILLS_KEY, key)}${kept}${grants.map((grant, at) => billsHidden(`grant_${String(at)}`, grant)).join('')}<button class="primary-action">Confirm: bring in ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}</button></form><form method="post" data-opening-bills="change">${billsHidden(BILLS_STEP, 'change')}${kept}<button class="secondary-action">Change</button></form></section>`;
-}
-
-function renderBillsResult(
-  label: string,
-  typed: TypedBills,
-  results: readonly SaidBillResult[],
-  links: BillsLinks,
-  soFar: string,
-): string {
-  const entered = results.filter((r) => r.status === 'entered').length;
-  const open = results.some((r) => r.status === 'unknown');
-  return `${billsHeading(label)}<section class="panel" role="${entered === results.length ? 'status' : 'alert'}" aria-label="What happened"><h2>${
-    entered === results.length
-      ? `Brought in: ${String(entered)} ${entered === 1 ? 'bill' : 'bills'}`
-      : `Brought in: ${String(entered)} of ${String(results.length)}`
-  }</h2><ul>${results
-    .map((result, at) => {
-      const { number, who } = typed.rows[at]!;
-      const name = `${escapeHtml(who)}, ${escapeHtml(number)}`;
-      if (result.status === 'entered') {
-        const href = links.bill(result.recordId);
-        return `<li>${href ? `<a href="${escapeHtml(href)}">${name}</a>` : name}: brought in.</li>`;
-      }
-      return `<li>${name}: ${escapeHtml(
-        result.status === 'refused'
-          ? `not brought in. ${result.said}`
-          : 'whether it was brought in is not known.',
-      )}</li>`;
-    })
-    .join('')}</ul>${
-    open
-      ? '<p>Look at the table below before you type anything again. A number that is there already is never brought in a second time.</p>'
-      : entered < results.length
-        ? `<p>The others stand. Enter only the ones that were not brought in again${typed.total ? '. The total you typed was for all of them: leave it empty, or type the total of the rest' : ''}.</p>`
-        : ''
-  }<p><a href="${escapeHtml(links.again)}">Enter more</a> · <a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
-}
-
-/** Pages of names one search is read through before it says it cannot tell. */
-const MOST_NAME_PAGES = 20;
-
-/**
- * MOVE-IN-1: the steps of "Open bills at the start day": type or paste, read,
- * confirm. Every step reads again what is there, with the person's own rights;
- * each bill's yes is the page's own confirmation of its number and amount.
- */
-async function bringInBills(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  submission: SurfaceRuntimeSubmission | null,
-): Promise<SurfaceRuntimeResponse> {
-  const { selected, surfaces, navigation } = selection;
-  const gateway = gateways.openingBills;
-  const { sourceEntityId } = binding.query;
-  const companies = legalEntitySelectionForSurface(binding, url);
-  const into =
-    gateway && selected.surfaceRole === 'list' && companies.length === 1
-      ? await gateway.into(view, sourceEntityId)
-      : null;
-  if (!gateway || !into)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const company = companies[0]!;
-  const context = { view, legalEntitySelection: [company] };
-  const shell = (body: string, statusCode = 200) => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      body,
-      workspaceContext,
-    ),
-  });
-  if (
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      into.operationIds,
-      company,
-    )) !== 'eligible'
-  )
-    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-  const page = surfaces.find(
-    (s) =>
-      s.surfaceRole === 'record' &&
-      s.lifecycle === 'active' &&
-      surfaceSourceEntityId(view, s) === sourceEntityId,
-  );
-  const links = {
-    list: surfaceHref(selected, undefined, false, context),
-    again: openingBillsPath(view, selected, [company]),
-    bill: (recordId: string) =>
-      page ? surfaceHref(page, recordId, false, context) : null,
-  };
-  const partyList = pickerListSurfaceFor(
-    view,
-    surfaces.filter((s) => s.lifecycle === 'active'),
-    into.partyEntityId,
-  );
-  const read = await gateway.read(view, company, sourceEntityId);
-  if (read === 'withheld')
-    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-  /** What is there now, with what the ledger holds of the same day. */
-  const soFar = async (now: typeof read) => {
-    const names = new Map<string, string>();
-    for (const id of new Set(now.bills.flatMap((b) => b.partyId ?? []))) {
-      const name = await recordDisplayName(
-        view,
-        surfaces,
-        gateways,
-        into.partyEntityId,
-        id,
-        company,
-      );
-      if (name) names.set(id, name);
-    }
-    const asked =
-      now.bills.length && now.day && gateways.openAccounts
-        ? await gateways.openAccounts.read(view as never, {
-            direction: into.direction,
-            company,
-            day: now.day,
-          })
-        : null;
-    const { owed, account } = BILLS_WORDS[into.direction];
-    const agrees =
-      asked?.kind === 'accounts' && asked.ledger?.kind === 'compared'
-        ? asked.ledger.rows.map((row) =>
-            row.difference !== null && openingZero(row.difference)
-              ? `On ${asked.day}, ${row.currency ?? ''} ${groupedAmount(row.listed)} is ${owed} in all, and ${account} holds the same.`
-              : `On ${asked.day}, ${row.currency ?? ''} ${groupedAmount(row.listed)} is ${owed} in all, but ${account} holds ${row.ledger === null ? 'nothing it can compare' : groupedAmount(row.ledger)}. Open “${OPEN_ACCOUNTS_WORDS[into.direction].title}” for that day to see why.`,
-          )
-        : now.bills.length
-          ? [
-              `It was not compared with ${account}: that needs the right to read the books.`,
-            ]
-          : [];
-    return broughtInPanel(now, into, names, links, agrees);
-  };
-  const typed = submission ? typedBills(submission) : null;
-  const form = async (problems: readonly string[] = []) =>
-    shell(
-      renderBillsForm(
-        selected.label,
-        into,
-        read,
-        links,
-        await soFar(read),
-        typed,
-        problems,
-      ),
-      problems.length ? 422 : 200,
-    );
-  const step = submission?.[BILLS_STEP];
-  if (!submission || !typed || step === 'change' || !read.start || !read.open)
-    return form();
-  if (step !== 'read' && step !== 'enter')
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-
-  const named = new Map<string, readonly string[] | 'withheld' | 'unread'>();
-  for (const { who } of typed.rows.slice(0, MOST_OPENING_BILLS)) {
-    const key = foldedName(who);
-    if (!key || named.has(key)) continue;
-    if (!partyList) {
-      named.set(key, 'withheld');
-      continue;
-    }
-    // Every page of what the search finds: a second one of exactly this name
-    // may stand on the last.
-    const same: string[] = [];
-    let cursor: string | null = null;
-    let pages = 0;
-    do {
-      const found = await recordNames(
-        view,
-        partyList,
-        gateways.queryGateway,
-        [company],
-        cleanOldNumber(who),
-        cursor,
-      );
-      if (found === 'withheld' || !found) {
-        named.set(key, found ?? 'unread');
-        break;
-      }
-      for (const option of found.options)
-        if (foldedName(option.label) === key) same.push(option.recordId);
-      cursor = found.nextCursor;
-      pages += 1;
-      if (cursor && pages === MOST_NAME_PAGES) {
-        named.set(key, 'unread');
-        break;
-      }
-    } while (cursor);
-    if (!named.has(key)) named.set(key, same);
-  }
-  // Sent once more: what this very form made must not stand in its own way.
-  const own = new Set(
-    step === 'enter'
-      ? await gateway.made(view, typed.key, typed.rows.length)
-      : [],
-  );
-  const checked = checkedBills(
-    typed,
-    into,
-    { ...read, bills: read.bills.filter((b) => !own.has(b.recordId)) },
-    named,
-  );
-  if (checked.problems.length) return form(checked.problems);
-  if (step === 'read') {
-    const key = randomUUID();
-    const grants = await gateway.confirmations(
-      view,
-      sourceEntityId,
-      key,
-      checked.bills,
-    );
-    const long = tooLongForOnePress(typed, grants);
-    if (long) return form([long]);
-    return shell(
-      renderBillsReview(
-        selected.label,
-        into,
-        read,
-        typed,
-        checked,
-        key,
-        grants,
-      ),
-    );
-  }
-  if (!UUID_PATTERN.test(typed.key))
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  const results = await gateway.enter(
-    view,
-    company,
-    sourceEntityId,
-    typed.key,
-    checked.bills.map((bill, at) => ({
-      ...bill,
-      grant: submission[`grant_${String(at)}`] ?? '',
-    })),
-  );
-  const now = await gateway.read(view, company, sourceEntityId);
-  return shell(
-    renderBillsResult(
-      selected.label,
-      typed,
-      results.map((result) =>
-        result.status === 'entered'
-          ? result
-          : uncertainFailure(result.error)
-            ? { status: 'unknown' as const }
-            : {
-                status: 'refused' as const,
-                said:
-                  plainRefusalSentence(result.error) ??
-                  (typeof (result.error as { sentence?: unknown }).sentence ===
-                  'string'
-                    ? (result.error as { sentence: string }).sentence
-                    : (into.operationIds
-                        .map(
-                          (id) =>
-                            validationRefusalForOperation(
-                              view,
-                              id,
-                              result.error,
-                            )?.message,
-                        )
-                        .find(Boolean) ??
-                      'Something changed since you read it. Read it again.')),
-              },
-      ),
-      links,
-      now === 'withheld' ? '' : await soFar(now),
-    ),
-    results.every((r) => r.status === 'entered') ? 200 : 422,
-  );
-}
-const openingZero = (amount: string) => /^-?0(?:\.0+)?$/u.test(amount);
-
 /** Every row a List's view keeps, up to a bound, with that List's figures. */
 async function listViewRows(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -10906,12 +10448,45 @@ export async function renderFileImport(
       saidCurrency,
       ...(style ? { style } : {}),
     };
+    /** What an engine raised, as every other page says it. */
+    const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>
+      cause === undefined
+        ? reason
+        : uncertainFailure(cause)
+          ? 'Whether it was brought in is not known. Look at the list before you bring it again.'
+          : (plainRefusalSentence(cause) ??
+            (step &&
+              validationRefusalForOperation(view, step.operationId, cause)
+                ?.message) ??
+            reason);
+    const { step } =
+      fileImportOf(
+        view.projections.surface.payload,
+        target.entityId,
+        importPage,
+      ) ?? {};
+    const inWords = (state: FileImportState): FileImportState =>
+      state.stage === 'check' || state.stage === 'done'
+        ? ({
+            ...state,
+            ...(state.refused && {
+              refused: state.refused.map((one) => ({
+                ...one,
+                reason: wordsOf(one),
+              })),
+            }),
+            ...('stopped' in state &&
+              state.stopped && {
+                stopped: { ...state.stopped, reason: wordsOf(state.stopped) },
+              }),
+          } as FileImportState)
+        : state;
     const checked = (
       state: FileImportState,
       more: Partial<FileImportPage> = {},
     ) =>
       shown(
-        { state, ...carried, ...more },
+        { state: inWords(state), ...carried, ...more },
         (state.stage === 'check' && state.changed) ||
           (state.stage === 'done' && state.before)
           ? 409
@@ -11060,6 +10635,7 @@ function pastedRows(
     : pastedCsv(text, {
         ...(columns && { labels: columns }),
         known: [...start.known, ...(start.across ? [start.across] : [])],
+        months: start.across !== undefined,
       });
 }
 
@@ -12424,28 +12000,6 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
-      submission,
-    );
-  }
-  if (Object.hasOwn(submission, BILLS_STEP)) {
-    if (!sameOrigin || fragment)
-      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
-    const url = new URL(requestUrl, 'http://surface-runtime.local');
-    return bringInBills(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      await loadWorkspaceContextBar(
-        view,
-        selection,
-        binding,
-        gateways.queryGateway,
-        legalEntitySelectionForSurface(binding, url),
-        url,
-        entry,
-      ),
       submission,
     );
   }
@@ -15959,9 +15513,6 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.linksToSend
       ? `<p><a class="secondary-action" href="${escapeHtml(data.linksToSend.href)}">${LINKS_TO_SEND_TITLE} (${String(data.linksToSend.count)})</a></p>`
-      : '') +
-    (data.status === 'READY' && data.openingBills
-      ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
       : '') +
     (data.status === 'READY' && data.books
       ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`

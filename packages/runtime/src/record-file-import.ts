@@ -69,6 +69,8 @@ export interface FileImportTyped {
   readonly label: string;
   readonly currency: string | null;
   readonly typed: string;
+  /** What of it stands in rows that are refused, and so stays out. */
+  readonly notSaved?: string;
 }
 /** What a row changes on a record that is there. */
 export interface FileImportReplaced {
@@ -132,6 +134,8 @@ export interface FileImportStart {
     readonly then: 'refuse' | 'replace';
   };
   readonly most: number;
+  /** A step of the catalogue follows on each record. */
+  readonly step?: true;
   /** What the step says beforehand; `closed`: why nothing can come in now. */
   readonly follows?: readonly string[];
   readonly closed?: string;
@@ -310,11 +314,17 @@ export interface FileImportSummary {
   readonly returned: number;
   /** Records that were there and took what a row says. */
   readonly changed: number;
+  /** This person may take it back: archive its records, or undo its step. */
+  readonly mayReturn: boolean;
+  /** Its step has no undo of its own, so nobody takes it back in one press. */
+  readonly stays?: true;
 }
 /** What one press of "Take this import back" did. */
 export interface FileImportReturn {
   readonly fileName: string;
   readonly archived: number;
+  /** They were undone by the step's own button, and not archived. */
+  readonly undone?: true;
   /** They had been archived before this press. */
   readonly before: number;
   readonly stay: readonly {

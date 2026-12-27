@@ -2,6 +2,11 @@ import type { CustomField, SingleCustomizationPatch } from '../patch.js';
 import { applyDeclareOpenItemCarryIn } from '../open-item-role.js';
 import { relationLabels } from '../relation-labels.js';
 import {
+  askedColumn,
+  rowStepsOf,
+} from '../../../canonical-model/src/row-step.js';
+import { applyFileImport } from './declare-file-import.js';
+import {
   type Json,
   type Outcome,
   isTenantId,
@@ -155,7 +160,9 @@ export function applyOpeningBills(
   const chosen = patch.dueDateField === 'new' ? undefined : patch.dueDateField;
   if (!bill || bill.side !== 'debit' || bill.dueDateFieldId !== undefined)
     return chosen === undefined || chosen === bill?.dueDateFieldId
-      ? null
+      ? patch.page
+        ? rowsPage(authored, patch.entity)
+        : null
       : fail(`${labelOf(authored, patch.entity)} has its due date already.`);
   if (
     chosen !== undefined &&
@@ -182,7 +189,39 @@ export function applyOpeningBills(
   authored.openItems = list(authored, 'openItems').map((entry) =>
     entry.entityId === patch.entity ? { ...entry, dueDateFieldId } : entry,
   );
-  return null;
+  return patch.page ? rowsPage(authored, patch.entity) : null;
+}
+
+/** The page people bring old bills in with: an entry of “Records from a file”
+ * like one a company makes itself, to rename, change or take off there. */
+function rowsPage(authored: Json, entity: string): Outcome | null {
+  const item = list(authored, 'openItems').find(
+    (one) => one.entityId === entity,
+  )!;
+  const step = rowStepsOf(authored, entity).find(
+    ({ kind }) => kind === 'carryIn',
+  );
+  const due = item.dueDateFieldId as string | undefined;
+  return step
+    ? applyFileImport(authored, {
+        kind: 'declareFileImport',
+        entity,
+        take: true,
+        title: 'Open bills at the start day',
+        button: 'Bring in',
+        columns: [
+          String(item.counterpartyRelationId),
+          askedColumn('number'),
+          String(item.documentDateFieldId),
+          ...(due ? [due] : []),
+          askedColumn('outstanding'),
+        ],
+        names: `${String(list(authored, 'fields').find((f) => f.fieldId === item.documentDateFieldId)?.label)} = Date`,
+        totals: [askedColumn('outstanding')],
+        same: [...step.key],
+        step: step.operationId,
+      })
+    : null;
 }
 const DUE_DATE = 'Due date';
 
@@ -205,7 +244,7 @@ export function openingBillsSentences(from: Row, to: Row): string[] {
           ? 'the payable account'
           : 'the receivable account';
       return [
-        `“${label}” gets “Open bills at the start day”: a person types or pastes what was still open in the old system, with its own number, date, due date and the amount left, reads every row and the sum, and confirms. Each becomes an open “${label}” and one entry between ${owed} and opening balances, dated the day before the books start. No sale, cost or tax is counted, and tax inside an old bill is not worked out.`,
+        `A “${label}” can come in as one that was open when the books start: with its own old number, its date and the amount left. Each becomes an open “${label}” and one entry between ${owed} and opening balances, dated the day before the books start. No sale, cost or tax is counted, and tax inside an old bill is not worked out.`,
         ...(dueBefore(from, item.entityId) === undefined &&
         item.dueDateFieldId !== undefined
           ? [

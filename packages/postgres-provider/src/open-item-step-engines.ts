@@ -20,7 +20,13 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  registeredQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { getOf } from './line-stock-position-read.js';
+import { openingBillSentence } from './opening-bill-words.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import { withRecordRead } from './record-writer-transaction.js';
 import type {
@@ -131,8 +137,35 @@ interface Standing {
 }
 
 export function carryInEngine(
-  options: Acting & { readonly openAccounts: OpenAccountsGateway },
+  options: Acting & {
+    readonly openAccounts: OpenAccountsGateway;
+    readonly queryGateway: SemanticQueryGateway;
+  },
 ): StepEngine {
+  /** Its two dates as the record has them, through the ordinary read. */
+  const datesOf = async (
+    view: RequestRuntimeView,
+    { entityId, recordId, company }: StepThing,
+    fieldIds: readonly (string | undefined)[],
+  ) => {
+    const queryId = getOf(entityId);
+    const scope = registeredQueryFromPinnedView(
+      view,
+      queryId,
+    )?.legalEntityScope;
+    const { records } = await options.queryGateway.invoke(view as never, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company!],
+        }),
+      },
+    });
+    return fieldIds.map((id) => (id ? records[0]?.values[id] : undefined));
+  };
   const standing = async (
     view: RequestRuntimeView,
     { company, entityId }: StepThing,
@@ -183,6 +216,23 @@ export function carryInEngine(
       if (!filled)
         return { kind: 'ask', parts: [follows], starts: {}, problem: null };
       const { number = '', outstanding = '', currency = '' } = answers;
+      if (!/[1-9]/u.test(outstanding) || outstanding.startsWith('-'))
+        return {
+          kind: 'refused',
+          reason: 'unavailable',
+          sentence: openingBillSentence('openItemCarryIn.amountNotPositive')!,
+        };
+      const { documentDateFieldId, dueDateFieldId } = found.binding;
+      const [date, due] = await datesOf(view, thing, [
+        documentDateFieldId,
+        dueDateFieldId,
+      ]);
+      if (typeof date === 'string' && typeof due === 'string' && due < date)
+        return {
+          kind: 'refused',
+          reason: 'unavailable',
+          sentence: `It is due on ${due}, before its own date, ${date}.`,
+        };
       const agreed = {
         operation: found.operationId,
         day: now.day,

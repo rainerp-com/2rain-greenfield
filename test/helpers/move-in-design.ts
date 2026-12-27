@@ -16,6 +16,7 @@ const openBills = (local: string) => ({
     kind: 'declareOpenItemCarryIn',
     entity: entity(local),
     dueDateField: 'new',
+    page: 'yes',
   }),
 });
 export const MOVE_IN_STEPS = [

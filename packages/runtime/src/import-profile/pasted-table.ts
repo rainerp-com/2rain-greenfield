@@ -11,6 +11,9 @@ export interface PastedColumns {
   readonly labels?: readonly string[];
   /** Every name a heading may have. */
   readonly known: readonly string[];
+  /** The headings may be months. Without it a first row with two dates is a
+   * row like the others, never a heading that is left out. */
+  readonly months?: boolean;
 }
 export type PastedCsv =
   | {
@@ -63,7 +66,7 @@ function cellsOf(text: string, separator: string): string[][] {
 
 export function pastedCsv(
   pasted: string,
-  { labels, known }: PastedColumns,
+  { labels, known, months }: PastedColumns,
 ): PastedCsv {
   if (pasted.length > MOST_PASTED_LETTERS)
     return {
@@ -87,7 +90,8 @@ export function pastedCsv(
   const names = new Set(known.map(key));
   const heads =
     first.cells.some((cell) => cell !== '' && names.has(key(cell))) ||
-    first.cells.filter((cell, at) => at > 0 && monthOf(cell)).length > 1 ||
+    (months &&
+      first.cells.filter((cell, at) => at > 0 && monthOf(cell)).length > 1) ||
     !first.cells.some((cell) => /\d/u.test(cell));
   if (!heads) {
     if (!labels)

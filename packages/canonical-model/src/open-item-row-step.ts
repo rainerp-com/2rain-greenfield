@@ -20,8 +20,7 @@ interface Item {
   readonly balanceFieldId: string;
   readonly amountFieldId?: string;
   readonly documentDateFieldId?: string;
-  readonly stateFieldId: string;
-  readonly states: { readonly void: string };
+  readonly states: { readonly machineId: string; readonly void: string };
   readonly lines?: unknown;
   readonly issue?: { readonly operationId: string };
   readonly void?: { readonly operationId: string };
@@ -46,14 +45,24 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
   const payable = item.direction === 'payable';
   const owed = payable ? 'what you owe suppliers' : 'what customers owe';
   const undo = item.void?.operationId ?? null;
-  const gone = { fieldId: item.stateFieldId, values: [item.states.void] };
+  // The stage is a field of the machine; a design seldom names it.
+  const machine = rows(def, 'stateMachines').find(
+    (m) => m.machineId === item.states.machineId,
+  );
+  const stage = machine?.stateField as
+    { readonly fieldId?: string; readonly targetId?: string } | undefined;
+  const stateFieldId =
+    stage?.fieldId ??
+    stage?.targetId ??
+    item.states.machineId.replace(':', ':derived_state_field.');
+  const gone = { fieldId: stateFieldId, values: [item.states.void] };
   const written = [
     item.numberFieldId,
     item.subtotalFieldId,
     item.totalFieldId,
     item.appliedFieldId,
     item.balanceFieldId,
-    item.stateFieldId,
+    stateFieldId,
     ...(item.carryIn?.legacyGrossFieldId
       ? [item.carryIn.legacyGrossFieldId]
       : []),

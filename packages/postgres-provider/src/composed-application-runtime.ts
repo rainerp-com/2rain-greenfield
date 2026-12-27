@@ -5,7 +5,6 @@ import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import { buyingOrders } from './buying-orders.js';
-import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
 import { paymentRun } from './payment-run.js';
 import { workPlanDates } from './work-plan-dates.js';
@@ -400,7 +399,6 @@ export interface ComposedApplicationRuntime {
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
   readonly buyingOrders: ReturnType<typeof buyingOrders>;
-  readonly openingBills: ReturnType<typeof openingBills>;
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly paymentRun: ReturnType<typeof paymentRun>;
@@ -810,11 +808,6 @@ export async function createComposedApplicationRuntime(
       buyingOrders: buyingOrders(
         runtimePool,
         queryGateway,
-        operationGateway,
-        operationMediation,
-      ),
-      openingBills: openingBills(
-        runtimePool,
         operationGateway,
         operationMediation,
       ),

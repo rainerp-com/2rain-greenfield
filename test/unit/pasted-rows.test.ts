@@ -13,6 +13,11 @@ import {
 } from '../../packages/runtime/src/import-profile/pasted-table.js';
 import type { ImportField } from '../../packages/runtime/src/import-profile/plan.js';
 import { readRecordFile } from '../../packages/postgres-provider/src/record-file-read.js';
+import {
+  cleanWords,
+  comparedAs,
+  foldedKey,
+} from '../../packages/postgres-provider/src/row-matches.js';
 import { importRecordValues } from '../../packages/postgres-provider/src/record-import-mapping.js';
 
 const field = (
@@ -38,6 +43,7 @@ const read = async (
   const pasted = pastedCsv(lines.map((l) => l.join('\t')).join('\r\n'), {
     labels: LABELS,
     known: LABELS,
+    months: true,
   });
   if ('problem' in pasted) return { rows: [], notes: [], said: pasted.problem };
   const fields = [PLACE, MONTH, { ...AMOUNT, currency }];
@@ -269,6 +275,31 @@ test('an empty heading over an amount is named, and a cell in quotes is one cell
   assert.deepEqual(quoted, {
     csv: '"Place","Month"\r\n"two\nlines","a ""b"""\r\n',
   });
+});
+
+test('a first row with two dates is a row, and no heading', () => {
+  const labels = ['Who', 'Number', 'Date', 'Due date', 'Left'];
+  const row = 'Cedar\t1001\t2025-12-01\t2026-01-30\t450.00';
+  const answer = pastedCsv(row, { labels, known: labels });
+  assert.ok('csv' in answer);
+  assert.equal(answer.named, true);
+  assert.match(answer.csv, /^"Who".*\r\n"Cedar","1001","2025-12-01"/u);
+});
+
+test('one number is one, whatever spaces it was typed with', () => {
+  for (const typed of [
+    'INV 71',
+    'inv  71',
+    ' INV\u00a071',
+    'INV\u202f\u200971',
+  ])
+    assert.equal(foldedKey(typed), 'inv 71');
+  assert.equal(cleanWords('IN\u200bV-71 '), 'INV-71');
+  // Only spaces and capitals: a hyphen is part of the number.
+  assert.notEqual(foldedKey('INV-71'), foldedKey('INV71'));
+  // One amount is one, however its zeros are written.
+  assert.equal(comparedAs('number', '1200.00'), comparedAs('number', '1200'));
+  assert.notEqual(comparedAs('number', '12.10'), comparedAs('number', '12.01'));
 });
 
 test('a code that looks like a month stays a code', async () => {

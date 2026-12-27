@@ -21,13 +21,12 @@ const attribute = (tag: string, name: string) =>
     .exec(tag)?.[1]
     ?.replaceAll('&quot;', '"')
     .replaceAll('&amp;', '&');
-/** What the form of one step would send, unchanged. */
-export const formOf = (html: string, step: string) => {
+/** What the button that says yes would send, unchanged. */
+export const formOf = (html: string): Record<string, string> => {
   const form =
-    new RegExp(
-      `<form[^>]*data-opening-bills="${step}"[\\s\\S]*?</form>`,
-      'u',
-    ).exec(html)?.[0] ?? '';
+    [...html.matchAll(/<form[^>]*>[\s\S]*?<\/form>/gu)]
+      .map(([one]) => one)
+      .find((one) => one.includes('name="confirmToken"')) ?? '';
   return Object.fromEntries(
     [...form.matchAll(/<input[^>]*>/gu)].flatMap(([tag]) => {
       const name = attribute(tag, 'name');
@@ -35,6 +34,18 @@ export const formOf = (html: string, step: string) => {
     }),
   );
 };
+/** The column of what is left to pay, as the design names it. */
+export const LEFT = 'asked.outstanding';
+/** Rows pasted on the page of a list, all in one currency. */
+export const pastedBills = (
+  rows: readonly (readonly string[])[],
+  total = '',
+): Record<string, string> => ({
+  importAction: 'paste',
+  pasted: rows.map((r) => r.join('\t')).join('\r\n'),
+  [`currency:${LEFT}`]: 'CAD',
+  [`total:${LEFT}`]: total,
+});
 export interface BillsPage {
   readonly status: number;
   readonly html: string;
@@ -106,8 +117,11 @@ export async function moveInWorld(
       `${NS}parameter.${local}_list_legal_entity_scope`,
       company,
     );
-    if (open) at.searchParams.set('openingBills', '1');
-    return at;
+    if (!open) return at;
+    const page = new URL('/', app.baseUrl);
+    page.searchParams.set('importFile', `${NS}surface.${local}_list`);
+    page.searchParams.set('importCompany', company);
+    return page;
   };
   const answer = async (
     at: URL,
@@ -180,35 +194,29 @@ export async function moveInWorld(
       );
       return answer(at);
     },
-    /** Paste rows and press Read. */
+    /** Paste rows and have them checked. */
     read: (
       local: string,
       rows: readonly (readonly string[])[],
-      more: Readonly<Record<string, string>> = {},
+      total = '',
       actor?: string,
-    ) =>
-      answer(
-        url(local),
-        {
-          billsStep: 'read',
-          billsCurrency: 'CAD',
-          billsTotal: '',
-          billsPasted: rows.map((r) => r.join('\t')).join('\r\n'),
-          ...more,
-        },
-        actor,
-      ),
-    /** How many bytes Confirm sends. */
-    bytes: (review: BillsPage) =>
-      new URLSearchParams(formOf(review.html, 'enter')).toString().length,
-    /** Press Confirm on what a review shows. */
+    ) => answer(url(local), pastedBills(rows, total), actor),
+    /** Press the button of what a check shows. */
     confirm: (
       local: string,
       review: BillsPage,
       change: Readonly<Record<string, string>> = {},
       actor?: string,
-    ) =>
-      answer(url(local), { ...formOf(review.html, 'enter'), ...change }, actor),
+    ) => {
+      assert.match(review.html, /confirmToken/u, review.text);
+      return answer(url(local), { ...formOf(review.html), ...change }, actor);
+    },
+    /** Take back one import of a list. */
+    takeBack: (local: string, done: BillsPage) =>
+      answer(url(local), {
+        importAction: 'takeBack',
+        importId: /name="importId" value="([^"]+)"/u.exec(done.html)?.[1] ?? '',
+      }),
     /** “Who owes us” as of today. */
     owed: () =>
       answer(

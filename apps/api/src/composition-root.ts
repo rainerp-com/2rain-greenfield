@@ -402,7 +402,6 @@ export async function startComposedApplication(
         linkedFigures: runtime.linkedFigures,
         orderedFor: runtime.orderedFor,
         buyingOrders: runtime.buyingOrders,
-        openingBills: runtime.openingBills,
         // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
