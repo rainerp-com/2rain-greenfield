@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/batch-279-collected-by-mistake.test.ts",
           "name": "the undo of the driver’s press is refused in words while the collection stands: 420.00, not 270.00",
-          "expected": "strictly equal"
+          "expected": "the undo leaves the collection behind"
         }
       ]
     },
