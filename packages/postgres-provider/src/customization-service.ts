@@ -272,6 +272,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   changedLogicBlockIssues,
+  companyQueryIssues,
   logicBlockUseIssues,
   verifyLogicBlockInSandbox,
   withCompiledLogicBlock,
@@ -3860,15 +3861,24 @@ export class PostgresCustomizationService {
         candidate.compiled,
         PROJECTION_FAMILY_IDS.operationCatalog,
       ).payload,
-      parseNormalizedApplicationPackageJson(
-        prepared.live.normalizedDefinitionBytes,
-      ),
     );
     if (useIssues.length)
       return {
         status: 'refused',
         code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
         message: useIssues.join(' '),
+      };
+    const queryIssues = companyQueryIssues(
+      normalized,
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
+    );
+    if (queryIssues.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+        message: queryIssues.join(' '),
       };
     // BATCH-250A fix (review F1, ruling): a role written by this change, and
     // only by this change, must also view what it may change. Roles recorded
@@ -6127,12 +6137,22 @@ export class PostgresCustomizationService {
           candidate.compiled,
           PROJECTION_FAMILY_IDS.operationCatalog,
         ).payload,
-        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
       );
       if (useIssues.length)
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
           useIssues.join(' '),
+        );
+      const queryIssues = companyQueryIssues(
+        parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+      );
+      if (queryIssues.length)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+          queryIssues.join(' '),
         );
       let binding = releaseDiffBinding(parent, candidate);
       // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is

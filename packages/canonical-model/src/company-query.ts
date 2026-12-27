@@ -151,8 +151,7 @@ const allFields = (definition: unknown): ReadonlyMap<string, Json> =>
 /** A list of every record: a stored design writes "no filter" as true. */
 const unfiltered = ({ filter }: Json) =>
   filter === undefined ||
-  ((filter as Json).kind === 'booleanPredicate' &&
-    (filter as Json).value === true);
+  inspectPredicateForExecution(filter).outcome === 'accepted';
 
 function design(definition: unknown, asked?: EngineCatalogue): Design {
   const fields = allFields(definition);

@@ -159,6 +159,29 @@ export async function changedLogicBlockIssues(
 }
 
 /**
+ * CODE-READ-1: every query a change adds or alters, checked against the design
+ * it would stand in. Only those: a query that another change breaks goes idle
+ * alone, and never stops that change.
+ */
+export function companyQueryIssues(normalized: object, live: object): string[] {
+  type Blocks = { readonly logicBlocks?: readonly LogicBlockDefinition[] };
+  const stood = new Map(
+    ((live as Blocks).logicBlocks ?? []).map(
+      (block) => [block.logicBlockId, canonicalize(block)] as const,
+    ),
+  );
+  const looking = ((normalized as Blocks).logicBlocks ?? []).filter(
+    (block) =>
+      block.looksUp && stood.get(block.logicBlockId) !== canonicalize(block),
+  );
+  const queries = looking.length ? companyQueries(normalized) : null;
+  return looking.flatMap((block) => {
+    const plan = queries!.of(block.logicBlockId);
+    return typeof plan === 'string' ? [`“${block.label}”: ${plan}.`] : [];
+  });
+}
+
+/**
  * SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): every use of every
  * block in a compiled candidate, checked against the candidate itself: each
  * port meets its field and no block targets a field the platform computes,
@@ -168,33 +191,15 @@ export async function changedLogicBlockIssues(
 export function logicBlockUseIssues(
   normalized: object,
   operationCatalogPayload: unknown,
-  /** What is live: only a query that is new or changed is refused. One that
-   * another change breaks goes idle alone, and never stops that change. */
-  live?: object,
 ): string[] {
   const definition = normalized as {
     readonly logicBlocks?: readonly LogicBlockDefinition[];
     readonly fields?: readonly LogicBlockUseField[];
   };
-  const stood = new Map(
-    (
-      (live as { logicBlocks?: readonly LogicBlockDefinition[] } | undefined)
-        ?.logicBlocks ?? []
-    ).map((block) => [block.logicBlockId, canonicalize(block)] as const),
-  );
-  const looking = (definition.logicBlocks ?? []).filter(
-    (block) =>
-      block.looksUp && stood.get(block.logicBlockId) !== canonicalize(block),
-  );
-  const queries = looking.length ? companyQueries(normalized) : null;
-  const lookUps = looking.flatMap((block) => {
-    const plan = queries!.of(block.logicBlockId);
-    return typeof plan === 'string' ? [`“${block.label}”: ${plan}.`] : [];
-  });
   const blocks = (definition.logicBlocks ?? []).filter(
     (block) => block.uses?.length,
   );
-  if (!blocks.length) return lookUps;
+  if (!blocks.length) return [];
   const operations = parsePinnedOperationCatalog(
     operationCatalogPayload,
   ) as unknown as readonly LogicBlockCatalogOperation[];
@@ -202,7 +207,7 @@ export function logicBlockUseIssues(
     definition.fields?.find(
       (field) => field.fieldId === fieldId && field.lifecycle !== 'retired',
     );
-  const issues: string[] = [...lookUps];
+  const issues: string[] = [];
   for (const block of blocks) {
     for (const use of block.uses ?? []) {
       const problem = logicBlockUseFieldProblem(block, use, fieldOf);
