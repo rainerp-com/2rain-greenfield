@@ -51,12 +51,12 @@ export function declareArranged(
     arranged,
   }: Extract<SingleCustomizationPatch, { kind: 'saveLogicBlock' }>,
 ): void {
-  const surface = list(authored, 'surfaces').find(
-    (one) =>
-      block.draws !== undefined &&
-      isListWithoutColumns(one, block.draws.surfaceId),
+  const { draws } = block;
+  if (!draws || !arranged) return;
+  const surface = list(authored, 'surfaces').find((one) =>
+    isListWithoutColumns(one, draws.surfaceId),
   );
-  if (!arranged || !surface || surface.layouts) return;
+  if (!surface || surface.layouts) return;
   const query = list(authored, 'queries').find(
     (one) => one.queryId === (surface.dataSource as Json).targetId,
   );
