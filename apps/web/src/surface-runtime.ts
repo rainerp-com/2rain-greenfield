@@ -547,7 +547,7 @@ import {
   type ReadyPage,
   type ReadyRow,
 } from './ready-to-bill.js';
-import { uncertainFailure } from './task-refusal-certainty.js';
+import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
 import {
   BILLS_KEY,
   BILLS_STEP,
@@ -10153,7 +10153,7 @@ async function tickActionsHere(
   return may;
 }
 /** What the bar and the boxes of a list need; undefined when the company put
- * no button under it, or while no one company is chosen. */
+ * no button under it. */
 async function ticksFor(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -10164,11 +10164,21 @@ async function ticksFor(
 ) {
   const company = tickCompany(binding, url);
   if (
-    company === undefined ||
     !gateways.tickRun ||
     !compiledTickActions(view.engines, surface.surfaceId).length
   )
     return undefined;
+  if (company === undefined) {
+    // Said only to who may press one of them in a company that is shown.
+    for (const one of legalEntitySelectionForSurface(binding, url))
+      if ((await tickActionsHere(view, gateways, surface, one)).length)
+        return {
+          actions: [],
+          rows: new Map<string, ReturnType<typeof tickBox>>(),
+          chooseCompany: true as const,
+        };
+    return undefined;
+  }
   const actions = await tickActionsHere(view, gateways, surface, company);
   // What a row stands for: itself, or the record its engine names.
   const source = sourceOfList(view, surface.list);
@@ -10261,6 +10271,7 @@ async function submitTicked(
       draw: tickDraw(view),
       gateway: gateways.tickRun,
       actions: await tickActionsHere(view, gateways, selected, company),
+      every: compiledTickActions(view.engines, selected.surfaceId),
       company,
       today: async () => (await sendingToday(view, gateways, scope)).day,
       read: (entityId, recordId) =>
@@ -14050,6 +14061,7 @@ async function submitStepButton(
           press,
           asked.step === 'open' ? null : asked,
           asked.step === 'edit',
+          asked.yes.requestKey ? asked.yes : undefined,
         );
   if (!answer) return missing();
   await loadShellMenu(view, gateways);
@@ -14057,7 +14069,11 @@ async function submitStepButton(
     url: url.pathname + url.search,
     link: mergeRecordLink(view, selection.surfaces, company),
     file: recordFileHref,
-    requestKey: randomUUID(),
+    // A form keeps its key until it has done its work, so that it is never done
+    // twice; the button on a page starts another one.
+    requestKey: UUID_PATTERN.test(asked.yes.requestKey)
+      ? asked.yes.requestKey
+      : randomUUID(),
   });
   return Object.freeze({
     html: shellDocument(

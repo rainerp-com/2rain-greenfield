@@ -173,6 +173,75 @@ test(
       );
 
       await t.test(
+        'an answer that got lost: not known yet; to look does nothing, the same yes does it once; a right that went away since still tells what was done',
+        async () => {
+          const ids = [
+            await draft('Lost', '11', today()),
+            await draft('Kept', '12', today()),
+          ];
+          const read = await w.visit(page, {
+            tickButton: 'Issue them',
+            ...(await tick(...ids)),
+          });
+          assert.equal(read.status, 200, read.text.slice(0, 900));
+          const before = await w.entries();
+          // Somebody holds the first bill for longer than a press waits.
+          const holds = await w.pool.connect();
+          let lost: Page;
+          try {
+            await holds.query('BEGIN');
+            await holds.query(
+              `SELECT 1 FROM ${w.table(BILL_TYPE).name} FOR UPDATE`,
+            );
+            lost = await press(read);
+          } finally {
+            await holds.query('ROLLBACK');
+            holds.release();
+          }
+          assert.equal(lost.status, 409, lost.text.slice(0, 900));
+          assert.match(lost.text, /It is not known yet whether this was done/u);
+          assert.doesNotMatch(lost.text, /Nothing was done/u);
+          assert.equal(await w.entries(), before);
+          // The same yes, under the same key.
+          assert.equal(lost.fields.tickKey, read.fields.tickKey);
+          const looked = await w.visit(page, {
+            ...lost.fields,
+            tickStep: 'look',
+          });
+          assert.equal(looked.status, 409, looked.text.slice(0, 900));
+          assert.equal(await w.entries(), before, 'to look issued a bill');
+          const done = await press(looked);
+          assert.match(done.text, /Done: 2 rows, CAD 23\.00/u);
+          assert.equal(await w.entries(), before + 2);
+          const again = await w.visit(page, {
+            ...lost.fields,
+            tickStep: 'look',
+          });
+          assert.equal(again.status, 200, again.text.slice(0, 900));
+          assert.match(again.text, /Lost ?: done\./u);
+          await w.pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp()
+              WHERE permission_id LIKE '%custom_office_bill%issue%'`,
+          );
+          try {
+            const told = await press(looked);
+            assert.equal(told.status, 200, told.text.slice(0, 900));
+            assert.match(told.text, /it was done then: 2 rows/u);
+          } finally {
+            await w.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                WHERE permission_id LIKE '%custom_office_bill%issue%'`,
+            );
+          }
+          assert.equal(
+            await w.entries(),
+            before + 2,
+            'a bill was issued twice',
+          );
+        },
+      );
+
+      await t.test(
         'the button changed between reading and pressing: nothing is done',
         async () => {
           const id = await draft('T', '10', today());

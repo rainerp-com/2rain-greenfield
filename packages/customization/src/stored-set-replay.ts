@@ -1,4 +1,5 @@
 import { canonicalize } from '../../canonical-model/src/index.js';
+import { withEngineButtons } from './engine-button-draft.js';
 import {
   pinCompiledPostings,
   type CustomizationPatch,
@@ -44,9 +45,12 @@ export function recordsAsStored(
   parent: Parameters<typeof recordedChange>[1],
   candidate: Parameters<typeof pinCompiledPostings>[1],
 ): boolean {
-  const again = pinCompiledPostings(
+  const pinned = pinCompiledPostings(
     recordedChange(admitted, parent),
     candidate,
   );
+  // BUTTON-ACTS-1: the buttons its engines bring are the platform's to write.
+  const again =
+    pinned && parent ? withEngineButtons(pinned, parent, candidate) : pinned;
   return again !== null && canonicalize(again) === canonicalize(stored);
 }

@@ -261,6 +261,10 @@ import {
 import type { ReuseReport } from '../../../packages/customization/src/record-type-reuse-schema.js';
 import { NO_EFFECT_DETECTED } from '../../../packages/customization/src/change-set-preview.js';
 import {
+  actsWithoutButton,
+  addPlainButtons,
+} from '../../../packages/customization/src/engine-button-draft.js';
+import {
   popupCommand,
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
@@ -2944,15 +2948,20 @@ export async function renderCustomizeScreen(
                         submission,
                       )
                     : submission.kind === 'addPopupActionRevision'
-                      ? submission.popup?.endsWith('/tickedRows')
-                        ? tickedSubmission(
-                            (await loadTargets()).tickedButtons ?? [],
-                            submission,
-                          )
-                        : popupSubmission(
+                      ? submission.addButtons === 'yes'
+                        ? plainButtonsSubmission(
                             (await loadTargets()).popupActions ?? [],
                             submission,
                           )
+                        : submission.popup?.endsWith('/tickedRows')
+                          ? tickedSubmission(
+                              (await loadTargets()).tickedButtons ?? [],
+                              submission,
+                            )
+                          : popupSubmission(
+                              (await loadTargets()).popupActions ?? [],
+                              submission,
+                            )
                       : submission.kind === 'addDocumentTemplateRevision'
                         ? templatePatchFromForm(
                             submission,
@@ -6541,7 +6550,13 @@ function popupPicker(
         words: `${o.page} — one action (${POPUP_PLACES.tickedRows})`,
       })),
   ];
-  return `${choices.length ? `<form method="get"><fieldset class="panel"><legend>Add a button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${choices.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.words)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length || ticked.length ? `<ul>${[...edit, ...ticked].join('')}</ul>` : ''}`;
+  // BUTTON-ACTS-1: an engine a company turned on before its buttons were there
+  // brings none by itself; here they are added in one press.
+  const without = actsWithoutButton(options);
+  const missing = without.length
+    ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes" checked> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<button class="primary-action">Add these buttons</button></fieldset></form>`
+    : '';
+  return `${missing}${choices.length ? `<form method="get"><fieldset class="panel"><legend>Add a button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${choices.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.words)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length || ticked.length ? `<ul>${[...edit, ...ticked].join('')}</ul>` : ''}`;
 }
 
 function popupEditor(
@@ -6611,6 +6626,19 @@ function popupEditor(
     ? `<label>Heading of its page <input name="title" maxlength="80" value="${escapeHtml(prior?.words?.title?.text ?? '')}" placeholder="As the button"></label><label>Words of the yes <input name="yes" maxlength="80" value="${escapeHtml(prior?.words?.yes?.text ?? '')}" placeholder="As the button"></label>`
     : '';
   return `${pageHeading(o.page + ' · ' + o.label)}${engine ? `<p data-button-does>${escapeHtml(engine.does)} It stands ${escapeHtml(popupPlace(o) ?? '')}.</p>` : ''}<form class="panel" method="post">${head}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${words}${fields.join('')}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
+}
+
+function plainButtonsSubmission(
+  options: readonly PopupOption[],
+  form: CustomizeScreenSubmission,
+) {
+  const change = addPlainButtons(
+    actsWithoutButton(options).filter(
+      (o) => form[`add:${popupOptionId(o)}`] === 'yes',
+    ),
+  );
+  if (!change) throw new Error('Tick at least one action.');
+  return change;
 }
 
 function popupSubmission(

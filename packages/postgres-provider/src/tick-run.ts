@@ -35,6 +35,7 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { figuresDigest } from '../../runtime/src/step-actions.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import {
   operationOf,
   TickRefusal,
@@ -121,7 +122,12 @@ export type TickOutcome =
       readonly changed: readonly string[];
       /** `each`: done by an earlier press of this very form. */
       readonly before: readonly string[];
+      /** `each`: a wait ran out or an answer was lost. Only the same yes under
+       * the same key finds out; it is done once at most. */
+      readonly unknown: readonly string[];
     }
+  /** `all`: the same, of all rows. */
+  | { readonly status: 'unknown' }
   /** This very form was sent before: nothing was done again. */
   | {
       readonly status: 'before';
@@ -713,15 +719,65 @@ export function tickRun(
         ),
     );
 
+  /** What this very form of this person did already, asked first of all: also
+   * when the button or a right went away since. Of a button that puts rows
+   * together, what it made; of any other, which rows it did. */
+  const did = async (
+    {
+      view,
+      company,
+      action,
+      rows,
+    }: Pick<TickRequest, 'view' | 'company' | 'rows'> & {
+      readonly action: CompiledTickAction | null;
+    },
+    key: string,
+  ): Promise<{
+    readonly rows: ReadonlySet<string>;
+    readonly made: readonly NonNullable<TickResult['made']>[];
+  }> => {
+    const engine = action && engineOf(action);
+    if (engine) {
+      const made = await engine.before(
+        { view, company, action, rows, key },
+        (keys) => standing(view, keys),
+      );
+      return {
+        rows: new Set(made ? rows.map(({ recordId }) => recordId) : []),
+        made: made ?? [],
+      };
+    }
+    const found = await standing(
+      view,
+      rows.map(({ recordId }) => rowKey(key, recordId)),
+    );
+    const done = new Set(
+      rows
+        .filter(({ recordId }) => found.has(rowKey(key, recordId)))
+        .map(({ recordId }) => recordId),
+    );
+    const byItself = action && engineRow(action);
+    if (byItself)
+      for (const row of rows)
+        if (
+          !done.has(row.recordId) &&
+          (await byItself.did(
+            { view, company },
+            row,
+            rowKey(key, row.recordId),
+          ))
+        )
+          done.add(row.recordId);
+    return { rows: done, made: [] };
+  };
+
   const press = async (
     request: TickRequest,
     key: string,
     digest: string,
   ): Promise<TickOutcome> => {
-    if (!(await admitted(request))) return { status: 'withheld' };
     const { action, rows, view } = request;
     const context = trustedContextForRequestRuntimeView(view);
-    const engine = engineOf(action);
     const commit = (
       attempt: string,
       own: readonly TickPressed[],
@@ -738,39 +794,38 @@ export function tickRun(
       });
     if (action.together === 'all') {
       const before = async (): Promise<TickOutcome | null> => {
-        const made = engine
-          ? await engine.before({ ...request, key }, (keys) =>
-              standing(view, keys),
-            )
-          : (
-                await standing(
-                  view,
-                  rows.map(({ recordId }) => rowKey(key, recordId)),
-                )
-              ).size
-            ? []
-            : null;
-        return made && { status: 'before', made };
+        const { rows: done, made } = await did(request, key);
+        return done.size ? { status: 'before', made } : null;
       };
-      const earlier = await before();
-      if (earlier) return earlier;
       try {
-        return {
-          status: 'done',
-          results: await commit(key, rows, await followsOf(request), digest),
-          refused: [],
-          left: [],
-          changed: [],
-          before: [],
-        };
+        const earlier = await before();
+        if (earlier) return earlier;
+        if (!(await admitted(request))) return { status: 'withheld' };
+        try {
+          return {
+            status: 'done',
+            results: await commit(key, rows, await followsOf(request), digest),
+            refused: [],
+            left: [],
+            changed: [],
+            before: [],
+            unknown: [],
+          };
+        } catch (error) {
+          // The same form sent twice at one moment: the first one stands.
+          const first = await before();
+          if (first) return first;
+          if (error instanceof TickRowsLeft)
+            return { status: 'left', left: error.recordIds };
+          if (error instanceof FiguresChanged) return { status: 'changed' };
+          const refused = refusedAt(error);
+          if (uncertainFailure(refused.error)) return { status: 'unknown' };
+          return { status: 'refused', ...refused };
+        }
       } catch (error) {
-        // The same form sent twice at one moment: the first one stands.
-        const first = await before();
-        if (first) return first;
-        if (error instanceof TickRowsLeft)
-          return { status: 'left', left: error.recordIds };
-        if (error instanceof FiguresChanged) return { status: 'changed' };
-        return { status: 'refused', ...refusedAt(error) };
+        // Not even whether it was done can be asked now.
+        if (uncertainFailure(error)) return { status: 'unknown' };
+        throw error;
       }
     }
     const done: TickResult[] = [];
@@ -778,15 +833,10 @@ export function tickRun(
     const left: string[] = [];
     const changed: string[] = [];
     const before: string[] = [];
+    const unknown: string[] = [];
     const byItself = engineRow(action);
-    const stands = async (recordId: string) =>
-      (byItself !== null &&
-        (await byItself.did(
-          request,
-          rows.find((one) => one.recordId === recordId)!,
-          rowKey(key, recordId),
-        )) !== null) ||
-      (await standing(view, [rowKey(key, recordId)])).size > 0;
+    const stands = async (row: TickPressed) =>
+      (await did({ ...request, rows: [row] }, key)).rows.size > 0;
     /** One row of an engine: read again, compared, and then done by it. */
     const engineRun = async (row: TickPressed) => {
       await unchanged(view, request.company, [row], null);
@@ -800,13 +850,31 @@ export function tickRun(
       if (read !== row.digest) throw new FiguresChanged();
       return byItself!.run(row, again, rowKey(key, row.recordId));
     };
+    const open: TickPressed[] = [];
+    for (const row of rows)
+      try {
+        if (await stands(row)) before.push(row.recordId);
+        else open.push(row);
+      } catch (error) {
+        if (!uncertainFailure(error)) throw error;
+        unknown.push(row.recordId);
+      }
+    if (open.length && !(await admitted({ ...request, rows: open }))) {
+      if (!before.length && !unknown.length) return { status: 'withheld' };
+      for (const { entityId, recordId } of open.splice(0))
+        refused.push({
+          at: { recordId },
+          error: new SemanticOperationPolicyDeniedError(
+            operationOf(action, entityId) ?? action.operationId,
+            view as OperationView,
+          ),
+        });
+    }
     const { stop, waits } = turns();
     for (const row of rows) {
       const { recordId } = row;
-      if (await stands(recordId)) {
-        before.push(recordId);
-        continue;
-      }
+      if (unknown.includes(recordId)) stop(row);
+      if (!open.includes(row)) continue;
       const wait = waits(row);
       if (wait) {
         refused.push(wait);
@@ -822,17 +890,32 @@ export function tickRun(
           ...(await commit(rowKey(key, recordId), [row], follows, row.digest)),
         );
       } catch (error) {
-        if (await stands(recordId)) {
+        // What a later press finds changed may be the work of the same form.
+        const now = await stands(row).catch((fault: unknown) => {
+          if (!uncertainFailure(fault)) throw fault;
+          return null;
+        });
+        if (now) {
           before.push(recordId);
           continue;
         }
         stop(row);
-        if (error instanceof TickRowsLeft) left.push(recordId);
+        const { error: why } = refusedAt(error);
+        if (now === null || uncertainFailure(why)) unknown.push(recordId);
+        else if (error instanceof TickRowsLeft) left.push(recordId);
         else if (error instanceof FiguresChanged) changed.push(recordId);
-        else refused.push({ at: { recordId }, error: refusedAt(error).error });
+        else refused.push({ at: { recordId }, error: why });
       }
     }
-    return { status: 'done', results: done, refused, left, changed, before };
+    return {
+      status: 'done',
+      results: done,
+      refused,
+      left,
+      changed,
+      before,
+      unknown,
+    };
   };
 
   return {
@@ -873,6 +956,7 @@ export function tickRun(
       return found;
     },
     review,
+    did,
     press,
   };
 }

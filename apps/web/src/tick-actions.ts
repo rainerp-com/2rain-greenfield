@@ -44,7 +44,7 @@ import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { moneyText } from './list-declaration.js';
 import { refusalSentence } from './plain-refusals.js';
-import { uncertainFailure } from './task-refusal-certainty.js';
+import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
 import { moveRefusalOf } from './validation-refusal.js';
 
 export const TICK_BUTTON = 'tickButton';
@@ -90,6 +90,9 @@ export interface TickPageHost {
   readonly gateway: TickRunGateway;
   /** The buttons of this list that this person may press here. */
   readonly actions: readonly CompiledTickAction[];
+  /** Every button of this list: what a form did before is told also when the
+   * right to press went away since. */
+  readonly every: readonly CompiledTickAction[];
   readonly company: string | null;
   /** The day in the company, for a date that starts as today. */
   readonly today: () => Promise<string>;
@@ -135,8 +138,8 @@ const hidden = (name: string, value: string) =>
 const heading = (title: string) =>
   `<header class="surface-heading"><div><h1>${h(title)}</h1></div></header>`;
 /** What the button really does, in the platform's words beside the company's. */
-const really = ({ button, does, says }: CompiledTickAction) =>
-  `<p data-tick-does>${h(`${tickButtonKey(does) === tickButtonKey(button) ? '' : `“${does}”. `}${says}`)}</p>`;
+const really = ({ does, says, effects }: CompiledTickAction) =>
+  `<p data-tick-does><strong>${h(does)}.</strong> ${h([...effects, says].join(' '))}</p>`;
 const panel = (title: string, body: string, role?: 'alert' | 'status') =>
   `<section class="panel" aria-label="${h(title)}"${role ? ` role="${role}"` : ''}><h2>${h(title)}</h2>${body}</section>`;
 const listed = (lines: readonly string[]) =>
@@ -339,12 +342,12 @@ export const tickBox = (one: {
   name: `${TICK_ROW}${one.recordId}`,
   value: `${String(one.revision)} ${one.entityId}${one.turn ? ` ${one.turn.of} ${String(one.turn.at)}` : ''}`,
 });
-const ticksOf = (submission: Submission, action: CompiledTickAction) =>
+const ticksOf = (submission: Submission, action: CompiledTickAction | null) =>
   Object.entries(submission)
     .flatMap(([name, value]) => {
       const match = new RegExp(`^${TICK_ROW}(${UUID})$`, 'u').exec(name);
       if (!match) return [];
-      const [revision, entityId = action.on[0]!.entityId, of, at] =
+      const [revision, entityId = action?.on[0]!.entityId ?? '', of, at] =
         value.split(' ');
       return [
         {
@@ -363,15 +366,46 @@ export async function tickPages(
   submission: Submission,
 ): Promise<TickPage> {
   const { view, draw, gateway, company } = host;
+  /** How many of these rows this very form did before, whatever else changed. */
+  const doneBefore = async (
+    given?: readonly TickPressed[],
+  ): Promise<number> => {
+    const key = submission[KEY] ?? '';
+    if (!new RegExp(`^${UUID}$`, 'u').test(key)) return 0;
+    const own =
+      host.every.find(
+        (one) =>
+          tickButtonKey(one.button) ===
+          tickButtonKey(submission[TICK_BUTTON] ?? ''),
+      ) ?? null;
+    const rows =
+      given ??
+      ticksOf(submission, own).map((row) => ({
+        entityId: row.entityId,
+        recordId: row.recordId,
+        revision: row.revision,
+        answers: {},
+      }));
+    return rows.length
+      ? (await gateway.did({ view, company, action: own, rows }, key)).rows.size
+      : 0;
+  };
   const action = host.actions.find(
     (one) =>
       tickButtonKey(one.button) ===
       tickButtonKey(submission[TICK_BUTTON] ?? ''),
   );
-  if (!action) return host.refuse('OPERATION_PERMISSION_DENIED', 403);
   const step = submission[STEP] ?? 'open';
-  if (!['open', 'review', 'press'].includes(step))
+  if (!['open', 'review', 'press', 'look'].includes(step))
     return host.refuse('OPERATION_INPUT_INVALID', 422);
+  if (!action) {
+    const told = step === 'press' || step === 'look' ? await doneBefore() : 0;
+    return told
+      ? host.shell(
+          `${panel('Done before', `<p>${h(`This form was sent before, and it was done then: ${rowsWord(told)}. Nothing was done again.`)}</p>`, 'status')}<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`,
+        )
+      : host.refuse('OPERATION_PERMISSION_DENIED', 403);
+  }
   const back = `<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`;
   const say = (lines: readonly string[], title: string, status = 422) =>
     host.shell(
@@ -432,7 +466,7 @@ export async function tickPages(
   // At the yes the runner looks at each row itself: first whether this very form
   // did it already.
   const starts =
-    step === 'press'
+    step === 'press' || step === 'look'
       ? new Map<string, never>()
       : await gateway.starts(view, company, action, ticked);
   const rows: ShownRow[] = [];
@@ -760,7 +794,8 @@ export async function tickPages(
     columns.length
       ? `${title ? `<h3>${h(title)}</h3>` : ''}${draw.table(columns, lines)}`
       : `<dl class="record-fields">${lines.map(([name, value]) => `<div><dt>${h(name ?? '')}</dt><dd class="work-log-body">${h(value ?? '')}</dd></div>`).join('')}</dl>`;
-  if (step !== 'press') return review(pressed, [], 'Left out');
+  if (step === 'open' || step === 'review')
+    return review(pressed, [], 'Left out');
 
   // ---- The yes
   const key = submission[KEY];
@@ -773,18 +808,6 @@ export async function tickPages(
     (action.together === 'each' && pressed.some((row) => !row.digest))
   )
     return host.refuse('OPERATION_INPUT_INVALID', 422);
-  // All or none: a row that is gone is one that cannot be done.
-  if (action.together === 'all' && unread > other)
-    return review(
-      pressed,
-      ['Read it again below, then confirm again.'],
-      'Nothing was done yet',
-    );
-  const outcome: TickOutcome = await gateway.press(
-    { view, company, action, rows: pressed, answers },
-    key,
-    digest,
-  );
   const madeLinks = async (made: readonly NonNullable<TickResult['made']>[]) =>
     Promise.all(
       made.map(async ({ entityId, recordId }) =>
@@ -795,6 +818,55 @@ export async function tickPages(
         ),
       ),
     );
+  /** Nobody knows yet whether it was done: the same yes, under the same key. To
+   * look comes first; to press again does it, if it was not done. */
+  const notKnown = (rowsOf: readonly TickPressed[], lines: string[] = []) =>
+    host.shell(
+      `${heading(action.button)}${lines.length ? panel('What was done', listed(lines), 'status') : ''}${panel(
+        'Not known yet',
+        `<p data-tick-unknown>It is not known yet whether this was done: somebody else is working on the same records, or the answer got lost. However often you press, it is done once at most.</p>${rowsOf.length < pressed.length ? listed(rowsOf.map((row) => rowLink(row.recordId))) : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, key)}${hidden(DIGEST, digest)}${rowsOf.map((row) => `${box(row)}${row.digest ? hidden(`${SEEN}${row.recordId}`, row.digest) : ''}`).join('')}${echoed.join('')}<p><button class="primary-action" type="submit" name="${STEP}" value="look">Look again</button> <button class="secondary-action" type="submit" name="${STEP}" value="press">Press again: it is done if it was not</button></p></form>`,
+        'alert',
+      )}${back}`,
+      409,
+    );
+  if (step === 'look') {
+    const seen = await gateway
+      .did({ view, company, action, rows: pressed }, key)
+      .catch((error: unknown) => {
+        if (!uncertainFailure(error)) throw error;
+        return null;
+      });
+    const open = seen
+      ? pressed.filter(({ recordId }) => !seen.rows.has(recordId))
+      : pressed;
+    const lines = [
+      ...pressed
+        .filter((row) => !open.includes(row))
+        .map(({ recordId }) => `<strong>${rowLink(recordId)}:</strong> done.`),
+      ...(seen?.made.length ? await madeLinks(seen.made) : []),
+    ];
+    return open.length
+      ? notKnown(open, lines)
+      : host.shell(
+          `${heading(action.button)}${panel('Done', listed(lines), 'status')}${back}`,
+        );
+  }
+  // All or none: a row that is gone is one that cannot be done.
+  if (
+    action.together === 'all' &&
+    unread > other &&
+    !(await doneBefore(pressed))
+  )
+    return review(
+      pressed,
+      ['Read it again below, then confirm again.'],
+      'Nothing was done yet',
+    );
+  const outcome: TickOutcome = await gateway.press(
+    { view, company, action, rows: pressed, answers },
+    key,
+    digest,
+  );
   switch (outcome.status) {
     case 'withheld':
       return host.refuse('OPERATION_PERMISSION_DENIED', 403);
@@ -804,8 +876,9 @@ export async function tickPages(
       );
     case 'question':
       return ask([], [outcome.question]);
+    case 'unknown':
+      return notKnown(pressed);
     case 'refused':
-      if (uncertainFailure(outcome.error)) throw outcome.error;
       return host.shell(
         `${heading(action.button)}${panel('Nothing was done', `${listed([await refusedLine(outcome)])}<p>All ticked rows are done, or none.</p>`, 'alert')}${back}`,
         422,
@@ -868,6 +941,18 @@ export async function tickPages(
       const again = pressed.filter((row) =>
         outcome.changed.includes(row.recordId),
       );
+      const open = pressed.filter((row) =>
+        outcome.unknown.includes(row.recordId),
+      );
+      if (open.length)
+        return notKnown(open, [
+          ...lines,
+          ...not,
+          ...again.map(
+            ({ recordId }) =>
+              `<strong>${rowLink(recordId)}:</strong> what would happen changed since you read it. It was not done.`,
+          ),
+        ]);
       if (!again.length)
         return host.shell(`${heading(action.button)}${done}${notDone}${back}`);
       // What stands on the page of the rows that are read again.

@@ -997,6 +997,8 @@ export type SurfaceDataRenderState =
       readonly ticks?: {
         readonly actions: readonly CompiledTickAction[];
         readonly rows: ReadonlyMap<string, ReturnType<typeof tickBox>>;
+        /** Several companies are shown: a yes is for one of them. */
+        readonly chooseCompany?: true;
       };
       /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
       readonly openingBills?: string;
@@ -2057,6 +2059,12 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   const formId = bulkSelectionFormId(context.surface);
   // TICK-ACT-1: the buttons a company put under this list, for this person.
   const ticks = data.status === 'READY' ? data.ticks : undefined;
+  if (ticks?.chooseCompany)
+    return slotPanel(
+      context,
+      '<p class="form-hint" data-choose-company>This list has buttons over its rows. Choose one company to use them.</p>',
+      'bulk-actions-slot',
+    );
   if (ticks && !ticks.actions.length)
     return slotPanel(context, '', 'bulk-actions-slot');
   if (ticks)

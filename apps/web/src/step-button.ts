@@ -5,6 +5,7 @@
  * the kind of part alone; this file knows no engine and no entry by name.
  */
 import type {
+  StepActShown,
   StepAnswer,
   StepAskShown,
   StepButtonGateway,
@@ -22,7 +23,7 @@ export type { StepButtonGateway, StepButtonShown };
 const ANSWER = 'ask:';
 const SEARCH = 'find:';
 const hidden = (name: string, value: string) =>
-  `<input type="hidden" name="${name}" value="${h(value)}">`;
+  `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 
 /** The button, wherever it stands; `rowId` is the row it stands beside. */
 export function stepButton(
@@ -89,12 +90,14 @@ const statusOf = (answer: StepAnswer): number =>
       ? 422
       : 200
     : answer.kind !== 'refused'
-      ? 200
+      ? answer.kind === 'unknown'
+        ? 409
+        : 200
       : answer.reason === 'notAllowed'
         ? 403
         : answer.reason === 'notFound' || answer.reason === 'unavailable'
           ? 404
-          : answer.reason === 'changed'
+          : answer.reason === 'changed' || answer.reason === 'busy'
             ? 409
             : 422;
 
@@ -117,8 +120,9 @@ function drawn(part: StepPart, said: Said): string {
   }
 }
 
-function control(ask: StepAskShown, search: string): string {
-  const name = `name="${h(ANSWER + ask.id)}"${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
+function control(ask: StepAskShown, search: string, called = ''): string {
+  const aria = called || (ask.type === 'record' ? ask.label : '');
+  const name = `name="${h(ANSWER + ask.id)}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
   const options = (choices: readonly { id: string; label: string }[]) =>
     choices
       .map(
@@ -130,7 +134,7 @@ function control(ask: StepAskShown, search: string): string {
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
     case 'record':
-      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
@@ -158,14 +162,22 @@ function control(ask: StepAskShown, search: string): string {
   }
 }
 
+/** What the yes really does, in the platform's words: the company's own words
+ * on the button and on the yes may say anything. */
+const acts = ({ label, does, effects, fixed }: StepActShown): string =>
+  `<section data-step-act><p>This is “${h(label)}”. ${h(does)}${effects.length ? ` <strong data-step-effects>${h(effects.join(' '))}</strong>` : ''}</p>${fixed.length ? `<p>Filled in on this button:</p><dl class="record-fields" data-step-fixed>${fixed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.value)}</dd></div>`).join('')}</dl>` : ''}</section>`;
+
 export function stepPage(
   answer: StepAnswer,
-  from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'>,
+  from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'> & {
+    readonly yes?: StepConfirm;
+  },
   page: {
     /** The page the button stands on; its form comes back to it. */
     readonly url: string;
     readonly link: (entityId: string, recordId: string) => string | null;
     readonly file?: (file: StepFile) => string;
+    /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
   },
 ): { readonly title: string; readonly html: string; readonly status: number } {
@@ -186,6 +198,10 @@ export function stepPage(
   const typed = Object.entries(from.answers)
     .map(([id, value]) => hidden(ANSWER + id, value))
     .join('');
+  const key = hidden('stepKey', page.requestKey);
+  /** A yes as it was given: sent again it is the same one. */
+  const given = (yes: StepConfirm) =>
+    `${hidden('stepDigest', yes.digest)}${yes.proof ? hidden('stepProof', yes.proof) : ''}${hidden('stepKey', yes.requestKey)}${yes.carry ? hidden('stepCarry', yes.carry) : ''}`;
   const paragraphs = (sentences: readonly string[], mark: string) =>
     sentences.map((one) => `<p ${mark}>${h(one)}</p>`).join('');
   const parts = (all: readonly StepPart[]) =>
@@ -203,40 +219,48 @@ export function stepPage(
             ? ''
             : form(
                 'edit',
-                `${typed}<button class="secondary-action">Look again</button>`,
+                `${typed}${from.yes?.digest ? given(from.yes) : key}<button class="secondary-action">Look again</button>`,
               )
         }`,
+      );
+    case 'unknown':
+      return whole(
+        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-unknown>${h(answer.sentence)}</p>${form(
+          'confirm',
+          `${typed}${given(answer.yes)}<button class="primary-action">${h(button.yes)}</button>`,
+          ' data-step-same-yes',
+        )}`,
       );
     case 'nothing':
       return whole(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="status" data-step-nothing>${h(answer.says)}</p>`,
       );
     case 'ask': {
-      const field = (ask: StepAskShown) =>
-        control(ask, from.search[ask.id] ?? '');
+      const field = (ask: StepAskShown, called?: string) =>
+        control(ask, from.search[ask.id] ?? '', called);
       return whole(
         `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${form(
           '',
           `${answer.asks
             .map((ask) =>
               ask.type === 'lines'
-                ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}" aria-label="${h(`${one.label}, line ${String(at + 1)}`)}">${field(one)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
+                ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}">${field(one, `${one.label}, line ${String(at + 1)}`)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
                 : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
             )
             .join(
               '',
-            )}${answer.hints.map((hint) => `<small class="form-hint">${h(hint)}</small>`).join('')}<button class="primary-action" name="stepStage" value="review">Review</button>`,
+            )}${answer.hints.map((hint) => `<small class="form-hint">${h(hint)}</small>`).join('')}${key}<button class="primary-action" name="stepStage" value="review">Review</button>`,
           ' data-step-ask',
         )}`,
       );
     }
     case 'review':
       return whole(
-        `${parts(answer.parts)}${form(
+        `${parts(answer.parts)}${acts(answer.act)}${form(
           'confirm',
-          `${typed}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${hidden('stepKey', page.requestKey)}<button class="primary-action">${h(button.yes)}</button>`,
+          `${typed}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${key}<button class="primary-action">${h(button.yes)}</button>`,
           ' data-step-review',
-        )}${Object.keys(from.answers).length ? form('edit', `${typed}<button class="secondary-action">Edit</button>`) : ''}`,
+        )}${Object.keys(from.answers).length ? form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`) : ''}`,
       );
     case 'done':
       return whole(
@@ -244,7 +268,7 @@ export function stepPage(
           answer.goesOn
             ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${form(
                 'confirm',
-                `${typed}${hidden('stepDigest', answer.digest)}${hidden('stepCarry', answer.goesOn)}${hidden('stepKey', page.requestKey)}<button class="primary-action">Go on</button>`,
+                `${typed}${hidden('stepDigest', answer.digest)}${hidden('stepCarry', answer.goesOn)}${key}<button class="primary-action">Go on</button>`,
                 ' data-step-go-on',
               )}`
             : answer.more

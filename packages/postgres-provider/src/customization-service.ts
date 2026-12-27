@@ -108,7 +108,9 @@ import {
   renderedDiffDigest,
   storageElements,
   type customizationTargets,
-  engineButtonProblem,
+  engineButtonsProblem,
+  withEngineButtons,
+  withoutEngineButtons,
   readOffers,
   draftPatchFromRequest,
   AUTHORING_RULES,
@@ -3652,9 +3654,14 @@ export class PostgresCustomizationService {
     // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
     parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
     // NUMBER-OWN-1: a count is made below, never taken from a change.
-    parsed = { ...parsed, patch: withNotCounted(parsed.patch, new Map()) };
-    // SMART-LIST-1: nor what it takes over of an engine.
-    parsed = { ...parsed, patch: withoutWritten(parsed.patch) };
+    // SMART-LIST-1, BUTTON-ACTS-1: nor what it takes over of an engine, nor the
+    // buttons an engine brings.
+    parsed = {
+      ...parsed,
+      patch: withoutEngineButtons(
+        withoutWritten(withNotCounted(parsed.patch, new Map())),
+      ),
+    };
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (preview && !matchesStaffPreview(active, preview))
@@ -3822,10 +3829,19 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_NUMBERING_INVALID',
         message: inUse.problem,
       };
-    if (inUse.notCounted.size > 0) {
-      prepared = await prepareOnce(
-        withNotCounted(prepared.change, inUse.notCounted),
-      );
+    // BUTTON-ACTS-1: the buttons an engine brings are written into the change
+    // here and copied ever after, so that a later catalogue changes no design.
+    const written = withEngineButtons(
+      inUse.notCounted.size > 0
+        ? withNotCounted(prepared.change, inUse.notCounted)
+        : prepared.change,
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
+      prepared.normalized,
+    );
+    if (written !== prepared.change) {
+      prepared = await prepareOnce(written);
       if (prepared.status !== 'prepared') return prepared;
     }
     const { workflowReview, change, provisional, step, candidate, normalized } =
@@ -3910,46 +3926,26 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: share,
       };
-    // TICK-ACT-1: whether rows can be ticked for the action of a new button;
-    // one recorded earlier compiles, and is idle when its action went.
-    const members =
-      provisional.kind === 'changeSet' ? provisional.patches : [provisional];
-    const ticked = newTickedButtonProblem(
-      normalized,
-      members.flatMap((one) =>
-        one.kind === 'addPopupActionRevision' ? [one] : [],
-      ),
-    );
-    // An engine's act on a page that comes with this very set is judged on what
-    // the set makes; every other one was judged against what is live.
-    const live = new Set(
-      parseNormalizedApplicationPackageJson(
-        prepared.live.normalizedDefinitionBytes,
-      ).surfaces.map(({ surfaceId }) => String(surfaceId)),
-    );
-    const acting = members.flatMap((one) => {
-      if (
-        one.kind !== 'addPopupActionRevision' ||
-        one.target.kind !== 'engineAction' ||
-        one.status !== 'active' ||
-        live.has(one.surface)
-      )
-        return [];
-      const { kind: _kind, ...revision } = one;
-      void _kind;
-      const surface = normalized.surfaces.find(
-        ({ surfaceId }) => surfaceId === one.surface,
-      );
-      const problem =
-        surface &&
-        engineButtonProblem(normalized as never, surface as never, revision);
-      return problem ? [problem.sentence] : [];
-    })[0];
-    if (ticked !== null || acting !== undefined)
+    // TICK-ACT-1, BUTTON-ACTS-1: applying a stored button never fails for what it
+    // does, so that later changes and upgrades go on; a new one is refused here,
+    // on the design it leads to.
+    const buttonProblem = (change: CustomizationPatch) =>
+      newTickedButtonProblem(
+        normalized,
+        (change.kind === 'changeSet' ? change.patches : [change]).flatMap(
+          (one) => (one.kind === 'addPopupActionRevision' ? [one] : []),
+        ),
+      ) ?? engineButtonsProblem(change, normalized);
+    const buttonRefused = buttonProblem(provisional);
+    if (buttonRefused)
       return {
         status: 'refused',
         code: 'CUSTOMIZE_POPUP_CONFLICT',
-        message: ticked ?? acting!,
+        message: buttonRefused,
+        ...memberWhere(
+          provisional,
+          (m) => buttonProblem(m as CustomizationPatch) !== null,
+        ),
       };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
@@ -4390,40 +4386,6 @@ export class PostgresCustomizationService {
           message: 'Your role cannot bind this operation.',
         };
     }
-    // BUTTON-ACTS-1: applying a stored button never fails for what it does, so
-    // that an upgrade goes on; a new one is refused here.
-    const engineButton = (member: typeof change) =>
-      member.kind === 'addPopupActionRevision' &&
-      member.target.kind === 'engineAction' &&
-      member.status === 'active'
-        ? member
-        : null;
-    const members = change.kind === 'changeSet' ? change.patches : [change];
-    if (members.some(engineButton)) {
-      const { definition } = await this.#liveOffers(context, active.revisionId);
-      const problemOf = (member: typeof change) => {
-        const button = engineButton(member);
-        const surface = definition.surfaces.find(
-          ({ surfaceId }) => surfaceId === button?.surface,
-        );
-        if (!button || !surface) return null;
-        const { kind: _kind, ...revision } = button;
-        void _kind;
-        return engineButtonProblem(
-          definition as never,
-          surface as never,
-          revision,
-        );
-      };
-      const problem = members.map(problemOf).find((one) => one !== null);
-      if (problem)
-        return {
-          status: 'refused',
-          code: 'CUSTOMIZE_POPUP_CONFLICT',
-          message: problem.sentence,
-          ...memberWhere(change, (m) => problemOf(m as typeof change) !== null),
-        };
-    }
     let workflowReview;
     if (change.kind === 'saveWorkflow') {
       try {
@@ -4800,17 +4762,19 @@ export class PostgresCustomizationService {
         actor,
         record.resultingReleaseId,
       );
-      const pinned = pinCompiledPostings(
-        recordedChange(
-          withoutWritten(parsed.patch),
-          parseNormalizedApplicationPackageJson(
-            parent.normalizedDefinitionBytes,
-          ),
-        ),
+      const [from, to] = [parent, candidate].map((release) =>
         parseNormalizedApplicationPackageJson(
-          candidate.normalizedDefinitionBytes,
+          release.normalizedDefinitionBytes,
         ),
+      ) as [
+        ReturnType<typeof parseNormalizedApplicationPackageJson>,
+        ReturnType<typeof parseNormalizedApplicationPackageJson>,
+      ];
+      const recorded = pinCompiledPostings(
+        recordedChange(withoutWritten(parsed.patch), from),
+        to,
       );
+      const pinned = recorded && withEngineButtons(recorded, from, to);
       const [stored] = await this.#readPatches(actor, [record]);
       if (
         !pinned ||

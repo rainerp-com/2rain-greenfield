@@ -145,7 +145,32 @@ export interface StepCatalogEntry {
   /** It pays, posts or sends: only under a person's yes that showed its
    * figures. Never proposed by a company rule, never unattended. */
   readonly onlyByYes?: 'pays' | 'posts' | 'sends';
+  /** What else it does that a person has to know before the yes. */
+  readonly also?: readonly ('books' | 'movesStock')[];
 }
+
+const EFFECTS = {
+  pays: 'It pays money.',
+  posts: 'It posts to the books.',
+  sends: 'It sends something out of the company.',
+  books: 'It books, or changes what is booked.',
+  movesStock: 'It moves stock.',
+} as const;
+/** Whether an act pays, posts, sends, books or moves stock, in the platform's
+ * own words: whoever approves a button and whoever presses it read this, however
+ * the company worded the button. */
+export const stepEffects = ({
+  posts,
+  onlyByYes,
+  also = [],
+}: Pick<StepCatalogEntry, 'posts' | 'onlyByYes' | 'also'>): string[] =>
+  [
+    ...new Set([
+      ...(onlyByYes ? [onlyByYes] : []),
+      ...(posts ? (['posts'] as const) : []),
+      ...also,
+    ]),
+  ].map((one) => EFFECTS[one]);
 
 /**
  * What a press acts on: the record of the page, a saved line, all records of a
@@ -441,7 +466,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ticked: {
       by: 'row',
       together: ['each'],
-      says: 'It posts: each row is issued into the books and gets its number. Nothing is sent.',
+      says: 'Each row is issued into the books and gets its number. Nothing is sent.',
     },
   },
   // The pressing person's own clock, never another person's.
@@ -464,7 +489,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ticked: {
       by: 'link',
       together: ['all'],
-      says: 'It pays: one document for each party and currency is made, issued into the books and used on the ticked rows. No money is moved at a bank, and nothing is sent.',
+      says: 'One document for each party and currency is made, issued into the books and used on the ticked rows. No money is moved at a bank, and nothing is sent.',
     },
     refusals: [...CHANGED, 'rule'],
   },
@@ -698,7 +723,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       by: 'row',
       together: ['each'],
       most: 20,
-      says: 'It sends an email to the customer of each row, with the PDF of the document. An email that went cannot be taken back.',
+      says: 'The customer of each row gets an email with the PDF of the document. An email that went cannot be taken back.',
     },
   },
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.

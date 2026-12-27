@@ -16,6 +16,7 @@ import { hasSource } from './source-list.js';
 import {
   buttonOffers,
   STEP_CATALOG,
+  stepEffects,
   type StepAsk,
   type StepKind,
   type TickedRows,
@@ -590,6 +591,8 @@ export interface CompiledTickAction {
   /** What it really does, beside the company's own word for it. */
   readonly does: string;
   readonly says: string;
+  /** That it pays, posts, sends, books or moves stock. */
+  readonly effects: readonly string[];
   readonly asks: readonly CompiledTickAsk[];
   readonly figureFieldId?: string;
   readonly figureLabel?: string;
@@ -644,6 +647,7 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
         kind: entry.kind,
         does: entry.name,
         says: entry.ticked.says,
+        effects: stepEffects(STEP_CATALOG[entry.kind]),
         asks: own.asks.map((ask) => {
           const question = entry.ownAsks?.find(
             ({ fieldId }) => fieldId === ask.fieldId,

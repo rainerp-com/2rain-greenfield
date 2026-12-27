@@ -186,6 +186,7 @@ const KIND_EFFECTS: Readonly<
  */
 const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   guardMove: 'Adds a rule on an action',
+  addPopupActionRevision: 'Adds a button',
   declareJournalCostObject: 'Posts a cost object to the journal',
   declareResourceBlock: 'Plans a resource',
   declareResourceEligibility: 'Sets who a resource may serve',
@@ -237,7 +238,6 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareOpenItemPosting: 'Posts a document to the ledger',
   arrangeLayout: 'Arranges a layout',
   saveListView: 'Saves the list view',
-  addPopupActionRevision: 'Adds a button to a list',
   declareCustomerLink: 'Adds the customer link',
   addDocumentTemplateRevision: 'Changes the document template',
   retireDocumentTemplate: 'Retires a document template',

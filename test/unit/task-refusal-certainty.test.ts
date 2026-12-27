@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { typedRefusal } from '../../apps/web/src/surface-composition.js';
-import { uncertainFailure } from '../../apps/web/src/task-refusal-certainty.js';
+import { uncertainFailure } from '../../packages/runtime/src/uncertain-failure.js';
 
 class Named extends Error {
   constructor(
