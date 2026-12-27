@@ -10,12 +10,12 @@
       "replacement": "    return { fieldId: fieldId!, label: field?.label ?? fieldId! };",
       "test": {
         "files": ["test/unit/document-template-draft.test.ts"],
-        "namePattern": "^a\\ field\\ the\\ target\\ does\\ not\\ list\\ is\\ refused\\,\\ in\\ the\\ header\\ and\\ in\\ the\\ table\\ \\(C1\\)$"
+        "namePattern": "^nor does the page’s own form take one, in the header or in a column$"
       },
       "kills": [
         {
           "file": "test/unit/document-template-draft.test.ts",
-          "name": "a field the target does not list is refused, in the header and in the table (C1)",
+          "name": "nor does the page’s own form take one, in the header or in a column",
           "expected": "Missing expected exception"
         }
       ]
