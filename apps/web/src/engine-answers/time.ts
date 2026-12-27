@@ -68,6 +68,10 @@ export function timeAnswers(
           {
             source: CORRECTED_SOURCE,
             columns: named(CORRECTED_COLUMNS),
+            caption:
+              corrected.length === 1
+                ? '1 entry was corrected, added or removed'
+                : `${String(corrected.length)} entries were corrected, added or removed`,
             rows: corrected.flatMap((entry) =>
               entry.revisions.map((one, k) =>
                 row(
