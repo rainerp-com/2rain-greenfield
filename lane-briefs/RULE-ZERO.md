@@ -16,7 +16,7 @@ THE OWNER'S WORDS: "its ok to have pre made pages, but still it must be from gen
 8. REVIEWERS: a new hand-made page, an engine that knows a page or a block, or a private wire is a BLOCKING point, always REVISE, however right its figures are.
 9. ONLY THE OWNER can allow an exception, in their own words, with the date in the record. Nobody else: no orchestrator, no reviewer, no lane.
 
-10. EVERY FORM, LIST AND RECORD ALIKE. A block reads the definition of the form, list or record it stands on and works the same on built-in ones and on ones a company made in Customize, and it is there by default. The owner's example is never the scope: no "supplier bills first"; cut the work by capability (lines, linked records, files), never by document type. The owner: "this is even for custom forms and stuff, so please dont hard code this".
+10. EVERY FORM, LIST AND RECORD ALIKE. A block reads the definition of the form, list or record it stands on and works the same on built-in ones and on ones a company made in Customize. It CAN be used everywhere from the start; a company's own screens change only when that company adds it. The owner's example is never the scope: no "supplier bills first"; cut the work by capability (lines, linked records, files), never by document type. The owner: "this is even for custom forms and stuff, so please dont hard code this".
 11. THE PROOF OWED: a test on a MADE-UP record type that the code never names. No such test: REVISE.
 
 What is not meant: signing in, Customize itself, the general "read it and say yes" step, refusals and error messages. They are the platform the blocks run on.
