@@ -1013,3 +1013,57 @@ test('REPORT-OPENS-1: who may not read the figure learns nothing by opening it',
     assert.equal(w.opened.length, 0, denied);
   }
 });
+
+test('REPORT-OPENS-1: a role that may not see State gets no figure without void papers, and none of its records', async () => {
+  const state = ns + 'derived_state_field.machine.t_bill';
+  const leavesOut = () => {
+    const registered = report();
+    Object.assign(registered.revision.body, {
+      voidPapers: { fieldId: state, stateId: ns + 'state.t_bill_void' },
+    });
+    return Object.assign(registered, {
+      voidPapers: { columnName: 'state', stateId: ns + 'state.t_bill_void' },
+    });
+  };
+  const asRole = (
+    hiddenFieldIds: readonly string[],
+    registered = leavesOut(),
+  ) => {
+    const w = world(registered, (payload) => ({
+      ...(withBills(payload) as Record<string, ImmutableJsonValue>),
+      roleReads: [
+        {
+          roleKey: 'technician',
+          entityId: ns + 'entity.t_bill',
+          hiddenFieldIds: [...hiddenFieldIds],
+          own: null,
+        },
+      ],
+    }));
+    const decide = w.policy.authorize.bind(w.policy);
+    w.policy.authorize = async (request) => ({
+      ...(await decide(request)),
+      ...((request.decisionInput as { kind?: string }).kind ===
+        ROLE_READS_POLICY_INPUT_KIND && {
+        heldRoleGroups: [[{ roleKey: 'technician', legalEntityId: company }]],
+      }),
+    });
+    return w;
+  };
+  const counted = { voidPapers: 'counted' } as const;
+  // Nothing is hidden that the report reads: figure and records are there.
+  const sees = asRole([ns + 'field.t_other']);
+  assert.equal((await sees.run()).kind, 'page');
+  assert.equal((await sees.open()).kind, 'records');
+  // State is hidden: nothing, also when void papers are asked for, so the two
+  // figures cannot be compared.
+  const hidden = asRole([state]);
+  assert.equal(await hidden.listed(), false);
+  for (const asked of [{}, counted]) {
+    assert.equal(served(await hidden.run(asked)), false);
+    assert.deepEqual(await hidden.open(asked), { kind: 'unavailable' });
+  }
+  assert.equal(hidden.executed.length + hidden.opened.length, 0);
+  // It is this report's use of State that withholds it.
+  assert.equal((await asRole([state], report() as never).run()).kind, 'page');
+});
