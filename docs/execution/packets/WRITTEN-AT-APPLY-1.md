@@ -1,6 +1,6 @@
 # WRITTEN-AT-APPLY-1 — a company is never locked out of Customize because we reworded something
 
-Status: code reviews REVISE at 787b3b69a, two blocking points being cured
+Status: code final; the code and the tamper read said REVISE at 787b3b69a with one blocking point each, both cured; one read of the difference is owed; gates finishing
 CI tier: pull request
 Lane 2026-12-27, `packet/WRITTEN-AT-APPLY-1` from `packet/BATCH-281` b0d18ddb2. Critical: migration `0380_approved_changes` (number taken again at the join, after SMART-LIST-1 and TICK-ACT-1) and how a stored design is proved. Design: [WRITTEN-AT-APPLY-1-DESIGN.md](WRITTEN-AT-APPLY-1-DESIGN.md), read at 0c08b1ad7: **REVISE** with two points, both cured as ruled; no second design read.
 Which blocks make this, and can a company build it itself? None: no page, block, button, role or right is made. It is how a stored design is proved, the platform the blocks run on.
@@ -36,7 +36,7 @@ Permissions and company separation, one for each silent harm: `altered-stored-re
 Taken out: `every-kept-release-is-proved` (APP-SIZE-1). It guarded the replay of the live chain, which is gone; the first and fifth above guard what stands in its place.
 
 ## Gates
-GATES
+Code at `aee8f47bd`. All eleven controls RUN: each red for its own reason, green again after it. Unit, architecture and the database tests are finishing; counts follow with BUILT.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/stored-release-proof.test.ts test/unit/stored-parents.test.ts` (10 s): each altered row, by name.
