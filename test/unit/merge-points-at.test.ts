@@ -97,6 +97,7 @@ const HISTORY: Answers = {
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
     credit_limit_starts ledger_journal_repeat_drafts ledger_journal_repeats
+    ledger_journal_repeat_runs
     line_fill_claims linked_step_runs record_creation_occurrences
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries

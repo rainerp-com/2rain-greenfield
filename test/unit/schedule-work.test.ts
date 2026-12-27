@@ -575,8 +575,7 @@ test('SCHED-3A: scheduled work is switched off: no product code registers it or 
         readFileSync(file, 'utf8'),
       ),
   );
-  // REPEAT-BILL-1's own setup; the same file holds who may call it.
-  assert.deepEqual(callers, [
-    'packages/postgres-provider/src/prepared-bills.ts',
-  ]);
+  // The owner's setup stands in daily-items.ts (JOURNAL-READY-1); the same test
+  // holds who may call it.
+  assert.deepEqual(callers, []);
 });

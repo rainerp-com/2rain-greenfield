@@ -73,6 +73,7 @@ import {
   type RepeatMonth,
 } from '../../../packages/canonical-model/src/monthly-books.js';
 import {
+  byRunWords,
   BILL,
   billName,
   BOOKS,
@@ -99,6 +100,8 @@ import {
   PAY,
   payDateProblem,
   REPEAT,
+  repeatPreparedWords,
+  repeatRunWords,
   repeatName,
   repeatRefusal,
   repeatsAlready,
@@ -108,6 +111,7 @@ import {
   tickedBills,
   typedRepeat,
   undoneWords,
+  waitingWords,
   type BooksLink,
   type CashFlowGateway,
   type OpenBill,
@@ -9600,6 +9604,8 @@ function renderRepeatForm(form: {
   readonly day: string;
   readonly journal: RepeatedJournal;
   readonly button: string;
+  /** Whether the daily run prepares its drafts. */
+  readonly byRun: boolean;
   /** It repeats already: a second one needs its own yes. */
   readonly twice?: boolean;
 }): string {
@@ -9615,7 +9621,7 @@ function renderRepeatForm(form: {
       (line, at) =>
         `<tr>${readyCell('Account', escapeHtml(line.account))}${readyCell('Side', line.side === 'D' ? 'Debit' : 'Credit')}${readyCell('Amount', `<input name="repeatAmount_${String(at)}" value="${escapeHtml(line.amount)}" inputmode="decimal" autocomplete="off" aria-label="Amount of line ${String(at + 1)}, ${escapeHtml(line.account)}">`)}</tr>`,
     ),
-  )}<p>On its day each month stands ready as a journal. A person makes the draft and posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p>${form.twice ? '<p><label><input type="checkbox" name="repeatTwice" value="yes" required> Yes, set up another one: while the other one runs, each month gets a second draft</label></p>' : ''}<p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
+  )}<p>On its day each month stands ready as a journal. A person makes the draft, or the daily run does if you ask for it below; a person posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p><p><label><input type="checkbox" name="repeatByRun" value="yes"${form.byRun ? ' checked' : ''}> Prepare the draft by itself on its day</label></p><p class="hint">From this month on the daily run then makes the draft you would make by a press, in this company only and as long as you may make it yourself. A month before this one stays ready for a press. Whoever saves with this tick is the one who asks for it. Nothing is marked ready or posted.</p>${form.twice ? '<p><label><input type="checkbox" name="repeatTwice" value="yes" required> Yes, set up another one: while the other one runs, each month gets a second draft</label></p>' : ''}<p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
 }
 
 /**
@@ -9693,6 +9699,8 @@ async function repeatingJournalsPage(
         .map((month) => closedWords(repeat, month, now.closedThrough!)),
     );
     const early = beforeWords(now);
+    const waiting = waitingWords(now);
+    const running = repeatRunWords(now);
     const shown = due.slice(0, MOST_MONTHS);
     return shell(
       `${buyingHeading('Journals that repeat')}${buyingNotes(problems, 'Not done')}${
@@ -9714,7 +9722,7 @@ async function repeatingJournalsPage(
                 : '<p>You may read this page but not make a journal draft.</p>'
             }`
           : '<p>No month is due that is not made already.</p>',
-      )}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${early.length ? booksPanel('Before the books start', booksList(early)) : ''}${booksPanel(
+      )}${waiting.length ? booksPanel('Waiting', booksList(waiting)) : ''}${running.length ? booksPanel('Prepared by itself', booksList(running)) : ''}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${early.length ? booksPanel('Before the books start', booksList(early)) : ''}${booksPanel(
         'What is set up',
         now.repeats.length
           ? `${now.repeats
@@ -9726,7 +9734,7 @@ async function repeatingJournalsPage(
                       repeat.removed.includes(m.draftId) === gone,
                   ),
                 ) as [RepeatMonth[], RepeatMonth[]];
-                return `<section aria-label="${escapeHtml(repeatName(repeat))}"><h3>${escapeHtml(repeatName(repeat))}</h3>${booksList(setUpWords(repeat.versions))}<p>${repeat.next ? `Next on ${escapeHtml(repeat.next)}.` : 'No month comes after these.'}${made.length ? ` Made: ${made.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}.` : ''}${removed.length ? ` Removed: ${removed.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}. The draft was archived, and the month is not made again.` : ''}</p>${mayMake ? `<p><a class="secondary-action" href="${escapeHtml(here({ change: repeat.repeatId }))}">Change or stop</a></p>` : ''}</section>`;
+                return `<section aria-label="${escapeHtml(repeatName(repeat))}"><h3>${escapeHtml(repeatName(repeat))}</h3>${booksList([...setUpWords(repeat.versions), ...[byRunWords(repeat)].flatMap((said) => said ?? [])])}<p>${repeat.next ? `Next on ${escapeHtml(repeat.next)}.` : 'No month comes after these.'}${made.length ? ` Made: ${made.map((m) => `${draftLink(m.draftId!, monthWords(m.month))}${m.draftId! in repeat.prepared ? ' (by the daily run)' : ''}`).join(', ')}.` : ''}${removed.length ? ` Removed: ${removed.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}. The draft was archived, and the month is not made again.` : ''}</p>${mayMake ? `<p><a class="secondary-action" href="${escapeHtml(here({ change: repeat.repeatId }))}">Change or stop</a></p>` : ''}</section>`;
               })
               .join(
                 '',
@@ -9777,6 +9785,7 @@ async function repeatingJournalsPage(
             : `${already.map((one) => booksPanel('This journal is set up to repeat already', `${booksList(setUpWords(one.versions))}<p><a class="secondary-action" href="${escapeHtml(here({ change: one.repeatId }))}">Change or stop</a></p>`)).join('')}${notes.length ? booksList(notes) : ''}${renderRepeatForm(
                 {
                   step: 'setUp',
+                  byRun: typed.repeatByRun === 'yes',
                   twice: already.length > 0 || twice,
                   hidden: { repeatKey: typed.repeatKey ?? randomUUID() },
                   from: typed.repeatFrom ?? after,
@@ -9807,6 +9816,7 @@ async function repeatingJournalsPage(
         expected: 0,
         source: journalId,
         second: submission.repeatTwice === 'yes',
+        byRun: submission.repeatByRun === 'yes',
         ...typed,
       });
       if (put === 'withheld') return denied();
@@ -9842,6 +9852,9 @@ async function repeatingJournalsPage(
           'Change it from a month on',
           renderRepeatForm({
             step: 'change',
+            byRun: typed[BOOKS_STEP]
+              ? typed.repeatByRun === 'yes'
+              : repeat.byRun?.state === 'on',
             hidden: {
               repeatVersion: String(latest.version),
               repeatOpened: typed.repeatOpened ?? String(opens.version),
@@ -9853,6 +9866,9 @@ async function repeatingJournalsPage(
             button: 'Change it from then on',
           }),
         )}${booksPanel(
+          'Who makes the draft',
+          `${booksList([byRunWords(repeat) ?? 'A person makes each draft by a press. The daily run leaves this journal alone.'])}<form method="post">${buyingHidden('repeatVersion', String(latest.version))}${repeat.byRun?.state === 'on' ? '' : buyingHidden('repeatByRun', 'yes')}<p><button type="submit" name="${BOOKS_STEP}" value="byRun">${repeat.byRun?.state === 'on' ? 'Do not prepare it by itself any more' : 'Prepare the draft by itself on its day'}</button></p></form>`,
+        )}${booksPanel(
           'Stop it from a month on',
           `<form method="post">${buyingHidden('repeatVersion', String(latest.version))}<p><label>Stop from this month on <input name="stopFrom" type="month" value="${escapeHtml(typed.stopFrom ?? open)}" required></label></p><p>Months before it still stand ready. Drafts that are made stay.</p><p><button type="submit" name="${BOOKS_STEP}" value="stop">Stop it</button></p></form>`,
         )}${back}`,
@@ -9861,11 +9877,29 @@ async function repeatingJournalsPage(
     if (!submission) return form({}, []);
     const expected = Number(submission.repeatVersion);
     if (
-      !['change', 'stop'].includes(step ?? '') ||
+      !['change', 'stop', 'byRun'].includes(step ?? '') ||
       !Number.isSafeInteger(expected) ||
       expected < 1
     )
       return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    if (step === 'byRun') {
+      try {
+        const said = await gateway.prepareByRun(view, company, {
+          repeatId: repeat.repeatId,
+          version: expected,
+          byRun: submission.repeatByRun === 'yes',
+        });
+        if (said === 'withheld') return denied();
+        return {
+          statusCode: 303,
+          html: '',
+          location: here({ done: said ? 'byRun' : 'byHand' }),
+        };
+      } catch (error) {
+        if (uncertainFailure(error)) throw error;
+        return form(submission, [repeatRefusal(error)]);
+      }
+    }
     const typed = typedRepeat(submission, words.journal);
     if (step === 'change' && 'problems' in typed)
       return form(submission, typed.problems);
@@ -9905,7 +9939,7 @@ async function repeatingJournalsPage(
         expected,
         source: repeat.repeatId,
         ...(step === 'change' && !('problems' in typed)
-          ? typed
+          ? { ...typed, byRun: submission.repeatByRun === 'yes' }
           : {
               from: `${submission.stopFrom!}-01`,
               until: null,
@@ -9930,7 +9964,11 @@ async function repeatingJournalsPage(
           ? ['It is changed, as it stands below. What was made stays.']
           : done === 'stop'
             ? ['It is stopped, as it stands below. What was made stays.']
-            : [],
+            : done === 'byRun'
+              ? ['Its draft is prepared by itself from now on.']
+              : done === 'byHand'
+                ? ['Its draft is not prepared by itself any more.']
+                : [],
     );
   }
   const wanted = Object.entries(submission).flatMap(([name, version]) => {
@@ -9965,7 +10003,8 @@ async function repeatingJournalsPage(
 }
 type Submitted = Readonly<Record<string, string | undefined>>;
 /** What a change form sends on to its second yes. */
-const REPEAT_FIELD = /^repeat(?:From|Until|Day|Memo|Opened|Amount_\d{1,2})$/u;
+const REPEAT_FIELD =
+  /^repeat(?:From|Until|Day|Memo|Opened|ByRun|Amount_\d{1,2})$/u;
 /** The lines with what was typed over them, for a form that is shown again. */
 const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
   ...journal,
@@ -10416,14 +10455,17 @@ async function booksLinks(
           href: booksPath(view, list, company, { [BOOKS]: REPEAT }),
           label: `Journals that repeat${due ? ` (${String(due)} ready now)` : ''}`,
         });
-      else if (record && !record.archived)
+      else if (record && !record.archived) {
+        const note = repeatPreparedWords(all, record.recordId);
         links.push({
+          ...(note !== null && { note }),
           href: booksPath(view, list, company, {
             [BOOKS]: REPEAT,
             journal: record.recordId,
           }),
           label: 'Repeat this journal',
         });
+      }
     }
   }
   if (
@@ -15100,7 +15142,7 @@ function renderSelectedSurface(
       ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
       : '') +
     (data.status === 'READY' && data.books
-      ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>`
+      ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`
       : '') +
     (data.status === 'READY' && data.orderFromList
       ? `<p><a class="secondary-action" href="${escapeHtml(data.orderFromList)}">Order from this list</a></p>`

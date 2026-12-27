@@ -979,7 +979,7 @@ test('import guard: a type-only import of CalendarVersion is allowed, any other 
 });
 
 test('one source outside canonical-model reads the rule: the daily run that prepares bills', () => {
-  // REPEAT-BILL-1 is the first caller. Existing companies see no change: only
+  // REPEAT-BILL-1 was the first caller, JOURNAL-READY-1 the second. Existing companies see no change: only
   // the local demo may start its run (test/unit/daily-work.test.ts, off 1).
   // Finding 2: an import is matched, not text, so SCHED-2a's parameter named
   // calendarRecurrence and its comments do not red this.
@@ -1007,7 +1007,7 @@ test('one source outside canonical-model reads the rule: the daily run that prep
     .filter((path) => !path.startsWith('packages/canonical-model/src/'))
     .filter((path) => importsCalendarRecurrence(readFileSync(path, 'utf8')));
   assert.deepEqual(offenders, [
-    'packages/postgres-provider/src/prepared-bills.ts',
+    'packages/postgres-provider/src/daily-items.ts',
   ]);
   assert.equal(typeof canonicalModel.calendarRecurrence, 'function');
 });
