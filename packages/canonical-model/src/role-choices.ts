@@ -122,6 +122,35 @@ const SHARED_LISTS = {
 } as const satisfies Partial<
   Record<RoleChoice, Readonly<Record<string, readonly string[]>>>
 >;
+/** What a tick may write of each shared type: adding one, correcting one. */
+const CONTACT_PRESSES = {
+  party: {
+    create: ['party_number', 'party_name', 'party_contact_summary'],
+    update: ['party_name', 'party_contact_summary'],
+  },
+  party_role: { create: ['party_role_kind', 'party_role_status'] },
+  party_address: {
+    create: SHARED_LISTS.customers.party_address,
+    update: SHARED_LISTS.customers.party_address,
+  },
+} as const satisfies {
+  readonly [Type in keyof typeof SHARED_LISTS.customers]: Readonly<
+    Partial<Record<'create' | 'update', readonly string[]>>
+  >;
+};
+/** A record type's own operations bear its name and what they do. */
+const ownPresses = (
+  types: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>,
+): Readonly<Record<string, readonly string[]>> =>
+  Object.fromEntries(
+    Object.entries(types).flatMap(([type, presses]) =>
+      Object.entries(presses).map(([verb, fields]) => [
+        `${type}_${verb}`,
+        fields,
+      ]),
+    ),
+  );
+
 /**
  * ROLE-SHARED-1: a role is held in one company, and the policy asks which
  * company a press is for. A press on a record every company shares, or on the
@@ -133,13 +162,7 @@ const SHARED_LISTS = {
 const PRESS_TICKS = {
   addParties: {
     mark: 'adds_parties',
-    presses: {
-      party_create: ['party_number', 'party_name', 'party_contact_summary'],
-      party_update: ['party_name', 'party_contact_summary'],
-      party_role_create: ['party_role_kind', 'party_role_status'],
-      party_address_create: SHARED_LISTS.customers.party_address,
-      party_address_update: SHARED_LISTS.customers.party_address,
-    },
+    presses: ownPresses(CONTACT_PRESSES),
   },
   prepareMonth: {
     mark: 'prepares_month',

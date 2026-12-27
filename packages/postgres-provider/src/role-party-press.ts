@@ -148,6 +148,14 @@ const seenOf = (ids: readonly string[]) =>
     .update('northstar.role-party-alike/v1\0' + [...ids].sort().join())
     .digest('hex');
 
+/** A record type's own reads and operations bear its name and what they do. */
+const ownOf = (
+  namespace: string,
+  of: 'operation' | 'query',
+  type: string,
+  verb: 'create' | 'update' | 'get' | 'list',
+) => `${namespace}:${of}.${type}_${verb}`;
+
 /** A refusal of the write in this page's words; null raises it. */
 function pressRefusal(error: unknown): PartyPressRefusal | null {
   for (let e: unknown = error, depth = 0; e && depth < 5; depth++) {
@@ -207,7 +215,7 @@ export function createRolePartyPress(options: {
     const result = await queryGateway
       .invoke(view as never, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: `${namespace}:query.party_get`,
+        queryId: ownOf(namespace, 'query', 'party', 'get'),
         arguments: { recordId },
       })
       .catch((error: unknown) => {
@@ -345,7 +353,7 @@ export function createRolePartyPress(options: {
       if (!record || record.archived) return null;
       const { records } = await queryGateway.invoke(view as never, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: `${namespace}:query.party_address_list`,
+        queryId: ownOf(namespace, 'query', 'party_address', 'list'),
         arguments: {
           includeArchived: false,
           list: {
@@ -408,7 +416,7 @@ export function createRolePartyPress(options: {
         await write(view, press, [
           {
             part: 'party',
-            operationId: `${namespace}:operation.party_create`,
+            operationId: ownOf(namespace, 'operation', 'party', 'create'),
             input: {
               recordId,
               values: filled(namespace, {
@@ -421,7 +429,7 @@ export function createRolePartyPress(options: {
           },
           ...press.kinds.map((kind) => ({
             part: 'kind-' + kind,
-            operationId: `${namespace}:operation.party_role_create`,
+            operationId: ownOf(namespace, 'operation', 'party_role', 'create'),
             input: {
               recordId: openedRecordKey(press.key, 'kind-record-' + kind),
               values: {
@@ -437,7 +445,12 @@ export function createRolePartyPress(options: {
             ? [
                 {
                   part: 'address',
-                  operationId: `${namespace}:operation.party_address_create`,
+                  operationId: ownOf(
+                    namespace,
+                    'operation',
+                    'party_address',
+                    'create',
+                  ),
                   input: {
                     recordId: openedRecordKey(press.key, 'address-record'),
                     values: filled(namespace, addressValues(press.address)),
@@ -479,7 +492,7 @@ export function createRolePartyPress(options: {
             ? [
                 {
                   part: 'party',
-                  operationId: `${namespace}:operation.party_update`,
+                  operationId: ownOf(namespace, 'operation', 'party', 'update'),
                   input: {
                     recordId: press.recordId,
                     expectedRevision: press.revision,
@@ -493,7 +506,12 @@ export function createRolePartyPress(options: {
                 address.recordId
                   ? {
                       part: 'address',
-                      operationId: `${namespace}:operation.party_address_update`,
+                      operationId: ownOf(
+                        namespace,
+                        'operation',
+                        'party_address',
+                        'update',
+                      ),
                       input: {
                         recordId: address.recordId,
                         expectedRevision: address.revision,
@@ -502,7 +520,12 @@ export function createRolePartyPress(options: {
                     }
                   : {
                       part: 'address',
-                      operationId: `${namespace}:operation.party_address_create`,
+                      operationId: ownOf(
+                        namespace,
+                        'operation',
+                        'party_address',
+                        'create',
+                      ),
                       input: {
                         recordId: openedRecordKey(press.key, 'address-record'),
                         values: filled(namespace, addressValues(address)),

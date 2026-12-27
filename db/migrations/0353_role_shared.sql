@@ -106,7 +106,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     OR EXISTS (SELECT FROM platform.staff_record_links l WHERE (l.tenant_id,l.environment_id,l.record_id)=(t,e,party) AND l.unlinked_at IS NULL)
     THEN RETURN false; END IF;
   SELECT coalesce(bool_or(i.policy_inputs#>>'{legalEntityId,value}'<>company::text),false),
-      coalesce(bool_or(i.policy_inputs#>>'{legalEntityId,value}'=company::text AND split_part(d.action_id,':operation.',2)='party_create'),false)
+      coalesce(bool_or(i.policy_inputs#>>'{legalEntityId,value}'=company::text AND d.action_id LIKE '%\_create'),false)
     INTO elsewhere,here FROM platform.trust_business_change_documents d JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
     WHERE (d.tenant_id,d.environment_id,d.record_id)=(t,e,party::text) AND split_part(d.record_type,':entity.',2)='party'
       AND i.policy_inputs#>>'{legalEntityId,representation}'='VALUE';
@@ -129,25 +129,25 @@ $$;
 CREATE FUNCTION platform.role_party_press(company uuid,operation text,record uuid,party uuid,fields text[],kind text) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  press text:=split_part(operation,':operation.',2); may text[]; storage jsonb; owner uuid; tab text; col text; ids text[]; more text[]; BEGIN
+  -- A type's own operations bear its name and what they do.
+  type text:=substring(split_part(operation,':operation.',2) FROM '^(.*)_(?:create|update)$');
+  adds boolean:=operation LIKE '%\_create'; may text[]; storage jsonb; owner uuid; tab text; col text; ids text[]; more text[]; BEGIN
   PERFORM platform.lock_current_policy_epoch(t,e);
   IF NOT north_star_internal.role_press_held('addParties',company) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
-  may:=CASE press WHEN 'party_create' THEN ARRAY['party_number','party_name','party_contact_summary']
-    WHEN 'party_update' THEN ARRAY['party_name','party_contact_summary']
-    WHEN 'party_role_create' THEN ARRAY['party_role_kind','party_role_status']
-    WHEN 'party_address_create' THEN ARRAY['party_address_label','party_address_recipient','party_address_street','party_address_city',
-      'party_address_region','party_address_postal_code','party_address_country']
-    WHEN 'party_address_update' THEN ARRAY['party_address_label','party_address_recipient','party_address_street','party_address_city',
+  may:=CASE WHEN type='party' AND adds THEN ARRAY['party_number','party_name','party_contact_summary']
+    WHEN type='party' THEN ARRAY['party_name','party_contact_summary']
+    WHEN type='party_role' AND adds THEN ARRAY['party_role_kind','party_role_status']
+    WHEN type='party_address' THEN ARRAY['party_address_label','party_address_recipient','party_address_street','party_address_city',
       'party_address_region','party_address_postal_code','party_address_country'] END;
   IF may IS NULL OR record IS NULL THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
   IF EXISTS (SELECT FROM unnest(fields) f WHERE split_part(f,':field.',2)<>ALL(may)) THEN RAISE EXCEPTION 'rolePress.field'; END IF;
   -- A worker can be linked to a sign-in and a salesperson earns: not theirs to make.
-  IF press='party_role_create' AND coalesce(split_part(kind,':option.',2),'') NOT IN ('customer','supplier') THEN RAISE EXCEPTION 'rolePress.kind'; END IF;
-  IF press='party_update' AND fields && north_star_internal.party_email_fields() THEN RAISE EXCEPTION 'rolePress.email'; END IF;
-  IF press='party_create' THEN RETURN; END IF;
+  IF type='party_role' AND coalesce(split_part(kind,':option.',2),'') NOT IN ('customer','supplier') THEN RAISE EXCEPTION 'rolePress.kind'; END IF;
+  IF type='party' AND NOT adds AND fields && north_star_internal.party_email_fields() THEN RAISE EXCEPTION 'rolePress.email'; END IF;
+  IF type='party' AND adds THEN RETURN; END IF;
   storage:=north_star_internal.ledger_release_storage();
-  owner:=CASE press WHEN 'party_update' THEN record ELSE party END;
-  IF press='party_address_update' THEN
+  owner:=CASE WHEN type='party' THEN record ELSE party END;
+  IF type='party_address' AND NOT adds THEN
     SELECT n->>'physicalTableName',r#>>'{relationColumn,physicalName}' INTO STRICT tab,col FROM jsonb_array_elements(storage->'relations') r
       JOIN jsonb_array_elements(storage->'entities') n ON n->>'entityId'=r->>'sourceEntityId' WHERE split_part(r->>'relationId',':relation.',2)='party_address_party';
     EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)',col,tab) INTO owner USING t,e,record; END IF;

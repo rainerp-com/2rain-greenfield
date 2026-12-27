@@ -661,6 +661,9 @@ function scanForBypass(
     // MOVE-IN-BOOKS-1: the "Change Kept at" panel of a record's page, imported
     // only by surface-runtime.ts; no surface authority of its own.
     'apps/web/src/place-change.ts',
+    // ROLE-SHARED-1: the page on which a role adds a contact by its tick,
+    // rendered only by surface-runtime.ts; no surface authority of its own.
+    'apps/web/src/role-party-press.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface

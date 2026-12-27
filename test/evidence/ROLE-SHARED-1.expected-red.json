@@ -155,7 +155,7 @@
       "name": "role-shared-database-kind",
       "file": "db/migrations/0353_role_shared.sql",
       "claim": "The database refuses to make a worker of a contact.",
-      "original": " IF press='party_role_create' AND coalesce(",
+      "original": " IF type='party_role' AND coalesce(",
       "replacement": " IF false AND coalesce(",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
@@ -232,7 +232,7 @@
       "name": "role-shared-email-address-kept",
       "file": "db/migrations/0353_role_shared.sql",
       "claim": "Who may send papers cannot first change where they go: a field the design sends emails to is filled once, when the contact is added.",
-      "original": "  IF press='party_update' AND fields && north_star_internal.party_email_fields() THEN RAISE EXCEPTION 'rolePress.email'; END IF;\n",
+      "original": "  IF type='party' AND NOT adds AND fields && north_star_internal.party_email_fields() THEN RAISE EXCEPTION 'rolePress.email'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
