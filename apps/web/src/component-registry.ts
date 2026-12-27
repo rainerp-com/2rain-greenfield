@@ -989,8 +989,6 @@ export type SurfaceDataRenderState =
       readonly readyToCheck?: string;
       /** LINK-DAYS-1: customer links a published change ended. */
       readonly linksToSend?: { readonly count: number; readonly href: string };
-      /** INTERCO-BILL-1: "Our own companies" beside the invoices. */
-      readonly ownCompanies?: string;
       /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
       readonly openingBills?: string;
       readonly orderFromList?: string;

@@ -1,21 +1,22 @@
 // postgres-suite: postgres-788 (estimate 120 s)
 /**
- * INTERCO-BILL-1 on PostgreSQL, through the pages: a repair shop bills the
- * rental company of the same owner 314.00 (labour 200.00, parts 114.00). A
- * person names who is who, reads the bill, says yes once, and one draft stands
- * in the other company. Whoever may not do both sees nothing of it.
+ * INTERCO-BILL-1 on PostgreSQL, the engine as an action of the blocks asks it: a
+ * repair shop bills the rental company of the same owner 314.00 (labour 200.00,
+ * parts 114.00). A person says who is who, reads the bill, says yes once, and one
+ * draft stands in the other company. Whoever may not do both is told nothing. The
+ * same on a pair of types a company made up, which no code names.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  BERTH,
   BILL,
+  HARBOUR_COST,
   INVOICE,
   today,
   withOwnBills,
 } from '../helpers/own-company-bills-world.js';
-
-const OWN = /Between your own companies/u;
 
 test(
   'INTERCO-BILL-1: an invoice to one of our own companies becomes its draft bill, once',
@@ -27,112 +28,107 @@ test(
       const supplier = await w.supplier('Harbour Repairs');
       const first = await w.invoiceTo(customer);
       const nothing = async (recordId: string, why: string) => {
-        const page = await w.invoicePage(recordId);
-        assert.equal(page.status, 200, page.text.slice(0, 600));
-        assert.doesNotMatch(page.html, OWN, why);
-        assert.doesNotMatch(page.text, /Quayside Rentals/u, why);
-        const pressed = await w.review(recordId);
-        assert.equal(pressed.status, 404, why);
-        assert.doesNotMatch(pressed.text, /Quayside Rentals/u, why);
+        assert.equal(await w.offer(recordId), null, why);
+        assert.equal((await w.review(recordId)).press, null, why);
       };
 
-      await t.test('nobody was named: the pages say nothing', () =>
+      await t.test('nobody was named: nothing is said', () =>
         nothing(first.recordId, 'a company was guessed from a name'),
       );
 
-      await t.test('a person names both, reads it, and says yes', async () => {
-        const list = await w.visit(w.listUrl(INVOICE, {}, w.shop));
-        assert.match(list.text, /Our own companies/u);
-        const form = await w.visit(w.namesUrl(w.shop));
-        assert.match(
-          form.text,
-          new RegExp(`Quayside Rentals as a customer of ${w.shopName}`, 'u'),
-        );
-        const unknown = await w.nameThem(w.shop, 'Quay', '');
-        assert.equal(unknown.read.status, 422);
-        assert.match(unknown.read.text, /nothing is called “Quay”/u);
-        const { read, done } = await w.nameThem(w.shop, 'quayside', '');
-        assert.equal(read.status, 200, read.text);
-        assert.match(
-          read.text,
-          /the customer “quayside” is your own company Quayside Rentals/u,
-        );
-        await nothing(first.recordId, 'it counted before the yes');
-        const saved = await done();
-        assert.match(saved.text, /Saved\./u, saved.text.slice(0, 600));
-        assert.match(saved.html, /value="Quayside"/u);
+      await t.test('a person says who the customer is', async () => {
+        const read = await w.companies(w.shop);
+        assert.deepEqual(read, {
+          entities: {
+            customer: [w.id('entity', 'party')],
+            supplier: [w.id('entity', 'party')],
+          },
+          others: [{ company: w.rental, named: [] }],
+        });
+        assert.equal(await w.nameThem(w.shop, customer, null), 1);
+        assert.deepEqual((await w.companies(w.shop))!.others[0]!.named, [
+          {
+            side: 'customer',
+            entity: w.id('entity', 'party'),
+            record: customer,
+          },
+        ]);
+        assert.equal(await w.nameThem(w.shop, customer, null), 0);
       });
 
       await t.test(
         'without the supplier over there it is refused in words',
         async () => {
-          const page = await w.invoicePage(first.recordId);
-          assert.match(page.text, /Make the bill in Quayside Rentals/u);
-          const stopped = await w.review(first.recordId);
-          assert.equal(stopped.status, 422, stopped.text);
+          assert.deepEqual(await w.offer(first.recordId), {
+            buyer: w.rental,
+            stands: false,
+            issued: true,
+          });
           assert.match(
-            stopped.text,
+            w.refusal((await w.review(first.recordId)).press),
             /Nobody has said yet which supplier in Quayside Rentals stands for this company/u,
           );
-          const { done } = await w.nameThem(w.rental, '', 'Harbour Repairs');
-          assert.match((await done()).text, /Saved\./u);
+          assert.equal(await w.nameThem(w.rental, null, supplier), 1);
         },
       );
 
       const read = await w.review(first.recordId);
-      await t.test('the preview is the bill, and makes nothing', async () => {
-        assert.equal(read.status, 200, read.text.slice(0, 1200));
-        for (const words of [
-          /Company Quayside Rentals/u,
-          /Supplier Harbour Repairs/u,
-          /Labour 100 CAD 200\.00/u,
-          /Parts 57 CAD 114\.00/u,
-          /Total CAD 314\.00/u,
-          new RegExp(`Date ${today()}`, 'u'),
-          /Nothing is posted or paid now, and no stock moves/u,
-          /Goods that went to Quayside Rentals as a move of stock .* would be owed twice/u,
-        ])
-          assert.match(read.text, words);
+      await t.test('what is read is the bill, and makes nothing', async () => {
+        const draft = w.drafted(read.press);
+        assert.equal(read.press!.status, 'ready');
+        assert.equal(draft.buyer, w.rental);
+        assert.equal(draft.supplier, supplier);
+        assert.equal(draft.date, today());
+        assert.equal(draft.currency, 'CAD');
+        assert.equal(Number(draft.total), 314);
+        assert.deepEqual(
+          draft.lines.map((line) => [
+            Number(line.amount),
+            Object.fromEntries(line.cells.map((c) => [c.label, c.value])),
+          ]),
+          [
+            [200, { Item: 'Labour', 'Approved at once': '100' }],
+            [114, { Item: 'Parts', 'Approved at once': '57' }],
+          ],
+        );
         assert.deepEqual(await w.bills(), [], 'reading alone made a bill');
       });
 
       await t.test('one yes makes one draft, and posts nothing', async () => {
         const entries = await w.entries();
         const done = await w.confirm(first.recordId, read);
-        assert.equal(done.status, 200, done.text.slice(0, 1200));
-        assert.match(done.text, /The draft stands in Quayside Rentals/u);
+        assert.equal(done?.status, 'made');
         const [bill, ...more] = await w.bills();
         assert.equal(more.length, 0);
         assert.deepEqual(bill!.lines, ['Labour 200.00', 'Parts 114.00']);
         assert.equal(bill!.supplier, supplier);
         assert.equal(bill!.state, 'draft');
         assert.equal(bill!.date, today());
-        const invoice = await w.invoicePage(first.recordId);
-        const number = /Reference (\S+)/u.exec(read.text)![1]!;
-        assert.equal(bill!.name, number);
-        assert.match(
-          invoice.text,
-          new RegExp(`Invoice of .* ${number} Issued CAD 314\\.00`, 'u'),
-        );
         assert.equal(await w.entries(), entries, 'something was posted');
-        assert.match(
-          invoice.text,
-          /Bill in Quayside Rentals Draft CAD 314\.00/u,
-        );
-        assert.match(invoice.text, /The two match\./u);
-        assert.doesNotMatch(invoice.text, /Make the bill in/u);
-        const there = await w.billPage(bill!.id);
-        assert.match(there.text, /The two match\./u);
+        // The same answer, asked with either paper.
+        for (const both of [
+          await w.papers(INVOICE, first.recordId, w.shop),
+          await w.papers(BILL, bill!.id, w.rental),
+        ]) {
+          assert.equal(both!.papers.invoice.number, bill!.name);
+          assert.equal(both!.papers.invoice.state, 'issued');
+          assert.equal(both!.papers.bill.state, 'draft');
+          assert.equal(Number(both!.papers.bill.total), 314);
+          assert.equal(both!.bill.recordId, bill!.id);
+          assert.deepEqual(w.told(both), [], 'the two match');
+        }
+        assert.equal((await w.offer(first.recordId))!.stands, true);
       });
 
       await t.test('the same yes again, and a second one: told', async () => {
         for (const again of [
           await w.confirm(first.recordId, read),
-          await w.review(first.recordId),
-        ]) {
-          assert.equal(again.status, 422, again.text);
-          assert.match(again.text, /has its bill in Quayside Rentals already/u);
-        }
+          (await w.review(first.recordId)).press,
+        ])
+          assert.match(
+            w.refusal(again),
+            /has its bill in Quayside Rentals already/u,
+          );
         assert.equal((await w.bills()).length, 1);
       });
 
@@ -148,47 +144,48 @@ test(
           forms.map((form) => w.confirm(next.recordId, form)),
         );
         assert.deepEqual(
-          answers.map((a) => a.status).sort(),
-          [200, 422],
-          answers.map((a) => a.text).join('\n'),
-        );
-        assert.deepEqual(
           (await w.bills()).map((b) => b.lines),
           [['Labour 200.00', 'Parts 114.00'], ['Labour 80.50']],
           'one invoice was billed twice',
+        );
+        assert.deepEqual(
+          answers.map((a) => a?.status).sort(),
+          ['made', 'stopped'],
+          JSON.stringify(answers),
         );
       });
 
       await t.test('a yes to something else makes nothing', async () => {
         const next = await w.invoiceTo(customer);
         const form = await w.review(next.recordId);
-        const other = await w.confirm(next.recordId, form, {
-          ownBillDigest: 'a'.repeat(64),
-        });
-        assert.equal(other.status, 422);
-        assert.match(other.text, /changed since you read it/u);
+        const other = await w.confirm(
+          next.recordId,
+          form,
+          w.shop,
+          INVOICE,
+          'a'.repeat(64),
+        );
+        assert.deepEqual(other, { status: 'changed' });
         // The supplier named there is another one now.
-        const { done } = await w.nameThem(w.rental, '', 'Birch and Sons');
-        await done();
-        const moved = await w.confirm(next.recordId, form);
-        assert.equal(moved.status, 422);
+        await w.nameThem(w.rental, null, stranger);
+        assert.deepEqual(await w.confirm(next.recordId, form), {
+          status: 'changed',
+        });
         assert.equal((await w.bills()).length, 2, 'made what nobody read');
-        await (await w.nameThem(w.rental, '', 'Harbour Repairs')).done();
+        await w.nameThem(w.rental, null, supplier);
       });
 
       await t.test(
         'refused in words: a draft, tax, another currency',
         async () => {
           const said = async (recordId: string, words: RegExp) => {
-            const page = await w.review(recordId);
-            assert.equal(page.status, 422, page.text);
-            assert.match(page.text, words);
+            assert.match(w.refusal((await w.review(recordId)).press), words);
             assert.equal((await w.bills()).length, 2);
           };
           const draft = await w.invoiceTo(customer, undefined, {
             issue: false,
           });
-          assert.doesNotMatch((await w.invoicePage(draft.recordId)).html, OWN);
+          assert.equal((await w.offer(draft.recordId))!.issued, false);
           await said(draft.recordId, /Only an issued invoice becomes a bill/u);
           const usd = await w.invoiceTo(customer, undefined, {
             currency: 'USD',
@@ -213,58 +210,70 @@ test(
         'a customer who is no company of ours: nothing',
         async () => {
           const plain = await w.invoiceTo(stranger);
-          await nothing(plain.recordId, 'an ordinary customer got the button');
+          await nothing(plain.recordId, 'an ordinary customer got a bill');
         },
       );
 
-      await t.test('who holds only one company sees nothing', async () => {
+      await t.test('who holds only one company is told nothing', async () => {
         const [bill] = await w.bills();
         await w.worksOnlyIn(w.shop, async () => {
           await nothing(first.recordId, 'the other company was told');
-          assert.equal((await w.billPage(bill!.id)).status === 200, false);
-          const names = await w.visit(w.namesUrl(w.shop));
-          assert.doesNotMatch(names.text, /Quayside Rentals/u);
-          const list = await w.visit(w.listUrl(INVOICE, {}, w.shop));
-          assert.equal(list.status, 200);
+          assert.equal(
+            await w.papers(INVOICE, first.recordId, w.shop),
+            null,
+            'the seller was told of the bill',
+          );
+          const names = await w.companies(w.shop);
+          assert.ok(
+            !JSON.stringify(names).includes(w.rental),
+            'the other company was named',
+          );
+          assert.deepEqual((await w.pairs(w.shop)).pairs, []);
         });
         await w.worksOnlyIn(w.rental, async () => {
-          const page = await w.billPage(bill!.id);
-          assert.equal(page.status, 200, page.text.slice(0, 500));
-          assert.doesNotMatch(page.html, OWN, 'the seller was told');
+          assert.equal(
+            await w.papers(BILL, bill!.id, w.rental),
+            null,
+            'the seller was told',
+          );
+          assert.deepEqual((await w.pairs(w.rental)).pairs, []);
         });
       });
 
-      await t.test('who may make no bill there sees no button', async () => {
+      await t.test('who may make no bill there gets nothing', async () => {
         const next = await w.invoiceTo(customer);
         const form = await w.review(next.recordId);
         for (const right of [`${BILL}_create`, `${BILL}_lines_create`])
           await w.without(w.id('permission', right), async () => {
             await nothing(next.recordId, right);
-            const pressed = await w.confirm(next.recordId, form);
-            assert.equal(pressed.status, 404, 'made without the right');
+            assert.equal(
+              await w.confirm(next.recordId, form),
+              null,
+              'made without the right',
+            );
           });
         assert.equal((await w.bills()).length, 2);
+      });
+
+      await t.test('who may not set up the books names nobody', async () => {
         await w.without(
           'northstar.ledger:permission.books_configure',
           async () => {
-            const names = await w.visit(w.namesUrl(w.shop));
-            assert.equal(names.status, 404, 'named without the right');
+            assert.equal(
+              await w.companies(w.shop),
+              null,
+              'read without the right',
+            );
             await assert.rejects(
-              w.app.runtime.entry.run(
-                { headers: { cookie: 'northstar-demo-actor=manager' } },
-                (view) =>
-                  w.app.runtime.ownCompanyBills.name(view, w.shop, [
-                    {
-                      company: w.rental,
-                      side: 'customer',
-                      entity: w.id('entity', 'party'),
-                      record: stranger,
-                    },
-                  ]),
-              ),
+              w.nameThem(w.shop, stranger, null),
               /intercompany\.unavailable/u,
+              'named without the right',
             );
           },
+        );
+        assert.equal(
+          (await w.companies(w.shop))!.others[0]!.named[0]!.record,
+          customer,
         );
       });
 
@@ -273,29 +282,29 @@ test(
         async () => {
           const kept = await w.supplier('Quayside Ltd');
           const guards = () =>
-            w.app.runtime.entry.run(
-              { headers: { cookie: 'northstar-demo-actor=manager' } },
-              async (view) => {
-                const answer = await w.app.runtime.recordMerges.preview(view, {
-                  entityId: w.id('entity', 'party'),
-                  duplicateId: customer,
-                  keepId: kept,
-                } as never);
-                assert.ok(answer.kind === 'preview', JSON.stringify(answer));
-                return answer.guards;
-              },
-            );
+            w.as(async (view) => {
+              const answer = await w.app.runtime.recordMerges.preview(view, {
+                entityId: w.id('entity', 'party'),
+                duplicateId: customer,
+                keepId: kept,
+              } as never);
+              assert.ok(answer.kind === 'preview', JSON.stringify(answer));
+              return answer.guards;
+            });
           assert.ok(
             (await guards()).includes('ownCompany'),
             'the record of our own company was merged away',
           );
-          await (await w.nameThem(w.shop, '', '')).done();
+          await w.nameThem(w.shop, null, null);
           assert.ok(!(await guards()).includes('ownCompany'));
           // Papers that were linked stay so; the next one makes no bill.
-          assert.match((await w.invoicePage(first.recordId)).text, /match/u);
+          assert.deepEqual(
+            w.told(await w.papers(INVOICE, first.recordId, w.shop)),
+            [],
+          );
           const next = await w.invoiceTo(customer);
           await nothing(next.recordId, 'it is offered after it was taken off');
-          await (await w.nameThem(w.shop, 'Quayside', '')).done();
+          await w.nameThem(w.shop, customer, null);
         },
       );
 
@@ -303,31 +312,44 @@ test(
         const third = '6f0f5a54-0d5c-4c8e-9f43-2f7a1f0c9d11';
         await w.company(third, 'Lakeside Storage');
         await w.openBooks(third);
-        const page = await w.visit(w.namesUrl(w.shop));
-        const at = [...page.html.matchAll(/<label class="field">([^<]*)/gu)]
-          .map(([, label]) => label!)
-          .findIndex((label) =>
-            label.startsWith('Lakeside Storage as a customer'),
-          );
-        assert.ok(at >= 0, page.text);
-        const typed = Object.fromEntries(
-          [...page.html.matchAll(/name="(ownName_\d)" value="([^"]*)"/gu)].map(
-            ([, name, value]) => [name!, value!],
-          ),
+        await assert.rejects(
+          w.nameThem(w.shop, customer, null, third),
+          /intercompany\.partyTaken/u,
+          'one customer became two companies',
         );
-        const again = await w.visit(w.namesUrl(w.shop), {
-          ...typed,
-          ownNamesStep: 'read',
-          [`ownName_${String(at)}`]: 'Quayside',
-        });
-        const taken = await w.visit(
-          w.namesUrl(w.shop),
-          w.formOf(again, 'name'),
+        const { others } = (await w.companies(w.shop))!;
+        assert.deepEqual(
+          others.map((o) => [o.company === third, o.named.length]).sort(),
+          [
+            [false, 1],
+            [true, 0],
+          ],
         );
-        assert.equal(taken.status, 422, 'one customer became two companies');
+      });
+
+      await t.test('the same on types a company made up', async () => {
+        const berth = await w.paper(BERTH, w.shop, { customer }, [
+          { item: 'Berth 4, two nights', amount: '96' },
+          { item: 'Water', amount: '7.5' },
+        ]);
+        const form = await w.review(berth.recordId, w.shop, BERTH);
+        assert.equal(
+          (await w.confirm(berth.recordId, form, w.shop, BERTH))?.status,
+          'made',
+        );
+        const [cost, ...more] = await w.bills(HARBOUR_COST);
+        assert.equal(more.length, 0);
+        assert.deepEqual(cost!.lines, [
+          'Berth 4, two nights 96.00',
+          'Water 7.50',
+        ]);
+        assert.equal(cost!.state, 'draft');
+        const both = await w.papers(HARBOUR_COST, cost!.id, w.rental);
+        assert.equal(both!.invoice.recordId, berth.recordId);
+        assert.deepEqual(w.told(both), []);
         assert.match(
-          taken.text,
-          /stands for another of your companies already/u,
+          w.refusal((await w.review(berth.recordId, w.shop, BERTH)).press),
+          /It is made once/u,
         );
       });
     }),

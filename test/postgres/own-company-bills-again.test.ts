@@ -2,7 +2,7 @@
 /**
  * INTERCO-BILL-1 on PostgreSQL, the design read's points: one invoice never has
  * two standing bills, whatever is removed, voided or brought back; sales tax
- * anywhere stops it; the preview is the draft itself; two companies that bill
+ * anywhere stops it; what is read is the draft itself; two companies that bill
  * each other at one moment both finish; and who holds both sees every pair that
  * no longer matches.
  */
@@ -23,25 +23,13 @@ test(
     withOwnBills('own-company-bills-again', async (w) => {
       const customer = await w.supplier('Quayside');
       const supplier = await w.supplier('Harbour Repairs');
-      const succeeded = async (page: ReturnType<typeof w.visit>) => {
-        const { status, text } = await page;
-        assert.equal(status, 200, text.slice(0, 900));
-      };
       // Both ways, in both companies.
-      await succeeded(
-        (await w.nameThem(w.shop, 'Quayside', 'Quayside')).done(),
-      );
-      await succeeded(
-        (
-          await w.nameThem(w.rental, 'Harbour Repairs', 'Harbour Repairs')
-        ).done(),
-      );
+      assert.equal(await w.nameThem(w.shop, customer, customer), 2);
+      assert.equal(await w.nameThem(w.rental, supplier, supplier), 2);
       const make = async (invoice: { readonly recordId: string }) => {
-        const done = await w.confirm(
-          invoice.recordId,
-          await w.review(invoice.recordId),
+        w.drafted(
+          await w.confirm(invoice.recordId, await w.review(invoice.recordId)),
         );
-        assert.equal(done.status, 200, done.text.slice(0, 900));
         return (await w.bills()).at(-1)!.id;
       };
       /** The bills of one invoice that still stand, by the rows themselves. */
@@ -66,9 +54,14 @@ test(
         async () => {
           const invoice = await w.invoiceTo(customer);
           const read = await w.review(invoice.recordId);
-          assert.match(
-            read.text,
-            /Line Item Approved at once Amount 1 Labour 100 CAD 200\.00 2 Parts 57 CAD 114\.00/u,
+          assert.deepEqual(
+            w
+              .drafted(read.press)
+              .lines.map(
+                (line) =>
+                  line.cells.find((c) => c.label === 'Approved at once')?.value,
+              ),
+            ['100', '57'],
             'the draft holds what nobody read',
           );
         },
@@ -80,10 +73,9 @@ test(
           const invoice = await w.invoiceTo(customer);
           await w.creditOf(customer, invoice, '114');
           const read = await w.review(invoice.recordId);
-          assert.match(
-            read.text,
-            /CAD 114\.00 of this invoice is credited already.*The bill is made for the whole CAD 314\.00/u,
-          );
+          const draft = w.drafted(read.press);
+          assert.equal(Number(draft.invoice.credited), 114);
+          assert.equal(Number(draft.total), 314);
         },
       );
 
@@ -96,7 +88,7 @@ test(
           // Alone it may come back, and is the bill again.
           assert.equal(await restore(first), 'restored');
           assert.match(
-            (await w.review(invoice.recordId)).text,
+            w.refusal((await w.review(invoice.recordId)).press),
             /has its bill in Quayside Rentals already/u,
           );
           await w.press(BILL, first, 'archive');
@@ -137,9 +129,8 @@ test(
         const first = await make(invoice);
         await w.issue(BILL, first, undefined, w.rental);
         await w.press(BILL, first, 'action_void');
-        const page = await w.invoicePage(invoice.recordId);
         assert.match(
-          page.text,
+          w.told(await w.papers(INVOICE, invoice.recordId, w.shop))!.join(' '),
           /The bill was voided in Quayside Rentals, but the invoice of CAD 314\.00 still stands/u,
         );
         const second = await make(invoice);
@@ -168,15 +159,15 @@ test(
             await w.review(ours.recordId),
             await w.review(theirs.recordId, w.rental),
           ];
-          assert.match(b.text, /Total CAD 500\.00/u);
+          assert.equal(Number(w.drafted(b.press).total), 500);
           const answers = await Promise.all([
             w.confirm(ours.recordId, a),
-            w.confirm(theirs.recordId, b, {}, w.rental),
+            w.confirm(theirs.recordId, b, w.rental),
           ]);
           assert.deepEqual(
-            answers.map((x) => x.status),
-            [200, 200],
-            answers.map((x) => x.text.slice(0, 600)).join('\n'),
+            answers.map((x) => x?.status),
+            ['made', 'made'],
+            JSON.stringify(answers),
           );
         }
       });
@@ -187,9 +178,9 @@ test(
           const invoice = await w.invoiceTo(customer);
           const count = (await w.bills()).length;
           const said = async (why: string) => {
-            const page = await w.review(invoice.recordId);
-            assert.equal(page.status, 422, why);
-            assert.match(page.text, /registered for sales tax/u, why);
+            const { press } = await w.review(invoice.recordId);
+            assert.equal(press?.status, 'stopped', why);
+            assert.match(w.refusal(press), /registered for sales tax/u, why);
           };
           for (const at of [w.shop, w.rental]) {
             const undo = await w.register(at);
@@ -215,33 +206,32 @@ test(
       );
 
       await t.test(
-        'every pair that does not match, and the same before Issue',
+        'every pair that does not match, for who holds both',
         async () => {
           const invoice = await w.invoiceTo(customer);
           const bill = await make(invoice);
           await w.press(INVOICE, invoice.recordId, 'action_void');
           for (const at of [w.shop, w.rental]) {
-            const page = await w.visit(w.namesUrl(at));
-            assert.match(page.text, /Papers that do not match/u);
+            const { pairs, more } = await w.pairs(at);
+            assert.equal(more, false);
+            const apart = pairs.filter((one) => w.told(one)!.length);
             assert.match(
-              page.text,
+              w.told(apart.find((one) => one.bill.recordId === bill)!)![0]!,
               /This draft bill is not owed any more: remove it in Quayside Rentals/u,
             );
+            assert.ok(
+              apart.length < pairs.length,
+              'a pair that matches is told',
+            );
           }
-          const issue = await w.visit(w.url(BILL, bill, w.rental), {
-            operationId: w.id('operation', `${BILL}_action_issue`),
-            recordId: bill,
-          });
-          assert.equal(issue.status, 200, issue.text.slice(0, 900));
-          assert.match(issue.text, /Confirm/u);
+          // The same is known of the bill alone, for the yes to its Issue.
           assert.match(
-            issue.text,
+            w.told(await w.papers(BILL, bill, w.rental))![0]!,
             /The invoice was voided in/u,
             'it is issued without a word',
           );
           await w.worksOnlyIn(w.rental, async () => {
-            const alone = await w.visit(w.namesUrl(w.rental));
-            assert.doesNotMatch(alone.text, /not owed any more/u);
+            assert.deepEqual((await w.pairs(w.rental)).pairs, []);
           });
         },
       );

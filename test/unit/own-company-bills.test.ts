@@ -1,11 +1,12 @@
 /**
- * INTERCO-BILL-1: what the pages of both papers say when they do not match, by
+ * INTERCO-BILL-1: what is told of both papers when they do not match, by
  * hand: a repair shop billed a rental company 314.00.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  ownBillStopWords,
   paperAmount,
   paperDifferences,
   type OwnPaper,
@@ -89,4 +90,21 @@ test('another amount, another currency, and a payment on one side only', () => {
 test('amounts to the cent, with their thousands', () => {
   assert.equal(paperAmount(1234567n * 10n ** 16n), '12,345.67');
   assert.equal(paperAmount(-5n * 10n ** 16n), '-0.05');
+});
+
+test('every refusal says why, and what to do', () => {
+  const words = (
+    [
+      'billStands',
+      'notIssued',
+      'taxed',
+      'otherCurrency',
+      'noLines',
+      'tooManyLines',
+      'supplierMissing',
+    ] as const
+  ).map((why) => ownBillStopWords(why, 'South', 100));
+  assert.equal(new Set(words).size, 7);
+  assert.match(words[2]!, /for your accountant to say.*in South by hand/u);
+  assert.match(words[5]!, /more than 100 lines/u);
 });

@@ -114,30 +114,6 @@ import {
   type PaymentRunGateway,
   type RepeatingJournalsGateway,
 } from './monthly-books.js';
-import {
-  OWN_BILL_DIGEST,
-  OWN_BILL_KEY,
-  OWN_BILL_STEP,
-  OWN_COMPANIES,
-  OWN_NAMES_STEP,
-  ownBillStopWords,
-  ownNameField,
-  ownRecordField,
-  type OwnBillWords,
-  type OwnCompanyBillsGateway,
-  type OwnNameChange,
-  type OwnNameRow,
-} from './own-company-bills.js';
-import {
-  MOST_OWN_LINES,
-  type OwnBillDraft,
-  type OwnPapersRead,
-} from '../../../packages/postgres-provider/src/own-company-bills.js';
-import {
-  paperDifferences,
-  paperMoney,
-  type OwnPaper,
-} from '../../../packages/canonical-model/src/own-company-bills.js';
 import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
@@ -1430,8 +1406,6 @@ export interface SurfaceRuntimeGateways {
   readonly workPlanDates?: WorkPlanDatesGateway;
   /** MOVE-IN-1: open bills brought in at the start day. */
   readonly openingBills?: OpeningBillsGateway;
-  /** INTERCO-BILL-1: an invoice to one of our own companies as its bill. */
-  readonly ownCompanyBills?: OwnCompanyBillsGateway;
   /** BOOKS-MONTH-1: journals that stand ready again each month. */
   readonly repeatingJournals?: RepeatingJournalsGateway;
   /** BOOKS-MONTH-1: several supplier bills paid with one yes. */
@@ -3078,16 +3052,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       workspaceContext,
       null,
     );
-  if (declaredList && url.searchParams.get(OWN_COMPANIES) === '1')
-    return ownCompaniesPage(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      workspaceContext,
-      null,
-    );
   if (declaredList && url.searchParams.has(ORDER_FROM_LIST))
     return orderFromList(
       view,
@@ -3274,27 +3238,6 @@ async function renderSurfaceRuntimeWithDataInContext(
             ),
           };
       }
-      if (
-        data.status === 'READY' &&
-        legalEntitySelection.length === 1 &&
-        selection.selected.surfaceRole === 'list' &&
-        gateways.ownCompanyBills?.declared(
-          view,
-          binding.query.sourceEntityId,
-        ) &&
-        (await gateways.ownCompanyBills.companies(
-          view,
-          legalEntitySelection[0]!,
-        ))
-      )
-        data = {
-          ...data,
-          ownCompanies: ownCompaniesPath(
-            view,
-            selection.selected,
-            legalEntitySelection,
-          ),
-        };
       if (
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
@@ -3765,13 +3708,6 @@ async function renderSurfaceRuntimeWithDataInContext(
                     data.records[0],
                     company,
                     binding,
-                    selection.surfaces,
-                  )) +
-                  (await ownBillPanel(
-                    view,
-                    gateways,
-                    data.records[0],
-                    company,
                     selection.surfaces,
                   ))
                 : '',
@@ -8642,10 +8578,34 @@ async function bringInBills(
       named.set(key, 'withheld');
       continue;
     }
-    named.set(
-      key,
-      await recordsCalled(view, gateways, partyList, who, company),
-    );
+    // Every page of what the search finds: a second one of exactly this name
+    // may stand on the last.
+    const same: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const found = await recordNames(
+        view,
+        partyList,
+        gateways.queryGateway,
+        [company],
+        cleanOldNumber(who),
+        cursor,
+      );
+      if (found === 'withheld' || !found) {
+        named.set(key, found ?? 'unread');
+        break;
+      }
+      for (const option of found.options)
+        if (foldedName(option.label) === key) same.push(option.recordId);
+      cursor = found.nextCursor;
+      pages += 1;
+      if (cursor && pages === MOST_NAME_PAGES) {
+        named.set(key, 'unread');
+        break;
+      }
+    } while (cursor);
+    if (!named.has(key)) named.set(key, same);
   }
   // Sent once more: what this very form made must not stand in its own way.
   const own = new Set(
@@ -8731,680 +8691,6 @@ async function bringInBills(
   );
 }
 const openingZero = (amount: string) => /^-?0(?:\.0+)?$/u.test(amount);
-
-/** The records of exactly this name. Every page of what the search finds is
- * read: a second one may stand on the last. */
-async function recordsCalled(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  list: PickerListSurface,
-  who: string,
-  company: string,
-): Promise<readonly string[] | 'withheld' | 'unread'> {
-  const key = foldedName(who);
-  const same: string[] = [];
-  let cursor: string | null = null;
-  let pages = 0;
-  do {
-    const found = await recordNames(
-      view,
-      list,
-      gateways.queryGateway,
-      [company],
-      cleanOldNumber(who),
-      cursor,
-    );
-    if (found === 'withheld' || !found) return found ?? 'unread';
-    for (const option of found.options)
-      if (foldedName(option.label) === key) same.push(option.recordId);
-    cursor = found.nextCursor;
-    pages += 1;
-    if (cursor && pages === MOST_NAME_PAGES) return 'unread';
-  } while (cursor);
-  return same;
-}
-
-// ---- INTERCO-BILL-1: the pages of a bill between our own companies ----------
-
-const OWN_PAPER_STATES: Readonly<Record<OwnPaper['state'], string>> = {
-  draft: 'Draft',
-  issued: 'Issued',
-  void: 'Void',
-  removed: 'Removed',
-};
-
-/** "Make the bill in South": a form with one button; the next page is the review. */
-const ownBillButton = (buyer: string): string =>
-  `<form method="post">${buyingHidden(OWN_BILL_STEP, 'review')}<p>This customer is your own company ${escapeHtml(buyer)}. You can make its bill from this invoice. You read it first; it is a draft, and nothing is issued or paid.</p><p><button class="secondary-action">Make the bill in ${escapeHtml(buyer)}</button></p></form>`;
-const ownBillPanelOf = (body: string): string =>
-  `<section class="panel" aria-label="Between your own companies" data-own-bill><h2>Between your own companies</h2>${body}</section>`;
-
-/** Both papers beside each other, and what does not match. */
-function ownPapersPanel(
-  { papers }: OwnPapersRead,
-  names: { readonly seller: string; readonly buyer: string },
-  links: { readonly invoice: string | null; readonly bill: string | null },
-): string {
-  const row = (label: string, paper: OwnPaper, href: string | null) => {
-    const name = `${label}${paper.number ? ` ${paper.number}` : ''}`;
-    const money = (amount: string | null, none: string) =>
-      amount === null ? none : paperMoney(paper.currency, amount);
-    return `<tr><td data-label="Paper">${href && paper.state !== 'removed' ? `<a href="${escapeHtml(href)}">${escapeHtml(name)}</a>` : escapeHtml(name)}</td><td data-label="State">${OWN_PAPER_STATES[paper.state]}</td><td data-label="Amount">${escapeHtml(paperMoney(paper.currency, paper.total))}</td><td data-label="Credited">${escapeHtml(money(paper.credited, 'Not shown to you'))}</td><td data-label="Still owed">${escapeHtml(money(paper.owed, '—'))}</td></tr>`;
-  };
-  const apart = paperDifferences(papers, names.seller, names.buyer);
-  return `<table><thead><tr>${['Paper', 'State', 'Amount', 'Credited', 'Still owed'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${row(`Invoice of ${names.seller}`, papers.invoice, links.invoice)}${row(`Bill in ${names.buyer}`, papers.bill, links.bill)}</tbody></table>${
-    apart.length
-      ? `<div role="alert"><p><strong>These two do not match.</strong></p><ul>${apart.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></div>`
-      : `<p>${papers.invoice.state === 'void' ? 'Neither is owed any more.' : 'The two match.'}</p>`
-  }`;
-}
-
-/** What the bill will be: the engine's own, before the one yes. */
-function ownBillReview(
-  draft: OwnBillDraft,
-  words: OwnBillWords,
-  key: string,
-): string {
-  const { buyer } = words;
-  const { credited, owed } = draft.invoice;
-  const total = paperMoney(draft.currency, draft.total);
-  const some = (amount: string | null) =>
-    amount !== null && !/^0(?:\.0+)?$/u.test(amount);
-  const facts = [
-    ['Company', buyer],
-    ['Supplier', words.supplier],
-    ['Reference', draft.reference],
-    ['Date', draft.date ?? 'None'],
-    ['Due', draft.due ?? 'None'],
-    ...draft.more.map((cell) => [cell.label, words.named(cell)]),
-    ['Total', total],
-  ] as const;
-  // A cell no line has anything in is not shown.
-  const heads = (draft.lines[0]?.cells ?? []).flatMap((cell, at) =>
-    draft.lines.some((line) => line.cells[at]!.value !== null)
-      ? [{ label: cell.label, at }]
-      : [],
-  );
-  const already = [
-    ...(some(credited)
-      ? [
-          `${paperMoney(draft.currency, credited!)} of this invoice is credited already.`,
-        ]
-      : []),
-    ...(owed !== null
-      ? [`${paperMoney(draft.currency, owed)} of it is still owed.`]
-      : []),
-  ];
-  const less =
-    some(credited) ||
-    (owed !== null && paperMoney(draft.currency, owed) !== total);
-  return `<header class="page-header"><h1>Make the bill in ${escapeHtml(buyer)}</h1><p>From ${escapeHtml(words.invoice)} of ${escapeHtml(words.seller)}</p></header><section class="panel" data-confirmation-step="preview" aria-label="The bill"><h2>A draft “${escapeHtml(words.billLabel)}”</h2>${
-    less
-      ? `<p role="alert">${escapeHtml(already.join(' '))} The bill is made for the whole ${escapeHtml(total)}: enter in ${escapeHtml(buyer)} too what was credited or paid.</p>`
-      : ''
-  }<dl>${facts.map(([name, value]) => `<dt>${escapeHtml(name!)}</dt><dd>${escapeHtml(value!)}</dd>`).join('')}</dl><table><thead><tr><th scope="col">Line</th>${heads.map((h) => `<th scope="col">${escapeHtml(h.label)}</th>`).join('')}<th scope="col">Amount</th></tr></thead><tbody>${draft.lines
-    .map(
-      (line, at) =>
-        `<tr><td data-label="Line">${String(at + 1)}</td>${heads.map((h) => `<td data-label="${escapeHtml(h.label)}">${escapeHtml(words.named(line.cells[h.at]!))}</td>`).join('')}<td data-label="Amount">${escapeHtml(paperMoney(draft.currency, line.amount))}</td></tr>`,
-    )
-    .join(
-      '',
-    )}</tbody></table><p>It is a draft in ${escapeHtml(buyer)}: somebody there reads it, chooses its accounts and issues it, as every bill. Nothing is posted or paid now, and no stock moves in either company.</p><p>Goods that went to ${escapeHtml(buyer)} as a move of stock between your companies are owed there already. If this invoice is for them, they would be owed twice: do not make the bill.</p><form method="post">${buyingHidden(OWN_BILL_STEP, 'make')}${buyingHidden(OWN_BILL_KEY, key)}${buyingHidden(OWN_BILL_DIGEST, draft.digest)}<button class="primary-action">Yes, make this draft in ${escapeHtml(buyer)}</button></form><p><a href="${escapeHtml(words.back)}">Back to the invoice</a></p></section>`;
-}
-
-const ownBillMade = (
-  draft: OwnBillDraft,
-  words: Pick<OwnBillWords, 'buyer' | 'back'>,
-  bill: string | null,
-): string =>
-  `<header class="page-header"><h1>The draft stands in ${escapeHtml(words.buyer)}</h1></header><section class="panel" role="status"><p>A draft bill of ${escapeHtml(paperMoney(draft.currency, draft.total))}, with the reference ${escapeHtml(draft.reference)}. It is not issued: somebody in ${escapeHtml(words.buyer)} does that.</p><p>${bill ? `<a href="${escapeHtml(bill)}">Open the draft</a> · ` : ''}<a href="${escapeHtml(words.back)}">Back to the invoice</a></p></section>`;
-
-/** Said in place of a review or a press that made nothing. */
-const ownBillRefused = (
-  buyer: string,
-  said: string,
-  back: string,
-  bill: string | null = null,
-): string =>
-  `<header class="page-header"><h1>Make the bill in ${escapeHtml(buyer)}</h1></header><section class="panel" role="alert" aria-label="What happened"><p>No bill was made now. ${escapeHtml(said)}</p><p>${bill ? `<a href="${escapeHtml(bill)}">Open that bill</a> · ` : ''}<a href="${escapeHtml(back)}">Back to the invoice</a></p></section>`;
-
-/** The pairs of this company that do not match, each with its words. */
-function ownPairsPanel(
-  pairs: readonly {
-    readonly said: readonly string[];
-    readonly invoice: { readonly name: string; readonly href: string | null };
-    readonly bill: { readonly name: string; readonly href: string | null };
-  }[],
-  looked: number,
-  more: boolean,
-): string {
-  const link = ({ name, href }: { name: string; href: string | null }) =>
-    href
-      ? `<a href="${escapeHtml(href)}">${escapeHtml(name)}</a>`
-      : escapeHtml(name);
-  return `<section class="panel" aria-label="Papers that do not match"><h2>Papers that do not match</h2>${
-    pairs.length
-      ? `<ul>${pairs.map((pair) => `<li>${link(pair.invoice)}, ${link(pair.bill)}: ${pair.said.map(escapeHtml).join(' ')}</li>`).join('')}</ul>`
-      : `<p>${looked ? 'Every invoice and its bill match.' : 'No bill was made between your companies yet.'}</p>`
-  }${more ? `<p>Only the last ${String(looked)} were looked at.</p>` : ''}</section>`;
-}
-
-const ownNameTitle = (row: OwnNameRow, here: string) =>
-  `${row.companyName} as a ${row.side} of ${here}${row.kind ? ` (${row.kind})` : ''}`;
-
-function ownNamesForm(
-  here: string,
-  rows: readonly OwnNameRow[],
-  typed: readonly string[] | null,
-  problems: readonly string[],
-  said: string,
-  back: string,
-  pairs = '',
-): string {
-  return `<header class="page-header"><h1>Our own companies</h1><p>${escapeHtml(here)}</p></header>${said ? `<section class="panel" role="status"><p>${escapeHtml(said)}</p></section>` : ''}${
-    problems.length
-      ? `<section class="panel" role="alert" aria-label="What to change"><p>Nothing was changed. Change this first:</p><ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul></section>`
-      : ''
-  }<section class="panel"><p>Say which customer and which supplier of ${escapeHtml(here)} is which of your own companies. Then an invoice to that customer can become its bill there. Type the name as it stands in your list; nothing is guessed. Leave a field empty where there is none.</p>${
-    rows.length
-      ? `<form method="post">${buyingHidden(OWN_NAMES_STEP, 'read')}<div class="form-grid">${rows.map((row, at) => `<label class="field">${escapeHtml(ownNameTitle(row, here))} <input name="${ownNameField(at)}" value="${escapeHtml(typed?.[at] ?? row.name)}" autocomplete="off" maxlength="240"></label>`).join('')}</div><p>For bills in both directions, say it in the other company too.</p><button class="primary-action">Read it</button></form>`
-      : '<p>There is no other company you may do this for.</p>'
-  }<p><a href="${escapeHtml(back)}">Back to the list</a></p></section>${pairs}`;
-}
-
-const ownNamesReview = (
-  here: string,
-  changes: readonly OwnNameChange[],
-  again: string,
-): string =>
-  `<header class="page-header"><h1>Our own companies</h1><p>${escapeHtml(here)}</p></header><section class="panel" data-confirmation-step="preview"><ul>${changes
-    .map(
-      ({ row, record, name }) =>
-        `<li>${escapeHtml(
-          record === null
-            ? `No ${row.side} of ${here} stands for ${row.companyName} any more (it was “${row.name}”).`
-            : `In ${here} the ${row.side} “${name}” is your own company ${row.companyName}${row.record === null ? '' : ` (it was “${row.name}”)`}.`,
-        )}</li>`,
-    )
-    .join(
-      '',
-    )}</ul><p>Nothing is posted, and no earlier paper changes.</p><form method="post">${buyingHidden(OWN_NAMES_STEP, 'name')}${changes.map(({ at, record }) => buyingHidden(ownRecordField(at), record ?? 'none')).join('')}<button class="primary-action">Yes, this is right</button></form><p><a href="${escapeHtml(again)}">Change</a></p></section>`;
-
-const ownCompaniesPath = (
-  view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
-  legalEntitySelection: readonly string[],
-) =>
-  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${OWN_COMPANIES}=1`;
-/** A company of ours by its name, as this person may read it. */
-const companyNamed = async (
-  view: RuntimeViewContract.RequestRuntimeView,
-  surfaces: readonly CompiledSurfaceDefinition[],
-  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
-  entityId: string,
-  company: string,
-) =>
-  (await recordDisplayName(
-    view,
-    surfaces,
-    gateways,
-    `${entityId.split(':')[0]!}:entity.legal_entity`,
-    company,
-    company,
-  )) ?? 'another of your companies';
-
-/**
- * INTERCO-BILL-1: on the page of an invoice to one of our own companies, and
- * of the bill it became: both papers, what does not match, and the button.
- * Nothing at all for whoever may not see both, not even that there is one.
- */
-async function ownBillPanel(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  record: SemanticRecordDto,
-  company: string,
-  surfaces: readonly CompiledSurfaceDefinition[],
-): Promise<string> {
-  const gateway = gateways.ownCompanyBills;
-  if (!gateway) return '';
-  let papers: string;
-  let offer: Awaited<ReturnType<typeof gateway.offer>>;
-  try {
-    papers = await ownPapersBeside(view, gateways, record, company, surfaces);
-    offer = await gateway.offer(view, company, record);
-  } catch {
-    return OWN_PAPERS_UNREAD;
-  }
-  return offer?.issued && !offer.stands
-    ? papers +
-        ownBillPanelOf(
-          ownBillButton(
-            await companyNamed(
-              view,
-              surfaces,
-              gateways,
-              record.entityId,
-              offer.buyer,
-            ),
-          ),
-        )
-    : papers;
-}
-/** Said, and named to nobody: who may not see it is told the same. */
-const OWN_PAPERS_UNREAD = ownBillPanelOf(
-  '<p>What stands between your own companies cannot be shown now. Try again.</p>',
-);
-/** Both papers of the link this record has, for whoever may read both. */
-async function ownPapersBeside(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  record: { readonly entityId: string; readonly recordId: string },
-  company: string,
-  surfaces: readonly CompiledSurfaceDefinition[],
-): Promise<string> {
-  const papers =
-    UUID_PATTERN.test(company) && UUID_PATTERN.test(record.recordId)
-      ? await gateways.ownCompanyBills?.papers(view, company, record)
-      : null;
-  if (!papers) return '';
-  const named = (id: string) =>
-    companyNamed(view, surfaces, gateways, record.entityId, id);
-  const link = (one: {
-    entityId: string;
-    recordId: string;
-    company: string;
-  }) =>
-    one.recordId === record.recordId
-      ? null
-      : recordPageHref(view, surfaces, one, one.company);
-  return ownBillPanelOf(
-    ownPapersPanel(
-      papers,
-      {
-        seller: await named(papers.invoice.company),
-        buyer: await named(papers.bill.company),
-      },
-      { invoice: link(papers.invoice), bill: link(papers.bill) },
-    ),
-  );
-}
-
-/** "Make the bill in South": the review, then the one yes. */
-async function submitOwnBill(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  submission: SurfaceRuntimeSubmission,
-): Promise<SurfaceRuntimeResponse> {
-  const { selected, surfaces, navigation } = selection;
-  const gateway = gateways.ownCompanyBills;
-  const entityId = binding.query.sourceEntityId;
-  const [company, ...others] = legalEntitySelectionForSurface(binding, url);
-  const [recordId, ...more] = url.searchParams.getAll('record');
-  const { [OWN_BILL_KEY]: key = '', [OWN_BILL_DIGEST]: digest = '' } =
-    submission;
-  const step = submission[OWN_BILL_STEP];
-  // The same answer to an address made by hand as to one that is not there.
-  if (
-    !gateway?.declared(view, entityId) ||
-    selected.surfaceRole !== 'record' ||
-    !company ||
-    others.length ||
-    !recordId ||
-    more.length ||
-    !UUID_PATTERN.test(recordId)
-  )
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  if (
-    (step !== 'review' && step !== 'make') ||
-    (step === 'make' &&
-      (!UUID_PATTERN.test(key) || !/^[0-9a-f]{64}$/u.test(digest)))
-  )
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  const record = { entityId, recordId };
-  const context = { view, legalEntitySelection: [company] };
-  const back = surfaceHref(selected, recordId, false, context);
-  const shell = (body: string, statusCode = 200) => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      body,
-      workspaceContext,
-    ),
-  });
-  const pressed =
-    step === 'review'
-      ? await gateway.review(view, company, record)
-      : await gateway.make(view, company, record, key, digest);
-  if (!pressed)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const named = (id: string) =>
-    companyNamed(view, surfaces, gateways, entityId, id);
-  if (pressed.status === 'changed')
-    return shell(
-      ownBillRefused(
-        'your other company',
-        'Something of this invoice changed since you read it. Read it again.',
-        back,
-      ),
-      422,
-    );
-  if (pressed.status === 'stopped') {
-    const buyer = await named(pressed.buyer);
-    return shell(
-      ownBillRefused(
-        buyer,
-        ownBillStopWords(pressed.why, buyer, MOST_OWN_LINES),
-        back,
-        pressed.bill &&
-          recordPageHref(
-            view,
-            surfaces,
-            { entityId: pressed.billEntity, recordId: pressed.bill },
-            pressed.buyer,
-          ),
-      ),
-      422,
-    );
-  }
-  if (pressed.status === 'refused') {
-    if (uncertainFailure(pressed.error)) throw pressed.error;
-    const { sentence } = pressed.error as { sentence?: unknown };
-    return shell(
-      ownBillRefused(
-        await named(pressed.buyer),
-        plainRefusalSentence(pressed.error) ??
-          (typeof sentence === 'string'
-            ? sentence
-            : 'Something changed since you read it. Read it again.'),
-        back,
-      ),
-      422,
-    );
-  }
-  const { draft } = pressed;
-  const buyer = await named(draft.buyer);
-  if (pressed.status === 'made')
-    return shell(
-      ownBillMade(
-        draft,
-        { buyer, back },
-        recordPageHref(
-          view,
-          surfaces,
-          { entityId: draft.billEntity, recordId: draft.billId },
-          draft.buyer,
-        ),
-      ),
-    );
-  // What a line names is told by its name, as this person may read it.
-  const billPage = surfaces.find(
-    (s) =>
-      s.surfaceRole === 'record' &&
-      surfaceSourceEntityId(view, s) === draft.billEntity,
-  );
-  const names = new Map<string, string>();
-  for (const { link, value } of [
-    ...draft.more,
-    ...draft.lines.flatMap((line) => line.cells),
-  ])
-    if (link && value !== null && !names.has(value))
-      names.set(
-        value,
-        (await recordDisplayName(
-          view,
-          surfaces,
-          gateways,
-          link,
-          value,
-          draft.buyer,
-        )) ?? 'Name not shown',
-      );
-  return shell(
-    ownBillReview(
-      draft,
-      {
-        invoice: draft.reference,
-        seller: await named(company),
-        buyer,
-        billLabel: billPage ? entityLabel(billPage) : 'Bill',
-        supplier:
-          (await recordDisplayName(
-            view,
-            surfaces,
-            gateways,
-            draft.supplierEntity,
-            draft.supplier,
-            draft.buyer,
-          )) ?? 'Supplier: name not shown',
-        named: ({ link, value }) =>
-          value === null ? '' : link ? names.get(value)! : value,
-        back,
-      },
-      randomUUID(),
-    ),
-  );
-}
-
-/** "Our own companies": which customer and which supplier is which company. */
-async function ownCompaniesPage(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  submission: SurfaceRuntimeSubmission | null,
-): Promise<SurfaceRuntimeResponse> {
-  const { selected, surfaces, navigation } = selection;
-  const gateway = gateways.ownCompanyBills;
-  const entityId = binding.query.sourceEntityId;
-  const companies = legalEntitySelectionForSurface(binding, url);
-  const company = companies.length === 1 ? companies[0]! : null;
-  const own =
-    company &&
-    selected.surfaceRole === 'list' &&
-    gateway?.declared(view, entityId)
-      ? await gateway.companies(view, company)
-      : null;
-  if (!gateway || !own || !company)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const shell = (body: string, statusCode = 200) => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      body,
-      workspaceContext,
-    ),
-  });
-  const list = surfaceHref(selected, undefined, false, {
-    view,
-    legalEntitySelection: [company],
-  });
-  const again = ownCompaniesPath(view, selected, [company]);
-  const here = await companyNamed(view, surfaces, gateways, entityId, company);
-  const activeSurfaces = surfaces.filter((s) => s.lifecycle === 'active');
-  const rowsNow = async (from: typeof own): Promise<OwnNameRow[]> => {
-    const rows: OwnNameRow[] = [];
-    for (const other of from.others)
-      for (const side of ['customer', 'supplier'] as const) {
-        const kinds = from.entities[side];
-        for (const entity of kinds) {
-          const record =
-            other.named.find((n) => n.side === side && n.entity === entity)
-              ?.record ?? null;
-          rows.push({
-            company: other.company,
-            companyName: await companyNamed(
-              view,
-              surfaces,
-              gateways,
-              entityId,
-              other.company,
-            ),
-            side,
-            entity,
-            kind:
-              kinds.length > 1
-                ? (pickerListSurfaceFor(view, activeSurfaces, entity)?.surface
-                    .label ?? null)
-                : null,
-            record,
-            name:
-              record === null
-                ? ''
-                : ((await recordDisplayName(
-                    view,
-                    surfaces,
-                    gateways,
-                    entity,
-                    record,
-                    company,
-                  )) ?? ''),
-          });
-        }
-      }
-    return rows;
-  };
-  const rows = await rowsNow(own);
-  // The pairs that do not match, for who may read both papers of each.
-  const { pairs, more } = await gateway.pairs(view, company);
-  const called = new Map([
-    [company, here],
-    ...rows.map((row) => [row.company, row.companyName] as const),
-  ]);
-  const paperLink = (
-    one: OwnPapersRead['invoice'],
-    label: string,
-    number: string,
-  ) => ({
-    name: `${label} ${number || '(draft)'}`,
-    href: recordPageHref(view, surfaces, one, one.company),
-  });
-  const apart = pairs.flatMap((pair) => {
-    const seller = called.get(pair.invoice.company) ?? 'another company';
-    const buyer = called.get(pair.bill.company) ?? 'another company';
-    const said = paperDifferences(pair.papers, seller, buyer);
-    return said.length
-      ? [
-          {
-            said,
-            invoice: paperLink(
-              pair.invoice,
-              `Invoice of ${seller}`,
-              pair.papers.invoice.number,
-            ),
-            bill: paperLink(
-              pair.bill,
-              `bill in ${buyer}`,
-              pair.papers.bill.number,
-            ),
-          },
-        ]
-      : [];
-  });
-  const form = (
-    problems: readonly string[] = [],
-    typed: readonly string[] | null = null,
-    said = '',
-    shown = rows,
-  ) =>
-    shell(
-      ownNamesForm(
-        here,
-        shown,
-        typed,
-        problems,
-        said,
-        list,
-        ownPairsPanel(apart, pairs.length, more),
-      ),
-      problems.length ? 422 : 200,
-    );
-  if (!submission) return form();
-  const step = submission[OWN_NAMES_STEP];
-  if (step === 'read') {
-    const typed = rows.map((_, at) =>
-      cleanOldNumber(submission[ownNameField(at)] ?? '').slice(0, 240),
-    );
-    const problems: string[] = [];
-    const changes: OwnNameChange[] = [];
-    for (const [at, row] of rows.entries()) {
-      const name = typed[at]!;
-      const as = `${row.companyName} as a ${row.side}`;
-      if (foldedName(name) === foldedName(row.name)) continue;
-      if (!name) {
-        changes.push({ at, row, record: null, name });
-        continue;
-      }
-      const from = pickerListSurfaceFor(view, activeSurfaces, row.entity);
-      const found = from
-        ? await recordsCalled(view, gateways, from, name, company)
-        : 'withheld';
-      if (found === 'withheld')
-        problems.push(`${as}: you may not see the names, so none can be used.`);
-      else if (found === 'unread')
-        problems.push(`${as}: the names could not all be read. Try again.`);
-      else if (found.length === 0)
-        problems.push(
-          `${as}: nothing is called “${name}”. Type the whole name as it stands in the list.`,
-        );
-      else if (found.length > 1)
-        problems.push(
-          `${as}: ${String(found.length)} are called “${name}”. Give one of them another name first.`,
-        );
-      else changes.push({ at, row, record: found[0]!, name });
-    }
-    if (problems.length) return form(problems, typed);
-    if (!changes.length) return form([], null, 'Nothing is different.');
-    return shell(ownNamesReview(here, changes, again));
-  }
-  if (step !== 'name')
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  const changes = rows.flatMap((row, at) => {
-    const record = submission[ownRecordField(at)];
-    return record === undefined
-      ? []
-      : [
-          {
-            company: row.company,
-            side: row.side,
-            entity: row.entity,
-            record: record === 'none' ? null : record,
-          },
-        ];
-  });
-  if (
-    !changes.length ||
-    changes.some((c) => c.record !== null && !UUID_PATTERN.test(c.record))
-  )
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  try {
-    await gateway.name(view, company, changes);
-  } catch (error) {
-    const why = error instanceof Error ? error.message : '';
-    if (why === 'intercompany.partyTaken')
-      return form([
-        'One of these records stands for another of your companies already. Take it off there first.',
-      ]);
-    if (/^intercompany\.(?:partyUnavailable|unavailable)$/u.test(why))
-      return form([
-        'One of these records or companies is no longer there. Read it again.',
-      ]);
-    throw error;
-  }
-  const after = await gateway.companies(view, company);
-  return form([], null, 'Saved.', after ? await rowsNow(after) : rows);
-}
 
 /** Every row a List's view keeps, up to a bound, with that List's figures. */
 async function listViewRows(
@@ -12436,50 +11722,6 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
-  if (Object.hasOwn(submission, OWN_NAMES_STEP)) {
-    if (!sameOrigin || fragment)
-      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
-    const url = new URL(requestUrl, 'http://surface-runtime.local');
-    return ownCompaniesPage(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      await loadWorkspaceContextBar(
-        view,
-        selection,
-        binding,
-        gateways.queryGateway,
-        legalEntitySelectionForSurface(binding, url),
-        url,
-        entry,
-      ),
-      submission,
-    );
-  }
-  if (Object.hasOwn(submission, OWN_BILL_STEP)) {
-    if (!sameOrigin || fragment)
-      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
-    const url = new URL(requestUrl, 'http://surface-runtime.local');
-    return submitOwnBill(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      await loadWorkspaceContextBar(
-        view,
-        selection,
-        binding,
-        gateways.queryGateway,
-        legalEntitySelectionForSurface(binding, url),
-        url,
-        entry,
-      ),
-      submission,
-    );
-  }
   if (Object.hasOwn(submission, BOOKS_STEP)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
@@ -13753,18 +12995,7 @@ async function submitSurfaceRuntimeIntentInContext(
         ]
           .filter(Boolean)
           .join(' ') || undefined,
-        (freed ? voidDueHtml(freed) : '') +
-          // INTERCO-BILL-1: what no longer matches is read before the yes.
-          (await ownPapersBeside(
-            view,
-            gateways,
-            {
-              entityId: binding.query.sourceEntityId,
-              recordId: submission.recordId ?? '',
-            },
-            company ?? '',
-            selection.surfaces,
-          ).catch(() => OWN_PAPERS_UNREAD)),
+        freed ? voidDueHtml(freed) : '',
         await arrivalFields(),
       );
     } catch (error) {
@@ -15869,9 +15100,6 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.openingBills
       ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
-      : '') +
-    (data.status === 'READY' && data.ownCompanies
-      ? `<p><a class="secondary-action" href="${escapeHtml(data.ownCompanies)}">Our own companies</a></p>`
       : '') +
     (data.status === 'READY' && data.books
       ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>`

@@ -1,8 +1,8 @@
 // postgres-suite: postgres-789 (estimate 110 s)
 /**
- * INTERCO-BILL-1 on PostgreSQL: what stands on both pages after the draft was
+ * INTERCO-BILL-1 on PostgreSQL: what is told of both papers after the draft was
  * made. 314.00 issued: owed on both sides; paid: nothing; a credit of 114.00 is
- * named on both pages until the other company enters its own; a void is told,
+ * named with both papers until the other company enters its own; a void is told,
  * and nothing is undone by itself over there.
  */
 import assert from 'node:assert/strict';
@@ -24,31 +24,43 @@ test(
     withOwnBills('own-company-bills-match', async (w) => {
       const customer = await w.supplier('Quayside');
       const supplier = await w.supplier('Harbour Repairs');
-      await (await w.nameThem(w.shop, 'Quayside', '')).done();
-      await (await w.nameThem(w.rental, '', 'Harbour Repairs')).done();
+      await w.nameThem(w.shop, customer, null);
+      await w.nameThem(w.rental, null, supplier);
       /** The invoice and the draft it became. */
       const both = async () => {
         const invoice = await w.invoiceTo(customer);
-        const done = await w.confirm(
-          invoice.recordId,
-          await w.review(invoice.recordId),
+        w.drafted(
+          await w.confirm(invoice.recordId, await w.review(invoice.recordId)),
         );
-        assert.equal(done.status, 200, done.text.slice(0, 900));
         const bill = (await w.bills()).at(-1)!.id;
         return { ...invoice, bill };
       };
-      /** The same words on the page of each paper. */
+      /** The same words, asked with either paper; none: the two match. */
       const said = async (
         pair: { readonly recordId: string; readonly bill: string },
         ...words: readonly RegExp[]
       ) => {
-        for (const page of [
-          await w.invoicePage(pair.recordId),
-          await w.billPage(pair.bill),
+        for (const both of [
+          await w.papers(INVOICE, pair.recordId, w.shop),
+          await w.papers(BILL, pair.bill, w.rental),
         ]) {
-          assert.equal(page.status, 200, page.text.slice(0, 500));
-          for (const one of words) assert.match(page.text, one);
+          const told = w.told(both)!;
+          if (!words.length) assert.deepEqual(told, []);
+          for (const one of words) assert.match(told.join(' '), one);
         }
+      };
+      /** Total, credited and still owed: of the invoice, then of the bill. */
+      const amounts = async (pair: { readonly recordId: string }) => {
+        const { invoice, bill } = (await w.papers(
+          INVOICE,
+          pair.recordId,
+          w.shop,
+        ))!.papers;
+        return [invoice, bill].map((one) => [
+          Number(one.total),
+          Number(one.credited),
+          Number(one.owed),
+        ]);
       };
 
       const main = await both();
@@ -62,11 +74,11 @@ test(
           0,
           'the two do not come to nothing together',
         );
-        await said(
-          main,
-          /Issued CAD 314\.00 CAD 0\.00 CAD 314\.00/u,
-          /The two match\./u,
-        );
+        await said(main);
+        assert.deepEqual(await amounts(main), [
+          [314, 0, 314],
+          [314, 0, 314],
+        ]);
       });
 
       await t.test(
@@ -84,12 +96,12 @@ test(
             /is still owed CAD 0\.00, and Quayside Rentals still owes CAD 314\.00/u,
           );
           await w.pays(PAYMENT, { supplier }, w.rental, '314', main.bill);
-          await said(main, /The two match\./u);
+          await said(main);
           assert.equal((await w.books(w.rental))['2000'], '0');
         },
       );
 
-      await t.test('a credit of 114.00 is named on both pages', async () => {
+      await t.test('a credit of 114.00 is named with both papers', async () => {
         const pair = await both();
         const credit = await w.creditOf(customer, pair, '114');
         await said(
@@ -107,11 +119,11 @@ test(
           { item: 'Parts sent back', amount: '114' },
         ]);
         await w.use(BILL_CREDIT, theirs.recordId, w.rental, '114', pair.bill);
-        await said(
-          pair,
-          /The two match\./u,
-          /Issued CAD 314\.00 CAD 114\.00 CAD 200\.00/u,
-        );
+        await said(pair);
+        assert.deepEqual(await amounts(pair), [
+          [314, 114, 200],
+          [314, 114, 200],
+        ]);
       });
 
       await t.test(
@@ -126,16 +138,21 @@ test(
           const bill = (await w.bills()).find((b) => b.id === pair.bill)!;
           assert.equal(bill.gone, false, 'it was removed by itself');
           await w.remove(pair.bill);
-          const page = await w.invoicePage(pair.recordId);
-          assert.match(page.text, /Neither is owed any more/u);
-          assert.doesNotMatch(page.text, /Make the bill in/u);
-          const again = await w.review(pair.recordId);
-          assert.match(again.text, /one that was voided makes none/u);
+          await said(pair);
+          assert.deepEqual(await w.offer(pair.recordId), {
+            buyer: w.rental,
+            stands: false,
+            issued: false,
+          });
+          assert.match(
+            w.refusal((await w.review(pair.recordId)).press),
+            /one that was voided makes none/u,
+          );
         },
       );
 
       await t.test(
-        'voided after it was issued: both pages say it',
+        'voided after it was issued: told with both papers',
         async () => {
           const pair = await both();
           await w.issue(BILL, pair.bill, undefined, w.rental);
@@ -158,18 +175,21 @@ test(
         async () => {
           const pair = await both();
           await w.remove(pair.bill);
-          const page = await w.invoicePage(pair.recordId);
-          assert.match(page.text, /was removed in Quayside Rentals/u);
-          assert.match(page.text, /Make the bill in Quayside Rentals/u);
+          await said(pair, /was removed in Quayside Rentals/u);
+          assert.deepEqual(await w.offer(pair.recordId), {
+            buyer: w.rental,
+            stands: false,
+            issued: true,
+          });
           const count = (await w.bills()).length;
-          const done = await w.confirm(
-            pair.recordId,
-            await w.review(pair.recordId),
+          w.drafted(
+            await w.confirm(pair.recordId, await w.review(pair.recordId)),
           );
-          assert.equal(done.status, 200, done.text.slice(0, 900));
           assert.equal((await w.bills()).length, count + 1);
-          const now = await w.invoicePage(pair.recordId);
-          assert.match(now.text, /The two match\./u);
+          assert.deepEqual(
+            w.told(await w.papers(INVOICE, pair.recordId, w.shop)),
+            [],
+          );
           // The one that was removed cannot come back beside it.
           const standing = async () =>
             (

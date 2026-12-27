@@ -1,11 +1,22 @@
 /**
  * INTERCO-BILL-1: two companies of one owner, a repair shop and a rental
- * company, with their books, their customers and suppliers, and the pages as a
- * person meets them. The trades are words of the tests only.
+ * company, with their books, their customers and suppliers, and the engine as an
+ * action, a list or a form of the blocks asks it (RULE ZERO: it has no page). The
+ * trades are words of the tests only.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import {
+  ownBillStopWords,
+  paperDifferences,
+} from '../../packages/canonical-model/src/own-company-bills.js';
+import {
+  MOST_OWN_LINES,
+  type OwnBillDraft,
+  type OwnBillPress,
+} from '../../packages/postgres-provider/src/own-company-bills.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   parsePinnedOperationCatalog,
@@ -16,7 +27,6 @@ import {
   today,
   withMonthlyBooks,
   type MonthlyBooksWorld,
-  type Page,
 } from './monthly-books-world.js';
 import {
   BILL,
@@ -26,7 +36,6 @@ import {
 } from './own-company-bills-design.js';
 
 export { today } from './monthly-books-world.js';
-export type { Page } from './monthly-books-world.js';
 export * from './own-company-bills-design.js';
 
 const id = (kind: string, local: string) => `${NS}:${kind}.${local}`;
@@ -248,47 +257,94 @@ async function ownWorld(w: MonthlyBooksWorld) {
     for (const one of rows) await press(`${BILL}_lines`, one.id, 'archive');
     await press(BILL, bill, 'archive');
   };
-  /** The fields of the form that holds this step. */
-  const formOf = (page: Page, step: string) => {
-    const form = [
-      ...page.html.matchAll(/<form method="post">[\s\S]*?<\/form>/gu),
-    ]
-      .map(([html]) => html)
-      .find((html) => html.includes(`value="${step}"`));
-    assert.ok(form, `no form “${step}”: ${page.text.slice(0, 900)}`);
-    return Object.fromEntries(
-      [...form.matchAll(/<input[^>]*>/gu)].map(([tag]) => {
-        const of = (name: string) =>
-          new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1] ?? '';
-        return [of('name'), of('value')];
-      }),
+  const own = app.runtime.ownCompanyBills;
+  const as = <T>(ask: (view: RequestRuntimeView) => Promise<T>): Promise<T> =>
+    app.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      ask,
+    );
+  const of = (type: string, recordId: string) => ({
+    entityId: id('entity', type),
+    recordId,
+  });
+  const offer = (recordId: string, at = shop, type = INVOICE) =>
+    as((view) => own.offer(view, at, of(type, recordId)));
+  /** What a person reads before the yes; the key is the one of their form. */
+  const review = async (recordId: string, at = shop, type = INVOICE) => ({
+    key: randomUUID(),
+    press: await as((view) => own.review(view, at, of(type, recordId))),
+  });
+  type Read = Awaited<ReturnType<typeof review>>;
+  const drafted = (press: OwnBillPress | null): OwnBillDraft => {
+    assert.ok(
+      press?.status === 'ready' || press?.status === 'made',
+      JSON.stringify(press),
+    );
+    return press.draft;
+  };
+  /** The yes to what was read. */
+  const confirm = (
+    recordId: string,
+    read: Read,
+    at = shop,
+    type = INVOICE,
+    digest = drafted(read.press).digest,
+  ) => as((view) => own.make(view, at, of(type, recordId), read.key, digest));
+  /** Why it was refused, in the words a person reads. */
+  const refusal = (press: OwnBillPress | null): string => {
+    assert.equal(press?.status, 'stopped', JSON.stringify(press));
+    const stopped = press as Extract<OwnBillPress, { status: 'stopped' }>;
+    return ownBillStopWords(
+      stopped.why,
+      stopped.buyer === rental ? 'Quayside Rentals' : shopName,
+      MOST_OWN_LINES,
     );
   };
-  const url = (local: string, recordId: string, at: string) =>
-    w.recordUrl(local, recordId, {}, at);
-  const invoicePage = (recordId: string, at = shop) =>
-    w.visit(url(INVOICE, recordId, at));
-  const review = (recordId: string, at = shop) =>
-    w.visit(url(INVOICE, recordId, at), { ownBillStep: 'review' });
-  const confirm = (recordId: string, read: Page, over = {}, at = shop) =>
-    w.visit(url(INVOICE, recordId, at), { ...formOf(read, 'make'), ...over });
-  const namesUrl = (at: string) =>
-    w.listUrl(INVOICE, { ownCompanies: '1' }, at);
-  /** Types the two names on “Our own companies” and confirms them. */
-  const nameThem = async (at: string, customer: string, supplier: string) => {
-    const read = await w.visit(namesUrl(at), {
-      ownNamesStep: 'read',
-      ownName_0: customer,
-      ownName_1: supplier,
-    });
-    return { read, done: () => w.visit(namesUrl(at), formOf(read, 'name')) };
+  /** Both papers, asked with either of them. */
+  const papers = (type: string, recordId: string, at: string) =>
+    as((view) => own.papers(view, at, of(type, recordId)));
+  /** What a person of this company is told: what does not match, in words. */
+  const told = (read: Awaited<ReturnType<typeof papers>>): string[] | null => {
+    const called = (company: string) =>
+      company === rental ? 'Quayside Rentals' : shopName;
+    return read
+      ? paperDifferences(
+          read.papers,
+          called(read.invoice.company),
+          called(read.bill.company),
+        )
+      : null;
   };
+  /** The person's yes to who is who: null stands for nobody. */
+  const nameThem = (
+    at: string,
+    customer: string | null,
+    supplier: string | null,
+    company = at === shop ? rental : shop,
+  ) =>
+    as((view) =>
+      own.name(
+        view,
+        at,
+        (
+          [
+            ['customer', customer],
+            ['supplier', supplier],
+          ] as const
+        ).map(([side, record]) => ({
+          company,
+          side,
+          entity: id('entity', 'party'),
+          record,
+        })),
+      ),
+    );
   /** Every bill made in the rental company, with its lines. */
-  const bills = async () => {
-    const head = w.table(id('entity', BILL));
-    const line = w.table(id('entity', `${BILL}_lines`));
+  const bills = async (type = BILL) => {
+    const head = w.table(id('entity', type));
+    const line = w.table(id('entity', `${type}_lines`));
     const f = (t: typeof head, local: string) =>
-      `x.${t.column(id('field', `${BILL}_${local}`))}`;
+      `x.${t.column(id('field', `${type}_${local}`))}`;
     const { rows } = await pool.query<{
       id: string;
       name: string;
@@ -299,10 +355,10 @@ async function ownWorld(w: MonthlyBooksWorld) {
       lines: string[];
     }>(
       `SELECT x.record_id AS id, ${f(head, 'name')} AS name, ${f(head, 'document_date')}::text AS date,
-              x.${head.column(id('relation', `${BILL}_supplier`))} AS supplier, x.archived_at IS NOT NULL AS gone,
-              split_part(x.${head.column(id('derived_state_field', `machine.${BILL}`))}, '${BILL}_', 2) AS state,
+              x.${head.column(id('relation', `${type}_supplier`))} AS supplier, x.archived_at IS NOT NULL AS gone,
+              split_part(x.${head.column(id('derived_state_field', `machine.${type}`))}, '${type}_', 2) AS state,
               (SELECT array_agg(${f(line, 'lines_item')} || ' ' || ${f(line, 'lines_amount')}::numeric(18,2) ORDER BY ${f(line, 'lines_line_number')})
-                 FROM ${line.name} x WHERE x.${line.column(id('relation', `${BILL}_lines_parent`))} = h.id) AS lines
+                 FROM ${line.name} x WHERE x.${line.column(id('relation', `${type}_lines_parent`))} = h.id) AS lines
          FROM (SELECT record_id AS id FROM ${head.name}) h JOIN ${head.name} x ON x.record_id = h.id
         LEFT JOIN platform.intercompany_bills k ON k.bill_record_id = h.id
         WHERE x.legal_entity_id = $1 ORDER BY k.made_at, 2`,
@@ -372,7 +428,6 @@ async function ownWorld(w: MonthlyBooksWorld) {
     shopName,
     rentalName: 'Quayside Rentals',
     id,
-    url,
     paper,
     pays,
     use,
@@ -381,12 +436,16 @@ async function ownWorld(w: MonthlyBooksWorld) {
     register,
     company,
     succeeded,
-    formOf,
-    invoicePage,
-    billPage: (recordId: string) => w.visit(url(BILL, recordId, rental)),
+    as,
+    offer,
     review,
+    drafted,
     confirm,
-    namesUrl,
+    refusal,
+    papers,
+    told,
+    pairs: (at: string) => as((view) => own.pairs(view, at)),
+    companies: (at: string) => as((view) => own.companies(view, at)),
     nameThem,
     bills,
     worksOnlyIn,

@@ -219,6 +219,7 @@ test('the approver reads what comes, what never happens by itself, and what stay
     /never issued, posted or paid by itself, and no stock moves/u,
     /it copies “Item” into “Item”/u,
     /no permission is added/u,
+    /shows nothing by itself yet/u,
   ])
     assert.match(sentence!, words);
   assert.match(
@@ -228,17 +229,23 @@ test('the approver reads what comes, what never happens by itself, and what stay
   assert.deepEqual(ownCompanyBillsSentences(to, to), []);
 });
 
-test('it is closed where people sign in, by its kind and by its pages', () => {
+test('it is closed where people sign in; the engine is wired to no page', () => {
   assert.ok(
     STAFF_KINDS_AFTER_OWN_REVIEW.includes('declareOwnCompanyBills'),
     'the kind is open in the real sign-in',
   );
-  assert.ok(
-    !readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8').includes(
-      'ownCompanyBills',
-    ),
-    'the pages are composed for the sign-in',
-  );
+  for (const file of [
+    'apps/api/src/pilot-composition-root.ts',
+    'apps/api/src/composition-root.ts',
+    'apps/web/src/surface-runtime.ts',
+    'apps/web/src/component-registry.ts',
+  ])
+    assert.ok(
+      !/ownCompany(?:Bills|ies)|own-company-bills/u.test(
+        readFileSync(file, 'utf8'),
+      ),
+      `${file} has a private wire to the engine`,
+    );
 });
 
 test('the form and the assistant propose the same change', async () => {

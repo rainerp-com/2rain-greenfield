@@ -6,8 +6,12 @@
  * of it is one transaction. The review a person reads is that very press, undone.
  *
  * Whoever may not read the invoice whole, or may not make and read such a bill in
- * the other company, gets `null` from every function here: the pages then show
+ * the other company, gets `null` from every function here: whoever asks then says
  * nothing at all, and nobody learns that there is another company.
+ *
+ * RULE ZERO: no page and no block is known here. `review` and `make` are one
+ * action (what is read before the yes, its digest, its refusals); `papers`,
+ * `pairs` and `companies` are what is known, for the shared catalogues.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -15,6 +19,7 @@ import type { Pool, PoolClient } from 'pg';
 import {
   boundOwnCompanyBills,
   type BoundOwnCompanyBill,
+  type OwnBillStop,
   type OwnPaper,
   type ShownCell,
   type OwnPapers,
@@ -60,7 +65,7 @@ import {
   holdBusinessWriteFence,
 } from './write-fence.js';
 
-/** Links one page looks at, the last made first. */
+/** Links one read looks at, the last made first. */
 export const MOST_OWN_PAIRS = 200;
 /** Lines one press makes: each is a write of its own in one transaction. */
 export const MOST_OWN_LINES = 100;
@@ -88,14 +93,6 @@ interface Facts {
   readonly requestKey: string | null;
   readonly standing: boolean;
 }
-export type OwnBillStop =
-  | 'billStands'
-  | 'notIssued'
-  | 'taxed'
-  | 'otherCurrency'
-  | 'noLines'
-  | 'tooManyLines'
-  | 'supplierMissing';
 const stopOf = (facts: Facts): OwnBillStop | null =>
   facts.standing
     ? 'billStands'
@@ -113,7 +110,7 @@ const stopOf = (facts: Facts): OwnBillStop | null =>
                 ? 'supplierMissing'
                 : null;
 
-/** What the button of an invoice's page needs. */
+/** Whether this invoice can become a bill now, and where. */
 export interface OwnBillOffer {
   readonly buyer: string;
   readonly stands: boolean;
@@ -906,7 +903,7 @@ export function ownCompanyBills(
     declared: (view: RequestRuntimeView, entityId: string): boolean =>
       partsOf(view).some((one) => one.invoiceEntityId === entityId),
 
-    /** What the invoice's page may offer; null: nothing is said at all. */
+    /** What may be offered on this invoice; null: nothing is said at all. */
     async offer(
       view: RequestRuntimeView,
       company: string,
@@ -994,7 +991,7 @@ export function ownCompanyBills(
       }
     },
 
-    /** Both papers of a link, from the page of either; null: say nothing. */
+    /** Both papers of a link, asked with either; null: say nothing. */
     async papers(
       view: RequestRuntimeView,
       company: string,
@@ -1017,7 +1014,7 @@ export function ownCompanyBills(
     },
 
     /** The last links of this company, on either side, and whether there are
-     * more than one page looks at. */
+     * more than one read looks at. */
     async pairs(
       view: RequestRuntimeView,
       company: string,
@@ -1038,7 +1035,7 @@ export function ownCompanyBills(
     },
 
     /**
-     * For a page that adds companies up: what the linked papers of one pair
+     * For whatever adds companies up: what the linked papers of one pair
      * still owe at the end of a day, by the open items of that very day (never
      * by what stands now). `owedToSeller` stands on the seller's receivables,
      * `owedByBuyer` on the buyer's payables: the smaller of the two is what one

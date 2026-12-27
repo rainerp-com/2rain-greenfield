@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 
 import {
+  draftLinkedDocument,
   draftSettlement,
   draftSupplierSettlement,
 } from '../../packages/customization/src/index.js';
@@ -104,10 +105,64 @@ const worksOut: Step = {
       },
     ]),
 };
+/**
+ * RULE ZERO, point 11: a pair of types a company made up in Customize, in
+ * another trade and with its own words. No code names either of them.
+ */
+export const BERTH = 'custom_berth_charge';
+export const HARBOUR_COST = 'custom_harbour_cost';
+const madeUp: readonly Step[] = [
+  {
+    name: 'Berths and what they charge',
+    draft: (authored) =>
+      draftLinkedDocument(
+        authored,
+        entity('location'),
+        'Berth stay',
+        'exactDecimal',
+        {
+          linesLabel: 'Nights',
+          valueLabel: 'Metres',
+          columns: [
+            { label: 'A metre', format: 'money' },
+            { label: 'Fee', format: 'money' },
+          ],
+          headerReference: { target: entity('party'), label: 'Skipper' },
+          reference: { target: entity('item'), label: 'Berth' },
+          stock: 'demandAndTakeWithCost',
+          invoice: { label: 'Berth charge', amountLabel: 'Fee', prefix: 'BC' },
+        } as never,
+      ),
+  },
+  {
+    name: 'Harbour costs',
+    draft: (authored) =>
+      draftSupplierSettlement(authored, 'Harbour cost', {
+        target: entity('party'),
+        prefix: 'HC',
+        paymentLabel: 'Harbour payment',
+        paymentPrefix: 'HP',
+        applicationLabel: 'Harbour payment use',
+      }),
+  },
+];
 export const OWN_BILL_STEPS: readonly Step[] = [
   ...BEFORE_OWN_BILLS,
+  ...madeUp,
   worksOut,
   { name: 'Bills between own companies', draft: () => becomesBill() },
+  {
+    name: 'Berth charges become harbour costs',
+    draft: () => ({
+      kind: 'declareOwnCompanyBills',
+      invoice: entity(BERTH),
+      bill: entity(HARBOUR_COST),
+      cells: [
+        `${field(`${BERTH}_lines_item`)} ${field(`${HARBOUR_COST}_lines_item`)}`,
+      ],
+      show: true,
+    }),
+  },
 ];
 const made = new Map<readonly Step[], ReturnType<typeof composeSteps>>();
 export function ownBillsDesign(steps = OWN_BILL_STEPS) {

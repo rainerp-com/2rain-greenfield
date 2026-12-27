@@ -6,12 +6,15 @@ import { active, rows, target } from './record-fact.js';
 /**
  * INTERCO-BILL-1: an invoice to one of your own companies becomes a draft bill
  * there. One entry says which bill type an invoice type becomes, and which
- * cells of a line are copied. A company without the entry has no such page, and
+ * cells of a line are copied. A company without the entry has nothing of it, and
  * its release keeps every byte it had. Nothing here posts, sends, gives a right
- * or guesses which customer is a company: people name that in the app.
+ * or guesses which customer is a company: a person says that.
+ *
+ * RULE ZERO: this is the engine alone. It knows no page, list or button; what it
+ * can do and what it knows are for the shared catalogues to offer to them.
  */
 
-/** A lower runtime does not know the key and would show none of the pages. */
+/** A lower runtime does not know the key and would do nothing with it. */
 export const OWN_COMPANY_BILLS_OPERATION_READER = 268;
 
 export interface CopiedCell {
@@ -57,12 +60,12 @@ interface PaperDates {
   readonly documentDateFieldId: string;
   readonly dueDateFieldId?: string;
 }
-/** An entry with what its pages need of the design: rides the surface manifest. */
+/** An entry with what its reads need of the design: rides the surface manifest. */
 export interface BoundOwnCompanyBill extends OwnCompanyBill {
   readonly invoiceDates: PaperDates;
   readonly billDates: PaperDates;
-  /** Every other cell of the bill and of its lines, for the page that shows
-   * the draft as it stands, with what the design itself filled in. */
+  /** Every other cell of the bill and of its lines, for the review of the
+   * draft as it stands, with what the design itself filled in. */
   readonly billCells: {
     readonly head: readonly ShownCell[];
     readonly line: readonly ShownCell[];
@@ -85,7 +88,7 @@ const datesOf = (item: Row | undefined): PaperDates => ({
     dueDateFieldId: String(item.dueDateFieldId),
   }),
 });
-/** What the page shows of a bill beside what it names itself. A total that is
+/** What the review says of a bill beside what it names itself. A total that is
  * worked out when it is read stands in no draft. */
 function shownCells(def: unknown, billEntityId: string) {
   const bill = itemOf(def, billEntityId)!;
@@ -169,7 +172,7 @@ export const bindOwnCompanyBills = (def: unknown) => ({
     billCells: shownCells(def, one.billEntityId),
   })),
 });
-/** The entries of the pinned release, for a page. */
+/** The entries of the pinned release. */
 export const boundOwnCompanyBills = (
   surfacePayload: unknown,
 ): readonly BoundOwnCompanyBill[] =>
@@ -245,7 +248,6 @@ function fits(from: Row, to: Row): boolean {
 const papers = (def: unknown, direction: 'receivable' | 'payable') =>
   rows(def, 'openItems').filter(
     (item) =>
-      /:entity\.custom_/u.test(String(item.entityId)) &&
       active(rows(def, 'entities').find((e) => e.entityId === item.entityId)) &&
       item.direction === direction &&
       item.side === 'debit' &&
@@ -441,6 +443,33 @@ export function ownCompanyBillsProblem(
   return null;
 }
 
+// ---- Why an invoice makes no bill ---------------------------------------------
+
+export type OwnBillStop =
+  | 'billStands'
+  | 'notIssued'
+  | 'taxed'
+  | 'otherCurrency'
+  | 'noLines'
+  | 'tooManyLines'
+  | 'supplierMissing';
+/** The refusal in words, and the way out. */
+export const ownBillStopWords = (
+  why: OwnBillStop,
+  buyer: string,
+  most: number,
+): string =>
+  ({
+    billStands: `This invoice has its bill in ${buyer} already. It is made once.`,
+    notIssued:
+      'Only an issued invoice becomes a bill. Issue it first; one that was voided makes none.',
+    taxed: `This invoice was worked out for tax, or one of the two companies is registered for sales tax. How tax between your own companies is treated is for your accountant to say, so no bill is made. Enter the bill in ${buyer} by hand.`,
+    otherCurrency: `This invoice is in another currency than the books of the two companies. Nothing is converted, so no bill is made. Enter the bill in ${buyer} by hand.`,
+    noLines: `This invoice has no lines to copy. Enter the bill in ${buyer} by hand.`,
+    tooManyLines: `This invoice has more than ${String(most)} lines, more than one press copies. Enter the bill in ${buyer} by hand.`,
+    supplierMissing: `Nobody has said yet which supplier in ${buyer} stands for this company, so no bill is made.`,
+  })[why];
+
 // ---- The two papers beside each other ----------------------------------------
 
 /** One paper as it stands now; amounts are exact decimals. */
@@ -479,7 +508,7 @@ export const paperMoney = (currency: string, amount: string): string =>
 
 /**
  * What does not match between an invoice and the bill it became, and what a
- * person can do about it. The same words stand on both pages; nothing is done
+ * person can do about it. The same words hold for both papers; nothing is done
  * by itself in either company. An empty list: they agree.
  */
 export function paperDifferences(
