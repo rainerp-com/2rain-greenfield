@@ -238,7 +238,27 @@ test(
             });
             assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
           };
+          // What the customer's page asks first: with any other word it stops.
+          const status = async () =>
+            (
+              await reader.query<{ status: string }>(
+                "SELECT platform.contact_signature_context($1,$2,$3,$4,$5)->>'status' AS status",
+                [
+                  tenantId,
+                  environmentId,
+                  digest(handle),
+                  f.realm.generation,
+                  invitation.claims.grant,
+                ],
+              )
+            ).rows[0]!.status;
+          assert.equal(
+            await status(),
+            'open',
+            'the page of the customer lets nobody sign what the desk sent',
+          );
           await priced('300');
+          assert.equal(await status(), 'changed');
           assert.equal(
             await signed(handle, invitation.claims.grant, 'Morgan Ellison'),
             null,

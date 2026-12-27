@@ -206,7 +206,7 @@
     },
     {
       "name": "cancelled-asks-a-signature",
-      "file": "db/migrations/0371_cancelled_asks.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "claim": "The page of a customer asks for no signature on a cancelled record.",
       "original": "CASE WHEN o.status='open' AND NOT EXISTS",
       "replacement": "CASE WHEN false AND NOT EXISTS",

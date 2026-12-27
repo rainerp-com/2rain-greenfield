@@ -874,6 +874,32 @@ DECLARE s platform.contact_sessions; g platform.contact_grants; o platform.signa
   UPDATE platform.signature_obligations SET status='complete' WHERE obligation_id=o.obligation_id;
   RETURN QUERY SELECT outcome_key,encode(sha256(receipt),'hex'),proposed->>'occurredAt'; END $$;
 
+-- 0371's page of a signature, by the same check as the signature itself (BATCH-281):
+-- what a role sent by the tick is open, and changed once the record is another.
+CREATE OR REPLACE FUNCTION platform.contact_signature_context(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE s platform.contact_sessions; g platform.contact_grants; o platform.signature_obligations; observed timestamptz;
+  link jsonb; slot jsonb; signer jsonb; BEGIN
+  SELECT * INTO s FROM platform.contact_sessions x WHERE (x.tenant_id,x.environment_id,x.handle_digest)=(t,e,handle);
+  IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN NULL; END IF;
+  g:=platform.contact_live_grant(s.grant_id,epoch);
+  observed:=platform.staff_observed_time();
+  IF g.grant_id IS NULL OR g.obligation_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN RETURN NULL; END IF;
+  SELECT * INTO o FROM platform.signature_obligations x WHERE x.obligation_id=g.obligation_id;
+  SELECT value INTO link FROM jsonb_array_elements(platform.document_app(t,e,g.release_id)->'customerLinks') WHERE value->>'definitionId'=g.definition_id;
+  slot:=platform.signature_slot(platform.document_app(t,e,g.release_id),o.field_id);
+  SELECT value INTO signer FROM jsonb_array_elements(slot->'signers') WHERE value->>'position'=link #>> '{purpose,position}';
+  RETURN jsonb_build_object('grantId',g.grant_id::text,'obligationId',o.obligation_id::text,'pointerRevision',o.pointer_revision,
+    'position',(link #>> '{purpose,position}')::int,'versionId',o.version_id::text,'pdfSha256',o.digest,'consentDigest',o.consent_digest,
+    'status',CASE WHEN o.status='open' AND NOT EXISTS(SELECT FROM platform.document_versions v
+      WHERE (v.tenant_id,v.environment_id,v.owner_scope,v.entity_id,v.record_id,v.version_id,v.digest)=
+        (g.tenant_id,g.environment_id,g.company_id::text,g.entity_id,g.record_id,g.version_id,g.digest)
+        AND (platform.document_generated_allowed(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true)
+          OR (platform.paper_sender(g.company_id::text,g.entity_id)
+            AND platform.document_paper_by_tick(v.generated_source,v.release_id,g.company_id::text,g.entity_id,g.record_id,true))))
+      THEN 'changed' ELSE o.status END,'consent',slot->'consent','slotLabel',slot->>'label','signerLabel',signer->>'label',
+    'capacityLabel',signer->>'capacityLabel'); END $$;
+
 -- The email of a paper by the tick is an action of its own, `<action>.send_paper`,
 -- so the history says by which right it went. This one reads both endings, and
 -- every step of an email asks it: what 0284's entry says of the action, and which
