@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/STAGE-BILLS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money. No new role, permission, ledger role, account or tax rule. No question is open. Design read (`origin/claude/review-STAGE-BILLS-1`): REVISE at b9d0f089a, eight rulings, answered below.
+Branch `packet/STAGE-BILLS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money. No new role, permission, ledger role, account or tax rule. No question is open. Design read (`origin/claude/review-STAGE-BILLS-1`): REVISE at b9d0f089a, eight rulings, answered below. Code read (6f3ab1aa9): REVISE at bf8a085d1, six points, all cured as it says; the cures wait to be read.
 
 ## What an owner gets
 **1. The block** “When this stage is reached, prepare the bill” (Customize): a record type, one of its actions, and optionally the action that leads back. Whoever confirms the action reads on the same page what will be billed; the draft is made in that one yes; nothing is issued or sent. It writes one ordinary step for each bill button the type has, charges first. No second way to bill: the buttons for taken parts and clocked time may now be such a step too.
@@ -20,8 +20,16 @@ Branch `packet/STAGE-BILLS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money
 
 **Undo** takes off what the press drafted, and the draft when nothing else stands on it. A line of somebody else stays; what another press put there since is said; issued: refused by its number; issued and void since: goes back. **By a person on the page only:** an automation, a file or the assistant that presses this action is refused, and the change says so before it is saved.
 
+## The six points of the code read
+1. **Several units.** Issue asks for a total over every record a line names, so 540.00 of rent for two pumps is not issued beside 200.00 agreed. The way out: remove that draft; the total is then billed by itself.
+2. **Credit limit** by the marks as they will stand: 300.00, work 314.00, agreed 150.00. Removing the total, making it an extra, or making covered work an extra is asked again; writing the total on an open job is not refused.
+3. **Deposit** only on a button that names its stages; otherwise Customize says so.
+4. **0.00 agreed** covers by itself, so such a job can be filed; an empty total does not.
+5. **Undo:** the bill's number only to who may read bills; a bill that is void or credited in full stops nothing, also when its work is not billed again.
+6. **Taken parts that wait** stand in “Ready to bill” and in the words of a closing action.
+
 ## Doors and numbers
-`docgen-bill.ts`, `docgen-time.ts`, `billing-generate.ts` (`CHARGE_STOPS`), `billed-stands.ts`, Issue (`open-item-capability-executor.ts`), `docgen-open-drafts.ts` (one bill with rent drafted before), `press-steps.ts`, `step-locks.ts`, `record-follows-host.ts`, `unbilled-lines-read.ts`, `credit-exposure.ts`, `parts-out.ts`, `module-runtime-interpreter.ts` (the second total). New: `bill-rules.ts`, `bill-rules-read.ts`, `bill-rules-draft.ts`.
+`docgen-bill.ts`, `docgen-time.ts`, `billing-generate.ts` (`CHARGE_STOPS`), `billed-stands.ts`, Issue (`open-item-capability-executor.ts`), `docgen-open-drafts.ts` (one bill with rent drafted before), `press-steps.ts`, `step-locks.ts`, `record-follows-host.ts`, `unbilled-lines-read.ts`, `credit-exposure.ts`, `parts-out.ts`, `credit-limit-kept.ts`, `module-runtime-interpreter.ts` (the second total). New: `bill-rules.ts`, `bill-rules-read.ts`, `bill-rules-draft.ts`.
 Migration **0348**: `bookings_of_records` (one word, no booking told), `open_item_supplied_by_receipt`, and `staff_member_closed_part` and `staff_part_waits` from 0347 whole plus `kind=rules`, closed in the real sign-in. Readers: operation 256, surface 257. All provisional.
 
 ## Meets
@@ -35,8 +43,8 @@ Migration **0348**: `bookings_of_records` (one word, no booking told), `open_ite
 4. A hire with “Freight back” 60.00 that waits until all is back: “Bill extras” names it as waiting; return the unit and close: rent and 60.00 on one bill.
 5. A project with a deposit of 1,000.00 and sections of 4,000.00 and 6,000.00: finish both: 400.00 and 600.00 come off.
 
-## Controls (`test/evidence/STAGE-BILLS-1.expected-red.json`, 19)
-`sb-`: total-stands-for-its-work, total-stands-for-the-rent, covered-draft-not-issued, billed-before-the-total, one-total, mark-held, never-billed, difference-once, own-price-no-difference, waits, several-units, deposit-only-taken-up, deposit-never-over, one-order-of-keys, undo-of-an-issued-bill, undo-keeps-the-others, limit-counts-the-total, closed-in-sign-in, closed-in-sql. Each was red for its reason and restored in the lane.
+## Controls (`test/evidence/STAGE-BILLS-1.expected-red.json`, 22)
+`sb-`: total-stands-for-its-work, total-stands-for-the-rent, covered-draft-not-issued, billed-before-the-total, one-total, mark-held, never-billed, difference-once, own-price-no-difference, waits, several-units, deposit-only-taken-up, deposit-never-over, one-order-of-keys, undo-of-an-issued-bill, undo-keeps-the-others, limit-counts-the-total, closed-in-sign-in, closed-in-sql, several-units-one-total, limit-asks-a-changed-mark, undo-names-no-number. Each was red for its reason and restored in the lane.
 22 older ones that change the two staff functions point at 0348, `bst-agreed-price-only-typed` at the new line. Deleted: `batch-262-bill-taken-as-step` (it guarded that taken parts are no step; now they are); its test stays, with the new answer.
 
 ## Gates
@@ -53,5 +61,7 @@ Run in the lane. Product code last changed at 7ceabdc733.
 - A record without a customer: the action goes on and says that nobody is named to bill.
 
 ## Filed
+- From the code read, no round: a bill step of an older design joins an open rent draft (same cents, one draft instead of two); a total in another table than the one the credit limit adds up is not seen by the limit; a share drafted by hand up to 90 % is lowered to the stage's percent, and the review shows it; an option marked later does not stop a draft that stands already.
+- For the join: LINES-MOVE-1 and LINES-FOLLOW-1 must ask `standingOf` before a covered line or a total moves; 277 and 278 state the staff functions from the last text and take new numbers.
 - An agreed total covers its own record only, not a linked one, and not what “Collect” takes; Customize and the approver's text say so.
 - An option added later to the marked choice counts as an ordinary line until the owner says otherwise.
