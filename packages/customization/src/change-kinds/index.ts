@@ -126,8 +126,8 @@ export const CHANGE_KINDS = Object.freeze([
   followerKind,
   linkLaterKind,
   clockStartKind,
-  resultMarkKind,
   ownCompanyBillsKind,
+  resultMarkKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

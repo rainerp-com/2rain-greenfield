@@ -46,6 +46,7 @@ import {
   draftResourceRowsRevision,
   draftResourceStatusChange,
   draftSettlement,
+  draftSupplierSettlement,
   LINE_CREDIT_LEFT_OUT,
   draftSlotExchange,
   draftSlotPeriod,
@@ -1634,6 +1635,31 @@ part(
     kind: 'declareOpenItemCarryIn',
     entity: entity(BILL),
     dueDateField: 'new',
+  },
+  { needs: ['posting'] },
+);
+part(
+  'owed.ownCompanies',
+  'A bill to one of our own companies is made there',
+  'declareOwnCompanyBills',
+  {
+    kind: 'changeSet',
+    patches: [
+      ...(draftSupplierSettlement(companyAuthored(), 'Office bill', {
+        target: PARTY,
+        prefix: 'OB',
+        paymentLabel: 'Office payment',
+        paymentPrefix: 'OP',
+        applicationLabel: 'Office payment use',
+      })?.patches ?? []),
+      {
+        kind: 'declareOwnCompanyBills',
+        invoice: entity(BILL),
+        bill: entity('custom_office_bill'),
+        cells: [],
+        show: true,
+      },
+    ],
   },
   { needs: ['posting'] },
 );

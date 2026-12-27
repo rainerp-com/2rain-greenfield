@@ -196,8 +196,9 @@ export interface OwnCompanyNames {
 }
 export interface OwnCompanies {
   /** The record types to name: whom the invoices, and the bills, are with. */
-  readonly customerEntities: readonly string[];
-  readonly supplierEntities: readonly string[];
+  readonly entities: Readonly<
+    Record<'customer' | 'supplier', readonly string[]>
+  >;
   readonly others: readonly OwnCompanyNames[];
 }
 export interface OwnCompanyChange {
@@ -1123,8 +1124,10 @@ export function ownCompanyBills(
         ...new Set(ids.map(partyOf).filter((id) => id !== undefined)),
       ];
       return {
-        customerEntities: each(parts.map((one) => one.invoiceEntityId)),
-        supplierEntities: each(parts.map((one) => one.billEntityId)),
+        entities: {
+          customer: each(parts.map((one) => one.invoiceEntityId)),
+          supplier: each(parts.map((one) => one.billEntityId)),
+        },
         others,
       };
     },
