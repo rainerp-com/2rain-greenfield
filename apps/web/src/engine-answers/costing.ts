@@ -27,8 +27,13 @@ import {
 } from '../record-invoiced.js';
 import { orderedWords } from '../record-ordered.js';
 
-import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+import type { ledgerCostObjectCatalog } from '../../../../packages/canonical-model/src/ledger-cost-object.js';
+import {
+  registerEngineSourceReader,
+  type EngineRecordAt,
+} from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import { composed } from './composed.js';
+import { notTold, withheldOf } from './rows.js';
 
 /**
  * RECORD-PARTS-1: the margin of a record as entries of the shared catalogue.
@@ -193,8 +198,15 @@ function postedAnswers(
   /** The page has one margin of its own (`marginWords`): none is said here. */
   one: boolean,
 ): RecordPartAnswer[] {
+  // The figures do not tie or are not all of them: no part of them is told,
+  // and a part that shows another of them than the months says so too.
   if (report.status === 'withheld')
-    return [answer('months', [], ['Breakdown unavailable.'])];
+    return [
+      answer('months', [], ['Breakdown unavailable.']),
+      ...(['posted', 'accounts', 'postings'] as const).map((of) =>
+        notTold(COST_SOURCES[of].sourceId, 'withheld'),
+      ),
+    ];
   const { totals, accounts, postings } = report;
   const coverage = profitabilityCoverage(
     countedSources(report),
@@ -484,12 +496,32 @@ export function costAnswers(from: CostAnswersFrom): RecordPartAnswer[] {
   return found;
 }
 
+/** Whether this page's read answers for the costs of such a record: where it
+ * does and none came, the person may not read the ledger. Of an archived
+ * record it answers nobody. */
+const costsAreRead = ({ view, record, beside }: EngineRecordAt): boolean =>
+  !record.archived &&
+  (
+    view.projections.query.payload as {
+      readonly ledgerCostObjects?: ReturnType<typeof ledgerCostObjectCatalog>;
+    }
+  ).ledgerCostObjects?.types.some(
+    ({ entityId, read }) =>
+      entityId === record.entityId && read?.queryId === beside.queryId,
+  ) === true;
+
 registerEngineSourceReader({
   provider: 'northstar.costing',
   recordSources: Object.values(COST_SOURCES).map(({ sourceId }) => sourceId),
   record: async (at, wants) => {
     const { view, record, company, names } = at;
-    if (!record.costObjectProfitAndLoss) return [];
+    if (!record.costObjectProfitAndLoss)
+      return company !== null && costsAreRead(at)
+        ? withheldOf(
+            Object.values(COST_SOURCES).map(({ sourceId }) => sourceId),
+            wants,
+          )
+        : [];
     const wanted = (...of: CostSource[]) =>
       company !== null && wants(...of.map((one) => COST_SOURCES[one].sourceId));
     const engines = composed(at);

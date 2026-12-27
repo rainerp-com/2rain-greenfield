@@ -20,15 +20,21 @@ interface Waiting {
 }
 
 const QUESTION = 'northstar.stock:question.credits_waiting';
+const BILLED_RETURNS = 'northstar.stock:question.billed_returns';
 
-/** Whether this release has a document that sends goods back at all. */
-function sendsBack(view: RequestRuntimeView): boolean {
+/** Whether this release has a document that sends goods back at all, or one
+ * that does so at a cost: only for those is a credit ever expected. */
+function sendsBack(view: RequestRuntimeView, atCost = false): boolean {
   const { operations } = view.projections.operation.payload as {
     operations?: readonly {
-      documentPosting?: { effect?: unknown };
+      documentPosting?: { effect?: unknown; costing?: unknown };
     }[];
   };
-  return !!operations?.some((op) => op.documentPosting?.effect === 'sendBack');
+  return !!operations?.some(
+    ({ documentPosting: does }) =>
+      does?.effect === 'sendBack' &&
+      !(atCost && does.costing === 'quantityOnly'),
+  );
 }
 
 /** Units of one arrival line that went back after the bill; null: not readable. */
@@ -53,7 +59,7 @@ export async function billedReturns(
                 line.entityId,
                 company,
                 view.release.releaseId,
-                'northstar.stock:question.billed_returns',
+                BILLED_RETURNS,
                 line.recordId,
               ],
             )
@@ -70,26 +76,37 @@ export function supplierCreditsWaiting(
     view: RequestRuntimeView,
     company: string,
     record: { readonly entityId: string; readonly recordId: string },
-  ): Promise<CreditsWaiting | null> => {
-    if (!sendsBack(view)) return null;
+  ): Promise<CreditsWaiting | 'withheld' | null> => {
+    if (!sendsBack(view, true)) return null;
     const waiting = await withTrustedRequestTransaction(
       pool,
       trustedContextForRequestRuntimeView(view),
       (client) =>
         withModuleRuntimeRole(client, async () => {
-          const { rows } = await client.query<{ waiting: Waiting[] | null }>(
-            'SELECT north_star_internal.inventory_document_cost_read($1,$2,$3,$4,$5,0) AS waiting',
+          // It answers null both for "nothing waits" and for a person who may
+          // not read what a return reads. The question of billed returns is
+          // null for the second alone, whatever record it is asked of.
+          const { rows } = await client.query<{
+            waiting: Waiting[] | null;
+            withheld: boolean;
+          }>(
+            `WITH asked AS MATERIALIZED (
+               SELECT north_star_internal.inventory_document_cost_read($1,$2,$3,$4,$5,0) AS waiting)
+             SELECT waiting,CASE WHEN waiting IS NULL THEN
+               north_star_internal.inventory_document_cost_read($1,$2,$3,$6,$5,0) IS NULL ELSE false END AS withheld FROM asked`,
             [
               record.entityId,
               company,
               view.release.releaseId,
               QUESTION,
               record.recordId,
+              BILLED_RETURNS,
             ],
           );
-          return rows[0]?.waiting ?? [];
+          return rows[0]?.withheld ? 'withheld' : (rows[0]?.waiting ?? []);
         }),
     );
+    if (waiting === 'withheld') return waiting;
     if (!waiting.length) return null;
     const names = new Map<string, string>();
     for (const entity of new Set(waiting.map((one) => one.entity)))

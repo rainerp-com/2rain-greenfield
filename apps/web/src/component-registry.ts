@@ -7223,7 +7223,8 @@ function renderKnownEntry(
   return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
 }
 
-/** RECORD-PARTS-1: a part whose every entry has nothing to say is not there. */
+/** RECORD-PARTS-1: a part whose every entry has nothing to say is not there,
+ * unless its company put a button in it: that one shows whenever the part does. */
 export function renderKnownPart(
   context: SurfaceComponentContext,
   title: string,
@@ -7256,7 +7257,7 @@ export function renderKnownPart(
       ? undefined
       : answers.find((one) => one.source === entries[0]?.source)?.title) ??
     title;
-  return html
+  return html || ofPart
     ? `<section class="panel" aria-label="${escapeHtml(heading)}" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(heading)}</h2>${html}${ofPart}</section>`
     : '';
 }

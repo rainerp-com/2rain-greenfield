@@ -86,7 +86,7 @@ interface EngineReads {
     view: RequestRuntimeView,
     company: string,
     record: SemanticRecordDto,
-  ) => Promise<CreditsWaiting | null>;
+  ) => Promise<CreditsWaiting | 'withheld' | null>;
   readonly whoHas: (
     view: RequestRuntimeView,
     company: string,

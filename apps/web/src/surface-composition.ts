@@ -586,6 +586,8 @@ export interface CompositionData {
     /** The zone in which added time is read now. */
     readonly zone?: string;
   };
+  /** Its type records time, and this person may not read it. */
+  timeWithheld?: true;
   /**
    * LABOUR-COST-2: the pay rates of the record's company. Present only for a
    * viewer the server lets read them; `null` rows when the read failed.
@@ -1835,7 +1837,8 @@ export async function loadSurfaceComposition(
     data.clockAsk = ask;
   data.clockNamed = await clockNamed(view, record, scope, gateways);
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
-  if (timeEntries)
+  if (timeEntries === 'withheld') data.timeWithheld = true;
+  else if (timeEntries)
     data.timeEntries = {
       ...timeEntries,
       ...(await loadCorrections(view, record, scope, gateways)),
@@ -2479,7 +2482,7 @@ export async function loadTimeEntries(
   record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
   scope: string | null,
   gateways: Pick<CompositionGateways, 'queryGateway'>,
-): Promise<CompositionData['timeEntries']> {
+): Promise<CompositionData['timeEntries'] | 'withheld'> {
   const query = timeEntriesQuery(view, record.entityId);
   if (!query) return undefined;
   const label = 'Time';
@@ -2509,8 +2512,9 @@ export async function loadTimeEntries(
       values: read.records[0]?.values ?? {},
     };
   } catch (error) {
-    // A viewer without the Time read sees no list (§6.3).
-    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    // A viewer without the Time read sees no list (§6.3); a part its company
+    // placed says so.
+    if (error instanceof SemanticQueryPolicyDeniedError) return 'withheld';
     return { label, rows: null };
   }
 }

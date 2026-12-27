@@ -20,7 +20,7 @@ import type {
 } from '../../../../packages/canonical-model/src/record-parts.js';
 import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import { composed } from './composed.js';
-import { named, row } from './rows.js';
+import { named, notTold, row } from './rows.js';
 import { billedSharesTold } from '../bill-stage-words.js';
 import { companyMomentWords } from '../../../../packages/runtime/src/company-time.js';
 
@@ -48,16 +48,17 @@ export function chargeAnswers(
       },
     ];
   if (read.status === 'withheld')
-    return read.overBilled?.length
-      ? [
-          {
+    return [
+      notTold(CHARGE_SOURCE, 'withheld'),
+      read.overBilled?.length
+        ? {
             source: OVER_BILLED_SOURCE,
             columns: named(OVER_BILLED_COLUMNS),
             rows: [],
             say: [OVER_BILLED_UNSEEN],
-          },
-        ]
-      : [];
+          }
+        : notTold(OVER_BILLED_SOURCE, 'withheld'),
+    ];
   if (read.status !== 'read') return [];
   const charge = read.cells[recordId];
   if (!charge) return [];

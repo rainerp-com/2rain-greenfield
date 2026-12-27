@@ -1496,7 +1496,7 @@ export interface SurfaceRuntimeGateways {
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
     record: SemanticRecordDto,
-  ) => Promise<CreditsWaiting | null>;
+  ) => Promise<CreditsWaiting | 'withheld' | null>;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -2062,6 +2062,7 @@ async function readKnownParts(
         page: pageForEngines(at.view, gateways),
         beside: {
           timeEntries: composition?.timeEntries,
+          timeWithheld: composition?.timeWithheld,
           clocked: composition?.clocked,
           bookings: composition?.bookings,
           returnCredits: composition?.returnCredits,

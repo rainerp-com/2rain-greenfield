@@ -43,6 +43,14 @@ export const notTold = (
   source: string,
   state: NonNullable<RecordPartAnswer['state']>,
 ): RecordPartAnswer => ({ source, state, columns: [], rows: [], say: [] });
+/** A right is missing: said for each of these that somebody looks at. */
+export const withheldOf = (
+  sources: readonly string[],
+  wants: (...sources: readonly string[]) => boolean,
+): RecordPartAnswer[] =>
+  sources
+    .filter((source) => wants(source))
+    .map((source) => notTold(source, 'withheld'));
 /** One of several reads of an engine: that it failed is told for it alone. */
 export const toldOr = (
   source: string,

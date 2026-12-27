@@ -170,7 +170,8 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
           'a design that shows no waiting credit went live',
         );
         // BATCH-258: without the right to read costs (or one other read of the
-        // return) the question answers nothing: no amount, no quantity.
+        // return) the question tells no amount and no quantity. RECORD-PARTS-1:
+        // it says that a right is missing, the same where nothing waits.
         // What goods cost is read from the supplier invoices among others.
         const costRight = 'northstar.app:permission.vendor_bill_read';
         const lost = await w.pool.query<{ role_id: string }>(
@@ -179,10 +180,14 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
           [w.scope.t, w.scope.e, costRight],
         );
         assert.ok(lost.rowCount);
+        const nobody = await w.supplier('NONE-' + costRight.slice(-4));
         const told: string[] = [];
         try {
-          for (const [entity, id] of pages(sent))
-            if ((await w.waiting(entity, id)) !== null) told.push(entity);
+          for (const [entity, id] of [...pages(sent), ['party', nobody]] as [
+            string,
+            string,
+          ][])
+            if ((await w.waiting(entity, id)) !== 'withheld') told.push(entity);
           assert.equal(await w.offTheBill(lot.lines[0]!), null);
         } finally {
           await w.pool.query(

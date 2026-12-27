@@ -150,7 +150,9 @@ registerEngineSourceReader({
           owing && !record.archived
             ? await engines.creditsWaiting?.(view, owing, record)
             : null;
-        return waiting ? creditAnswer(waiting) : null;
+        return waiting === 'withheld'
+          ? notTold(CREDIT_EXPECTED_SOURCE, 'withheld')
+          : waiting && creditAnswer(waiting);
       }),
     ]);
     return answers.flatMap((one) => one ?? []);

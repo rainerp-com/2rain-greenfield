@@ -3022,6 +3022,15 @@ export function renderReleaseDiff(input: {
         'Previously ' + describeBody(oldBody, from),
         'Now ' + describeBody(newBody, to),
       );
+      // A button goes with its part; whoever approves is told so.
+      for (const part of oldBody.parts ?? []) {
+        if (newBody.parts?.some(({ id }) => id === part.id)) continue;
+        for (const button of (after.popupActions ?? []) as PopupRevision[])
+          if (button.status === 'active' && button.part === part.id)
+            lines.push(
+              `The button "${button.label.text}" stands in "${part.label.text}", which is taken off: nobody is shown it any more until it is given another place.`,
+            );
+      }
       layoutChanged = true;
     }
     if (layoutChanged) continue;

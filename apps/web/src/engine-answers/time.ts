@@ -17,7 +17,7 @@ import {
 } from '../../../../packages/canonical-model/src/time-entries-source.js';
 import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
 import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
-import { named, row } from './rows.js';
+import { named, row, withheldOf } from './rows.js';
 
 const at = (instant: string, zone: string | null) =>
   `${wallDay(instant, zone)} ${wallTime(instant, zone)}`;
@@ -106,7 +106,13 @@ registerEngineSourceReader({
   provider: 'northstar.time',
   recordSources: [TIME_SOURCE, CORRECTED_SOURCE],
   // The page reads the entries with the record: its Tasks need them too.
-  record: ({ beside }) => {
+  record: ({ beside, company }, wants) => {
+    if (beside.timeWithheld)
+      return Promise.resolve(
+        company === null
+          ? []
+          : withheldOf([TIME_SOURCE, CORRECTED_SOURCE], wants),
+      );
     const entries = beside.timeEntries as
       | (Parameters<typeof timeAnswers>[1] & {
           readonly rows: Parameters<typeof timeAnswers>[0];
