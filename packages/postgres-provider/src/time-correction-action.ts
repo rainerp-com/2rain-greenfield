@@ -39,7 +39,10 @@ const NOT_HERE: StepRefused = { kind: 'refused', reason: 'notFound' };
 export function timeCorrectionEngine(
   act: 'correct' | 'remove',
   options: {
-    readonly operationGateway: Pick<SemanticOperationGateway, 'invoke'>;
+    readonly operationGateway: Pick<
+      SemanticOperationGateway,
+      'invoke' | 'previewTaskEligibility'
+    >;
     readonly mediation: SemanticOperationMediationAuthority;
     readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
     readonly receipts: FormReceipts;
@@ -83,11 +86,18 @@ export function timeCorrectionEngine(
   return Object.freeze({
     kind: act === 'correct' ? 'correctTime' : 'removeTime',
     // The operation it rests on is the whole right: it is given by name, and
-    // asked in the record's company.
-    may: (view: RequestRuntimeView, thing: StepThing) =>
-      Promise.resolve(
-        correctTimeOperation(view, thing.entityId!) !== undefined,
-      ),
+    // asked here in the record's company, whatever the button names.
+    may: async (view: RequestRuntimeView, thing: StepThing) => {
+      const operation = correctTimeOperation(view, thing.entityId!);
+      return (
+        operation !== undefined &&
+        (await options.operationGateway.previewTaskEligibility(
+          view,
+          [operation.operationId],
+          thing.company,
+        )) === 'eligible'
+      );
+    },
     async read(
       view: RequestRuntimeView,
       thing: StepThing,
@@ -228,6 +238,12 @@ export function timeCorrectionEngine(
       const { operationId } = correctTimeOperation(view, thing.entityId!)!;
       if (!(await options.receipts(view, [operationId], requestKey)))
         return null;
+      if (act === 'remove')
+        return {
+          kind: 'done' as const,
+          says: ['The entry counts nowhere any more.'],
+        };
+      // An entry that cannot be read now is not said to be anything.
       const found = await entryOf(view, thing);
       return {
         kind: 'done' as const,
@@ -235,7 +251,7 @@ export function timeCorrectionEngine(
           ? [
               `The time of ${found.row.personName} is ${timeSpanWords(found.row.startedAt, found.row.endedAt, found.row.zone, found.row.seconds)} now.`,
             ]
-          : ['The entry counts nowhere any more.'],
+          : [],
       };
     },
   });

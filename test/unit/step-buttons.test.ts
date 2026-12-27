@@ -807,6 +807,146 @@ test('a yes: the right, then what this form did already, then what was shown, th
   assert.doesNotMatch(denied.sentence, /done/u);
 });
 
+test('a form sent again is not done again, also where nothing it showed has changed', async () => {
+  const entry = buttonEntry('removeTime')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, { ...made } as unknown as PopupRevision);
+  const answers = { reason: 'Because' };
+  const did: string[] = [];
+  const gateway = gatewayOf(engineOf(entry, did), {
+    receipts: () => did.includes('run'),
+  });
+  const review = await gateway.read(view, press, { answers, search: {} });
+  assert.ok(review?.kind === 'review');
+  const yes = {
+    digest: review.digest,
+    proof: null,
+    requestKey: randomUUID(),
+    carry: null,
+  };
+  for (const again of [false, true]) {
+    const said = await gateway.confirm(view, press, answers, yes);
+    assert.ok(said?.kind === 'done');
+    assert.equal(/already by this very form/u.test(said.says.join(' ')), again);
+  }
+  assert.equal(
+    did.filter((one) => one === 'run').length,
+    1,
+    'the same form did it twice',
+  );
+});
+
+test('one form pressed twice at the same moment: the later one says it was done, not that something changed', async () => {
+  const entry = buttonEntry('removeTime')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, { ...made } as unknown as PopupRevision);
+  const answers = { reason: 'Because' };
+  for (const seenBy of ['the digest', 'the run', 'the reading'] as const) {
+    let stock = 5;
+    let twin: string | null = null;
+    const sent = new Set<string>();
+    // The other press of the same form finishes after this one has asked.
+    const finishes = () => {
+      if (twin === null || sent.has(twin)) return;
+      stock -= 1;
+      sent.add(twin);
+    };
+    const engine = engineOf(entry, [], {
+      read: () => {
+        if (seenBy !== 'the run') finishes();
+        return Promise.resolve(
+          seenBy === 'the reading' && twin
+            ? { kind: 'refused' as const, reason: 'notFound' }
+            : {
+                kind: 'review' as const,
+                parts: [],
+                agreed: { stock },
+                locks: [],
+                run: () => {
+                  finishes();
+                  return Promise.resolve({
+                    kind: 'refused' as const,
+                    reason: 'changed',
+                  });
+                },
+              },
+        );
+      },
+      did: (_view, _thing, key) =>
+        Promise.resolve(
+          sent.has(key) ? { kind: 'done', says: ['4 are left.'] } : null,
+        ),
+    });
+    const gateway = gatewayOf(engine, { receipts: (key) => sent.has(key) });
+    const review = await gateway.read(view, press, { answers, search: {} });
+    assert.ok(review?.kind === 'review');
+    twin = randomUUID();
+    const later = await gateway.confirm(view, press, answers, {
+      digest: review.digest,
+      proof: null,
+      requestKey: twin,
+      carry: null,
+    });
+    assert.ok(later?.kind === 'done', `${seenBy}: ${JSON.stringify(later)}`);
+    assert.match(later.says.join(' '), /already by this very form.*4 are/u);
+    assert.equal(stock, 4);
+  }
+});
+
+test('an act in parts that ends early says what the parts before did, whatever ended it', async () => {
+  const entry = buttonEntry('giveNumbers')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, { ...made } as unknown as PopupRevision);
+  let right = true;
+  let none = false;
+  const engine = engineOf(entry, [], {
+    soFar: ({ given }) => [`${given!} got a number.`],
+    read: () =>
+      Promise.resolve(
+        none
+          ? { kind: 'nothing' as const, says: 'None is left.' }
+          : {
+              kind: 'review' as const,
+              parts: [],
+              agreed: {},
+              locks: null,
+              run: () =>
+                Promise.resolve({ kind: 'done' as const, says: ['Done.'] }),
+            },
+      ),
+  });
+  const gateway = gatewayOf(engine, { eligible: () => right });
+  const review = await gateway.read(view, press, { answers: {}, search: {} });
+  assert.ok(review?.kind === 'review');
+  const go = () =>
+    gateway.confirm(
+      view,
+      press,
+      {},
+      {
+        digest: review.digest,
+        proof: null,
+        requestKey: randomUUID(),
+        carry: JSON.stringify({ given: '25' }),
+      },
+    );
+  assert.equal((await go())?.kind, 'done');
+  none = true;
+  const ended = await go();
+  assert.ok(ended?.kind === 'nothing');
+  assert.deepEqual(ended.before, ['25 got a number.']);
+  right = false;
+  const denied = await go();
+  assert.ok(denied?.kind === 'refused' && denied.reason === 'notAllowed');
+  assert.deepEqual(denied.before, ['25 got a number.']);
+});
+
 test('a button that changed since it was shown is read again; one whose act went or changed is idle and stops nothing', async () => {
   const { company: _company, ...rest } = invented;
   void _company;

@@ -1218,6 +1218,27 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
         stepRow: String(entryId),
         ...more,
       });
+    // The engine asks by itself too, whoever calls it.
+    for (const [who, may] of [
+      [w.ana, true],
+      [w.ben, false],
+    ] as const)
+      assert.equal(
+        await runtime.entry.run(headers(who.actor), (view) =>
+          runtime.engines.of('correctTime')!.may(
+            view,
+            {
+              entityId: `${NS}:entity.${VISIT}`,
+              company: COMPANY,
+              recordId: visit,
+              rowId: String(entryId),
+            },
+            {},
+          ),
+        ),
+        may,
+        'the engine does not ask the right by itself',
+      );
     const denied = await press(w.ben);
     assert.equal(
       denied.status,

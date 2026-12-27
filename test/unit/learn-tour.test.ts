@@ -234,9 +234,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
     '<button type="submit" class="secondary-action">': 2,
-    // NUMBER-OWN-1: + Give numbers, on its own page from a type's list; no
-    // step of a declared Task.
-    // PARTS-BY-SECTION-1: + Move the line, the yes on its own page.
+    // BUTTON-ACTS-1: Give numbers and Move the line left with their pages.
     '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     // FILE-OFF-1: a file of the record, and the question for the reason
@@ -247,6 +245,16 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="button">': 1,
     '<button>': 5,
     '<button type="submit" form="${form}">': 1,
+  },
+  // BUTTON-ACTS-1: the one form and review of every engine's act. Anchored is
+  // the company's own button; the yes, Go on, Review, Edit, Look again, Search
+  // and More lines are steps of the page it opens.
+  'apps/web/src/step-button.ts': {
+    anchored: 1,
+    '<button class="primary-action" name="stepStage" value="review">': 1,
+    '<button class="primary-action">': 2,
+    '<button class="secondary-action">': 2,
+    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
   },
   'apps/web/src/surface-composition.ts': {
     // DEFERRED-REVENUE-1: the review door of a reviewed Task.
@@ -358,6 +366,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
+    // PART-FOR-JOB-1: and the second way to save an order.
     '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
@@ -422,10 +431,11 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     0,
   );
   // DEFERRED-REVENUE-1 adds the seventh: the review door of a reviewed Task.
+  // BUTTON-ACTS-1 adds the eighth: the button a company places on an act.
   assert.equal(
     anchored,
-    7,
-    'the seven anchored renderer sites the records name',
+    8,
+    'the eight anchored renderer sites the records name',
   );
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),
