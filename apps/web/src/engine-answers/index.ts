@@ -16,3 +16,11 @@ import './stock.js';
 import './supply.js';
 import './time.js';
 import './voids.js';
+
+/** What a page may ask of them; it knows neither an engine nor the database. */
+export {
+  answersOfRecord,
+  type EngineRecordAt,
+} from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+export type { FiguresOfRecord } from '../../../../packages/postgres-provider/src/engine-figure-read.js';
+export type { SourceRowsOfRecord } from '../../../../packages/postgres-provider/src/engine-source-list.js';
