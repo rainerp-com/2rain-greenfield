@@ -173,8 +173,8 @@
       "name": "role-shared-other-company-uses-it",
       "file": "db/migrations/0353_role_shared.sql",
       "claim": "A contact another company uses is not changed: all companies read one record, so it would change there at once.",
-      "original": "  IF NOT north_star_internal.party_of_one_company(owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF; END $$;",
-      "replacement": "  IF false THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF; END $$;",
+      "original": "  IF NOT north_star_internal.party_of_one_company(owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
@@ -196,8 +196,8 @@
       "name": "role-shared-nobody-uses-it-yet",
       "file": "db/migrations/0353_role_shared.sql",
       "claim": "A contact the owner added and nobody uses yet may be meant for any company, so it stays the owner's.",
-      "original": "  RETURN NOT elsewhere AND (ours OR here); END $$;",
-      "replacement": "  RETURN NOT elsewhere; END $$;",
+      "original": "  RETURN NOT elsewhere AND (ours OR here);",
+      "replacement": "  RETURN NOT elsewhere;",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
@@ -314,8 +314,8 @@
       "name": "role-shared-no-revenue",
       "file": "db/migrations/0353_role_shared.sql",
       "claim": "By the tick no revenue is shown or booked: a run with one row of it is refused before any figure.",
-      "original": "     WHERE NOT north_star_internal.ledger_recognition_is_cost(s.role_id)) THEN RAISE EXCEPTION 'rolePress.revenue'; END IF; END $$;",
-      "replacement": "     WHERE false) THEN RAISE EXCEPTION 'rolePress.revenue'; END IF; END $$;",
+      "original": "     WHERE NOT north_star_internal.ledger_recognition_is_cost(s.role_id)) THEN RAISE EXCEPTION 'rolePress.revenue'; END IF;",
+      "replacement": "     WHERE false) THEN RAISE EXCEPTION 'rolePress.revenue'; END IF;",
       "test": {
         "files": ["test/postgres/role-shared-month.test.ts"],
         "namePattern": "a role books the due costs and prepares the bank of its own company"
