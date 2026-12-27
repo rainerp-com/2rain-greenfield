@@ -1,3 +1,8 @@
+import {
+  companyMoveHalfHtml,
+  type CompanyMoveHalf,
+  type CompanyMovePageGateway,
+} from './company-move.js';
 import type { PressToldGateway } from './press-told.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import {
@@ -502,6 +507,8 @@ export interface CompositionData {
   billStops?: readonly string[];
   /** COUNT-BOOKS-1: what this posted count or stock document booked. */
   stockBooked?: readonly string[];
+  /** INTERCO-STOCK-1: this stock document is half of a move between companies. */
+  companyMove?: CompanyMoveHalf;
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
   clockStop?: string;
   /** OPENED-FILLS-1: the open work its clock is for, each with its page. */
@@ -1639,6 +1646,18 @@ export async function loadSurfaceComposition(
     data.stockBooked = await gateways
       .stockDifferences(view, scope, record.entityId, record.recordId)
       .catch(() => ['What this booked could not be read just now.']);
+  if (gateways.companyMoves && scope && postsStock(record.entityId)) {
+    const half = await gateways.companyMoves
+      .ofDocument(view as never, record.entityId, record.recordId)
+      .catch(() => null);
+    if (half) {
+      data.companyMove = half;
+      // It is no difference that somebody counted.
+      data.stockBooked = (data.stockBooked ?? []).map((sentence) =>
+        sentence.replace(/^Its difference was booked/u, 'It was booked'),
+      );
+    }
+  }
   // RETURN-CREDIT-1: read once for the button and the words beside it. When
   // it cannot be read the button is not offered: no rights are assumed.
   const creditActions = returnCreditOperations(view);
@@ -4223,6 +4242,7 @@ export function renderCompositionActions(
         (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,
       ),
     )
+    .concat(data.companyMove ? [companyMoveHalfHtml(data.companyMove)] : [])
     .concat(
       (data.stockBooked ?? []).map(
         (sentence) => `<p role="status" data-stock-booked>${h(sentence)}</p>`,
@@ -9724,6 +9744,8 @@ interface CompositionGateways {
   readonly returnCredit?: ReturnCreditGateway;
   /** COUNT-BOOKS-1: what a posted count or stock document booked. */
   readonly stockDifferences?: StockDifferencesGateway;
+  /** INTERCO-STOCK-1: the other half of a stock document that is one of two. */
+  readonly companyMoves?: Pick<CompanyMovePageGateway, 'ofDocument'>;
   readonly taskInputReview?: TaskInputReviewGateway;
   /** HIRE-CORRECT-1: what a record would cost for the dates it could have. */
   readonly chargesSoFar?: {

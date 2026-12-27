@@ -345,6 +345,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
  * hand in a company that keeps its stock in the books:
  *   stockTransfers
+ * and INTERCO-STOCK-1, asked by its own functions (migration 0362): goods from
+ * one of the customer's own companies to another at cost:
+ *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -364,6 +367,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockDifferences',
   'openingStock',
   'stockTransfers',
+  'companyMoves',
   'approvalAmount',
   'roleChoices',
   'lotExpiry',

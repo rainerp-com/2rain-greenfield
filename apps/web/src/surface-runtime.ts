@@ -1,3 +1,18 @@
+import {
+  choiceText,
+  chosenRecord,
+  COMPANY_MOVE_TITLE,
+  companyMoveBody,
+  companyMoveFormBody,
+  companyMoveHref,
+  companyMoveReadHref,
+  companyMoveRefusedBody,
+  companyMoveReviewBody,
+  plainQuantity,
+  readCompanyMoveAsk,
+  type CompanyMovePageGateway,
+  type CompanyMoveSubject,
+} from './company-move.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -1731,6 +1746,8 @@ export interface SurfaceRuntimeGateways {
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
+  /** INTERCO-STOCK-1: goods go from one own company to another. */
+  readonly companyMoves?: CompanyMovePageGateway;
   /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
   readonly lineCostMoves?: LineMovePageGateway;
   readonly linkChanges?: LinkChangePageGateway;
@@ -3349,6 +3366,30 @@ async function renderSurfaceRuntimeWithDataInContext(
             data.records[0]!.recordId,
           );
           if (bookedStock) data = { ...data, bookedStock };
+        }
+        if (
+          gateways.companyMoves &&
+          selection.selected.surfaceRole === 'record' &&
+          !data.records[0]!.archived &&
+          /:entity\.(?:item|location)$/u.test(data.records[0]!.entityId) &&
+          !url.searchParams.has('print')
+        ) {
+          const own = await gateways.companyMoves
+            .companies(view as never)
+            .catch(() => []);
+          const { entityId, recordId } = data.records[0]!;
+          if (own.length > 1)
+            data = {
+              ...data,
+              companyMoveHref: companyMoveHref({
+                ...(own.some((one) => one.id === compositionScope) && {
+                  from: compositionScope!,
+                }),
+                ...(entityId.endsWith(':entity.item')
+                  ? { item: recordId }
+                  : { fromPlace: recordId }),
+              }),
+            };
         }
         if (
           gateways.stockTracking &&
@@ -21223,6 +21264,7 @@ async function mergeChoices(
   duplicateId: string,
   company: string | null,
   search: string,
+  most = MERGE_CHOICES,
 ) {
   const list = namedListFor(view, entityId);
   if (!list) return [];
@@ -21243,7 +21285,7 @@ async function mergeChoices(
         list: {
           schemaVersion: SHARED_LIST_QUERY_VERSION,
           cursor: null,
-          pageSize: Math.min(MERGE_CHOICES, query.maximumResultCount),
+          pageSize: Math.min(most, query.maximumResultCount),
           search,
           matchMode: 'substring',
           sort: [{ fieldId: nameField, direction: 'ascending' }],
@@ -21494,6 +21536,203 @@ const recordTypeWords = (
   );
   return page ? entityLabel(page) : 'Record';
 };
+
+/** Names of one kind for the form's lists, or those a typed text finds. */
+const MOVE_NAMES = 100;
+
+/** INTERCO-STOCK-1: `?companyMove=new` with what was typed, `?companyMove=<move>`,
+ * and the yes to either (the POST). */
+export async function renderCompanyMove(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'companyMoves' | 'queryGateway' | 'taxSettings'
+  >,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readCompanyMoveAsk(url);
+  const moves = gateways.companyMoves;
+  if (!ask || !moves)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const page = (
+    html: string,
+    statusCode: SurfaceRuntimeResponse['statusCode'],
+  ) =>
+    Object.freeze({
+      html: shellDocument(
+        view,
+        selection.surfaces,
+        selection.navigation,
+        null,
+        `<section class="panel company-move">${html}</section>`,
+        null,
+        false,
+        null,
+        COMPANY_MOVE_TITLE,
+      ),
+      statusCode,
+    });
+  const link = (entityId: string, recordId: string, company: string) =>
+    mergeRecordLink(view, selection.surfaces, company)(entityId, recordId);
+  /** The page of one subject: read, or said yes to. */
+  const answered = async (
+    subject: CompanyMoveSubject,
+    action: string,
+    back: string,
+  ) => {
+    const answer = submission
+      ? await moves.confirm(view as never, subject, {
+          requestKey: submission.companyMoveKey ?? '',
+          digest: submission.companyMoveDigest ?? '',
+          token: submission.companyMoveToken ?? '',
+        })
+      : await moves.preview(view as never, subject, randomUUID());
+    return answer.kind === 'refused'
+      ? page(companyMoveRefusedBody(answer.sentence, back), 409)
+      : answer.kind === 'moved'
+        ? page(companyMoveBody(answer, link, true), 200)
+        : page(companyMoveReviewBody(answer, action, back), 200);
+  };
+  if (ask.kind === 'move') {
+    if (ask.undo)
+      return answered(
+        { undoes: ask.moveId },
+        companyMoveReadHref(ask.moveId, true),
+        companyMoveReadHref(ask.moveId),
+      );
+    if (submission)
+      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    const move = await moves.read(view as never, ask.moveId);
+    return move.kind === 'moved'
+      ? page(companyMoveBody(move, link, false), 200)
+      : page(
+          companyMoveRefusedBody(
+            move.kind === 'refused' ? move.sentence : '',
+            companyMoveHref(),
+          ),
+          404,
+        );
+  }
+  const companies = await moves.companies(view as never);
+  // Nothing is looked up for a person who may not do it.
+  if (companies.length < 2)
+    return page(
+      companyMoveFormBody({
+        ...ask,
+        companies,
+        places: [],
+        items: [],
+        problems: [],
+        recent: [],
+      }),
+      403,
+    );
+  const namespace =
+    readCompiledSurfaceManifest(view).surfaces[0]!.surfaceId.split(':')[0]!;
+  const find = async (kind: 'item' | 'location', text: string) => {
+    try {
+      return await mergeChoices(
+        view,
+        gateways.queryGateway,
+        `${namespace}:entity.${kind}`,
+        '',
+        null,
+        text,
+        MOVE_NAMES,
+      );
+    } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError) return [];
+      throw error;
+    }
+  };
+  const [items, places] = [await find('item', ''), await find('location', '')];
+  const problems: string[] = [];
+  const known = new Map<string, string>();
+  const isId = (text: string) =>
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(text);
+  /** The record that was typed; an ID keeps the name it is shown by. */
+  const resolve = async (kind: 'item' | 'location', text: string) => {
+    if (!text) return null;
+    const all = kind === 'item' ? items : places;
+    if (isId(text)) {
+      const listed = all.find((one) => one.recordId === text);
+      known.set(
+        text,
+        listed
+          ? choiceText(listed)
+          : await moves.nameOf(
+              view as never,
+              kind === 'item' ? 'product' : 'place',
+              text,
+            ),
+      );
+      return text;
+    }
+    // "Oil filter (F-10)" as the list offers it, or a name or code by itself.
+    const offered = all.find((one) => choiceText(one) === text);
+    const chosen = offered
+      ? { recordId: offered.recordId }
+      : chosenRecord(
+          text,
+          await find(kind, text),
+          kind === 'item' ? 'product' : 'place',
+        );
+    if ('recordId' in chosen) return chosen.recordId;
+    problems.push(chosen.problem);
+    return null;
+  };
+  const fromPlace = await resolve('location', ask.fromPlace);
+  const toPlace = await resolve('location', ask.toPlace);
+  const lines = [];
+  for (const [at, row] of ask.rows.entries()) {
+    const item = await resolve('item', row.item);
+    if (ask.review && !row.item && (row.quantity || row.number))
+      problems.push(`Line ${String(at + 1)} names no product.`);
+    if (ask.review && row.item && !row.quantity)
+      problems.push(`Line ${String(at + 1)} has no quantity.`);
+    if (item)
+      lines.push({
+        item,
+        quantity: plainQuantity(row.quantity),
+        ...(row.number && { number: row.number }),
+      });
+  }
+  const { from, to } = ask;
+  if (submission || ask.review) {
+    if (!lines.length && !problems.length)
+      problems.push('Name at least one product and how much of it.');
+    if (!problems.length && fromPlace && toPlace && from && to) {
+      const goods = { from, to, fromPlace, toPlace, lines };
+      return answered(
+        { ask: goods },
+        companyMoveHref({ ...goods, review: true }),
+        companyMoveHref(goods),
+      );
+    }
+    if (submission)
+      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  }
+  const named = (text: string) => known.get(text) ?? text;
+  return page(
+    companyMoveFormBody({
+      companies,
+      from,
+      to,
+      fromPlace: named(ask.fromPlace),
+      toPlace: named(ask.toPlace),
+      rows: ask.rows.map((row) => ({ ...row, item: named(row.item) })),
+      places,
+      items,
+      problems,
+      recent: await moves.recent(view as never),
+    }),
+    problems.length ? 409 : 200,
+  );
+}
 
 /** MERGE-RECORDS-1: `?merge=<record>&type=<type>`, and its confirmation. */
 export async function renderRecordMerge(

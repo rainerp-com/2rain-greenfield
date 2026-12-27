@@ -24,6 +24,7 @@ import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
+import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { RecordNumberingGateway } from './give-numbers.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
@@ -354,6 +355,7 @@ export interface ComposedApplicationRuntime {
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
+  readonly companyMoves: CompanyMoveGateway;
   /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
   readonly lineCostMoves: LineCostMoveGateway;
   readonly linkChanges: LinkChangeGateway;
@@ -680,6 +682,7 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       pressTold,
       recordMerges,
+      companyMoves,
       lineCostMoves,
       linkChanges,
       recordNumbers,
@@ -747,6 +750,7 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       pressTold,
       recordMerges,
+      companyMoves,
       lineCostMoves,
       linkChanges,
       recordNumbers,

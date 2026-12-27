@@ -66,6 +66,7 @@ import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createLineCostMoveGateway } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
+import { createCompanyMoveGateway } from './company-moves.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { createRecordNumberingGateway } from './give-numbers.js';
 import { workLogReadModel } from './work-log.js';
@@ -867,6 +868,22 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
+  // INTERCO-STOCK-1: goods go from one of your own companies to another.
+  const companyMoves = createCompanyMoveGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    storage: async (releaseId) => {
+      const serving = await servingFor(releaseId);
+      return {
+        target: serving.storageTarget,
+        contentHash: serving.storageTargetHash,
+      };
+    },
+    actorIssuer,
+    approvalPool: options.approvalPool,
+  });
   // PARTS-BY-SECTION-1: a saved line goes to another record its parts are for.
   const lineCostMoves = createLineCostMoveGateway({
     pool: runtimePool,
@@ -904,6 +921,7 @@ export function composeServingGateways(
     recordChanges,
     pressTold,
     recordMerges,
+    companyMoves,
     lineCostMoves,
     linkChanges,
     recordNumbers,
