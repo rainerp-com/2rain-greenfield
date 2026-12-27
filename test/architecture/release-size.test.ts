@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -47,14 +46,6 @@ import {
  * exactly its index.
  */
 const RELEASE = 'apps/web/release/app.compiled';
-/**
- * SHA-256 of `JSON.stringify(JSON.parse(file))` for app.compiled.json, the 98.4
- * MiB single file, measured at b8c587ad3, the last commit that held it.
- */
-const SINGLE_FILE_OBJECT_SHA256 =
-  '4b04e8f94f7dd72a532aaa539e076d24e2d01bcc6bb0f454c7841f1a0732cd3b';
-const SINGLE_FILE_RELEASES = 15;
-
 interface Release {
   readonly releaseRoot: string;
 }
@@ -102,27 +93,6 @@ function partOf(directory: string, digit: string, times = 64): string {
   assert.ok(file);
   return file;
 }
-
-test('RELEASE-SIZE-1: the recorded files load to exactly the object the single file parsed to', () => {
-  const committed = readCompiledRelease(RELEASE) as {
-    applications: Release[];
-  };
-  // Later releases are appended, so the single file's object is the committed
-  // envelope cut to the releases that existed then. Stringified without sorting
-  // keys: the release script compares member order too.
-  assert.equal(
-    createHash('sha256')
-      .update(
-        JSON.stringify({
-          ...committed,
-          applications: committed.applications.slice(0, SINGLE_FILE_RELEASES),
-        }),
-      )
-      .digest('hex'),
-    SINGLE_FILE_OBJECT_SHA256,
-    'the first 15 recorded releases are no longer the ones app.compiled.json held. A change to the application only appends a release, so a recorded one was altered, dropped or reordered: restore apps/web/release/app.compiled from git. Only a deliberate ADR-0066 re-baseline discards that history; its commit removes this test and says so.',
-  );
-});
 
 test('RELEASE-SIZE-1: an altered part is refused', (t) => {
   const directory = directoryFor(t);

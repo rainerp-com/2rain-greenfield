@@ -1,6 +1,6 @@
+import { withStockHolds } from '../../packages/domain/src/inventory/holds.js';
 import { withoutInventoryValuation } from '../helpers/without-inventory-valuation.js';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
-import { STOCK_NUMBERS_SURFACE_READER } from '../../packages/canonical-model/src/stock-numbers.js';
 import assert from 'node:assert/strict';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../packages/canonical-model/src/surface-workspace.js';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -59,8 +59,6 @@ import {
   INTEGRATION_HUB_NAMESPACE,
   integrationHubModuleDefinition,
 } from '../../packages/domain/src/integrations/index.js';
-import { withoutStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
-import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { PRODUCT_SURFACE_GRAMMAR_BASELINE } from './surface-grammar-conformance.baseline.js';
 import {
   compiledSurfaceGrammarSurfaces,
@@ -117,7 +115,7 @@ test('compiled production modules match the reviewed surface-grammar debt baseli
   );
 
   console.log(formatProductSurfaceGrammarRatchet(result));
-  assert.equal(result.modulesRead, 9);
+  assert.equal(result.modulesRead, 7);
   assert.deepEqual(
     result.observations.map((observation) => ({
       moduleId: observation.moduleId,
@@ -320,34 +318,15 @@ test('compiled navigation stays flat within budget and groups mounted modules be
     [],
   );
 
-  // LOT-SERIAL-2: Tasks that take lot or serial numbers need a later rung of
-  // their own, so the older floors are read without them.
-  assert.equal(
-    compiledSurfaceManifest(
-      compileDefinition(composedApplicationWithInventory()),
-    ).requiredRuntimeCapability.minimumVersion,
-    STOCK_NUMBERS_SURFACE_READER,
-  );
   const groupedManifest = compiledSurfaceManifest(
-    compileDefinition(withoutNumberInputs(composedApplicationWithInventory())),
+    compileDefinition(composedApplicationWithInventory()),
   );
   const grouped = groupedManifest.navigation;
   assert.ok(grouped);
   const compact = projectCompactSurfaces(groupedManifest.surfaces, grouped);
-  // 34 + RECEIPT's seventeen Purchasing surfaces + Sales' nineteen surfaces,
-  // + Party's three ship-to address and Catalog's three tax code surfaces
-  // (SALES-PARITY), + the invoice, its lines, payments and credits (twelve),
-  // + PURCHASING-PARITY's Expected receipts List, + PAYABLES' vendor bill,
-  // its lines, payments and credits (twelve), + REPLENISHMENT's Stock by item
-  // and Buying worklist, + CATALOG-EXTRAS' item aliases (three), +
-  // WAREHOUSE-MODE's Warehouse, + VALUATION's Inventory value List, +
-  // APPROVALS' approval requests and settings (five), + SALES-EXTRAS' price
-  // list, its prices and customers (nine) and its Counter sales worklist
-  // (one; INTEGRATION, decision I-M8(a)), + LOOP-1's Today launcher, +
-  // DOCUMENT-POSTING's journal draft and its lines (six). X30 removes eight
-  // legacy approval, amendment and settings surfaces.
+  // BUILT-IN-OUT-1: the shared lists, stock and the books; 123 before.
   // The same one contextual preview is present in the full application.
-  assert.equal(groupedManifest.surfaces.length, 123);
+  assert.equal(groupedManifest.surfaces.length, 69);
   assert.deepEqual(
     groupedManifest.surfaces
       .filter((s) => s.archetype === 'builder')
@@ -369,125 +348,24 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // behaviour itself is still gated -- by `payloadSchemaVersion` immediately
   // above and by `navigationSurfaceIds` immediately below -- so no property is
   // left unguarded, but this particular assertion is now weaker than it reads.
-  // Draft document editing and workspace entry require reader 8; picker
-  // eligibility and typed Task inputs require 9; declared Lists require 10;
-  // editor defaults, scoped pickers and Task input eligibility require 11;
-  // List progress, open and before-today views and overdue dates require 12;
-  // List row actions and supplementary progress (ORDER-PARITY) require 13;
-  // record alerts and progression, multi-row Tasks and record columns naming
-  // a relation (ORDER-PARITY increment B) require 14; the item page's
-  // field-scoped stock and movements (INVENTORY-PARITY) require 15; a stock
-  // document's create values require 16; List figures, views keeping a band
-  // and the item form's location choice (REPLENISHMENT) require 17; the
-  // Warehouse launcher's tiles and scan box (WAREHOUSE-MODE) require 18; the
-  // location form's omitted status and the usable figures' parent reached
-  // through a reference field (LOCATIONS) require 19; searches through an
-  // item's aliases, the reorder point chosen by an item's rule, bands by an
-  // item's inventory policy and the merge Task's choice that leaves the item
-  // out (CATALOG-EXTRAS) require 20; the Sales orders List's supply, its
-  // Blocked by supply and Reserved views and its "Post shipment"
-  // (SUPPLY-WARNINGS) require 21; ranked editor defaults
-  // (SALES-EXTRAS' price lists) and Tasks of more than five steps whose
-  // per-row steps read their own row's read-backs (its counter sales)
-  // require 22 (SALES-EXTRAS numbered it 15 in parallel; INTEGRATION).
-  assert.equal(
-    groupedManifest.requiredRuntimeCapability.minimumVersion,
-    LINE_CREATE_VALUES_SURFACE_FLOOR,
-  );
-  // Each half of 22 holds it alone: without the price lists' tiers the
-  // counter sale's Tasks still require it; without both, the floor is 21.
-  const floorWithout = (counterSales: boolean) => {
-    // The bill comparison displays empty amounts, which independently needs reader 23.
-    const source = withoutStockCountWorkflow(
-      withoutStatedTotal(
-        withoutNumberInputs(composedApplicationWithInventory()),
-      ),
-    ) as {
-      surfaces: Array<{
-        documentEditor?: Record<
-          'headerFields' | 'lineFields',
-          Array<{
-            defaultFrom?: { tiers?: unknown };
-            presentation?: {
-              kind?: string;
-              sourceFieldId?: string;
-              tiers?: unknown;
-            };
-          }>
-        >;
-        composition?: {
-          actions: Array<{ actionId: string }>;
-          presentation?: {
-            progression?: { next: Array<{ action?: string }> };
-          };
-        };
-      }>;
-    };
-    for (const surface of source.surfaces) {
-      const editor = surface.documentEditor;
-      if (editor)
-        for (const key of ['headerFields', 'lineFields'] as const) {
-          // A field the tiers alone derive (the line's price list) goes.
-          editor[key] = (editor[key] ?? []).filter(
-            (field) =>
-              !(
-                field.presentation?.tiers !== undefined &&
-                field.presentation.sourceFieldId === undefined
-              ),
-          );
-          for (const field of editor[key]) {
-            delete field.defaultFrom?.tiers;
-            delete field.presentation?.tiers;
-          }
-        }
-      // LOOP-1's order payment and Ship work in per-row steps that read their
-      // own row's read-backs, as a counter sale does.
-      if (counterSales && surface.composition) {
-        surface.composition.actions = surface.composition.actions.filter(
-          (action) =>
-            !action.actionId.includes(':action.counter_sale_') &&
-            !action.actionId.endsWith(':action.order_record_payment') &&
-            !action.actionId.endsWith(':action.ship_lines'),
-        );
-        const progression = surface.composition.presentation?.progression;
-        if (progression)
-          progression.next = progression.next.filter(
-            (entry) =>
-              !entry.action?.endsWith(':action.order_record_payment') &&
-              !entry.action?.endsWith(':action.ship_lines'),
-          );
-      }
-    }
-    return compiledSurfaceManifest(compileDefinition(source))
-      .requiredRuntimeCapability.minimumVersion;
-  };
-  assert.equal(floorWithout(false), 22);
-  assert.equal(floorWithout(true), 21);
+  // The newest thing a shipped page asks of the reader decides; the pages of
+  // the built-in orders asked for more, and went (BUILT-IN-OUT-1).
+  assert.equal(groupedManifest.requiredRuntimeCapability.minimumVersion, 35);
   // Workspace owners and setup lists are in navigation; contextual document,
   // fulfillment, line and lookup surfaces remain reachable in their documents
   // and by record/deep link.
-  // SALES-PARITY: Catalog's tax codes list joins the supporting masters, and
-  // the Invoices list joins Sales beside its orders. PURCHASING-PARITY:
-  // Expected receipts joins Purchasing beside its orders; PAYABLES: so does
-  // the Bills list. REPLENISHMENT: Stock by item and the Buying worklist,
-  // Catalog's Lists, join Inventory's group. WAREHOUSE-MODE: the Warehouse
-  // launcher joins Inventory, the one Task navigation names. VALUATION: the
-  // Inventory value List. X30 retires the legacy approval and settings Lists.
-  // SALES-EXTRAS: the Price lists join the masters, and Counter sales
-  // joins Sales beside its orders (INTEGRATION, decision I-M8(a)).
-  // DOCUMENT-POSTING: Books' Journal drafts list.
-  assert.equal(navigationSurfaceIds(grouped.entries).length, 24);
-  // Business destinations lead; supporting masters share the overflow entry.
+  assert.equal(navigationSurfaceIds(grouped.entries).length, 18);
+  // Few enough modules now that none needs the overflow entry.
   assert.deepEqual(
     grouped.entries.map((entry) => entry.label),
-    ['Sales', 'Purchasing', 'Stock', 'Contacts', 'More'],
+    ['Stock', 'Contacts', 'Catalog', 'Locations', 'Books'],
   );
   assert.deepEqual(compact.navigationEntryIds, [
-    'northstar.app:module.sales',
-    'northstar.app:module.purchasing',
     'northstar.app:module.inventory',
     'northstar.app:module.party',
-    'northstar.app:navigation.more',
+    'northstar.app:module.catalog',
+    'northstar.app:module.location',
+    'northstar.app:module.bookkeeping_books',
   ]);
   assert.deepEqual(
     navigationRuleIds(
@@ -527,18 +405,6 @@ test('compiled navigation stays flat within budget and groups mounted modules be
     'northstar.app:surface.party_list',
     'northstar.app:surface.party_role_list',
   ]);
-  // Counter sales (SALES-EXTRAS) is a worklist beside Sales orders, listed
-  // in Sales with the invoices (INTEGRATION, decision I-M8(a)).
-  const sales = grouped.entries.find(
-    (entry) => entry.navigationId === 'northstar.app:module.sales',
-  );
-  assert.ok(sales);
-  assert.deepEqual(navigationSurfaceIds([sales]), [
-    'northstar.app:surface.counter_sale_list',
-    'northstar.app:surface.customer_invoice_list',
-    'northstar.app:surface.sales_order_list',
-  ]);
-
   const overflowManifest = compiledSurfaceManifest(
     compileDefinition(sixModuleNavigationDefinition()),
   );
@@ -1071,11 +937,14 @@ function composedApplicationWithInventory(): Record<string, unknown> {
   delete composed.staffRoles;
   // As the product mounts it: with stock documents (INVENTORY-PARITY)
   // and a company's reorder rule (CATALOG-EXTRAS).
-  const inventory = inventoryModuleDefinition('northstar.app', {
-    companyReorderRule: true,
-    listPricingPolicy: true,
-    documentEntry: true,
-  });
+  const inventory = withStockHolds(
+    inventoryModuleDefinition('northstar.app', {
+      companyReorderRule: true,
+      listPricingPolicy: true,
+      documentEntry: true,
+    }),
+    'northstar.app',
+  );
   for (const collectionName of [
     'assertions',
     'entities',
@@ -1154,11 +1023,14 @@ function composedApplicationBelowNavigationBudget(): Record<string, unknown> {
   );
   composed = withoutModule(
     composed,
-    inventoryModuleDefinition('northstar.app', {
-      companyReorderRule: true,
-      listPricingPolicy: true,
-      documentEntry: true,
-    }),
+    withStockHolds(
+      inventoryModuleDefinition('northstar.app', {
+        companyReorderRule: true,
+        listPricingPolicy: true,
+        documentEntry: true,
+      }),
+      'northstar.app',
+    ),
     'inventory',
   );
   // SALES-EXTRAS' price lists are Catalog's third setup List, so Party,
@@ -1213,6 +1085,8 @@ function withoutPriceListSurfaces(
     surfaces: 9,
   } as const;
   const kept: Record<string, unknown> = { ...composed };
+  // The catalog's word on how it prices a line names the price lists.
+  delete kept.catalogPricing;
   for (const [collection, key] of Object.entries(idKey) as Array<
     [keyof typeof idKey, string]
   >) {

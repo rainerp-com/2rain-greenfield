@@ -17,9 +17,9 @@
       "names": {
         "engine:booking": 3,
         "import:packages/domain/src/app/immediate-edits#firstPartyImmediateEdits": 1,
-        "import:packages/domain/src/app/seed#composedApplicationSeed": 1,
         "import:packages/domain/src/app/seed#ComposedApplicationSeedProfile": 1,
         "import:packages/domain/src/app/seed#DISTRIBUTOR_COMPANY_NAME": 1,
+        "import:packages/domain/src/app/seed#composedApplicationSeed": 1,
         "name:purchase_order": 3
       }
     },
@@ -71,32 +71,6 @@
       "expires": "2027-03-31",
       "names": {
         "name:purchase_order": 1
-      }
-    },
-    "apps/web/src/receiving-section.ts": {
-      "owner": "SECTION-BLOCKS",
-      "cluster": "C11",
-      "expires": "2027-03-31",
-      "names": {
-        "name:commercial_purchase_order_list": 1,
-        "name:goods_receipt": 4,
-        "name:goods_receipt_line": 1,
-        "name:goods_receipt_line_get": 1,
-        "name:goods_receipt_line_list": 2,
-        "name:purchase_order": 1,
-        "name:purchase_order_line": 1,
-        "name:purchase_order_list": 2,
-        "name:receiving": 12
-      }
-    },
-    "apps/web/src/sales-section.ts": {
-      "owner": "SECTION-BLOCKS",
-      "cluster": "C11",
-      "expires": "2027-03-31",
-      "names": {
-        "name:receiving": 4,
-        "name:sales_order": 1,
-        "name:shipment": 1
       }
     },
     "apps/web/src/surface-composition.ts": {
@@ -569,7 +543,6 @@
         "field:vendor_bill_line_quantity": 1,
         "field:vendor_bill_number": 1,
         "field:vendor_bill_state": 2,
-        "import:packages/domain/src/sales/workspace#COMMERCIAL_READ_MODEL_BINDINGS": 1,
         "name:customer_credit": 2,
         "name:customer_invoice": 2,
         "name:customer_invoice_line": 2,
@@ -600,7 +573,7 @@
         "field:party_credit_hold": 1,
         "field:party_credit_limit": 1,
         "field:party_default_currency": 2,
-        "import:packages/domain/src/sales/workspace#CREDIT_READ_MODEL_OUTPUTS": 1,
+        "import:packages/domain/src/party/credit#CREDIT_READ_MODEL_OUTPUTS": 1,
         "name:customer_credit": 2,
         "name:customer_invoice": 2,
         "name:sales_order": 3,
@@ -634,7 +607,6 @@
       "cluster": "C9",
       "expires": "2027-03-31",
       "names": {
-        "import:packages/domain/src/purchasing/receipt-posted-event#RECEIPT_POSTED_EVENT": 1,
         "name:purchasing": 1
       }
     },
@@ -737,8 +709,6 @@
         "field:sales_order_line_line_number": 1,
         "field:sales_order_line_ordered_quantity": 1,
         "field:sales_order_shipped_shipped_quantity": 1,
-        "import:packages/domain/src/sales/workspace#FULFILLMENT_READ_MODEL_BINDINGS": 1,
-        "import:packages/domain/src/sales/workspace#SALES_SHORTAGE_STATES": 1,
         "name:fulfillment": 26,
         "name:reservation": 1,
         "name:sales_order": 2,
@@ -1055,7 +1025,6 @@
         "import:packages/domain/src/inventory/valuation#VALUATION_ITEM_BINDING": 1,
         "import:packages/domain/src/inventory/valuation#VALUATION_SHIPMENT_BINDING": 1,
         "import:packages/domain/src/inventory/valuation#VALUATION_SHIPMENT_LINE_BINDING": 1,
-        "import:packages/domain/src/sales/workspace#COMMERCIAL_READ_MODEL_BINDINGS": 1,
         "name:customer_invoice": 7,
         "name:customer_invoice_line": 7,
         "name:goods_receipt": 8,
@@ -1237,7 +1206,6 @@
         "field:inventory_movement_source_line": 1,
         "field:inventory_movement_source_type": 1,
         "field:purchase_order_line_line_number": 1,
-        "import:packages/domain/src/purchasing/workspace#RECEIVING_READ_MODEL_BINDINGS": 1,
         "name:fulfillment": 7,
         "name:goods_receipt": 1,
         "name:goods_receipt_line": 3,
@@ -1271,7 +1239,6 @@
         "engine:billing": 6,
         "engine:booking": 5,
         "import:packages/domain/src/inventory/valuation#VALUATION_CAPABILITY_ID": 1,
-        "import:packages/domain/src/sales/definition#COMMERCIAL_CAPABILITY_ID": 1,
         "name:fulfillment": 6,
         "name:goods_receipt": 1,
         "name:receiving": 5
@@ -1344,7 +1311,6 @@
       "cluster": "C9",
       "expires": "2027-03-31",
       "names": {
-        "import:packages/domain/src/purchasing/receipt-posted-event#RECEIPT_POSTED_EVENT": 1,
         "name:purchasing": 1
       }
     },
@@ -1353,7 +1319,6 @@
       "cluster": "C9",
       "expires": "2027-03-31",
       "names": {
-        "import:packages/domain/src/purchasing/receipt-posted-event#RECEIPT_POSTED_EVENT": 1,
         "name:goods_receipt": 2,
         "name:purchasing": 1
       }

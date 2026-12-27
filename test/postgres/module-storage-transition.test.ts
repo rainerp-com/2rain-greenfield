@@ -1,4 +1,5 @@
 // postgres-suite: postgres-400 (estimate 172 s)
+import { withStockHolds } from '../../packages/domain/src/inventory/holds.js';
 import { activateFixtureRelease } from '../helpers/verified-fixture-release.js';
 import { withoutInventoryValuation } from '../helpers/without-inventory-valuation.js';
 import assert from 'node:assert/strict';
@@ -6142,11 +6143,14 @@ function inventoryOwnedModuleDefinition(): Record<string, unknown> {
   const application = composedApplicationDefinition();
   // As the product mounts it: with stock documents (INVENTORY-PARITY)
   // and a company's reorder rule (CATALOG-EXTRAS).
-  const inventory = inventoryModuleDefinition(APPLICATION_NAMESPACE, {
-    companyReorderRule: true,
-    listPricingPolicy: true,
-    documentEntry: true,
-  });
+  const inventory = withStockHolds(
+    inventoryModuleDefinition(APPLICATION_NAMESPACE, {
+      companyReorderRule: true,
+      listPricingPolicy: true,
+      documentEntry: true,
+    }),
+    APPLICATION_NAMESPACE,
+  );
   for (const collection of [
     'assertions',
     'entities',
@@ -6292,11 +6296,14 @@ function composedApplicationWithoutInventoryForTransition(): Record<
     dropDanglingReadModels(
       withoutModuleForTransition(
         application,
-        inventoryModuleDefinition(APPLICATION_NAMESPACE, {
-          companyReorderRule: true,
-          listPricingPolicy: true,
-          documentEntry: true,
-        }),
+        withStockHolds(
+          inventoryModuleDefinition(APPLICATION_NAMESPACE, {
+            companyReorderRule: true,
+            listPricingPolicy: true,
+            documentEntry: true,
+          }),
+          APPLICATION_NAMESPACE,
+        ),
         'inventory',
       ),
     ),

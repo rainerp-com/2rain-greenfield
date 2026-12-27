@@ -5,8 +5,6 @@
  * code that still recognises them read these names until that code goes. This
  * list MAY ONLY SHRINK, and nothing new may use it.
  */
-import { CUSTOMER_CREDIT_BINDING } from '../../domain/src/party/credit.js';
-
 export const COMMERCIAL_CAPABILITY_ID =
   'northstar.sales:capability.commercial' as const;
 
@@ -27,7 +25,8 @@ export const COMMERCIAL_READ_MODEL_BINDINGS = Object.freeze({
   order: 'northstar.sales:read_model.commercial_order',
   purchaseLine: 'northstar.sales:read_model.commercial_purchase_line',
   purchaseOrder: 'northstar.sales:read_model.commercial_purchase_order',
-  customerCredit: CUSTOMER_CREDIT_BINDING,
+  // The customer's own page, which the application still ships.
+  customerCredit: 'northstar.sales:read_model.party_credit',
 });
 
 export const RECEIVING_READ_MODEL_BINDINGS = Object.freeze({

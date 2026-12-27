@@ -30,8 +30,7 @@ test('ux-grammar skill is loadable and pinned to plan, canonical, and runtime vo
 test('Task dialog presentation retains the Record archetype and explicit page fallback', () => {
   const definition = composedApplicationDefinition();
   const surface = (definition.surfaces as Array<Record<string, unknown>>).find(
-    (surface) =>
-      String(surface.surfaceId).endsWith('surface.sales_order_detail'),
+    (surface) => String(surface.surfaceId).endsWith('surface.item_detail'),
   )!;
   const composition = SurfaceCompositionSchema.parse(surface.composition);
   assert.equal(surface.archetype, 'record');

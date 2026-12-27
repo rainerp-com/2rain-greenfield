@@ -291,9 +291,7 @@ function sources(directory: string): string[] {
   });
 }
 
-const authored = JSON.parse(
-  readFileSync('apps/web/release/app.authored.json', 'utf8'),
-) as Parameters<typeof workflowTransitionTargets>[0] & {
+type Design = Parameters<typeof workflowTransitionTargets>[0] & {
   readonly package: { readonly namespace: string };
   readonly stateMachines: readonly {
     readonly machineId: string;
@@ -301,6 +299,14 @@ const authored = JSON.parse(
     readonly stateField?: { readonly fieldId: string };
   }[];
 };
+const design = (path: string) =>
+  JSON.parse(readFileSync(path, 'utf8')) as Design;
+/**
+ * The machines writers move. BUILT-IN-OUT-1: the orders the application no
+ * longer ships are read from the frozen design until their writers go too.
+ */
+const authored = design('test/fixtures/orders-design/app.authored.json');
+const shipped = design('apps/web/release/app.authored.json');
 
 /** Settlement builds its machine from spec.entities.order: every family. */
 function settlementFamilies(): string[] {
@@ -599,7 +605,7 @@ test('every mover of a record tells what that record has, or says why it never h
     )
       untold.push(`${path}: ${name}`);
   assert.deepEqual(untold, [], 'a mover does not tell what its record has');
-  // The reason is a fact of the shipped application, not only a sentence.
+  // The reason is a fact of the design those records stand in, not only a sentence.
   for (const [path, writer] of Object.entries(quiet))
     for (const local of writer.holdsNothing ? (writer.machines ?? []) : []) {
       const machine = authored.stateMachines.find(
@@ -619,7 +625,7 @@ test('no compiled caller-writable input contract admits a machine state field', 
     readCompiledRelease('apps/web/release/app.compiled'),
   ).application.compiled;
   const stateFields = new Set(
-    authored.stateMachines.map(({ machineId }) =>
+    shipped.stateMachines.map(({ machineId }) =>
       machineId.replace(':', ':derived_state_field.'),
     ),
   );

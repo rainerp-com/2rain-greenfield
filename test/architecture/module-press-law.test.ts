@@ -118,34 +118,6 @@ function locateIn(
 // press-law-evasion owns the posting provider's frozen identity, whose
 // retirement path is not adjudicated.
 const routedPressLawDebt: readonly RoutedPressLawDebt[] = [
-  routedIdentityDebt(
-    'apps/web/src/receiving-section.ts',
-    'purchasing',
-    'goods_receipt_line_get',
-    "'goods_receipt_line_get',",
-  ),
-  routedIdentityDebt(
-    'apps/web/src/receiving-section.ts',
-    'purchasing',
-    'goods_receipt_line_list',
-    "'goods_receipt_line_list',",
-  ),
-  routedIdentityDebt(
-    'apps/web/src/receiving-section.ts',
-    'purchasing',
-    'goods_receipt_line_list',
-    "'goods_receipt_line_list',",
-    2,
-  ),
-  // X38-STATEMENTS-S2: the compiler refuses a statement population that the
-  // legacy receivables adapter (text-backed Party) also writes, until that
-  // adapter is cut over to declared open items; the refusal then goes away.
-  routedIdentityDebt(
-    'packages/canonical-model/src/customer-statement.ts',
-    'sales',
-    'northstar.sales',
-    "capabilityId: 'northstar.sales:capability.receivables',",
-  ),
   {
     file: 'packages/compiler/src/conformance.ts',
     message: 'generic press references inventory identity northstar.inventory',
@@ -210,66 +182,6 @@ const routedPressLawDebt: readonly RoutedPressLawDebt[] = [
     ruleId: 'PRESS006_MODULE_ID_IN_PRESS',
     sourceLine: "'northstar.inventory:capability.posting',",
   },
-  routedIdentityDebt(
-    'packages/postgres-provider/src/current-policy.ts',
-    'purchasing',
-    'goods_receipt_archive',
-    "receiptBinding('archive', 'goods_receipt_archive', 'goods_receipt'),",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/current-policy.ts',
-    'purchasing',
-    'goods_receipt_create',
-    "receiptBinding('create', 'goods_receipt_create', 'goods_receipt'),",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/current-policy.ts',
-    'purchasing',
-    'goods_receipt_line_archive',
-    "receiptBinding('archive', 'goods_receipt_line_archive', 'goods_receipt_line'),",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/current-policy.ts',
-    'purchasing',
-    'goods_receipt_line_create',
-    "receiptBinding('create', 'goods_receipt_line_create', 'goods_receipt_line'),",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/current-policy.ts',
-    'purchasing',
-    'goods_receipt_line_restore',
-    "receiptBinding('restore', 'goods_receipt_line_restore', 'goods_receipt_line'),",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/current-policy.ts',
-    'purchasing',
-    'goods_receipt_line_update',
-    "receiptBinding('update', 'goods_receipt_line_update', 'goods_receipt_line'),",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/current-policy.ts',
-    'purchasing',
-    'goods_receipt_restore',
-    "receiptBinding('restore', 'goods_receipt_restore', 'goods_receipt'),",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/current-policy.ts',
-    'purchasing',
-    'goods_receipt_update',
-    "receiptBinding('update', 'goods_receipt_update', 'goods_receipt'),",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/fulfillment.ts',
-    'sales',
-    'northstar.sales',
-    "'northstar.sales:capability.fulfillment' as const;",
-  ),
-  routedIdentityDebt(
-    'packages/postgres-provider/src/goods-receipt.ts',
-    'purchasing',
-    'northstar.purchasing',
-    "'northstar.purchasing:capability.receiving' as const;",
-  ),
   {
     file: 'packages/postgres-provider/src/inventory-posting-service.ts',
     message: 'generic press references inventory identity northstar.inventory',
@@ -278,22 +190,6 @@ const routedPressLawDebt: readonly RoutedPressLawDebt[] = [
     ruleId: 'PRESS006_MODULE_ID_IN_PRESS',
     sourceLine: "'northstar.inventory:capability.posting' as const;",
   },
-  // PAYABLES: vendor bills, payments and credits post through their own
-  // capability; the settlement executor they share names no module.
-  routedIdentityDebt(
-    'packages/postgres-provider/src/payables-capability-executor.ts',
-    'purchasing',
-    'northstar.purchasing',
-    "'northstar.purchasing:capability.payables' as const;",
-  ),
-  // SALES-PARITY ruling C: invoices, payments and credits post through their
-  // own capability, named as fulfillment's and receiving's are.
-  routedIdentityDebt(
-    'packages/postgres-provider/src/receivables-capability-executor.ts',
-    'sales',
-    'northstar.sales',
-    "'northstar.sales:capability.receivables' as const;",
-  ),
   {
     file: 'packages/postgres-provider/src/saved-filter-executor.ts',
     message:
@@ -330,10 +226,8 @@ test('one auto-discovered guard covers every definition-backed product module', 
     'location',
     'party',
     'platform',
-    'purchasing',
-    'sales',
   ]);
-  assert.equal(result.modulesRead, 9);
+  assert.equal(result.modulesRead, 7);
   assert.ok(
     result.productionFilesRead > 0,
     'press-law guard read zero production files',
