@@ -10,6 +10,12 @@ Base `8ff7509bbb`. Merged for it: SMART-LIST-1 `3cca63dcec` and `2ddd588d78`, BU
 ## Questions for the owner
 None stops the work.
 
+## Where this stands (leaves the record at BUILT)
+Done and pushed: all of the contract above, slices 1 to 3, the points of the notes up to 46, the design read's cures. Nothing is half done.
+At `69d5d38629` (code; only this record changed since): typecheck and lint clean; the seam test names only `step-button.ts`; green on PostgreSQL:
+linked-step (3 files), record-parts (4), step-posting-words, change-history-clicks, charge-so-far, waiting-stock-clicks, due-again-pages, has-now,
+record-invoiced, cost-many, batch-276-undo-order, batch-270-joined, time-clock, sales-tax-proofs-clicks. Running now: the whole unit suite, contract.
+Next step: the commit `CODE FINAL RECORD-PARTS-1`, then the review's notes. Red and why: under "Proof and gates".
 ## Blocks that exist near this one
 | Block | Answer | Why |
 |---|---|---|
