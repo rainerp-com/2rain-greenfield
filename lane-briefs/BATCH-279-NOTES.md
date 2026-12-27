@@ -24,7 +24,7 @@ Merges WITHOUT a conflict and is wrong:
 
 STAGE-BILLS-1 states `staff_member_closed_part` and `staff_part_waits` from 0347: at the join start from the LAST text on the tip (0352 or later), or rows of 277 are lost in silence.
 
-LINES-MOVE-1 (review 7781bc229, section join): last text of staff_member_closed_part / staff_part_waits with every row, its migration after 0353; STAGE-BILLS-1: neither a covered task nor the line with the agreed total may move (150.00 billed beside, 214.00 freed); LINES-FOLLOW-1's memory on released holds stays with the old record; 277: a moved line fetches no new price; 278: repeat 950.00 / 1,051.25.
+LINES-MOVE-1 BUILT 28cbbc639, JOIN IT NOW (review 7781bc229, section join): last text of staff_member_closed_part / staff_part_waits with every row, its migration after 0353; STAGE-BILLS-1: neither a covered task nor the line with the agreed total may move (150.00 billed beside, 214.00 freed); LINES-FOLLOW-1's memory on released holds stays with the old record; 277: a moved line fetches no new price; 278: repeat 950.00 / 1,051.25.
 
 RENT-STOPS-1 (review bde0d959d, section join): its closed-part texts are 0347's: marked lines go into the newest text; reader 256 claimed by CLOCKS-1, STAGE-BILLS-1, LINES-FOLLOW-1, FACTS-OF-DATES-1 too; LOST-SAYS-1 (money): undo of a list that holds `collect` must take the stop back or be refused in words (day 9 collected by mistake, home day 14: 150.00 must be billed), with a test; FACTS-OF-DATES-1's included hours count until the charge ended (out 3 June, stopped 10 July, home 20 July: not 264); one test each with KIND-COUNT-1, LINK-SET-LATER-S3, STAGE-BILLS-1. Shards 675-682 collide.
 
