@@ -3,7 +3,7 @@
  * BATCH-281: FEE-AT-28-1 where it meets RENT-STOPS-1. A delivery of 30.00,
  * charged once, goes with the first bill of the time it belongs to. When the
  * customer ends the charge on day 18, that bill is made for eighteen days, at
- * once where the 28-day price was reached and else when it is collected; the
+ * once where the 28-day price was reached and else at the return; the
  * fee is on it once, and neither the return nor the next run bills it again.
  * Day n is n days after the hand-over.
  *
@@ -67,7 +67,7 @@ test(
         ]);
         const scene = async (
           type: typeof HIRES | typeof VANS,
-          at: 'stop' | 'collection',
+          at: 'stop' | 'return',
           total: RegExp,
           bills: readonly (readonly string[])[],
         ) => {
@@ -78,25 +78,26 @@ test(
           assert.deepEqual(await f.press(on), [], 'billed before it was due');
           await on.elapsed(18 * DAY);
           await stop(on);
+          // Where the price is not reached the bill waits for the return.
+          const waits = async () => {
+            if (at === 'return')
+              assert.deepEqual(await f.press(on), [], 'billed too early');
+          };
           if (at === 'stop') assert.match(await on.generate(), total);
-          // Until it is on its way back the charge may go on and cost another price.
-          else
-            assert.deepEqual(
-              await f.press(on),
-              [],
-              'billed before it was sure',
-            );
+          await waits();
           await on.elapsed(19 * DAY);
           await collect(on);
-          if (at === 'collection') assert.match(await on.generate(), total);
+          await waits();
+          await on.elapsed(20 * DAY);
+          await step(on, 'return');
+          await on.elapsed(20 * DAY + HOUR);
+          if (at === 'return') assert.match(await on.generate(), total);
           assert.deepEqual(await f.bills(on), bills);
           assert.deepEqual(
             await f.press(on),
             bills,
             'the next run bills again',
           );
-          await on.elapsed(20 * DAY);
-          await step(on, 'return');
           await on.elapsed(40 * DAY);
           assert.deepEqual(
             await f.press(on),
@@ -110,7 +111,7 @@ test(
           ]),
         );
         await t.test('it was not: three weeks, 930.00', () =>
-          scene(VANS, 'collection', /Total CAD 930\.00/u, [
+          scene(VANS, 'return', /Total CAD 930\.00/u, [
             ['van_delivery 3000', 'van_rates 90000'],
           ]),
         );
