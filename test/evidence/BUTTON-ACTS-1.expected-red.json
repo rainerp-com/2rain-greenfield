@@ -107,8 +107,8 @@
       "name": "ba1-only-what-was-shown",
       "claim": "What changed since the review does nothing: everything read is compared at the press.",
       "file": "packages/postgres-provider/src/step-engines.ts",
-      "original": "      if (!sameAs(seen.agreed))",
-      "replacement": "      if (!sameAs(seen.agreed) && yes.digest === '')",
+      "original": "if (!sameAs(seen.agreed))",
+      "replacement": "if (!sameAs(seen.agreed) && yes.digest === '')",
       "test": {
         "files": ["test/unit/step-buttons.test.ts"]
       },

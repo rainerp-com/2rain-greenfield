@@ -833,7 +833,7 @@ test('a yes: the right, then what this form did already, then what was shown, th
   const since = await gateway.confirm(view, press, answers, yes);
   assert.ok(since?.kind === 'done', JSON.stringify(since));
   const denied = await gateway.confirm(view, press, answers, other);
-  assert.ok(denied?.kind === 'refused');
+  assert.ok(denied?.kind === 'refused' && denied.reason === 'notFound');
   assert.doesNotMatch(denied.sentence, /done/u);
   assert.equal(stock, 4);
   // And when the company took the button off, or the act went.
