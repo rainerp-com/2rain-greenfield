@@ -49,7 +49,7 @@
         {
           "file": "test/postgres/import-rows-edges.test.ts",
           "name": "a value changed since the check is not replaced",
-          "expected": "Expected values"
+          "expected": "200 !== 409"
         },
         {
           "file": "test/postgres/import-rows-edges.test.ts",
