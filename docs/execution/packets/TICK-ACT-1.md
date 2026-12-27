@@ -8,7 +8,8 @@ Branch `packet/TICK-ACT-1` from `packet/BATCH-281` 8ff7509bb. Critical by conten
 ## Where this stands
 - **Done:** the block, its runner and its pages; made again from it, with the hand-made page deleted and its tests moved: Pay several bills, Ready to check, Reminders to send, Order from this list, Plan for made parts.
 - **Merged:** BUTTON-ACTS-1 106e1f7c9 (built), SMART-LIST-1 c2f7ab6d5 (code final).
-- **Next:** the answer of the review; the last runs.
+- **Review (REVISE at 7e02a6143, two points on ticked moves):** both answered at 29228d879, see "Answer to the review". Next: SMART-LIST-1's code final merged, the last runs, `CODE FINAL` again.
+- Two sessions write on this branch since 27 December, 20:43Z: fetch before every push.
 - **Red, not ours:** `customization-two-stage-draft` "size" (red on the base already); `semantic-gateways` "no prohibited capability seam" (the word `source` in `semantic-query-gateway.ts`, there on SMART-LIST-1's own branch). `document-pdf` "passes the upload scan" ran out of its time beside other runs; `performance-budget` 200 and 201 want an idle machine.
 
 ## The contract
@@ -50,8 +51,14 @@ Measured with 50 rows on this busy container: the review of each by itself 12 s,
 ## What the general test over every source found here (point 54)
 Without the right to invoice lines "Ready to check" showed no rows, as if nothing waited; now it is said to be kept back. A customer who may not be named was "a record you cannot open" in a column that did not say so. The two buying calculations named only the orders; they now name every list they add up.
 
+## Answer to the review
+1. **Warnings.** One function (`wordsBeforeMove`, `surface-runtime.ts`) gives what a person reads before a move: the owner's warnings and credit figures, money still held, what is not billed, lines not billed, the record it opens, a move that posts nothing. The record's page, the board and the ticked rows call it. The runner takes it with every request (`TickRequest.beforeMove`); a sentence that cannot be read refuses that row; the digest holds them, so another figure is asked again. They stand on the review only, not on the page of what was done.
+2. **Moves that post.** A posting rule's step and its step back say "It posts to the books." to the approver and above the yes, and only "each by itself" is offered. So is a move with a "warn" condition: its figures are of one record, after the one before it.
+3. **Of what was filed:** a form sent again after its rows went away says what it did; a value kept from the person reads "not shown to you"; a move for all rows or none is proven on PostgreSQL. Left: the entry's amounts on the review of a posting move; "changed" does not say that a bill was paid in part.
+Tests: `ticked-moves` (types no code names: 2 entries, 80.00 each side; a warning that goes away between reading and yes; all or none) and `board-held-money` (CAD 300.00 held, said on the ticked row, asked again once released).
+
 ## Controls
-`test/evidence/TICK-ACT-1.expected-red.json`: once for one form, a box only with the right of that row, the prepared drafts and the plan never from a part, closed where people sign in. Moved to the new code, none dropped: 8 of BUY-FROM-LIST-1 and PRICE-LIST-ANY-1, 1 of MADE-PLAN-1, 2 of BOOKS-MONTH-1, 3 of REPEAT-BILL-1. Run red and restored: all four ta1, all eight of the first two, mp-stage-forgotten, mp-right-not-asked, bm1-other-figures-paid. Still to run at their new wording: mp-company-forgotten, mp-finished-twice, bm1-review-pays, the three of REPEAT-BILL-1 and two of SEND-MAIL-1.
+`test/evidence/TICK-ACT-1.expected-red.json`: once for one form, a box only with the right of that row, the prepared drafts and the plan never from a part, closed where people sign in. Moved to the new code, none dropped: 8 of BUY-FROM-LIST-1 and PRICE-LIST-ANY-1, 1 of MADE-PLAN-1, 2 of BOOKS-MONTH-1, 3 of REPEAT-BILL-1. Run red and restored: the first four ta1, all eight of the first two, mp-stage-forgotten, mp-right-not-asked, bm1-other-figures-paid. Still to run at their new wording: mp-company-forgotten, mp-finished-twice, bm1-review-pays, the three of REPEAT-BILL-1 and two of SEND-MAIL-1.
 
 ## Gates
 On PostgreSQL, in this container: buying-orders 7, -safety 11, -counting 12, -clicks 1, made-plan 6, -yard 5, -edges 10, -clicks 1, line-prices-buying 6, ticked-rows 6, open-documents 5, ready-to-check 14, document-email-reminders 12, source-lists 9, starter-complete-trades 10, batch-270-joined 6, all green on the merged code or the commit before it. After them too: ticked-rows-clicks 3, payment-run 13, document-emails 13, document-email-kinds 8, staff-open-kinds 1. Typecheck, eslint, prettier, `regen-shared --check` clean. Unit files: all but `part-pairs-6` to `-9` and `part-pairs` (each takes many minutes here) ran; what was red is green now, but for the one named above. Compiler 246 of 249, integration 482 of 486, the reds named above, the rest skipped. No full CI run was made.
