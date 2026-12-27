@@ -2,7 +2,6 @@ import {
   ownBillStopWords,
   paperMoney,
 } from '../../canonical-model/src/own-company-bills.js';
-import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
@@ -236,7 +235,7 @@ export function ownCompanyBillEngines({
   };
 
   const makeBill: StepEngine = {
-    kind: STEP_CATALOG.makeBillThere.kind,
+    kind: 'makeBillThere',
     // Another company than the one that was named is no company of this act.
     may: async (view, thing, { company }) => {
       const offer = await offerOf(view, thing);
@@ -352,7 +351,7 @@ export function ownCompanyBillEngines({
   };
 
   const nameCompany: StepEngine = {
-    kind: STEP_CATALOG.nameOwnCompany.kind,
+    kind: 'nameOwnCompany',
     may: async (view, _thing, { books }) => {
       const own = await bills.namingCompanies(view);
       return books ? own.includes(books) : own.length > 0;

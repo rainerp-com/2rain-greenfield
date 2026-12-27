@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -33,6 +34,7 @@ import {
   type StepButton,
   type StepButtonEntry,
   type StepCatalogEntry,
+  type StepEffect,
 } from '../../packages/canonical-model/src/step-catalog.js';
 import { engineButtonSentences } from '../../packages/customization/src/engine-button-words.js';
 import {
@@ -1052,7 +1054,11 @@ test('a wait that ran out or a broken connection is “not known yet”, with th
           shown.html.includes(`name="${name!}" value="${value!}"`),
           `${name!} is not the same`,
         );
-      assert.doesNotMatch(shown.html, /Look again/u);
+      // To look only comes first; the yes stands under what it really does.
+      assert.match(
+        shown.html,
+        /value="edit".*Look again.*This is “Remove time”.*data-step-same-yes/su,
+      );
       // Looking again while nobody knows is no other answer.
       if (at === 'reading') {
         const looked = await gateway.read(
@@ -1615,6 +1621,56 @@ test('an act says in the platform’s words that it pays, posts, sends, books or
   assert.deepEqual(stepEffects({ onlyByYes: 'sends' }), [
     'It sends something out of the company.',
   ]);
+});
+
+/** What an engine's own file reaches for, as far as its text tells. */
+const REACHES: readonly (readonly [StepEffect, RegExp])[] = [
+  ['posts', /planJournalEntries|ledger_plan|postingGateway|journal_entr/u],
+  [
+    'movesStock',
+    /inventory[-_]posting|InventoryPosting|stock_transfer|transferStock|stockMovement/u,
+  ],
+  ['pays', /payment-run|runPayments|card-?charge/iu],
+  ['sends', /document-email|outbound-mail|sendMail/iu],
+  ['books', /resource_assignments|booking-commitments/u],
+  ['givesAccess', /customer_access|staff-identity|role_assignments/u],
+];
+test('every entry says truly what it does, compared with what its operations and its engine reach for', () => {
+  const folder = 'packages/postgres-provider/src/';
+  const sources = readdirSync(folder)
+    .filter(
+      (name) => !['step-engines.ts', 'serving-gateways.ts'].includes(name),
+    )
+    .filter((name) => name.endsWith('.ts'))
+    .map((name) => readFileSync(folder + name, 'utf8'))
+    .filter((text) => /\bStepEngine\b/u.test(text));
+  const all = Object.values(STEP_CATALOG) as StepCatalogEntry[];
+  for (const entry of all) {
+    const said = new Set(stepEffects(entry));
+    const says = (effect: StepEffect) =>
+      said.has(stepEffects({ also: [effect] })[0]!);
+    if (entry.posts) assert.ok(says('posts'), entry.kind);
+    if (entry.family === 'booking') assert.ok(says('books'), entry.kind);
+    const button = buttonEntry(entry.kind);
+    if (!button) continue;
+    const engines = sources.filter((text) => text.includes(`'${entry.kind}'`));
+    assert.equal(engines.length, 1, `${entry.kind} has one engine file`);
+    for (const [effect, reaches] of REACHES)
+      if (reaches.test(engines[0]!))
+        assert.ok(says(effect), `${entry.kind} does not say: ${effect}`);
+    const { authored, option } = placeOf(button);
+    const rests = (authored.operations as Row[]).filter(({ operationId }) =>
+      (option.target as { operationIds: string[] }).operationIds.includes(
+        String(operationId),
+      ),
+    );
+    assert.ok(rests.length, entry.kind);
+    for (const operation of rests) {
+      if (operation.documentPosting || operation.openItem)
+        assert.ok(says('posts'), entry.kind);
+      if (operation.lineStock) assert.ok(says('movesStock'), entry.kind);
+    }
+  }
 });
 
 test('a value of the record that is not there is asked where the act needs it; a reworded question keeps its own name for whoever approves', async () => {

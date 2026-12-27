@@ -49,6 +49,10 @@ export const timeCorrectionsKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'timeCorrectionsOffers', offers: timeCorrectionsOffers },
+  brings: (patch) => ({
+    entityId: patch.entity,
+    acts: [{ action: 'correctTime' }, { action: 'removeTime' }],
+  }),
   apply: (authored, patch, { correctedTimeCredit }) =>
     applyTimeCorrections(authored, patch, correctedTimeCredit),
   drafter: {
