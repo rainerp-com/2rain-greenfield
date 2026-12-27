@@ -226,6 +226,27 @@ test('what stands on lines and records stays true after a move', (t) =>
         assert.equal(await w.cost(one.made), '101.25');
       });
       await t.test(
+        'a job without a customer: split, and back to 326.50',
+        async () => {
+          const bare = await w.order('U-1', TASKS, {});
+          assert.equal(
+            await w.moveLines(bare.recordId, {
+              lines: bare.tasks.slice(3),
+              into: 'new',
+              name: 'U-2',
+            }),
+            'Moved: 2 lines to U-2.',
+          );
+          assert.equal(await w.cost(bare.recordId), '225.25');
+          assert.ok((await w.offer(bare.recordId)).back);
+          assert.equal(
+            await w.moveLines(bare.recordId, BACK),
+            'Moved: 2 lines from U-2.',
+          );
+          assert.equal(await w.cost(bare.recordId), '326.50');
+        },
+      );
+      await t.test(
         'the number of the new one is taken before any row is held',
         async () => {
           const at = { type: DELIVERY, operationId: MOVE_GOODS };

@@ -948,14 +948,15 @@ function backProblem(
   const gate = generation.gateStateIds;
   if (gate && [seen, other].some((x) => !gate.includes(x.source.state ?? '')))
     return 'One of the two records has moved on since.';
-  // As when the lines went: never to another customer, currency or place.
+  // As when the lines went: never to another customer, currency or place. No
+  // customer on both is alike only when the move made the one of the other.
   const customers = customersOf(asked);
   for (const id of agreeing(asked, view)) {
     if (!Object.hasOwn(seen.source.values, id)) continue;
     const here = seen.source.values[id] ?? null;
     if (
       here !== (other.source.values[id] ?? null) ||
-      (here === null && customers.has(id))
+      (here === null && customers.has(id) && !kept.made)
     )
       return 'One of the two records has moved on since.';
   }
