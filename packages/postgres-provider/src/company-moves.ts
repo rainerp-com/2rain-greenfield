@@ -811,8 +811,12 @@ export function createCompanyMoveGateway(options: {
     if (error instanceof HalfRefused) {
       const { posting } = error;
       const { itemId, locationId, trackingNumber } = posting.details;
-      // Booked stock and an expired lot have words of their own already.
-      if (posting.code === BOOKED_STOCK_CODE)
+      // Booked stock and the books have words of their own already.
+      if (
+        [BOOKED_STOCK_CODE, 'INVENTORY_STOCK_ACCOUNTING_REFUSED'].includes(
+          posting.code,
+        )
+      )
         return said(posting.message.slice(posting.code.length + 2));
       const at = {
         company: company(error.company).name,

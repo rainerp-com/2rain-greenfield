@@ -16,6 +16,36 @@
           "file": "test/postgres/company-moves.test.ts",
           "name": "5 of them: 34.30 left, 24.50 owed on both sides, 0.00 together",
           "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "the same press again moves nothing",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "undone: 58.80 and 0.00, once",
+          "expected": "\"kind\":\"refused\""
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "3 plates at 100.00, one by one: never a cent lost",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "the cents that left come in, not the average that is there",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "two people at one moment in opposite directions both get through",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "goods that left the other company since are not taken back",
+          "expected": "Something changed since you read this"
         }
       ]
     },
@@ -55,7 +85,7 @@
     },
     {
       "name": "ics-assistant-may",
-      "claim": "No assistant, robot or automation, whoever it works for: the one right function says so at every door.",
+      "claim": "No assistant, robot or automation. The ledger alone would let an automation's own principal through: the one right function says no at every door.",
       "file": "db/migrations/0364_company_moves.sql",
       "original": "  SELECT north_star_internal.stock_part_person(c) IS NOT NULL\n    AND platform",
       "replacement": "  SELECT true\n    AND platform",
@@ -66,7 +96,7 @@
         {
           "file": "test/postgres/company-moves-beside.test.ts",
           "name": "past the page: an assistant, one company, costs in one only, and closed",
-          "expected": "stock_company"
+          "expected": "actual - expected"
         }
       ]
     },
@@ -117,7 +147,7 @@
         {
           "file": "test/postgres/company-moves-refused.test.ts",
           "name": "only one of the two keeps stock in its books",
-          "expected": "does not match"
+          "expected": "ledger.companyUnavailable"
         }
       ]
     },
@@ -193,13 +223,13 @@
         {
           "file": "test/postgres/company-moves-beside.test.ts",
           "name": "undone after the other company sold one of its own older ones: refused in words that fit",
-          "expected": "since these goods came"
+          "expected": "\"undo\":true"
         }
       ]
     },
     {
       "name": "ics-lock-late",
-      "claim": "Both stock period rows are held before the first movement, which holds up every other one: a sale in the second company waits and never circles.",
+      "claim": "Both stock period rows are held before the first movement: a stock close in the second company waits for the whole move and never stops it half way.",
       "file": "db/migrations/0364_company_moves.sql",
       "original": "      AND archived_at IS NULL FOR NO KEY UPDATE) held',period_table) USING t,e,c; END LOOP;",
       "replacement": "      AND archived_at IS NULL) held',period_table) USING t,e,c; END LOOP;",
@@ -209,8 +239,25 @@
       "kills": [
         {
           "file": "test/postgres/company-moves-beside.test.ts",
-          "name": "beside a sale of another item in the second company",
-          "expected": "two of them circled"
+          "name": "beside a stock close in the second company",
+          "expected": "Stock is closed for today in DEFAULT"
+        }
+      ]
+    },
+    {
+      "name": "ics-books-late",
+      "claim": "Both books rows are held before the first movement: a month close in the second company waits for the whole move.",
+      "file": "db/migrations/0364_company_moves.sql",
+      "original": "(t,e,c) FOR NO KEY UPDATE; END LOOP;",
+      "replacement": "(t,e,c); END LOOP;",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "beside a month close in the second company",
+          "expected": "\"kind\":\"refused\""
         }
       ]
     },
@@ -227,7 +274,12 @@
         {
           "file": "test/postgres/company-moves-beside.test.ts",
           "name": "the right to press and none to costs: no amount, nor a code one can be guessed from",
-          "expected": "withheld"
+          "expected": "false !== true"
+        },
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "past the page: an assistant, one company, costs in one only, and closed",
+          "expected": "\"withheld\""
         }
       ]
     },
@@ -261,7 +313,7 @@
         {
           "file": "test/postgres/company-moves-beside.test.ts",
           "name": "past the page: an assistant, one company, costs in one only, and closed",
-          "expected": "notOpen"
+          "expected": "actual - expected"
         }
       ]
     },
@@ -329,7 +381,44 @@
         {
           "file": "test/postgres/company-moves.test.ts",
           "name": "5 of them: 34.30 left, 24.50 owed on both sides, 0.00 together",
-          "expected": "disagree after the move"
+          "expected": "disagree after"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "undone: 58.80 and 0.00, once",
+          "expected": "disagree after"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "3 plates at 100.00, one by one: never a cent lost",
+          "expected": "disagree after"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "the cents that left come in, not the average that is there",
+          "expected": "disagree after"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "two people at one moment in opposite directions both get through",
+          "expected": "disagree after"
+        }
+      ]
+    },
+    {
+      "name": "ics-lost-answer",
+      "claim": "The same yes again says what it did, whatever became of it since: nobody is told that nothing was moved when it was.",
+      "file": "packages/postgres-provider/src/company-moves.ts",
+      "original": "if (before) return before;",
+      "replacement": "if (!before) void before;",
+      "test": {
+        "files": ["test/postgres/company-moves-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-owed.test.ts",
+          "name": "the answer was lost: the same yes says what it did",
+          "expected": "\"kind\":\"refused\""
         }
       ]
     }

@@ -217,6 +217,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
+    // INTERCO-STOCK-1: for the one move whose goods, cost and two entries were
+    // shown, spent at the person's own yes.
+    'packages/postgres-provider/src/company-moves.ts',
     'packages/postgres-provider/src/give-numbers.ts',
     // PARTS-BY-SECTION-1: for the one move of a saved line whose two records,
     // day and cost the page showed, spent at the person's press.

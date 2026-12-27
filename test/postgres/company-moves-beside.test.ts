@@ -475,7 +475,7 @@ test(
               begin: 'companyMove.unavailable',
             });
             await m.open(false);
-            const closed = await doors(person);
+            const closed = await doors(person).finally(() => m.open());
             assert.deepEqual(
               [closed.companies, closed.review, closed.hold, closed.begin],
               [
@@ -485,7 +485,6 @@ test(
                 'companyMove.notOpen',
               ],
             );
-            await m.open();
             // Costs read in one company only: no amount, on the document either.
             const seen = await doors(half);
             assert.match(seen.review!, /"withheld": ?true/u);

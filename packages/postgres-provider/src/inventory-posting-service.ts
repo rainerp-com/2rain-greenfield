@@ -14001,6 +14001,8 @@ export function translateInventoryPostingError(error: unknown): unknown {
     );
   }
   const named = String(postgresErrorProperty(error, 'message'));
+  // INTERCO-STOCK-1: its caller knows both companies and says it in words.
+  if (code === 'P0001' && named.startsWith('companyMove.')) return error;
   const booksRefusal =
     code === 'P0001'
       ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
