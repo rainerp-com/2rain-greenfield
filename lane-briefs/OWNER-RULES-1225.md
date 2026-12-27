@@ -1,3 +1,5 @@
+**RULE ZERO COMES FIRST: GENERAL BLOCKS ONLY. NEVER A HAND-MADE PAGE. Read RULE-ZERO.md in this folder before anything else; it wins over every brief: `git show origin/claude/lane-briefs:lane-briefs/RULE-ZERO.md`. If no block can make it, build the block first. A reviewer answers a new hand-made page with REVISE.**
+
 # Owner's ruling of 25 December 2026: less upkeep around the tests (BINDING; where an older brief says otherwise, this counts)
 1. EXPECTED-RED CONTROLS are written only for five areas: money, stock and bookings, permissions, company separation, signing. There, one per claim that a silent harm cannot happen. Everywhere else a normal test is enough: write no control. Reviewers ask for no control outside these five areas.
 2. AN OLDER CONTROL THAT NO LONGER FITS THE CODE: outside the five areas delete the entry and name it in the packet record; inside them repair it. The test itself always stays.
