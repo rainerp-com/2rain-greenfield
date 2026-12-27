@@ -109,7 +109,7 @@ const linesAnswer = z.array(
 type Accounts = Extract<z.infer<typeof accountsAnswer>, { kind: 'accounts' }>;
 type Line = z.infer<typeof linesAnswer>[number];
 
-export type LedgerFileHead = Omit<Accounts, 'kind' | 'accounts'>;
+export type LedgerFileHead = Omit<Accounts, 'accounts'>;
 /** One row of the file; amounts are plain decimals of the currency. */
 export interface LedgerFileRow {
   readonly row: 'opening' | 'line' | 'closing';
@@ -427,7 +427,7 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
           if (head === null) return { kind: 'unavailable' };
           const found = accountsAnswer.parse(head);
           if (found.kind !== 'accounts') return found;
-          const { accounts, kind: _, ...facts } = found;
+          const { accounts, ...facts } = found;
           const nameOf = documentNames(view, gateway, company);
           const waiting = [...accounts];
           let open:
