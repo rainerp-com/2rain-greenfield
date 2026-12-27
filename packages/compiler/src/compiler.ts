@@ -152,6 +152,7 @@ import { documentEmailProblem } from '../../canonical-model/src/document-email.j
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
+import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
 import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
 import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
@@ -873,6 +874,23 @@ function compileApplicationInternal(
             booksProblem.entityId,
           ),
           rule: booksProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // INTERCO-BILL-1: the same check Customize apply calls.
+  const ownBillsProblem = ownCompanyBillsProblem(packageRevision);
+  if (ownBillsProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.ownCompanyBills',
+            ownBillsProblem.entityId,
+          ),
+          rule: ownBillsProblem.message,
         },
       ],
       maximumDiagnostics,

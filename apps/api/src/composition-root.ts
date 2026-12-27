@@ -410,6 +410,8 @@ export async function startComposedApplication(
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
           paymentRun: runtime.paymentRun,
+          // INTERCO-BILL-1.
+          ownCompanyBills: runtime.ownCompanyBills,
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
           cashFlow: runtime.cashFlow,

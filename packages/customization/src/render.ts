@@ -220,6 +220,7 @@ import { changeHistorySentences } from './change-kinds/declare-change-history.js
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
+import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
@@ -1021,6 +1022,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // INTERCO-BILL-1: an invoice that becomes a bill in another of our companies.
+  lines.push(
+    ...ownCompanyBillsSentences(from as unknown as Json, to as unknown as Json),
+  );
   // MONEY-ASKS-1: which held money is a part of the price.
   for (const sentence of heldMoneySentences(
     from as unknown as Json,

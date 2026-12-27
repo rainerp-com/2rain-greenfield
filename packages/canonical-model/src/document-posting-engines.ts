@@ -9,6 +9,10 @@ import {
   MONTHLY_BOOKS_OPERATION_READER,
 } from './monthly-books.js';
 import {
+  declaresOwnCompanyBills,
+  OWN_COMPANY_BILLS_OPERATION_READER,
+} from './own-company-bills.js';
+import {
   declaresMarkedUpValues,
   declaresPricedStarts,
   declaresStartingValues,
@@ -750,6 +754,9 @@ export function postingOperationReaderFloors(
   // BOOKS-MONTH-1: a runtime below this rung shows none of the pages.
   if (declaresMonthlyBooks(revision))
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
+  // INTERCO-BILL-1: nor the bills between our own companies.
+  if (declaresOwnCompanyBills(revision))
+    declared.push(OWN_COMPANY_BILLS_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
   // SMALL-GAPS-275: a lower runtime would give the number at the create.
   if (declaresMoveNumbering(revision))

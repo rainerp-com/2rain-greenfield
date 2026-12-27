@@ -8,6 +8,7 @@ import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
 import { paymentRun } from './payment-run.js';
+import { ownCompanyBills } from './own-company-bills.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
@@ -393,6 +394,8 @@ export interface ComposedApplicationRuntime {
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly paymentRun: ReturnType<typeof paymentRun>;
+  /** INTERCO-BILL-1: absent where people sign in, until its own review. */
+  readonly ownCompanyBills: ReturnType<typeof ownCompanyBills>;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
   readonly cashFlow: ReturnType<typeof cashFlowRead>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
@@ -808,6 +811,13 @@ export async function createComposedApplicationRuntime(
       cashFlow: cashFlowRead(runtimePool, queryGateway),
       workPlanDates: workPlanDates(
         runtimePool,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      ownCompanyBills: ownCompanyBills(
+        runtimePool,
+        policy,
         queryGateway,
         operationGateway,
         operationMediation,
