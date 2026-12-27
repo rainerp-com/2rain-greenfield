@@ -12,8 +12,26 @@ import type {
   StarterDefinition,
 } from '../../packages/customization/src/index.js';
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
-import { company, takeAll } from './starter-rounds.js';
+import { company } from './starter-rounds.js';
 import type { StarterWorld } from './starter-world.js';
+
+/** Every round as the page hands it over: drafted, not yet recorded. */
+export function draftedRounds(starter: StarterDefinition) {
+  const shop = company(starter);
+  const rounds: { change: CustomizationPatch; steps: readonly string[] }[] = [];
+  for (let open = shop.ticked(); open.length; open = shop.ticked()) {
+    const set = shop.draft(
+      open.map((step) => ({ step: step.id, ...step.names })),
+    );
+    assert.ok('change' in set, JSON.stringify(set));
+    shop.put(set.change);
+    rounds.push({
+      change: set.change as CustomizationPatch,
+      steps: open.map((step) => step.id),
+    });
+  }
+  return rounds;
+}
 
 /** Each group of rounds (counted from 0) as one change. */
 export async function publishRounds(
@@ -21,16 +39,12 @@ export async function publishRounds(
   groups: readonly (readonly number[])[],
   starter: StarterDefinition = DISTRIBUTION_STARTER,
 ): Promise<readonly string[]> {
-  const shop = company(starter);
-  const rounds = takeAll(shop);
-  const changes = shop.changes.map(
-    ({ change }) => change as CustomizationPatch,
-  );
+  const rounds = draftedRounds(starter);
   const opened = await openCustomizeService(world.server);
   try {
     for (const group of groups) {
       const patches = group.flatMap((round) => {
-        const change = changes[round]!;
+        const { change } = rounds[round]!;
         return change.kind === 'changeSet' ? [...change.patches] : [change];
       });
       const drafted = await opened.service.draft(
@@ -45,5 +59,5 @@ export async function publishRounds(
   } finally {
     await opened.close();
   }
-  return groups.flat().flatMap((round) => rounds[round]!);
+  return groups.flat().flatMap((round) => rounds[round]!.steps);
 }
