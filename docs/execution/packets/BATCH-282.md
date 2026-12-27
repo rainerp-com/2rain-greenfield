@@ -1,16 +1,13 @@
 # BATCH-282 — between your own companies, and the ledger as a file
 
-Status: BUILDING (all pieces joined; the full unit, compiler and integration run is still running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/BATCH-282` from `packet/BATCH-281`. Integrator lane: no new feature. Critical: money and stock of two companies, rights, company separation.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The acts are entries of the shared catalogue behind the button block, on any record type; the reports are engines without a page. Three hand-made pages left the tree (Give numbers, Correct time, Move a line).
 
 ## Where this stands
-- Done: all five pieces, the reading of linked papers in the combined report, the small cure, the guards. Pushed.
-- INTERCO-BILL-1 has one words change after its last review: the guidance's first sentence (point 10).
-- Next step: read the full run below; cure what is red; set the numbers here; then `docs(BATCH-282): record BUILT`.
-- Runs and commits: see Gates.
+Done; nothing is half made. Next: the join review from `58d2712b5` (`merge(BATCH-282): all pieces joined`), and BATCH-281 on main. Nobody has read yet: the reading of linked papers (point 1 and 2), the two late commits of INTERCO-STOCK-1, the speed cure (point 11).
 
 ## Pieces
 | Piece | Joined, accepted at | Migration, reader | For the owner |
@@ -34,22 +31,26 @@ What changed in BUTTON-ACTS-1 and INTERCO-BILL-1 after their ACCEPT was read by 
 8. **"Opens a record" on a design still being drafted:** cured; made totals were empty in the same way (`opened-fills`).
 9. **ONE-SHOP-ROLE-1:** only "own result" reads neither balances nor lines (`ledger-file`).
 10. **The assistant's first call** came to 16,445 bytes on the joined tree, the limit is 16,384: the first sentence of `declareOwnCompanyBills` is shorter. Batch 283 has 8 bytes left there: its new kinds need room made first.
+11. **Page budget:** the joined tree read 11 more page bindings on an order's page (105, the limit is 100), looking for buttons beside lines that no page had. It asks that first now: 94, as on 281. No limit was raised.
+12. **RULE ZERO's list** (`general-blocks.baseline.json`): the lines of the three pages are gone; new under `general` is the one form of every act (`step-button.ts`), whose test uses a made-up record type.
 
 ## Stayed out by RULE ZERO (LEDGER-FILE-1, at `f0171c9f6`)
 The "Download" links, `/?wholeLedger`, `ledger-file.ts` (words of the file), reading a report page by page, the tests that only click those. `lf-changed-between-pages` left with its code; `lf-broken-off` holds the reader's half. An account's ledger in one read stands in the engine and joined.
 
-## Controls for GitHub (none above ten minutes here)
+## Controls for GitHub (`ics-second-window` 9 minutes here, the others under 6)
 - New: `b282-linked-papers-taken-out`, `b282-unread-is-not-nothing`, `b282-books-hold-the-papers`: red and restored here.
 - Red and restored here on the joined tree: the 11 `ir1-`, the 9 `lf-` of LEDGER-FILE-1, `t8-minus-stays-a-number`, and 19 that name 0382: `ba1-closed-for-staff`, `batch-266-shares-closed-for-staff`, `batch-268-prepared-closed-for-staff`, `batch-268-corrections-closed-for-staff`, `b271-waiting-lines-open-for-staff`, `bill-price-closed-for-staff`, `chart-closed-in-the-database`, `fod-links-closed-in-sign-in`, `fat-closed-in-sign-in`, `jg-closed-in-sign-in`, `lf-closed-for-staff`, `mt-open-in-database`, `mib-place-closed-for-staff`, `paper-names-closed-for-staff`, `papers-linked-closed-for-staff`, `pbs-through-line-closed`, `ro1-closed-in-the-database`, `sh-open-in-database`, `sg275-linked-rules-open-in-sql`.
-- Not run on this tree, please dispatch: `pla-word-open-in-the-sign-in` (0382); all others of BUTTON-ACTS-1, INTERCO-STOCK-1 and INTERCO-BILL-1; the seventeen older ones that name 0384.
+- Also red and restored here: `ics-second-window`.
+- NOT run on this tree, please dispatch: `pla-word-open-in-the-sign-in` (0382); the other 12 of BUTTON-ACTS-1 and 22 of INTERCO-STOCK-1; the 15 of INTERCO-BILL-1; the seventeen older ones that name 0384.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
-- Green: typecheck, production build, eslint and prettier on touched files, `regen-shared --check`, expected-red validate (8,468), shards (209 at most in a job), the snapshot (only the known order of `attest_booking_approval` differs), `compile-perf-combined`, `semantic-gateways`.
-- PostgreSQL, 0 red: every file of the pieces, `standing-authority`, `merge-records`, `open-accounts`, `tax-report`, `own-result`, `ledger-report-reads`, `ledger-statements`.
-- Architecture: red only what needs a real Docker: `dependency-boundaries` 3 ("matrix pre-lock guard" twice, "recent planted container"), `repository-hygiene` 1 ("matrix lock and legacy-process waits fail busy").
+- On `58d2712b5`: typecheck, production build, eslint and prettier on touched files, `regen-shared --check`, expected-red validate (8,469), `git diff --check`, the snapshot (only the known order of `attest_booking_approval` differs), at most 209 shards in a job: green.
+- Unit, integration, compiler: all 625 files on `c82ee6a6a`, 8,608 cases passed; red were `customization-two-stage-draft` (cured, point 10) and `performance-budget`, which wants an idle machine and is green on one. The 40 files that touch what changed since: green on `58d2712b5`. Page budget: green.
+- PostgreSQL on `58d2712b5`: 27 files, 233 passed, 0 failed, all files of the two companies among them. Earlier on the joined tree, green: `companies-together-rights`, `own-numbering` and its `-edges`, `-guards`, `-ways`, `-large`, `parts-by-section` and `-moved`, `clock-fix-clicks`, `loose-ends-clicks`, `merge-clocked-time`, `time-billing-invoice-type`, `customization-validation-record-button`, `billing-binding-button`, `merge-records`, `open-accounts`, `tax-report`, `own-result`, `ledger-report-reads`, `ledger-statements`, `monthly-books-clicks`.
+- Architecture, 51 files. Red, for the orchestrator to run with a real Docker and as a user who is not root: `dependency-boundaries` ("matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition"), `repository-hygiene` ("matrix lock and legacy-process waits fail busy at their bounded deadline"), `test-lock-observability` ("the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease").
 
 ## Not verified
-Hosted CI. The full unit, compiler and integration run on `c82ee6a6a` (running). `test-lock-observability`, the page budget. `clock-corrections`, `own-numbering*`, `parts-by-section*` and `company-moves*` ran before the last merges.
+Hosted CI; the controls named above; every other PostgreSQL file; the combined report with large books and linked papers together.
 
 ## Test it yourself
 1. Customize, a list, buttons: add "Move to another company", give it your own words, publish, press it: read both companies' entries, say yes.
