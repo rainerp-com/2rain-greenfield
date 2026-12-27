@@ -636,27 +636,30 @@ const EngineWrittenSchema = z.strictObject({
 });
 export type EngineWritten = z.infer<typeof EngineWrittenSchema>;
 
-const arrangeLayout = z
-  .strictObject({
-    kind: z.literal('arrangeLayout'),
-    surface: canonicalId,
-    upFront: z.array(canonicalId).max(30).optional(),
-    order: z.array(canonicalId).max(16).optional(),
-    hide: z.array(canonicalId).max(16).optional(),
-    relabel: z
-      .array(z.strictObject({ field: canonicalId, label }))
-      .max(16)
-      .optional(),
-    written: EngineWrittenSchema.optional(),
-  })
-  .superRefine((patch, context) => {
-    if (!patch.order && !patch.hide && !patch.relabel && !patch.upFront) {
-      context.addIssue({
-        code: 'custom',
-        message: 'a layout change orders, hides or relabels at least one field',
-      });
-    }
-  });
+const arrangeLayoutFields = z.strictObject({
+  kind: z.literal('arrangeLayout'),
+  surface: canonicalId,
+  upFront: z.array(canonicalId).max(30).optional(),
+  order: z.array(canonicalId).max(16).optional(),
+  hide: z.array(canonicalId).max(16).optional(),
+  relabel: z
+    .array(z.strictObject({ field: canonicalId, label }))
+    .max(16)
+    .optional(),
+  written: EngineWrittenSchema.optional(),
+});
+const arrangesSomething = (
+  patch: Omit<z.infer<typeof arrangeLayoutFields>, 'written'>,
+  context: z.RefinementCtx,
+) => {
+  if (!patch.order && !patch.hide && !patch.relabel && !patch.upFront) {
+    context.addIssue({
+      code: 'custom',
+      message: 'a layout change orders, hides or relabels at least one field',
+    });
+  }
+};
+const arrangeLayout = arrangeLayoutFields.superRefine(arrangesSomething);
 
 const saveListView = z.strictObject({
   kind: z.literal('saveListView'),
@@ -720,6 +723,14 @@ const saveListView = z.strictObject({
   totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
   written: EngineWrittenSchema.optional(),
 });
+
+/** SMART-LIST-1: the two as they are drafted: `written` is ours to write. */
+export const DRAFTED_LIST_SCHEMAS = {
+  arrangeLayout: arrangeLayoutFields
+    .omit({ written: true })
+    .superRefine(arrangesSomething),
+  saveListView: saveListView.omit({ written: true }),
+} as const;
 
 // ADR-0087: a versioned add-only member with a discriminated target that a
 // later schema version may widen. Its logical type is `dateTime`.

@@ -35,6 +35,7 @@ import {
 } from '../helpers/billing-drafts-fixture.js';
 import {
   byPromise,
+  lateList,
   officePage,
   officeRole,
   TRADES,
@@ -446,4 +447,14 @@ test('FIRST-PAGE-1: a stored page that shows Late still applies as it did, and i
     );
   // It shows the company's own list of what is due, once there is one.
   assert.equal(lateCard((authored as { surfaces: never }).surfaces), null);
+  const made = shop(...TRADES, byPromise, lateList).authored as unknown as {
+    surfaces: Parameters<typeof lateCard>[0];
+  };
+  const card = lateCard(made.surfaces)!;
+  assert.equal(
+    made.surfaces
+      .find(({ surfaceId }) => surfaceId === card.surface)!
+      .list!.views.findIndex(({ viewId }) => viewId === card.view),
+    0,
+  );
 });
