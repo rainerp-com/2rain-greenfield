@@ -148,17 +148,17 @@
     },
     {
       "name": "b277-refusal-tells-the-price",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
       "claim": "Permissions: a refusal tells no price; who presses may be somebody from whom it is hidden.",
       "original": "${found.refusal ?? found.basis ?? 'Nothing was found'}",
       "replacement": "${found.basis ?? 'Nothing was found'}",
       "test": {
-        "files": ["test/postgres/batch-277-supplier-price.test.ts"]
+        "files": ["test/unit/line-prices.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/batch-277-supplier-price.test.ts",
-          "name": "BATCH-277: ordered at the supplier’s own price, billed dearer",
+          "file": "test/unit/line-prices.test.ts",
+          "name": "a refusal over a price tells neither the figure nor its list",
           "expected": "a refusal tells a price that may be hidden"
         }
       ]
