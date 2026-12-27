@@ -223,13 +223,18 @@ async function lineChange(
   const company = await write.company();
   const creating = effectKind === 'createRecordEffect';
   const written = Object.hasOwn(patch, fieldId);
+  // STAGE-BILLS-1: what a line says it is decides what is owed as well.
+  const markField = work.marks?.fieldId;
+  const marked = markField !== undefined && Object.hasOwn(patch, markField);
   const back = effectKind === 'restoreRecordEffect';
   const gone = effectKind === 'archiveRecordEffect';
-  if (!creating && !written && !back && !gone && !write.moved) return null;
+  if (!creating && !written && !marked && !back && !gone && !write.moved)
+    return null;
   const stored = creating
     ? {
         parent: write.relations[relationId!] ?? null,
         amount: null,
+        mark: null,
       }
     : await storedLine(client, storage, work, lineId, company);
   const line =
@@ -249,6 +254,9 @@ async function lineChange(
           gone ? undefined : written ? text(patch[fieldId]) : line.amount,
         ],
       ]),
+      ...(markField !== undefined && {
+        marks: new Map([[lineId, marked ? text(patch[markField]) : line.mark]]),
+      }),
     },
     entering: null,
   };
@@ -260,18 +268,29 @@ async function storedLine(
   work: Work,
   lineId: string,
   company: string | null,
-): Promise<{ parent: string | null; amount: string | null } | undefined> {
+): Promise<
+  | {
+      parent: string | null;
+      amount: string | null;
+      mark: string | null;
+    }
+  | undefined
+> {
   const { lineEntityId, relationId, fieldId } = work.amount;
   const entity = storage.entities.find((e) => e.entityId === lineEntityId)!;
   const link = storage.relations.find(
     (r) => r.relationId === relationId && r.sourceEntityId === lineEntityId,
   )!.relationColumn.physicalName;
-  const column = entity.columns.find(
-    (c) => c.canonicalFieldId === fieldId,
-  )!.physicalName;
+  const columnOf = (id: string) =>
+    entity.columns.find((c) => c.canonicalFieldId === id)!.physicalName;
   return (
-    await client.query<{ parent: string | null; amount: string | null }>(
-      `SELECT "${link}"::text AS parent, "${column}"::text AS amount
+    await client.query<{
+      parent: string | null;
+      amount: string | null;
+      mark: string | null;
+    }>(
+      `SELECT "${link}"::text AS parent, "${columnOf(fieldId)}"::text AS amount,
+              ${work.marks ? `"${columnOf(work.marks.fieldId)}"::text` : 'NULL::text'} AS mark
          FROM north_star_module."${entity.physicalTableName}"
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()

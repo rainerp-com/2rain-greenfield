@@ -250,6 +250,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=condition',
       // LINES-MOVE-1: lines, their hours and held stock on another record.
       'kind=moveLines',
+      // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
+      'kind=rules',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     addValidation: ['whenThen'],
@@ -441,6 +443,8 @@ const onNoForm = (change: unknown): boolean => {
             'kind=condition',
             // LINES-MOVE-1: lines on another record.
             'kind=moveLines',
+            // STAGE-BILLS-1: what the lines of a bill button are.
+            'kind=rules',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

@@ -1,5 +1,6 @@
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
+import { requireOneTotal } from './bill-rules-read.js';
 import {
   madeLinks,
   madeTotal,
@@ -3199,6 +3200,7 @@ export class PostgresModuleRuntimeInterpreter
               company,
             )
           : null;
+      chargedDrafts.push(...(undone?.drafts ?? []));
       await lockFollows(
         scope,
         {
@@ -6032,7 +6034,14 @@ export class PostgresModuleRuntimeInterpreter
   ): ReturnType<typeof keysOfTakeBack> {
     const undoing = steps.filter(({ compiled }) => compiled.undoes);
     if (!undoing.length || !company)
-      return { stock: [], customers: [], units: [], records: [], charges: [] };
+      return {
+        stock: [],
+        customers: [],
+        units: [],
+        records: [],
+        charges: [],
+        drafts: [],
+      };
     return keysOfTakeBack(
       {
         client,
@@ -6143,6 +6152,7 @@ export class PostgresModuleRuntimeInterpreter
       recordId,
       company,
     );
+    chargedDrafts.push(...undone.drafts);
     if (company)
       await lockStepKeys(
         client,
@@ -12772,6 +12782,25 @@ async function prepareMutationOnClient(
         `${belowBilled} Nothing was changed.`,
         request.definition.operationId,
       );
+    // STAGE-BILLS-1: one agreed total for one record.
+    await requireOneTotal(
+      client,
+      request.view,
+      storage,
+      {
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        values: prepared.input.patch,
+        relations: prepared.input.relations,
+        movedTo: activeLineMoving({
+          entityId: entity.entityId,
+          recordId: prepared.input.recordId,
+          effectKind: effect.kind,
+        })?.to,
+      },
+      (code, message) => failure(code, message, request.definition.operationId),
+    );
     // BILLED-STANDS-1: nor is work that is billed cancelled, turned back or
     // closed half billed, or what its bill rests on taken away.
     if (

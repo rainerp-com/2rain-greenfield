@@ -1,0 +1,21 @@
+{
+  "packet": "STAGE-BILLS-1",
+  "rationale": {
+    "unobserved": "STAGE-BILLS-1 adds one optional shape no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. rules on a button that bills lines (what a line is, what it waits for, a difference that is charged on, a deposit that follows, up to which percent a stage bills) is set by declareDocumentGeneration and proved by test/postgres/stage-bills-shop.test.ts, stage-bills-hire.test.ts, stage-bills-sections.test.ts and stage-bills-people.test.ts. What each refuses, says and drafts: test/unit/bill-rules.test.ts and test/unit/bill-rules-draft.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].rules.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.deposit.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.deposit.currencyFieldId.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.deposit.relationId.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.difference.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.difference.words.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.marks.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.marks.agreed.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.marks.extra.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.marks.never.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.marks.waits.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.marks.waits[].until.kind",
+    "authoredLanguage:$.documentGenerations[].rules.upTo.$presence"
+  ]
+}
