@@ -262,15 +262,51 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
         TIME.entries,
         TIME.from,
         TIME.hours,
+        TIME.leftOut,
         TIME.running,
         TIME.to,
       ]);
       assert.deepEqual(await kept(TIME_SOURCES.shifts), [
+        TIME.leftOut,
         TIME.onJobs,
         TIME.onNoJob,
       ]);
       assert.deepEqual(await kept(TIME_SOURCES.entries), []);
     });
+  });
+
+  await t.test(
+    'time in another company is not said to be on no job',
+    async () => {
+      // He is clocked in at the other company inside his day here.
+      const { rows } = await w.admin.query<{ entry_id: string }>(
+        'SELECT entry_id FROM platform.time_entry_heads WHERE principal_id=$1 AND NOT is_day',
+        [w.ben.principal],
+      );
+      const move = (company: string) =>
+        w.admin.query(
+          `BEGIN; SET LOCAL session_replication_role='replica';
+           UPDATE platform.time_entry_heads SET company_id='${company}' WHERE entry_id='${rows[0]!.entry_id}';
+           COMMIT`,
+        );
+      await move(w.companyB);
+      try {
+        const his = (await read('shifts', 'Everybody')).rows.find(
+          ({ text }) => text[TIME.person] === 'Ben Okafor',
+        )!;
+        assert.deepEqual(
+          [his.text[TIME.hours], his.text[TIME.onJobs], his.text[TIME.onNoJob]],
+          ['7.5 h', null, null],
+        );
+        assert.match(String(his.text[TIME.leftOut]), /not shown here/u);
+      } finally {
+        await move(COMPANY);
+      }
+    },
+  );
+
+  await t.test('it says how far back it goes', async () => {
+    assert.equal((await read('entries', 'Everybody')).reaches?.days, 92);
   });
 
   await t.test('without one list, each in turn', async () => {

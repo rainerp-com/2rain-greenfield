@@ -19,6 +19,7 @@ import {
   type DocumentSendWay,
 } from './document-send.js';
 import {
+  MOST_DAYS_BACK,
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
   type EngineRests,
@@ -180,7 +181,7 @@ const sending = (to: EngineRests): readonly EngineColumnDeclaration[] => [
   },
   {
     columnId: PAPERS.times,
-    label: 'Send number',
+    label: 'How many times sent',
     value: { kind: 'count', unit: '' },
     empty: true,
   },
@@ -248,6 +249,18 @@ registerEngineSourceProvider({
           };
         }),
         speaksOf: 'now',
+        // An old paper that was never sent matters: a year and more. One
+        // without a date of its own is never left out by its age.
+        ...(types.some(
+          ({ entityId }) =>
+            paperTypeOf(papers.get(entityId)!).documentDateFieldId,
+        ) && {
+          reaches: {
+            column: { columnId: PAPERS.dated },
+            days: 400,
+            most: MOST_DAYS_BACK,
+          },
+        }),
         companies: 'one',
         narrowedBy: [PAPERS.record],
         order: sort.map(({ column, direction }) => ({

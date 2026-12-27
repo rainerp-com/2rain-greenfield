@@ -65,12 +65,15 @@ const joined = (name: string, id: string) => `
 
 registerEngineSourceReader({
   provider: PAPERS_PROVIDER,
-   
+
   source: async (at, sourceId, partIds, only): Promise<EngineRelation> => {
     const values: unknown[] = [at.companies[0]!.company];
     const bind = (value: unknown) => `$${String(values.push(value))}`;
     const asked = recordsAsked(only) ?? only?.rowIds ?? null;
     const records = asked ? `${bind(asked)}::uuid[]` : 'NULL::uuid[]';
+    // A paper without a date of its own is never left out by its age.
+    let since: string | undefined;
+    const sinceDay = () => (since ??= bind(at.period!.from));
     const types = typedRecords(
       at,
       sourceId,
@@ -98,6 +101,7 @@ registerEngineSourceReader({
                  ${STATE} AS state, s.sent_on::date AS sent_on, ${WAY} AS way, s.sent_to, s.send_no
             FROM ${from} ${joined(`sent_${String(index)}`, `r.${of.id}`)}
            WHERE ${where} AND ${live} AND r.${of.column(send.stateFieldId)} = ANY(${bind(send.states.issued)}::text[])
+             ${send.documentDateFieldId ? `AND (r.${of.column(send.documentDateFieldId)} IS NULL OR r.${of.column(send.documentDateFieldId)}::date >= ${sinceDay()}::date)` : ''}
              ${asked ? `AND r.${of.id} = ANY(${records})` : ''}`,
         )
         .join('\nUNION ALL\n'),
@@ -115,7 +119,7 @@ registerEngineSourceReader({
       },
     };
   },
-   
+
   figure: async ({ view, storage, companies }, figureId, recordIds) => {
     const { ofTypeId } = view.engines!.figures.find(
       (one) => one.figureId === figureId,

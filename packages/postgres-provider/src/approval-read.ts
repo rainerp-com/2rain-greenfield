@@ -5,6 +5,7 @@
  * and no amount is told: those are read before the yes, not in a list.
  */
 import {
+  APPROVAL_SOURCES,
   APPROVAL_STATES,
   APPROVALS,
   APPROVALS_PROVIDER,
@@ -21,11 +22,36 @@ import {
   sqlText,
   typedRecords,
 } from './engine-typed-rows.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { approvalBindings } from './move-approval-service.js';
 
 registerEngineSourceReader({
   provider: APPROVALS_PROVIDER,
-   
+  mayFigure: async ({ view, company, pool }, figureId) => {
+    const figure = view.engines?.figures.find(
+      (one) => one.figureId === figureId,
+    );
+    const bindings = figure ? approvalBindings(view, figure.ofTypeId) : [];
+    if (bindings.length === 0) return false;
+    return withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(
+          client,
+          async () =>
+            (
+              await client.query<{ told: boolean }>(
+                'SELECT north_star_internal.move_approval_told($1::jsonb, $2::uuid) AS told',
+                [JSON.stringify(bindings), company],
+              )
+            ).rows[0]!.told,
+        ),
+    );
+  },
+
   source: async (at, sourceId, partIds, only): Promise<EngineRelation> => {
     const { view, companies } = at;
     const values: unknown[] = [companies[0]!.company];
@@ -46,7 +72,7 @@ registerEngineSourceReader({
     const these = only?.rowIds ? bind(only.rowIds) : null;
     return {
       kind: 'statement',
-      steps: `asked AS MATERIALIZED (SELECT * FROM north_star_internal.move_approval_rows(${bind(JSON.stringify(bindings))}::jsonb, $1::uuid, ${bind(view.release.releaseId)}::uuid, ${bind(view.pointer.fence)}::bigint))`,
+      steps: `asked AS MATERIALIZED (SELECT * FROM north_star_internal.move_approval_rows(${bind(JSON.stringify(bindings))}::jsonb, $1::uuid, ${bind(view.release.releaseId)}::uuid, ${bind(view.pointer.fence)}::bigint, ${bind(sourceId === APPROVAL_SOURCES.decided ? at.companies[0]!.zone : null)}::text, ${bind(at.period?.from ?? null)}::date))`,
       // A request on a record that was archived since still waits: it is told.
       text: types
         .map(
@@ -81,7 +107,7 @@ registerEngineSourceReader({
       },
     };
   },
-   
+
   figure: async ({ view, companies }, figureId, recordIds) => {
     const { ofTypeId } = view.engines!.figures.find(
       (one) => one.figureId === figureId,
@@ -92,8 +118,8 @@ registerEngineSourceReader({
       kind: 'statement',
       text: `SELECT a.record_id::text AS row_id,
                     CASE WHEN bool_or(a.mine) THEN ${sqlText(WAITS_FOR.me)} ELSE ${sqlText(WAITS_FOR.others)} END AS waits
-               FROM north_star_internal.move_approval_rows($1::jsonb, $2::uuid, $3::uuid, $4::bigint) a
-              WHERE (a.standing = 'PENDING' OR a.mine) AND ($5::uuid[] IS NULL OR a.record_id = ANY($5::uuid[]))
+               FROM north_star_internal.move_approval_rows($1::jsonb, $2::uuid, $3::uuid, $4::bigint, NULL, NULL) a
+              WHERE ($5::uuid[] IS NULL OR a.record_id = ANY($5::uuid[]))
               GROUP BY a.record_id`,
       values: [
         JSON.stringify(bindings),

@@ -32,6 +32,11 @@ export const TIME_SOURCES = {
 } as const;
 /** Years of a workshop's clocked times; beyond it nothing is told as the whole. */
 export const TIME_LIMIT = 100_000;
+/** Clocked time grows for good: a list goes back this far, or as it says. */
+const REACHES = {
+  days: 92,
+  most: 1_100,
+} as const;
 export const TIME = {
   record: `${P}:column.record`,
   title: `${P}:column.title`,
@@ -50,6 +55,7 @@ export const TIME = {
   running: `${P}:column.running`,
   onJobs: `${P}:column.on_jobs`,
   onNoJob: `${P}:column.on_no_job`,
+  leftOut: `${P}:column.left_out`,
 } as const;
 /** Numbered, because a choice stands in the order of its IDs. */
 export const TIME_STATES = {
@@ -76,6 +82,8 @@ const hours = (
   adds: true,
   ...(empty && { empty: true as const }),
 });
+/** A sum that is not of everything says so. */
+const LEFT_OUT = text(TIME.leftOut, 'Not in it');
 const PERSON: readonly EngineColumnDeclaration[] = [
   { columnId: TIME.person, label: 'Person', value: { kind: 'text' } },
   { columnId: TIME.mine, label: 'My own', value: { kind: 'yesNo' } },
@@ -187,6 +195,7 @@ registerEngineSourceProvider({
       companies: 'one',
       parts: parts(jobs),
       order: orderOf(NEWEST),
+      reaches: { column: { columnId: TIME.day }, ...REACHES },
       limits: { rows: TIME_LIMIT },
     } as const;
     const onJobs: EngineSourceDeclaration[] = [
@@ -256,6 +265,7 @@ registerEngineSourceProvider({
               label: 'A clock still runs',
               value: { kind: 'yesNo' },
             },
+            LEFT_OUT,
           ]),
         ],
         ready: ready(
@@ -268,6 +278,7 @@ registerEngineSourceProvider({
             TIME.hours,
             TIME.entries,
             TIME.running,
+            TIME.leftOut,
           ],
           BY_DAY,
         ),
@@ -292,6 +303,7 @@ registerEngineSourceProvider({
                 ...overAll([
                   hours(TIME.onJobs, 'On jobs', true),
                   hours(TIME.onNoJob, 'On no job', true),
+                  LEFT_OUT,
                 ]),
                 {
                   columnId: TIME.running,
@@ -311,6 +323,7 @@ registerEngineSourceProvider({
                 TIME.hours,
                 TIME.onJobs,
                 TIME.onNoJob,
+                TIME.leftOut,
                 TIME.marks,
               ]),
             },

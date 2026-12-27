@@ -23,7 +23,12 @@ import {
 
 const P = 'northstar.approvals';
 export const APPROVALS_PROVIDER = P;
-export const APPROVALS_SOURCE = `${P}:source.requests`;
+export const APPROVAL_SOURCES = {
+  /** What waits for a yes now; it never grows for good. */
+  waiting: `${P}:source.waiting`,
+  /** What was approved, done or sent back. */
+  decided: `${P}:source.decided`,
+} as const;
 export const APPROVALS_LIMIT = 50_000;
 export const APPROVALS = {
   record: `${P}:column.record`,
@@ -139,26 +144,28 @@ registerEngineSourceProvider({
         value: { kind: 'count', unit: '' },
         empty: true,
       },
-      {
-        columnId: APPROVALS.state,
-        label: 'Answer',
-        value: {
-          kind: 'choice',
-          options: [
-            { optionId: APPROVAL_STATES.PENDING, label: 'Waiting' },
-            {
-              optionId: APPROVAL_STATES.LAPSED,
-              label: 'Approved, but it no longer counts',
-            },
-            {
-              optionId: APPROVAL_STATES.APPROVED,
-              label: 'Approved, not done yet',
-            },
-            { optionId: APPROVAL_STATES.CONSUMED, label: 'Approved and done' },
-            { optionId: APPROVAL_STATES.DECLINED, label: 'Sent back' },
-          ],
-        },
+    ];
+    const state: EngineColumnDeclaration = {
+      columnId: APPROVALS.state,
+      label: 'Answer',
+      value: {
+        kind: 'choice',
+        options: [
+          { optionId: APPROVAL_STATES.PENDING, label: 'Waiting' },
+          {
+            optionId: APPROVAL_STATES.LAPSED,
+            label: 'Approved, but it no longer counts',
+          },
+          {
+            optionId: APPROVAL_STATES.APPROVED,
+            label: 'Approved, not done yet',
+          },
+          { optionId: APPROVAL_STATES.CONSUMED, label: 'Approved and done' },
+          { optionId: APPROVAL_STATES.DECLINED, label: 'Sent back' },
+        ],
       },
+    };
+    const who: EngineColumnDeclaration[] = [
       {
         columnId: APPROVALS.mine,
         label: 'Mine to decide',
@@ -176,6 +183,8 @@ registerEngineSourceProvider({
         empty: true,
       },
       { columnId: APPROVALS.since, label: 'Since', value: { kind: 'instant' } },
+    ];
+    const answer: EngineColumnDeclaration[] = [
       {
         columnId: APPROVALS.decidedBy,
         label: 'Decided by',
@@ -214,22 +223,25 @@ registerEngineSourceProvider({
       { column: APPROVALS.since, direction: 'ascending' as const },
     ];
     const newest = [
-      { column: APPROVALS.since, direction: 'descending' as const },
+      { column: APPROVALS.decidedOn, direction: 'descending' as const },
     ];
+    const base = {
+      standsFor: { columnId: APPROVALS.record },
+      parts: typeParts(P, types),
+      speaksOf: 'now',
+      companies: 'one',
+      judged: true,
+      narrowedBy: [APPROVALS.record],
+      limits: { rows: APPROVALS_LIMIT },
+    } as const;
     return [
       {
-        sourceId: APPROVALS_SOURCE,
-        label: 'Approvals',
-        row: 'One request for a yes on a record, waiting or decided.',
-        columns,
-        standsFor: { columnId: APPROVALS.record },
-        parts: typeParts(P, types),
-        speaksOf: 'now',
-        companies: 'one',
-        judged: true,
-        narrowedBy: [APPROVALS.record],
+        ...base,
+        sourceId: APPROVAL_SOURCES.waiting,
+        label: 'Approvals that wait',
+        row: 'One request on a record that waits for a yes, or whose yes no longer counts.',
+        columns: [...columns, state, ...who],
         order: [{ columnId: APPROVALS.since, direction: 'ascending' }],
-        limits: { rows: APPROVALS_LIMIT },
         ready: [
           {
             label: 'Approvals',
@@ -242,17 +254,53 @@ registerEngineSourceProvider({
               },
               {
                 label: 'Asked by me',
+                columns: asked,
+                sort: longest,
+                conditions: is(APPROVALS.asked, true),
+              },
+              {
+                label: 'All that wait',
+                columns: [...asked, APPROVALS.state],
+                sort: longest,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        ...base,
+        sourceId: APPROVAL_SOURCES.decided,
+        label: 'Approvals that were decided',
+        row: 'One request on a record that was approved, done or sent back.',
+        columns: [
+          ...columns,
+          state,
+          ...who.filter(({ columnId }) => columnId !== APPROVALS.mine),
+          ...answer,
+        ],
+        order: [{ columnId: APPROVALS.decidedOn, direction: 'descending' }],
+        reaches: {
+          column: { columnId: APPROVALS.decidedOn },
+          days: 92,
+          most: 1_100,
+        },
+        ready: [
+          {
+            label: 'Decided approvals',
+            views: [
+              { label: 'All', columns: answered, sort: newest },
+              {
+                label: 'Asked by me',
                 columns: answered,
                 sort: newest,
                 conditions: is(APPROVALS.asked, true),
               },
               {
-                label: 'Waiting',
-                columns: asked,
-                sort: longest,
-                conditions: is(APPROVALS.state, APPROVAL_STATES.PENDING),
+                label: 'Sent back',
+                columns: answered,
+                sort: newest,
+                conditions: is(APPROVALS.state, APPROVAL_STATES.DECLINED),
               },
-              { label: 'All', columns: answered, sort: newest },
             ],
           },
         ],
@@ -277,6 +325,8 @@ registerEngineSourceProvider({
         ],
       },
       rests: { queryIds: [queryId], fieldIds: [] },
+      // Whoever neither decides nor asks here is told nothing by it.
+      judged: true as const,
       known: 'every' as const,
       speaksOf: 'now' as const,
       limits: { rows: APPROVALS_LIMIT },

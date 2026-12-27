@@ -37,6 +37,9 @@ const hoursOf = (seconds: string) =>
          THEN ((${seconds}) / 36)::numeric
          ELSE round((${seconds}) / 36.0) END / 100)`;
 
+const LEFT_OUT = sqlText(
+  'Some time of this day is not shown here: it is on a record or in a company you may not see here, or on a record that was archived.',
+);
 const permissionOf = (view: RequestRuntimeView, queryId: string) =>
   registeredQueryFromPinnedView(view, queryId)!.permissionId;
 
@@ -74,7 +77,7 @@ const stageFields = (view: RequestRuntimeView): ReadonlySet<string> =>
 
 registerEngineSourceReader({
   provider: TIME_PROVIDER,
-   
+
   source: async (at, sourceId, partIds, only): Promise<EngineRelation> => {
     const { view, companies, person } = at;
     const values: unknown[] = [companies[0]!.company];
@@ -89,6 +92,7 @@ registerEngineSourceReader({
     );
     const release = bind(view.release.releaseId);
     const me = bind(person.principalId || null);
+    const since = `${bind(at.period!.from)}::date`;
     const records = recordsAsked(only);
     // The jobs inside a day stand on other records than the day does.
     const asked =
@@ -99,12 +103,20 @@ registerEngineSourceReader({
           type,
         ) => `SELECT ${sqlText(type.entityId)} AS type, v.*, ${type.title} AS title,
               ${type.live} AS is_live, ${overMark(at, type)} AS over_mark
-         FROM north_star_internal.time_entries_read(${release}::uuid, ${bind(permissionOf(view, type.rests.readQueryIds![0]!))}, ${sqlText(type.entityId)}, $1::uuid, ${asked ? `${asked}::uuid[]` : 'NULL'}) v
+         FROM north_star_internal.time_entries_read(${release}::uuid, ${bind(permissionOf(view, type.rests.readQueryIds![0]!))}, ${sqlText(type.entityId)}, $1::uuid, ${asked ? `${asked}::uuid[]` : 'NULL'}, ${since}) v
          JOIN ${type.from} ON r.${type.at.id} = v.record_id
         WHERE ${type.where}`,
       )
       .join('\nUNION ALL\n');
-    const steps = `time_all AS MATERIALIZED (${all})`;
+    // What these people clocked that is not among them: on a type, a record or in
+    // a company that is not this person's to see. Only that it is there is told.
+    const steps = `time_all AS MATERIALIZED (${all}),
+      elsewhere AS MATERIALIZED (${
+        sourceId === TIME_SOURCES.entries
+          ? 'SELECT NULL AS nobody WHERE false'
+          : `SELECT s.* FROM north_star_internal.time_spans_of(ARRAY(SELECT DISTINCT principal_id FROM time_all), ${since}) s
+              WHERE NOT EXISTS (SELECT FROM time_all j WHERE j.entry_id = s.entry_id${sourceId === TIME_SOURCES.days ? ' AND j.is_live' : ''})`
+      })`;
     const mine = `COALESCE(t.principal_id = ${me}::uuid, false) AS mine`;
     const marks = `(SELECT string_agg(m, ' · ' ORDER BY n) FROM (
         SELECT m, n FROM jsonb_array_elements_text(t.marks) WITH ORDINALITY AS a(m, n)
@@ -143,7 +155,7 @@ registerEngineSourceReader({
                   ${hoursOf('t.seconds')} AS hours,
                   CASE t.state WHEN 'open' THEN ${sqlText(TIME_STATES.open)} ELSE ${sqlText(TIME_STATES.closed)} END AS state,
                   t.cause IN ('correct', 'add') AS corrected, ${marks}, t.note
-             FROM time_all t WHERE t.is_live AND NOT t.is_day`,
+             FROM time_all t WHERE t.is_live AND NOT t.is_day AND t.work_day >= ${since}`,
           {
             ...shared,
             state: TIME.state,
@@ -158,8 +170,10 @@ registerEngineSourceReader({
                   min(t.started_at) AS begins,
                   CASE WHEN bool_and(t.ended_at IS NOT NULL) THEN max(t.ended_at) END AS ends,
                   ${hoursOf('COALESCE(sum(t.seconds), 0)::bigint')} AS hours,
-                  count(*) AS entries, bool_or(t.state = 'open') AS running
-             FROM time_all t WHERE t.is_live AND NOT t.is_day GROUP BY t.principal_id, t.work_day`,
+                  count(*) AS entries, bool_or(t.state = 'open') AS running,
+                  CASE WHEN EXISTS (SELECT FROM elsewhere s WHERE s.principal_id = t.principal_id AND s.work_day = t.work_day) THEN ${LEFT_OUT} END AS left_out
+             FROM time_all t WHERE t.is_live AND NOT t.is_day AND t.work_day >= ${since}
+            GROUP BY t.principal_id, t.work_day`,
           {
             person: TIME.person,
             mine: TIME.mine,
@@ -169,23 +183,17 @@ registerEngineSourceReader({
             hours: TIME.hours,
             entries: TIME.entries,
             running: TIME.running,
+            left_out: TIME.leftOut,
           },
         );
-      default: {
-        const source = view.engines!.sources.find(
-          (one) => one.sourceId === sourceId,
-        )!;
-        // Every time inside a day has to be known, or "on no job" is not so.
-        const whole =
-          partIds.length === source.parts.length &&
-          types.every(({ rests }) => !at.own.get(rests.queryIds[0]!)?.length);
+      default:
         return answer(
           `SELECT t.entry_id::text AS row_id, ${onRecord}, t.person_name AS person, ${mine},
                   t.work_day AS day, t.started_at AS begins, t.ended_at AS ends,
                   ${hoursOf('d.length')} AS hours,
                   CASE WHEN k.known THEN ${hoursOf('d.on_jobs')} END AS on_jobs,
                   CASE WHEN k.known THEN ${hoursOf('d.length')} - ${hoursOf('d.on_jobs')} END AS on_no_job,
-                  t.state = 'open' AS running, ${marks}
+                  t.state = 'open' AS running, CASE WHEN NOT k.known THEN ${LEFT_OUT} END AS left_out, ${marks}
              FROM time_all t
             CROSS JOIN LATERAL (
               SELECT extract(epoch FROM t.counted_to - t.started_at)::bigint AS length,
@@ -195,26 +203,22 @@ registerEngineSourceReader({
                                       WHERE NOT j.is_day AND j.principal_id = t.principal_id
                                         AND j.started_at < t.counted_to AND j.counted_to > t.started_at)) AS part), 0) AS on_jobs) d
             CROSS JOIN LATERAL (
-              SELECT ${
-                whole
-                  ? 'true'
-                  : `t.principal_id = ${me}::uuid AND NOT EXISTS (
-                      SELECT FROM north_star_internal.time_own_spans() s
-                       WHERE s.started_at < t.counted_to AND s.counted_to > t.started_at
-                         AND NOT EXISTS (SELECT FROM time_all j WHERE j.entry_id = s.entry_id))`
-              } AS known) k
-            WHERE t.is_live AND t.is_day${records ? ` AND t.record_id = ANY(${bind(records)}::uuid[])` : ''}`,
+              -- Every time inside the day has to be known, or "on no job" is not so.
+              SELECT NOT EXISTS (SELECT FROM elsewhere s
+                       WHERE s.principal_id = t.principal_id
+                         AND s.started_at < t.counted_to AND s.counted_to > t.started_at) AS known) k
+            WHERE t.is_live AND t.is_day AND t.work_day >= ${since}${records ? ` AND t.record_id = ANY(${bind(records)}::uuid[])` : ''}`,
           {
             ...shared,
             on_jobs: TIME.onJobs,
             on_no_job: TIME.onNoJob,
+            left_out: TIME.leftOut,
             running: TIME.running,
           },
         );
-      }
     }
   },
-   
+
   figure: async ({ view, companies }, figureId, recordIds) => {
     const figure = view.engines!.figures.find(
       (one) => one.figureId === figureId,
@@ -222,7 +226,7 @@ registerEngineSourceReader({
     return {
       kind: 'statement',
       text: `SELECT v.record_id::text AS row_id, ${hoursOf('sum(v.seconds)::bigint')} AS hours
-               FROM north_star_internal.time_entries_read($1::uuid, $2, $3, $4::uuid, $5::uuid[]) v
+               FROM north_star_internal.time_entries_read($1::uuid, $2, $3, $4::uuid, $5::uuid[], NULL) v
               WHERE v.seconds IS NOT NULL GROUP BY v.record_id`,
       values: [
         view.release.releaseId,

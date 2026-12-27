@@ -10,7 +10,7 @@ import test from 'node:test';
 
 import {
   APPROVALS,
-  APPROVALS_SOURCE,
+  APPROVAL_SOURCES,
   approvalFigureId,
   WAITS_FOR,
 } from '../../packages/canonical-model/src/index.js';
@@ -30,9 +30,10 @@ const LIST = `${NS}:surface.custom_approvals_list`;
 const CLAIMS = `${NS}:surface.custom_claim_list`;
 const WAITS = approvalFigureId(`${NS}:entity.custom_claim`);
 
-const listOf = ({ app }: AmountWorld, who: Run, label: string) =>
+const DECIDED = `${NS}:surface.custom_decided_approvals_list`;
+const listOf = ({ app }: AmountWorld, who: Run, label: string, list = LIST) =>
   who((view) =>
-    readSourceView(app.runtime.queryGateway, view, LIST, label, COMPANY),
+    readSourceView(app.runtime.queryGateway, view, list, label, COMPANY),
   );
 const records = ({ rows }: Awaited<ReturnType<typeof listOf>>) =>
   rows.map(({ recordId }) => recordId).sort();
@@ -70,13 +71,15 @@ test(
   { timeout: 1_800_000 },
   async (t) => {
     await withAmounts('approval-source', false, async (c) => {
-      const offered = (await c.service.targets()).lists.find(
-        ({ surfaceId }) => surfaceId === APPROVALS_SOURCE,
+      const { lists } = await c.service.targets();
+      const ready = Object.values(APPROVAL_SOURCES).flatMap(
+        (source) =>
+          lists.find(({ surfaceId }) => surfaceId === source)?.ofSource
+            ?.ready?.[0]?.patches ?? [],
       );
-      const ready = offered?.ofSource?.ready?.[0];
-      assert.ok(ready, 'Customize offers no list of approvals');
+      assert.equal(ready.length, 6, 'Customize offers no lists of approvals');
       await c.publish([
-        ...ready.patches,
+        ...ready,
         {
           kind: 'saveListView',
           surface: CLAIMS,
@@ -155,7 +158,7 @@ test(
           );
           const [no] = await c.waiting(note);
           assert.equal(await c.decide(lea, no!.id, 'DECLINED'), 'decided');
-          const told = (await listOf(c, lea, 'All')).rows.find(
+          const told = (await listOf(c, lea, 'All', DECIDED)).rows.find(
             ({ recordId }) => recordId === note.recordId,
           );
           assert.equal(told?.text[APPROVALS.state], 'Sent back');
@@ -170,9 +173,85 @@ test(
           assert.equal(hers.get(small.recordId), WAITS_FOR.me);
           const asker = await beside(c, buyer);
           assert.equal(asker.get(small.recordId), WAITS_FOR.others);
-          // An Admin approves orders and notes, and is told of no claim.
-          for (const waits of (await beside(c, ada)).values())
-            assert.equal(waits, null);
+          // An Admin decides no claim and asks for none: nothing is said at all.
+          assert.deepEqual(
+            [
+              ...((await ada((view) =>
+                c.app.runtime.queryGateway.previewFigures(
+                  view as never,
+                  [WAITS],
+                  COMPANY,
+                ),
+              )) ?? []),
+            ],
+            [WAITS],
+          );
+        },
+      );
+
+      await t.test(
+        'a company’s rows are those of its records, person by person',
+        async () => {
+          for (const [name, who] of Object.entries({
+            lea,
+            ada,
+            owner: c.owner,
+            buyer,
+          })) {
+            const one = (id: string, waits: boolean) =>
+              `${id} ${waits ? 'waits' : 'decided'}`;
+            const byRecord = new Set<string>();
+            for (const asked of [small, large, note, order])
+              for (const { approvalId, status, lapsed } of await c.history(
+                asked,
+                who,
+              )) {
+                byRecord.add(one(approvalId, status === 'PENDING'));
+                if (lapsed) byRecord.add(one(approvalId, true));
+              }
+            const told = [
+              ...(await listOf(c, who, 'All that wait')).rows.map(({ rowId }) =>
+                one(rowId, true),
+              ),
+              ...(await listOf(c, who, 'All', DECIDED)).rows.map(({ rowId }) =>
+                one(rowId, false),
+              ),
+            ];
+            assert.deepEqual(told.sort(), [...byRecord].sort(), name);
+          }
+        },
+      );
+
+      await t.test(
+        'what was decided long ago hides nothing that waits',
+        async () => {
+          // Older than the list goes back, and more than it may hold.
+          await c.pool.query(
+            `INSERT INTO platform.record_move_approvals
+             SELECT (jsonb_populate_record(a, jsonb_build_object('approval_id', gen_random_uuid(),
+                      'requested_at', a.requested_at - interval '2 years', 'decided_at', a.decided_at - interval '2 years'))).*
+               FROM platform.record_move_approvals a, generate_series(1, 60000)
+              WHERE a.approval_id = (SELECT approval_id FROM platform.record_move_approvals WHERE status = 'DECLINED' LIMIT 1)`,
+          );
+          await c.pool.query('ANALYZE platform.record_move_approvals');
+          const timed = async <T>(what: string, work: () => Promise<T>) => {
+            const began = performance.now();
+            const answer = await work();
+            t.diagnostic(
+              `${what}, beside 60,000 old ones: ${String(Math.round(performance.now() - began))} ms`,
+            );
+            return answer;
+          };
+          assert.ok(
+            records(
+              await timed('waiting', () => listOf(c, lea, 'Mine to decide')),
+            ).includes(small.recordId),
+          );
+          const decided = await timed('decided', () =>
+            listOf(c, lea, 'All', DECIDED),
+          );
+          assert.ok(decided.total < 10);
+          assert.equal(decided.reaches?.days, 92);
         },
       );
 
@@ -187,7 +266,11 @@ test(
             ),
           company: COMPANY,
         });
-        assert.deepEqual(asked, ['northstar.approvals:source.requests', WAITS]);
+        assert.deepEqual(asked, [
+          'northstar.approvals:source.decided',
+          'northstar.approvals:source.waiting',
+          WAITS,
+        ]);
       });
 
       await t.test('a right that is taken away counts at once', async () => {
