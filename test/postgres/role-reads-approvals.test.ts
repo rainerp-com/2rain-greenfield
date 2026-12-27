@@ -396,6 +396,55 @@ test('the list of what workflows ask a yes for asks the same question before it 
   ]);
 });
 
+test('CODE-FLOW-1: a step of a run that read other people’s records has no words and no yes for who sees only their own', async () => {
+  const w = await world();
+  // Nothing of a task is hidden from Ben; he sees those of his own jobs.
+  const queryId = `${N}query.${TASK}_list`;
+  const row = {
+    ...stepOf(w.mine, `${JOB}_update`, 'Bravo pays 8412, so rename it', {
+      recordId: w.mine,
+      patch: { [field(`${JOB}_name`)]: 'Alpha soon' },
+    }),
+    reads: [{ call: { id: queryId } }],
+  };
+  const decided: string[] = [];
+  const asked = askedSteps(w, [row], decided);
+  const seen = (who: Person) =>
+    w.run(who.actor, async (view) => ({
+      kept: [
+        await w.world.runtime.queryGateway.previewEligibility(
+          view,
+          queryId,
+          COMPANY,
+        ),
+        (
+          await w.world.runtime.queryGateway.previewWithheldFields(
+            view,
+            queryId,
+            [COMPANY],
+          )
+        ).size,
+      ],
+      says: (await asked.open(view, {})).map(({ says }) => says),
+      read: (await asked.read(view, keyOf(row)))?.status,
+      yes: (await asked.decide(view, keyOf(row), 'APPROVED', row.digest))
+        ?.status,
+    }));
+  assert.deepEqual(await seen(w.ben), {
+    kept: ['eligible', 0],
+    says: [null],
+    read: 'withheld',
+    yes: 'withheld',
+  });
+  assert.deepEqual(decided, [], 'he agreed to what he may not see');
+  assert.deepEqual(await seen(w.ana), {
+    kept: ['eligible', 0],
+    says: ['Bravo pays 8412, so rename it'],
+    read: 'review',
+    yes: 'answered',
+  });
+});
+
 test('a waiting step that makes a record is nothing to who will not see that record', async () => {
   const w = await world();
   const make = (

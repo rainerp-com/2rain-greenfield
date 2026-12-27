@@ -51,11 +51,13 @@ export async function flowDesk(
   pool: Pool,
   tenantSlug: string,
   types: readonly string[],
+  /** What this company has besides: its own roles, and what is kept from them. */
+  more: readonly unknown[] = [],
 ) {
   const { user, host, port, database } = connection;
   const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
   const installed = {
-    compiledApplication: flowRelease().compiled as never,
+    compiledApplication: flowRelease(more).compiled as never,
     databaseUrl,
     tenantSlug,
   };
@@ -124,7 +126,9 @@ export async function flowDesk(
       undefined,
       made.trigger as never,
       // As Customize hands it in: the live design reads none of them yet.
-      catalogueReads(engineCatalogue(flowRelease(before).authored)),
+      catalogueReads(
+        engineCatalogue(flowRelease([...more, ...before]).authored),
+      ),
     );
     const bodyDigest = await withTrustedRequestTransaction(
       runtimePool,
@@ -218,6 +222,8 @@ export async function flowDesk(
     async person(
       name: string,
       rights: readonly (readonly [type: string, action: string])[],
+      /** The company's own role they hold; without one, no role of its. */
+      staffRole?: string,
     ) {
       const principalId = randomUUID();
       await provisionLocalDemoAuthorization(
@@ -228,7 +234,9 @@ export async function flowDesk(
           permissionId: `northstar.app:permission.custom_${type}_${action}`,
           resourceId: entity(type),
         })) as never,
-        `flow-person-${name}`,
+        staffRole
+          ? `staff-business:${staffRole}:${randomUUID()}`
+          : `flow-person-${name}`,
       );
       return async <T>(
         act: (answers: WorkflowAnswers, view: RequestRuntimeView) => Promise<T>,
