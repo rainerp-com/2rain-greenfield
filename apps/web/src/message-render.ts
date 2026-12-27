@@ -36,8 +36,7 @@ export function diagnosticEyebrow(): string {
 /**
  * CLOSED-WORDS-1: a listed refusal's own sentence, only where the catalog has
  * nothing but general words for it. A message that says itself what happened
- * ("Nothing was taken from stock") keeps its heading, its reason and its way
- * on.
+ * keeps its heading, its reason and its way on.
  */
 export const saidForGeneral = (
   ref: SurfaceMessageRef,
