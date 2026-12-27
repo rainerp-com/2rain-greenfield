@@ -7,7 +7,7 @@ Half of the join review: money, bookings and time. Read only (git); nothing was 
 
 ### 1. A line in words under an agreed total: the product asks for its item for ever, and refuses it (LINES-FOLLOW-1 with STAGE-BILLS-1)
 Two rules that are each right alone contradict each other:
-- `packages/postgres-provider/src/unbilled-lines-read.ts:824-842` (`lines`) names every live line without an item, also one that the agreed total covers or that is marked "never billed". `billable` leaves both out (`:941-944`), `lines` does not. The bill button does the same (`docgen-bill.ts:1855`), and so do the words before a closing action (`apps/web/src/bill-stage-words.ts:186`, `:203`).
+- `packages/postgres-provider/src/unbilled-lines-read.ts:824-842` (`lines`) names every live line without an item, also one that the agreed total covers or that is marked "never billed". `billable` leaves both out (`:929-932`), `lines` does not. The bill button does the same (`docgen-bill.ts:1855`), and so do the words before a closing action (`apps/web/src/bill-stage-words.ts:186`, `:203`).
 - `packages/postgres-provider/src/line-put-back.ts:173` refuses to choose the item of a covered line, also the FIRST item of a line that names none.
 
 *Example.* A repair: "Seal, about 40 mm" in words, 40.00; "All" is the agreed total, 90.00. "All" is billed and issued, so 0.00 is owed. `billable` answers "none"; `lines` turns that into "open", no amount, "Line 3 'Seal'". So:
