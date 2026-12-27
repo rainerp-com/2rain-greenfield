@@ -103,6 +103,23 @@
       ]
     },
     {
+      "name": "code-flow-rest-is-proved",
+      "claim": "A release goes live without a workflow only by evidence that this very workflow was tried and rests. The mutant takes any evidence for it.",
+      "file": "packages/postgres-provider/src/workflow-admission.ts",
+      "original": "        return !row.result_bytes.equals(restsEvidenceBytes(binding));",
+      "replacement": "        return false;",
+      "test": {
+        "files": ["test/integration/workflow-host.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/workflow-host.test.ts",
+          "name": "a workflow that passed for an earlier release rests when its examples no longer do; a new one is refused",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
       "name": "code-flow-only-a-run",
       "claim": "The door that a run of a workflow opens to a company's own query lets nobody else through (ruling 2 of batch 284). The mutant answers whoever says that they are a run.",
       "file": "packages/postgres-provider/src/company-query-read.ts",

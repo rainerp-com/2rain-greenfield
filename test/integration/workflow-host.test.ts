@@ -1117,7 +1117,7 @@ test('a workflow that passed for an earlier release rests when its examples no l
     }),
     sdkDigest: 'c'.repeat(64),
   };
-  const client = (before: boolean) =>
+  const client = (before: boolean, evidence: Buffer | null = null) =>
     ({
       query: (sql: string) =>
         Promise.resolve({
@@ -1125,26 +1125,41 @@ test('a workflow that passed for an earlier release rests when its examples no l
             ? [{ bundle }]
             : sql.includes('SELECT EXISTS')
               ? [{ found: before }]
-              : [],
+              : sql.includes('FROM platform.workflow_verification_evidence') &&
+                  evidence
+                ? [
+                    {
+                      workflow_id: 'inspect-party',
+                      body_digest: null,
+                      result_bytes: evidence,
+                    },
+                  ]
+                : [],
         }),
     }) as unknown as PoolClient;
   assert.deepEqual(
     await verifyWorkflowDefinitions(client(true), context, view, [binding]),
-    [],
+    [{ binding, rests: true }],
   );
   await assert.rejects(
     verifyWorkflowDefinitions(client(false), context, view, [binding]),
   );
-  // Without evidence it is let through only as one that rests.
-  const evidence = [
+  // It is let through by evidence that says it rests, never without any.
+  const declared = [
     context,
     randomUUID() as MintedUuid,
     'd'.repeat(64),
     [binding],
   ] as const;
-  await assertWorkflowEvidence(client(true), ...evidence);
-  await assert.rejects(
-    assertWorkflowEvidence(client(false), ...evidence),
-    /evidence is incomplete/u,
-  );
+  const rests = (of: object) =>
+    Buffer.from(canonicalize({ kind: 'workflowRests', binding: of } as never));
+  await assertWorkflowEvidence(client(true, rests(binding)), ...declared);
+  for (const evidence of [
+    null,
+    rests({ ...binding, bodyDigest: 'e'.repeat(64) }),
+  ])
+    await assert.rejects(
+      assertWorkflowEvidence(client(true, evidence), ...declared),
+      /evidence is incomplete/u,
+    );
 });

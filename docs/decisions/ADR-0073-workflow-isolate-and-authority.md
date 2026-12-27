@@ -1196,8 +1196,8 @@ its reads are there is asked with force when it is saved. Later one of them may 
 workflow is left out of the release, whose workflow projection names it under `resting`. Nothing
 starts it; whoever approves the change and the card in Customize read why; when the ground is
 back it starts again. The examples of a body are tried before each release, as before: one that
-passed for an earlier release and no longer does gets no definition and no evidence, so nothing
-can start it, and it rests too; one that is new is refused. So no workflow refuses an upgrade or a
+passed for an earlier release and no longer does gets no definition, so nothing can start it, and
+evidence of its own that says it rests; one that is new, or has no evidence at all, is refused. So no workflow refuses an upgrade or a
 publish. This takes the place of the conflicts `RETIRED_TARGET`, `REMOVED_ACTION` and
 `WORKFLOW_FIXTURE_FAILED` of ADR-0085 for what a saved workflow names (ruling of 27 December).
 
