@@ -21,3 +21,4 @@ FROM THE CODE REVIEW OF INTERCO-BILL-1 (claude/review-INTERCO-BILL-1-code): join
 - INTERCO-BILL-1 accepted at 3b1593fff (f1a5dfb8c). Both INTERCO-STOCK-1 and INTERCO-BILL-1 carry 0379_companies_taxed (the old 0363, same bytes): keep ONE; renumber one of the two 0380, above everything of 280 and 281 (which end at 0379).
 - `owedOnDay` null reads "not taken out", never 0.00.
 - INTERCO-REPORT-1 is ENGINE BUILT at 4e5ca7b30, without a page; its screen is a source of BOOKS-REPORT-1 (batch 283).
+- Points 27, 28 and 29 of BATCH-283-NOTES.md hold for both engines: two presses at once never answer "nothing was done" wrongly (goods could be sent twice); INTERCO-BILL-1's lock key becomes the full text its database function hashes.
