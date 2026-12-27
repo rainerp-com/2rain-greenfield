@@ -1,7 +1,7 @@
 # ROLE-LINE-1 — a rule on a line reads the shared record the line links to by the tick that lets the role see it
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/ROLE-LINE-1` from `packet/BATCH-277` 13bc904ac; code final at cfbf32653. Critical: rights. Cures F1 of TASKS-REPAIR, F4 of TASKS-BOOKS and A of TASKS-MAKING. No migration, right, role, permission, account or tax rule. No question to the owner. **Joined in BATCH-281: no migration; batch 278 now asks its rules the same way, `rulesRead` is gone.**
 Review (`claude/review-ROLE-LINE-1`, 7efcafeb0): **ACCEPT** at 96ed1e1c0, no new round; its one small commit is cfbf32653.
 

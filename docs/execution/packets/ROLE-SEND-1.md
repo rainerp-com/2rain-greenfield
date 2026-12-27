@@ -1,7 +1,7 @@
 # ROLE-SEND-1 — A company ticks that a role may send customers the papers it can open
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Lane 2026-12-27, `packet/ROLE-SEND-1` from `packet/ROLE-PDF-1` 4e4942a3c. Critical: migration `0379_role_sends` (rights, what leaves the company). Operation reader 262. The owner's yes of 26 December, off until the company ticks it. Trades: a rental desk's contract and invoice, a repair desk's work sheet. Design read ACCEPT at 8f4f8051f with six binding points; each is in the code. Code read at 9b41f2d9f: REVISE, one blocking point (427d55e01), cured by claim 5. Cure read at d44ad9326: ACCEPT (f73c58822), with one small cure, made: who opens the paper without the tick too, but may not issue, was always refused by email. **Joined in BATCH-281: the migration is `0379_role_sends`, operation reader 273; `contact_version_allowed` and both terms functions keep READ-LINK-90-1 and batch 278.**
 
 ## Questions for the owner (these stay closed)

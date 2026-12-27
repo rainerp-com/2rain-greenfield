@@ -1,7 +1,7 @@
 # BATCH-280 — five accepted pieces joined on top of batch 279
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/BATCH-280` from `packet/BATCH-279` `4127badcd`, its later heads merged up to `d256d24e4`, BUILT (it holds STAGE-BILLS-1 and main `213eb83f9` with 277 and 278). Integrator lane: no new feature. Critical: permissions, books, access from outside.
 
 ## Pieces

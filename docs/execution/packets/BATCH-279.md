@@ -1,7 +1,7 @@
 # BATCH-279 — seven accepted pieces joined on top of batch 278
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/BATCH-279` from `packet/BATCH-278`; main at `213eb83f9`, which holds 277 and 278, is merged. Integrator lane: no new feature. Critical: money, stock, bookings, permissions. No new role, permission, ledger role, account or tax rule; no question for the owner.
 
 ## Pieces

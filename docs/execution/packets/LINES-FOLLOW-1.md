@@ -1,7 +1,7 @@
 # LINES-FOLLOW-1 — stock held for a line, and parts taken for it, follow the line
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/LINES-FOLLOW-1` from `packet/BATCH-276` `0b441ccf4`. Critical: stock, bookings of stock (holds), rights. Trades: a repair and a sale from stock. No new role, permission, ledger role, account or tax rule; no question that stops a part. Design read of `e2b38dfd7`: REVISE with seven cures, all taken. Code read of `7bffff5e9`: REVISE with one point (P1), cured below. **ACCEPT at `93ce2c361`** (`origin/claude/review-LINES-FOLLOW-1` `440dc454c`); after it only this record changed.
 
 ## What a person gets

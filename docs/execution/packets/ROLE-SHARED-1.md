@@ -1,7 +1,7 @@
 # ROLE-SHARED-1 — A company ticks that a role may add customers and suppliers, and may book the month's due costs and prepare the bank
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/ROLE-SHARED-1` from `packet/BATCH-277` 4b057c004. Critical: permissions, company separation, money. Migration 0353 and operation reader 261, both provisional. The owner's yes of 26 December 2026, points (2) and (3), nothing beyond. Design read by `claude/review-ROLE-SHARED-1`: ACCEPT with 14 points, answered below. Code read at 203685704 by `claude/review-ROLE-SHARED-1-code` (c970426e3): the wall is right; REVISE for two points, both cured (see "Code review"); the cures read at 815bfd2cf (3b904a166): **ACCEPT**, tick B may join batch 281. Trades: a hire desk that takes a new customer, a workshop office that books its insurance and prepares the bank. **Joined in BATCH-281: 0353 is `0378_role_shared`, operation reader 272; its rows stand in the texts of 0365 and 0375.**
 
 **RULE ZERO:** which blocks make this, and can a company build the same in Customize? Tick B: yes, the company's own page and its Tasks; this packet adds no page. Tick A: no, not yet: the contact's ordinary form cannot be pressed by a tick, so the tick is **offered nowhere** and only its wall is here. ROLE-SHARED-2 builds the block.

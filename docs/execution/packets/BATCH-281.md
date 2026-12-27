@@ -1,7 +1,7 @@
 # BATCH-281 — the cures of the forty tasks, joined on top of batch 280
 
 Status: BUILDING (all pieces joined; checks are running)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/BATCH-281` from `packet/BATCH-279`, then `packet/BATCH-280` up to `192383918a` (it holds 277, 278 and 279). Integrator lane: no new feature. Critical: money, stock, permissions, access from outside.
 
 ## Pieces
