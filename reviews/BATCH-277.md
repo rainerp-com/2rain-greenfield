@@ -1,5 +1,49 @@
 Verdict: ACCEPT
-032c01454e52faf15a6f465a6afd1a4256686690
+359055870d8fadbd85c38b2a5fb19d9c47fb04a8
+
+Third read, only the difference since 032c01454, with git only; nothing was run here. No blocking fault. What the review owed is in the tree. The merge still waits for the green full run on the final commit.
+
+## 1. Changed production code: right, and no wider than it says
+- **Trigger renamed** (0348, `with_its_bill_price`). Same function, same table, same moment. PostgreSQL fires by name, so `standing_never_a_person` is asked first now and a robot gets its own refusal. Both still refuse; the schema picture has the new name.
+- **The plain list of a paper** (`linked-names.ts`) asks the shared `inspectPredicateForExecution`, which accepts only the literal `true`. Same answer for every valid design, narrower for a malformed one.
+- **The Customize page** names an empty tab icon, as the other pages do. `booking.ts` changed in a comment only, and `run-matrix.sh` got shards 727 to 732.
+- Nothing here touches rights, amounts, stock or the line between companies.
+
+## 2. Tests: not weaker, with one small gap
+**The starter in four files.** Every check of the long journey still stands: rounds of 2, 11 and 4 steps, then the 3, then the last 1, together 21; one change for each round; the four sentences read before approval; every step live; and the whole trade with the same figures (15 on hand, 37.50, 110.00 both sides). `RELEASE_WAIT` went from 240 to 480 s: a limit on waiting, no assertion. The browser now starts inside the `try`, so a failed start closes the application.
+Gap, filed: the company that trades is INSTALLED with the starter, no longer the one that took it by approvals. No test now uses a starter company right after its last "Activate now". One order saved and opened at the end of `starter-complete-last` would close it.
+
+**The controls of 9109aeddd.** For each I read the protection removed and the assertion that then speaks. Each needle stands once in its file.
+- `b277-other-company-on-the-list`: South's list no longer equals the one from before. Right. Its second test turns red only because the first stopped before the goods went (3 there, not 2): a knock-on.
+- `b277-lost-one-given`: "the lost one is never given". Right. `b277-lost-one-counted`: 3 free instead of 2. Right; "3 !== 1" is a knock-on.
+- `b277-list-takes-the-kind`: 1 !== 0 is PostgreSQL's count of deadlocks. Right.
+- `b277-followed-customer`, four tests: old price, no "Since then", saved instead of refused, old price on 30 lines. Right.
+- `b277-price-of-before`: the save goes through, so the rejection is missing. `b277-price-comes-last`: not 12 at 9.00 for 108.00. Both right.
+- `bill-price-shop-of-each-take`: "a shop archived" speaks with its own words. In "the whole way and back" every other comparison has words of its own, so the bare "strictly deep-equal" is the amount for each shop. Right.
+- `bill-price-order-not-held`: the first test names the protection itself ("an act holds the order and waits for the item"). In "two bills for the same goods" the second bill is still refused, but as "The reviewed document changed" instead of having nothing left to bill. That follows from the changed order of locks, no cent is booked twice, and the declaration is honest. A consequence, not the proof.
+- `drafter-template-listed-field`: it had survived, because its test never reached the text it removes. It is now pressed the page's way, header and column; the old test stays. Stronger.
+- `paper-names-signature-hidden-field`: the assertion that who signed is not told has words of its own. Right.
+- `pla-equal-prices-pass-in-silence`: "succeeded" where "equally close" must stand. Right. `pla-proposal-in-another-currency`: the price is not asked anew when the currency goes back to CAD. Same condition, right; the harmful direction, a CAD price in USD, is hidden there by the changed quantity.
+- `rc-given-back-after-ahead` (RHYTHM-CUSTOMER-1, one test added): "that needs a credit". Right.
+
+**Other tests.** `batch-277-kind-places` now expects the second machine's change of place to be refused while its stock is asked for, and still names the short hire: stricter. `line-prices-roles` is two files with nothing lost.
+
+## 3. What the review owed: all there
+- B1 with two companies: North asks 1, South reads nothing and its goods go; South asks 2, it is said and refused, and the figure is 2. With its control.
+- Four asked for, then one lost: the hire is named with 1 missing; taken back, nobody.
+- A lot past its day: three free, all three handed over.
+- The whole starter with the new choices: opens, saves, goes back.
+- The save review: 12 at 9.00 is 108.00; one refused line of three keeps all at 8.50 and says so; a required price that is gone is refused and 9.00 stays; both controls; 30 lines 481 ms, with one refused 722 ms.
+- The general rule answers for all seven pieces.
+
+## Filed (no round)
+- `batch-277-price-words` lost its test of a REFUSAL, because such a price may now stay empty. By reading, the sentence can still tell a figure in one narrow case, unchanged since the accepted head: an order whose bill is compared keeps its price required; somebody who may edit but not add lines, and from whom the price is hidden, changes the quantity, and the supplier's price is 0.125. The refusal quotes `found.basis` (`module-runtime-interpreter.ts` 8366): "The price is 0.125, more decimal places ...". Not run. Cure when next there: leave the figure out of that refusal for whom the price is hidden, and put the test back on such an order.
+- The record still holds `@@PG@@` and `@@PT@@` in its gates; fill them in before BUILT.
+- I saw no result of the corrected controls on GitHub; they must be red for these reasons in the batch's run.
+
+---
+
+# Second read, at 032c01454e52faf15a6f465a6afd1a4256686690: ACCEPT
 
 Second read, only the difference since 2dea49ac3, with git only; nothing was run here. This accepts the code. The tests named below are still missing, and the merge waits for them and for the green full run.
 
