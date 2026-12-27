@@ -4,6 +4,11 @@ Status: BUILDING
 CI tier: pull request
 Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282, with RECORD-PARTS-1 013ac73b94 and CODE-READ-1 3823d77c25. Decision: ADR-0073, "Proposals, and waits with branches". Critical: money, rights, once only, sandbox walls. No new role, permission or grant. **RULE ZERO, the test:** the workflow (`saveWorkflow`), a list or record part on an engine's source and a button on a row make this; yes, a company writes, changes and takes off the same workflow, its part and its buttons in Customize without us, on types it made itself. No page is added; one hand-made page is gone (`/?approvals`).
 
+## Where this stands (27 December, 12:45Z)
+All of the brief is built and pushed; nothing is half done. Next step: the three PostgreSQL files below on this head, then the commit `CODE FINAL CODE-FLOW-1`, the review, its cures, `BUILT`.
+- Being run again on this head, for the last change (a workflow at rest has evidence of its own, `workflow-admission.ts`): `workflow-consumer` (red at 77e34910d5, because missing evidence passed; cured), `workflow-company-query`, `workflow-proposals`.
+- Everything else under "Gates" ran on 77e34910d5 or the commits just before it.
+
 ## Questions
 - **Owner, stops nothing.** Any change that goes live in Customize stops all runs that are open (your rule of 18 November), also those that wait for weeks. May a run go on when its own workflow and everything it uses did not change? Until you say so it stops, the list says why, and it goes on only if the earlier design is live again.
 - **For the join of 284 (both confirmed on 27 December).** When BLOCKS-ONLY-1 joins, the line of `/?approvals` leaves `general-blocks.baseline.json`. `rightsByRow` (a button whose right each row names) is one more optional field of `contract(ENGINE-ACTIONS)`; `operationIds` may then be empty.
