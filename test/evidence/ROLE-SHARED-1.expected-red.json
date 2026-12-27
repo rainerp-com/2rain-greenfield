@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the wall: only the doors of the tick",
-          "expected": "TODO"
+          "expected": "MODULE_ROLE_PRESS_REFUSED"
         }
       ]
     },
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the wall: only the doors of the tick",
-          "expected": "TODO"
+          "expected": "'done'"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the wall: only the doors of the tick",
-          "expected": "TODO"
+          "expected": "party_credit_limit"
         }
       ]
     },
@@ -70,7 +70,7 @@
         {
           "file": "test/unit/role-shared.test.ts",
           "name": "the input of a press holds only what its tick may write",
-          "expected": "TODO"
+          "expected": "!kind('worker')"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/unit/role-shared.test.ts",
           "name": "a tick opens exactly its own presses",
-          "expected": "TODO"
+          "expected": "bookkeeping_recognition_reverse"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/unit/role-shared.test.ts",
           "name": "a tick opens exactly its own presses",
-          "expected": "TODO"
+          "expected": "bookkeeping_bank_complete"
         }
       ]
     },
@@ -124,12 +124,12 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
-          "expected": "TODO"
+          "expected": "Missing expected rejection."
         },
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "taken off: the next press is refused, on the open page too",
-          "expected": "TODO"
+          "expected": "Missing expected rejection."
         }
       ]
     },
@@ -147,7 +147,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
-          "expected": "TODO"
+          "expected": "Missing expected rejection."
         }
       ]
     },
@@ -165,7 +165,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
-          "expected": "TODO"
+          "expected": "rolePress.usedElsewhere"
         }
       ]
     },
@@ -174,7 +174,7 @@
       "file": "db/migrations/0353_role_shared.sql",
       "claim": "A contact another company uses is not changed: all companies read one record, so it would change there at once.",
       "original": "  IF NOT north_star_internal.party_of_one_company(owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF; END $$;",
-      "replacement": "  END $$;",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF; END $$;",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
@@ -183,12 +183,12 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "as soon as the other company uses it, it stays as it is",
-          "expected": "TODO"
+          "expected": "MODULE_ROLE_PRESS_REFUSED"
         },
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
-          "expected": "TODO"
+          "expected": "Missing expected rejection."
         }
       ]
     },
@@ -206,7 +206,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "one added for the other company is theirs to correct, not used or used",
-          "expected": "TODO"
+          "expected": "200 !== 409"
         }
       ]
     },
@@ -214,8 +214,8 @@
       "name": "role-shared-one-lock",
       "file": "db/migrations/0353_role_shared.sql",
       "claim": "A correction waits for another company's first order for the same contact, and then sees it.",
-      "original": "  PERFORM pg_advisory_xact_lock(hashtextextended(",
-      "replacement": "  PERFORM length(coalesce(",
+      "original": "  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.record.merge:'",
+      "replacement": "  PERFORM pg_advisory_xact_lock_shared(hashtextextended('northstar.record.merge:'",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
@@ -224,7 +224,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
-          "expected": "TODO"
+          "expected": "'done' !== 'waits'"
         }
       ]
     },
@@ -242,7 +242,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "where the design sends emails to the contact text, it is filled once",
-          "expected": "TODO"
+          "expected": "rolePress.email"
         }
       ]
     },
@@ -260,7 +260,12 @@
         {
           "file": "test/postgres/role-shared-month.test.ts",
           "name": "the database refuses the rest to the tick, without the gateway",
-          "expected": "TODO"
+          "expected": "bank_complete: the head of the apply"
+        },
+        {
+          "file": "test/postgres/role-shared-month.test.ts",
+          "name": "taken off: refused between the review and the yes, and after",
+          "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
         }
       ]
     },
@@ -278,12 +283,12 @@
         {
           "file": "test/postgres/role-shared-month.test.ts",
           "name": "the statement, its proposals and ten matched lines",
-          "expected": "TODO"
+          "expected": "Statement line 10 was matched by somebody else"
         },
         {
           "file": "test/postgres/role-shared-month.test.ts",
           "name": "no fee, no completing, no closing, no account: Nora does those",
-          "expected": "TODO"
+          "expected": "its fee or interest is in the books"
         }
       ]
     },
@@ -301,7 +306,7 @@
         {
           "file": "test/postgres/role-shared-month.test.ts",
           "name": "no month that is not due, and nothing back",
-          "expected": "TODO"
+          "expected": "Ending a cost early books months that are not due yet"
         }
       ]
     },
@@ -319,7 +324,7 @@
         {
           "file": "test/postgres/role-shared-month.test.ts",
           "name": "revenue in the same run is the owner’s to book",
-          "expected": "TODO"
+          "expected": "Missing expected rejection."
         }
       ]
     },
@@ -337,7 +342,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the tick without seeing contacts brings nothing",
-          "expected": "TODO"
+          "expected": "1 !== 0"
         }
       ]
     },
@@ -355,7 +360,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "where people sign in, the database keeps each tick closed by its own name",
-          "expected": "TODO"
+          "expected": "'open' !== 'waits'"
         }
       ]
     },
@@ -373,7 +378,7 @@
         {
           "file": "test/unit/role-shared.test.ts",
           "name": "each of the two waits for a name of its own where people sign in",
-          "expected": "TODO"
+          "expected": "false !== true"
         }
       ]
     }
