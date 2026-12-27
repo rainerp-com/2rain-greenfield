@@ -1,7 +1,7 @@
 # BOOKS-REPORT-1 — Reports on the books and on stock, from the one report block
 
 Status: BUILDING
-CI tier: pending full
+CI tier: pull request
 Branch `packet/BOOKS-REPORT-1` from `packet/BATCH-281` 8ff7509bbb, with SMART-LIST-1's contract commit 2ddd588d78 merged (its list, adda9f3c04, is not). Money and stock are read; nothing writes to either. No new role, permission, ledger role, account or tax rule. Migration 0379 and reader 265 are provisional.
 **RULE ZERO, the test.** Which blocks make this? The report block a company has (`addReportRevision`), widened to read any source of `engine-sources.ts`. Can a company build the same without us? Yes: each page below is a saved report made on its form; the clicks test builds one on a type it made itself.
 
@@ -40,9 +40,14 @@ These three are data that fills in the form (`ready-source-reports.ts`); a compa
 ## The review (12feb8a0b) and what cured it
 1 contract merged, own shapes gone. 2 sums in the database; 12,000 lines tested. 3 stock at the end of a day. 4 the application's own right to the income statement beside the engine's. 5 a right for each column: a figure is "not shown to you", a name hides and its amount stays. 6 a company's own records are a source; clicked proof, and a made-up engine through the whole path. 7 sources are read once per design; counted for 1 and 40 reports. Filed points: above.
 Found on the way: a report on own records rested on lists asked in part, so a person kept to their own records could have read everybody's sums. Every list a source rests on is now asked whole (`br1-own-records-as-all`).
+**Point 32 of BATCH-283-NOTES.** A change stores what was chosen and nothing else. The first form of this work kept the columns and names of a source inside the release, so that a later word of ours would have locked a company out; a running release now looks its sources up from its own design. A source or column of ours that changes or goes stops nothing: that report alone is idle, says so, and can be taken off (`source-report-replay.test.ts`: same bytes after a rename, a new column, a missing one and a missing source). A company that had turned the earlier cash flow page on replays to the bytes it had at 8ff7509bbb; the part shows nothing, is offered to nobody new and can be taken off.
 
 ## Gates
-GATES_HERE
+Types of the whole tree: 0 errors. eslint and prettier on every touched file, `regen-shared --check`, boundaries, language coverage, app release and the picture of the database (379 migrations): clean.
+PostgreSQL, green on the merged code: source-report-books 6, -stock 7, -clicks 1, -sql 2 (300 drawn cases against a row by row model), cash-flow 6, lot-expiry-arrival 13, -finish 4, -paper 3, shop-stock-pick 12, -pick-units 2, -expiry 9, -ship 9, pick-sheet 15, -units 1, -booked 6, batch-271-waiting 5, -opening 1, batch-272-menu 7, batch-273-direct 6, batch-277-kind-list 5, -company 4, -places 4, owner-clicks-pick-list 6, owner-clicks-shop-stock 6, monthly-books-clicks 1, own-result 14, -doors 5, -goods 3, -manager 4, -customize 8, the reports of before (report-opens 11, -chart-clicks, -analysis, -v2, -pivot, -bounds, -admission 2, -read-only 3, ledger-report-reads 8), migrations 10, application-grants 4, engine-grants-explicit 6, tenant-isolation 2, view-conditions 8.
+Controls run red: the nine of this lane, and fourteen of older lanes whose text moved with the pages. Two older ones went: each had a twin on the one shared rule (`pl1-stock-without-the-right`, `b271-first-stage-called-off`).
+Unit, compiler, integration and assistant files: still running at this commit; 177 of about 610 files done, all green but those named below.
+Red before this lane, not cured here: `customization-two-stage-draft` "size: stage 1" (16,596 B at 8ff7509bbb too), and `semantic-gateways` "no prohibited capability seam", which SMART-LIST-1's contract commit made red. Three tests of `dependency-boundaries` need a real Docker.
 
 ## Limits
 500 lines in a report, 2,000 rows on a page; a very long period can meet the reader's deadline and is refused in words. Movements of stock tell no cost: only what is there now has a value. A customer or supplier is told for types with open items. Lots and needs are worked out before the snapshot. At the join with SMART-LIST-1's list: `engine-rests.ts` conflicts in one function (keep our branch for shared lists), and `test/helpers/staff-kind-fields.json` is worked out again.
