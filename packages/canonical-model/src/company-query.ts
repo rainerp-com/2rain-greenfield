@@ -214,9 +214,10 @@ function enginesOf(definition: unknown): EngineCatalogue {
   }
 }
 
-/** Which input a declared value may fill. */
+/** Which input a declared value may fill. A kind that is not here is not
+ * offered, and refused in words. */
 const ENGINE_FILLS: Readonly<
-  Record<EngineValue['kind'], LogicBlockPort['type']>
+  Partial<Record<EngineValue['kind'], LogicBlockPort['type']>>
 > = {
   text: 'text',
   choice: 'text',
@@ -664,35 +665,39 @@ export interface CompanyQuerySourceOffer {
   readonly row: string;
   readonly columns: CompanyQueryOffer['fields'];
 }
-/** One declared value as an offer; null when a query cannot read it. */
+/** One declared value as an offer; none when a query cannot read it. */
 function engineOffer(
   of: string,
   label: string,
   value: EngineValue,
-): CompanyQueryOffer['fields'][number] {
+): CompanyQueryOffer['fields'] {
+  const fills = ENGINE_FILLS[value.kind];
+  if (!fills) return [];
   const beside =
     value.kind === 'money'
       ? value.currency
       : value.kind === 'quantity'
         ? value.unit
         : undefined;
-  return {
-    of,
-    label,
-    fills: ENGINE_FILLS[value.kind],
-    ...(beside !== undefined && {
-      [value.kind === 'money' ? 'currency' : 'unit']:
-        typeof beside === 'string'
-          ? beside
-          : `read it beside it with as "${value.kind === 'money' ? 'currency' : 'unit'}"`,
-    }),
-    ...(value.kind === 'choice' && {
-      choices: value.options.map(({ optionId, label: words }) => ({
-        value: optionId,
-        label: words,
-      })),
-    }),
-  };
+  return [
+    {
+      of,
+      label,
+      fills,
+      ...(beside !== undefined && {
+        [value.kind === 'money' ? 'currency' : 'unit']:
+          typeof beside === 'string'
+            ? beside
+            : `read it beside it with as "${value.kind === 'money' ? 'currency' : 'unit'}"`,
+      }),
+      ...(value.kind === 'choice' && {
+        choices: value.options.map(({ optionId, label: words }) => ({
+          value: optionId,
+          label: words,
+        })),
+      }),
+    },
+  ];
 }
 export const companyQuerySourceOffers = (
   /** What the design's engines declare, asked once by who reads the design. */
@@ -711,7 +716,7 @@ export const companyQuerySourceOffers = (
             row: source.row,
             columns: source.columns
               .filter(({ known }) => known !== 'shown')
-              .map(({ columnId, label, value }) =>
+              .flatMap(({ columnId, label, value }) =>
                 engineOffer(columnId, label, value),
               ),
           },
@@ -763,7 +768,9 @@ export function companyQueryOffers(
     });
     for (const figure of types.engines().figuresOf.get(typeId) ?? [])
       if (figure.speaksOf === 'now' && figure.known === 'every')
-        fields.push(engineOffer(figure.figureId, figure.label, figure.value));
+        fields.push(
+          ...engineOffer(figure.figureId, figure.label, figure.value),
+        );
     return fields.length
       ? [
           {

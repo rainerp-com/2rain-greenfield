@@ -7,6 +7,7 @@ import {
   AuthoredLogicBlockSchema,
   companyQueries,
   companyQueryOffers,
+  companyQuerySourceOffers,
   companyQueryProblem,
   engineCatalogue,
   parseNormalizedApplicationPackageJson,
@@ -241,7 +242,34 @@ test('a query reads an engine’s rows and figures as declared, and never anothe
     /the rows of Firings \(acme\.pottery:source\.firings\): Kiln .*; Wood .*; Wood [^;]*, its unit/u,
   );
   // The catalogue holds the queries and the engine's rows, each once.
-  const { sources, problems } = engineCatalogue(authored);
+  const catalogue = engineCatalogue(authored);
+  const { sources, problems } = catalogue;
+  // What is offered to read: the engine's rows, never another query, and no
+  // value of a kind a program has no input for.
+  const firings = sources.get('acme.pottery:source.firings')!;
+  const offered = companyQuerySourceOffers({
+    ...catalogue,
+    sources: new Map([
+      ...sources,
+      [
+        firings.sourceId,
+        {
+          ...firings,
+          columns: firings.columns.map((column, at) =>
+            at === 2
+              ? { ...column, value: { kind: 'picture' } as never }
+              : column,
+          ),
+        },
+      ],
+    ]),
+  });
+  assert.deepEqual(
+    offered
+      .filter(({ source }) => !source.startsWith('northstar.'))
+      .map(({ source, columns }) => [source, columns.length]),
+    [['acme.pottery:source.firings', firings.columns.length - 1]],
+  );
   assert.deepEqual(problems, []);
   assert.deepEqual(
     [...sources.keys()].filter((id) => /^(?:company|acme)/u.test(id)),

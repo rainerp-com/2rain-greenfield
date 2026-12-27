@@ -50,11 +50,13 @@ Three loaders, idle 25, 12 and 40 days; two refused requests: 2 rows (40 and 25)
 `company-query-hidden-field`, `-own-records` (PostgreSQL); `-robot-answered`, `-beside-logins`, `-forged-record`, `-record-id-travels`, `-sets-a-price` (unit). All seven run red for the reason they name and restored, on 293b22e18a.
 
 ## Gates (lane)
-On 293b22e18a: full typecheck clean; eslint and prettier clean on what I touched; `regen-shared --check` current. PostgreSQL 4 files, 12 of 12 (`company-query`, `-own`, `-clicks`, `logic-block-customize`). Unit, the 51 files that touch what I changed: 1,008 of 1,010. Architecture, all 49 files: 437 green, 5 red, and `record-claim-fidelity` 11 of 11 run alone (it ran over my 240 s under load).
+On 293b22e18a: full typecheck clean; eslint and prettier clean on what I touched; `regen-shared --check` current. PostgreSQL 4 files, 12 of 12 (`company-query`, `-own`, `-clicks`, `logic-block-customize`). Unit, the 51 files that touch what I changed: 1,008 of 1,010. After it only what the assistant is offered changed (a value of a kind no input takes is left out): 118 of 118 unit tests near it, scoped typecheck clean. Architecture, all 49 files: 437 green, 5 red, and `record-claim-fidelity` 11 of 11 run alone (it ran over my 240 s under load).
 Red, none of them from this packet:
 - On SMART-LIST-1's 2ddd588d78 as well: the assistant's first step is 16,518 B, limit 16,384 (was 16,596 there; my line became shorter); `staff-review-kinds` for `saveListView` (their adda9f3c04 cures it); `test:unit:core:N` starts PostgreSQL through `role-papers.test.ts` and takes a shared lock; the lease test cannot fail as root.
 - From their contract, seen here: two refusal codes without a sentence; five language kinds without a decision; 19 older controls that still name migration 0372 where 0378 now stands.
-**Not verified:** CI. The architecture tests that need a real Docker or the matrix lock (14, left out here by name). A real model writing a query: only a scripted one. The signed-in server: closed there. The whole after joining SMART-LIST-1's newer commits: a trial merge of adda9f3c04 meets only in three derived files.
+**Not verified:** CI. The architecture tests that need a real Docker or the matrix lock (14, left out here by name). A real model writing a query: only a scripted one. The signed-in server: closed there.
+
+**At the join** with SMART-LIST-1 6bef623dac (tried here, not pushed: `company-query.test.ts` 9 of 9, the scoped typecheck clean): `personOf` has moved, so `company-query-engines.ts` takes it from `engine-read-common.js` and my copy goes; `line-host.test.ts` as theirs; the derived files by `regen-shared`; two digests of `company-rule-pins.json` (`schema`, `words`) are pinned again.
 
 ## Test it yourself
 ```
