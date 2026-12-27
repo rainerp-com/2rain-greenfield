@@ -1,5 +1,10 @@
 # Current plan — active execution state
 
+> **RULE ZERO: general blocks only (`AGENTS.md`).** Owner, 27 December 2026. In
+> build now: SMART-LIST-1, TICK-ACT-1, BOOKS-REPORT-1, IMPORT-BOOKS-1 and
+> BUTTON-ACTS-1. They replace the 18 optional hand-made pages; the rest of the list in
+> `test/architecture/general-blocks.baseline.json` follows.
+
 ## Active delivery plan for purchase and sale
 
 **16 December 2026 · Owner direction.** This order supersedes the sequencing below.

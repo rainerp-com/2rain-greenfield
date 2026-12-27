@@ -6,6 +6,13 @@ description: The read of the trunk — when one is owed, what it reads, the one
 
 # Review — one read of the trunk, after the merge (rewritten 2026-11-15)
 
+## RULE ZERO is checked first
+
+Before any other question: does this diff make a page, list, report, form or
+button by hand, let an engine know a page or a block, or wire one to the other
+outside the shared catalogues (`AGENTS.md`, RULE ZERO)? Then the answer is REVISE,
+however right the figures are, and also when the brief asked for it.
+
 ## Nothing waits for a review
 
 While pre-tenant (no `docs/execution/rulings/first-tenant.md` — ADR-0066's

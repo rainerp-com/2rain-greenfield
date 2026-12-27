@@ -1,10 +1,36 @@
 # AGENTS.md — greenfield ERP operating doctrine
 
 Single operating doctrine for every agent in this repository. CLAUDE.md points
-here. **Rewritten 2026-09-04 by user ruling** to remove the overhead the first six
-weeks accumulated; **§3-§6 amended 2026-11-15** (one trunk; review after the
-merge). Earlier doctrine is verbatim under `.agents/skills/*/ARCHIVE.md`. If anything here conflicts
+here. Earlier doctrine: `.agents/skills/*/ARCHIVE.md`. If anything here conflicts
 with the plan or an accepted ADR, say so and stop — do not improvise.
+
+## RULE ZERO: GENERAL BLOCKS ONLY. IT COMES BEFORE EVERY OTHER RULE.
+
+Owner, 27 December 2026: "never anything is created that cant be done using
+general blocks"; "the engine, the screen, everything must be general, including
+communicating between engines and blocks". Pre-made pages are fine, made from blocks.
+
+1. **Never build what a company could not put together itself in Customize.** No
+   hand-made page, list, report, form, worklist, button or record type. NEVER.
+2. **A block is missing? Stop the feature. Build the general block first.** A
+   missing block is never a reason to write the page by hand.
+3. **A ready-made page is saved design made of blocks**, which Customize can open,
+   change, copy and take off.
+4. **Engines are general.** Money, stock, tax, bookings and checks stay code. An
+   engine names no page, block, trade or other engine, and brings no page.
+5. **Screens are general**: drawn from design, by the kind of part.
+6. **The talk between them is general.** They meet only in the shared catalogues:
+   what is known (`record-fact.ts`), can be done (`step-catalog.ts`), happened
+   (`engine-facts.ts`) and can be listed (`engine-sources.ts`, SMART-LIST-1). An
+   entry serves every block. No private wire. It does not fit? Widen the catalogue.
+7. **No excuse counts**: "a company chooses to add it", "it is small", "only for
+   now", "the smallest version", "the brief asks for it", "others do it so".
+8. **Every record answers first**: which blocks make this, and can a company build
+   the same without us? If not, it is not built.
+9. **A reviewer answers a breach with REVISE**, however right the figures are.
+   `test/architecture/general-blocks.test.ts` refuses a new hand-made page; its
+   list of old ones only shrinks.
+10. **Only the owner allows an exception**, in their own words, with the date.
 
 ## 1. What this repository is
 
@@ -18,10 +44,7 @@ with the plan or an accepted ADR, say so and stop — do not improvise.
 
 ## 2. The rule that governs the rest — proportion
 
-Six weeks of measurement (`docs/execution/program-reviews/2026-09-01-inventory-ledger.md`)
-showed the method finding defects at four to six review rounds a packet.
-This doctrine keeps
-what found the defects and removes what only produced rounds.
+Spend effort where a mistake would be silent.
 
 **Pre-tenant development mode is in force** ([ADR-0066](docs/decisions/ADR-0066-pre-tenant-development-re-baselines-the-release-lineage.md)).
 There is no production tenant. Until the first one, a storage change the planner
@@ -87,6 +110,7 @@ continues. Mechanics: `mission-cadence`.
 `test/architecture/first-party-names.baseline.json`
 `test/architecture/first-party-names.policy.json`
 `test/architecture/engines.manifest.json`
+`test/architecture/general-blocks.baseline.json`
 <!-- end-critical-pathspecs -->
 
 - **A read is owed** — one fresh-naive Codex arm the orchestrator launches over
@@ -158,13 +182,3 @@ edit of a few lines.
 of the trunk) · `git-workflow` (branches, freeze, merge, push, worktrees) ·
 `program-review` (stage-boundary whole-app review, unchanged) ·
 `salvage-admission` · `ux-grammar` · `capture-learnings`.
-
-## 10. What was retired
-
-**2026-11-15:** the arm before a merge; the second arm on a fix; stacked
-branches; lane rows; the 150-line record. **2026-09-04:** one user-selected
-packet at a time; the tier matrix and the Fable confirm; the two-REVISE cap and
-the convergence questions; Band A negative controls outside the Critical set;
-the local full matrix as the acceptance gate; four parallel lanes; the
-orchestrator-never-edits rule; unbounded packet records. Each is in the
-skills' `ARCHIVE.md` files.

@@ -1,5 +1,10 @@
 # CLAUDE.md
 
+**RULE ZERO: GENERAL BLOCKS ONLY.** Never a hand-made page, never an engine that
+knows a page, never a private wire between an engine and a block. If no block can
+make it, build the block first. It is the first section of `AGENTS.md`, it wins over
+every brief, and only the owner can allow an exception.
+
 Read `AGENTS.md` — it is the single operating doctrine for this repository
 (rewritten 2026-09-04; it is short).
 

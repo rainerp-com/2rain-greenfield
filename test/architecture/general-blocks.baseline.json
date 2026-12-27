@@ -1,0 +1,310 @@
+{
+  "version": 1,
+  "about": "RULE ZERO (AGENTS.md): general blocks only. handMadePages is debt: it may only shrink, and nothing is ever added to it without the owner's own words, with their date. addresses holds the names the general components, Customize, sign-in and the ledger already read; a new name here is a new part of the PLATFORM that every record type can use, never a page for one feature. headings: now is main, accepted is what batches 277 to 281 bring; both only go down.",
+  "headings": {
+    "apps/web/src/board.ts": {
+      "now": 4,
+      "accepted": 4
+    },
+    "apps/web/src/calendar.ts": {
+      "now": 2,
+      "accepted": 2
+    },
+    "apps/web/src/component-registry.ts": {
+      "now": 23,
+      "accepted": 24
+    },
+    "apps/web/src/customize-screen.ts": {
+      "now": 4,
+      "accepted": 4
+    },
+    "apps/web/src/document-editor.ts": {
+      "now": 3,
+      "accepted": 3
+    },
+    "apps/web/src/file-import-page.ts": {
+      "now": 0,
+      "accepted": 1
+    },
+    "apps/web/src/link-change.ts": {
+      "now": 0,
+      "accepted": 1
+    },
+    "apps/web/src/map-view.ts": {
+      "now": 1,
+      "accepted": 1
+    },
+    "apps/web/src/surface-composition.ts": {
+      "now": 6,
+      "accepted": 9
+    },
+    "apps/web/src/surface-runtime.ts": {
+      "now": 68,
+      "accepted": 70
+    },
+    "apps/web/src/work-plan.ts": {
+      "now": 1,
+      "accepted": 2
+    }
+  },
+  "handMadePages": {
+    "BOOKS": {
+      "page": "Journals that repeat, Pay several bills, Cash flow statement",
+      "replacedBy": "SMART-LIST-1, TICK-ACT-1, BOOKS-REPORT-1"
+    },
+    "READY_TO_CHECK": {
+      "page": "Ready to check",
+      "replacedBy": "TICK-ACT-1"
+    },
+    "ORDER_FROM_LIST": {
+      "page": "Order from this list, Plan for made parts",
+      "replacedBy": "TICK-ACT-1"
+    },
+    "ORDER_FOR": {
+      "page": "Order from this list, Plan for made parts",
+      "replacedBy": "TICK-ACT-1"
+    },
+    "'emailReminders'": {
+      "page": "Reminders to send",
+      "replacedBy": "TICK-ACT-1"
+    },
+    "READY_TO_BILL": {
+      "page": "Ready to bill",
+      "replacedBy": "SMART-LIST-1"
+    },
+    "DUE_PARAMETER": {
+      "page": "Due",
+      "replacedBy": "SMART-LIST-1"
+    },
+    "LATE_PARAMETER": {
+      "page": "Late",
+      "replacedBy": "SMART-LIST-1"
+    },
+    "LINKS_TO_SEND": {
+      "page": "Links to send again",
+      "replacedBy": "SMART-LIST-1"
+    },
+    "PICK_LIST_PARAMETER": {
+      "page": "Pick list",
+      "replacedBy": "BOOKS-REPORT-1"
+    },
+    "LOT_EXPIRY_PARAMETER": {
+      "page": "Expiry dates of lots",
+      "replacedBy": "BOOKS-REPORT-1"
+    },
+    "OPENING_BILLS": {
+      "page": "Open bills at the start day",
+      "replacedBy": "IMPORT-BOOKS-1"
+    },
+    "BUDGET_PASTE_PARAMETER": {
+      "page": "Paste rows of a budget",
+      "replacedBy": "IMPORT-BOOKS-1"
+    },
+    "GIVE_NUMBERS_PARAMETER": {
+      "page": "Give numbers",
+      "replacedBy": "BUTTON-ACTS-1"
+    },
+    "'correctTime'": {
+      "page": "Correct time",
+      "replacedBy": "BUTTON-ACTS-1"
+    },
+    "LINE_MOVE_PARAMETER": {
+      "page": "Move a line",
+      "replacedBy": "BUTTON-ACTS-1"
+    },
+    "OPEN_ACCOUNTS_PARAMETER": {
+      "page": "Who owes us, What we owe",
+      "replacedBy": "after BOOKS-REPORT-1"
+    },
+    "TAX_REPORT_PARAMETER": {
+      "page": "Tax report",
+      "replacedBy": "after BOOKS-REPORT-1"
+    },
+    "TAX_PARAMETER": {
+      "page": "Sales tax",
+      "replacedBy": "after BUTTON-ACTS-1"
+    },
+    "RECORD_MERGE_PARAMETER": {
+      "page": "Merge duplicate",
+      "replacedBy": "after BUTTON-ACTS-1"
+    },
+    "STOCK_NUMBER_PARAMETER": {
+      "page": "Where did this number go",
+      "replacedBy": "after BOOKS-REPORT-1"
+    },
+    "STOCK_NUMBER_ITEM_PARAMETER": {
+      "page": "Where did this number go",
+      "replacedBy": "after BOOKS-REPORT-1"
+    },
+    "'myTime'": {
+      "page": "My time",
+      "replacedBy": "after SMART-LIST-1"
+    },
+    "'approvals'": {
+      "page": "Approvals",
+      "replacedBy": "after SMART-LIST-1"
+    },
+    "'recordApprovals'": {
+      "page": "Record approvals",
+      "replacedBy": "after SMART-LIST-1"
+    },
+    "MY_RESULT_PARAMETER": {
+      "page": "My result",
+      "replacedBy": "after BOOKS-REPORT-1",
+      "acceptedIn": "batch 280"
+    },
+    "LINK_CHANGE_PARAMETER": {
+      "page": "Change what a record is linked to",
+      "replacedBy": "after BUTTON-ACTS-1",
+      "acceptedIn": "batch 280"
+    }
+  },
+  "addresses": [
+    "'/'",
+    "'/address/suggest'",
+    "'/documents'",
+    "'/map/display'",
+    "'/map/image'",
+    "'account'",
+    "'after'",
+    "'archived'",
+    "'arrange'",
+    "'asOf'",
+    "'assistant'",
+    "'back'",
+    "'balancePage'",
+    "'balanceRevision'",
+    "'board'",
+    "'button'",
+    "'by'",
+    "'calculatedDisplay'",
+    "'calendar'",
+    "'cards'",
+    "'category'",
+    "'cell'",
+    "'change'",
+    "'changeKind'",
+    "'collection'",
+    "'collectionCompany'",
+    "'column'",
+    "'company'",
+    "'currency'",
+    "'cursor'",
+    "'customize'",
+    "'dataset'",
+    "'day'",
+    "'days'",
+    "'dir'",
+    "'documentTemplate'",
+    "'done'",
+    "'editBoard'",
+    "'editCalendar'",
+    "'editMap'",
+    "'editReport'",
+    "'editTimeline'",
+    "'export'",
+    "'field'",
+    "'fileName'",
+    "'find'",
+    "'formFill'",
+    "'formula'",
+    "'group'",
+    "'guide'",
+    "'image'",
+    "'importCompany'",
+    "'importFile'",
+    "'importJob'",
+    "'importStage'",
+    "'inquiry'",
+    "'item'",
+    "'journal'",
+    "'keep'",
+    "'layout'",
+    "'limit'",
+    "'lineFill'",
+    "'link'",
+    "'linkedRecord'",
+    "'logicBlock'",
+    "'looks'",
+    "'map'",
+    "'mapCompany'",
+    "'metric'",
+    "'mode'",
+    "'occurrence'",
+    "'offer'",
+    "'open'",
+    "'openBalances'",
+    "'openFrom'",
+    "'outcome'",
+    "'overdue'",
+    "'page'",
+    "'pageSize'",
+    "'place'",
+    "'popup'",
+    "'predecessor'",
+    "'prices'",
+    "'print'",
+    "'q'",
+    "'quoted'",
+    "'ratio'",
+    "'record'",
+    "'report'",
+    "'resetListOptions'",
+    "'result'",
+    "'retryKey'",
+    "'return'",
+    "'returnTo'",
+    "'review'",
+    "'revision'",
+    "'role'",
+    "'saveView'",
+    "'saved'",
+    "'scan'",
+    "'search'",
+    "'seen'",
+    "'sending'",
+    "'show'",
+    "'sort'",
+    "'staff-names'",
+    "'stage'",
+    "'stageTotal'",
+    "'statementReview'",
+    "'step'",
+    "'structure'",
+    "'surface'",
+    "'template'",
+    "'templates'",
+    "'timeClock'",
+    "'timeline'",
+    "'type'",
+    "'typing'",
+    "'undated'",
+    "'validation'",
+    "'version'",
+    "'view'",
+    "'viewList'",
+    "'viewType'",
+    "'voidPapers'",
+    "'without'",
+    "'workPlan'",
+    "CHANGES_PARAMETER",
+    "FILE_PARAMETER",
+    "FIRST_PAGE_PARAMETER",
+    "GUIDE_TOUR_PARAMETER",
+    "MOVE_TIMELINE",
+    "PICK_CHOICE",
+    "REST",
+    "WHOLE_LEDGER",
+    "binding.query.legalEntityScope.operand.parameterId",
+    "filter.filterId",
+    "id",
+    "key",
+    "name",
+    "operand.operand.parameterId",
+    "parameter",
+    "parameter.parameterId",
+    "parameterId",
+    "query.legalEntityScope.operand.parameterId",
+    "scope.operand.parameterId"
+  ]
+}
