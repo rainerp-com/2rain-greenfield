@@ -90,6 +90,11 @@ AFTER, at `7573d72eb4`, alone on a machine of 4 cores, `due-again-pages` (10,000
 tables just loaded 358, 312, 320, 317, 300 ms; counted (ANALYZE) 310, 308, 293, 296, 294 ms.
 (2) The page of an engine's list asks which columns a list right keeps back: “Customer: not shown to you.” on Ready to bill, and Links to
 send again opens on the views that are left. Tests at the page: `ready-lines`, `read-link-clicks`.
+Runs of the older session, all ended, at the code of 096b5d556, so BEFORE the cure of page 2: green on PostgreSQL due-again (and -pages, -clicks,
+-histories), source-lists, source-list-clicks (red once on a busy machine, green alone), engine-figures, view-conditions, ready-lines, read-link-clicks,
+customer-link-days, step-late, first-page (and -clicks), repeating-journals (and -run), small-gaps-clicks, own-result-doors; 93 web contracts. Controls red as they
+should be: the 12 of SERVICE-DUE-1 in `due-again-read.ts`, first-page-late-clock, first-page-one-connection, sl1-part-without-a-right, sl1-a-sum-for-each-currency.
+All unit files but six (8 tests), each red at 19005b28b8 too: learn-tour, link-start, customization-two-stage-draft, pause-rent-amounts, zone-data-guard, zone-data-entries.
 Short read of the cure at 096b5d556: REVISE, one fault, cured in `7573d72eb4` (difference 096b5d556..7573d72eb4): the counts of the tabs may come beside a
 cursor for a source only, every other list and every export stays refused; no counts are asked for where no saved view is left. Tests at the page
 (`source-lists`, both red on the code before): page 2 of a source list, and a list whose only view goes by a hidden amount; the parser's rule in `view-conditions`.
