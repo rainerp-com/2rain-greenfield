@@ -79,6 +79,57 @@
           "expected": "is open where people sign in"
         }
       ]
+    },
+    {
+      "name": "ta1-warning-unsaid",
+      "claim": "What the page of a record says before a move of it stands on the review of ticked rows (silent harm: records are closed with money held or not billed, and nobody was told).",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "                  ...(first?.length && { first }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ticked-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ticked-moves.test.ts",
+          "name": "what the owner wants looked at stands on the review; it goes away meanwhile: asked again",
+          "expected": "the review leaves out"
+        }
+      ]
+    },
+    {
+      "name": "ta1-warning-not-covered",
+      "claim": "The yes covers the warnings that were read: another one meanwhile is asked again (silent harm: a row moves under figures nobody read).",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "          result.first ?? [],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ticked-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ticked-moves.test.ts",
+          "name": "what the owner wants looked at stands on the review; it goes away meanwhile: asked again",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "ta1-posting-move-unsaid",
+      "claim": "A move a posting rule posts on says that it posts to the books, to approver and presser, and is done row by row (silent harm: one yes writes entries nobody was told of).",
+      "file": "packages/canonical-model/src/tick-actions.ts",
+      "original": "      [postStepId, reverseStepId].flatMap((id) => (id ? [String(id)] : [])),\n",
+      "replacement": "      [postStepId, reverseStepId].flatMap(() => []),\n",
+      "test": {
+        "files": ["test/postgres/ticked-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ticked-moves.test.ts",
+          "name": "a move a posting rule posts on: said to approver and presser, one entry for each row, never all in one",
+          "expected": "It posts to the books"
+        }
+      ]
     }
   ]
 }
