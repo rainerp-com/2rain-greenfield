@@ -438,12 +438,12 @@ test(
           // The same found by the reader itself: a line is lost on its way.
           const text = (
             await w.pool.query<{ text: string }>(
-              "SELECT pg_get_functiondef('platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,jsonb,integer)'::regprocedure) AS text",
+              "SELECT pg_get_functiondef('platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,uuid,boolean,jsonb,integer)'::regprocedure) AS text",
             )
           ).rows[0]!.text;
           const planted = text.replace(
-            'AND (seek IS NULL OR',
-            'AND x.entry_number <> 9 AND (seek IS NULL OR',
+            'AND (NOT only_flow OR',
+            'AND x.entry_number <> 9 AND (NOT only_flow OR',
           );
           assert.notEqual(planted, text);
           await w.pool.query(planted);
@@ -552,7 +552,7 @@ test(
                   "SELECT platform.ledger_file_accounts($1,$2,$3,$4,'2025-03-01','2025-03-31',NULL,50000) AS a",
                 ),
                 lines: (await one(
-                  "SELECT platform.ledger_file_lines($1,$2,$3,$4,'2025-03-01','2025-03-31',NULL,NULL,5000) AS a",
+                  "SELECT platform.ledger_file_lines($1,$2,$3,$4,'2025-03-01','2025-03-31',NULL,NULL,false,NULL,5000) AS a",
                 )) as { source: boolean; record: string | null }[] | null,
               };
             } finally {

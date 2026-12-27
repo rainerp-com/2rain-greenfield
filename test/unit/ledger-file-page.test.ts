@@ -110,6 +110,31 @@ test('when the books change between two pages, all is read again', async () => {
   assert.equal(asked, 5);
 });
 
+test('where one read has all the lines, they stand in the file, or all is read again', async () => {
+  let turn = 0;
+  const whole = await wholeInquiry(
+    () => Promise.resolve(page(['4.00'], 'b')),
+    page(['1.00'], 'b'),
+    {},
+    () => {
+      turn += 1;
+      return Promise.resolve(turn === 1 ? null : [['4.00'], ['5.00']]);
+    },
+  );
+  assert.deepEqual(lines(whole), ['4.00', '5.00']);
+  assert.equal(turn, 2);
+  assert.equal(
+    await wholeInquiry(
+      () => Promise.resolve(page(['1.00'], 'b')),
+      page(['1.00'], 'b'),
+      {},
+      () => Promise.resolve(null),
+    ),
+    'changed',
+    'a ledger without its last lines was taken for whole',
+  );
+});
+
 test('a report that takes too long is refused, never cut', async () => {
   let clock = 0;
   const slow = await wholeInquiry(
@@ -119,6 +144,7 @@ test('a report that takes too long is refused, never cut', async () => {
     },
     page(['1.00'], 'b'),
     {},
+    undefined,
     () => clock,
   );
   assert.equal(slow, 'slow');

@@ -21,6 +21,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { formatMinor } from './ledger-budget.js';
+import { journalLineCells } from './ledger-report-read-model.js';
 import {
   recordLabel,
   recordLabelFields,
@@ -96,6 +97,11 @@ const linesAnswer = z.array(
     source: z.boolean(),
     type: z.string().nullable(),
     record: z.uuid().nullable(),
+    revision: units.nullable(),
+    label: z.string(),
+    role: z.string(),
+    qualifier: z.string().nullable(),
+    entryId: z.uuid(),
     side: z.enum(['D', 'C']),
     amount: units,
   }),
@@ -140,6 +146,25 @@ export interface LedgerFileSink {
   /** Called once, when nothing can refuse the file any more. */
   start(head: LedgerFileHead): void;
   rows(rows: readonly LedgerFileRow[]): void | Promise<void>;
+}
+/** The first page of "General ledger detail", read whole and allowed. */
+export interface LedgerDetailRequest {
+  readonly company: string;
+  readonly from: string;
+  readonly through: string;
+  readonly currency?: string | undefined;
+  readonly account?: string | undefined;
+  /** The page's own basis: only income and cost count in the other two. */
+  readonly basis?: string | undefined;
+  /** The page's "Account totals", which the lines must reach. */
+  readonly totals: readonly {
+    readonly currency: string;
+    readonly code: string;
+    readonly opening: string;
+    readonly debits: string;
+    readonly credits: string;
+    readonly closing: string;
+  }[];
 }
 /** A file that was begun and cannot be finished: it must not look whole. */
 export class LedgerFileBrokenError extends Error {
@@ -459,7 +484,7 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
           for (;;) {
             const lines = linesAnswer.parse(
               await ask(
-                'SELECT platform.ledger_file_lines($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9) AS answer',
+                'SELECT platform.ledger_file_lines($1,$2,$3,$4,$5::date,$6::date,$7,NULL,false,$8,$9) AS answer',
                 [
                   found.from,
                   found.through,
@@ -557,8 +582,129 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
     if (!live) throw new LedgerFileBrokenError('The right ended meanwhile');
     return answer;
   };
+  /**
+   * All rows of "Journal lines" behind a first page of the ledger, or null
+   * when they do not reach that page's totals: the books changed since.
+   */
+  const detail = async (
+    view: RequestRuntimeView,
+    request: LedgerDetailRequest,
+  ): Promise<string[][] | null> => {
+    const { company, from, through, currency, account, basis } = request;
+    const lines: Line[] = [];
+    let seek: readonly unknown[] | null = null;
+    return withReadSnapshot(
+      pool,
+      async () => {
+        for (;;) {
+          const { rows } = await withTrustedRequestRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              client.query<{ answer: unknown }>(
+                'SELECT platform.ledger_file_lines($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11) AS answer',
+                [
+                  company,
+                  view.release.releaseId,
+                  view.pointer.fence,
+                  view.entryPolicyVersion,
+                  from,
+                  through,
+                  currency ?? null,
+                  account ?? null,
+                  (basis ?? 'ordinary') !== 'ordinary',
+                  seek && JSON.stringify(seek),
+                  PART,
+                ],
+              ),
+          );
+          if (!rows[0]?.answer) return null;
+          const part = linesAnswer.parse(rows[0].answer);
+          lines.push(...part);
+          const last = part.at(-1);
+          if (!last || part.length < PART) break;
+          if (lines.length >= LEDGER_FILE_LINES) return null;
+          seek = [
+            last.currency,
+            last.code,
+            last.account,
+            last.entry,
+            last.line,
+          ];
+        }
+        const document = await documentNames(view, gateway, company)(lines);
+        const minor = (value: string) => BigInt(value.replace('.', ''));
+        const accounts = new Map(
+          request.totals.map((of) => [
+            `${of.currency} ${of.code}`,
+            {
+              of,
+              unit: of.opening.split('.')[1]?.length ?? 0,
+              running: minor(of.opening),
+              debits: 0n,
+              credits: 0n,
+            },
+          ]),
+        );
+        const cells: string[][] = [];
+        for (const line of lines) {
+          const at = accounts.get(`${line.currency} ${line.code}`);
+          if (!at) return null;
+          const amount = BigInt(line.amount);
+          const [dr, cr] = line.side === 'D' ? [amount, 0n] : [0n, amount];
+          at.debits += dr;
+          at.credits += cr;
+          at.running += dr - cr;
+          cells.push(
+            journalLineCells(
+              {
+                currency_code: line.currency,
+                minor_unit: at.unit,
+                account_id: line.account,
+                code: line.code,
+                label: line.label,
+                entry_id: line.entryId,
+                entry_number: line.entry,
+                line_number: line.line,
+                day: line.day,
+                role_id: line.role,
+                qualifier: line.qualifier,
+                entry_kind: line.kind,
+                dr: dr.toString(),
+                cr: cr.toString(),
+                running: at.running.toString(),
+              },
+              !line.source
+                ? '—'
+                : line.revision !== null && document(line)
+                  ? [line.type, line.record, 'revision ' + line.revision].join(
+                      ' · ',
+                    )
+                  : 'Withheld',
+            ),
+          );
+        }
+        for (const { of, running, debits, credits } of accounts.values())
+          if (
+            running !== minor(of.closing) ||
+            debits !== minor(of.debits) ||
+            credits !== minor(of.credits)
+          )
+            return null;
+        // The page goes by currency, entry and line, whatever the account.
+        return cells.sort(
+          (a, b) =>
+            (a[0]! < b[0]! ? -1 : a[0]! > b[0]! ? 1 : 0) ||
+            Number(a[2]) - Number(b[2]) ||
+            Number(a[3]) - Number(b[3]),
+        );
+      },
+      { joinExisting: true },
+    );
+  };
   let running = 0;
   return {
+    detail,
     /**
      * Answers `sent` when the whole file went into `sink`, or why nothing did.
      * Throws when it was begun and could not be finished.

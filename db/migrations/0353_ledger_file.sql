@@ -104,22 +104,26 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FILTER (WHERE opening<>0 OR lines>0),'[]')) INTO answer FROM accounts;
   RETURN answer; END $$;
 
--- One part of the lines, by currency, account and entry, after `seek`. A line
--- names its document only when its type may be opened by this person.
+-- One part of the lines, by currency, account and entry, after `seek`; of one
+-- account, or of income and cost only, where the ledger page asks for that. A
+-- line names its document only when its type may be opened by this person.
 CREATE FUNCTION platform.ledger_file_lines(company uuid, released uuid, pinned_fence bigint, epoch text,
-  since_day date, through_day date, unit text, seek jsonb, page_size integer)
+  since_day date, through_day date, unit text, wanted_account uuid, only_flow boolean, seek jsonb, page_size integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   answer jsonb; BEGIN
   IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;
-  IF since_day IS NULL OR through_day IS NULL OR page_size IS NULL OR page_size NOT BETWEEN 1 AND 5000 THEN RETURN NULL; END IF;
+  IF since_day IS NULL OR through_day IS NULL OR only_flow IS NULL OR page_size IS NULL OR page_size NOT BETWEEN 1 AND 5000 THEN RETURN NULL; END IF;
   WITH part AS MATERIALIZED (
     SELECT l.currency_code,a.account_code,l.account_id,x.entry_number,l.line_number,x.accounting_date,x.entry_kind,
-        x.source_type_id,x.record_id,l.side,l.amount
+        x.source_type_id,x.record_id,x.source_header_revision,l.side,l.amount,a.label,l.role_id,l.qualifier,l.entry_id
       FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,company_id,entry_id,currency_code)
       JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
       WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day
         AND (unit IS NULL OR x.currency_code=unit)
+        AND (wanted_account IS NULL OR l.account_id=wanted_account)
+        AND (NOT only_flow OR EXISTS (SELECT FROM platform.ledger_core_roles r
+          WHERE r.role_id=a.kind_role_id AND r.role_class IN ('income','expense')))
         AND (seek IS NULL OR (l.currency_code COLLATE "C",a.account_code COLLATE "C",l.account_id,x.entry_number,l.line_number)
           >(seek->>0,seek->>1,(seek->>2)::uuid,(seek->>3)::bigint,(seek->>4)::integer))
       ORDER BY l.currency_code COLLATE "C",a.account_code COLLATE "C",l.account_id,x.entry_number,l.line_number LIMIT page_size
@@ -130,13 +134,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency_code,'code',account_code,'account',account_id,
       'entry',entry_number::text,'line',line_number,'day',accounting_date,'kind',entry_kind,'source',record_id IS NOT NULL,
       'type',CASE WHEN source_type_id=ANY(types) THEN source_type_id END,
-      'record',CASE WHEN source_type_id=ANY(types) THEN record_id END,'side',side,'amount',amount::text)
+      'record',CASE WHEN source_type_id=ANY(types) THEN record_id END,
+      'revision',CASE WHEN source_type_id=ANY(types) THEN source_header_revision::text END,
+      'label',label,'role',role_id,'qualifier',qualifier,'entryId',entry_id,'side',side,'amount',amount::text)
       ORDER BY currency_code COLLATE "C",account_code COLLATE "C",account_id,entry_number,line_number),'[]')
     INTO answer FROM part CROSS JOIN seen;
   RETURN answer; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.ledger_readable_types(uuid,uuid,text[]),
   platform.ledger_file_accounts(uuid,uuid,bigint,text,date,date,text,integer),
-  platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,jsonb,integer) FROM PUBLIC;
+  platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,uuid,boolean,jsonb,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_file_accounts(uuid,uuid,bigint,text,date,date,text,integer),
-  platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,jsonb,integer) TO north_star_runtime;
+  platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,uuid,boolean,jsonb,integer) TO north_star_runtime;

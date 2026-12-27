@@ -4010,7 +4010,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         binding.query.queryId,
         data.records[0]!.recordId,
         url,
-        gateways.ledgerFiles !== undefined,
+        gateways.ledgerFiles,
       ),
     };
     const { page, file } = data.inquirySection!;

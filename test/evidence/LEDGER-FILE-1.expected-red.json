@@ -154,6 +154,23 @@
           "expected": "pages of two states of the books are in one file"
         }
       ]
+    },
+    {
+      "name": "lf-detail-reaches-totals",
+      "claim": "The lines of one account's file are those the page's own totals stand for; when they are not, nothing is sent.",
+      "file": "packages/postgres-provider/src/ledger-file-read.ts",
+      "original": "            debits !== minor(of.debits) ||\n            credits !== minor(of.credits)\n          )\n            return null;",
+      "replacement": "            debits !== minor(of.debits) ||\n            credits !== minor(of.credits)\n          )\n            continue;",
+      "test": {
+        "files": ["test/postgres/ledger-page-files.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-page-files.test.ts",
+          "name": "a ledger with a line missing is not sent",
+          "expected": "a ledger with a line missing was sent"
+        }
+      ]
     }
   ]
 }

@@ -9,6 +9,10 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import type {
+  LedgerDetailRequest,
+  LedgerFiles,
+} from '../../../packages/postgres-provider/src/ledger-file-read.js';
 import { asksForFile, fileHref } from './ledger-file.js';
 
 const prefix = 'inquiry.';
@@ -29,6 +33,10 @@ export interface RecordInquirySection {
   };
 }
 
+/** All rows of the paged table behind a first page; null: they changed. */
+export type RestOf = (
+  first: RecordInquiry,
+) => Promise<readonly (readonly string[])[] | null>;
 type Ask = (
   inquiry: Readonly<Record<string, string>>,
 ) => Promise<RecordInquiry | null>;
@@ -42,6 +50,8 @@ export async function wholeInquiry(
   ask: Ask,
   first: RecordInquiry,
   inquiry: Readonly<Record<string, string>>,
+  /** Where one read has all the rows, no page after the first is asked for. */
+  rest?: RestOf,
   now: () => number = () => performance.now(),
 ): Promise<RecordInquiry | 'changed' | 'slow'> {
   const end = now() + WHOLE_MS;
@@ -53,8 +63,16 @@ export async function wholeInquiry(
       rows: [...table.rows],
     }));
     let next = report.next;
+    if (next !== null && rest) {
+      const all = await rest(report);
+      const paged = tables.find((table) => table.paged);
+      if (all && paged) {
+        paged.rows = all.map((cells) => ({ cells: [...cells] }));
+        next = null;
+      }
+    }
     let page: RecordInquiry | null = report;
-    while (next !== null) {
+    while (next !== null && !rest) {
       if (now() >= end) return 'slow';
       page = await ask({ ...inquiry, cursor: next });
       if (!page || page.tables.length !== tables.length) break;
@@ -68,6 +86,32 @@ export async function wholeInquiry(
   }
 }
 
+/** What the first page of the ledger says of itself, for all of its lines. */
+function detailOf(
+  first: RecordInquiry,
+  company: string,
+  inquiry: Readonly<Record<string, string>>,
+): LedgerDetailRequest {
+  const input = (name: string) =>
+    first.inputs.find((one) => one.name === name)?.value ?? '';
+  return {
+    company,
+    from: input('from'),
+    through: input('asOf'),
+    currency: inquiry.currency,
+    account: inquiry.account,
+    basis: inquiry.basis,
+    totals: first.tables[0]!.rows.map(({ cells }) => ({
+      currency: cells[0]!,
+      code: cells[1]!,
+      opening: cells[4]!,
+      debits: cells[5]!,
+      credits: cells[6]!,
+      closing: cells[7]!,
+    })),
+  };
+}
+
 export async function recordInquirySection(
   view: RequestRuntimeView,
   gateway: SemanticQueryGateway,
@@ -75,7 +119,7 @@ export async function recordInquirySection(
   company: string,
   url: URL,
   /** Whether the reports may be taken as files here. */
-  files = false,
+  files?: Pick<LedgerFiles, 'detail'>,
 ) {
   const queries = recordInquiries(view, owner);
 
@@ -84,7 +128,7 @@ export async function recordInquirySection(
   const section: RecordInquirySection = { url, allowed, links: [] };
   for (const q of queries) {
     const open = selected === q.queryId;
-    const wanted = files && open && asksForFile(url);
+    const wanted = files !== undefined && open && asksForFile(url);
     const inquiry = Object.fromEntries(
       [...url.searchParams]
         .filter(([k, v]) => k.startsWith(prefix) && v !== '')
@@ -132,6 +176,9 @@ export async function recordInquirySection(
           },
           parsed.data,
           inquiry,
+          q.readModel!.resultFields.generalLedger
+            ? (first) => files.detail(view, detailOf(first, company, inquiry))
+            : undefined,
         );
         if (typeof whole === 'string') {
           delete section.page;

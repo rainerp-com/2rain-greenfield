@@ -142,8 +142,55 @@ test(
             );
             assert.equal(sum(lines.map((row) => cents(row[11]!))), sum(jobs));
             assert.equal(cents(lines.at(-1)![12]!), -sum(jobs));
+            // Its first page is the page, line for line, on every basis and
+            // with the lines of all accounts mixed.
+            for (const ask of [
+              { ...DAYS, account: w.accounts.get(`${shop} 4000`)! },
+              { from: '2025-01-01', asOf: DAYS.asOf, basis: 'fiscal' },
+              { ...DAYS, currency: 'CAD', basis: 'earnings' },
+              DAYS,
+            ]) {
+              const [page, whole] = [
+                await w.report(shop, 'gl_detail', ask, false),
+                await w.report(shop, 'gl_detail', ask),
+              ];
+              const shown = tableRows(page.text).slice(-50);
+              const all = whole.cells().filter((row) => row.length === 15);
+              assert.ok(all.length > 100);
+              assert.deepEqual(all.slice(1, 51), shown, JSON.stringify(ask));
+            }
           },
         );
+
+        await t.test('a ledger with a line missing is not sent', async () => {
+          const name =
+            'platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,uuid,boolean,jsonb,integer)';
+          const text = (
+            await w.pool.query<{ text: string }>(
+              'SELECT pg_get_functiondef($1::regprocedure) AS text',
+              [name],
+            )
+          ).rows[0]!.text;
+          const planted = text.replace(
+            'AND (NOT only_flow OR',
+            'AND x.entry_number <> 9 AND (NOT only_flow OR',
+          );
+          assert.notEqual(planted, text);
+          await w.pool.query(planted);
+          const ask = { ...DAYS, account: w.accounts.get(`${shop} 4000`)! };
+          try {
+            const lost = await w.report(shop, 'gl_detail', ask);
+            assert.equal(
+              lost.file,
+              null,
+              'a ledger with a line missing was sent',
+            );
+            assert.match(lost.text, /The books changed while the file/u);
+          } finally {
+            await w.pool.query(text);
+          }
+          assert.ok((await w.report(shop, 'gl_detail', ask)).file);
+        });
 
         await t.test(
           'the trial balance, all 62 accounts and both sums',
