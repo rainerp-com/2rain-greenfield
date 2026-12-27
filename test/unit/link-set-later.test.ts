@@ -238,5 +238,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // Issue and the use of each, over the figures whose digest was read.
     'packages/postgres-provider/src/payment-run.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
+    // CODE-FLOW-1: for the one act a workflow asked a person for: in the trial
+    // that is rolled back while they read it, and in the transaction of their
+    // yes, whose digest is what they read. Never for the workflow's robot.
+    'packages/postgres-provider/src/workflow-answers.ts',
   ]);
 });
