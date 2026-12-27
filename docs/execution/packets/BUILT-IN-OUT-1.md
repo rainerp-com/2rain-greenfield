@@ -1,6 +1,7 @@
 # BUILT-IN-OUT-1 — The application ships no order, slip, invoice, bill or payment of its own
 
-Status: IN PROGRESS (first full CI running; no review yet)
+Status: IN PROGRESS (tests run in batches on GitHub; no full run and no review yet)
+CI tier: pull request
 Branch `packet/BUILT-IN-OUT-1` from `packet/BATCH-278L` 0802053dc. With TESTS-MOVE-1. Owner, 2026-12-12: nothing built in; 2026-12-26: "just take them out right now".
 
 ## RULE ZERO first
