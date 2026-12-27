@@ -27,7 +27,11 @@ void test('every list a source rests on is asked whole', () => {
     ];
     assert.ok(source.parts.length, sourceId);
     for (const { queryIds, wholeQueryIds = [] } of rests)
-      assert.deepEqual([...wholeQueryIds], [...queryIds], sourceId);
+      assert.deepEqual(
+        [...wholeQueryIds],
+        [...queryIds],
+        `a part of a list is enough for ${sourceId}`,
+      );
   }
   assert.deepEqual([...seen].sort(), [
     'northstar.ledger',

@@ -156,7 +156,7 @@
         {
           "file": "test/unit/source-report-rights.test.ts",
           "name": "every list a source rests on is asked whole",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "a part of a list is enough for "
         }
       ]
     }
