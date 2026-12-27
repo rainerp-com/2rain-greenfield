@@ -103,7 +103,7 @@
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "a place whose customer has two equal prices is refused whole",
-          "expected": "Expected values to be|The input did not match"
+          "expected": "to be strictly unequal to"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
