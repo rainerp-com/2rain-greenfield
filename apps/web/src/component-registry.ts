@@ -4,6 +4,7 @@ import type {
 } from '../../../packages/runtime/src/line-put-back.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
 import {
+  FILES_MEMBER,
   NOTICES_MEMBER,
   PART_STATE_WORDS,
   type PartCell,
@@ -7301,8 +7302,10 @@ function renderHandMade(context: SurfaceComponentContext, id: string): string {
         renderAccountsAsked(context) +
         renderReturnCredit(context) +
         renderChargeSources(data.chargeSources)
-    : renderRecordInquirySection(data.inquirySection) +
-        (data.documentsSection ?? '');
+    : id === FILES_MEMBER
+      ? renderRecordInquirySection(data.inquirySection) +
+        (data.documentsSection ?? '')
+      : '';
 }
 
 function renderSections(context: SurfaceComponentContext): string {

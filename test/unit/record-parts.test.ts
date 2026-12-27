@@ -62,6 +62,7 @@ const HIGH = 'test.tides:column.high';
 const LOW = 'test.tides:column.low';
 let asked = 0;
 let running = true;
+let tideLabel = 'Tides';
 registerEngineSourceProvider({
   provider: 'test.tides',
   sources: (revision) => {
@@ -69,7 +70,7 @@ registerEngineSourceProvider({
     return running
       ? sourceOfOneRecord(revision, {
           sourceId: TIDES,
-          label: 'Tides',
+          label: tideLabel,
           row: 'One tide at the site.',
           columns: [
             { columnId: HIGH, label: 'High water' },
@@ -954,4 +955,54 @@ test('by hand: parts 120.00 and time 80.00 of a repair invoiced at 150.00 leave 
   ]);
   assert.match(technician, /Ben Okafor 2\.00 h .*not shown to you/u);
   assert.doesNotMatch(technician, /0\.00 |CAD|50|120|80\.00|150/u);
+});
+
+test('a stored change is applied from its own bytes: a later word, column or engine of ours changes nothing of it', () => {
+  // As the first release of parts wrote it: arranged, a part added, renamed,
+  // moved, and a member that a later release draws no more.
+  const stored: unknown[] = [];
+  let built = authored;
+  for (const command of [
+    () => ({
+      action: 'addPart',
+      part: { label: 'Water', entries: [tides()] },
+    }),
+    (target: LayoutTarget) => ({
+      action: 'up',
+      member: target.body.parts![0]!.id,
+    }),
+    (target: LayoutTarget) => ({
+      action: 'rename',
+      member: target.body.parts![0]!.id,
+      label: 'Tide',
+    }),
+    () => ({ action: 'down', member: 'page/notices' }),
+  ] as ((target: LayoutTarget) => Parameters<typeof layoutCommand>[1])[]) {
+    stored.push(layoutCommand(targetIn(built), command(targetIn(built))));
+    built = designed(stored);
+  }
+  const bytes = JSON.stringify(stored);
+  const before = layoutDigest(bodyOf(built));
+  const replayed = () =>
+    layoutDigest(bodyOf(designed(JSON.parse(bytes) as unknown[])));
+  assert.equal(replayed(), before);
+  // The engine is gone, has another label, or has a column more.
+  const kept = { label: tideLabel, running };
+  try {
+    tideLabel = 'Tides, as we call them now';
+    assert.equal(replayed(), before, 'a word of ours stops a stored change');
+    running = false;
+    assert.equal(replayed(), before, 'an engine that is gone stops it');
+  } finally {
+    ({ label: tideLabel, running } = kept);
+  }
+  // Which hand-made members the page had is in the change, not in the code.
+  const [first] = JSON.parse(bytes) as {
+    edits: { kind: string; members?: string[] }[];
+  }[];
+  assert.deepEqual(
+    first!.edits.find(({ kind }) => kind === 'arrangeParts')!.members,
+    ['page/notices', 'page/files'],
+  );
+  assert.doesNotMatch(bytes, /Notices with a button|Pictures, files/u);
 });

@@ -3,7 +3,8 @@ import {
   PAGE_FIGURES,
 } from '../../../packages/canonical-model/src/page-entries.js';
 import {
-  HAND_MADE_MEMBERS,
+  PAGE_MEMBER,
+  pageMemberLabel,
   PartShowSchema,
   type RecordPart,
 } from '../../../packages/canonical-model/src/record-parts.js';
@@ -6420,11 +6421,10 @@ function layoutEditor(target: LayoutTarget) {
           return partEditor(id, standing.title, standing.entries, [
             ...page.order,
           ]);
-        const handMade = HAND_MADE_MEMBERS.find((one) => one.id === id);
-        if (handMade)
+        if (PAGE_MEMBER.test(id))
           return moveControls(
             id,
-            handMade.label,
+            pageMemberLabel(id),
             [...page.order],
             false,
             false,

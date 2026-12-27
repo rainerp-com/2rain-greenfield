@@ -1182,7 +1182,7 @@ the answer to a proposal, a time, a day of the company, a record saved after a r
   the run look; whether a record branch is met is answered by the run's own granted read, as a
   record that does not exist would be answered where it may not be read.
 - *Replay*: the result is journaled like any other. `test/integration/workflow-flow.test.ts` and
-  `test/postgres/workflow-proposals*.test.ts` hold the replay. Reader rung 266 (provisional).
+  `test/postgres/workflow-proposals*.test.ts` hold the replay. Reader rung 273 (provisional).
 
 `waitForEvent` stays removed: nothing here hears an outside event.
 

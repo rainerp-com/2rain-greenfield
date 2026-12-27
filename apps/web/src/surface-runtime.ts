@@ -1,5 +1,3 @@
-import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
-import type { FiguresOfRecord } from '../../../packages/postgres-provider/src/engine-figure-read.js';
 import { pagePartAnswers, shownParts } from './page-part-answers.js';
 import {
   sourcesOf,
@@ -9,9 +7,9 @@ import { defaultPartsFor } from '../../../packages/canonical-model/src/record-pa
 import {
   answersOfRecord,
   type EngineRecordAt,
-} from '../../../packages/postgres-provider/src/engine-source-reads.js';
-// The engines this app is composed with register themselves.
-import './engine-answers/index.js';
+  type FiguresOfRecord,
+  type SourceRowsOfRecord,
+} from './engine-answers/index.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,

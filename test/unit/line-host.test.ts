@@ -50,6 +50,11 @@ import {
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
+import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
+import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
+import { LAYOUT_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
+import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
+import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
   GOODS_MARK_OPERATION_READER,
@@ -416,9 +421,15 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_WITH_TIME_SURFACE_READER,
     // FACTS-OF-DATES-1, in the family of operations.
     CALENDAR_COUNT_OPERATION_READER,
+    // SMART-LIST-1, in the family of pages.
+    VIEW_CONDITION_SURFACE_READER,
     LINK_CONDITION_OPERATION_READER,
+    // SMART-LIST-1, in the family of pages.
+    SOURCE_LIST_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
+    // RECORD-PARTS-1, in the family of pages.
+    LAYOUT_PARTS_SURFACE_READER,
     // LINES-FOLLOW-1.
     LINES_FOLLOW_OPERATION_READER,
     // STAGE-BILLS-1, in the family of operations.
@@ -431,6 +442,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINE_ACCOUNT_OPERATION_READER,
     // IMPORT-FILE-1.
     FILE_IMPORT_OPERATION_READER,
+    // BUTTON-ACTS-1, in the family of pages.
+    ENGINE_ACTION_SURFACE_READER,
+    // CODE-FLOW-1, in the family of pages.
+    WORKFLOW_PROPOSES_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
