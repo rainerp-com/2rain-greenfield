@@ -1,6 +1,47 @@
 Verdict: REVISE
-6fb437d16c316f2b002eaa1632483740acd9e845
+543a3ee0cd0a1d00e416e2018f18f96f0184acd2
 
+# BILL-ACCOUNT-1, round 2
+Read: only the difference 6fb437d16..543a3ee0c. Nothing was run by the reviewer; results of tests and controls are the lane's own. Line numbers are of `db/migrations/0353_line_accounts.sql`. The scene of round 1 is cured. One case beside it still books on the wrong account in silence. My cure of round 1 spoke of the months only, so the gap is in my wording as well.
+
+## Blocking: 1
+**An invoice with months on one account and a line WITHOUT months on another: a credit note takes everything from the account of the months.**
+
+Scene: 4000 Sales is the account of the kind. One invoice of 120.00: delivery 30.00 with no dates on 4000, hire 90.00 for January to March on 4010.
+
+| Credit note in February | Booked now | At the end of March | Right |
+| --- | --- | --- | --- |
+| 40.00, its line says nothing | debit 4010 40.00 | 4010 50.00, 4000 30.00 | 4010 60.00, 4000 20.00: the run itself counts 30.00 of the 40.00 for the hire (40 x 90/120) and 10.00 for the delivery |
+| the delivery, 30.00, line says 4000 | refused: "Clear Account number on that line, or choose that account" | cleared as told: 4010 60.00, 4000 30.00 | 4010 90.00, 4000 0.00 |
+
+- The total is right each time (80.00 and 90.00), so no check finds it. In the second row the program's own sentence leads the person there.
+- **Why:** `open_item_months_account` (46-60) reads the accounts of `ledger_recognition_schedule` only, and that table holds only lines with dates. The delivery line stands in `open_item_line_accounts`, written at the same issue (line 643 on), and is not asked. The comment at 51-52 says a line of the paper always has an account, which is true, but only months are looked at.
+- **Smallest cure:** in that one query, add the accounts kept for the invoice's other lines: `UNION ALL SELECT k.account_id FROM platform.open_item_line_accounts k` for the `issue_entry_id` of those months. More than one account: the refusal that is there already, with "The lines of this invoice go to more than one account". An invoice that says no account has no row in that table, so it stays as it was, byte for byte.
+- **Tests:** the invoice above: a credit of 40.00 that says nothing is refused and nothing is posted; the same credit saying 4000, and saying 4010, is refused in the same words. Delivery and hire both on 4010 (120.00), credit 40.00: at the end 4010 80.00, 4000 0.00. Control: take the added half out, the first case goes red.
+
+## What was asked, and the answer
+- **Round 1's scene:** cured. 90.00 on 4010, credit 30.00 in February: 4010 60.00, 4000 0.00, deferred 0.00. Another account, months on two accounts, and an account switched off are refused in words. The control `ba1-credit-where-the-months-stand` removes the money half.
+- **Months booked and not booked:** the credit note debits the account of the months in full; the next run gives back, on the same account, the part that falls on months not booked yet. Both now meet on one account, whatever is booked. The split to the cent is the older code, unchanged.
+- **Void:** the credit note's void mirrors its entry, and the run restores the months on the account the reduction was booked on. The invoice cannot be voided while a credit note stands on it (`ledger_recognition_void_guard`, unchanged), so the only order is credit note first, then invoice.
+- **Credits in parts, a closed month:** each part takes the same account; the limit of the invoice, the closed books and the day of the run are unchanged code. Neither has a test of its own with a said account (owed below).
+- **A supplier's credit on a cost spread over months:** a credit note that lowers months exists for customers only (`open-item.ts:1165`, receivable). A supplier's credit line by line on such a bill is refused in words, as before (`creditInvoiceAccounts`: the bill stands on prepaid, not on the line's account). It never books wrong.
+- **The table `open_item_line_accounts`** was there in round 1; new is its classification. One company's rows by key and by both foreign keys; row security on and forced; no grant to any running role; append-only; kept as the posted entries are. It is written after the entry in the same transaction and takes no lock of its own.
+- **An older bill without rows in it:** no account is found, the facts stay as they are, plan and digest are the same bytes; there is a test for the credit on such an invoice.
+- **Locks:** lines are locked after the header only for types with months, as before this piece; tested while somebody holds a line.
+- **Real sign-in:** nothing new is open. `staff_part_waits` has not changed since round 1. The new function is revoked from every running role.
+
+## Tests owed (in the same round)
+1. Two credits of 30.00 each on the 90.00 invoice, one before and one after the run of February: 4010 30.00, 4000 0.00, deferred 0.00. Then both voided, then the invoice: every account 0.00.
+2. A credit dated in a closed month: refused, nothing posted.
+
+## Filed (round 2)
+- An invoice of 90.00 on 4010 without any months, and a credit note that names it and says nothing: 4000 is debited, the usual account, as the record says for a silent line, and the review shows it. Where every kept line of the named invoice stands on one account, the same query could answer 4010. Worth taking along; it does not block, since the line can say 4010.
+
+## Join notes
+Those of round 1 below hold. New: `open_item_months_account` and the longer `open_item_line_accounts` come from this piece alone; ASSET-LINES-1 states neither.
+
+---
+# Round 1, at 6fb437d16c316f2b002eaa1632483740acd9e845: REVISE (its point is cured above; kept for the join notes)
 Read by code only, with `git show` and `git diff`; no test was run. Read together with ASSET-LINES-1 (b0fa3457c7a3d5dd0e74ea9e058865da70d5508f). Line numbers are of `db/migrations/0353_line_accounts.sql` unless said otherwise.
 
 ## Blocking: 1
