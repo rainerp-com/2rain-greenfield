@@ -1,7 +1,7 @@
 # KIND-COUNT-1 — things booked by name and asked for by kind, in one count
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394
 Branch `packet/KIND-COUNT-1` from `packet/BATCH-276` cbb12a54e. Critical: bookings, stock, `db/migrations`. Trades: hire (small machines, numbered fence panels), repair (loan units, bays), making (jigs, trolleys). Slice 3 of SEVERAL-UNITS-1. No question to the owner: no role, account or tax rule, no permission beyond the one named below; the price is asked as for a named thing.
 
 ## What exists and is reused
