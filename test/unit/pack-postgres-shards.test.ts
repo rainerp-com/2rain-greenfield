@@ -270,49 +270,53 @@ test('BATCH-258: no matrix is longer than GitHub runs, and two jobs hold every s
     `jobs:\n${job('postgres')}\n  # Between.\n${job('postgres-b')}`,
     shards,
   );
-  const [a, b, c] = lists(written);
+  const [a, b, c, d] = lists(written);
   assert.deepEqual(
-    [...a!, ...b!, ...c!].sort((x, y) => x - y),
+    [...a!, ...b!, ...c!, ...d!].sort((x, y) => x - y),
     shards.map(({ number }) => number),
     'a shard stands in no job, or in two of them',
   );
-  assert.deepEqual([a!.length, b!.length, c!.length], [89, 88, 88]);
+  assert.deepEqual(
+    [a!.length, b!.length, c!.length, d!.length],
+    [67, 66, 66, 66],
+  );
   const seconds = (n: number) => shards[n - 1]!.seconds;
-  for (const list of [a!, b!, c!])
+  for (const list of [a!, b!, c!, d!])
     assert.deepEqual(
       list.map(seconds),
       list.map(seconds).sort((x, y) => y - x),
       'a job does not start with its longest shard',
     );
-  // The others are the first one with other shards; the third was not there.
-  assert.equal(written.match(/- run: one/gu)?.length, 3);
+  // The others are the first one with other shards; two were not there.
+  assert.equal(written.match(/- run: one/gu)?.length, 4);
   assert.match(written, /\n {2}postgres-c:\n/u);
+  assert.match(written, /\n {2}postgres-d:\n/u);
   assert.match(written, /\n {2}# Between\.\n {2}postgres-b:\n/u);
   assert.equal(regenCiMatrix('.', written, shards), written);
   assert.equal(MATRIX_LIMIT < 256, true);
   assert.throws(() => checkMatrixSize('postgres', Array(251).fill(1)));
   assert.deepEqual(
     ciShardJobs(shards).map((one) => one.job),
-    ['postgres', 'postgres-b', 'postgres-c'],
+    ['postgres', 'postgres-b', 'postgres-c', 'postgres-d'],
   );
-  // BATCH-272: a third job takes its part, and all three hold every shard once.
-  const three = regenCiMatrix(
+  // BATCH-272: a job that is there takes its part, and all hold every shard once.
+  const all = regenCiMatrix(
     '.',
     `jobs:\n${job('postgres')}\n${job('postgres-b')}\n${job('postgres-c')}`,
     shards,
   );
   assert.deepEqual(
-    lists(three).map((list) => list.length),
-    [89, 88, 88],
+    lists(all).map((list) => list.length),
+    [67, 66, 66, 66],
   );
   assert.deepEqual(
-    lists(three)
+    lists(all)
       .flat()
       .sort((x, y) => x - y),
     shards.map(({ number }) => number),
-    'a shard stands in no job, or in two of the three',
+    'a shard stands in no job, or in two of them',
   );
-  assert.equal(three.match(/- run: one/gu)?.length, 3);
+  assert.equal(all.match(/- run: one/gu)?.length, 4);
 });
 
 test('a file that needs the build skips only when CI is unset (review L2)', () => {

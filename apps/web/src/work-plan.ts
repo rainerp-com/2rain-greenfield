@@ -1,4 +1,9 @@
 import type {
+  PlanDate,
+  PlanDateStays,
+  PlanDatesAnswer,
+  PlanDatesAsk,
+  PlanDatesReview,
   WorkMark,
   WorkNotPlanned,
   WorkPhase,
@@ -42,6 +47,12 @@ const REASONS: Record<WorkNotPlanned, string> = {
   togetherSamePlace:
     'It is to start together with other work on the same machine or person, which cannot do that many at once.',
   noRoom: 'There is no free time for it in the next 366 days.',
+  placesNever:
+    'In the next 366 days no moment was found at which all the machines and people it needs are free.',
+  noWholeShift:
+    'It is not to be stretched over the end of a shift, and in the next 366 days no shift has room for all of it.',
+  nobodyCan: 'There are not enough machines or people that can do it now.',
+  sameTwice: 'The same machine or person is chosen twice for it.',
 };
 const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
   tooMuchWork:
@@ -50,6 +61,8 @@ const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
     'There are too many bookings, or too many machines and people with work, to read for one plan.',
   bookingsChanged:
     'Somebody was booking while the plan was being worked out. Open the page again.',
+  tooManyChoices:
+    'There are too many machines and people to choose from for this much work. Choose more of them by hand, or leave out quoted work.',
   bookingsHidden:
     'You may not see when this is booked, so booked time would look free.',
 };
@@ -62,6 +75,9 @@ const MARKS: Record<WorkMark, string> = {
   bookedTwice:
     'It is booked at the same time as something else, and there is no room for both',
   bookedOutside: 'It is also booked for a time without working hours',
+  bookedAlone: 'Not all it needs are free at its booked time',
+  nobodyChosen:
+    'Hours are filled in for somebody or something more, but nobody is chosen, so it is planned without',
 };
 
 /** Hours and minutes: `7 h 30 min`; a part of a minute counts as one. */
@@ -192,10 +208,154 @@ export function planStart(
   return said;
 }
 
+/** SHOP-PLAN-2, "Use these dates": the reads and the write are
+ * `postgres-provider/src/work-plan-dates.ts`; here are its page and words. */
+export interface WorkPlanDatesGateway {
+  offered(
+    view: RequestRuntimeView,
+    surfaceId: string,
+    company: string,
+  ): Promise<boolean>;
+  use(
+    view: RequestRuntimeView,
+    ask: PlanDatesAsk,
+    yes: { readonly digest: string; readonly follows: string } | null,
+  ): Promise<PlanDatesAnswer>;
+}
+export const PLAN_DATES_STEP = 'planDates';
+const PLAN_PICK = 'planPick:';
+export const pickedWork = (
+  submission: Readonly<Record<string, string | undefined>>,
+): string[] =>
+  Object.keys(submission)
+    .filter((key) => key.startsWith(PLAN_PICK) && submission[key] === 'yes')
+    .map((key) => key.slice(PLAN_PICK.length));
+/** A day as people say it: `Fri 2026-11-06`. */
+const said = (day: string) => `${weekday(day)} ${day}`;
+const dueMissed = (due: string, end: string) =>
+  `Due ${said(due)}, planned ${said(end)}`;
+
+const STAYS: Record<Exclude<PlanDateStays, 'same'>, string> = {
+  typed: 'it was typed or set by something else',
+  closed: 'it cannot be edited in the stage it is in',
+  begun: 'the work has begun',
+  maybeBegun:
+    'the work may have begun: time stands on what belongs to it, or you may not see it',
+  timeUnseen:
+    'you may not see its time, so it cannot be told here whether it has begun and how much is left',
+  hoursUsed: 'all its hours are used and it is not done',
+  held: 'an amount, a booking or another rule goes by this date. Change it on the record itself, or choose another date for the plan under Customize',
+};
+const stayWords = (one: PlanDate) =>
+  one.stays === null
+    ? `${one.from ? h(said(one.from)) : 'empty'} → <strong>${h(said(one.to))}</strong>`
+    : one.stays === 'same'
+      ? `${h(said(one.to))}, as it is`
+      : `stays ${one.from ? h(said(one.from)) : 'empty'}: ${h(STAYS[one.stays])}` +
+        (['begun', 'maybeBegun', 'timeUnseen', 'hoursUsed'].includes(one.stays)
+          ? ''
+          : ` (the plan says ${h(said(one.to))})`);
+
+function datesTable(
+  rows: PlanDatesReview['rows'],
+  href: (recordId: string) => string,
+): string {
+  const cell = (label: string, value: string) =>
+    `<td data-label="${label}">${value}</td>`;
+  return `<table><thead><tr>${['Work', 'Start', 'End', 'Due']
+    .map((x) => `<th scope="col">${x}</th>`)
+    .join('')}</tr></thead><tbody>${rows
+    .map(
+      (row) =>
+        `<tr data-record="${h(row.recordId)}">` +
+        cell(
+          'Work',
+          `<a href="${h(href(row.recordId))}">${h(row.label)}</a>` +
+            (row.planned
+              ? ''
+              : '<p>It is not planned, so nothing is written</p>'),
+        ) +
+        cell('Start', row.start ? stayWords(row.start) : '–') +
+        cell('End', row.end ? stayWords(row.end) : '–') +
+        cell(
+          'Due',
+          row.due === null
+            ? '–'
+            : row.planned && row.spare !== null && row.spare < 0
+              ? `<strong>${h(dueMissed(row.due, row.planned.end))}</strong><p>The due date stays</p>`
+              : h(said(row.due)),
+        ) +
+        '</tr>',
+    )
+    .join('')}</tbody></table>`;
+}
+
+/** The page between the plan and the yes, and what was done after it. */
+export function planDatesPage(
+  answer: Exclude<PlanDatesAnswer, { status: 'notAllowed' }>,
+  words: {
+    readonly back: string;
+    readonly href: (recordId: string) => string;
+    readonly refusal: (error: unknown) => string;
+  },
+): string {
+  const back = `<p><a href="${h(words.back)}">Back to the plan</a></p>`;
+  const page = (body: string) =>
+    `<section class="panel work-plan"><h1>Use these dates</h1>${body}${back}</section>`;
+  const list = (sentences: readonly string[]) =>
+    `<ul>${sentences.map((s) => `<li>${h(s)}</li>`).join('')}</ul>`;
+  if (answer.status === 'tooMany')
+    return page(
+      '<p role="alert">One press writes the dates of 50 at most. Tick fewer.</p>',
+    );
+  if (answer.status === 'noPlan')
+    return page(
+      `<p role="alert">No plan can be shown now, so nothing was written. ${NO_PLAN[answer.plan.noPlan!]}</p>`,
+    );
+  const { review } = answer;
+  const table = datesTable(review.rows, words.href);
+  if (answer.status === 'written')
+    return page(
+      `<p role="status">Written on ${String(review.changes)} of them.</p>${table}${answer.told.length ? `<h2>What follows them</h2>${list(answer.told)}` : ''}`,
+    );
+  if (answer.status === 'refused')
+    return page(
+      `<p role="alert">Nothing was written. ${answer.label === null ? '' : h(answer.label) + ': '}${h(words.refusal(answer.error))}</p>${table}`,
+    );
+  const { follows } = answer.review;
+  const changed =
+    answer.status === 'changed'
+      ? '<p role="alert">Something changed since you read this, so nothing was written. These are the dates now.</p>'
+      : '';
+  if (!review.rows.length)
+    return page(`${changed}<p>Tick the work whose dates you want to use.</p>`);
+  if (!review.changes)
+    return page(`${changed}<p>There is nothing to write.</p>${table}`);
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${h(value)}">`;
+  return page(
+    `${changed}<p>Only what is marked with an arrow is written, all of it or none. Nothing is written yet.</p>${table}` +
+      (follows.sentences.length
+        ? `<h2>What follows them</h2>${list(follows.sentences)}`
+        : '') +
+      `<form method="post">${review.rows
+        .map((row) => hidden(PLAN_PICK + row.recordId, 'yes'))
+        .join(
+          '',
+        )}${hidden('planRead', review.digest)}${hidden('planFollows', follows.read)}<button type="submit" class="primary-action" name="${PLAN_DATES_STEP}" value="write">Write these dates on ${String(review.changes)}</button></form>`,
+  );
+}
+
 export function workPlanBody(
   plan: WorkPlanPage,
-  words: { readonly resource: string },
+  words: {
+    readonly resource: string;
+    /** What all rows are called, where they are of several kinds. */
+    readonly all?: string;
+  },
   href: (recordId: string) => string,
+  /** SHOP-PLAN-2: this person may have the plan write its dates. */
+  mayWrite = false,
 ): string {
   if (plan.noPlan)
     return `<p role="status">No plan can be shown. ${NO_PLAN[plan.noPlan]} Nothing is planned here, so that a part is never taken for the whole.</p>`;
@@ -236,24 +396,77 @@ export function workPlanBody(
     'Due',
     'Late or to spare',
   ];
+  const unfit = plan.lines.filter((l) => l.written && !l.written.fits);
+  /** What stands on the work, where the plan says something else. */
+  const wrote = (l: WorkPlanLine, key: 'start' | 'end') => {
+    const is = l.written?.[key];
+    return is &&
+      is !== l[key] &&
+      !l.written!.used &&
+      l.written!.begun !== 'unseen' &&
+      !(key === 'start' && l.written!.begun)
+      ? `<p><strong>Written: ${h(said(is))}</strong>, which no longer fits</p>`
+      : '';
+  };
+  const label = (id: string) => h(resource(id));
+  /** SHOP-PLAN-2: who does it at once, and for whom it waited. */
+  const crew = (l: WorkPlanLine) => {
+    const p = l.places;
+    if (!p) return '';
+    const plural = (n: number) =>
+      n === 1 ? 'one it needs has nobody' : `${String(n)} it needs have nobody`;
+    return [
+      ...(p.chosen ? ['Chosen by the plan'] : []),
+      ...p.also.map(
+        (a) =>
+          `with ${label(a.resourceId)}, ${h(planHours(a.seconds))}${a.chosen ? ' (chosen by the plan)' : ''}`,
+      ),
+      ...(p.missing.length
+        ? [`<strong>not free then: ${p.missing.map(label).join(', ')}</strong>`]
+        : []),
+      ...(p.short ? [`<strong>${plural(p.short)} free then</strong>`] : []),
+    ]
+      .map((s) => `<p>${s}</p>`)
+      .join('');
+  };
+  const held = (l: WorkPlanLine) =>
+    !l.places?.waited
+      ? ''
+      : l.places.heldBy.length
+        ? `<p>It waits until ${l.places.heldBy.map(label).join(' and ')} ${l.places.heldBy.length === 1 ? 'is' : 'are'} free</p>`
+        : '<p>Before, all it needs were never free at one time</p>';
+  const pick = (l: WorkPlanLine) =>
+    mayWrite && l.written && !l.written.closed
+      ? `<input type="checkbox" name="${PLAN_PICK}${h(l.recordId)}" value="yes" aria-label="Use the dates of ${h(l.label)}"> `
+      : '';
   const list = planned
     .map(
       (l) =>
         `<tr data-record="${h(l.recordId)}">` +
         cell(
           columns[0]!,
-          link(l) + l.marks.map((m) => `<p>${h(MARKS[m])}</p>`).join(''),
+          pick(l) +
+            link(l) +
+            l.marks.map((m) => `<p>${h(MARKS[m])}</p>`).join(''),
         ) +
-        cell(columns[1]!, h(resource(l.resourceId))) +
+        cell(columns[1]!, h(resource(l.resourceId)) + crew(l)) +
         cell(columns[2]!, PHASES[l.phase]) +
         cell(
           columns[3]!,
           h(l.start!) +
+            (l.places ? ' ' + h(l.places.startsAt) : '') +
             planStart(l, href)
               .map((s) => `<p>${s}</p>`)
-              .join(''),
+              .join('') +
+            held(l) +
+            wrote(l, 'start'),
         ) +
-        cell(columns[4]!, h(l.end!)) +
+        cell(
+          columns[4]!,
+          h(l.end!) +
+            (l.places ? ' ' + h(l.places.endsAt) : '') +
+            wrote(l, 'end'),
+        ) +
         cell(columns[5]!, h(planHours(l.remaining!))) +
         cell(columns[6]!, after(l)) +
         cell(columns[7]!, h(l.due ?? '–')) +
@@ -262,7 +475,7 @@ export function workPlanBody(
           l.spare === null
             ? '–'
             : l.spare < 0
-              ? `<strong>${planSpare(l.spare)}</strong>` +
+              ? `<strong>${planSpare(l.spare)}</strong><p>${h(dueMissed(l.due!, l.end!))}</p>` +
                 (l.after?.label
                   ? `<p>It waits for ${h(l.after.label)}</p>`
                   : '')
@@ -333,6 +546,18 @@ export function workPlanBody(
             : `${String(plan.outside.count)} records stand in stages that are`
         } not in this plan. The hours of such work are not counted.</p>`
       : '',
+    unfit.length
+      ? `<section aria-label="Dates that no longer fit"><h2>Written dates that no longer fit</h2><ul>${unfit
+          .map(
+            (l) =>
+              `<li>${link(l)}: ${[l.written!.start, l.written!.end]
+                .flatMap((d) => (d ? [h(said(d))] : []))
+                .join(
+                  ' to ',
+                )} is written, ${l.notPlanned === null ? `the plan says ${h(said(l.start!))}${l.end === l.start ? '' : ` to ${h(said(l.end!))}`}` : 'and it cannot be planned now'}</li>`,
+          )
+          .join('')}</ul></section>`
+      : '',
     refused.length
       ? `<section aria-label="Not planned"><h2>Not planned</h2><ul>${refused
           .map(
@@ -343,11 +568,15 @@ export function workPlanBody(
       : '',
     `<section aria-label="Work"><h2>Work</h2>${
       list
-        ? `<table>${heads(columns)}<tbody>${list}</tbody></table>`
+        ? (mayWrite ? '<form method="post">' : '') +
+          `<table>${heads(columns)}<tbody>${list}</tbody></table>` +
+          (mayWrite
+            ? `<p>Tick the work whose planned start and end are to be written on it. Next you read old and new dates.</p><button type="submit" name="${PLAN_DATES_STEP}" value="review">Use these dates</button></form>`
+            : '')
         : '<p>No open work is planned.</p>'
     }</section>`,
-    `<section aria-label="Day by day"><h2>Day by day</h2>${days || `<p>No ${h(words.resource)} to show.</p>`}${plan.unlisted ? `<p>${h(words.resource)}: ${String(plan.unlisted)} more without work ${plan.unlisted === 1 ? 'is' : 'are'} not listed.</p>` : ''}</section>`,
-    `<p>Worked out now from the hours needed, the working hours and the bookings of the next 366 days. Nothing here is saved.</p>`,
+    `<section aria-label="Day by day"><h2>Day by day</h2>${days || `<p>No ${h(words.resource)} to show.</p>`}${plan.unlisted ? `<p>${h(words.all ?? words.resource)}: ${String(plan.unlisted)} more without work ${plan.unlisted === 1 ? 'is' : 'are'} not listed.</p>` : ''}</section>`,
+    `<p>Worked out now from the hours needed, the working hours and the bookings of the next 366 days. ${mayWrite ? 'Nothing here is saved until you use its dates.' : 'Nothing here is saved.'}</p>`,
   ].join('')}</div>`;
 }
 
@@ -460,11 +689,20 @@ export async function workPlanSlots(
           )
           .join('') +
         `<label>Starting day <input type="date" required name="date" value="${h(page.date)}"></label><label>Days <input type="number" min="1" max="31" name="days" value="${String(days)}"></label><button>Go</button></form></nav>`,
-      calendarEntries: workPlanBody(page.plan, { resource }, (recordId) =>
-        surfaceHref(record, recordId, false, {
-          view,
-          legalEntitySelection: [company],
-        }),
+      calendarEntries: workPlanBody(
+        page.plan,
+        { resource, ...(source.also && { all: 'Machines and people' }) },
+        (recordId) =>
+          surfaceHref(record, recordId, false, {
+            view,
+            legalEntitySelection: [company],
+          }),
+        !!(source.startFieldId ?? source.endFieldId) &&
+          (await gateways.workPlanDates?.offered(
+            view,
+            surface.surfaceId,
+            company,
+          )) === true,
       ),
     },
   };

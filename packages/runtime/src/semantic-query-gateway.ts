@@ -66,6 +66,7 @@ import {
   PROGRESS_REMAINING_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
   derivedStateFieldId,
+  planPlaces,
   workPlanFields,
   WORK_LOG_READ_CAPABILITY,
   QueryReadModelSchema,
@@ -2376,17 +2377,27 @@ export class SemanticQueryGateway {
               derivedStateFieldId(intervalSource.stages.machineId),
             ]
           : [];
+      // SHOP-PLAN-2: every kind of machine or person this page shows, with what
+      // says who can do the work.
+      const places =
+        intervalSource.kind === 'plannedWork'
+          ? planPlaces(intervalSource)
+          : [{ ...intervalSource, anyOf: undefined }];
       for (const [queryId, fieldIds, relationIds] of [
-        [
-          intervalSource.resourceListQueryId,
-          [intervalSource.resourceTitle.fieldId],
-          [],
-        ],
-        [
-          intervalSource.resourceGetQueryId,
-          [intervalSource.resourceTitle.fieldId],
-          [],
-        ],
+        ...places.flatMap(
+          (place) =>
+            [
+              [place.resourceListQueryId, [place.resourceTitle.fieldId], []],
+              [
+                place.resourceGetQueryId,
+                [
+                  place.resourceTitle.fieldId,
+                  ...(place.anyOf ? [place.anyOf.fieldId] : []),
+                ],
+                [],
+              ],
+            ] as const,
+        ),
         [
           timeline.body.getQueryId,
           [
@@ -2407,7 +2418,7 @@ export class SemanticQueryGateway {
               ],
           intervalSource.kind === 'plannedWork'
             ? [
-                intervalSource.relationId,
+                ...places.map((place) => place.relationId),
                 intervalSource.afterRelationId,
                 intervalSource.withRelationId,
               ].filter((relationId) => relationId !== undefined)

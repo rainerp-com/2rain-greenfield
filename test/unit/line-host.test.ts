@@ -72,6 +72,7 @@ import {
   blockHost,
   lineParent,
   LINE_TIME_TOTAL_NOTE,
+  WORK_PLAN_PLACES_READER,
   WORK_PLAN_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   BOOKED_TIME_QUERY_READER,
@@ -361,6 +362,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // START-UNDO-1, in the family of pages.
     TAKE_BACK_SURFACE_READER,
     FINISHED_PIECE_OPERATION_READER,
+    // SHOP-PLAN-2: one number in two families.
+    WORK_PLAN_PLACES_READER,
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,
     CLOCK_OPEN_WORK_OPERATION_READER,

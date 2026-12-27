@@ -479,6 +479,7 @@ const suiteDefinitions = [
       'test/unit/several-units-twice.test.ts',
       'test/unit/several-units.test.ts',
       'test/unit/shared-names.test.ts',
+      'test/unit/shop-several.test.ts',
       'test/unit/shop-stock.test.ts',
       'test/unit/signature-receipt.test.ts',
       'test/unit/signature-slot-admission.test.ts',
@@ -576,6 +577,7 @@ const suiteDefinitions = [
       'test/unit/work-log-customize.test.ts',
       'test/unit/work-log-web.test.ts',
       'test/unit/work-plan-read.test.ts',
+      'test/unit/work-plan-times.test.ts',
       'test/unit/work-plan.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',
@@ -1490,6 +1492,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}postgres:$/mu);
   assert.match(workflow, /^ {2}postgres-b:$/mu);
   assert.match(workflow, /^ {2}postgres-c:$/mu);
+  assert.match(workflow, /^ {2}postgres-d:$/mu);
   assert.match(workflow, /^ {2}postgres-composed:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-relation-install:$/mu);
   assert.match(workflow, /^ {2}postgres-composed-advancement:$/mu);

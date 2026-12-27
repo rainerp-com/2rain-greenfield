@@ -12,6 +12,7 @@ export * from './booked-time.js';
 export * from './calendar-view.js';
 export * from './resource-timeline.js';
 export * from './work-plan.js';
+export * from './work-plan-times.js';
 export * from './work-plan-binding.js';
 export * from './work-plan-page.js';
 export * from './unique-scope.js';

@@ -1,6 +1,7 @@
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   WORK_PHASES,
+  WORK_PLAN_ALSO,
   WORK_PLAN_OPTIONS,
   workPlanChoices,
   type WorkPlanDraftInput,
@@ -56,6 +57,64 @@ export function workPlanForm(offer: WorkPlanOffer): string {
         label: `${l.resourceLabel}: ${f.label}`,
       })),
     );
+  // SHOP-PLAN-2: what it needs beside the first one, one box for each.
+  const ready = offer.links.filter((l) => l.hasHours);
+  const boxes = Array.from(
+    { length: Math.min(WORK_PLAN_ALSO, ready.length - 1) },
+    (_, n) => {
+      const one = was?.also?.[n];
+      const box = (key: string) => `also${String(n)}:${key}`;
+      const of = (list: 'hours' | 'says') =>
+        ready.flatMap((l) =>
+          l[list].map((c) => ({
+            id: c.id,
+            label: `${l.resourceLabel}: ${c.label}`,
+          })),
+        );
+      const once = (choices: { id: string; label: string }[]) =>
+        choices.filter(
+          (c, at) => choices.findIndex((x) => x.id === c.id) === at,
+        );
+      return (
+        `<fieldset><legend>It also needs, at the same time (${String(n + 1)})</legend>` +
+        select(
+          box('relationId'),
+          'Which machine or person',
+          ready.map((l) => ({
+            id: l.id,
+            label: `${l.label} (${l.resourceLabel})`,
+          })),
+          one?.relationId,
+          'None',
+        ) +
+        select(
+          box('hoursFieldId'),
+          'For how many hours, from the start',
+          offer.hours,
+          one?.hoursFieldId,
+          'As long as the work',
+        ) +
+        select(
+          box('anyOf'),
+          'Nobody chosen: the plan chooses one of',
+          once(of('says')),
+          one?.anyOf,
+          'Then none is needed',
+        ) +
+        select(
+          box('resourceHoursFieldId'),
+          'Its own hours a day',
+          once(of('hours')),
+          one?.resourceHoursFieldId,
+          'None',
+        ) +
+        '</fieldset>'
+      );
+    },
+  );
+  const firstSays = ready.flatMap((l) =>
+    l.says.map((c) => ({ id: c.id, label: `${l.resourceLabel}: ${c.label}` })),
+  );
   return (
     `<form method="post" class="panel">${hidden('action', 'draft')}${hidden('kind', 'addWorkPlan')}${hidden('entity', offer.entityId)}${hidden('source', token(offer))}` +
     `<label>Name <input name="label" required maxlength="240" value="${h(live ? offer.plan.label : offer.label + ' work plan')}"></label>` +
@@ -99,6 +158,53 @@ export function workPlanForm(offer: WorkPlanOffer): string {
     optional('priorityFieldId', 'Priority (1 goes first)', offer.numbers) +
     optional('sinceFieldId', 'Date its age is counted from', offer.dates) +
     optional('resourceHoursFieldId', 'Its own hours a day', resourceHours) +
+    (firstSays.length
+      ? select(
+          'anyOf',
+          'No machine or person chosen: the plan chooses one of',
+          firstSays.filter(
+            (c, at) => firstSays.findIndex((x) => x.id === c.id) === at,
+          ),
+          was?.anyOf,
+          'It is not planned then',
+        )
+      : '') +
+    boxes.join('') +
+    (boxes.length && offer.clocked
+      ? select(
+          'clockedBy',
+          'Whose hours its clock adds up',
+          [
+            { id: 'also', label: 'All it needs beside the first one' },
+            { id: 'all', label: 'All it needs' },
+          ],
+          was?.clockedBy,
+          'One at a time',
+        )
+      : '') +
+    select(
+      'whole',
+      'Work that does not fit before the end of a shift',
+      [
+        { id: 'all', label: 'Waits for the next shift that holds it' },
+        ...offer.says.map((c) => ({
+          id: c.id,
+          label: `Waits where ${c.label}, else goes on over it`,
+        })),
+      ],
+      was?.whole,
+      'Goes on over it',
+    ) +
+    optional(
+      'startFieldId',
+      '“Use these dates” writes the start into',
+      offer.written,
+    ) +
+    optional(
+      'endFieldId',
+      '“Use these dates” writes the end into',
+      offer.written,
+    ) +
     `<fieldset><legend>What each stage means</legend>${offer.stages
       .map((s) =>
         select(
@@ -138,6 +244,23 @@ export function workPlanSubmission(
     relationId: form.relationId ?? '',
     neededFieldId: form.neededFieldId ?? '',
     ...Object.fromEntries(WORK_PLAN_OPTIONS.map((k) => [k, form[k] ?? ''])),
+    anyOf: form.anyOf ?? '',
+    whole: form.whole ?? '',
+    clockedBy: (form.clockedBy ?? '') as '' | 'also' | 'all',
+    also: Array.from({ length: WORK_PLAN_ALSO }, (_, n) => n).flatMap((n) => {
+      const said = (key: string) => form[`also${String(n)}:${key}`];
+      const relationId = said('relationId');
+      return relationId
+        ? [
+            {
+              relationId,
+              hoursFieldId: said('hoursFieldId') ?? '',
+              anyOf: said('anyOf') ?? '',
+              resourceHoursFieldId: said('resourceHoursFieldId') ?? '',
+            },
+          ]
+        : [];
+    }),
     stages: Object.fromEntries(
       WORK_PHASES.map((phase) => [
         phase,
