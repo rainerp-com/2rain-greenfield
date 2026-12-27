@@ -200,7 +200,8 @@ export async function moveInWorld(
       rows: readonly (readonly string[])[],
       total = '',
       actor?: string,
-    ) => answer(url(local), pastedBills(rows, total), actor),
+      more: Readonly<Record<string, string>> = {},
+    ) => answer(url(local), { ...pastedBills(rows, total), ...more }, actor),
     /** Press the button of what a check shows. */
     confirm: (
       local: string,

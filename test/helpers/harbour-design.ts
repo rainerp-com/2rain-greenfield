@@ -20,6 +20,11 @@ const APP = 'northstar.app';
 export const HARBOUR = {
   due: 'custom_harbour_dues',
   receipt: 'custom_dock_receipts',
+  receiptTable: physicalNameFor('table', `${APP}:entity.custom_dock_receipts`),
+  receiptName: physicalNameFor(
+    'column',
+    `${APP}:field.custom_dock_receipts_name`,
+  ),
   feeTable: physicalNameFor('table', `${APP}:entity.custom_berth_fee`),
   berthColumn: physicalNameFor('column', `${APP}:field.custom_berth_fee_berth`),
   feeColumn: physicalNameFor('column', `${APP}:field.custom_berth_fee_fee`),

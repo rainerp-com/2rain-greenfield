@@ -133,6 +133,24 @@ test(
             await form.getByLabel('Rows copied from a spreadsheet').fill(rows);
             await form.getByRole('button', { name: 'Check the rows' }).click();
           };
+          /** The first form of the page, with a real file. */
+          const upload = async (
+            text: string,
+            money: string,
+            total: string,
+          ): Promise<void> => {
+            const form = page
+              .locator('form')
+              .filter({ has: page.getByLabel('CSV file') });
+            await form.getByLabel(`Currency of ${money}`).selectOption('CAD');
+            await form.getByLabel(`Total of ${money} in your list`).fill(total);
+            await form.getByLabel('CSV file').setInputFiles({
+              name: 'old list.csv',
+              mimeType: 'text/csv',
+              buffer: Buffer.from(text),
+            });
+            await form.getByRole('button', { name: 'Read the file' }).click();
+          };
           const mayAdd = page.locator('[name="confirmToken"]');
 
           await t.test('a record type and its page, from nothing', async () => {
@@ -223,7 +241,11 @@ test(
             await expect(main).toContainText('Added 12 records');
             assert.deepEqual(await sum(), { n: '12', s: '24000.00' });
             await openPage('custom_berth_fee', 'Paste a year of fees');
-            await paste('Pier 4\tJune 2027\t2,100.00', 'Fee');
+            await upload(
+              'Berth,Month,Fee\r\nPier 4,June 2027,"2,100.00"\r\n',
+              'Fee',
+              '2,100.00',
+            );
             await expect(page.locator('[data-import-changes]')).toContainText(
               'Fee 2,000.00',
             );
@@ -277,6 +299,19 @@ test(
             await paste(rows, 'Amount left', '1,500.00');
             await expect(main).toContainText('Nothing to add');
             await expect(mayAdd).toHaveCount(0);
+            // The same list as a file, its total typed too.
+            await open();
+            const file =
+              'Customer,Number,Document date,Due date,Amount left\r\n' +
+              'Heron Sailing,D-7,2025-11-20,2025-12-20,"1,200.00"\r\n' +
+              'Otter Tours,D-9,2026-01-10,,300.00\r\n';
+            await upload(file, 'Amount left', '1,500.00');
+            await expect(main).toContainText(/Columns of the file|Nothing to/u);
+            const check = page.getByRole('button', { name: 'Check the file' });
+            if (await check.count()) await check.click();
+            await expect(main).toContainText('Nothing to add');
+            await expect(mayAdd).toHaveCount(0);
+            assert.deepEqual(await w.net(), { 1100: 150_000, 3900: -150_000 });
           });
 
           await t.test('what the bank says was paid, is issued', async () => {
@@ -312,6 +347,27 @@ test(
             await paste(rows, 'Amount');
             await expect(main).toContainText('Nothing to add');
             assert.deepEqual(await w.net(), net);
+            // Somebody corrects the name of one that is issued; the bank's list
+            // comes again next week. It was paid once.
+            const { rows: made } = await pool.query<{ id: string; r: string }>(
+              `SELECT record_id AS id, revision::text AS r FROM north_star_module.${HARBOUR.receiptTable}
+                WHERE (tenant_id,environment_id)=($1,$2) AND ${HARBOUR.receiptName}='Transfer 11'`,
+              [...w.scope],
+            );
+            assert.equal(made.length, 1);
+            const edited = await w.world.invoke(`${HARBOUR.receipt}_update`, {
+              recordId: made[0]!.id,
+              expectedRevision: Number(made[0]!.r),
+              patch: { [`${NS}field.${HARBOUR.receipt}_name`]: 'Heron, dues' },
+            } as never);
+            assert.equal(edited.outcome, 'succeeded');
+            await openPage(HARBOUR.receipt, 'From the bank');
+            await paste(rows, 'Amount');
+            await expect(main).toContainText(
+              'This row was brought in before. Its record is there as',
+            );
+            await expect(mayAdd).toHaveCount(0);
+            assert.deepEqual(await w.net(), net, 'paid twice');
           });
         } finally {
           await browser.close();

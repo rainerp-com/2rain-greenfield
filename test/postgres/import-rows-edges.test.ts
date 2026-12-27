@@ -124,7 +124,7 @@ test('a row that replaces: once, by right, in one company, as it was read', asyn
         const made = (await w.live(MOORING)).find(
           (row) => row[column] === 'C-1',
         )!;
-        const recordId = String(made.id);
+        const recordId = String(made.record_id);
         const edited = await w.f.invoke(
           `${LIST}_update`,
           {

@@ -15,6 +15,7 @@ import {
   BILL,
   formOf,
   INVOICE,
+  LEFT,
   moveInWorld,
   NS,
 } from '../helpers/move-in-world.js';
@@ -177,6 +178,22 @@ test(
             );
             assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
           });
+
+          await t.test(
+            'the same amounts in another currency are said, not dropped',
+            async () => {
+              const page = await w.read(INVOICE, TWO, '1,500.00', undefined, {
+                [`currency:${LEFT}`]: 'USD',
+              });
+              assert.match(
+                page.text,
+                /A record with this Number is there, and its currency is CAD, not USD/u,
+              );
+              assert.match(page.text, /not added again 0/u);
+              assert.doesNotMatch(page.html, /confirmToken/u);
+              assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
+            },
+          );
 
           await t.test(
             'two people at one moment: one of them is told',
