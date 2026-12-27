@@ -617,6 +617,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     notAStep:
       'a person chooses what goes where, and says yes to what is booked in both companies',
     onlyByYes: 'posts',
+    also: ['movesStock'],
     button: {
       version: 1,
       on: 'record',
@@ -713,6 +714,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   takeMoveBack: engine('takeMoveBack', ['record', 'figures'], {
     notAStep: 'a person says yes to what goes back in both companies',
     onlyByYes: 'posts',
+    also: ['movesStock'],
     button: {
       version: 1,
       on: 'record',
@@ -748,7 +750,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: Pick<StepCatalogEntry, 'onlyByYes'> & {
+  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also'> & {
     readonly notAStep: string;
     readonly button: StepButton;
   },

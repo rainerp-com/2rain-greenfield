@@ -192,6 +192,8 @@ test(
               const { status, html } = await http.review(loans, send, typed);
               const words = plain(html);
               assert.equal(status, 200, words.slice(0, 900));
+              // What it is and does, in the platform's own words.
+              assert.match(words, /It moves stock\./u);
               assert.match(words, /From DEFAULT to RENTAL/u);
               assert.match(words, /5 EA/u);
               assert.match(words, /What is booked in DEFAULT .*24\.50/u);
