@@ -463,7 +463,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
           'byName',(SELECT s.display_name FROM platform.staff_accounts s WHERE (s.tenant_id,s.environment_id,s.principal_id)
             =(q.tenant_id,q.environment_id,coalesce(p.answered_by,asked.decided_by))),'answeredAt',coalesce(p.answered_at,asked.decided_at),'note',p.note,
           'made',CASE WHEN p.made_id IS NOT NULL THEN jsonb_build_object('recordTypeId',p.made_type,'recordId',p.made_id) END))
-          ORDER BY q.cursor),'[]'::jsonb)
+          -- Whole, its empty values too: the application asks who may see each field it names, and hands none of it on.
+          ||jsonb_build_object('input',call.body->'input') ORDER BY q.cursor),'[]'::jsonb)
         FROM platform.workflow_journal q CROSS JOIN LATERAL (SELECT convert_from(q.canonical_bytes,'UTF8')::jsonb AS body) call
         LEFT JOIN platform.workflow_journal a ON (a.tenant_id,a.environment_id,a.run_id,a.cursor,a.kind)
           =(q.tenant_id,q.environment_id,q.run_id,q.cursor,'RESULT')

@@ -1343,6 +1343,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewWithheldFields(...args);
   }
 
+  // CODE-FLOW-1: the same.
+  override async previewWithheldTotals(
+    ...args: Parameters<SemanticQueryGateway['previewWithheldTotals']>
+  ): ReturnType<SemanticQueryGateway['previewWithheldTotals']> {
+    return (await this.#gateway(args[0])).previewWithheldTotals(...args);
+  }
+
   // READ-SCOPE-1: the same.
   // SMART-LIST-1: one reader for every release; it goes by the view it is given.
   override listSourcesWith(

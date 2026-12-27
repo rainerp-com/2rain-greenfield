@@ -109,7 +109,9 @@ export function stepWords(
     case 'withdraw':
       return `It took back ${proposal(step.ticket ?? -1)}, unless that was answered.`;
     case 'waitFor': {
-      const branches = (step.branches ?? []).map((branch: FlowBranch) =>
+      if (!step.branches)
+        return `It ${step.met === null ? 'waits' : 'waited'}. What for is not shown to you.`;
+      const branches = step.branches.map((branch: FlowBranch) =>
         flowBranchWords(branch, type, proposal),
       );
       return step.met === null
@@ -117,7 +119,9 @@ export function stepWords(
         : `It waited, and first came ${branches[step.met] ?? 'an answer'}.`;
     }
     case 'sleep':
-      return `It waited ${flowBranchWords({ milliseconds: step.milliseconds ?? 0 }, type, proposal).replace(/ to pass$/u, '')}.`;
+      if (step.milliseconds === null)
+        return 'It waited. How long is not shown to you.';
+      return `It waited ${flowBranchWords({ milliseconds: step.milliseconds }, type, proposal).replace(/ to pass$/u, '')}.`;
     default:
       return 'It looked at the time.';
   }

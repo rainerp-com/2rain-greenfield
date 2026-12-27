@@ -59,8 +59,11 @@ import { readStepDraft } from './step-draft.js';
 import {
   createAsked,
   isAsked,
+  mayBeTold,
   workflowStepReadState,
   type AskedHost,
+  type ToldHost,
+  type ToldRow,
 } from './workflow-asked.js';
 
 type Operations = Pick<
@@ -73,6 +76,7 @@ type Queries = Pick<
   | 'previewEligibility'
   | 'previewOwnRecordsOnly'
   | 'previewWithheldFields'
+  | 'previewWithheldTotals'
 >;
 type Mediation = Pick<
   SemanticOperationMediationAuthority,
@@ -292,8 +296,17 @@ interface RunRow {
   > &
     Pick<FlowStep, 'cursor' | 'at' | 'kind' | 'finished'> & {
       readonly proposal?: string;
+      /** What it does, or asks to do, as the workflow wrote it. */
+      readonly input: ImmutableJsonValue;
     })[];
 }
+/** The steps that say more than what kind they are: words, a reason, a time. */
+const SAYS_MORE: ReadonlySet<string> = new Set([
+  'propose',
+  'requestApproval',
+  'waitFor',
+  'sleep',
+]);
 
 /** The press found the proposal otherwise than open and unchanged. */
 class Standing extends Error {
@@ -313,9 +326,23 @@ const definitionOf = (view: RequestRuntimeView, act: string) =>
     (one) => one.operationId === act && one.lifecycle === 'active',
   );
 
-/** What one person may read of what a run rests on. */
-export function flowReads(queries: Queries, mayReadEngine: MayReadEngine) {
-  const recordQuery = (view: RequestRuntimeView, recordTypeId: string) => {
+/** What one look has asked already: each question once. */
+type Looked = Map<string, Promise<boolean>>;
+interface FlowReadOptions {
+  readonly queries: Queries;
+  /** What this person may read of what a step writes. */
+  readonly readStep: ToldHost<RequestRuntimeView>['readStep'];
+  readonly mayReadEngine: MayReadEngine;
+}
+
+/** What one person may read of a workflow's records, and with it what
+ * `mayBeTold` asks. */
+function flowReads({ queries, readStep, mayReadEngine }: FlowReadOptions) {
+  const recordQuery = (
+    view: RequestRuntimeView,
+    recordTypeId: string,
+    queryType: 'get' | 'list' = 'get',
+  ) => {
     const { queries: listed } = view.projections.query.payload as unknown as {
       readonly queries: readonly {
         readonly queryId: string;
@@ -327,7 +354,7 @@ export function flowReads(queries: Queries, mayReadEngine: MayReadEngine) {
     };
     const found = listed.find(
       (one) =>
-        one.queryType === 'get' &&
+        one.queryType === queryType &&
         one.lifecycle === 'active' &&
         !one.readModel &&
         one.sourceEntityId === recordTypeId,
@@ -362,75 +389,113 @@ export function flowReads(queries: Queries, mayReadEngine: MayReadEngine) {
     return result?.outcome === 'exact' ? (result.records[0] ?? null) : null;
   };
 
-  /** A field of these records that is kept from this person. */
-  const keepsBack = async (
+  /** Whether they may ask it, and no field and no total of it is kept back. */
+  const nothingKept = async (
     view: RequestRuntimeView,
     queryId: string,
     company: string,
-  ) =>
-    (await queries.previewWithheldFields(view as never, queryId, [company]))
-      .size > 0;
-
-  /** What a record that an act made holds, or null: it is not there for this
-   * person, or a field of it is kept from them. */
-  const madeFor = async (
-    view: RequestRuntimeView,
-    made: FlowRecordNamed,
-    company: string,
-  ): Promise<Values | null> => {
-    const query = recordQuery(view, made.recordTypeId);
-    if (!query || (await keepsBack(view, query.queryId, company))) return null;
-    const found = await recordFor(view, made, company);
-    return found && (found.values as Values);
-  };
-
-  /** Whether the person may read all that the run had read: each read's own
-   * right in this company, with no field of it kept from them. Whoever is kept
-   * to their own records is not told: the run had read other people's too. */
-  const restsShown = async (
-    view: RequestRuntimeView,
-    row: {
-      readonly company_id: string;
-      readonly reads: readonly { readonly call: { readonly id: string } }[];
-    },
-    known: Map<string, Promise<boolean>>,
   ) => {
-    for (const { call } of row.reads) {
-      const key = `${call.id} ${row.company_id}`;
-      let shown = known.get(key);
-      if (!shown) {
-        shown = (async () =>
-          (await mayReadEngine(view, call.id, row.company_id)) ??
-          ((await queries.previewEligibility(
-            view as never,
-            call.id,
-            row.company_id,
-          )) === 'eligible' &&
-            !(await queries.previewOwnRecordsOnly(view as never, call.id, [
-              row.company_id,
-            ])) &&
-            !(await keepsBack(view, call.id, row.company_id))))();
-        known.set(key, shown);
-      }
-      if (!(await shown)) return false;
+    // Asked as the read itself is: a type that all companies share is asked
+    // without one, so a role held in one company alone does not open it.
+    const scoped = registeredSemanticQueryFromPinnedView(view, queryId);
+    return (
+      (await queries.previewEligibility(
+        view as never,
+        queryId,
+        scoped?.legalEntityScope ? company : null,
+      )) === 'eligible' &&
+      (await queries.previewWithheldFields(view as never, queryId, [company]))
+        .size === 0 &&
+      (await queries.previewWithheldTotals(view as never, queryId, [company]))
+        .size === 0
+    );
+  };
+  const ownOnly = (view: RequestRuntimeView, id: string, company: string) =>
+    queries.previewOwnRecordsOnly(view as never, id, [company]);
+
+  /** All that a run had read by one of its reads. Whoever is kept to their own
+   * records is not told: the run had read other people's too. */
+  const readShown = async (
+    view: RequestRuntimeView,
+    id: string,
+    company: string,
+  ) =>
+    (await mayReadEngine(view, id, company)) ??
+    (!(await ownOnly(view, id, company)) &&
+      (await nothingKept(view, id, company)));
+
+  /** All that a record holds that an act made, and its lines. That they may
+   * read this very record was asked; its lines are theirs as it is. */
+  const madeShown = async (
+    view: RequestRuntimeView,
+    [recordType, ...lineTypes]: readonly string[],
+    company: string,
+  ) => {
+    const record = recordQuery(view, recordType!);
+    if (!record || !(await nothingKept(view, record.queryId, company)))
+      return false;
+    const cut = await ownOnly(view, record.queryId, company);
+    for (const lineType of lineTypes) {
+      const lines =
+        recordQuery(view, lineType) ?? recordQuery(view, lineType, 'list');
+      if (
+        !lines ||
+        !(await nothingKept(view, lines.queryId, company)) ||
+        (!cut && (await ownOnly(view, lines.queryId, company)))
+      )
+        return false;
     }
     return true;
   };
 
-  return { recordFor, madeFor, restsShown };
+  /** `known`: what this one look has asked already, of this one person;
+   * without it everything is asked anew. */
+  const hostOf = (known?: Looked): ToldHost<RequestRuntimeView> => {
+    const once = (key: string, ask: () => Promise<boolean>) => {
+      if (!known) return ask();
+      let said = known.get(key);
+      if (!said) known.set(key, (said = ask()));
+      return said;
+    };
+    return {
+      mayRead: (view, row) =>
+        once(
+          `record ${row.record_type} ${row.record_id} ${row.company_id}`,
+          async () =>
+            (await recordFor(
+              view,
+              { recordTypeId: row.record_type, recordId: row.record_id },
+              row.company_id,
+            )) !== null,
+        ),
+      readStep,
+      written: (view, row) =>
+        workflowStepReadState(view, queries as never, {
+          operationId: row.act,
+          companyId: row.company_id,
+          input: row.input,
+        }),
+      mayReadRests: async (view, row: ToldRow) => {
+        for (const { call } of row.reads)
+          if (
+            !(await once(`read ${call.id} ${row.company_id}`, () =>
+              readShown(view, call.id, row.company_id),
+            ))
+          )
+            return false;
+        return !row.makes || madeShown(view, row.makes, row.company_id);
+      },
+    };
+  };
+  return { recordFor, hostOf };
 }
 
 /** The half of a step a workflow does itself that asks what of it a person may
  * read; which steps there are, and the decision, are the database's. */
-export function askedReads(options: {
-  readonly queries: Queries;
-  readonly readStep: AskedHost<RequestRuntimeView>['readStep'];
-  readonly mayReadEngine: MayReadEngine;
-}): Omit<AskedHost<RequestRuntimeView>, 'rows' | 'decide'> {
-  const { recordFor, restsShown } = flowReads(
-    options.queries,
-    options.mayReadEngine,
-  );
+export function askedReads(
+  options: FlowReadOptions,
+): Omit<AskedHost<RequestRuntimeView>, 'rows' | 'decide'> {
+  const { hostOf } = flowReads(options);
   return {
     writes: (view, act) => {
       const effect = definitionOf(view, act)?.effect;
@@ -438,20 +503,7 @@ export function askedReads(options: {
         ? (effect.entity as { readonly targetId: string }).targetId
         : null;
     },
-    mayRead: async (view, row) =>
-      (await recordFor(
-        view,
-        { recordTypeId: row.record_type, recordId: row.record_id },
-        row.company_id,
-      )) !== null,
-    readStep: options.readStep,
-    written: (view, row) =>
-      workflowStepReadState(view, options.queries as never, {
-        operationId: row.act,
-        companyId: row.company_id,
-        input: row.input,
-      }),
-    mayReadRests: (view, row) => restsShown(view, row, new Map()),
+    ...hostOf(),
   };
 }
 
@@ -464,11 +516,8 @@ export function createWorkflowAnswers(options: {
   readonly readStep: AskedHost<RequestRuntimeView>['readStep'];
   readonly mayReadEngine: MayReadEngine;
 }) {
-  const { pool, operations, queries, mediation } = options;
-  const { recordFor, madeFor, restsShown } = flowReads(
-    queries,
-    options.mayReadEngine,
-  );
+  const { pool, operations, mediation } = options;
+  const { recordFor, hostOf } = flowReads(options);
 
   /** One call of the database as this person. */
   const call = <T extends object>(
@@ -558,7 +607,7 @@ export function createWorkflowAnswers(options: {
   const toldOf = async (
     view: RequestRuntimeView,
     row: Row,
-    known = new Map<string, Promise<boolean>>(),
+    known: Looked = new Map(),
   ): Promise<{ shown: FlowProposalShown; rests: boolean } | null> => {
     const own = view as OwnView;
     if (
@@ -568,28 +617,19 @@ export function createWorkflowAnswers(options: {
         [row.act],
         row.company_id,
       )) !== 'eligible' ||
-      !(await operations.mayTouchRecord(own, row.record_type, row.record_id)) ||
-      !(await recordFor(
-        view,
-        { recordTypeId: row.record_type, recordId: row.record_id },
-        row.company_id,
-      ))
+      !(await operations.mayTouchRecord(own, row.record_type, row.record_id))
     )
       return null;
-    // Nor is a yes given for a value that the act writes and they may not see.
-    const read = await options.readStep(view, {
-      operationId: row.act,
-      companyId: row.company_id,
+    const told = await mayBeTold(view, hostOf(known), {
+      ...row,
       input: row.plan.input,
     });
-    const rests =
-      read !== null &&
-      !read.withheldFieldIds?.length &&
-      (await restsShown(view, row, known));
-    return {
-      rests,
-      shown: { ...plainly(row), says: rests ? row.plan.says : null },
-    };
+    return (
+      told && {
+        rests: told.rests,
+        shown: { ...plainly(row), says: told.rests ? row.plan.says : null },
+      }
+    );
   };
 
   const changesOf = (was: Values, becomes: Values): FlowFieldChange[] =>
@@ -672,10 +712,30 @@ export function createWorkflowAnswers(options: {
         : null;
     const makes: (FlowRecordNamed & { values: Values })[] = [];
     for (const recordId of drafted?.recordIds ?? []) {
-      const made = { recordTypeId: drafted!.entityId!, recordId };
-      const values = await madeFor(view, made, row.company_id);
-      if (!values) throw new Unseen();
-      makes.push({ ...made, values });
+      const recordTypeId = drafted!.entityId!;
+      const made = { recordTypeId, recordId };
+      const told = await mayBeTold(view, hostOf(), {
+        company_id: row.company_id,
+        record_type: recordTypeId,
+        record_id: recordId,
+        act: null,
+        input: null,
+        reads: [],
+        makes: [
+          recordTypeId,
+          ...storage.relations.flatMap((one) =>
+            one.ownership === 'parentScopedChild' &&
+            one.targetEntityId === recordTypeId
+              ? [one.sourceEntityId]
+              : [],
+          ),
+        ],
+      });
+      const found = told?.rests
+        ? await recordFor(view, made, row.company_id)
+        : null;
+      if (!found) throw new Unseen();
+      makes.push({ ...made, values: found.values as Values });
     }
     const does: FlowDoes = {
       changes: changesOf(
@@ -746,7 +806,10 @@ export function createWorkflowAnswers(options: {
     proposal: shown,
     answer: row.status as FlowStands,
     made:
-      row.status === 'done' && row.made_type && row.made_id
+      shown.says !== null &&
+      row.status === 'done' &&
+      row.made_type &&
+      row.made_id
         ? { recordTypeId: row.made_type, recordId: row.made_id }
         : null,
   });
@@ -845,7 +908,7 @@ export function createWorkflowAnswers(options: {
       readonly more: boolean;
     }> {
       const found = await rowsOf(view, only, FLOW_ROWS + 1);
-      const known = new Map<string, Promise<boolean>>();
+      const known: Looked = new Map();
       const rows: FlowProposalShown[] = [];
       const nobody = await unanswerable(view, only.company);
       for (const row of found.slice(0, FLOW_ROWS)) {
@@ -1063,24 +1126,31 @@ export function createWorkflowAnswers(options: {
           ).rows[0]!.may,
         }),
       );
-      const known = new Map<string, Promise<boolean>>();
+      const known: Looked = new Map();
+      const host = hostOf(known);
       const runs: FlowRunTold[] = [];
       for (const row of rows.slice(0, FLOW_ROWS)) {
         const record = {
           recordTypeId: row.record_type,
           recordId: row.record_id,
         };
-        if (!(await recordFor(view, record, row.company_id))) continue;
         const reads: { call: { id: string } }[] = [];
+        /** Of the run, or of what a step of it does on its record. */
+        const told = (step?: RunRow['steps'][number]) =>
+          mayBeTold(view, host, {
+            company_id: row.company_id,
+            record_type: step?.about?.recordTypeId ?? row.record_type,
+            record_id: step?.about?.recordId ?? row.record_id,
+            act: step?.input ? (step.id ?? null) : null,
+            input: step?.input ?? null,
+            reads: [...reads],
+          });
+        if (!(await told())) continue;
         const steps: FlowStep[] = [];
         for (const step of row.steps) {
-          const shown =
-            (step.says === undefined && step.note === undefined) ||
-            (await restsShown(
-              view,
-              { company_id: row.company_id, reads: [...reads] },
-              known,
-            ));
+          // A read, and the time, say nothing but their own name.
+          const own = SAYS_MORE.has(step.kind) ? await told(step) : null;
+          const shown = own?.rests === true;
           if (step.kind === 'query' && step.id)
             reads.push({ call: { id: step.id } });
           steps.push({
@@ -1089,19 +1159,20 @@ export function createWorkflowAnswers(options: {
             kind: step.kind,
             id: step.id ?? null,
             says: shown ? (step.says ?? null) : null,
-            about: step.about ?? null,
+            about: own ? (step.about ?? null) : null,
             answer: step.answer ?? null,
             by: step.by ?? null,
             byName: step.byName ?? null,
             note: shown ? (step.note ?? null) : null,
-            made: step.made ?? null,
-            branches: step.branches ?? null,
-            milliseconds: step.milliseconds ?? null,
+            made: shown ? (step.made ?? null) : null,
+            branches: shown ? (step.branches ?? null) : null,
+            milliseconds: shown ? (step.milliseconds ?? null) : null,
             ticket: step.ticket ?? null,
             met: step.met ?? null,
             finished: step.finished,
           });
         }
+        const whole = (await told())?.rests === true;
         runs.push({
           runId: row.run_id,
           workflowId: row.workflow_id,
@@ -1110,8 +1181,8 @@ export function createWorkflowAnswers(options: {
           status: row.status,
           reason: row.reason,
           beganAt: row.began_at.toISOString(),
-          waitsUntil: row.waits_until?.toISOString() ?? null,
-          waitsDay: row.waits_day,
+          waitsUntil: whole ? (row.waits_until?.toISOString() ?? null) : null,
+          waitsDay: whole ? row.waits_day : null,
           steps,
           mayStop,
           nobody: row.steps.some(
@@ -1141,12 +1212,20 @@ export function createWorkflowAnswers(options: {
         only.record ?? null,
       ]);
       const told: FlowWaitingStart[] = [];
+      const host = hostOf();
       for (const row of rows) {
         const record = {
           recordTypeId: row.record_type,
           recordId: row.record_id,
         };
-        if (await recordFor(view, record, row.company_id))
+        if (
+          await mayBeTold(view, host, {
+            ...row,
+            act: null,
+            input: null,
+            reads: [],
+          })
+        )
           told.push({
             instanceId: row.instance_id,
             workflowId: row.workflow_id,
@@ -1161,7 +1240,11 @@ export function createWorkflowAnswers(options: {
 
     /** A run that a changed design suspended goes on, once that design is live
      * again: the same pins, journal and keys. */
-    tryAgain: (view: RequestRuntimeView, runId: string): Promise<boolean> =>
+    tryAgain: async (
+      view: RequestRuntimeView,
+      runId: string,
+    ): Promise<boolean> =>
+      (await toldOfRun(view, runId)) &&
       withTrustedRequestTransaction(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -1198,7 +1281,8 @@ export function createWorkflowAnswers(options: {
       )[0]!.may,
 
     /** No further step of this run; what was done stays. */
-    stop: (view: RequestRuntimeView, runId: string): Promise<boolean> =>
+    stop: async (view: RequestRuntimeView, runId: string): Promise<boolean> =>
+      (await toldOfRun(view, runId)) &&
       withTrustedRequestTransaction(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -1212,6 +1296,11 @@ export function createWorkflowAnswers(options: {
         'read committed',
       ),
   });
+  /** Nobody stops a run, or lets one go on, that they are not told of. */
+  const toldOfRun = async (
+    view: RequestRuntimeView,
+    run: string,
+  ): Promise<boolean> => (await answers.runs(view, { run })).runs.length > 0;
   byPool.set(pool, answers);
   return answers;
 }
