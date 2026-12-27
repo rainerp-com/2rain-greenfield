@@ -2,7 +2,7 @@ import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import {
   isCompanyRule,
   type LogicBlockDefinition,
-  type LogicBlockPort,
+  type LogicBlockOutputPort,
 } from '../../canonical-model/src/logic-block.js';
 
 /**
@@ -16,15 +16,16 @@ const TYPE_WORDS = Object.freeze({
   boolean: 'yes or no',
   date: 'date',
   rows: 'list',
+  picture: 'picture',
 });
 
-function port(entry: LogicBlockPort): string {
+function port(entry: LogicBlockOutputPort): string {
   const columns =
     entry.type === 'rows' ? ` of ${entry.columns.map(port).join(', ')}` : '';
   // SANDBOXED-LOGIC-2 (owner ruling 1): an optional input is null when its
   // field is empty; its null example below shows what the block gives then.
   const optional =
-    entry.type !== 'rows' && entry.optional ? ', optional: empty is null' : '';
+    'optional' in entry && entry.optional ? ', optional: empty is null' : '';
   return `${visible(entry.label)} (${entry.key}, ${TYPE_WORDS[entry.type]}${columns}${optional})`;
 }
 

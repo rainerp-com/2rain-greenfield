@@ -1,5 +1,6 @@
 export * from './block-host.js';
 export * from './board.js';
+export * from './picture.js';
 export * from './logic-block.js';
 export * from './logic-block-use.js';
 export * from './capability-inserts.js';

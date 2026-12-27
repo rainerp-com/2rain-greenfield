@@ -2,8 +2,9 @@ import ts from 'typescript';
 
 import {
   LOGIC_BLOCK_LIMITS,
+  pictureDeclarations,
   type LogicBlockDefinition,
-  type LogicBlockPort,
+  type LogicBlockOutputPort,
 } from '@north-star/canonical-model';
 
 /**
@@ -62,7 +63,7 @@ export const LOGIC_BLOCK_FORBIDDEN_NAMES: ReadonlySet<string> = new Set([
 ]);
 const forbidden = LOGIC_BLOCK_FORBIDDEN_NAMES;
 
-function scalarType(type: LogicBlockPort['type']): string {
+function scalarType(type: LogicBlockOutputPort['type']): string {
   switch (type) {
     case 'integer':
       return 'number';
@@ -71,13 +72,15 @@ function scalarType(type: LogicBlockPort['type']): string {
     case 'text':
     case 'date':
       return 'string';
+    case 'picture':
+      return 'Picture';
     case 'rows':
       throw new Error('rows is not a scalar');
   }
 }
 
 function portsType(
-  ports: readonly LogicBlockPort[],
+  ports: readonly LogicBlockOutputPort[],
   readonly: boolean,
 ): string {
   const mark = readonly ? 'readonly ' : '';
@@ -87,7 +90,7 @@ function portsType(
         `${mark}${port.key}: ${
           port.type === 'rows'
             ? `${mark}${portsType(port.columns, readonly)}[]`
-            : `${scalarType(port.type)}${port.optional ? ' | null' : ''}`
+            : `${scalarType(port.type)}${'optional' in port && port.optional ? ' | null' : ''}`
         };`,
     )
     .join(' ')} }`;
@@ -98,6 +101,9 @@ export function logicBlockDeclarations(
   block: Pick<LogicBlockDefinition, 'inputs' | 'outputs'>,
 ): string {
   return [
+    ...(block.outputs.some(({ type }) => type === 'picture')
+      ? [pictureDeclarations()]
+      : []),
     `type Input = ${portsType(block.inputs, true)};`,
     `type Output = ${portsType(block.outputs, false)};`,
   ].join('\n');

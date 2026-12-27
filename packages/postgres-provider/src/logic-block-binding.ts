@@ -330,7 +330,7 @@ export async function applyLogicBlockUses(input: {
         );
       const stored = logicBlockStoredValue(
         set,
-        port,
+        port as LogicBlockPort,
         target,
         evaluation.values[set.port],
       );

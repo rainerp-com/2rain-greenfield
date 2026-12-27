@@ -2,6 +2,7 @@ import {
   CalculationDefinitionSchema,
   LOGIC_BLOCK_SCALAR_TYPES,
   type LogicBlockDefinition,
+  type LogicBlockOutputPort,
   type LogicBlockPort,
 } from '../../canonical-model/src/logic-block.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
@@ -30,9 +31,12 @@ export interface LogicBlockForm {
   readonly uses: string;
 }
 
-function portLines(ports: readonly LogicBlockPort[], indent = ''): string[] {
+function portLines(
+  ports: readonly LogicBlockOutputPort[],
+  indent = '',
+): string[] {
   return ports.flatMap((port) => [
-    `${indent}${port.key} | ${port.type}${port.type !== 'rows' && port.optional ? '?' : ''} | ${port.label}`,
+    `${indent}${port.key} | ${port.type}${'optional' in port && port.optional ? '?' : ''} | ${port.label}`,
     ...(port.type === 'rows' ? portLines(port.columns, '  ') : []),
   ]);
 }

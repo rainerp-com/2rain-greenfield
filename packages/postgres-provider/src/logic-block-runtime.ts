@@ -4,7 +4,11 @@ import { Worker } from 'node:worker_threads';
 
 import {
   canonicalize,
+  logicBlockExamplePassed,
+  logicBlockShown,
+  LOGIC_BLOCK_LIMITS,
   logicBlockValuesProblem,
+  PICTURE_LIMITS,
   projectLogicBlockInput,
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
@@ -36,6 +40,46 @@ export const LOGIC_BLOCK_INSTRUCTION_BUDGET = 128;
 export const LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES = 64 * 1024;
 const MAXIMUM_INPUT_BYTES = 128 * 1024;
 
+/** What one evaluation may use, by the kind of its program. */
+export interface LogicBlockBudget {
+  readonly instructions: number;
+  readonly inputBytes: number;
+  readonly outputBytes: number;
+  /** How deep plain values may be nested on their way out. */
+  readonly depth: number;
+  readonly heapBytes: number;
+  /** The engine's whole fixed memory, in pages of 64 KiB. */
+  readonly memoryPages: number;
+  readonly wallMs: number;
+  readonly rows: number;
+}
+export const CALCULATION_BUDGET: LogicBlockBudget = Object.freeze({
+  instructions: LOGIC_BLOCK_INSTRUCTION_BUDGET,
+  inputBytes: MAXIMUM_INPUT_BYTES,
+  outputBytes: LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES,
+  depth: 8,
+  heapBytes: 4 * 1024 * 1024,
+  memoryPages: 256,
+  wallMs: 1_000,
+  rows: LOGIC_BLOCK_LIMITS.rows,
+});
+/**
+ * CODE-SCREEN-1: a drawing reads up to 500 rows and gives back a picture. It
+ * runs for a page a person opens and never inside a write, so it may take more
+ * of everything than a calculation on a save, within the same walls.
+ */
+export const DRAWING_BUDGET: LogicBlockBudget = Object.freeze({
+  instructions: 512,
+  inputBytes: 512 * 1024,
+  outputBytes: PICTURE_LIMITS.bytes,
+  // An element and its list of children are two levels.
+  depth: 2 * PICTURE_LIMITS.depth + 4,
+  heapBytes: 24 * 1024 * 1024,
+  memoryPages: 768,
+  wallMs: 3_000,
+  rows: LOGIC_BLOCK_LIMITS.drawnRows,
+});
+
 export type LogicBlockRun =
   | { readonly kind: 'done'; readonly output: string }
   | {
@@ -51,6 +95,7 @@ export type LogicBlockRun =
 export type LogicBlockExecutor = (
   executable: string,
   input: string,
+  options?: { readonly budget?: LogicBlockBudget },
 ) => Promise<LogicBlockRun>;
 
 export interface LogicBlockOptions {
@@ -63,13 +108,15 @@ export async function runLogicBlockIsolate(
   executable: string,
   input: string,
   options: {
+    readonly budget?: LogicBlockBudget;
     readonly instructionBudget?: number;
     readonly wallMs?: number;
     /** Test seam: the engine module the worker loads. */
     readonly engine?: string;
   } = {},
 ): Promise<LogicBlockRun> {
-  if (Buffer.byteLength(input) > MAXIMUM_INPUT_BYTES)
+  const { budget = CALCULATION_BUDGET } = options;
+  if (Buffer.byteLength(input) > budget.inputBytes)
     throw new Error('Logic block input exceeds the byte limit');
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
   const worker = new Worker(
@@ -79,8 +126,7 @@ export async function runLogicBlockIsolate(
       execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 32, stackSizeMb: 2 },
       workerData: {
-        instructionBudget:
-          options.instructionBudget ?? LOGIC_BLOCK_INSTRUCTION_BUDGET,
+        instructionBudget: options.instructionBudget ?? budget.instructions,
         engine:
           options.engine ??
           (typeof import.meta.resolve === 'function'
@@ -90,7 +136,10 @@ export async function runLogicBlockIsolate(
               ).href),
         executable,
         input,
-        maximumOutputBytes: LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES,
+        maximumOutputBytes: budget.outputBytes,
+        maximumDepth: budget.depth,
+        heapBytes: budget.heapBytes,
+        memoryPages: budget.memoryPages,
       },
     },
   );
@@ -111,14 +160,14 @@ export async function runLogicBlockIsolate(
             // if the engine itself ever fails to.
             watchdog = setTimeout(
               () => resolve({ kind: 'time-limit' }),
-              options.wallMs ?? 1_000,
+              options.wallMs ?? budget.wallMs,
             );
           } else if (message.kind === 'outcome' && watchdog) {
             const run = JSON.parse(message.outcome) as LogicBlockRun;
             // SANDBOXED-LOGIC-2: the output limit counts UTF-8 bytes.
             resolve(
               run.kind === 'done' &&
-                Buffer.byteLength(run.output) > LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES
+                Buffer.byteLength(run.output) > budget.outputBytes
                 ? { kind: 'invalid-output' }
                 : run,
             );
@@ -183,20 +232,25 @@ export function deepFreezeLogicBlockValue<T>(value: T): T {
 }
 
 export async function evaluateCompiledLogicBlock(
-  block: Pick<LogicBlockDefinition, 'inputs' | 'outputs'>,
+  block: Pick<LogicBlockDefinition, 'inputs' | 'outputs' | 'draws'>,
   executable: string,
   readable: Readonly<Record<string, unknown>>,
   options: LogicBlockOptions,
 ): Promise<LogicBlockEvaluation> {
+  const budget = block.draws ? DRAWING_BUDGET : CALCULATION_BUDGET;
   const input = projectLogicBlockInput(block.inputs, readable);
-  const inputProblem = logicBlockValuesProblem(block.inputs, input);
+  const inputProblem = logicBlockValuesProblem(
+    block.inputs,
+    input,
+    budget.rows,
+  );
   if (inputProblem)
     return refusedLogicBlock(
       'LOGIC_BLOCK_INPUT_INVALID',
       `Input ${inputProblem}.`,
     );
   const encoded = canonicalize(input);
-  if (Buffer.byteLength(encoded) > MAXIMUM_INPUT_BYTES)
+  if (Buffer.byteLength(encoded) > budget.inputBytes)
     return refusedLogicBlock(
       'LOGIC_BLOCK_INPUT_INVALID',
       'The input is larger than a calculation may read.',
@@ -204,8 +258,8 @@ export async function evaluateCompiledLogicBlock(
   const execute = options.execute ?? runLogicBlockIsolate;
   // Same inputs, same outputs: every evaluation is repeated in a fresh
   // isolate and the two canonical outputs must be identical.
-  const first = await execute(executable, encoded);
-  const second = await execute(executable, encoded);
+  const first = await execute(executable, encoded, { budget });
+  const second = await execute(executable, encoded, { budget });
   for (const run of [first, second]) {
     if (run.kind === 'cpu-limit' || run.kind === 'time-limit')
       return refusedLogicBlock(
@@ -354,7 +408,10 @@ export const LOGIC_BLOCK_EVALUATION_SLOTS = new LogicBlockEvaluationSlots();
  * takes one of that tenant's slots first.
  */
 export async function evaluateApprovedLogicBlock(
-  block: Pick<LogicBlockDefinition, 'inputs' | 'outputs' | 'compiled'>,
+  block: Pick<
+    LogicBlockDefinition,
+    'inputs' | 'outputs' | 'compiled' | 'draws'
+  >,
   readable: Readonly<Record<string, unknown>>,
   options: LogicBlockOptions & {
     readonly tenant?: string;
@@ -417,9 +474,9 @@ export async function releaseLogicBlockIssues(
         issues.push(
           `“${block.label}”, example “${example.label}”: ${evaluation.message}`,
         );
-      else if (canonicalize(evaluation.values) !== canonicalize(example.output))
+      else if (!logicBlockExamplePassed(block, example, evaluation.values))
         issues.push(
-          `“${block.label}”, example “${example.label}”: gave ${canonicalize(evaluation.values)}, expected ${canonicalize(example.output)}.`,
+          `“${block.label}”, example “${example.label}”: gave ${canonicalize(logicBlockShown(block, example.input, evaluation.values))}, expected ${canonicalize(example.output)}.`,
         );
     }
   return issues;

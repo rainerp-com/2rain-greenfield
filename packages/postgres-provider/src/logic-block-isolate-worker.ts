@@ -16,11 +16,14 @@ const data = workerData as {
   readonly executable: string;
   readonly input: string;
   readonly maximumOutputBytes: number;
+  readonly maximumDepth: number;
+  readonly heapBytes: number;
+  readonly memoryPages: number;
 };
 
 const { newQuickJSWASMModule, newVariant, RELEASE_SYNC }: typeof QuickJS =
   await import(data.engine);
-const pageCount = 256;
+const pageCount = data.memoryPages;
 const memory = new WebAssembly.Memory({
   initial: pageCount,
   maximum: pageCount,
@@ -92,7 +95,7 @@ function program(executable: string, input: string): string {
         return stringify(value);
       }
       function encode(value, depth) {
-        if (depth > 8) throw rejectOutput;
+        if (depth > ${data.maximumDepth}) throw rejectOutput;
         if (value === null || typeof value === 'boolean') return stringify(value);
         if (typeof value === 'string') return quote(value);
         // SANDBOXED-LOGIC-2 (review S4): -0 (Math.round(-0.4), 0 * -1) is 0.
@@ -156,7 +159,7 @@ function program(executable: string, input: string): string {
 
 function newGuestRuntime(): QuickJS.QuickJSRuntime {
   const created = isolate.newRuntime();
-  created.setMemoryLimit(4 * 1024 * 1024);
+  created.setMemoryLimit(data.heapBytes);
   created.setMaxStackSize(256 * 1024);
   return created;
 }
