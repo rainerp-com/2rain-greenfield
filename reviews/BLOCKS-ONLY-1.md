@@ -1,4 +1,47 @@
 Verdict: REVISE
+Round 2 read: 79835e2e00c3e8284c56c5b05622d6035adf4f8e (packet/BLOCKS-ONLY-1, with packet/BATCH-281 78441c555 merged in)
+
+The four points of round 1 are cured. Two sentences of tonight's new text are blocking. Both cures are words only, and need no new
+review if taken as written here. The test's matching logic was run over git reads (no suite): green on this head and on 78441c555.
+
+## Blocking (AGENTS.md, CLAUDE.md, RULE-ZERO.md alike)
+1. **"Always allowed" can be read as lifting the older limits (a, c).** The new text says sandbox code "never posts, pays or sends by
+   itself" and "acts only through the shared safe actions". It does not say: only PROPOSES, never APPROVES or signs, NO NETWORK.
+   Plan 10.4 and ADR-0073 say so ("no tenant scripts with posting or approval authority"; network access, wider permissions, rules
+   with nobody watching and tax each need the owner's own decision), but §1 now ranks RULE ZERO ABOVE the plan and the ADRs.
+   Example: a lane gives a company's workflow code an outside call, or lets it approve at night, and quotes "always allowed, ranks first".
+   CLAUDE.md and "OUR modules use what every company can use" have the same opening: also for rights that stand closed in the real sign-in.
+   Cure, (i) in the sandbox paragraph: "It only proposes, through the shared safe actions, and a person says yes. It never posts, pays,
+   sends, signs or approves by itself, and has no network access. The limits of plan 10.4 stand." (ii) under §1: "RULE ZERO decides
+   what a thing is made of, never who may do what: every rule on security, access, money, approval and company separation in the
+   plan and the ADRs stands above it." CLAUDE.md: add "within the limits of plan 10.4".
+2. **A hand-made screen can come in as sandbox code (b).** Only "OUR code OUTSIDE the sandbox" for one page is called a breach, and
+   review-tiers says "Code in a company's sandbox is no breach". So a ready-made module of ours whose sandbox code returns the
+   whole page "Pay the drivers" passes by the letter. The owner named "special queries or work flows"; all else is blocks and engines.
+   Cure: "Sandbox code finds, calculates or proposes. It draws no page, list, form or button: blocks show what it gives. In a module
+   of ours it stands only where no block can do it, and the record says why." In review-tiers: "... is no breach, unless it draws a screen".
+
+## In the same edit, not blocking (d, e)
+- Ordinary bug fixes do not all stay green. The 15 `buyingHeading(` lines keep 60 characters, so also the code AFTER the title:
+  renaming `problems` to `told` beside "Journals that repeat", or a CSS class beside "Paid", is red. End the match at the title.
+- Bare names: a renamed loop variable (`name` to `one` in give-numbers.ts) is red, and so is every new file that reads
+  `searchParams.get(name)`: BOOKS-REPORT-1 is red today for `source-report.ts#name`, a general part. Any `params.get(id)` on an ordinary Map in
+  apps/api too. The failure text names no honest way for an address: add "a name a GENERAL component reads: a line that says which".
+- Settling: no command does it, and that is right (an automatic one would list a new page unseen). Run the one test file, take the printed
+  lines over by hand, write each "new" line in the batch record. Workable: SMART-LIST-1, TICK-ACT-1, BUTTON-ACTS-1 and IMPORT-BOOKS-1 need
+  nothing today; SCREENS-UPGRADE-1 needs about a dozen lines (10 addresses, a bare name, `declare-company-look.ts`).
+- Settling CAN hide a page: `"Pay the drivers": 1` under `headings` is green without a line under `general`; the test only checks the lines that
+  are there. Say in HOW and `about`: "`headings` and `handMadePages` only lose lines or change words; what is new stands under `general`", and let the test
+  accept headings from both. Then one look at the diff finds it. Until then the Critical read of the list is the only guard.
+- Still open, for the reviewer: `const p = url.searchParams; p.has('payDrivers')`; an `<h2>` page under an old address (AGENTS.md item 10 says so honestly).
+- It cannot ride on 280: 9 lines of the list exist only with 281. With 281 or after it, as planned, it is exact.
+
+## Round 1 points
+1 cured, wording of company code: see blocking 1. 2 cured. 3 cured: compared both ways, a swap of two named pages is red. 4 cured: the planted ways are red,
+apps/api and every package are read, change kinds and `MONTHLY_BOOK_PARTS` are closed lists, and the text claims no more than the test does.
+
+---
+# Round 1 (REVISE), kept as written
 Read: c462b8d966257a79a74f62a9c83591681c04112c (packet/BLOCKS-ONLY-1, on main 9eba30306bf925e32390acff25caa89f8c74c449)
 
 Right direction, all small cures. The test's logic was run over git reads (no suite, no build): green on main and on the heads
