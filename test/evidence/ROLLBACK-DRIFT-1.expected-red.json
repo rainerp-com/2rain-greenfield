@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "once-live-never-explains-a-live-rule",
-      "claim": "A rolled back or older design explains no change to a live design's own object but a required column made optional (and the choices it added to a live list, ROLLBACK-DRIFT-2). The mutant explains every one: a rule narrowed to an older release's choices is accepted, and refuses a choice that is live.",
+      "claim": "A rolled back or older design never explains a live list's rule without a choice that is live. The mutant asks only which choices are too many: a rule narrowed to an older release's choices is accepted, and refuses a live choice. (Re-aimed by ROLLBACK-DRIFT-2: the choices such a design added are explained now.)",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "      label === 'managed column' &&\n      shape ===",
-      "replacement": "      label !== 'managed column' ||\n      shape ===",
+      "original": "    if (!least.some((ids) => ids.every((option) => options.has(option))))\n      return false;\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/module-storage-after-roll-back.test.ts"]
       },
