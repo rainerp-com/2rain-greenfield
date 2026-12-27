@@ -17,6 +17,7 @@ import {
   startingValues,
 } from '../../packages/canonical-model/src/starting-value-schema.js';
 import {
+  mustBeFilled,
   rankedPriceSql,
   startingPriceOf,
 } from '../../packages/postgres-provider/src/starting-prices.js';
@@ -325,10 +326,28 @@ test('a price has more places than its field: empty and said, never rounded', ()
   assert.deepEqual(at('9.500000'), { value: '9.5', basis: 'A' });
   assert.equal(at('0.125').value, null);
   assert.match(String(at('0.125').basis), /0\.125, more decimal places/u);
-  // Who reads a refusal may not see the price.
+});
+
+test('a refusal over a price tells neither the figure nor its list', () => {
+  const rule = {
+    names: { source: 'Price lists' },
+    decimal: { precision: 18, scale: 2 },
+  } as never;
+  const refused = mustBeFilled(
+    startingPriceOf(rule, { value: '0.125', basis: 'Price list “W”' }),
+  );
+  assert.doesNotMatch(
+    refused,
+    /0\.125|“W”/u,
+    'a refusal tells a price that may be hidden',
+  );
   assert.equal(
-    at('0.125').refusal,
-    'The price has more decimal places than this field keeps',
+    refused,
+    'The price has more decimal places than this field keeps, and this field must be filled. Type the value yourself.',
+  );
+  assert.equal(
+    mustBeFilled({ basis: 'No price in CAD' }),
+    'No price in CAD, and this field must be filled. Type the value yourself.',
   );
 });
 
