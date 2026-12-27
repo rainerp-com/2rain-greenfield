@@ -362,6 +362,19 @@ import type {
 } from '../../../packages/runtime/src/record-template-library.js';
 import { recordInquirySection } from './record-inquiries.js';
 import {
+  asksForFile,
+  cashFlowCsv,
+  fileHref,
+  inquiryCsv,
+  openAccountsCsv,
+  readWholeLedgerAsk,
+  WHOLE_LEDGER_TITLE,
+  wholeLedgerHead,
+  wholeLedgerRefusal,
+  wholeLedgerRows,
+} from './ledger-file.js';
+import type { LedgerFiles } from '../../../packages/postgres-provider/src/ledger-file-read.js';
+import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,
   groupedAmount,
@@ -730,6 +743,7 @@ import {
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
   mergedNoticeHtml,
+  fileLinkHtml,
   openAccountsBody,
   taxReportBody,
   duePageBody,
@@ -1378,6 +1392,8 @@ export interface SurfaceRuntimeGateways {
   readonly paymentRun?: PaymentRunGateway;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
   readonly cashFlow?: CashFlowGateway;
+  /** LEDGER-FILE-1: absent, no ledger page can be taken as a file. */
+  readonly ledgerFiles?: LedgerFiles;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -3994,8 +4010,21 @@ async function renderSurfaceRuntimeWithDataInContext(
         binding.query.queryId,
         data.records[0]!.recordId,
         url,
+        gateways.ledgerFiles !== undefined,
       ),
     };
+    const { page, file } = data.inquirySection!;
+    if (page && file && asksForFile(url)) {
+      const company = await companyName(
+        view,
+        gateways.queryGateway,
+        data.records[0]!.recordId,
+      );
+      return ledgerDownload(
+        `${page.report.title} ${company}`,
+        inquiryCsv(page.report, company),
+      );
+    }
   }
   let writeDraft:
     (() => Promise<FieldDraftOutcome | FieldReviewOutcome>) | undefined;
@@ -10159,7 +10188,9 @@ async function cashFlowPage(
     );
   const shown = flow === null || flow === 'narrow' ? null : flow;
   const form = `<form method="get" action="/">${[...url.searchParams]
-    .filter(([name]) => name !== 'from' && name !== 'through')
+    .filter(
+      ([name]) => name !== 'from' && name !== 'through' && name !== 'export',
+    )
     .map(([name, value]) => buyingHidden(escapeHtml(name), value))
     .join(
       '',
@@ -10189,10 +10220,17 @@ async function cashFlowPage(
             .join('')}</tr>`,
       ),
     );
+  if (gateways.ledgerFiles && asksForFile(url)) {
+    const name = await companyName(view, gateways.queryGateway, company);
+    return ledgerDownload(
+      `Cash flow statement ${name} ${shown.from} ${shown.through}`,
+      cashFlowCsv(shown, name),
+    );
+  }
   const tables = cashFlowTables(shown);
   const mixed = mixedWords(shown);
   return shell(
-    `${buyingHeading('Cash flow statement')}${form}<p>${escapeHtml(`${shown.from} to ${shown.through}. Books start ${shown.booksStart}, closed through ${shown.closedThrough ?? 'no day yet'}.`)}</p>${
+    `${buyingHeading('Cash flow statement')}${form}<p>${escapeHtml(`${shown.from} to ${shown.through}. Books start ${shown.booksStart}, closed through ${shown.closedThrough ?? 'no day yet'}.`)}</p>${gateways.ledgerFiles ? fileLinkHtml(fileHref(url)) : ''}${
       tables.length
         ? tables
             .map(
@@ -20077,13 +20115,83 @@ export function renderWorkflowApprovals(
   };
 }
 
+/** LEDGER-FILE-1: a page of the ledger as a file instead. */
+const ledgerDownload = (
+  name: string,
+  body: string,
+): SurfaceRuntimeResponse => ({
+  statusCode: 200,
+  html: '',
+  download: {
+    body,
+    contentType: 'text/csv; charset=utf-8',
+    fileName: exportFileName(name, new Date()),
+  },
+});
+const companyName = async (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: SemanticQueryGateway,
+  company: string,
+) =>
+  (await openAccountsCompanies(view, gateway)).find(
+    ({ recordId }) => recordId === company,
+  )?.label ?? '';
+
+/**
+ * LEDGER-FILE-1: the whole ledger of a company, sent while it is read. Null:
+ * it was sent whole through `open`; anything else is a page that says why not.
+ */
+export async function sendWholeLedger(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<SurfaceRuntimeGateways, 'ledgerFiles' | 'queryGateway'>,
+  open: (fileName: string) => (text: string) => void,
+): Promise<SurfaceRuntimeResponse | null> {
+  const ask = readWholeLedgerAsk(url);
+  const selection = selectSurface(view, '/');
+  if (!ask || !gateways.ledgerFiles)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  if ('statusCode' in selection) return selection;
+  const company = await companyName(view, gateways.queryGateway, ask.company);
+  const typeName = (type: string) => {
+    const surface = selection.surfaces.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === type,
+    );
+    return surface ? entityLabel(surface) : 'Document';
+  };
+  let write: ((text: string) => void) | undefined;
+  const answer = await gateways.ledgerFiles.whole(view, ask, {
+    start(head) {
+      write = open(
+        exportFileName(
+          `${WHOLE_LEDGER_TITLE} ${company} ${head.from} ${head.through}`,
+          new Date(head.readInstant),
+        ),
+      );
+      write(wholeLedgerHead(head, company));
+    },
+    rows(rows) {
+      write!(wholeLedgerRows(rows, typeName));
+    },
+  });
+  if (answer.kind === 'sent') return null;
+  const { statusCode, sentence } = wholeLedgerRefusal(answer);
+  return {
+    statusCode,
+    html: plainRefusalPage(WHOLE_LEDGER_TITLE, sentence, '/'),
+  };
+}
+
 /** AGEING-STATEMENTS-1: who owes what at a day, or one account's statement. */
 export async function renderOpenAccounts(
   view: RuntimeViewContract.RequestRuntimeView,
   url: URL,
   gateways: Pick<
     SurfaceRuntimeGateways,
-    'openAccounts' | 'queryGateway' | 'taxSettings'
+    'openAccounts' | 'queryGateway' | 'taxSettings' | 'ledgerFiles'
   >,
 ): Promise<SurfaceRuntimeResponse> {
   const selection = selectSurface(view, '/');
@@ -20108,6 +20216,13 @@ export async function renderOpenAccounts(
           partyId: ask.party ?? undefined,
           since: ask.since ?? undefined,
         });
+  if (gateways.ledgerFiles && asksForFile(url) && answer?.kind === 'accounts') {
+    const name = companies.find((c) => c.recordId === company)?.label ?? '';
+    return ledgerDownload(
+      `${answer.statement ? 'Statement' : OPEN_ACCOUNTS_WORDS[ask.direction].title} ${name} ${answer.day}`,
+      openAccountsCsv(answer, name),
+    );
+  }
   const { title, html } = openAccountsBody(
     asked,
     answer,
@@ -20128,6 +20243,7 @@ export async function renderOpenAccounts(
           })
         : null;
     },
+    gateways.ledgerFiles ? fileHref(url) : null,
   );
   const notice =
     ends === null

@@ -71,6 +71,7 @@ import {
 } from './daily-stock.js';
 import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
+import { WHOLE_LEDGER } from './ledger-file.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
@@ -137,6 +138,7 @@ import {
   renderSurfaceRuntime,
   renderDue,
   renderTaxReport,
+  sendWholeLedger,
   renderDailyStock,
   renderLate,
   renderTaxSettings,
@@ -1630,6 +1632,40 @@ async function handleRequest(
           url.pathname + url.search,
         ),
       );
+      return;
+    }
+    // LEDGER-FILE-1: one file, sent in parts while it is read. A file that was
+    // begun and cannot be finished breaks the connection off, so the browser
+    // says that the download failed. What was read is not held back for a slow
+    // reader: that would hold the database's snapshot, and a file is bounded.
+    if (
+      gateways?.ledgerFiles &&
+      request.method === 'GET' &&
+      url.searchParams.has(WHOLE_LEDGER)
+    ) {
+      let begun = false;
+      try {
+        const page = await entry.run({ headers: request.headers }, (view) =>
+          sendWholeLedger(view, url, gateways, (fileName) => {
+            begun = true;
+            response.statusCode = 200;
+            response.setHeader('content-type', 'text/csv; charset=utf-8');
+            response.setHeader(
+              'content-disposition',
+              `attachment; filename="${fileName}"`,
+            );
+            return (text) => {
+              if (response.destroyed) throw new Error('The reader has gone');
+              response.write(text);
+            };
+          }),
+        );
+        if (page) writeHtml(response, page);
+        else response.end();
+      } catch (error) {
+        if (!begun) throw error;
+        response.destroy();
+      }
       return;
     }
     // SALES-TAX-T8: reads only; its print and its spreadsheet too.

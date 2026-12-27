@@ -201,6 +201,7 @@ import {
 } from './document-send.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
+import { WHOLE_LEDGER } from './ledger-file.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
 import {
   DEFAULT_AGEING_DAYS,
@@ -11326,6 +11327,8 @@ export function openAccountsBody(
   answer: OpenAccountsAnswer | null,
   companies: readonly { readonly recordId: string; readonly label: string }[],
   link: (entityId: string, recordId: string) => string | null,
+  /** LEDGER-FILE-1: this page as a file, where files are offered. */
+  file: string | null = null,
 ): { readonly title: string; readonly html: string } {
   const words = OPEN_ACCOUNTS_WORDS[ask.direction];
   const company =
@@ -11358,12 +11361,12 @@ export function openAccountsBody(
       };
     return {
       title,
-      html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header><p><a href="${escapeHtml(openAccountsHref({ ...ask, party: null, since: null }))}">${escapeHtml(words.title)}</a>${accounts.length ? ` · <a href="${escapeHtml(openAccountsHref({ ...ask, day: answer.day, since: statement!.since, print: true }))}">Print statement</a>` : ''}</p>${openAccountsForm(ask, companies, answer)}${body}`,
+      html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header><p><a href="${escapeHtml(openAccountsHref({ ...ask, party: null, since: null }))}">${escapeHtml(words.title)}</a>${accounts.length ? ` · <a href="${escapeHtml(openAccountsHref({ ...ask, day: answer.day, since: statement!.since, print: true }))}">Print statement</a>` : ''}</p>${file && accounts.length ? fileLinkHtml(file) : ''}${openAccountsForm(ask, companies, answer)}${body}`,
     };
   }
   return {
     title,
-    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
+    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${file ? fileLinkHtml(file) : ''}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
   };
 }
 
@@ -12121,6 +12124,7 @@ function recordInquiryContent(
   queryId: string,
   report: RecordInquiry,
   allowed: Set<string>,
+  file?: RecordInquirySection['file'],
 ): string {
   const hidden = (key: string, value: string) =>
     `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`;
@@ -12176,12 +12180,29 @@ function recordInquiryContent(
   const next = report.next
     ? inquiryUrl(url, queryId, { ...current, cursor: report.next })
     : null;
-  return `<section><h3>${escapeHtml(report.title)}</h3><form method="get">${[...form.searchParams].map(([k, v]) => hidden(k, v)).join('')}${inputs} <button>Run report</button></form>${views.length ? '<p>' + views.join(' · ') + '</p>' : ''}${report.notes.map((n) => '<p>' + escapeHtml(n) + '</p>').join('')}${tables}${next ? `<a href="${escapeHtml(next.pathname + next.search)}">Next page</a>` : ''}</section>`;
+  return `<section><h3>${escapeHtml(report.title)}</h3><form method="get">${[...form.searchParams].map(([k, v]) => hidden(k, v)).join('')}${inputs} <button>Run report</button></form>${views.length ? '<p>' + views.join(' · ') + '</p>' : ''}${report.notes.map((n) => '<p>' + escapeHtml(n) + '</p>').join('')}${file ? ledgerFileHtml(file) : ''}${tables}${next ? `<a href="${escapeHtml(next.pathname + next.search)}">Next page</a>` : ''}</section>`;
+}
+
+/** LEDGER-FILE-1: no `download` on the links, so a refusal opens as a page. */
+export const fileLinkHtml = (href: string) =>
+  `<p><a class="secondary-action" data-ledger-file href="${escapeHtml(href)}">Download</a></p>`;
+function ledgerFileHtml({
+  href,
+  whole,
+}: NonNullable<RecordInquirySection['file']>): string {
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  return (
+    fileLinkHtml(href) +
+    (whole
+      ? `<form method="get" action="/" data-whole-ledger><p>Every account with its opening balance, each line and its closing balance, for days of one financial year.</p>${hidden(WHOLE_LEDGER, 'csv')}${hidden('company', whole.company)}${whole.currency ? hidden('currency', whole.currency) : ''}<label>From (empty: the first day of the financial year) <input type="date" name="from"></label> <label>Through <input type="date" name="through" value="${escapeHtml(whole.through)}"></label> <button>Download the whole ledger</button></form>`
+      : '')
+  );
 }
 
 function renderRecordInquirySection(section?: RecordInquirySection): string {
   if (!section || (!section.links.length && !section.status)) return '';
-  const { url, links, page, status, allowed } = section;
+  const { url, links, page, status, allowed, file } = section;
   const navigation = links.map(({ title, queryId }) => {
     const href = inquiryUrl(url, queryId, {});
     return `<a href="${escapeHtml(href.pathname + href.search)}">${escapeHtml(title)}</a>`;
@@ -12191,7 +12212,7 @@ function renderRecordInquirySection(section?: RecordInquirySection): string {
     navigation.join(' · ') +
     '</nav>' +
     (page
-      ? recordInquiryContent(url, page.queryId, page.report, allowed)
+      ? recordInquiryContent(url, page.queryId, page.report, allowed, file)
       : status
         ? `<p role="status">${escapeHtml(status)}</p>`
         : '') +

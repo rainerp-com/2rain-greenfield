@@ -1017,6 +1017,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
           },
           {
             label: 'Journal lines',
+            paged: true,
             columns: [
               'Currency',
               'Accounting date',
@@ -1064,6 +1065,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         output.tables.push(
           {
             label: 'Account balances',
+            paged: true,
             columns: [
               'Currency',
               'Account code',

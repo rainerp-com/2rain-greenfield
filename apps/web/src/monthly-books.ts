@@ -524,7 +524,11 @@ export interface CashFlowTable {
 }
 /** One statement for each currency, and the check that ties it to the books:
  * the kinds and the accounts were summed apart from each other. */
-export function cashFlowTables(flow: CashFlow): CashFlowTable[] {
+export function cashFlowTables(
+  flow: CashFlow,
+  /** 1,234.50 for a reader; a file wants 1234.50. */
+  grouped = true,
+): CashFlowTable[] {
   const currencies = [
     ...new Set([...flow.accounts, ...flow.kinds].map((one) => one.currency)),
   ].sort();
@@ -534,7 +538,8 @@ export function cashFlowTables(flow: CashFlow): CashFlowTable[] {
     const unit = (accounts[0] ?? kinds[0])!.minorUnit;
     const sum = (values: readonly string[]) =>
       values.reduce((all, one) => all + BigInt(one), 0n);
-    const words = (value: bigint) => minor(value, unit);
+    const words = (value: bigint) =>
+      grouped ? minor(value, unit) : minor(value, unit).replaceAll(',', '');
     const opening = sum(accounts.map((a) => a.opening));
     const closing = sum(accounts.map((a) => a.closing));
     const came = sum(kinds.map((k) => k.came));

@@ -412,6 +412,10 @@ export async function startComposedApplication(
           paymentRun: runtime.paymentRun,
           cashFlow: runtime.cashFlow,
         }),
+        // LEDGER-FILE-1: the local demo only; closed in the real sign-in.
+        ...(runtime.identityMode === 'LOCAL_DEMO' && {
+          ledgerFiles: runtime.ledgerFiles,
+        }),
         whoHas: runtime.whoHas,
         kindShort: runtime.kindShort,
         stockTracking: runtime.stockTracking,

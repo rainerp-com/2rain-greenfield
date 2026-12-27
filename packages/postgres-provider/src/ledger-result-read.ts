@@ -395,6 +395,7 @@ export function resultEntryTables(
     tables: [
       {
         pairs: true,
+        paged: true,
         label: `Entries of “${column}”`,
         columns: [
           'Accounting date',

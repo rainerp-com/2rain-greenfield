@@ -65,6 +65,7 @@ export function readOpenAccountsAsk(url: URL): OpenAccountsAsk | null {
     'party',
     'since',
     'print',
+    'export',
   ];
   if (names.some((name) => url.searchParams.getAll(name).length > 1))
     return null;
