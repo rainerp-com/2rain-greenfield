@@ -686,12 +686,19 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
             `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
             w.scope,
           );
+          // The right is given back before the answer is judged: a red here
+          // must not leave the rest of the file without it.
+          let without: number | undefined;
+          try {
+            without = await count();
+          } finally {
+            await putBack(right.rows);
+          }
           assert.equal(
-            await count(),
+            without,
             0,
             'a person who may not send these links read how many there are',
           );
-          await putBack(right.rows);
           assert.equal(await count(), all);
         },
       );

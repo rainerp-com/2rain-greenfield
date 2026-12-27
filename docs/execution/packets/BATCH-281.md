@@ -1,6 +1,6 @@
 # BATCH-281 — the cures of the forty tasks, joined on top of batch 280
 
-Status: BUILDING (all pieces joined; checks are running)
+Status: BUILT (all pieces joined; the pull request's own full run is the gate)
 CI tier: pull request
 Branch `packet/BATCH-281` from `packet/BATCH-279`, then `packet/BATCH-280` up to `192383918a` (it holds 277, 278 and 279). Integrator lane: no new feature. Critical: money, stock, permissions, access from outside.
 
@@ -55,7 +55,11 @@ The last of them: 0370: `list_document_versions`, `transition_guard_evidence`, `
 ## The general rule: does a compile check become stricter for something that could be live?
 No, for all: STEP-REQUIRED-1, REPORT-OPENS-1 and ROLE-LINE-1 refuse less; the others refuse only inside parts that are new here.
 
-@@NUMBERS@@
+## Numbers
+- **Controls of 279 to 281:** 475 on GitHub at `44e151cb5`: 453 red and restored, 19 named older words or a second test they redden, 3 not finished when read (`sign-slot-c12`, `sign-slot-rerequest-new-consent`, `x30-adr-replay-arguments`). 60 again at `e194e363a`: 58 good; `role-sends-right-of-the-tick` is cured, red and restored in 52105944744; `read-link-count-asks-the-right` never finished (four runs): its red left the right taken away. The test gives it back before it judges the answer; its own run is 52109923377, and the pull request is not queued before that is green.
+- **Click tests:** all 103 at `604a29bfb`: 100 green. `owner-clicks-role-clerk` and `-role-technician`: the one page left in a menu group was called by the group's name, cured. `owner-clicks-distribution`: a clear message had become "Not done", cured (`saidForGeneral`).
+- **Faults of the join found by them and cured:** a link inside a nested rule could not be set to "may be changed later" (`linkReferencePaths`, `batch-279-when-later` green again); a robot could stand as the person who opened a paper (`paper_openings`).
+- **Database picture:** made again from every migration at `e194e363a`, the same.
 
 ## Debt to replace (RULE ZERO)
 Hand-made screens this batch brings: the page "Import … from a file" (IMPORT-FILE-1; IMPORT-BOOKS-1 widens it into the general block) with its panel "Brought in from a file"; the list of records behind a figure on a report page (REPORT-OPENS-1); "Taken off", the files of a record (FILE-OFF-1). Smaller, on pages that stand: "Several numbers" on a line (NUMBERS-MANY-1), "Choose the account first" (BILL-ACCOUNT-1), the amount of now on an approval (APPROVED-AMOUNT-1). ROLE-SEND-1 adds lines to the hand-made email page of SEND-MAIL-1 and to the buttons for customer links.
