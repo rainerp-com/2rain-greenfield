@@ -29,7 +29,8 @@ None stops the work.
 - Never told as nothing: "Not shown to you.", "could not be read", "A part of what is known here is not shown to you.", the same words
   whether something is there or not; also where the condition goes by a value the person may not see. Notes are said with any columns.
 - Every record page can be arranged, a line's too; where fields are not the company's (`closed`) only the parts and their place.
-- `page/notices` and `page/files` are what is still made by hand (last table), two members the parts keep their place around.
+- `page/notices` and `page/files`: what is still made by hand (table below), members the parts keep their place around; the change that arranges a
+  page names them itself, so no later word or list of ours is read when a stored change is applied (point 32; replay test in `record-parts`).
 
 ## Doors that changed
 `layout.ts` (parts, `pageLayout`, reader rung 265), `layout-admission.ts`, `projections.ts` (pins the placed `engineFigures` and
@@ -49,6 +50,9 @@ Slice 1: 44, 52, 53, 54, 60, and 88, 89 (a record's own). Slice 2: 41 with all i
 | 59 compare saved prices; 67 your clock | leaves with the built-in bills (BUILT-IN-OUT-1); no record page: a place in the top bar |
 "Order for this" and "Let go" open a page and do nothing there, so they are links a company names, orders and takes off; pressed in the part
 itself they are two entries for BUTTON-ACTS-1's catalogue (`orderFor`, `letGo`).
+
+What reads otherwise than before on a page nobody arranged: corrected time stands open under the hours, not folded; a hand-over that was taken
+back is said under "Linked steps"; how to undo a press is numbered text.
 
 ## Protective notices, and the press that says it
 | Notice | Said at |

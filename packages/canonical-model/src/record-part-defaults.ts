@@ -295,7 +295,6 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
       'time/corrected',
       'table',
       ['who', 'what', 'time', 'by', 'when', 'reason'],
-      'Time that was put right',
     ],
   ),
   part(
