@@ -304,6 +304,18 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
       AND x.written_xact=pg_current_xact_id() AND (c,tx) IN ((x.from_company_id,x.from_transaction_id),(x.to_company_id,x.to_transaction_id))
       AND (NOT x.in_books OR grant_key IS NOT NULL)) THEN RAISE EXCEPTION 'companyMove.changed'; END IF; END $$;
 
+-- What is booked never leaves. The commit asks it of every movement (0221, 0352); a review asks it here, of movements
+-- it has written and takes back, so that a person reads the refusal before the yes and not after it.
+CREATE FUNCTION north_star_internal.stock_company_move_booked(c uuid,tx uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); ent jsonb; one jsonb; BEGIN
+  SELECT v INTO STRICT ent FROM platform.active_release_pointers p CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
+    'northstar.compiler:projection-family.storage-target')->'entities') v WHERE (p.tenant_id,p.environment_id)=(t,e) AND v ? 'factStorage';
+  FOR one IN EXECUTE format('SELECT to_jsonb(m) FROM north_star_module.%I m WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3)
+      AND m.%I::text=''inventoryTransaction'' AND m.%I::text=$4',ent->>'physicalTableName',ent#>>'{factStorage,fieldColumns,sourceType}',ent#>>'{factStorage,fieldColumns,sourceId}')
+    USING t,e,c,tx::text LOOP
+    PERFORM north_star_internal.booking_stock_keep(one,to_regclass(format('north_star_module.%I',ent->>'physicalTableName'))); END LOOP; END $$;
+
 -- THE one place that lets a second entry into a transaction of a move (the writer refuses it otherwise): read from the
 -- stored row, the company is the second of its two, in order; the first one's half is booked; and this transaction
 -- holds both books rows, or the question does not wait but ends it.
@@ -736,11 +748,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 REVOKE ALL ON FUNCTION north_star_internal.stock_company_moves_open(),north_star_internal.stock_company_move_right(uuid,bigint,text,text,text,uuid),
   north_star_internal.stock_company_move_rows(uuid,uuid,uuid),north_star_internal.stock_company_move_plan(uuid,text,text,jsonb,timestamptz),
   north_star_internal.stock_company_move_admit(uuid,bigint,text,text,text,jsonb),north_star_internal.stock_check_company_move(uuid,uuid,uuid,uuid),
-  north_star_internal.stock_company_move_whole(),north_star_internal.stock_company_move_asked(jsonb,uuid,uuid),north_star_internal.stock_company_move_second(uuid,uuid),north_star_internal.stock_company_move_counter(uuid,uuid),
+  north_star_internal.stock_company_move_whole(),north_star_internal.stock_company_move_asked(jsonb,uuid,uuid),north_star_internal.stock_company_move_second(uuid,uuid),north_star_internal.stock_company_move_booked(uuid,uuid),north_star_internal.stock_company_move_counter(uuid,uuid),
   platform.stock_company_move_companies(uuid,bigint,text,text,text),platform.stock_company_move_review(uuid,bigint,text,text,text,jsonb),
   platform.stock_company_move_hold(uuid,bigint,text,text,text,jsonb,uuid),platform.stock_company_move_begin(uuid,bigint,text,text,text,jsonb,uuid,uuid,uuid,text,timestamptz),platform.stock_finish_company_move(uuid,uuid,uuid),
   platform.stock_company_move_read(uuid,bigint,text,text,text,uuid,uuid),platform.stock_company_moves_recent(uuid,bigint,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.stock_company_move_companies(uuid,bigint,text,text,text),platform.stock_company_move_review(uuid,bigint,text,text,text,jsonb),
   platform.stock_company_move_hold(uuid,bigint,text,text,text,jsonb,uuid),platform.stock_company_move_begin(uuid,bigint,text,text,text,jsonb,uuid,uuid,uuid,text,timestamptz),platform.stock_finish_company_move(uuid,uuid,uuid),
   platform.stock_company_move_read(uuid,bigint,text,text,text,uuid,uuid),platform.stock_company_moves_recent(uuid,bigint,text,text,text) TO north_star_runtime;
-GRANT EXECUTE ON FUNCTION north_star_internal.stock_check_company_move(uuid,uuid,uuid,uuid) TO north_star_module_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.stock_check_company_move(uuid,uuid,uuid,uuid),north_star_internal.stock_company_move_booked(uuid,uuid) TO north_star_module_runtime;

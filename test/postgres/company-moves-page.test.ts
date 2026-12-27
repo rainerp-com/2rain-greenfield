@@ -44,8 +44,10 @@ test(
           tenantSlug: w.slug,
           port: 0,
           compiledApplication: w.f.application,
+          // Its records are there already.
+          seedProfile: 'blank',
         });
-        const base = app.url.replace(/\/$/u, '');
+        const base = app.baseUrl;
         const cookie = 'northstar-demo-actor=manager';
         const get = async (path: string) => {
           const response = await fetch(base + path, { headers: { cookie } });
@@ -72,25 +74,10 @@ test(
           return { status: response.status, html: await response.text() };
         };
         try {
-          const recordPage = async (kind: string, id: string) => {
-            const surface = await w.runtime.entry.run(w.manager, async (view) =>
-              (
-                view.projections.surface.payload as unknown as {
-                  surfaces: readonly {
-                    surfaceRole: string;
-                    route: { path: string };
-                    surfaceId: string;
-                  }[];
-                }
-              ).surfaces.find(
-                (s) => s.surfaceId === `${w.ns}surface.${kind}_record`,
-              ),
+          const recordPage = (kind: string, id: string) =>
+            get(
+              `/?${new URLSearchParams({ surface: `${w.ns}surface.${kind}_detail`, record: id }).toString()}`,
             );
-            assert.ok(surface, `no page of ${kind}`);
-            return get(
-              `${surface.route.path.replace(/:[A-Za-z]+/u, id)}?record=${id}&legalEntityId=${SHOP}`,
-            );
-          };
           let review = '';
           await t.test('from the page of an item to the form', async () => {
             const item = await recordPage('item', filter);
@@ -101,6 +88,13 @@ test(
             assert.match(words, /Move goods to another company/u);
             assert.match(form.html, /value="Part 1/u);
             assert.match(form.html, />RENTAL<\/option>/u);
+            // And from the page of a place, which is then where they leave.
+            const place = await recordPage('location', w.location);
+            const there = await get(href(place.html, 'data-company-move'));
+            assert.match(
+              there.html,
+              /name="fromPlace"[^>]*value="Calgary warehouse/u,
+            );
           });
 
           await t.test('what was typed is read, or asked again', async () => {
@@ -192,6 +186,10 @@ test(
             await m.onlyIn(SHOP, async () => {
               const page = await get('/?companyMove=new');
               assert.equal(page.status, 403);
+              assert.doesNotMatch(
+                (await recordPage('item', filter)).html,
+                /data-company-move/u,
+              );
               assert.doesNotMatch(page.html, /RENTAL/u);
             });
           });

@@ -36,7 +36,6 @@ import {
   INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
   PostgresInventoryPostingService,
   translateInventoryPostingError,
-  type InventoryAdjustmentPostingCommandV1,
 } from './inventory-posting-service.js';
 import { getOf } from './line-stock-position-read.js';
 import { uuidV5 } from './linked-step-runner.js';
@@ -795,6 +794,13 @@ export function createCompanyMoveGateway(options: {
     };
     const sentence = companyMoveSentence(message, names);
     if (sentence) return said(sentence);
+    // Asked again at commit, where no half is left to say it.
+    const late = translateInventoryPostingError(error);
+    if (
+      late instanceof InventoryPostingError &&
+      late.code === BOOKED_STOCK_CODE
+    )
+      return said(late.message.slice(late.code.length + 2));
     if (error instanceof HalfRefused) {
       const { posting } = error;
       const { itemId, locationId, trackingNumber } = posting.details;

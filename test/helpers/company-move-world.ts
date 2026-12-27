@@ -39,7 +39,13 @@ export const HUT = 'd0000000-0000-4000-8000-000000000001';
  * owner, each with books, stock accounts and the accounts of each pair. Every
  * name and figure is invented.
  */
-export async function companyMoves(w: World, p: Parts) {
+export async function companyMoves(
+  w: Pick<
+    World,
+    'world' | 'runtime' | 'manager' | 'ns' | 'pool' | 'scope' | 'location'
+  > & { readonly f: Pick<World['f'], 'storage'> },
+  p: Pick<Parts, 'scoped' | 'supplier'>,
+) {
   const { world, runtime, manager, ns, pool, scope } = w;
   const open = (opened = true) =>
     openStockDifferences(pool, opened, 'companyMoves');
@@ -170,10 +176,10 @@ export async function companyMoves(w: World, p: Parts) {
     item: string,
     lines: readonly ReceiptLine[],
   ) => {
-    const received = await stockReceipts({ ...w, item }, p.supplier).receive(
-      lines,
-      company,
-    );
+    const received = await stockReceipts(
+      { ...w, item } as World,
+      p.supplier,
+    ).receive(lines, company);
     assert.equal(
       received.result.outcome,
       'succeeded',

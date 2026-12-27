@@ -3149,7 +3149,23 @@ export class PostgresInventoryPostingService {
             action,
           ],
         );
-        if (moving.checkOnly) throw new CompanyMoveChecked();
+        if (moving.checkOnly) {
+          // What is booked is judged by the movements themselves.
+          for (const movement of ordered)
+            await insertMovement(
+              client,
+              this.#binding,
+              context,
+              actorEnvelope,
+              posting,
+              movement,
+            );
+          await client.query(
+            'SELECT north_star_internal.stock_company_move_booked($1,$2)',
+            [parsed.legalEntityId, parsed.transactionId],
+          );
+          throw new CompanyMoveChecked();
+        }
       } else {
         await client.query(
           `SELECT set_config('north_star.creation_action', $4, true)

@@ -81,7 +81,11 @@ test(
             gate.release();
           }
         };
-        const ready = async (quantity: string, from = SHOP, to = RENTAL) => {
+        const ready = async (
+          quantity: string,
+          from: string = SHOP,
+          to: string = RENTAL,
+        ) => {
           const item = await p.newItem();
           await m.receiveIn(from, item, [{ quantity: '10', unitCost: '3' }]);
           const subject = m.goods(from, to, [{ item, quantity }]);
@@ -294,7 +298,7 @@ test(
         );
 
         await t.test(
-          'an assistant with every right gets the answer of a company that is not there',
+          'past the page: an assistant, one company, costs in one only, and closed',
           async () => {
             const { item, moved } = await filters();
             const at = { tenantId: scope.t, environmentId: scope.e };
@@ -309,6 +313,31 @@ test(
                SELECT tenant_id,environment_id,gen_random_uuid(),$3,role_id,NULL FROM platform.current_policy_memberships WHERE (tenant_id,environment_id,principal_id)=($1,$2,$4)`,
               [scope.t, scope.e, robot, person],
             );
+            /** A colleague with every right but `none`, in these companies. */
+            const account = async (
+              role: string,
+              companies: readonly string[],
+              who?: string,
+              none: readonly string[] = [],
+            ) => {
+              const seat = await seatStaffAccount(pool, at, role);
+              await pool.query(
+                `DELETE FROM platform.current_policy_permission_grants g USING platform.current_policy_roles r
+                  WHERE r.role_id=g.role_id AND r.role_key=$1 AND g.permission_id=ANY($2)`,
+                [role, none],
+              );
+              for (const company of companies)
+                await pool.query(
+                  'UPDATE platform.current_policy_memberships SET legal_entity_id=$2,principal_id=$3 WHERE principal_id=$1',
+                  [seat, company, who ?? seat],
+                );
+              return who ?? seat;
+            };
+            const one = await account('company-move-shop', [SHOP]);
+            const half = await account('company-move-half', [SHOP]);
+            await account('company-move-half-rental', [RENTAL], half, [
+              `${w.ns}permission.goods_receipt_line_read`,
+            ]);
             const pin = await w.runtime.entry.run(w.manager, async (view) => [
               view.release.releaseId,
               view.pointer.fence,
@@ -349,6 +378,11 @@ test(
                 [
                   'document',
                   `stock_company_move_read(${pinned},NULL,$6)`,
+                  [moved.fromDocument],
+                ],
+                [
+                  'booked',
+                  `stock_difference_read($1,$2,coalesce('${w.ns}query.inventory_transaction_get',$3::text||$4::text),'${SHOP}',$5,$6)`,
                   [moved.fromDocument],
                 ],
                 [
@@ -395,7 +429,41 @@ test(
             assert.match(human.companies!, new RegExp(SHOP, 'u'));
             assert.match(human.review!, /"digest"/u);
             assert.match(human.hold!, /"replayed": ?false/u);
-            assert.deepEqual(await doors(robot), {
+            // The rights in one of the two companies are none; past the page
+            // too, and the other company is not named.
+            const alone = await doors(one);
+            delete alone.booked;
+            assert.deepEqual(alone, {
+              companies: '[]',
+              recent: '[]',
+              read: 'null',
+              document: '{"own":"from","undo":false}',
+              review: 'companyMove.unavailable',
+              hold: 'companyMove.unavailable',
+              begin: 'companyMove.unavailable',
+            });
+            await m.open(false);
+            const closed = await doors(person);
+            assert.deepEqual(
+              [closed.companies, closed.review, closed.hold, closed.begin],
+              [
+                '[]',
+                'companyMove.notOpen',
+                'companyMove.notOpen',
+                'companyMove.notOpen',
+              ],
+            );
+            await m.open();
+            // Costs read in one company only: no amount, on the document either.
+            const seen = await doors(half);
+            assert.match(seen.review!, /"withheld": ?true/u);
+            assert.doesNotMatch(seen.review!, /minor/u);
+            assert.match(seen.booked!, /"withheld": ?true/u);
+            assert.doesNotMatch(seen.booked!, /minor/u);
+            assert.match(human.booked!, /"minor": ?"-2450"/u);
+            const nobody = await doors(robot);
+            delete nobody.booked;
+            assert.deepEqual(nobody, {
               companies: '[]',
               recent: '[]',
               read: 'null',
