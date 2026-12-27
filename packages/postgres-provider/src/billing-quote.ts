@@ -43,6 +43,7 @@ import {
   BillingQuoteEvidenceSchema,
   BillingReviewRefusal,
   type BillingQuoteEvidence,
+  type FeeTurn,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   beforeTakeBack,
@@ -90,7 +91,6 @@ import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
   reviewArrearsCharges,
-  type FeeTurn,
 } from '../../domain/src/billing/arrears.js';
 import {
   withTrustedRequestCheck,

@@ -36,6 +36,7 @@ import {
   committedIntervalId,
   earlyHandOver,
   type BillingQuoteEvidence,
+  type FeeTurn,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   beforeTakeBack,
@@ -150,7 +151,6 @@ import {
   withoutTimelessDraft,
   type TimeBilled,
 } from './billing-with-time.js';
-import type { FeeTurn } from '../../domain/src/billing/arrears.js';
 import {
   billingPlanDigest,
   billingPlannedPrice,

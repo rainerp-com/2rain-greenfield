@@ -17,9 +17,11 @@ import {
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
-import type { BillingQuoteEvidence } from '../../canonical-model/src/billing-evidence.js';
+import type {
+  BillingQuoteEvidence,
+  FeeTurn,
+} from '../../canonical-model/src/billing-evidence.js';
 import { periodKind } from '../../canonical-model/src/billing-cover.js';
-import type { FeeTurn } from '../../domain/src/billing/arrears.js';
 import { upcomingCharge } from './billing-quote.js';
 
 /** What a press drafts of one period of a rule. */

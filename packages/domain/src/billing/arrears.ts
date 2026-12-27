@@ -10,6 +10,7 @@ import {
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
+  type FeeTurn,
 } from '../../../canonical-model/src/billing-evidence.js';
 import {
   engagementsWithUse,
@@ -63,13 +64,6 @@ import {
   withIssuedStart,
 } from '../../../canonical-model/src/billing-refusals.js';
 import { movedPeriodStart, movedTermPins } from './moved-start.js';
-
-/**
- * FEE-AT-28-1: what the bills of the time a fee belongs to say of it: the end
- * of the period it is billed with, or that it waits for the first of them.
- * Absent, a fee that goes with them is owed when its own service has ended.
- */
-export type FeeTurn = { readonly end: string } | 'waits';
 
 type ServiceSpan = Pick<
   BillingQuoteEvidence,

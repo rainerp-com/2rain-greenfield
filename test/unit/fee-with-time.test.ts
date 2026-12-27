@@ -11,16 +11,16 @@ import {
   BillingPlanSchema,
   billingReleaseTerms,
 } from '../../packages/canonical-model/src/billing.js';
-import type { BillingQuoteEvidence } from '../../packages/canonical-model/src/billing-evidence.js';
+import type {
+  BillingQuoteEvidence,
+  FeeTurn,
+} from '../../packages/canonical-model/src/billing-evidence.js';
 import {
   draftPriceRule,
   pricePlan,
   type PriceRuleChoice,
 } from '../../packages/customization/src/index.js';
-import {
-  reviewArrearsCharges,
-  type FeeTurn,
-} from '../../packages/domain/src/billing/arrears.js';
+import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import {
   feeTurn,

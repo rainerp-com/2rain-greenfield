@@ -202,6 +202,13 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;
 
+/**
+ * FEE-AT-28-1: what the bills of the time a fee belongs to say of it: the end
+ * of the period it is billed with, or that it waits for the first of them.
+ * Absent, a fee that goes with them is owed when its own service has ended.
+ */
+export type FeeTurn = { readonly end: string } | 'waits';
+
 /** EARLY-OUT-1: a hand-over before the agreed start, as the evidence of a
  * review carries it, and which of the two the charges count from; null when
  * it went out at the agreed start or later. */

@@ -5,6 +5,8 @@
   },
   "obligationKinds": [
     "authoredLanguage:$.billingPlans[].schedule.orWith",
-    "authoredLanguage:$.billingPlans[].schedule.orWith.$presence"
+    "authoredLanguage:$.billingPlans[].schedule.orWith.$presence",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.company.schedule.orWith",
+    "authoredLanguage:$.billingPlans[].bindings.rhythm.company.schedule.orWith.$presence"
   ]
 }
