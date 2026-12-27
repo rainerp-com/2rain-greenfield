@@ -1,5 +1,7 @@
 import {
-  WrittenLogicBlockSchema,
+  AuthoredLogicBlockSchema,
+  CalculationDefinitionSchema,
+  QueryDefinitionSchema,
   LOGIC_BLOCK_SCALAR_TYPES,
   type LogicBlockDefinition,
   type LogicBlockOutputPort,
@@ -31,6 +33,11 @@ export interface LogicBlockForm {
   readonly uses: string;
   /** CODE-SCREEN-1: the saved view it draws, as JSON (empty: it calculates). */
   readonly draws: string;
+  /**
+   * CODE-READ-1: what a query looks up, asks and gives, as JSON (empty: it is a
+   * calculation). The shape is `LooksUpSchema`.
+   */
+  readonly looksUp: string;
 }
 
 function portLines(
@@ -59,6 +66,7 @@ export function logicBlockForm(block: LogicBlockDefinition): LogicBlockForm {
       .join('\n'),
     uses: block.uses ? JSON.stringify(block.uses, null, 2) : '',
     draws: block.draws ? JSON.stringify(block.draws, null, 2) : '',
+    looksUp: block.looksUp ? JSON.stringify(block.looksUp, null, 2) : '',
   };
 }
 
@@ -152,7 +160,23 @@ export function logicBlockFromForm(
   | { readonly kind: 'saveLogicBlock'; readonly block: LogicBlockDefinition }
   | string {
   try {
-    const parsed = WrittenLogicBlockSchema.safeParse({
+    const lookUp = parseJson(
+      form.looksUp ?? '',
+      'looksUp',
+      'What it looks up: write one JSON object.',
+    );
+    const view = parseJson(
+      form.draws ?? '',
+      'draws',
+      'The view it draws: write it as JSON.',
+    );
+    const parsed = (
+      'looksUp' in lookUp
+        ? QueryDefinitionSchema
+        : 'draws' in view
+          ? AuthoredLogicBlockSchema
+          : CalculationDefinitionSchema
+    ).safeParse({
       logicBlockId: (form.id ?? '').trim(),
       label: form.label ?? '',
       description: form.description ?? '',
@@ -165,11 +189,8 @@ export function logicBlockFromForm(
         'uses',
         'Where it is used: write a JSON list of uses.',
       ),
-      ...parseJson(
-        form.draws ?? '',
-        'draws',
-        'The view it draws: write it as JSON.',
-      ),
+      ...view,
+      ...lookUp,
     });
     if (!parsed.success)
       return parsed.error.issues

@@ -233,7 +233,8 @@ export interface FrameRequest {
   readonly line: string;
   readonly title: string;
   readonly addresses: DrawingAddresses;
-  href(recordId: string): string;
+  /** Null: the row stands for no record this page can open. */
+  href(recordId: string): string | null;
 }
 
 /** The platform's style of the frame's page, ahead of the drawing's own. A
@@ -283,8 +284,10 @@ export function refusedFrame(
   request: FrameRequest,
   reason: DrawingRefusal,
 ): FrameAnswer {
-  const link = (href: string, words: string) =>
-    `<a href="${escapeHtml(href)}" target="_top">${escapeHtml(words)}</a>`;
+  const link = (href: string | null, words: string) =>
+    href === null
+      ? escapeHtml(words)
+      : `<a href="${escapeHtml(href)}" target="_top">${escapeHtml(words)}</a>`;
   const { handed, addresses } = request;
   const { columns = [] } = handed?.drawing ?? {};
   const table = handed?.rows.length
@@ -334,10 +337,20 @@ export function drawnFrame(
   request: FrameRequest & { readonly handed: DrawnRows },
   picture: Picture,
 ): FrameAnswer {
+  const opened = new Map(
+    request.handed.rows.flatMap(({ recordId }) => {
+      const href = request.href(recordId);
+      return href === null ? [] : [[recordId, href] as const];
+    }),
+  );
   const { html, css } = writePicture(
     picture,
-    new Map(request.handed.rows.map(({ recordId, name }) => [recordId, name])),
-    (recordId) => request.href(recordId),
+    new Map(
+      request.handed.rows
+        .filter(({ recordId }) => opened.has(recordId))
+        .map(({ recordId, name }) => [recordId, name]),
+    ),
+    (recordId) => opened.get(recordId)!,
   );
   const answer = frameDocument(request, `<div id="drawing">${html}</div>`, css);
   return Buffer.byteLength(answer.html) > PICTURE_LIMITS.sentBytes

@@ -265,9 +265,6 @@ const CALCULATION_PARTS = {
   inputs: portList(z.union([inputScalarPort, plainRowsPort])),
   outputs: portList(z.union([scalarPort, plainRowsPort])),
 };
-/** CODE-SCREEN-1: the form writes a calculation or a drawing. */
-const { inputs, outputs, draws } = EVERY_PART;
-const WRITTEN_PARTS = { inputs, outputs, draws };
 
 const blockSchema = (
   use: typeof LogicBlockUseSchema,
@@ -386,10 +383,17 @@ export const CalculationDefinitionSchema = blockSchema(
   // CODE-READ-1: nor does it know a query until its form is there (slice 4).
   CALCULATION_PARTS as unknown as typeof EVERY_PART,
 );
-/** What the Customize form writes: a calculation, or a drawing of a view. */
-export const WrittenLogicBlockSchema = blockSchema(
+/**
+ * CODE-READ-1: a company's own query, as its form and the assistant write one:
+ * what a calculation is, and what it looks up. A company rule is refused.
+ */
+export const QueryDefinitionSchema = blockSchema(
   CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
-  WRITTEN_PARTS as unknown as typeof EVERY_PART,
+).refine(({ looksUp }) => looksUp !== undefined, 'Say what it looks up.');
+/** What a person or the assistant writes: a calculation, a query or a drawing
+ * of a view, never a rule. */
+export const AuthoredLogicBlockSchema = blockSchema(
+  CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
 );
 export type LogicBlockDefinition = z.infer<typeof LogicBlockDefinitionSchema>;
 
@@ -405,6 +409,7 @@ export const isDrawing = (block: {
 
 /** Why a block is not a drawing as a whole, or has a part only one may have. */
 function drawingShapeProblem(block: {
+  readonly label: string;
   readonly inputs: readonly LogicBlockPort[];
   readonly outputs: readonly LogicBlockOutputPort[];
   readonly uses?: readonly LogicBlockUse[] | undefined;
@@ -419,6 +424,9 @@ function drawingShapeProblem(block: {
   if (block.uses) return 'a block either calculates or draws, never both';
   if (block.looksUp)
     return 'a drawing is handed the rows of its view; it looks nothing up';
+  // Its name stands between words of ours, and may not end them.
+  if (/[\r\n"“”„«»]/u.test(block.label))
+    return 'the name of a drawing has no quotation mark and one line';
   if (RECORD_ID.test(JSON.stringify(block)))
     return 'the ID of a record stands in it; the examples are invented, and a record comes with its row';
   if (block.outputs.length !== 1 || block.outputs[0]!.type !== 'picture')

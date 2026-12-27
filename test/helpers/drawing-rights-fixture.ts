@@ -1,10 +1,18 @@
 /** CODE-SCREEN-1: the shop of READ-SCOPE-1, with three of its views drawn. */
 import type { LogicBlockDefinition } from '../../packages/canonical-model/src/index.js';
+import { companyQueryColumnId } from '../../packages/canonical-model/src/index.js';
 import { firstPageChoices } from '../../packages/canonical-model/src/first-page.js';
 import { NS } from '../agent/agent-world.js';
+import {
+  coldKilns,
+  KILN,
+  listOverQuery,
+  TRADES,
+} from './company-query-fixture.js';
 import { startedDrawing } from './drawing-world.js';
 import {
   hide,
+  installed,
   JOB,
   MACHINE,
   ownJobs,
@@ -87,3 +95,41 @@ export async function releaseWithDrawings() {
     firstPage,
   );
 }
+
+/** CODE-READ-1 joined: a pottery's own query, a list of its rows, and a drawing
+ * of that list. The rows say which kiln each stands for. */
+export const KILNS_DRAWN = `${NS}:surface.cold_kilns_list`;
+export async function releaseWithDrawnQuery() {
+  const change = { kind: 'saveLogicBlock', block: coldKilns() };
+  const { authored, said } = shop(...TRADES, change);
+  if (said) throw new Error(said);
+  const listed = (now: Row): Row => {
+    const surface = listOverQuery(now, 'cold-kilns', 'kiln', 'days');
+    const list = surface.list as { columns: Row[] };
+    const [first] = list.columns;
+    list.columns.push({
+      ...first,
+      columnId: `${NS}:list_column.cold_kilns_3`,
+      field: companyQueryColumnId('cold-kilns', 'kiln'),
+      label: 'Kiln',
+      orderKey: 30,
+      priority: 2,
+      role: 'value',
+      sortable: false,
+    });
+    return { ...now, surfaces: [...(now.surfaces as Row[]), surface] };
+  };
+  const { block } = (await startedDrawing(
+    listed(authored),
+    KILNS_DRAWN,
+    'All',
+  )) as { block: LogicBlockDefinition };
+  return installed(
+    (now) => {
+      const next = listed(now);
+      return { ...next, logicBlocks: [...(next.logicBlocks as Row[]), block] };
+    },
+    [...TRADES, change],
+  );
+}
+export { KILN };

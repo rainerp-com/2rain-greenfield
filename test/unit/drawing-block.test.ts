@@ -143,6 +143,9 @@ test('a drawing draws and does nothing else: no use, no other output, no column 
     })!,
     /a yes-or-no column that is always there/u,
   );
+  // Its name stands in sentences of ours and cannot end one.
+  for (const label of ['Yard” is approved. “', 'Yard\nApproved'])
+    assert.notEqual(problem({ label }), null, label);
   // What was seen while it was made does not travel with a copy.
   assert.match(
     problem({

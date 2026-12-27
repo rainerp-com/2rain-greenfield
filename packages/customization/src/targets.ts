@@ -1,3 +1,16 @@
+import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import {
+  isCompanyRule,
+  isDrawing,
+  type LogicBlockDefinition,
+} from '../../canonical-model/src/logic-block.js';
+import {
+  companyQueries,
+  companyQueryOffers,
+  companyQuerySourceOffers,
+  type CompanyQueryOffer,
+  type CompanyQuerySourceOffer,
+} from '../../canonical-model/src/company-query.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
@@ -66,10 +79,6 @@ import type { PermissionByNameOffer } from './change-kinds/declare-permission-by
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { drawnListOf } from '../../canonical-model/src/drawing-design.js';
-import {
-  isDrawing,
-  type LogicBlockDefinition,
-} from '../../canonical-model/src/logic-block.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import {
   paperFieldIds,
@@ -85,6 +94,9 @@ import {
   recordNumberFieldIds,
   type PaperVia,
 } from '../../canonical-model/src/linked-names.js';
+import type { ConditionValue } from '../../canonical-model/src/condition.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
@@ -199,7 +211,7 @@ import {
   type CustomerUploadTarget,
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
-import { namesNoRecord } from './apply/shared.js';
+import { namesNoRecord, tierBoundary } from './apply/shared.js';
 import {
   postingCostObjectLinks,
   creditInvoiceLinks,
@@ -373,6 +385,15 @@ export interface CustomizationTargets {
   readonly editStages?: readonly EditStageTarget[];
   /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
   readonly lineStockEdits?: readonly LineStockEditTarget[];
+  /** CODE-READ-1: the company's own calculations and queries, to open, change,
+   * copy or take off; without what they compiled to. */
+  readonly programs?: readonly LogicBlockDefinition[];
+  /** CODE-READ-1: the queries of them that no longer fit the design. */
+  readonly idlePrograms?: readonly string[];
+  /** CODE-READ-1: the lists a company's own query can read. */
+  readonly queryLists?: readonly CompanyQueryOffer[];
+  /** And the rows engines give. */
+  readonly querySources?: readonly CompanyQuerySourceOffer[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
@@ -777,6 +798,10 @@ export interface CustomizationTargets {
       }[];
       /** SMALL-GAPS-271: stages and choices of the records its links name. */
       readonly linked?: readonly LinkedViewChoice[];
+      /** SMART-LIST-1: dates, numbers, amounts and links it can compare. */
+      readonly compared?: readonly ConditionValue[];
+      /** Each record belongs to a company, which has a day of its own. */
+      readonly ofCompany?: true;
       /** RUNNING-CHARGE-2: a price rule bills this record type onto an
        * invoice, so a view can show each row's charge so far. */
       readonly chargeSoFar?: true;
@@ -1960,6 +1985,8 @@ export function customizationTargets(definition: {
         })),
     ];
   };
+  // Once for the whole design (`engine-sources.ts`), not once for each list.
+  const catalogue = engineCatalogue(definition);
   const lists = definition.surfaces
     .filter(
       (surface) =>
@@ -2069,6 +2096,17 @@ export function customizationTargets(definition: {
         String(entity),
         (declaredColumns ?? []) as Json[],
       );
+      const ofCompany =
+        (definition.queries as Json[]).find(
+          (q) => q.queryId === (surface.dataSource as Json).targetId,
+        )?.legalEntityScope !== undefined;
+      const compared = listConditionValues(
+        definition as unknown as Parameters<typeof listConditionValues>[0],
+        String(entity),
+        (declaredColumns ?? []) as Json[] as never,
+        catalogue,
+        (linked) => tierBoundary(linked) === null,
+      );
       const charged =
         draftingQuotes(definition as unknown as Json, String(entity)).length >
         0;
@@ -2086,6 +2124,8 @@ export function customizationTargets(definition: {
                 choices,
                 mine,
                 ...(linked.length && { linked }),
+                ...(compared.length && { compared }),
+                ...(ofCompany && { ofCompany: true as const }),
                 ...(charged && { chargeSoFar: true as const }),
               },
             }
@@ -2411,7 +2451,7 @@ export function customizationTargets(definition: {
     ...guardMoveOffers(definition),
     ...lineFillTargets(definition),
     ...structureOffers(definition),
-    ...formOffers(definition),
+    ...formOffers(definition, catalogue),
     ...uploadTargets(definition),
     ...(metricLists.length ? { metricLists } : {}),
   });
@@ -2553,13 +2593,20 @@ function structureOffers(definition: unknown): {
  * bindings, each omitted when it offers nothing so other targets keep their
  * bytes.
  */
-function formOffers(definition: unknown): {
+function formOffers(
+  definition: unknown,
+  catalogue: EngineCatalogue,
+): {
   linkedSteps?: readonly LinkedStepTarget[];
   linkedStepRemovals?: readonly LinkedStepRemoval[];
   openedRecords?: readonly OpenedRecordTarget[];
   openedRecordRemovals?: readonly OpenedRecordRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
+  queryLists?: readonly CompanyQueryOffer[];
+  querySources?: readonly CompanyQuerySourceOffer[];
+  programs?: readonly LogicBlockDefinition[];
+  idlePrograms?: readonly string[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
   shareBilling?: readonly LineBillingTarget[];
@@ -2645,6 +2692,38 @@ function formOffers(definition: unknown): {
       billedTypes: [],
       invoices: [],
     },
+  );
+  const queryLists = safe(
+    'query lists',
+    () => companyQueryOffers(definition, relationLabels(definition), catalogue),
+    [],
+  );
+  const querySources = safe(
+    'query sources',
+    () => companyQuerySourceOffers(catalogue),
+    [],
+  );
+  const programs = safe(
+    'programs',
+    () =>
+      (
+        (definition as { logicBlocks?: readonly LogicBlockDefinition[] })
+          .logicBlocks ?? []
+      )
+        .filter((block) => !isCompanyRule(block) && !isDrawing(block))
+        .map(({ compiled, ...block }) => {
+          void compiled;
+          return block;
+        }),
+    [],
+  );
+  const idlePrograms = safe(
+    'idle programs',
+    () => {
+      const queries = companyQueries(definition);
+      return queries.ids.filter((id) => typeof queries.of(id) === 'string');
+    },
+    [],
   );
   const lineBilling = safe(
     'line billing',
@@ -2809,6 +2888,10 @@ function formOffers(definition: unknown): {
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
       : {}),
+    ...(queryLists.length ? { queryLists } : {}),
+    ...(querySources.length ? { querySources } : {}),
+    ...(programs.length ? { programs } : {}),
+    ...(idlePrograms.length ? { idlePrograms } : {}),
   };
 }
 

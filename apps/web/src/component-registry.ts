@@ -11,6 +11,7 @@ import {
   taxReasonRows,
   type TaxReasons,
 } from '../../../packages/canonical-model/src/tax-answer-words.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   LEAVE_EMPTY,
@@ -372,6 +373,7 @@ import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   isViewerBoundView,
+  hasCondition,
   linkedFilterWords,
   isViewerOperand,
   SavedDateTimeSchema,
@@ -490,6 +492,7 @@ import {
   type DeclaredListRowAction,
   type DeclaredListState,
   type FieldPresenter,
+  viewLinks,
 } from './list-declaration.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import { DRAWING } from './drawings.js';
@@ -1599,7 +1602,9 @@ function collectionSwitcher(context: SurfaceComponentContext) {
           !view.supply &&
           !view.band &&
           // SMALL-GAPS-271: these pages do not read linked records.
-          (s === list || !view.linked?.length);
+          (s === list || !view.linked?.length) &&
+          // SMART-LIST-1: nor do they compare values.
+          (s === list || !hasCondition(view));
         if (compatible) params.set('view', view.viewId);
         if (
           s.board &&
@@ -1792,6 +1797,7 @@ function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
   return (
     view.filters.length === 0 &&
     !view.linked?.length &&
+    !hasCondition(view) &&
     !view.open &&
     !view.before &&
     !view.band &&
@@ -1962,6 +1968,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ),
               except === true,
             ),
+          ...(context.surface.conditionWords && {
+            conditionWords: context.surface.conditionWords,
+          }),
           ...(data.declaredList.labelsWithheld
             ? { labelsWithheld: data.declaredList.labelsWithheld }
             : {}),
@@ -6523,7 +6532,13 @@ export function firstPageBody(
       case 'card':
         return [
           'tiles',
-          tile(part.key, part.label, part.href, part.value ?? 'Unavailable'),
+          tile(
+            part.key,
+            part.label,
+            part.href,
+            part.value ?? 'Unavailable',
+            part.note,
+          ),
         ];
       case 'late': {
         const { answer } = part;
@@ -10252,6 +10267,8 @@ export interface DeclaredListRenderInput {
     link: string,
     linked: NonNullable<SurfaceList['views'][number]['linked']>[number],
   ) => string;
+  /** SMART-LIST-1: the condition of each view that has one, in words. */
+  readonly conditionWords?: Readonly<Record<string, string>>;
   /** The label queries current policy withheld (SHARED-LISTS-2). */
   readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */
@@ -10351,17 +10368,19 @@ function withheldNamesNote(
   },
 ): string {
   const cut = refused
-    ? (list.views.find((saved) => saved.viewId === refused.state.viewId)
-        ?.linked ?? [])
+    ? viewLinks(
+        list,
+        list.views.find((saved) => saved.viewId === refused.state.viewId),
+      )
     : [];
   if (cut.length)
     return `<p class="muted" data-view-linked-withheld>${escapeHtml(
       `This view chooses its rows by ${[
         ...new Set(
           cut.map(
-            ({ relation }) =>
-              list.columns.find((column) => column.field === relation)?.label ??
-              'a linked record',
+            ({ relationId }) =>
+              list.columns.find((column) => column.field === relationId)
+                ?.label ?? 'a linked record',
           ),
         ),
       ].join(
@@ -10525,6 +10544,22 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         : '';
     })
     .join(' ');
+  // SMART-LIST-1: and one that goes by a condition.
+  const conditionWords =
+    activeView && input.conditionWords?.[activeView.viewId];
+  const comparedPins = conditionWords
+    ? `<span class="muted" data-view-conditions>${escapeHtml(
+        `This view keeps only records where ${conditionWords}.`,
+      )}</span>${
+        coverage.notCompared
+          ? ` <span class="muted" role="status" data-not-compared>${coverage.notCompared === 1 ? '1 is' : `${String(coverage.notCompared)} are`} in another currency and not compared.</span>`
+          : ''
+      }`
+    : '';
+  // CODE-READ-1: rows a company's program gave, perhaps from a part.
+  const programSaid = coverage.workedOut
+    ? `<p class="muted" role="status" data-worked-out-by>${escapeHtml(workedOutWords(coverage.workedOut))}</p>`
+    : '';
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -10616,12 +10651,14 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     (change) => `/?${declaredListParameters(state, base, change).toString()}`,
   );
   const notes =
+    programSaid ||
     viewerNotice ||
     linkedPins ||
+    comparedPins ||
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${programSaid}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
   const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(

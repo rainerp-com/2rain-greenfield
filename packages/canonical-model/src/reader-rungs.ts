@@ -109,6 +109,8 @@ import { LINE_MOVE_SURFACE_READER } from './line-move.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from './exchange-asks-schema.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { LINKED_VIEW_SURFACE_READER } from './linked-view-filter.js';
+import { VIEW_CONDITION_SURFACE_READER } from './list-conditions.js';
+import { SOURCE_LIST_SURFACE_READER } from './source-list.js';
 import {
   ORDERED_COST_SURFACE_READER,
   ORDERED_PARTS_SURFACE_READER,
@@ -489,6 +491,8 @@ export const SURFACE_READER_RUNGS = rungTable({
   BOARD_READER,
   BUYING_ORDER_SURFACE_READER,
   LINKED_VIEW_SURFACE_READER,
+  VIEW_CONDITION_SURFACE_READER,
+  SOURCE_LIST_SURFACE_READER,
   ORDERED_COST_SURFACE_READER,
   ORDERED_PARTS_SURFACE_READER,
   MADE_PLAN_SURFACE_READER,

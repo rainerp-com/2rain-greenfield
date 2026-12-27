@@ -146,7 +146,7 @@ export function readPort(
   }
 }
 
-function decimalText(units: number, places: number): string {
+export function decimalText(units: number, places: number): string {
   const negative = units < 0;
   const digits = String(Math.abs(units)).padStart(places + 1, '0');
   const whole = digits.slice(0, digits.length - places);

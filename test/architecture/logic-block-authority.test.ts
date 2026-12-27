@@ -152,7 +152,7 @@ test('a block runs only in the record save, before the write: never in the posti
       'grep',
       '-l',
       '-E',
-      'evaluateApprovedLogicBlock|applyLogicBlockUses|evaluateCompiledLogicBlock|runLogicBlockIsolate',
+      'evaluateApprovedLogicBlock|applyLogicBlockUses|evaluateCompiledLogicBlock|runLogicBlockIsolate|runCompanyCode',
       '--',
       'packages',
       'apps',
@@ -165,6 +165,9 @@ test('a block runs only in the record save, before the write: never in the posti
   assert.deepEqual(
     callers,
     [
+      // CODE-READ-1: and the file that answers a company's own query, which is
+      // handed what was read and reaches no database, gateway or kernel.
+      'packages/postgres-provider/src/company-query-run.ts',
       'packages/postgres-provider/src/company-rule-press.ts',
       'packages/postgres-provider/src/drawing-run.ts',
       'packages/postgres-provider/src/module-runtime-interpreter.ts',
@@ -205,6 +208,22 @@ test('a block runs only in the record save, before the write: never in the posti
       'node:crypto',
     ],
     'the file that asks a company rule reaches more than the rule',
+  );
+  assert.deepEqual(
+    [
+      ...new Set(
+        specifiers('packages/postgres-provider/src/company-query-run.ts'),
+      ),
+    ].sort(),
+    [
+      '../../canonical-model/src/company-code.js',
+      '../../canonical-model/src/company-query.js',
+      './logic-block-binding.js',
+      './logic-block-runtime.js',
+      '@north-star/canonical-model',
+      'node:crypto',
+    ],
+    'the file that answers a query reaches more than what it is handed',
   );
   for (const file of [
     'packages/postgres-provider/src/inventory-posting-service.ts',

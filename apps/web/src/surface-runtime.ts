@@ -1,3 +1,13 @@
+import {
+  workedOutWords,
+  type WorkedOutMark,
+} from '../../../packages/canonical-model/src/company-code.js';
+import type { ProvidedSource } from '../../../packages/canonical-model/src/engine-sources.js';
+import { hasSource } from '../../../packages/canonical-model/src/source-list.js';
+import { pinnedEngineEntries } from '../../../packages/runtime/src/engine-rests.js';
+import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
+import type { CompanyQueryPlan } from '../../../packages/canonical-model/src/company-query.js';
+import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -1443,6 +1453,19 @@ export interface StockTrackingScreens {
   ) => Promise<string | null>;
 }
 export interface SurfaceRuntimeGateways {
+  /** CODE-READ-1: a company's own queries, for one request of one person. The
+   * local demo only; closed in the real sign-in (ADR-0096, condition 10). */
+  readonly companyQueries?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+  ) => Promise<{
+    readonly planned: (
+      block: LogicBlockDefinition,
+    ) => CompanyQueryPlan | string;
+    readonly ask: (question: {
+      readonly plan: CompanyQueryPlan | string;
+      readonly company: string;
+    }) => Promise<CompanyAnswer>;
+  }>;
   /** SIGNIN-CARE-1: a journal's reversal still to post, and who waits for it. */
   readonly journalReversals?: JournalReversalsGateway;
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
@@ -3248,8 +3271,10 @@ async function renderSurfaceRuntimeWithDataInContext(
             ),
             drawing,
           ),
-          onlyOwn: await gateways.queryGateway.previewOwnRecordsOnly(
+          onlyOwn: await drawnFromOwnAlone(
             view,
+            gateways.queryGateway,
+            declaredList!.list,
             binding.query.queryId,
             legalEntitySelection,
           ),
@@ -5795,6 +5820,7 @@ async function declaredListData(
           ...(candidate.linked
             ? { linkedFilters: declaredLinkedFilters(list, candidate) }
             : {}),
+          ...(candidate.conditions ? { conditions: candidate.conditions } : {}),
         }));
         const args = argumentsFor(
           'count',
@@ -12125,6 +12151,7 @@ async function exportDeclaredList(
           ).data?.bindings.map((b) => b.fieldId),
         ),
         withheld.labels,
+        coverage.workedOut,
       ),
       contentType: 'text/csv; charset=utf-8' as const,
       fileName: exportFileName(surface.label, now),
@@ -12151,6 +12178,8 @@ async function drawnRecords(
   | {
       readonly records: readonly SemanticRecordDto[];
       readonly withoutLabels: ReadonlySet<string>;
+      /** The rows of a program of the company keep its mark. */
+      readonly workedOut: WorkedOutMark | undefined;
     }
   | { readonly refused: 'tooManyRows' | 'unreadable' }
 > {
@@ -12200,11 +12229,45 @@ async function drawnRecords(
     if (total > MOST_DRAWN_ROWS) return { refused: 'tooManyRows' };
     records.push(...result.records);
     if (records.length === total)
-      return { records, withoutLabels: withheld.labels };
+      return {
+        records,
+        withoutLabels: withheld.labels,
+        workedOut: result.listCoverage?.workedOut,
+      };
     // A page that brings nothing more would never end; a part is no whole.
     if (!result.records.length || records.length > total)
       return { refused: 'unreadable' };
   }
+}
+
+/** CODE-SCREEN-1: whether the rows are the person's own records alone. Rows an
+ * engine gives say so themselves, in their mark. */
+const drawnFromOwnAlone = async (
+  view: RuntimeViewContract.RequestRuntimeView,
+  queryGateway: SemanticQueryGateway,
+  list: SurfaceList,
+  queryId: string,
+  companies: readonly string[],
+): Promise<boolean> =>
+  !hasSource(list) &&
+  (await queryGateway.previewOwnRecordsOnly(view, queryId, companies));
+
+/** CODE-SCREEN-1: the record a row of an engine stands for, as it is written in
+ * the row; null where the row says none. */
+function recordOfSourceRow(
+  view: RuntimeViewContract.RequestRuntimeView,
+  sourceId: string,
+): (row: SemanticRecordDto) => { typeId: string; recordId: string } | null {
+  const columnId = pinnedEngineEntries<ProvidedSource>(
+    view,
+    'engineSources',
+  ).find((one) => one.sourceId === sourceId)?.standsFor?.columnId;
+  return ({ values }) => {
+    const [typeId, recordId] = String(
+      (columnId && values[columnId]) ?? '',
+    ).split(' ');
+    return typeId && recordId ? { typeId, recordId } : null;
+  };
 }
 
 /** CODE-SCREEN-1: the list a draft draws, in the company this person was in
@@ -12291,17 +12354,21 @@ async function drawingRows(
   if (!drawing)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const context = { view, legalEntitySelection: companies };
-  const detail = surfaces.find(
-    (surface) =>
-      surface.surfaceRole === 'record' &&
-      surface.lifecycle === 'active' &&
-      surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
-  );
-  const frame = {
+  const detailOf = (typeId: string) =>
+    surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, surface) === typeId,
+    );
+  const detail = detailOf(binding.query.sourceEntityId);
+  const frame: Omit<FrameRequest, 'handed'> = {
     line: drawingLine(
       drawing,
-      await gateways.queryGateway.previewOwnRecordsOnly(
+      await drawnFromOwnAlone(
         view,
+        gateways.queryGateway,
+        list,
         binding.query.queryId,
         companies,
       ),
@@ -12316,7 +12383,7 @@ async function drawingRows(
       surfaceHref(detail ?? selected, detail && recordId, false, context),
   };
   const answer = (
-    more: Pick<FrameRequest, 'handed' | 'refused'>,
+    more: Pick<FrameRequest, 'handed'> & Partial<FrameRequest>,
   ): SurfaceRuntimeResponse => ({
     statusCode: 200,
     html: '',
@@ -12356,7 +12423,29 @@ async function drawingRows(
       ? utcCivilDays(now, [0])
       : ((await gateways.companyCivilDays?.(view, company, now, [0])) ??
         utcCivilDays(now, [0]));
-  return answer({ handed: { drawing, today: days.get(0)!.day, rows } });
+  const handed = { drawing, today: days.get(0)!.day, rows };
+  if (!hasSource(list)) return answer({ handed });
+  // Rows an engine gives: each opens the record it stands for, and says no
+  // link where that is not among its columns.
+  const standsFor = recordOfSourceRow(view, list.source.sourceId);
+  const opens = new Map(
+    whole.records.map((row) => {
+      const record = standsFor(row);
+      const page = record && detailOf(record.typeId);
+      return [
+        row.recordId,
+        page ? surfaceHref(page, record.recordId, false, context) : null,
+      ];
+    }),
+  );
+  return answer({
+    handed,
+    href: (rowId) => opens.get(rowId) ?? null,
+    // A company's own query gave the rows: its mark stands with the picture.
+    ...(whole.workedOut && {
+      line: `${frame.line} ${workedOutWords(whole.workedOut)}`,
+    }),
+  });
 }
 
 /** Sent by the owned script only; a cross-site form cannot set a header. */
@@ -22124,6 +22213,7 @@ async function shownPart(
           label: card.label,
           href: card.href,
           value: card.value,
+          ...(card.note && { note: card.note }),
         }
       : null;
   }
@@ -22187,8 +22277,10 @@ async function shownPart(
         ? drawingStand(
             drawn,
             addresses,
-            await queryGateway.previewOwnRecordsOnly(
+            await drawnFromOwnAlone(
               view,
+              queryGateway,
+              list,
               binding.query.queryId,
               company ? [company] : [],
             ),
@@ -23061,7 +23153,7 @@ export async function withMergedNotice(
 }
 
 /** The companies this person may open; none when they may not list them. */
-async function openAccountsCompanies(
+export async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: SemanticQueryGateway,
 ): Promise<

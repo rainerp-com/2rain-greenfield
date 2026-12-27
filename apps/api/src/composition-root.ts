@@ -407,6 +407,8 @@ export async function startComposedApplication(
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           // CODE-SCREEN-1: no program of a company runs in the real sign-in.
           drawings: runtime.drawings,
+          // CODE-READ-1: a company's code runs beside no login of a customer.
+          companyQueries: (view) => runtime.companyQueries(view as never),
           repeatingJournals: runtime.repeatingJournals,
           paymentRun: runtime.paymentRun,
           // SHOP-PLAN-2: a work plan waits for its own review there.

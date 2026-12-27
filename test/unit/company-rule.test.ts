@@ -206,7 +206,7 @@ test('only a company rule is taken off this way, and never as part of a set', ()
           logicBlockId: missing,
         }) as { message?: string }
       ).message,
-      `There is no company rule or drawing ${missing}.`,
+      `There is no company rule, query or drawing ${missing}.`,
     );
   // A rule beside a calculation goes alone; the calculation stays.
   const left = outcome(calculation, cleaningRule(), takeOffCleaningRule);

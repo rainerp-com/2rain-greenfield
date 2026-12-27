@@ -31,6 +31,16 @@ import {
   linkedFilterWords,
   type LinkedViewFilter,
 } from '../../canonical-model/src/linked-view-filter.js';
+import {
+  engineCatalogue,
+  type EngineCatalogue,
+} from '../../canonical-model/src/engine-sources.js';
+import { conditionWords } from '../../canonical-model/src/condition.js';
+import type { BoundCondition } from '../../canonical-model/src/condition.js';
+import {
+  CONDITION_MEANING,
+  listConditionValues,
+} from '../../canonical-model/src/list-conditions.js';
 import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -173,6 +183,7 @@ import type {
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
+import { companyQueryLabels } from '../../canonical-model/src/company-query.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -1915,6 +1926,7 @@ export function renderReleaseDiff(input: {
           : `Removes workflow “${workflow.workflowId}”. Nothing starts it from now on.`,
       );
   }
+  const queryLabels = companyQueryLabels(to, relationLabels(to));
   lines.push(
     ...logicBlockReviewLines(
       from.logicBlocks,
@@ -1922,7 +1934,9 @@ export function renderReleaseDiff(input: {
       (id) => {
         const label: unknown =
           to.fields.find(({ fieldId }) => fieldId === id)?.label ??
-          to.entities.find(({ entityId }) => entityId === id)?.label;
+          to.entities.find(({ entityId }) => entityId === id)?.label ??
+          // CODE-READ-1: a query also names lists, links, choices and stages.
+          queryLabels(id);
         return typeof label === 'string' ? label : undefined;
       },
       to,
@@ -2843,6 +2857,7 @@ export function renderReleaseDiff(input: {
     }
   }
 
+  let catalogue: EngineCatalogue | undefined;
   for (const change of changed('surfaceDefinition')) {
     const before = from.surfaces.find((s) => s.surfaceId === change.subjectId);
     const after = to.surfaces.find((s) => s.surfaceId === change.subjectId);
@@ -3060,6 +3075,29 @@ export function renderReleaseDiff(input: {
             viewerOperandLabel(value) !== undefined
               ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
               : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
+          );
+        }
+        // SMART-LIST-1: by the values it compares.
+        if (view.conditions) {
+          const listed = String(
+            (
+              (to as unknown as { queries: Json[] }).queries.find(
+                (query) =>
+                  query.queryId === (after.dataSource as Json).targetId,
+              )?.sourceEntity as Json
+            ).targetId,
+          );
+          const values = listConditionValues(
+            to as never,
+            listed,
+            list!.columns as never,
+            (catalogue ??= engineCatalogue(to)),
+          );
+          lines.push(
+            `  It keeps only records where ${conditionWords(
+              (view.conditions as BoundCondition).where,
+              values,
+            )}. ${CONDITION_MEANING}`,
           );
         }
         // SMALL-GAPS-271: by the records its rows link to.

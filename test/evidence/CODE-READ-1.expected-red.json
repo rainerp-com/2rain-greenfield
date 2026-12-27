@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "CODE-READ-1",
+  "entries": [
+    {
+      "name": "company-query-hidden-field",
+      "claim": "A field kept from the person stops the query before it runs, also when it only narrows a read. The mutant reads on.",
+      "file": "packages/postgres-provider/src/company-query-read.ts",
+      "original": "if (named.some((fieldId) => kept.has(fieldId))) throw new NotShown();",
+      "replacement": "if (named.some((fieldId) => !fieldId && kept.has(fieldId))) throw new NotShown();",
+      "test": {
+        "files": ["test/postgres/company-query-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-query-own.test.ts",
+          "name": "who is kept to their own records gets no answer worked out from a part, unless the design says so",
+          "expected": "a hidden field told by what it narrows"
+        }
+      ]
+    },
+    {
+      "name": "company-query-handed-on",
+      "claim": "A column hands on its currency or unit and what its record is called; whoever may not have one of them gets no answer. The mutant asks only for the column itself.",
+      "file": "packages/canonical-model/src/company-query.ts",
+      "original": "return [one, ...columns.filter((column) => column.columnId === id)];",
+      "replacement": "return id === '' ? columns : [one];",
+      "test": {
+        "files": ["test/unit/company-query-design.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-query-design.test.ts",
+          "name": "a query reads an engine’s rows and figures as declared, and never another query",
+          "expected": "what a column hands on, its unit, rests on nothing"
+        }
+      ]
+    },
+    {
+      "name": "company-query-own-records",
+      "claim": "Who sees only their own records gets no answer worked out from a part. The mutant answers from it.",
+      "file": "packages/postgres-provider/src/company-query-read.ts",
+      "original": "if (!read.onlyOwn) throw new NotShown();",
+      "replacement": "if (!read.onlyOwn && !own) own = true;",
+      "test": {
+        "files": ["test/postgres/company-query-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-query-own.test.ts",
+          "name": "who is kept to their own records gets no answer worked out from a part, unless the design says so",
+          "expected": "worked out from a part"
+        }
+      ]
+    },
+    {
+      "name": "company-query-robot-answered",
+      "claim": "Only a person who asks is answered. The mutant answers AI employees and scheduled work with their own, wider, rights.",
+      "file": "packages/postgres-provider/src/company-query-read.ts",
+      "original": "if (agentDelegationOf(context) || standingAuthorityOf(context))",
+      "replacement": "if (agentDelegationOf(context) && standingAuthorityOf(context))",
+      "test": {
+        "files": ["test/unit/company-query-who.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-query-who.test.ts",
+          "name": "an AI employee, scheduled work and an automation are not",
+          "expected": "somebody who is no person was answered"
+        }
+      ]
+    },
+    {
+      "name": "company-query-beside-logins",
+      "claim": "No company’s program runs on the signed-in server before the process without logins is there. The mutant runs it.",
+      "file": "packages/postgres-provider/src/company-query-read.ts",
+      "original": "if (isStaffRequest(context)) return 'notHere';",
+      "replacement": "if (isStaffRequest(context) && !context.tenantId) return 'notHere';",
+      "test": {
+        "files": ["test/unit/company-query-who.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-query-who.test.ts",
+          "name": "on the signed-in server nobody is, until a process without logins runs the code",
+          "expected": "beside the logins of the signed-in server"
+        }
+      ]
+    },
+    {
+      "name": "company-query-forged-record",
+      "claim": "A record the program names must be one it was handed. The mutant takes any ID; a row opens a record of another company or one made up.",
+      "file": "packages/postgres-provider/src/company-query-run.ts",
+      "original": "if (!handle) return refuse('wrongAnswer');",
+      "replacement": "if (!handle) continue;",
+      "test": {
+        "files": ["test/unit/company-query.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-query.test.ts",
+          "name": "a record nobody handed in, a row twice, and too many rows are refused whole",
+          "expected": "a record made up"
+        }
+      ]
+    },
+    {
+      "name": "company-query-record-id-travels",
+      "claim": "No record’s ID stands in a query: it would travel to another company with a copy. The mutant accepts one.",
+      "file": "packages/canonical-model/src/company-code.ts",
+      "original": "if (RECORD_ID.test(JSON.stringify(block)))",
+      "replacement": "if (!block.logicBlockId && RECORD_ID.test(JSON.stringify(block)))",
+      "test": {
+        "files": ["test/unit/company-code.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-code.test.ts",
+          "name": "the ID of a record never stands in a query: it would travel with a copy",
+          "expected": "body"
+        }
+      ]
+    },
+    {
+      "name": "company-query-sets-a-price",
+      "claim": "What was read before a lock sets no field and proposes no step. The mutant lets a query do both.",
+      "file": "packages/canonical-model/src/company-code.ts",
+      "original": "  if (block.uses?.length)\n    return 'a program that looks up",
+      "replacement": "  if (block.uses && !block.uses.length)\n    return 'a program that looks up",
+      "test": {
+        "files": ["test/unit/company-code.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-code.test.ts",
+          "name": "a query says what fills every input, and what every column of its answer is",
+          "expected": "looking up and calculating at once"
+        }
+      ]
+    }
+  ]
+}

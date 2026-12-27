@@ -346,6 +346,15 @@ import {
   signedMovePreview,
 } from '../../../packages/customization/src/guard-move.js';
 import { noLongerWaitsWords } from '../../../packages/customization/src/signed-terms.js';
+import {
+  operandKey,
+  type ConditionValue,
+} from '../../../packages/canonical-model/src/condition.js';
+import {
+  CONDITION_ROWS,
+  conditionHows,
+  conditionOfRows,
+} from '../../../packages/customization/src/condition-draft.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
@@ -410,6 +419,9 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  /** CODE-READ-1: the company's own calculations and queries. */
+  readonly programs?: readonly LogicBlockDefinition[] | undefined;
+  readonly idlePrograms?: readonly string[] | undefined;
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly unpostedActions?: ServiceTargets['unpostedActions'];
@@ -575,6 +587,8 @@ interface CustomizationTargets {
         readonly label: string;
         readonly options: readonly { value: string; label: string }[];
       }[];
+      readonly compared?: readonly ConditionValue[];
+      readonly ofCompany?: true;
       readonly mine?: readonly {
         readonly field: string;
         readonly label: string;
@@ -728,6 +742,11 @@ import {
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import { drawingStart } from '../../../packages/customization/src/drawing-start.js';
 import {
+  COMPANY_CODE_WORDS,
+  type CompanyAnswer,
+} from '../../../packages/canonical-model/src/company-code.js';
+import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
+import {
   logicBlockForm,
   logicBlockFromForm,
   type LogicBlockForm,
@@ -878,6 +897,11 @@ export interface CustomizeScreenService {
     block: unknown,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockCheckView>;
+  /** CODE-READ-1: the query a recorded change holds. */
+  recordedQuery?(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockDefinition | null>;
 }
 
 const FIELD_ROWS = 6;
@@ -903,6 +927,9 @@ export async function renderCustomizeScreen(
   /** The runtime stylesheet's route, handed in by the app server. */
   stylesheetHref = '',
   actor?: TrustedRequestContext,
+  /** CODE-READ-1: a query's first rows, as the person looking at the form sees
+   * them now. They are drawn and kept nowhere. */
+  tryQuery?: QueryTrial,
 ): Promise<CustomizeScreenResponse> {
   const page = renderPage.bind(null, stylesheetHref);
   const drafted = renderDraft.bind(null, page, !service.review);
@@ -1110,8 +1137,44 @@ export async function renderCustomizeScreen(
               'This link is no longer available. Choose a linked record with stages.',
             );
       }
-      if (url.searchParams.get('logicBlock') !== null)
-        return page('Add a calculation', logicBlockEditor() + backLink());
+      // CODE-READ-1: whoever reviews a query sees their own first rows of it.
+      const recorded = url.searchParams.get('queryRows');
+      if (recorded && service.recordedQuery) {
+        const block = await service.recordedQuery(recorded, actor);
+        return page(
+          'First rows of a query',
+          pageHeading(block?.label ?? 'First rows of a query') +
+            (!block
+              ? trialRefused('This change holds no query, so it has no rows.')
+              : tryQuery
+                ? queryTrialRows(await tryQuery(block))
+                : trialRefused(
+                    'Trying a query with your records is not set up here.',
+                  )) +
+            backLink(),
+        );
+      }
+      const program = url.searchParams.get('logicBlock');
+      if (program !== null) {
+        const found = (await loadTargets()).programs?.find(
+          ({ logicBlockId }) => logicBlockId === program,
+        );
+        const copy = url.searchParams.get('copy') !== null;
+        return page(
+          found && !copy ? found.label : 'Add a calculation',
+          logicBlockEditor(
+            found
+              ? {
+                  ...logicBlockForm(found),
+                  ...(copy && {
+                    id: '',
+                    label: `${found.label} (copy)`.slice(0, 80),
+                  }),
+                }
+              : {},
+          ) + backLink(),
+        );
+      }
       // CODE-SCREEN-1: a drawing of a view, begun or changed in the same form.
       const drawn = url.searchParams.get('drawView');
       const changed = url.searchParams.get('changeDrawing');
@@ -1161,6 +1224,19 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // CODE-READ-1: a query is taken off as any change is made.
+        if (submission.kind === 'removeCompanyRule')
+          return drafted(
+            await service.draft(
+              {
+                kind: 'removeCompanyRule',
+                logicBlockId: String(submission.logicBlockId ?? ''),
+              },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         // SANDBOXED-LOGIC-1: a calculation; "Run examples" records nothing.
         if (submission.kind === 'saveLogicBlock') {
           const member = logicBlockFromForm(submission);
@@ -1169,15 +1245,30 @@ export async function renderCustomizeScreen(
               'Add a calculation',
               logicBlockEditor(submission, undefined, member) + backLink(),
             );
-          if (submission.intent === 'check') {
+          if (submission.intent === 'check' || submission.intent === 'try') {
             if (!service.checkLogicBlock)
               return failure('Running examples is not set up here.');
+            const check = await service.checkLogicBlock(member.block, actor);
+            const rows =
+              submission.intent === 'check'
+                ? ''
+                : !member.block.looksUp || !tryQuery
+                  ? trialRefused(
+                      member.block.looksUp
+                        ? 'Trying a query with your records is not set up here.'
+                        : 'A calculation looks nothing up, so it has no rows.',
+                    )
+                  : check.status !== 'passed' || !check.executable
+                    ? trialRefused('Its examples have to pass first.')
+                    : queryTrialRows(
+                        await tryQuery({
+                          ...member.block,
+                          compiled: { executable: check.executable },
+                        }),
+                      );
             return page(
               'Add a calculation',
-              logicBlockEditor(
-                submission,
-                await service.checkLogicBlock(member.block, actor),
-              ) + backLink(),
+              logicBlockEditor(submission, check, undefined, rows) + backLink(),
             );
           }
           return drafted(
@@ -3220,6 +3311,12 @@ async function overview(
           : patch.state === 'approved'
             ? button('activate', 'Activate', { patchId: patch.patchId })
             : '';
+      const rowsOf =
+        patch.kind === 'saveLogicBlock' &&
+        ['drafted', 'approved'].includes(patch.state) &&
+        service.recordedQuery
+          ? ` <a href="/?customize&amp;queryRows=${encodeURIComponent(patch.patchId)}">First rows, if it is a query</a>`
+          : '';
       return {
         attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
         cells: [
@@ -3237,7 +3334,7 @@ async function overview(
               ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
               : ''),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
-          action,
+          action + rowsOf,
         ],
       };
     });
@@ -3373,7 +3470,7 @@ function overviewGroups(
         calculatedDisplaySelector(targets),
         formulaSelector(targets.validationTargets),
         ratioSelector(targets),
-        logicBlockSelector(),
+        logicBlockSelector(targets),
         structureSelector(targets),
       ].join(''),
     },
@@ -4343,8 +4440,26 @@ function ratioTargets(targets: CustomizationTargets) {
 }
 
 /** SANDBOXED-LOGIC-1: the way into the calculation form. */
-function logicBlockSelector(): string {
-  return '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>';
+function logicBlockSelector({
+  programs = [],
+  idlePrograms = [],
+}: CustomizationTargets): string {
+  const own = programs
+    .map(({ logicBlockId, label, looksUp }) => {
+      const at = `/?customize&amp;logicBlock=${encodeURIComponent(logicBlockId)}`;
+      return `<li data-program="${escapeHtml(logicBlockId)}">${escapeHtml(label)} (${looksUp ? 'query' : 'calculation'})${idlePrograms.includes(logicBlockId) ? ` <strong data-program-idle>Idle: ${escapeHtml(COMPANY_CODE_WORDS.idle)}</strong>` : ''} <a href="${at}">Open</a> <a href="${at}&amp;copy">Copy</a>${
+        looksUp
+          ? ` <form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="removeCompanyRule"><input type="hidden" name="logicBlockId" value="${escapeHtml(logicBlockId)}"><button>Take off</button></form>`
+          : ''
+      }</li>`;
+    })
+    .join('');
+  return (
+    (own
+      ? `<section class="panel"><h4>Your calculations and queries</h4><ul>${own}</ul></section>`
+      : '') +
+    '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, or a question across your records that no list or report answers, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>'
+  );
 }
 
 function ratioSelector(targets: CustomizationTargets): string {
@@ -4687,12 +4802,105 @@ async function savedViewForm(
       return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except">all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
     })
     .join('');
+  const compared = conditionRows(view.compared ?? [], view.ofCompany === true);
   // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
   // charge so far.
   const charge = view.chargeSoFar
     ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
     : '';
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+}
+
+/**
+ * SMART-LIST-1: the rows in which a condition is said. What it can be asked of
+ * travels with the form, so that the draft needs no second read of the design.
+ */
+function conditionRows(
+  values: readonly ConditionValue[],
+  ofCompany: boolean,
+): string {
+  if (!values.length) return '';
+  const what = values
+    .map(
+      ({ operand, label }) =>
+        `<option value="${escapeHtml(operandKey(operand))}">${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  const how = conditionHows(values, ofCompany)
+    .map(([is, words]) => `<option value="${is}">${escapeHtml(words)}</option>`)
+    .join('');
+  const codes = [
+    ...new Set(
+      values.flatMap(({ currency }) =>
+        !currency
+          ? []
+          : currency.kind === 'fixed'
+            ? [currency.code]
+            : currency.codes,
+      ),
+    ),
+  ];
+  const choices = [
+    ...new Set([
+      ...values.flatMap(({ options = [] }) =>
+        options.map(({ label }) => label),
+      ),
+      ...(values.some(({ kind }) => kind === 'yesNo') ? ['Yes', 'No'] : []),
+    ]),
+  ];
+  const row = (n: number) => ({
+    cells: [
+      `<select name="view_test_${n}_of" aria-label="Condition ${n}: what"><option value="">Nothing</option>${what}</select>`,
+      `<select name="view_test_${n}_is" aria-label="Condition ${n}: how">${how}</select>`,
+      `<input name="view_test_${n}_a" maxlength="240" list="view-test-choices" aria-label="Condition ${n}: number, day or choice">`,
+      `<input name="view_test_${n}_b" maxlength="40" aria-label="Condition ${n}: up to">`,
+      ...(codes.length
+        ? [
+            `<select name="view_test_${n}_currency" aria-label="Condition ${n}: currency"><option value="">None</option>${codes.map((code) => `<option value="${escapeHtml(code)}">${escapeHtml(code)}</option>`).join('')}</select>`,
+          ]
+        : []),
+    ],
+  });
+  const table = (from: number, to: number) =>
+    customizeTable(
+      [
+        'What',
+        'How',
+        'Number, day or choice',
+        'Up to',
+        ...(codes.length ? ['Currency'] : []),
+      ],
+      Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
+    );
+  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p><input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="view-test-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="saved-view-match">Keep a record when</label> <select id="saved-view-match" name="view_match"><option value="all">all of these are true</option><option value="any">any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
+}
+
+/** The condition a form describes; Customize judges it. */
+function conditionFromForm(form: CustomizeScreenSubmission) {
+  const values = ((): readonly ConditionValue[] => {
+    try {
+      const said: unknown = JSON.parse(String(form.view_values ?? '[]'));
+      return Array.isArray(said) ? (said as ConditionValue[]) : [];
+    } catch {
+      return [];
+    }
+  })();
+  const condition = conditionOfRows(
+    Array.from({ length: CONDITION_ROWS }, (_, at) => {
+      const said = (part: string) =>
+        String(form[`view_test_${at + 1}_${part}`] ?? '').trim();
+      return {
+        of: said('of'),
+        is: said('is'),
+        a: said('a'),
+        b: said('b'),
+        currency: said('currency'),
+      };
+    }),
+    form.view_match === 'any' ? 'any' : 'all',
+    values,
+  );
+  return condition ? { conditions: condition } : {};
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -5162,6 +5370,7 @@ export function patchFromForm(
                 ? linkedFromForm(form, key.slice('view_linked:'.length), value)
                 : [],
         ),
+        ...conditionFromForm(form),
         ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };
     case 'arrangeLayout': {
@@ -9839,6 +10048,8 @@ export type LogicBlockCheckView =
   | {
       readonly status: 'passed' | 'failed';
       readonly examples: readonly LogicBlockExampleView[];
+      /** What the code compiled to; a trial with real rows runs it. */
+      readonly executable?: string;
     }
   | { readonly status: 'refused'; readonly message: string };
 
@@ -9852,7 +10063,65 @@ const EMPTY: LogicBlockForm = {
   examples: '',
   uses: '',
   draws: '',
+  looksUp: '',
 };
+
+/** CODE-READ-1: what a trial gives: rows as the person sees them, or why not. */
+export type QueryTrial = (block: LogicBlockDefinition) => Promise<{
+  readonly answer: CompanyAnswer;
+  /** The one company it was tried in, by name. */
+  readonly company: string;
+}>;
+const TRIAL_ROWS = 10;
+const trialRefused = (words: string) =>
+  `<section class="panel" aria-label="First rows" data-query-trial="refused"><p role="alert">${escapeHtml(words)}</p></section>`;
+/** The first ten rows, drawn by the platform. A record is a link by its name. */
+export function queryTrialRows({
+  answer,
+  company,
+}: Awaited<ReturnType<QueryTrial>>): string {
+  if (answer.outcome === 'refused') return trialRefused(answer.words);
+  const { columns, rows, about } = answer;
+  const cell = (
+    row: (typeof rows)[number],
+    { key, value }: (typeof columns)[number],
+  ): string => {
+    const one = row.values[key] ?? null;
+    if (one === null) return '';
+    if (value.kind === 'record')
+      return escapeHtml(row.titles[key] ?? 'A record without a name');
+    if (typeof one === 'boolean') return one ? 'Yes' : 'No';
+    const beside =
+      value.kind === 'money'
+        ? typeof value.currency === 'string'
+          ? value.currency
+          : row.values[value.currency.column]
+        : value.kind === 'quantity'
+          ? typeof value.unit === 'string'
+            ? value.unit
+            : row.values[value.unit.column]
+          : value.kind === 'count'
+            ? value.unit
+            : null;
+    return escapeHtml(
+      typeof beside === 'string'
+        ? value.kind === 'money'
+          ? `${beside} ${one}`
+          : `${one} ${beside}`
+        : one,
+    );
+  };
+  const table = rows.length
+    ? `<table><thead><tr>${columns.map(({ label }) => `<th>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows
+        .slice(0, TRIAL_ROWS)
+        .map(
+          (row) =>
+            `<tr>${columns.map((column) => `<td>${cell(row, column)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table>`
+    : '<p>No rows now.</p>';
+  return `<section class="panel" aria-label="First rows" data-query-trial="done"><p role="status">${rows.length > TRIAL_ROWS ? `The first ${String(TRIAL_ROWS)} of ${String(rows.length)} rows` : `${String(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`}, as you may see them in ${escapeHtml(company)}, as at ${escapeHtml(about.asAt.slice(11, 16))} UTC.${about.onlyOwn ? ' Only your own records.' : ''} They are shown here and kept nowhere; another person may see others.</p>${table}</section>`;
+}
 
 function results(check: LogicBlockCheckView): string {
   if (check.status === 'refused')
@@ -9874,16 +10143,17 @@ export function logicBlockEditor(
   form: Partial<LogicBlockForm> = {},
   check?: LogicBlockCheckView,
   problem?: string,
+  trial = '',
 ): string {
   const value = { ...EMPTY, ...form };
   const field = (name: keyof LogicBlockForm) => escapeHtml(value[name]);
   // CODE-SCREEN-1: the same form; a drawing says which view it draws.
   if (value.draws.trim()) return drawingEditor(field, check, problem);
-  return `<h1>Add a calculation</h1><p>A calculation the settings do not cover, written as a small piece of code with examples. It only reads the inputs you list and only returns the outputs you list; it cannot save, post or approve anything. Money is a whole number of the smallest unit (cents).</p>${
+  return `<h1>Add a calculation</h1><p>A calculation the settings do not cover, written as a small piece of code with examples. It only reads the inputs you list and only returns the outputs you list; it cannot save, post or approve anything. A query also says what it looks up, and gives rows to lists and reports. Money is a whole number of the smallest unit (cents).</p>${
     problem
       ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
       : ''
-  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+  }${check ? results(check) : ''}${trial}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><label>What it looks up (optional JSON, for a query: the lists it reads, with their columns and what narrows them; the questions it asks and how each starts; and what each column of its rows is. It reads as the person who asks, and changes nothing. Invent the examples: they are part of the design and travel with a copy.) <textarea name="looksUp" rows="8" spellcheck="false">${field('looksUp')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button name="intent" value="try">Try it with your records</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
 }
 
 function drawingEditor(

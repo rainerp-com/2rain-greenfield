@@ -1,3 +1,11 @@
+import type { LogicBlockOptions } from './logic-block-runtime.js';
+import { restsAsker } from '../../runtime/src/engine-rests.js';
+import { answerCompanyQueriesOf } from './company-query-source.js';
+import {
+  companyQueriesOf,
+  companyQueryDesign,
+  type CompanyQueryDesign,
+} from './company-query-read.js';
 import { customerDisclosePermission } from '../../canonical-model/src/document-template-schema.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
@@ -62,7 +70,9 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
+import './step-due-read.js';
 import { createStepLateGateway } from './step-late-read.js';
+import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
@@ -445,7 +455,11 @@ export function composeServingGateways(
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
+    let queries: CompanyQueryDesign | undefined;
     return Object.freeze({
+      /** CODE-READ-1: walked once for a release, when somebody first asks. */
+      companyQueries: () =>
+        (queries ??= companyQueryDesign(openAccounts().definition)),
       operationGateway: new SemanticOperationGateway(
         policy,
         interpreter,
@@ -828,6 +842,41 @@ export function composeServingGateways(
       },
       MODULE_RUNTIME_READ_ROLE,
     );
+  /** A page's queries live as long as its view: one person, one request. */
+  const queryPages = new WeakMap<object, ReturnType<typeof companyQueriesOf>>();
+  // The composition's word: the local demo holds no customer's login.
+  const companyCodeHere = options.localDemoIdentity === true;
+  /**
+   * CODE-READ-1: the company's own queries, for one request of one person. What
+   * a page asks through it is read and run once, and ends with the request.
+   */
+  const companyQueries = async (
+    view: Parameters<typeof companyQueriesOf>[0]['view'],
+    /** Test seam: replaces one isolated run. */
+    options: LogicBlockOptions = {},
+  ) => {
+    const known = options.execute ? undefined : queryPages.get(view);
+    if (known) return known;
+    const serving = await servingFor(view.release.releaseId);
+    const page = companyQueriesOf({
+      ...options,
+      pool: runtimePool,
+      view,
+      gateway: queryGateway,
+      design: serving.companyQueries(),
+      ask: (company) =>
+        restsAsker(
+          { gateway: queryGateway, policy: serving.policy },
+          view,
+          company,
+        ),
+      storage: () => serving.storageTarget,
+      here: companyCodeHere,
+    });
+    if (!options.execute) queryPages.set(view, page);
+    return page;
+  };
+  answerCompanyQueriesOf(queryGateway, companyQueries as never);
   // TIME-CLOCK (A1): the person's own clock. Its own entry point beside the
   // operation gateway, not a skip of the gateway's authorization.
   const timeClock = createTimeClockGateway({
@@ -854,6 +903,15 @@ export function composeServingGateways(
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // SMART-LIST-1: lists whose rows an engine gives.
+  queryGateway.listSourcesWith(
+    createSourceListReader({
+      pool: runtimePool,
+      queryGateway,
+      policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+      storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    }),
+  );
   const heldRoles = createHeldRolesGateway(runtimePool);
   const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
@@ -926,6 +984,7 @@ export function composeServingGateways(
   });
   return {
     companyCivilDays,
+    companyQueries,
     policy,
     timeClock,
     viewer,
@@ -963,6 +1022,7 @@ interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
+  readonly companyQueries: () => CompanyQueryDesign;
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
   readonly storageTarget: StorageTargetPayloadV1;
@@ -1139,6 +1199,7 @@ function viewReleaseId(view: unknown): string | null {
 export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   readonly #route: RouteServing;
   readonly #fallback: SemanticQueryGateway;
+  #sources: Parameters<SemanticQueryGateway['listSourcesWith']>[0] | undefined;
 
   constructor(route: RouteServing, policy: PostgresCurrentPolicyGateway) {
     super(policy);
@@ -1237,6 +1298,19 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   }
 
   // READ-SCOPE-1: the same.
+  // SMART-LIST-1: one reader for every release; it goes by the view it is given.
+  override listSourcesWith(
+    ...args: Parameters<SemanticQueryGateway['listSourcesWith']>
+  ): void {
+    this.#sources = args[0];
+  }
+
+  override async previewSourceColumns(
+    ...args: Parameters<SemanticQueryGateway['previewSourceColumns']>
+  ): ReturnType<SemanticQueryGateway['previewSourceColumns']> {
+    return (await this.#gateway(args[0])).previewSourceColumns(...args);
+  }
+
   override async previewOwnRecordsOnly(
     ...args: Parameters<SemanticQueryGateway['previewOwnRecordsOnly']>
   ): ReturnType<SemanticQueryGateway['previewOwnRecordsOnly']> {
@@ -1258,9 +1332,10 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   async #gateway(view: unknown): Promise<SemanticQueryGateway> {
     const releaseId = viewReleaseId(view);
     // A malformed view is refused by the gateway's own view assertion.
-    return releaseId
-      ? (await routed(this.#route(releaseId))).queryGateway
-      : this.#fallback;
+    if (!releaseId) return this.#fallback;
+    const { queryGateway } = await routed(this.#route(releaseId));
+    if (this.#sources) queryGateway.listSourcesWith(this.#sources);
+    return queryGateway;
   }
 }
 

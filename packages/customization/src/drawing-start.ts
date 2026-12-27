@@ -54,7 +54,9 @@ export function drawingStart(
     return { ...column, key, hidden: `${key}Hidden` };
   });
   const [title, ...others] = columns;
-  const name = `${view ? `${view.label}, ` : ''}${list.label}`.slice(0, 60);
+  const name = `${view ? `${view.label}, ` : ''}${list.label}`
+    .replace(/[\r\n"“”„«»]/gu, '')
+    .slice(0, 60);
   const row = (at: number) => ({
     [DRAWN_RECORD_COLUMN]: `row-${String(at)}`,
     ...Object.fromEntries(
@@ -117,6 +119,7 @@ export function drawingStart(
       `Nothing in it is shown to the person looking | ${JSON.stringify({ rows: [kept], today: '2030-01-15' })} | ${JSON.stringify({ drawing: { links: ['row-3'], texts: ['not shown'] } })}`,
     ].join('\n'),
     uses: '',
+    looksUp: '',
     draws: JSON.stringify(
       {
         surfaceId: list.surfaceId,

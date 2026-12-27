@@ -4,6 +4,8 @@ import test from 'node:test';
 
 import {
   CalculationDefinitionSchema,
+  COMPANY_ANSWER_KINDS,
+  givesWay,
   LogicBlockDefinitionSchema,
 } from '../../packages/canonical-model/src/index.js';
 import { checkLogicBlock } from '../../packages/postgres-provider/src/logic-block.js';
@@ -130,6 +132,29 @@ test('a query says what fills every input, and what every column of its answer i
   assert.equal(said(IDLE_LOADERS), 'accepted');
   for (const [what, path, value, reason] of cases)
     assert.match(said(withValue(path, value)), reason, what);
+});
+
+test('an answer of a kind no lane has opened, and rows handed in, are refused in words', () => {
+  assert.deepEqual(COMPANY_ANSWER_KINDS, ['rows', 'picture', 'proposals']);
+  for (const kind of COMPANY_ANSWER_KINDS) {
+    const answer = said(withValue('looksUp.gives.kind', kind));
+    if (kind === 'rows') assert.equal(answer, 'accepted');
+    else assert.match(answer, /expected \\?"rows/u, kind);
+  }
+  assert.match(
+    said(withValue('looksUp.reads.1.from', { kind: 'handed' })),
+    /is read from rows a view has read, which is not open yet/u,
+  );
+  // Nor can the rows, or who handed them, be named in a design.
+  assert.match(
+    said(withValue('looksUp.reads.1.from', { kind: 'handed', rows: [] })),
+    /Unrecognized key/u,
+  );
+});
+
+test('what gives way is said in one place, and a calculation does not', () => {
+  assert.equal(givesWay(IDLE_LOADERS), true);
+  assert.equal(givesWay({ ...RENTAL_CHARGE, looksUp: undefined }), false);
 });
 
 test('the reads of one run together hold at most 5000 rows', () => {

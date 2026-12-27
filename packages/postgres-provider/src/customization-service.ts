@@ -273,6 +273,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   changedLogicBlockIssues,
+  companyQueryIssues,
   logicBlockUseIssues,
   verifyLogicBlockInSandbox,
   withCompiledLogicBlock,
@@ -3509,6 +3510,35 @@ export class PostgresCustomizationService {
   }
 
   /**
+   * CODE-READ-1: the query of a change that is drafted or approved, as it is
+   * recorded, for whoever may open Customize to try with their own rows. Null:
+   * there is no such change, or it holds no query.
+   */
+  async recordedQuery(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockDefinition | null> {
+    const context = await this.#context(actor);
+    if (!/^[0-9a-f-]{36}$/u.test(patchId)) return null;
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) => {
+        const { rows } = await client.query<{ payload: Buffer }>(
+          'SELECT payload FROM platform.customization_patches WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3',
+          [context.tenantId, context.environmentId, patchId],
+        );
+        if (!rows[0]) return null;
+        const parsed = LogicBlockDefinitionSchema.safeParse(
+          (JSON.parse(rows[0].payload.toString('utf8')) as { block?: unknown })
+            .block,
+        );
+        return parsed.success && parsed.data.looksUp ? parsed.data : null;
+      },
+    );
+  }
+
+  /**
    * SANDBOXED-LOGIC-2: one calculation check in flight per person and
    * environment (each forks a 512 MB, 60 s child); a second press while one
    * runs is refused, not queued.
@@ -3843,6 +3873,18 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
         message: useIssues.join(' '),
+      };
+    const queryIssues = companyQueryIssues(
+      normalized,
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
+    );
+    if (queryIssues.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+        message: queryIssues.join(' '),
       };
     // BATCH-250A fix (review F1, ruling): a role written by this change, and
     // only by this change, must also view what it may change. Roles recorded
@@ -6106,6 +6148,17 @@ export class PostgresCustomizationService {
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
           useIssues.join(' '),
+        );
+      const queryIssues = companyQueryIssues(
+        parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+      );
+      if (queryIssues.length)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+          queryIssues.join(' '),
         );
       let binding = releaseDiffBinding(parent, candidate);
       // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is

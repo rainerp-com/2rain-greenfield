@@ -128,6 +128,7 @@ export const reachabilityProducers = [
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-happened.test.ts',
     'test/unit/engine-sources.test.ts',
+    'test/unit/view-conditions.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -379,6 +380,7 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/work-log-web.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/company-query-design.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -462,6 +464,7 @@ export const reachabilityProducers = [
     'test/unit/verification-leftovers.test.ts',
     'test/unit/work-plan-read.test.ts',
     'test/unit/drawing-block.test.ts',
+    'test/unit/company-query-screen.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -545,6 +548,7 @@ export const reachabilityProducers = [
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan.test.ts',
     'test/unit/picture.test.ts',
+    'test/unit/company-query-who.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -628,6 +632,7 @@ export const reachabilityProducers = [
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/company-code.test.ts',
+    'test/unit/company-query.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

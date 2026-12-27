@@ -43,6 +43,11 @@
  * 7. Whoever KEEPS an answer (a workflow's journal) keeps `about` with it,
  *    shows it only to a person who may read all of `about.restsOn`, replays it
  *    and never reads anew, and deletes its rows after `keptDays`.
+ * 8. Code that only shows something GIVES WAY (`givesWay`): it never stops an
+ *    upgrade, a publish or a page. Whether it fits is asked when it is drafted
+ *    and when it is approved; later it goes idle and Customize says so.
+ * 9. Rows, counts and sums of a program keep their mark (`WorkedOutMark`)
+ *    wherever they stand.
  */
 import { z } from 'zod';
 
@@ -101,6 +106,20 @@ export const COMPANY_CODE_PLACES = Object.freeze({
   serverMegabytes: 576,
 });
 
+/**
+ * Promise 8, in ONE place for queries, drawings and workflows: the parts of a
+ * saved program that say what it reads and where it is shown. An upgrade counts
+ * no ID under them as a conflict (`upgrade-replay.ts`), and a program that has
+ * one is left out when a release is admitted (`releaseLogicBlockIssues`). A lane
+ * that adds such a part names it here and nowhere else.
+ */
+export const GIVES_WAY_PARTS: readonly string[] = ['looksUp', 'draws'];
+export const givesWay = (program: object): boolean =>
+  GIVES_WAY_PARTS.some(
+    (part) =>
+      (program as Readonly<Record<string, unknown>>)[part] !== undefined,
+  );
+
 /** What a program may answer. Each kind has a check and limits of its own;
  * only `rows` is built, and the others are refused until their lane opens
  * them. */
@@ -121,7 +140,7 @@ const from = z.discriminatedUnion('kind', [
 ]);
 /** The kinds that are built; another is refused in words. Counting queries
  * (`aggregate`) are none of them: they join no snapshot. */
-export const OPEN_READS: ReadonlySet<string> = new Set(['records']);
+export const OPEN_READS: ReadonlySet<string> = new Set(['records', 'source']);
 export type LooksUpFrom = z.infer<typeof from>;
 
 /**
@@ -133,7 +152,8 @@ const column = z.union([
   z.strictObject({
     /** The column's key in the list the program is handed. */
     key,
-    /** A field of the record, a link of it, or a column of the source. */
+    /** A field of the record, a link of it, a figure an engine declares of it, or
+     * a column of the source. */
     of: canonicalId,
     /** A whole number of this many places: 12.50 with 2 is 1250. */
     decimals: decimals.optional(),
@@ -514,6 +534,25 @@ export interface CompanyAnswerAbout {
   /** Worked out from the reader's own records alone. */
   readonly onlyOwn: boolean;
 }
+/** What stays beside rows and figures of a program wherever they stand: a page,
+ * a card, a file. Without it a part would read as the whole. */
+export interface WorkedOutMark {
+  /** What the program is called. */
+  readonly by: string;
+  readonly asAt: string;
+  readonly onlyOwn?: true;
+}
+export const workedOutMark = ({
+  label,
+  asAt,
+  onlyOwn,
+}: CompanyAnswerAbout): WorkedOutMark => ({
+  by: label,
+  asAt,
+  ...(onlyOwn && { onlyOwn }),
+});
+export const workedOutWords = ({ by, asAt, onlyOwn }: WorkedOutMark): string =>
+  `${onlyOwn ? 'Only from the records that are your own. ' : ''}Worked out by “${by}”, a program of your company, as at ${asAt.slice(0, 10)} ${asAt.slice(11, 16)} UTC.`;
 /** Rows as they are handed on, by this program or by a view to a drawing. */
 export interface HandedRows {
   readonly complete: true;

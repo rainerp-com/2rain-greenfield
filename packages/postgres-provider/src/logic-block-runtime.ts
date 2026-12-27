@@ -5,15 +5,21 @@ import { Worker } from 'node:worker_threads';
 import {
   canonicalize,
   COMPANY_CODE_LIMITS,
+  COMPANY_CODE_PLACES,
+  givesWay,
+  isCompanyRule,
   isDrawing,
+  LOGIC_BLOCK_LIMITS,
   logicBlockExamplePassed,
   logicBlockShown,
-  LOGIC_BLOCK_LIMITS,
   logicBlockValuesProblem,
+  looksUp,
   PICTURE_LIMITS,
   projectLogicBlockInput,
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
+
+import { MOST_DRAWN_ROWS } from '../../runtime/src/drawings.js';
 
 /**
  * SANDBOXED-LOGIC-2: the serving-process half of a logic block. It runs an
@@ -42,51 +48,61 @@ export const LOGIC_BLOCK_INSTRUCTION_BUDGET = 128;
 export const LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES = 64 * 1024;
 const MAXIMUM_INPUT_BYTES = 128 * 1024;
 
-/** What one evaluation may use, by the kind of its program. */
-export interface LogicBlockBudget {
-  readonly instructions: number;
+/** What one evaluation may use. */
+export interface LogicBlockLimits {
+  readonly instructionBudget: number;
+  readonly wallMs: number;
+  readonly heapBytes: number;
   readonly inputBytes: number;
   readonly outputBytes: number;
-  /** A drawing tells its reader to narrow the view; a calculation cannot. */
-  readonly overSize: 'invalid-output' | 'too-large';
+  readonly rows: number;
   /** How deep plain values may be nested on their way out. */
   readonly depth: number;
-  readonly heapBytes: number;
-  /** The engine's whole fixed memory, in pages of 64 KiB. */
-  readonly memoryPages: number;
-  readonly wallMs: number;
-  readonly rows: number;
 }
-export const CALCULATION_BUDGET: LogicBlockBudget = Object.freeze({
-  instructions: LOGIC_BLOCK_INSTRUCTION_BUDGET,
+export const CALCULATION_LIMITS: LogicBlockLimits = Object.freeze({
+  instructionBudget: LOGIC_BLOCK_INSTRUCTION_BUDGET,
+  wallMs: 1_000,
+  heapBytes: 4 * 1024 * 1024,
   inputBytes: MAXIMUM_INPUT_BYTES,
   outputBytes: LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES,
-  overSize: 'invalid-output',
-  depth: 8,
-  heapBytes: 4 * 1024 * 1024,
-  memoryPages: 256,
-  wallMs: 1_000,
   rows: LOGIC_BLOCK_LIMITS.rows,
+  depth: 8,
 });
 /**
- * CODE-SCREEN-1: a drawing reads up to 500 rows and gives back a picture. It
- * runs for a page a person opens and never inside a write, so it may take more
- * of everything than a calculation on a save, within the same walls and the
- * figures of the one contract for a company's programs (`company-code.ts`).
+ * CODE-READ-1: a company's own query is handed up to 5,000 rows, so it gets
+ * more room than a calculation on one save: the same engine and the same walls,
+ * inside the same fixed 16 MiB of the isolate. It holds no lock and no
+ * connection while it runs.
  */
-export const DRAWN_ROWS = 500;
-export const DRAWING_BUDGET: LogicBlockBudget = Object.freeze({
-  instructions: COMPANY_CODE_LIMITS.ticks,
+export const COMPANY_QUERY_LIMITS: LogicBlockLimits = Object.freeze({
+  instructionBudget: COMPANY_CODE_LIMITS.ticks,
+  wallMs: COMPANY_CODE_LIMITS.runMs,
+  heapBytes: COMPANY_CODE_LIMITS.heapBytes,
   inputBytes: COMPANY_CODE_LIMITS.inputBytes,
+  outputBytes: COMPANY_CODE_LIMITS.outputBytes,
+  rows: COMPANY_CODE_LIMITS.rowsOfARead,
+  depth: 8,
+});
+/** CODE-SCREEN-1: a drawing gets the rows of one view and gives back a picture,
+ * within the same figures. Its reader is told to narrow the view. */
+export const DRAWING_LIMITS: LogicBlockLimits = Object.freeze({
+  ...COMPANY_QUERY_LIMITS,
   outputBytes: PICTURE_LIMITS.bytes,
-  overSize: 'too-large',
+  rows: MOST_DRAWN_ROWS,
   // An element and its list of children are two levels.
   depth: 2 * PICTURE_LIMITS.depth + 4,
-  heapBytes: COMPANY_CODE_LIMITS.heapBytes,
-  memoryPages: 256,
-  wallMs: COMPANY_CODE_LIMITS.runMs,
-  rows: DRAWN_ROWS,
 });
+/** The kind of the block alone decides its limits, wherever it runs: its
+ * examples at drafting, at approval and at release, and the run itself. */
+export const logicBlockLimits = (block: {
+  readonly looksUp?: unknown;
+  readonly draws?: LogicBlockDefinition['draws'];
+}): LogicBlockLimits =>
+  looksUp(block)
+    ? COMPANY_QUERY_LIMITS
+    : isDrawing(block)
+      ? DRAWING_LIMITS
+      : CALCULATION_LIMITS;
 
 export type LogicBlockRun =
   | { readonly kind: 'done'; readonly output: string }
@@ -94,7 +110,7 @@ export type LogicBlockRun =
       readonly kind:
         | 'execution-failed'
         | 'invalid-output'
-        /** Plain values, and more of them than it may give. */
+        /** Plain values, but more of them than may leave the isolate. */
         | 'too-large'
         | 'cpu-limit'
         | 'time-limit'
@@ -105,7 +121,6 @@ export type LogicBlockRun =
 export type LogicBlockExecutor = (
   executable: string,
   input: string,
-  options?: { readonly budget?: LogicBlockBudget },
 ) => Promise<LogicBlockRun>;
 
 export interface LogicBlockOptions {
@@ -118,15 +133,26 @@ export async function runLogicBlockIsolate(
   executable: string,
   input: string,
   options: {
-    readonly budget?: LogicBlockBudget;
+    readonly rows?: number;
+    readonly depth?: number;
     readonly instructionBudget?: number;
     readonly wallMs?: number;
+    readonly heapBytes?: number;
+    readonly inputBytes?: number;
+    readonly outputBytes?: number;
     /** Test seam: the engine module the worker loads. */
     readonly engine?: string;
   } = {},
 ): Promise<LogicBlockRun> {
-  const { budget = CALCULATION_BUDGET } = options;
-  if (Buffer.byteLength(input) > budget.inputBytes)
+  const maximumOutputBytes =
+    options.outputBytes ?? CALCULATION_LIMITS.outputBytes;
+  // Whoever states the limit is told when it was passed.
+  const overSize =
+    options.outputBytes === undefined ? 'invalid-output' : 'too-large';
+  if (
+    Buffer.byteLength(input) >
+    (options.inputBytes ?? CALCULATION_LIMITS.inputBytes)
+  )
     throw new Error('Logic block input exceeds the byte limit');
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
   const worker = new Worker(
@@ -136,7 +162,8 @@ export async function runLogicBlockIsolate(
       execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 32, stackSizeMb: 2 },
       workerData: {
-        instructionBudget: options.instructionBudget ?? budget.instructions,
+        instructionBudget:
+          options.instructionBudget ?? CALCULATION_LIMITS.instructionBudget,
         engine:
           options.engine ??
           (typeof import.meta.resolve === 'function'
@@ -146,11 +173,10 @@ export async function runLogicBlockIsolate(
               ).href),
         executable,
         input,
-        maximumOutputBytes: budget.outputBytes,
-        overSize: budget.overSize,
-        maximumDepth: budget.depth,
-        heapBytes: budget.heapBytes,
-        memoryPages: budget.memoryPages,
+        heapBytes: options.heapBytes ?? CALCULATION_LIMITS.heapBytes,
+        maximumOutputBytes,
+        overSize,
+        maximumDepth: options.depth ?? CALCULATION_LIMITS.depth,
       },
     },
   );
@@ -171,15 +197,15 @@ export async function runLogicBlockIsolate(
             // if the engine itself ever fails to.
             watchdog = setTimeout(
               () => resolve({ kind: 'time-limit' }),
-              options.wallMs ?? budget.wallMs,
+              options.wallMs ?? CALCULATION_LIMITS.wallMs,
             );
           } else if (message.kind === 'outcome' && watchdog) {
             const run = JSON.parse(message.outcome) as LogicBlockRun;
             // SANDBOXED-LOGIC-2: the output limit counts UTF-8 bytes.
             resolve(
               run.kind === 'done' &&
-                Buffer.byteLength(run.output) > budget.outputBytes
-                ? { kind: budget.overSize }
+                Buffer.byteLength(run.output) > maximumOutputBytes
+                ? { kind: overSize }
                 : run,
             );
           } else {
@@ -206,8 +232,35 @@ export async function runLogicBlockIsolate(
   }
 }
 
-export const LOGIC_BLOCK_GAVE_TOO_MUCH =
-  'The calculation returned more than it may.';
+export type CompanyProgramKind = 'calculation' | 'rule' | 'query' | 'drawing';
+/**
+ * The ONE place where a company's program is run, whatever kind it is
+ * (ADR-0096, condition 10; ADR-0073 "Pure compute while a person waits"). Today
+ * it is a worker thread of this process. The process that holds no login takes
+ * its place here and nowhere else.
+ */
+export function runCompanyCode(
+  kind: CompanyProgramKind,
+  program: string,
+  input: string,
+  limits: LogicBlockLimits,
+): Promise<LogicBlockRun> {
+  void kind;
+  return runLogicBlockIsolate(program, input, limits);
+}
+const programKind = (block: {
+  readonly looksUp?: unknown;
+  readonly uses?: LogicBlockDefinition['uses'];
+  readonly draws?: LogicBlockDefinition['draws'];
+}): CompanyProgramKind =>
+  looksUp(block)
+    ? 'query'
+    : isDrawing(block)
+      ? 'drawing'
+      : isCompanyRule(block)
+        ? 'rule'
+        : 'calculation';
+
 export type LogicBlockRefusalCode =
   | 'LOGIC_BLOCK_BUSY'
   | 'LOGIC_BLOCK_COMPILE_REFUSED'
@@ -215,6 +268,7 @@ export type LogicBlockRefusalCode =
   | 'LOGIC_BLOCK_EXECUTION_FAILED'
   | 'LOGIC_BLOCK_NOT_STARTED'
   | 'LOGIC_BLOCK_OUTPUT_INVALID'
+  | 'LOGIC_BLOCK_OUTPUT_TOO_LARGE'
   | 'LOGIC_BLOCK_LIMIT_EXCEEDED'
   | 'LOGIC_BLOCK_NONDETERMINISTIC';
 
@@ -245,17 +299,20 @@ export function deepFreezeLogicBlockValue<T>(value: T): T {
 }
 
 export async function evaluateCompiledLogicBlock(
-  block: Pick<LogicBlockDefinition, 'inputs' | 'outputs' | 'draws'>,
+  block: Pick<
+    LogicBlockDefinition,
+    'inputs' | 'outputs' | 'looksUp' | 'uses' | 'draws'
+  >,
   executable: string,
   readable: Readonly<Record<string, unknown>>,
   options: LogicBlockOptions,
 ): Promise<LogicBlockEvaluation> {
-  const budget = block.draws ? DRAWING_BUDGET : CALCULATION_BUDGET;
+  const limits = logicBlockLimits(block);
   const input = projectLogicBlockInput(block.inputs, readable);
   const inputProblem = logicBlockValuesProblem(
     block.inputs,
     input,
-    budget.rows,
+    limits.rows,
   );
   if (inputProblem)
     return refusedLogicBlock(
@@ -263,28 +320,32 @@ export async function evaluateCompiledLogicBlock(
       `Input ${inputProblem}.`,
     );
   const encoded = canonicalize(input);
-  if (Buffer.byteLength(encoded) > budget.inputBytes)
+  if (Buffer.byteLength(encoded) > limits.inputBytes)
     return refusedLogicBlock(
       'LOGIC_BLOCK_INPUT_INVALID',
       'The input is larger than a calculation may read.',
     );
-  const execute = options.execute ?? runLogicBlockIsolate;
+  const execute: LogicBlockExecutor =
+    options.execute ??
+    ((program, given) =>
+      runCompanyCode(programKind(block), program, given, limits));
   // Same inputs, same outputs: every evaluation is repeated in a fresh
   // isolate and the two canonical outputs must be identical.
-  const first = await execute(executable, encoded, { budget });
-  const second = await execute(executable, encoded, { budget });
+  const first = await execute(executable, encoded);
+  const second = await execute(executable, encoded);
   for (const run of [first, second]) {
     if (run.kind === 'cpu-limit' || run.kind === 'time-limit')
       return refusedLogicBlock(
         'LOGIC_BLOCK_LIMIT_EXCEEDED',
         'The calculation ran longer than allowed and was stopped.',
       );
-    if (run.kind === 'too-large')
+    // A calculation keeps the one refusal it always had for both.
+    if (run.kind === 'too-large' && givesWay(block))
       return refusedLogicBlock(
-        'LOGIC_BLOCK_OUTPUT_INVALID',
-        LOGIC_BLOCK_GAVE_TOO_MUCH,
+        'LOGIC_BLOCK_OUTPUT_TOO_LARGE',
+        'The program returned more than it may.',
       );
-    if (run.kind === 'invalid-output')
+    if (run.kind === 'invalid-output' || run.kind === 'too-large')
       return refusedLogicBlock(
         'LOGIC_BLOCK_OUTPUT_INVALID',
         'The calculation returned something other than plain values.',
@@ -307,7 +368,11 @@ export async function evaluateCompiledLogicBlock(
       'The calculation gave different results for the same inputs.',
     );
   const output: unknown = JSON.parse(first.output);
-  const outputProblem = logicBlockValuesProblem(block.outputs, output);
+  const outputProblem = logicBlockValuesProblem(
+    block.outputs,
+    output,
+    limits.rows,
+  );
   if (outputProblem)
     return refusedLogicBlock(
       'LOGIC_BLOCK_OUTPUT_INVALID',
@@ -342,13 +407,47 @@ export const LOGIC_BLOCK_EVALUATION_LIMITS = Object.freeze({
 
 interface SlotWaiter {
   readonly tenant: string;
+  readonly person: string | undefined;
   readonly grant: () => void;
 }
+
+/**
+ * CODE-READ-1 (security read, 6): ONE ceiling of the server over calculations,
+ * rules and queries together, so that three sets of places do not add up. An
+ * isolate takes its fixed memory and its thread's heap.
+ */
+export class IsolateCeiling {
+  readonly #sets = new Set<() => void>();
+  #running = 0;
+  constructor(readonly most: number) {}
+  join(wake: () => void): void {
+    this.#sets.add(wake);
+  }
+  /** `spare`: places this set leaves to the others. */
+  room(spare: number): boolean {
+    return this.#running + spare < this.most;
+  }
+  take(): void {
+    this.#running += 1;
+  }
+  leave(): void {
+    this.#running -= 1;
+    for (const wake of this.#sets) wake();
+  }
+}
+export const ISOLATE_CEILING = new IsolateCeiling(
+  Math.floor(
+    COMPANY_CODE_PLACES.serverMegabytes / COMPANY_CODE_PLACES.megabytes,
+  ),
+);
 
 export class LogicBlockEvaluationSlots {
   readonly #active = new Map<string, number>();
   readonly #waiters: SlotWaiter[] = [];
   #total = 0;
+  /** When a waiting customer was last served, by turn. */
+  readonly #served = new Map<string, number>();
+  #turn = 0;
 
   constructor(
     readonly limits: {
@@ -356,8 +455,13 @@ export class LogicBlockEvaluationSlots {
       readonly process: number;
       readonly waiting: number;
       readonly waitMs: number;
+      /** Places under the ceiling this set never takes. */
+      readonly spare?: number;
     } = LOGIC_BLOCK_EVALUATION_LIMITS,
-  ) {}
+    readonly ceiling?: IsolateCeiling,
+  ) {
+    ceiling?.join(() => this.#wake());
+  }
 
   /** Evaluations of `tenant` running now (test seam and diagnostics). */
   active(tenant: string): number {
@@ -367,13 +471,33 @@ export class LogicBlockEvaluationSlots {
   #free(tenant: string): boolean {
     return (
       this.#total < this.limits.process &&
-      this.active(tenant) < this.limits.perTenant
+      this.active(tenant) < this.limits.perTenant &&
+      (this.ceiling?.room(this.limits.spare ?? 0) ?? true)
     );
+  }
+
+  /** By turns between customers: who was served longest ago comes first. */
+  #wake(): void {
+    const next = this.#waiters
+      .filter(({ tenant }) => this.#free(tenant))
+      .sort(
+        (a, b) =>
+          (this.#served.get(a.tenant) ?? 0) - (this.#served.get(b.tenant) ?? 0),
+      )[0];
+    if (!next) return;
+    this.#waiters.splice(this.#waiters.indexOf(next), 1);
+    next.grant();
   }
 
   #take(tenant: string): () => void {
     this.#total += 1;
     this.#active.set(tenant, this.active(tenant) + 1);
+    this.ceiling?.take();
+    this.#served.delete(tenant);
+    this.#served.set(tenant, (this.#turn += 1));
+    // Only the order of the latest matters; the map does not grow for ever.
+    if (this.#served.size > 1_000)
+      this.#served.delete(this.#served.keys().next().value!);
     let released = false;
     return () => {
       if (released) return;
@@ -382,25 +506,29 @@ export class LogicBlockEvaluationSlots {
       const left = this.active(tenant) - 1;
       if (left) this.#active.set(tenant, left);
       else this.#active.delete(tenant);
-      const next = this.#waiters.findIndex((w) => this.#free(w.tenant));
-      if (next >= 0) this.#waiters.splice(next, 1)[0]!.grant();
+      if (this.ceiling) this.ceiling.leave();
+      else this.#wake();
     };
   }
 
   /** A release function, or null when no slot came free in time. */
-  acquire(tenant: string): Promise<(() => void) | null> {
+  acquire(tenant: string, person?: string): Promise<(() => void) | null> {
     // Another tenant's waiter blocked only by its own cap does not hold this
     // one back; one of the same tenant goes first.
     if (this.#free(tenant) && !this.#waiters.some((w) => w.tenant === tenant))
       return Promise.resolve(this.#take(tenant));
     if (
       this.#waiters.filter((w) => w.tenant === tenant).length >=
-      this.limits.waiting
+        this.limits.waiting ||
+      // One person never fills the places where their colleagues wait.
+      (person !== undefined &&
+        this.#waiters.some((w) => w.tenant === tenant && w.person === person))
     )
       return Promise.resolve(null);
     return new Promise((resolve) => {
       const waiter: SlotWaiter = {
         tenant,
+        person,
         grant: () => {
           clearTimeout(timer);
           resolve(this.#take(tenant));
@@ -417,7 +545,10 @@ export class LogicBlockEvaluationSlots {
 }
 
 /** The serving process's one set of slots. */
-export const LOGIC_BLOCK_EVALUATION_SLOTS = new LogicBlockEvaluationSlots();
+export const LOGIC_BLOCK_EVALUATION_SLOTS = new LogicBlockEvaluationSlots(
+  LOGIC_BLOCK_EVALUATION_LIMITS,
+  ISOLATE_CEILING,
+);
 
 /**
  * Evaluate an approved block in the serving process: only the executable the
@@ -428,7 +559,7 @@ export const LOGIC_BLOCK_EVALUATION_SLOTS = new LogicBlockEvaluationSlots();
 export async function evaluateApprovedLogicBlock(
   block: Pick<
     LogicBlockDefinition,
-    'inputs' | 'outputs' | 'compiled' | 'draws'
+    'inputs' | 'outputs' | 'compiled' | 'looksUp' | 'uses' | 'draws'
   >,
   readable: Readonly<Record<string, unknown>>,
   options: LogicBlockOptions & {
@@ -470,9 +601,13 @@ export async function evaluateApprovedLogicBlock(
  * program the serving process will run (never the compiler). The issues are
  * empty when every example returns exactly its declared output; a release
  * with any issue is not admitted, so a block that fails its own examples can
- * never go live, however it got there. CODE-SCREEN-1: a drawing is left out.
- * It is proved when it is drafted and approved and checked at every run, and
- * what it may hold no more only makes it idle: a picture stops no release.
+ * never go live, however it got there.
+ *
+ * One that gives way is left out (CODE-READ-1, CODE-SCREEN-1): it decides nothing that is saved,
+ * and an example that passes the time limit on a busy server must not stop a
+ * change to something else. A new or changed one is proved when it is drafted and
+ * when it is approved (`changedLogicBlockIssues`). The staff worker proves none:
+ * it must, before `saveLogicBlock` leaves `STAFF_KINDS_NEVER_OPENED`.
  */
 export async function releaseLogicBlockIssues(
   definition: object,
@@ -483,7 +618,7 @@ export async function releaseLogicBlockIssues(
       ? (definition.logicBlocks as readonly LogicBlockDefinition[] | undefined)
       : undefined) ?? [];
   const issues: string[] = [];
-  for (const block of blocks.filter((one) => !isDrawing(one)))
+  for (const block of blocks.filter((one) => !givesWay(one)))
     for (const example of block.examples) {
       const evaluation = await evaluateApprovedLogicBlock(
         block,
