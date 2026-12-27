@@ -9,6 +9,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { engineGrantsForDefinition } from '../../packages/canonical-model/src/capability-engine-grants.js';
+import {
+  roleChoiceGrants,
+  type RoleChoice,
+} from '../../packages/canonical-model/src/role-choices.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, type DemoActor } from '../agent/agent-world.js';
 import { outcome } from './billing-drafts-world.js';
@@ -597,7 +601,13 @@ async function givesRoles(w: Blank, scope: { t: string; e: string }) {
   return async (name: string) => {
     if (has === name) return;
     has = name;
-    const { permissions } = ROLES.find((one) => one.name === name)!;
+    const {
+      permissions,
+      ticks = [],
+    }: {
+      readonly permissions: readonly string[];
+      readonly ticks?: readonly RoleChoice[];
+    } = ROLES.find((one) => one.name === name)!;
     const { rows } = await pool.query<{ role: string }>(
       `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
        VALUES($1,$2,gen_random_uuid(),'tasks-making-'||gen_random_uuid()) RETURNING role_id::text AS role`,
@@ -614,6 +624,10 @@ async function givesRoles(w: Blank, scope: { t: string; e: string }) {
     assert.equal(rowCount, permissions.length + SIGNED_IN.length, name);
     for (const [permission, resource] of [
       ...engineGrantsForDefinition(definition as never, new Set(permissions)),
+      ...roleChoiceGrants(definition, {
+        applicationPermissions: permissions,
+        choices: ticks,
+      }),
       SHARED_NAMES,
     ])
       await pool.query(
