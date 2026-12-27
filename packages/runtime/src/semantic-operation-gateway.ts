@@ -4,6 +4,10 @@ import {
   suggestedStarts,
 } from '../../canonical-model/src/starting-value-schema.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
+import {
+  creditsMonths,
+  type LineAccountOffer,
+} from '../../canonical-model/src/said-account.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { datedOwner, followedStop, ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
@@ -116,6 +120,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   isOpenItemIssue,
+  type OpenItemTypeBinding,
   isOpenItemIssueApply,
   isOpenItemTargetIssue,
   type TargetIssueApplication,
@@ -1906,6 +1911,20 @@ export interface RegisteredCapabilityOperationExecutor {
    * once (`invokeTogether`), its approval bound to their one commit. */
   readonly joinsConfirmedSteps?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
+  /** BILL-ACCOUNT-1: read-only; null for who may not issue there. */
+  lineAccounts?(
+    request: Pick<
+      IssueReviewRequest,
+      'view' | 'context' | 'definition' | 'company'
+    >,
+  ): Promise<readonly LineAccountOffer[] | null>;
+  /** The lines of a draft that must say one first, in words. */
+  lineAccountsToChoose?(
+    request: Pick<
+      IssueReviewRequest,
+      'view' | 'context' | 'definition' | 'company' | 'recordId'
+    >,
+  ): Promise<string | null>;
   /** STEPS-2 (c): for whom and dated when, through the person's own reads.
    * Told and bound by a list that issues; it decides nothing. */
   describeIssued?(
@@ -3517,6 +3536,107 @@ export class SemanticOperationGateway {
         view,
       );
     return { apply, read };
+  }
+
+  /**
+   * BILL-ACCOUNT-1: the lines of this type say their account: in which field,
+   * and the accounts of this company they may say. Null, with nothing read, for
+   * lines that do not; no accounts for a person who may not issue them here.
+   */
+  async lineAccountOffers(
+    view: IssuedRequestRuntimeView,
+    lineEntityId: string,
+    company: string,
+  ): Promise<{
+    readonly fieldId: string;
+    readonly roleFieldId: string | undefined;
+    readonly roleId: string;
+    /** False where a line may take the account of what it credits. */
+    readonly asks: boolean;
+    readonly offers: readonly LineAccountOffer[];
+  } | null> {
+    const found = await this.#saysAccount(
+      view,
+      company,
+      ({ lines }) => lines?.entityId === lineEntityId,
+    );
+    if (!found) return null;
+    const { role, fieldId, definition, executor } = found;
+    return {
+      fieldId,
+      roleFieldId: role.lineRoleFieldId,
+      roleId: role.defaultRoleId,
+      asks: !creditsMonths(role.recognition),
+      offers:
+        (await executor?.lineAccounts?.({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          definition,
+          company,
+        })) ?? [],
+    };
+  }
+
+  /** The issue of a document whose lines say their account, and its engine for
+   * a person who may issue it in this company. */
+  async #saysAccount(
+    view: IssuedRequestRuntimeView,
+    company: string,
+    wanted: (item: OpenItemTypeBinding) => boolean,
+  ) {
+    assertRequestRuntimeView(view);
+    for (const definition of readPinnedOperationCatalog(view)) {
+      if (
+        definition.lifecycle !== 'active' ||
+        !isRegisteredCapabilityOperation(definition)
+      )
+        continue;
+      const bound = definition.openItem;
+      const issue = bound && 'issue' in bound ? bound.issue : bound;
+      if (!isOpenItemIssue(issue) || !wanted(issue.item)) continue;
+      const role = issue.item.posting?.counterRole;
+      if (!role?.lineAccountFieldId) continue;
+      const eligible = await this.previewTaskEligibility(
+        view,
+        [definition.operationId],
+        company,
+      );
+      return {
+        role,
+        fieldId: role.lineAccountFieldId,
+        definition,
+        executor:
+          eligible === 'eligible'
+            ? this.#capabilityExecutors.get(
+                definition.effect.capability.targetId,
+              )
+            : undefined,
+      };
+    }
+    return null;
+  }
+
+  /** BILL-ACCOUNT-1: on the page of a draft, before anybody presses Issue:
+   * which lines must say their account first. Null where none must. */
+  async lineAccountsToChoose(
+    view: IssuedRequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    company: string,
+  ): Promise<string | null> {
+    const found = await this.#saysAccount(
+      view,
+      company,
+      ({ entityId }) => entityId === record.entityId,
+    );
+    return (
+      (await found?.executor?.lineAccountsToChoose?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition: found.definition,
+        company,
+        recordId: record.recordId,
+      })) ?? null
+    );
   }
 
   async prepareIssueConfirmation(

@@ -221,6 +221,9 @@ export function fieldIsWorkedWith(
     )
   )
     return 'it is the stage of the record';
+  // BILL-ACCOUNT-1: the account a line says may start as the usual one of its
+  // supplier or item. The person who issues reads it before the yes.
+  if (saysLineAccount(definition, fieldId)) return null;
   if (
     rowsOf(definition, 'operations')
       .filter(live)
@@ -238,6 +241,16 @@ export function fieldIsWorkedWith(
     ? 'it holds the ID of a record a person picks'
     : null;
 }
+
+/** BILL-ACCOUNT-1: the text of a document's lines that holds their account. */
+export const saysLineAccount = (
+  definition: unknown,
+  fieldId: string,
+): boolean =>
+  rowsOf(definition, 'openItemPostings').some(
+    ({ counterRole }) =>
+      isObject(counterRole) && counterRole.lineAccountFieldId === fieldId,
+  );
 
 /** A text that a record picker fills (BUILTIN-LINKS-2): no line of text. */
 export const holdsAnId = (definition: unknown, fieldId: string): boolean =>

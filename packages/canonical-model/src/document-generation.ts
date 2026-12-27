@@ -2447,6 +2447,7 @@ function timeProblem(
   if (
     describe?.fieldType.kind !== 'textFieldType' ||
     describe.fieldId === roleFieldId ||
+    describe.fieldId === item.posting?.counterRole.lineAccountFieldId ||
     taxLineFieldIds(issue.tax).includes(describe.fieldId) ||
     serverWritten(def).has(describe.fieldId)
   )

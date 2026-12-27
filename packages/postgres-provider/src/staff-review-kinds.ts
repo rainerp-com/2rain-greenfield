@@ -468,8 +468,11 @@ const onNoForm = (change: unknown): boolean => {
         (one.kind === 'addRatePlanVersion' &&
           (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
+        // BILL-ACCOUNT-1: and lines that say which account they go to.
         (one.kind === 'declareOpenItemPosting' &&
-          (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||
+          (carries(one, 'spreadCosts') ||
+            carries(one, 'recognizeOverTime') ||
+            carries(one, 'lineAccounts'))) ||
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // LINK-DAYS-1: a customer link that stays open for days.

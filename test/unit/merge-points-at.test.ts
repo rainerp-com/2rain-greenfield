@@ -81,6 +81,7 @@ const HISTORY: Answers = {
     fixed_asset_run_lines inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_freed_lines open_item_issued_numbers
+    open_item_line_accounts
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources open_item_void_undos open_item_voids
     stock_clearing_entitlements

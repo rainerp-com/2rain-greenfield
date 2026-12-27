@@ -278,6 +278,7 @@ export function wordedButtons(source: unknown): WordedButton[] {
         taken: [
           item.lines!.amountFieldId,
           item.posting?.counterRole.lineRoleFieldId,
+          item.posting?.counterRole.lineAccountFieldId,
           ...taxLineFieldIds(tax),
           ...copy.map((m) => m.to),
         ],

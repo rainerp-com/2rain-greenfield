@@ -7,6 +7,8 @@
 -- qualifier, as a tax's is on the line of a tax, so the journal, its digest and the
 -- mirror of a void say which line it came from. Every other plan is returned as it
 -- came, to the byte. No entry already posted is read or changed.
+-- A line may say which account of its kind it goes to (BILL-ACCOUNT-1): each
+-- leg takes the lines of its own account only.
 -- No table, column, grant, role or account.
 
 -- 0326's plan, whole, under a name of its own: one leg for each role and mark.
@@ -26,7 +28,8 @@ DECLARE plan jsonb := north_star_internal.open_item_post_marked_plan(binding,com
     parts := 0;
     FOR part IN SELECT l->>'lineId' AS line,(l->>'base')::numeric + coalesce((SELECT sum((p->>'nonRecoverable')::numeric)
           FROM jsonb_array_elements(coalesce(facts->'allocations','[]')) p WHERE p->>'lineId'=l->>'lineId'),0) AS amount
-        FROM jsonb_array_elements(facts->'lines') l WHERE l->>'role'=asset ORDER BY l->>'lineId' COLLATE "C" LOOP
+        FROM jsonb_array_elements(facts->'lines') l WHERE l->>'role'=asset AND coalesce(l->>'account',leg->>'accountId')=leg->>'accountId'
+        ORDER BY l->>'lineId' COLLATE "C" LOOP
       CONTINUE WHEN part.amount = 0;
       parts := parts + north_star_internal.ledger_minor_units(part.amount,minor);
       legs := legs || jsonb_build_array(leg || jsonb_build_object('qualifier',part.line,

@@ -613,6 +613,7 @@ export const reachabilityProducers = [
     'test/unit/when-then-design.test.ts',
     'test/unit/line-move.test.ts',
     'test/unit/report-offers-saved.test.ts',
+    'test/unit/said-account.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
