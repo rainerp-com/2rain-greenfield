@@ -45,7 +45,11 @@ Rental: 5,000.00 and 1,200.00; shop: 3,000.00 and 1,400.00, of it 500.00 rent pa
 Changed lists: `learn-tour` (one more "Show"), `golden-renders.json` (only the stylesheet's name).
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
-@@GATES@@
+- PostgreSQL, 0 failed: the three files above; `ledger-statements` 4, `ledger-intercompany` 12, `-gateway` 10, `intercompany-reversal-asset` 7, `tax-report-rights` 8, `result-report-clicks` 2, `company-budget-clicks` 1, `monthly-books-clicks` 1, `application-grants` 4 (counts with the file's own frame); `page-budget` 1; `migrations` 10 on a cluster that sorts by bytes, as GitHub's (3 red in `en_US` order, as ONE-SHOP-ROLE-1 found).
+- All files of `test/unit`, `test/compiler` and `test/integration`, and the web contract: no red left. Red on the way and green when run again: three lists this packet had to follow; `performance-budget` 2 (busy machine, alone green); `language-coverage-recursion` (killed for memory, alone 5 of 5).
+- Architecture: 460 of 466. The six need a real Docker or a user who is not root, for the orchestrator: the three "matrix pre-lock guard" / "matrix refuses to start when a recent planted container remains" tests, "matrix lock and legacy-process waits fail busy at their bounded deadline", "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease".
+- `check:schema` (353 migrations), types, eslint and prettier on touched files, boundaries, app release, `regen-shared --check`: green.
+- **Not verified:** hosted CI; the fresh-tenant picture; a screen reader.
 
 ## Limits and filed
 - Two ordinary papers between the companies count twice in "Together"; the page says so. At most 500 lines a statement and 500 steps to list; above that it refuses in words. Speed with many companies or a large ledger was not measured.
