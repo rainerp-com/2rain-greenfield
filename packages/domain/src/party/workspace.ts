@@ -122,7 +122,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
       context: {
         label: 'Customer setup',
         description:
-          'Defaults a new sales order takes when this party is its customer, and the addresses it ships to.',
+          'What a new record for this party can start from, and the addresses it ships to.',
       },
       recordActions: 'progressive',
       technicalDetails: 'progressive',
@@ -298,7 +298,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_add_role'),
         label: 'Add role',
         description:
-          'Adds an active role: a customer can be chosen on sales orders, a supplier on purchase orders, a salesperson on either, and a worker can be linked to a staff sign-in.',
+          'Adds an active role: a customer can be chosen where you sell, a supplier where you buy, a salesperson on either, and a worker can be linked to a staff sign-in.',
         orderKey: 10,
         conditions: [],
         inputs: [
@@ -331,7 +331,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_defaults'),
         label: 'Set order defaults',
         description:
-          'New sales orders for this customer start with this currency and these payment terms; each order can still change them.',
+          'New orders for this customer start with this currency and these payment terms; each order can still change them.',
         orderKey: 20,
         conditions: [],
         inputs: [
@@ -381,7 +381,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_salesperson'),
         label: 'Set default salesperson',
         description:
-          'New sales orders for this customer start with this salesperson; each order can still change it.',
+          'New orders for this customer start with this salesperson; each order can still change it.',
         orderKey: 30,
         conditions: [],
         inputs: [
@@ -420,7 +420,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_tax_code'),
         label: 'Set default tax code',
         description:
-          'New sales orders for this customer are taxed by this code; each order and line can still change it.',
+          'New orders for this customer are taxed by this code; each order and line can still change it.',
         orderKey: 35,
         conditions: [],
         inputs: [
@@ -547,7 +547,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         presentation: { placement: 'selection' },
         label: 'Use as default ship-to',
         description:
-          'New sales orders for this customer start with this ship-to address.',
+          'New orders for this customer start with this ship-to address.',
         orderKey: 50,
         datasetId: addresses,
         conditions: [],

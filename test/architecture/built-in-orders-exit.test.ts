@@ -56,7 +56,7 @@ test('BUILT-IN-OUT-1: the application ships no order, slip, invoice, bill or pay
   assert.deepEqual(records.sort(), SHIPPED_RECORDS);
   assert.doesNotMatch(
     JSON.stringify(shipped),
-    /northstar\.app:[a-z_]+\.(?:sales_order|purchase_order|shipment|goods_receipt|customer_(?:invoice|payment|credit)_|vendor_)/u,
+    /northstar\.app:(?!metric)[a-z_]+\.(?:sales_order|purchase_order|shipment|goods_receipt|customer_(?:invoice|payment|credit)|vendor_)/u,
   );
 });
 

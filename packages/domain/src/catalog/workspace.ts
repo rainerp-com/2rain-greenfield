@@ -120,7 +120,7 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
       context: {
         label: 'Pricing',
         description:
-          'A sales order line for one of these customers takes the price of its item for the largest quantity break at or below its quantity, from the customer’s active list in the order’s currency with the highest priority.',
+          'A line for one of these customers takes the price of its item for the largest quantity break at or below its quantity, from the customer’s active list in the order’s currency with the highest priority.',
       },
       recordActions: 'progressive',
       technicalDetails: 'progressive',
@@ -305,7 +305,7 @@ export function priceListWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'price_list_assign_customer'),
         label: 'Assign customer',
         description:
-          'This customer’s new sales order lines in this list’s currency are priced from it, when no list of higher priority prices them.',
+          'This customer’s new lines in this list’s currency are priced from it, when no list of higher priority prices them.',
         orderKey: 30,
         conditions: [],
         inputs: [
