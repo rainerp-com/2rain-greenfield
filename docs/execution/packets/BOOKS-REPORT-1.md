@@ -48,7 +48,7 @@ Found on the way: a person kept to their own records could have read everybody's
 Types of the whole tree: 0 errors. eslint and prettier on every touched file, `regen-shared --check`, boundaries, language coverage, app release and the picture of the database (379 migrations): clean.
 PostgreSQL, green on the merged code: source-rights-everywhere 2, source-report-books 9, -stock 9, -clicks 1, -sql 2 (300 drawn cases against a row by row model), cash-flow 6, lot-expiry-arrival 13, -finish 4, -paper 3, shop-stock-pick 12, -pick-units 2, -expiry 9, -ship 9, pick-sheet 15, -units 1, -booked 6, batch-271-waiting 5, -opening 1, batch-272-menu 7, batch-273-direct 6, batch-277-kind-list 5, -company 4, -places 4, owner-clicks-pick-list 6, owner-clicks-shop-stock 6, monthly-books-clicks 1, own-result 14, -doors 5, -goods 3, -manager 4, -customize 8, the reports of before (report-opens 11, -chart-clicks, -analysis, -v2, -pivot, -bounds, -admission 2, -read-only 3, ledger-report-reads 8), migrations 10, application-grants 4, engine-grants-explicit 6, tenant-isolation 2, view-conditions 8.
 Controls run red: the thirteen of this lane, and thirteen of older lanes whose text moved with the pages. Two older ones went: each had a twin that stands (`pl1-stock-without-the-right`, `b271-first-stage-called-off`).
-Unit files, whole suite on this code: still running, 194 of 572 done and green. Compiler, integration and assistant files: green on the commit before the last cures, but those named below.
+Unit, compiler, integration and assistant files, one by one on this branch: 366 of 640 done and green but those named below; the rest is running at this commit.
 Red before this lane, not cured here: `standing-authority` (a column of the file import), `customization-two-stage-draft` "size: stage 1" (16,596 B at 8ff7509bbb too), and `semantic-gateways` "no prohibited capability seam", which SMART-LIST-1's contract commit made red. Three tests of `dependency-boundaries` need a real Docker.
 
 ## Limits
@@ -62,8 +62,7 @@ Filed by the reviews and left: values of lots are rounded one by one (three lots
 3. "Lots that run out soon": a lot that ends in 10 days is there for 14 days and not for 7.
 4. Make a record type of your own, and a report on it with two named lines and the month before beside it.
 
-## Reports that accountants and shops ask for
-No question stops the work.
+## Reports that accountants and shops ask for (no question stops the work)
 | Report | By the block? |
 |---|---|
 | Income statement; two years side by side; stock value now | Yes, now. Our own income statement page stays until its owner's slice moves it (named lines, turned, compared) |
