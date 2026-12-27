@@ -1,4 +1,4 @@
-// postgres-suite: postgres-822 (estimate 420 s)
+// postgres-suite: postgres-790 (estimate 420 s)
 /**
  * IMPORT-BOOKS-1, clicked in a real browser: the owner of a harbour makes
  * three pages from the block “Records from a file” on record types of their
@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
-import { chromium, expect, type Page } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 
 import { harbourDesign, HARBOUR } from '../helpers/harbour-design.js';
 import { moveInWorld, NS, START } from '../helpers/move-in-world.js';
@@ -203,7 +203,9 @@ test(
               (
                 await pool.query<{ n: string; s: string }>(
                   `SELECT count(*)::text AS n,coalesce(sum(${HARBOUR.feeColumn}),0)::numeric(20,2)::text AS s
-                     FROM ${await tableOf(page, pool, 'custom_berth_fee')}`,
+                     FROM north_star_module.${HARBOUR.feeTable}
+                      WHERE (tenant_id,environment_id)=($1,$2)`,
+                  [...w.scope],
                 )
               ).rows[0]!;
             await openPage('custom_berth_fee', 'Paste a year of fees');
@@ -318,16 +320,3 @@ test(
       LINEAGE_INSTALL_VOLUME,
     ),
 );
-
-async function tableOf(
-  _page: Page,
-  pool: { query: (sql: string, values: unknown[]) => Promise<unknown> },
-  local: string,
-) {
-  const { rows } = (await pool.query(
-    "SELECT format('%I.%I',schemaname,tablename) AS t FROM pg_tables WHERE tablename LIKE $1 ORDER BY tablename",
-    [`%${local}%`],
-  )) as { rows: { t: string }[] };
-  assert.ok(rows.length, local);
-  return rows[0]!.t;
-}

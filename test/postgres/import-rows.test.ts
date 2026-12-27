@@ -7,52 +7,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import { NS } from '../helpers/change-history-fixture.js';
-import {
-  hidden,
-  said,
-  shopRelease,
-  withShop,
-} from '../helpers/file-import-world.js';
+import { hidden, said, withShop } from '../helpers/file-import-world.js';
+import { field, harbour, LIST, rowsOf } from '../helpers/mooring-rows.js';
 
-const MOORING = `${NS}:entity.custom_mooring`;
-const field = (name: string) => `${NS}:field.custom_mooring_${name}`;
-const LIST = 'custom_mooring';
-const design = {
-  kind: 'declareFileImport',
-  entity: MOORING,
-  take: true,
-  title: 'Paste the moorings',
-  button: 'Keep these moorings',
-  columns: [field('berth'), field('month'), field('fee')],
-  names: 'Berth = Place',
-  months: [field('month')],
-  across: field('month'),
-  totals: [field('fee')],
-  same: [field('berth'), field('month')],
-  ifSame: 'replace',
-};
-const harbour = () =>
-  shopRelease([
-    {
-      kind: 'addRecordType',
-      label: 'Mooring',
-      companyOwnership: 'entityOwned',
-      fields: [
-        { label: 'Berth', type: 'text', required: true },
-        { label: 'Month', type: 'date', required: true },
-        {
-          label: 'Fee',
-          type: 'money',
-          currency: { kind: 'fixed', code: 'CAD' },
-          required: true,
-        },
-        { label: 'Remark', type: 'text' },
-      ],
-    },
-    design,
-  ]);
 const MONTHS = Array.from(
   { length: 12 },
   (_, at) => `2027-${String(at + 1).padStart(2, '0')}`,
@@ -64,53 +21,10 @@ const YEAR = [
   .map((cells) => cells.join('\t'))
   .join('\n');
 const total = `total:${field('fee')}`;
-const CAD = { [`currency:${field('fee')}`]: 'CAD' };
 
 test('rows pasted, typed and compared with their total, on a type nobody knows', async () => {
   await withShop(async (w) => {
-    const paste = (
-      pasted: string,
-      more: Record<string, string> = {},
-      at = {},
-    ) =>
-      w.post(
-        LIST,
-        { importAction: 'paste', pasted, ...CAD, ...more },
-        ...(Object.values(at) as []),
-      );
-    /** Everything the check carries, sent as its button sends it. */
-    const yes = (html: string) => {
-      const form =
-        /<form method="post">(?:(?!<\/form>)[\s\S])*name="confirmToken"[\s\S]*?<\/form>/u
-          .exec(html)?.[0]
-          .split('<form method="post">')
-          .at(-1);
-      assert.ok(form, said(html));
-      return Object.fromEntries(
-        [...form.matchAll(/name="([^"]+)" value="([^"]*)"/gu)].map((m) => [
-          m[1]!,
-          m[2]!.replaceAll('&quot;', '"').replaceAll('&amp;', '&'),
-        ]),
-      );
-    };
-    const keep = (html: string) => w.post(LIST, yes(html));
-    const rows = async () =>
-      (await w.live(MOORING))
-        .map((row) => ({
-          berth: String(row[physicalNameFor('column', field('berth'))]),
-          month: String(
-            (row[physicalNameFor('column', field('month'))] as
-              Date | string) instanceof Date
-              ? (
-                  row[physicalNameFor('column', field('month'))] as Date
-                ).toISOString()
-              : row[physicalNameFor('column', field('month'))],
-          ).slice(0, 7),
-          fee: Number(row[physicalNameFor('column', field('fee'))]),
-        }))
-        .sort((a, b) => (a.month < b.month ? -1 : 1));
-    const sum = async () =>
-      (await rows()).reduce((all, { fee }) => all + fee, 0);
+    const { paste, keep, rows, sum } = rowsOf(w);
 
     const list = await w.get(w.listPath(LIST));
     assert.match(list.html, />Paste the moorings</u);

@@ -116,32 +116,17 @@
     },
     {
       "name": "mi1-bill-twice",
-      "claim": "A number that is there already is not brought in a second time. The mutant leaves it to the database alone, after the yes.",
-      "file": "apps/web/src/opening-bills.ts",
-      "original": "      if (taken.has(same))",
-      "replacement": "      if (taken.has(same) && false)",
+      "claim": "A number that is there already is not brought in a second time. The mutant leaves it to the engine, row by row.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "      else if (!changes.length) already.push(row);",
+      "replacement": "      else if (!changes.length) rows.push(one);",
       "test": {
         "files": ["test/postgres/opening-bills.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/opening-bills.test.ts",
-          "name": "every row that cannot be read is named",
-          "expected": "The input did not match the regular expression"
-        },
-        {
-          "file": "test/postgres/opening-bills.test.ts",
           "name": "sent again, and typed again: nothing new",
-          "expected": "a number that is there passed"
-        },
-        {
-          "file": "test/postgres/opening-bills.test.ts",
-          "name": "one number, whatever its spaces",
-          "expected": "The input did not match the regular expression"
-        },
-        {
-          "file": "test/postgres/opening-bills.test.ts",
-          "name": "one of three refused, the rest again",
           "expected": "The input did not match the regular expression"
         }
       ]
@@ -149,9 +134,9 @@
     {
       "name": "mi1-bill-old-total",
       "claim": "With the total of the old system nothing is entered unless the rows add up to it. The mutant enters them.",
-      "file": "apps/web/src/opening-bills.ts",
-      "original": "if (total !== null && !problems.length && total !== cents)",
-      "replacement": "if (total !== null && !problems.length && total < 0n)",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "    if (equal(sum, said)) {",
+      "replacement": "    if (equal(sum, sum)) {",
       "test": {
         "files": ["test/postgres/opening-bills.test.ts"]
       },
@@ -165,10 +150,10 @@
     },
     {
       "name": "mi1-bill-unread-yes",
-      "claim": "A bill is booked only under the yes given for its number and amount. The mutant gives itself a yes at the press.",
-      "file": "packages/postgres-provider/src/opening-bills.ts",
-      "original": "                bill.grant,",
-      "replacement": "                mediation.issueOrdinaryGrant(\n                  view as never,\n                  bound.operationId,\n                  carryInput(key, at, bill),\n                ),",
+      "claim": "A bill is booked only under the yes given for its number and amount. The mutant takes any yes for what it finds at the press.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "          return { ...shownState(view, t, csv, file, now), changed: true };",
+      "replacement": "          void now;",
       "test": {
         "files": ["test/postgres/opening-bills.test.ts"]
       },
@@ -177,11 +162,6 @@
           "file": "test/postgres/opening-bills.test.ts",
           "name": "nothing is booked that nobody read",
           "expected": "booked without a yes to it"
-        },
-        {
-          "file": "test/postgres/opening-bills.test.ts",
-          "name": "one of three refused, the rest again",
-          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -198,23 +178,6 @@
         {
           "file": "test/postgres/opening-bills.test.ts",
           "name": "another company has none of it",
-          "expected": "The input did not match the regular expression"
-        }
-      ]
-    },
-    {
-      "name": "mi1-bill-heading-guess",
-      "claim": "A pasted first row whose amount was forgotten is named. The mutant takes it for the heading and drops it in silence.",
-      "file": "apps/web/src/opening-bills.ts",
-      "original": "if (index === 0 && !/\\d/u.test(line)) continue;",
-      "replacement": "if (index === 0 && !/\\d/u.test(cells.at(-1) ?? '')) continue;",
-      "test": {
-        "files": ["test/unit/opening-bills-customize.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/opening-bills-customize.test.ts",
-          "name": "pasted rows: the heading is left out, other shapes are named",
           "expected": "The input did not match the regular expression"
         }
       ]
@@ -278,8 +241,8 @@
     {
       "name": "mi1-bill-second-page",
       "claim": "A second customer of the same name is found on whatever page it stands. The mutant reads the first page only.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "      cursor = found.nextCursor;",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "      cursor = result.listCoverage?.nextCursor ?? null;",
       "replacement": "      cursor = null;",
       "test": {
         "files": ["test/postgres/opening-bills.test.ts"]

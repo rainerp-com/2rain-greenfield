@@ -227,7 +227,8 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // LINK-SET-LATER S3: for the one change of a link whose effects the page
     // showed, and the suggested one that goes with it, by the person's press.
     'packages/postgres-provider/src/link-change-gateway.ts',
-    'packages/postgres-provider/src/opening-bills.ts',
+    'packages/postgres-provider/src/open-item-step-engines.ts',
+    'packages/postgres-provider/src/record-file-import.ts',
     'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
