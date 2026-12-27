@@ -24259,14 +24259,19 @@ export async function linkedStepRunsSection(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const zone = (await gateways.pressTold?.zoneOf(view, company)) ?? null;
+  // Read only where a run is told: most pages have none (SPEED-1 page budget).
+  let read: Promise<string | null> | undefined;
+  const zoneOf = () =>
+    (read ??= Promise.resolve(
+      gateways.pressTold?.zoneOf(view, company) ?? null,
+    ));
   const undone = await takenBackSection(
     view,
     catalog,
     entityId,
     recordId,
     gateways,
-    zone,
+    zoneOf,
   );
   const steps = new Map<string, string>();
   for (const op of catalog)
@@ -24340,7 +24345,7 @@ export async function linkedStepRunsSection(
           move && 'label' in move && typeof move.label === 'string'
             ? move.label
             : 'moved',
-          zone,
+          await zoneOf(),
         ),
       );
     }
@@ -24360,7 +24365,7 @@ async function takenBackSection(
   entityId: string,
   recordId: string,
   gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
-  zone: string | null,
+  zoneOf: () => Promise<string | null>,
 ): Promise<string> {
   const steps = catalog.flatMap((op) =>
     op.effect.kind === 'transitionStateEffect' &&
@@ -24383,7 +24388,7 @@ async function takenBackSection(
       ))
         if (run.takenBackAt)
           undone.push(
-            `The ${run.outcome === 'returned' ? 'return' : 'hand-over'} this recorded was taken back at ${companyMomentWords(run.takenBackAt, zone)}: it never happened. The stage of this record did not go back with it; move it yourself where that no longer fits.`,
+            `The ${run.outcome === 'returned' ? 'return' : 'hand-over'} this recorded was taken back at ${companyMomentWords(run.takenBackAt, await zoneOf())}: it never happened. The stage of this record did not go back with it; move it yourself where that no longer fits.`,
           );
     return undone.length
       ? `<section class="panel" data-linked-step-taken-back>${undone.map((line) => `<p role="note">${escapeHtml(line)}</p>`).join('')}</section>`
