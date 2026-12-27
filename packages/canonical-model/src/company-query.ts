@@ -154,7 +154,7 @@ const unfiltered = ({ filter }: Json) =>
   ((filter as Json).kind === 'booleanPredicate' &&
     (filter as Json).value === true);
 
-function design(definition: unknown): Design {
+function design(definition: unknown, asked?: EngineCatalogue): Design {
   const fields = allFields(definition);
   const queries = byId(definition, 'queries', 'queryId');
   const fieldsOf = new Map<string, Json[]>();
@@ -172,7 +172,7 @@ function design(definition: unknown): Design {
   }
   let engines: EngineCatalogue | undefined;
   return {
-    engines: () => (engines ??= enginesOf(definition)),
+    engines: () => (engines ??= asked ?? enginesOf(definition)),
     entities: byId(definition, 'entities', 'entityId'),
     fields,
     relations: byId(definition, 'relations', 'relationId'),
@@ -696,10 +696,14 @@ function engineOffer(
   };
 }
 export const companyQuerySourceOffers = (
-  definition: unknown,
+  /** What the design's engines declare, asked once by who reads the design. */
+  engines: EngineCatalogue,
 ): readonly CompanyQuerySourceOffer[] =>
-  [...enginesOf(definition).sources.values()].flatMap((source) =>
-    source.speaksOf !== 'now' || source.rows === 'mine' || source.judged
+  [...engines.sources.values()].flatMap((source) =>
+    source.provider === COMPANY_QUERY_PROVIDER ||
+    source.speaksOf !== 'now' ||
+    source.rows === 'mine' ||
+    source.judged
       ? []
       : [
           {
@@ -718,8 +722,9 @@ export function companyQueryOffers(
   definition: unknown,
   /** A link's name stands on the pages that show it. */
   linkLabel: (relationId: string) => string,
+  engines?: EngineCatalogue,
 ): readonly CompanyQueryOffer[] {
-  const types = design(definition);
+  const types = design(definition, engines);
   const linksOf = new Map<string, Json[]>();
   for (const relation of types.relations.values()) {
     const typeId = target(relation.sourceEntity);

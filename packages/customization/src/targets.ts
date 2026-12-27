@@ -1,3 +1,4 @@
+import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import {
   isCompanyRule,
   type LogicBlockDefinition,
@@ -2439,7 +2440,7 @@ export function customizationTargets(definition: {
     ...guardMoveOffers(definition),
     ...lineFillTargets(definition),
     ...structureOffers(definition),
-    ...formOffers(definition),
+    ...formOffers(definition, catalogue),
     ...uploadTargets(definition),
     ...(metricLists.length ? { metricLists } : {}),
   });
@@ -2581,7 +2582,10 @@ function structureOffers(definition: unknown): {
  * bindings, each omitted when it offers nothing so other targets keep their
  * bytes.
  */
-function formOffers(definition: unknown): {
+function formOffers(
+  definition: unknown,
+  catalogue: EngineCatalogue,
+): {
   linkedSteps?: readonly LinkedStepTarget[];
   linkedStepRemovals?: readonly LinkedStepRemoval[];
   openedRecords?: readonly OpenedRecordTarget[];
@@ -2679,12 +2683,12 @@ function formOffers(definition: unknown): {
   );
   const queryLists = safe(
     'query lists',
-    () => companyQueryOffers(definition, relationLabels(definition)),
+    () => companyQueryOffers(definition, relationLabels(definition), catalogue),
     [],
   );
   const querySources = safe(
     'query sources',
-    () => companyQuerySourceOffers(definition),
+    () => companyQuerySourceOffers(catalogue),
     [],
   );
   const programs = safe(

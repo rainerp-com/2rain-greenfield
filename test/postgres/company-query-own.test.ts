@@ -52,7 +52,11 @@ test('who is kept to their own records gets no answer worked out from a part, un
       ['Tern', '20'],
     ],
   );
-  assert.deepEqual(await w.ask(w.ben, 'dear-skiffs'), NOT_SHOWN);
+  assert.deepEqual(
+    await w.ask(w.ben, 'dear-skiffs'),
+    NOT_SHOWN,
+    'an answer worked out from a part',
+  );
   const own = await w.ask(w.ben, 'my-dear-skiffs');
   assert.deepEqual(rowsOf(own, 'skiff', 'over'), [['Tern', '20']]);
   assert.ok(own.outcome === 'done');
