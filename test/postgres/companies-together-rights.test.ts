@@ -125,6 +125,23 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
             assert.match(form.html, /North Hire/u);
           },
         );
+        await t.test(
+          'a list that cannot be read is not told as a right that is missing',
+          async () => {
+            await w.holdsOnly(inTwo);
+            const gateway = app.runtime.companiesTogether;
+            const real = gateway.offered;
+            gateway.offered = () => Promise.reject(new Error('invented fault'));
+            try {
+              const shown = await page(address(north.id, south.id));
+              assert.equal(shown.status, 503);
+              assert.match(alert(shown.html) ?? '', /Try again/u);
+              assert.doesNotMatch(shown.html, /not available to you/u);
+            } finally {
+              gateway.offered = real;
+            }
+          },
+        );
         for (const [name, grants] of [
           ['the engine right alone', [ENGINE]],
           ['steps between companies alone', [ENGINE, STEPS]],

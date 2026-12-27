@@ -4006,7 +4006,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     );
     if (
       inquirySection.statement &&
-      (await togetherCompanies(view, gateways)).some(
+      (await togetherCompanies(view, gateways))?.some(
         ({ recordId }) => recordId === company,
       )
     )
@@ -20277,20 +20277,28 @@ export async function renderTaxReport(
 /**
  * INTERCO-REPORT-1: the companies this person may put together: those they see
  * in the company list AND whose statements they may read. One alone is none.
+ * Null when they could not be listed just now.
  */
 async function togetherCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
-): Promise<readonly TogetherCompany[]> {
+): Promise<readonly TogetherCompany[] | null> {
   const gateway = gateways.companiesTogether;
   if (!gateway) return [];
-  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  let failed = false;
+  const companies = await openAccountsCompanies(
+    view,
+    gateways.queryGateway,
+    () => (failed = true),
+  );
+  if (failed) return null;
   const readable = await gateway
     .offered(
       view,
       companies.map(({ recordId }) => recordId),
     )
-    .catch((): readonly string[] => []);
+    .catch(() => null);
+  if (!readable) return null;
   return readable.length < 2
     ? []
     : companies
@@ -20310,7 +20318,8 @@ export async function renderCompaniesTogether(
   const asked = readTogetherAsk(url);
   if (!asked || !gateways.companiesTogether)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const companies = await togetherCompanies(view, gateways);
+  const listed = await togetherCompanies(view, gateways);
+  const companies = listed ?? [];
   // The columns stand as the form lists the companies, whatever the address.
   const order = companies.map(({ recordId }) => recordId);
   const ask = {
@@ -20321,11 +20330,12 @@ export async function renderCompaniesTogether(
   };
   // Only the companies of the form may be asked for; any other one, there or
   // not, refuses the whole in the same words.
-  const answer =
-    !companies.length ||
-    !ask.companies.every((id) =>
-      companies.some(({ recordId }) => recordId === id),
-    )
+  const answer = !listed
+    ? ({ kind: 'failed' } as const)
+    : !companies.length ||
+        !ask.companies.every((id) =>
+          companies.some(({ recordId }) => recordId === id),
+        )
       ? ({ kind: 'unavailable' } as const)
       : !ask.companies.length ||
           (ask.companies.length === 1 && !(ask.from && ask.through))
@@ -21589,6 +21599,8 @@ export async function withMergedNotice(
 async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: SemanticQueryGateway,
+  /** Told when the list could not be read; a refusal is not that. */
+  failed?: () => void,
 ): Promise<
   readonly {
     recordId: string;
@@ -21620,7 +21632,8 @@ async function openAccountsCompanies(
           : [];
       },
     );
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SemanticQueryPolicyDeniedError)) failed?.();
     return [];
   }
 }

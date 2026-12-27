@@ -134,8 +134,19 @@ export const TOGETHER_NOTES = {
   steps: 'Taken out: income of one company that is a cost of the other',
   noSteps:
     'No step between these companies in this period is an income of one and a cost of the other, so nothing is taken out of income and costs.',
-  owed: 'What the companies owe each other',
-  noOwed: 'On the last day these companies owe each other nothing.',
+  chosen: 'Only companies whose books you may read can be chosen.',
+  owed: 'What the companies owe each other on the accounts they set for each other',
+  noOwed:
+    'Nothing stands on the accounts these companies set for each other. Unpaid invoices and bills between them are not seen here: they still stand in what customers owe and in what is owed to suppliers.',
 } as const;
+/** Through which day each company's books are closed. */
+export const closedSentence = (
+  closed: CompaniesTogether['closedThrough'],
+  companies: CompaniesTogether['companies'],
+  nameOf: (company: string) => string,
+) =>
+  `Books closed through: ${companies
+    .map((company, n) => `${nameOf(company)} ${closed[n] ?? 'not closed'}`)
+    .join('; ')}.`;
 export const unsetSentence = (one: string, other: string) =>
   `${one} and ${other} have set no accounts for what they owe each other, so nothing between them is taken out of the balance sheet.`;

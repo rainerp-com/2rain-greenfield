@@ -285,6 +285,7 @@ import {
 import {
   owedSentence,
   stepSentence,
+  closedSentence,
   TOGETHER_NOTES,
   TOGETHER_PARAMETER,
   TOGETHER_TITLE,
@@ -11623,7 +11624,7 @@ export function companiesTogetherBody(
     .join(
       '',
     )}</fieldset><label>From <input type="date" name="from" required value="${h(ask.from)}"></label><label>Through <input type="date" name="through" required value="${h(ask.through)}"></label><button type="submit">Show</button></form>`;
-  const top = `<header><h1>${TOGETHER_TITLE}</h1></header>${form}`;
+  const top = `<header><h1>${TOGETHER_TITLE}</h1></header><p>${TOGETHER_NOTES.chosen}</p>${form}`;
   if (!answer)
     return `${top}<p>Choose two companies or more, and the first and the last day.</p>`;
   if (answer.kind !== 'together')
@@ -11658,7 +11659,7 @@ export function companiesTogetherBody(
   if (currency === null)
     return `${top}<p data-together="nothing">Nothing is booked in these companies up to ${h(answer.through)}.</p>`;
   const apart = owed.filter((row) => row.difference !== null);
-  return `${top}<p>${h(currency)}</p><section class="print-section"><h2>Income statement, ${h(answer.from)} to ${h(answer.through)}</h2>${table(
+  return `${top}<p>${h(currency)}</p><p data-together-closed>${h(closedSentence(answer.closedThrough, answer.companies, nameOf))}</p><section class="print-section"><h2>Income statement, ${h(answer.from)} to ${h(answer.through)}</h2>${table(
     'income',
     income.lines,
     [

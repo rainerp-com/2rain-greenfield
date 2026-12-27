@@ -126,6 +126,8 @@ export interface CompaniesTogether {
   readonly through: string;
   readonly readInstant: string;
   readonly companies: readonly string[];
+  /** The day each company's books are closed through, in the same order. */
+  readonly closedThrough: readonly (string | null)[];
   /** Null when nothing is booked in any of them. */
   readonly currency: string | null;
   readonly income: {
@@ -337,6 +339,9 @@ export function addTogether(facts: TogetherFacts): CompaniesTogether {
     through: facts.through,
     readInstant: facts.readInstant,
     companies: ids,
+    closedThrough: facts.companies.map(
+      ({ income }) => income.meta.closedThrough,
+    ),
     currency: unit?.currency_code ?? null,
     income: {
       lines: shown(['income', 'expense']),

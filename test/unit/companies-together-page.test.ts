@@ -171,6 +171,36 @@ test('accounts one side has not set: said, and nothing is guessed', () => {
   );
 });
 
+test('nothing on the pair accounts: said as that, and no more', () => {
+  const said = text(addTogether(facts({}, {})));
+  assert.match(said, /Nothing is booked/u);
+  const quiet = text(
+    addTogether(
+      facts(
+        { income: [row(7, 'income', '4000', 'Sales', 100)] },
+        { income: [] },
+      ),
+    ),
+  );
+  assert.match(
+    quiet,
+    /on the accounts they set for each other ?Nothing stands on the accounts these companies set for each other\. Unpaid invoices and bills between them are not seen here/u,
+  );
+  assert.doesNotMatch(quiet, /owe each other nothing/u);
+});
+
+test('who may be chosen is said, and through when the books are closed', () => {
+  const sentence = /Only companies whose books you may read can be chosen\./u;
+  assert.match(text(null), sentence);
+  assert.match(text({ kind: 'unavailable' }), sentence);
+  const closed = structuredClone(apart);
+  closed.companies[0]!.income.meta.closedThrough = '2025-12-31';
+  assert.match(
+    text(addTogether(closed)),
+    /Books closed through: North 2025-12-31; South.*not closed\./u,
+  );
+});
+
 test('the page says what it cannot know', () => {
   assert.match(
     text(addTogether(apart)),
