@@ -69,7 +69,10 @@ type Operations = Pick<
 >;
 type Queries = Pick<
   SemanticQueryGateway,
-  'invoke' | 'previewEligibility' | 'previewWithheldFields'
+  | 'invoke'
+  | 'previewEligibility'
+  | 'previewOwnRecordsOnly'
+  | 'previewWithheldFields'
 >;
 type Mediation = Pick<
   SemanticOperationMediationAuthority,
@@ -299,6 +302,8 @@ class Standing extends Error {
   }
 }
 class FiguresChanged extends Error {}
+/** The act wrote something that whoever presses may not read. */
+class Unseen extends Error {}
 
 /** The most rows one look goes over; more is told as more, never as all. */
 export const FLOW_ROWS = 500;
@@ -357,8 +362,31 @@ export function flowReads(queries: Queries, mayReadEngine: MayReadEngine) {
     return result?.outcome === 'exact' ? (result.records[0] ?? null) : null;
   };
 
+  /** A field of these records that is kept from this person. */
+  const keepsBack = async (
+    view: RequestRuntimeView,
+    queryId: string,
+    company: string,
+  ) =>
+    (await queries.previewWithheldFields(view as never, queryId, [company]))
+      .size > 0;
+
+  /** What a record that an act made holds, or null: it is not there for this
+   * person, or a field of it is kept from them. */
+  const madeFor = async (
+    view: RequestRuntimeView,
+    made: FlowRecordNamed,
+    company: string,
+  ): Promise<Values | null> => {
+    const query = recordQuery(view, made.recordTypeId);
+    if (!query || (await keepsBack(view, query.queryId, company))) return null;
+    const found = await recordFor(view, made, company);
+    return found && (found.values as Values);
+  };
+
   /** Whether the person may read all that the run had read: each read's own
-   * right in this company, with no field of it kept from them. */
+   * right in this company, with no field of it kept from them. Whoever is kept
+   * to their own records is not told: the run had read other people's too. */
   const restsShown = async (
     view: RequestRuntimeView,
     row: {
@@ -378,11 +406,10 @@ export function flowReads(queries: Queries, mayReadEngine: MayReadEngine) {
             call.id,
             row.company_id,
           )) === 'eligible' &&
-            (
-              await queries.previewWithheldFields(view as never, call.id, [
-                row.company_id,
-              ])
-            ).size === 0))();
+            !(await queries.previewOwnRecordsOnly(view as never, call.id, [
+              row.company_id,
+            ])) &&
+            !(await keepsBack(view, call.id, row.company_id))))();
         known.set(key, shown);
       }
       if (!(await shown)) return false;
@@ -390,7 +417,7 @@ export function flowReads(queries: Queries, mayReadEngine: MayReadEngine) {
     return true;
   };
 
-  return { recordFor, restsShown };
+  return { recordFor, madeFor, restsShown };
 }
 
 /** The half of a step a workflow does itself that asks what of it a person may
@@ -438,7 +465,10 @@ export function createWorkflowAnswers(options: {
   readonly mayReadEngine: MayReadEngine;
 }) {
   const { pool, operations, queries, mediation } = options;
-  const { recordFor, restsShown } = flowReads(queries, options.mayReadEngine);
+  const { recordFor, madeFor, restsShown } = flowReads(
+    queries,
+    options.mayReadEngine,
+  );
 
   /** One call of the database as this person. */
   const call = <T extends object>(
@@ -546,7 +576,16 @@ export function createWorkflowAnswers(options: {
       ))
     )
       return null;
-    const rests = await restsShown(view, row, known);
+    // Nor is a yes given for a value that the act writes and they may not see.
+    const read = await options.readStep(view, {
+      operationId: row.act,
+      companyId: row.company_id,
+      input: row.plan.input,
+    });
+    const rests =
+      read !== null &&
+      !read.withheldFieldIds?.length &&
+      (await restsShown(view, row, known));
     return {
       rests,
       shown: { ...plainly(row), says: rests ? row.plan.says : null },
@@ -634,8 +673,9 @@ export function createWorkflowAnswers(options: {
     const makes: (FlowRecordNamed & { values: Values })[] = [];
     for (const recordId of drafted?.recordIds ?? []) {
       const made = { recordTypeId: drafted!.entityId!, recordId };
-      const values = (await recordFor(view, made, row.company_id))?.values;
-      makes.push({ ...made, values: (values ?? {}) as Values });
+      const values = await madeFor(view, made, row.company_id);
+      if (!values) throw new Unseen();
+      makes.push({ ...made, values });
     }
     const does: FlowDoes = {
       changes: changesOf(
@@ -872,6 +912,8 @@ export function createWorkflowAnswers(options: {
           digest: digestOf(view, row, row.seen_now, agreed),
         };
       } catch (error) {
+        if (error instanceof Unseen)
+          return { status: 'withheld', proposal: shown };
         return { status: 'refused', proposal: shown, error };
       }
     },
@@ -936,6 +978,8 @@ export function createWorkflowAnswers(options: {
           saysChanged(error)
         )
           return { status: 'changed', proposal: shown };
+        if (error instanceof Unseen)
+          return { status: 'withheld', proposal: shown };
         if (error instanceof Standing && error.answer === 'closed')
           return { status: 'closed', proposal: shown };
         return { status: 'refused', proposal: shown, error };

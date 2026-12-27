@@ -370,6 +370,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   PERFORM 1 FROM platform.release_activation_authority_epochs x WHERE x.tenant_id=t FOR SHARE;
   IF NOT coalesce((SELECT v.eligible FROM platform.release_approver_eligibility_events v
       WHERE v.tenant_id=t AND v.principal_id=person ORDER BY v.policy_version DESC LIMIT 1),false) THEN RETURN false; END IF;
+  -- Whoever approves designs alone neither retries nor cancels a run (0192), and so stops none.
+  IF north_star_internal.staff_design_review_only(t,person) THEN RETURN false; END IF;
   PERFORM 1 FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
   SELECT r.execution_fence INTO at_fence FROM platform.workflow_runs r WHERE (r.tenant_id,r.environment_id,r.run_id)=(t,e,run)
     AND r.status IN ('RUNNABLE','WAITING','CAPACITY_WAIT','SUSPENDED') FOR UPDATE;
@@ -400,6 +402,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     FROM platform.workflow_proposals p
    WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
      AND NOT north_star_internal.is_not_a_person(p.tenant_id,p.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid)
+     -- Who may do the act and read what it rests on is asked by the application alone: closed in a signed-in store.
+     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')
      AND CASE WHEN only_proposal IS NOT NULL THEN p.proposal_id=only_proposal ELSE p.status='open' END
      AND (only_company IS NULL OR p.company_id=only_company) AND (only_record IS NULL OR p.record_id=only_record)
    ORDER BY p.proposed_at,p.run_id,p.cursor LIMIT least(most,501)
@@ -430,6 +434,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     AND coalesce((SELECT v.eligible FROM platform.release_approver_eligibility_events v
       WHERE v.tenant_id=north_star_internal.trusted_tenant_id() AND v.principal_id=nullif(current_setting('north_star.principal_id',true),'')::uuid
       ORDER BY v.policy_version DESC LIMIT 1),false)
+    AND NOT north_star_internal.staff_design_review_only(north_star_internal.trusted_tenant_id(),
+      nullif(current_setting('north_star.principal_id',true),'')::uuid)
 $$;
 
 -- The type of the record that started a run: kept with the run; the one start that keeps none is a posted receipt (0070).
@@ -484,6 +490,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       =(r.tenant_id,r.environment_id,r.run_id) AND NOT x.ended ORDER BY x.cursor DESC LIMIT 1) w ON r.status IN ('WAITING','SUSPENDED')
    WHERE (r.tenant_id,r.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
      AND NOT north_star_internal.is_not_a_person(r.tenant_id,r.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid)
+     -- As for the proposals: who may read the record is asked by the application alone.
+     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')
      AND (only_company IS NULL OR i.legal_entity_id=only_company) AND (only_run IS NULL OR r.run_id=only_run)
    ORDER BY r.created_at DESC,r.run_id LIMIT least(most,501)
 $$;
