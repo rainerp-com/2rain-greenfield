@@ -197,6 +197,7 @@ export const reachabilityProducers = [
     'test/unit/lot-expiry.test.ts',
     'test/unit/settled-plan.test.ts',
     'test/unit/declare-file-import-customize.test.ts',
+    'test/unit/engine-sources.test.ts',
     'test/unit/source-report-form.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
