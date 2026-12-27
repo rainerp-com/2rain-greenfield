@@ -40,7 +40,7 @@
       "name": "company-query-own-records",
       "claim": "Who sees only their own records gets no answer worked out from a part. The mutant answers from it.",
       "file": "packages/postgres-provider/src/company-query-read.ts",
-      "original": "if (!read.onlyOwn) throw new NotShown();",
+      "original": "if (!read.onlyOwn || run) throw new NotShown();",
       "replacement": "if (!read.onlyOwn && !own) own = true;",
       "test": {
         "files": ["test/postgres/company-query-own.test.ts"]

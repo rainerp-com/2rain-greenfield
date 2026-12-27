@@ -140,8 +140,8 @@
       "name": "code-flow-asked-rests",
       "claim": "No yes and no words for a step whose run read what this person may not see (point 7).",
       "file": "packages/postgres-provider/src/workflow-asked.ts",
-      "original": "      (written === null || written === 'read') &&\n      (await host.mayReadRests(view, row));",
-      "replacement": "      (written === null || written === 'read');",
+      "original": "    (written === null || written === 'read') &&\n    (await host.mayReadRests(view, row));",
+      "replacement": "    (written === null || written === 'read');",
       "test": {
         "files": ["test/unit/approval-read-state.test.ts"]
       },
@@ -264,8 +264,8 @@
       "name": "code-flow-own-records-only",
       "claim": "Whoever is kept to their own records is told no word, reason or yes of a run that read everybody's (code review, point 1).",
       "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "            !(await queries.previewOwnRecordsOnly(view as never, call.id, [\n              row.company_id,\n            ])) &&\n",
-      "replacement": "",
+      "original": "    (!(await ownOnly(view, id, company)) &&\n      (await nothingKept(view, id, company)));",
+      "replacement": "    (await nothingKept(view, id, company));",
       "test": {
         "files": ["test/postgres/role-reads-approvals.test.ts"]
       },
@@ -285,8 +285,8 @@
     {
       "name": "code-flow-written-unseen",
       "claim": "No yes for a value that the act writes and the presser may not see (code review, point 2): a rate would go from 95.00 to 1.00 under the name of somebody who read of a new name alone.",
-      "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "      !read.withheldFieldIds?.length &&\n",
+      "file": "packages/postgres-provider/src/workflow-asked.ts",
+      "original": "    !read.withheldFieldIds?.length &&\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/workflow-proposals-kept.test.ts"]
@@ -296,6 +296,11 @@
           "file": "test/postgres/workflow-proposals-kept.test.ts",
           "name": "a value that the act writes and they may not see: no figures and no yes",
           "expected": "withheld"
+        },
+        {
+          "file": "test/postgres/workflow-proposals-kept.test.ts",
+          "name": "the runs say no more than the open list: neither the words nor the reason of an act that writes such a value",
+          "expected": "weighs 95.00"
         }
       ]
     },
@@ -303,8 +308,8 @@
       "name": "code-flow-made-unseen",
       "claim": "No yes for a record that the act makes with a value that the presser may not see (code review, point 2).",
       "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "    if (!query || (await keepsBack(view, query.queryId, company))) return null;",
-      "replacement": "    if (!query) return null;",
+      "original": "    if (!record || !(await nothingKept(view, record.queryId, company)))\n      return false;\n    const found = await recordFor(\n      view,\n      { recordTypeId: row.record_type, recordId: row.record_id },\n      company,\n    );\n    if (!found || found.withheldFieldIds?.length) return false;\n",
+      "replacement": "    if (!record) return false;\n",
       "test": {
         "files": ["test/postgres/workflow-proposals-kept.test.ts"]
       },
@@ -347,6 +352,57 @@
           "file": "test/postgres/workflow-proposals-kept.test.ts",
           "name": "before the real sign-in opens: its rows are closed, and who only approves designs stops no run",
           "expected": "proposals: 1"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-total-of-others",
+      "claim": "A total over records that a person may not see, which their own page withholds, is told at no door and takes no yes (short read, point 1).",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "      (await queries.previewWithheldTotals(view as never, queryId, [company]))\n        .size === 0\n",
+      "replacement": "      queryId !== ''\n",
+      "test": {
+        "files": ["test/postgres/workflow-told-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-told-doors.test.ts",
+          "name": "a total over records of others",
+          "expected": "tells it"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-runs-ask-the-act",
+      "claim": "The list of runs tells neither the words nor the reason of an act that writes a value kept from the person, as the open list does not (short read, point 2).",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "            act: step?.input ? (step.id ?? null) : null,",
+      "replacement": "            act: null,",
+      "test": {
+        "files": ["test/postgres/workflow-proposals-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals-kept.test.ts",
+          "name": "the runs say no more than the open list: neither the words nor the reason of an act that writes such a value",
+          "expected": "weighs 95.00"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-made-lines-unseen",
+      "claim": "No yes for a record whose lines hold a price that the presser may not see (short read, point 3).",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "    for (const lineType of lineTypes) {",
+      "replacement": "    for (const lineType of lineTypes.slice(lineTypes.length)) {",
+      "test": {
+        "files": ["test/postgres/workflow-told-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-told-doors.test.ts",
+          "name": "a price on the lines that a button makes",
+          "expected": "review"
         }
       ]
     }

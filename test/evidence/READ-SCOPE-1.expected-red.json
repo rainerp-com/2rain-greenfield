@@ -507,7 +507,7 @@
       "name": "read-scope-step-value-unseen",
       "claim": "No yes to a waiting step of a workflow with a value this person may not see.",
       "file": "packages/postgres-provider/src/workflow-asked.ts",
-      "original": "      !read.withheldFieldIds?.length &&\n",
+      "original": "    !read.withheldFieldIds?.length &&\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/approval-read-state.test.ts"],
@@ -543,8 +543,8 @@
       "name": "read-scope-the-page-asks-too",
       "claim": "The list of what workflows ask a yes for tells of a step and takes its decision only as the question of requests on records answers it.",
       "file": "packages/postgres-provider/src/workflow-asked.ts",
-      "original": "      input: row.input,\n    });\n    if (!read) return null;\n",
-      "replacement": "      input: row.input,\n    }).then(() => ({ input: row.input, withheldFieldIds: [] as string[] }));\n    if (!read) return null;\n",
+      "original": "    input: row.input,\n  });\n  if (!read) return null;",
+      "replacement": "    input: row.input,\n  }).then(() => ({ input: row.input, withheldFieldIds: [] as string[] }));\n  if (!read) return null;",
       "test": {
         "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "the list of what workflows ask"
