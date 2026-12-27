@@ -617,7 +617,10 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
             .allInnerTexts();
           assert.equal(table.length, 3);
           assert.match(table[1]!, /40 %[\s\S]*No: newer rates took its place/u);
-          assert.match(table[2]!, /2026-02-28[\s\S]*Yes[\s\S]*you, 20\d\d-/u);
+          assert.match(
+            table[2]!,
+            /2026-02-28[\s\S]*Yes[\s\S]*you, \d{1,2} \w+ 20\d\d, \d\d:\d\d/u,
+          );
         });
 
         await t.test(

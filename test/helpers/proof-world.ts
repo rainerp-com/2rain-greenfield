@@ -111,11 +111,7 @@ export async function openProofWorld(
     }),
   };
   const app = await startComposedApplication({ ...application, port: 0 });
-  const opened = await openCustomizeService({
-    ...application,
-    // A whole company in one change: a slow machine needs over 90 seconds.
-    sandboxWallClockMilliseconds: 300_000,
-  });
+  const opened = await openCustomizeService(application);
   const close = async () => {
     await opened.close();
     await app.close();
