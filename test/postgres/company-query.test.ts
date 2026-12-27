@@ -12,75 +12,29 @@ import {
   companyQueryColumnId,
   companyQuerySourceId,
   companyQueryTitleId,
-  type CompanyAnswer,
 } from '../../packages/canonical-model/src/index.js';
 import { runLogicBlockIsolate } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
-  coldKilns,
-  hideAnswers,
   hideWorth,
   KILN,
   option,
-  ownSkiffs,
   QUERIES,
   REPAIR,
   REQUEST,
-  seesKeepers,
   SKIFF,
-  tradesRelease,
 } from '../helpers/company-query-fixture.js';
 import { firings, woodByKiln } from '../helpers/company-query-engine.js';
-import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+import {
+  companyQueryWorld,
+  NOT_SHOWN,
+  rowsOf,
+  type Done,
+} from '../helpers/company-query-world.js';
 import type { Person } from '../helpers/time-clock-world.js';
 
-type Done = Extract<CompanyAnswer, { outcome: 'done' }>;
-const NOT_SHOWN = {
-  outcome: 'refused',
-  reason: 'notShown',
-  words: 'This rests on something that is not shown to you.',
-};
-
-async function world(name: string, ...changes: readonly unknown[]) {
-  const w = await roleReadsWorldOf(name, tradesRelease(...changes));
-  /** Ben holds his role in company A from now on, and nothing in company B. */
-  const benInOneCompany = () =>
-    w.admin.query(
-      `UPDATE platform.current_policy_memberships SET legal_entity_id = $4
-        WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
-      [w.tenant, w.environment, w.ben.principal, COMPANY],
-    );
-  const queries = <T>(
-    who: Person,
-    work: (
-      asked: Awaited<ReturnType<typeof w.world.runtime.companyQueries>>,
-    ) => Promise<T>,
-    options: Parameters<typeof w.world.runtime.companyQueries>[1] = {},
-  ) =>
-    w.run(who.actor, async (view) =>
-      work(await w.world.runtime.companyQueries(view as never, options)),
-    );
-  const ask = (
-    who: Person,
-    id: string,
-    company: string = COMPANY,
-    answers = {},
-  ): Promise<CompanyAnswer> =>
-    queries(who, (asked) =>
-      asked.ask({ plan: asked.of(id), company, answers }),
-    );
-  return { ...w, benInOneCompany, queries, ask };
-}
-const rowsOf = (answer: CompanyAnswer, record: string, value: string) => {
-  assert.equal(answer.outcome, 'done', JSON.stringify(answer));
-  return (answer as Done).rows.map(({ titles, values }) => [
-    titles[record],
-    values[value],
-  ]);
-};
-
 test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', async (t) => {
-  const w = await world(
+  const w = await companyQueryWorld(
     'company-query',
     ...QUERIES(),
     ...[woodByKiln(), woodByKiln(true)].map((block) => ({
@@ -185,7 +139,8 @@ test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', as
           execute: async (...given) => {
             const { rows } = await w.admin.query<{ held: string }>(
               `SELECT usename || ' ' || state || ': ' || left(query, 200) AS held FROM pg_stat_activity
-              WHERE datname = current_database() AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`,
+              WHERE datname = current_database() AND backend_type = 'client backend'
+                AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`,
             );
             seen.push(rows.map(({ held }) => held));
             return runLogicBlockIsolate(...given);
@@ -233,7 +188,7 @@ test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', as
         ),
         'SemanticQueryPolicyDeniedError',
       );
-      assert.equal((await list(w.ana, 'dear-skiffs')).records.length, 0);
+      assert.equal((await list(w.ana, 'cold-kilns')).records.length, 1);
     },
   );
 
@@ -313,60 +268,4 @@ test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', as
     assert.ok(answer.outcome === 'refused');
     assert.equal(answer.reason, 'notAPerson');
   });
-});
-
-test('who is kept to their own records gets no answer worked out from a part, unless the design says so', async () => {
-  const w = await world(
-    'company-query-own',
-    ...QUERIES(),
-    {
-      kind: 'saveLogicBlock',
-      block: { ...coldKilns(1), logicBlockId: 'one-kiln' },
-    },
-    seesKeepers,
-    ownSkiffs,
-    hideAnswers,
-  );
-  const skiff = async (name: string, keeper: string, cost: string) => {
-    const id = await w.made(SKIFF, { name, worth: '100' }, { keeper });
-    await w.made(
-      REPAIR,
-      { line_number: '1', what: 'Mast', cost },
-      { parent: id },
-    );
-  };
-  await skiff('Heron', w.ana.worker, '180');
-  await skiff('Tern', w.ben.worker, '120');
-  assert.deepEqual(
-    rowsOf(await w.ask(w.ana, 'dear-skiffs'), 'skiff', 'over').sort(),
-    [
-      ['Heron', '80'],
-      ['Tern', '20'],
-    ],
-  );
-  assert.deepEqual(await w.ask(w.ben, 'dear-skiffs'), NOT_SHOWN);
-  const own = await w.ask(w.ben, 'my-dear-skiffs');
-  assert.deepEqual(rowsOf(own, 'skiff', 'over'), [['Tern', '20']]);
-  assert.ok(own.outcome === 'done');
-  assert.equal(own.about.onlyOwn, true);
-  // A hidden field that only narrows a read is no column, and tells as much.
-  assert.deepEqual(
-    await w.ask(w.ben, 'cold-kilns').catch((error: Error) => error.message),
-    NOT_SHOWN,
-    'a hidden field told by what it narrows',
-  );
-  // A link whose other end he may not read any more stops the same query: it
-  // is never handed on as "nobody".
-  await w.benInOneCompany();
-  assert.deepEqual(await w.ask(w.ben, 'my-dear-skiffs'), NOT_SHOWN);
-  const whole = await w.ask(w.ana, 'my-dear-skiffs');
-  assert.ok(whole.outcome === 'done');
-  assert.deepEqual([whole.rows.length, whole.about.onlyOwn], [2, false]);
-
-  // A read that may hold one record, and two are there.
-  for (const name of ['One', 'Two'])
-    await w.made(KILN, { name, kind: option(`${KILN}_kind_gas`) });
-  const many = await w.ask(w.ana, 'one-kiln');
-  assert.ok(many.outcome === 'refused');
-  assert.equal(many.reason, 'tooManyRows');
 });

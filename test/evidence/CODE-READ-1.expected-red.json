@@ -9,11 +9,11 @@
       "original": "if (named.some((fieldId) => kept.has(fieldId))) throw new NotShown();",
       "replacement": "if (named.some((fieldId) => !fieldId && kept.has(fieldId))) throw new NotShown();",
       "test": {
-        "files": ["test/postgres/company-query.test.ts"]
+        "files": ["test/postgres/company-query-own.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/company-query.test.ts",
+          "file": "test/postgres/company-query-own.test.ts",
           "name": "who is kept to their own records gets no answer worked out from a part, unless the design says so",
           "expected": "a hidden field told by what it narrows"
         }
@@ -26,11 +26,11 @@
       "original": "if (!read.onlyOwn) throw new NotShown();",
       "replacement": "if (!read.onlyOwn && !own) own = true;",
       "test": {
-        "files": ["test/postgres/company-query.test.ts"]
+        "files": ["test/postgres/company-query-own.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/company-query.test.ts",
+          "file": "test/postgres/company-query-own.test.ts",
           "name": "who is kept to their own records gets no answer worked out from a part, unless the design says so",
           "expected": "worked out from a part"
         }
