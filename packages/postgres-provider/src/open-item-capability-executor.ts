@@ -4490,16 +4490,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // STAGE-BILLS-1: an agreed total and the work it stands for are never both
     // issued, whichever of the two is issued first.
     const fencedOn = new Map(
-      fenced.rows.map((row) => [row.line_id, row.header_fence[0] ?? row.hold]),
+      fenced.rows.map((row) => [row.line_id, [...row.header_fence, row.hold]]),
     );
-    const totals = new Map<
-      string,
-      {
-        readonly record: { entityId: string; recordId: string };
-        readonly total: AgreedTotal;
-        readonly sources: { line_id: string; of: string }[];
-      } | null
-    >();
+    interface Totalled {
+      readonly record: { entityId: string; recordId: string };
+      readonly total: AgreedTotal;
+      readonly sources: { line_id: string; of: string }[];
+    }
+    const totals = new Map<string, Totalled | null>();
     const totalScope = {
       client,
       storage: this.#storage.target,
@@ -4507,18 +4505,28 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       company,
     };
     for (const row of rows.rows) {
-      const record = fencedOn.get(row.line_id) ?? row.sources[0];
-      if (!record || !live.has(row.line_id)) continue;
-      if (!totals.has(record.recordId)) {
-        const total = await withModuleRuntimeRole(client, () =>
-          agreedTotalOf(totalScope, record),
-        );
-        totals.set(record.recordId, total && { record, total, sources: [] });
+      if (!live.has(row.line_id)) continue;
+      // Every record the row names: the charge of one unit of an order names
+      // its line first, and the total stands on the order behind it.
+      for (const record of [
+        ...(fencedOn.get(row.line_id) ?? []),
+        ...row.sources,
+      ]) {
+        if (!record) continue;
+        if (!totals.has(record.recordId)) {
+          const total = await withModuleRuntimeRole(client, () =>
+            agreedTotalOf(totalScope, record),
+          );
+          totals.set(record.recordId, total && { record, total, sources: [] });
+        }
+        const found = totals.get(record.recordId);
+        if (!found) continue;
+        found.sources.push({
+          line_id: row.line_id,
+          of: row.sources[0]!.recordId,
+        });
+        break;
       }
-      totals.get(record.recordId)?.sources.push({
-        line_id: row.line_id,
-        of: row.sources[0]!.recordId,
-      });
     }
     for (const found of totals.values()) {
       if (!found) continue;

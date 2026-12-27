@@ -159,11 +159,13 @@ export async function partsOutFact({
       : null;
   const covered =
     agreed !== null &&
-    (
-      await billedLines(scope, [
-        { entityId: agreed.entityId, ids: agreed.lineIds },
-      ])
-    ).some((line) => line.share ?? (agreed.total && line.stands));
+    // STAGE-BILLS-1: 0.00 agreed is on no bill, ever, and covers all the same.
+    (agreed.nothing ||
+      (
+        await billedLines(scope, [
+          { entityId: agreed.entityId, ids: agreed.lineIds },
+        ])
+      ).some((line) => line.share ?? (agreed.total && line.stands)));
   if (covered) byLine.clear();
   if (!byLine.size && !waiting.length) return null;
   const { figure, item } = partsReads(takeOperationId, factCatalogs(view));

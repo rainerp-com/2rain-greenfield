@@ -292,7 +292,7 @@ test('the limit, the closing and the undo', { timeout: 900_000 }, (t) =>
       assert.equal(row?.amount, 'CAD 54.00');
       assert.match(
         String(row?.waits),
-        /Seal kit waits: it is billed once the Inspection it waits for is “Done”/u,
+        /Seal kit waits: it is billed once the Inspections it waits for is “Done”/u,
       );
       // Closed by an action that bills nothing: the page says what is to come.
       const closing = await runtime.entry.run(manager, (view) =>

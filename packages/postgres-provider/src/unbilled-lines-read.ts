@@ -561,6 +561,8 @@ function openTaken(
   lines: Awaited<ReturnType<typeof readLines>>,
   units: readonly TakenUnit[],
   priceFieldId: string,
+  /** STAGE-BILLS-1: why lines wait, those left out that owe nothing now. */
+  waitsOf: (ids: ReadonlySet<string>) => readonly string[],
 ): UnbilledLines {
   let cents = 0n;
   for (const unit of units) {
@@ -572,9 +574,18 @@ function openTaken(
     cents += amount;
   }
   if (cents === 0n) return { status: 'none' };
-  return currency === null
-    ? { status: 'withheld' }
-    : { status: 'open', amount: `${currency} ${centsText(cents)}` };
+  if (currency === null) return { status: 'withheld' };
+  const open = new Set(units.map(({ lineId }) => lineId));
+  const waits = waitsOf(
+    new Set(
+      lines.flatMap(({ recordId }) => (open.has(recordId) ? [] : [recordId])),
+    ),
+  );
+  return {
+    status: 'open',
+    amount: `${currency} ${centsText(cents)}`,
+    ...(waits.length ? { waits } : {}),
+  };
 }
 
 /**
@@ -863,6 +874,7 @@ export function unbilledLinesRead(
               unbilledTaken(client, view, storage, company, source, taken),
             ),
             taken.priceFieldId,
+            waitsOf,
           );
         const { amountFieldId, share } =
           target.lines as DocumentGenerationRelationLines;

@@ -16,7 +16,8 @@ import {
   UNITS_TOTAL_STEPS,
 } from '../helpers/stage-bills-units.js';
 
-const REFUSED = /has an agreed total since \(“The whole hire”\)/u;
+/** The draft holds work that the total stands for (`supplied-line-words.ts`). */
+const REFUSED = /openItem\.lineSourceChanged/u;
 
 test('two units and one agreed total', { timeout: 900_000 }, (t) =>
   withProofWorld('stage-bills-units', UNITS_TOTAL_STEPS, async (w) => {

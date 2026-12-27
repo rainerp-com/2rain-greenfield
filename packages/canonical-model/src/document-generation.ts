@@ -1570,6 +1570,10 @@ export function billRulesProblem(
   if (deposit) {
     if (lines.kind !== 'relation' || !lines.share || lines.share.depositFieldId)
       return `A deposit follows lines that are billed in shares and have no deposit of their own, and “${decl.label}” does not bill such lines.`;
+    // Which of the lines were taken up is what the stages of the button say:
+    // without them the first one billed would take all of the deposit.
+    if (!decl.gateStateIds?.length)
+      return `Say first in which stages “${decl.label}” bills: a deposit is shared among the lines of the records in those stages.`;
     const link =
       deposit.relationId === undefined
         ? undefined

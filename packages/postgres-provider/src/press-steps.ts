@@ -34,6 +34,7 @@ import {
 } from '../../runtime/src/step-actions.js';
 import { centsText } from '../../canonical-model/src/taken-billing-words.js';
 import { draftLinesOf } from './bill-rules-read.js';
+import { billedLines } from './billed-stands.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
 import { periodInWords } from './billing-members.js';
 import { billingPlansIn } from './billing-quote.js';
@@ -1233,6 +1234,8 @@ export async function takeBackPlan(
     steps,
     new Set(invoices.map(({ recordId }) => recordId)),
     record,
+    company,
+    mayRead,
   );
   removes.push(...drafted.removes);
   const identities = slips.flatMap((slip) =>
@@ -1311,6 +1314,8 @@ async function draftsOf(
   steps: readonly CompiledLinkedStep[],
   voided: ReadonlySet<string>,
   record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+  mayRead: MayRead,
 ): Promise<{
   readonly removes: readonly TakeBackPlan['removes'][number][];
   readonly says: readonly string[];
@@ -1342,11 +1347,11 @@ async function draftsOf(
       const of = made.get(row.item_id) ?? new Set<string>();
       of.add(row.line_id);
       made.set(row.item_id, of);
-      if (row.issued) of.add('issued');
     }
   }
   const removes: TakeBackPlan['removes'][number][] = [];
   const says: string[] = [];
+  let standing: ReadonlySet<string> | undefined;
   const remove = async (entityId: string, recordId: string) => {
     const archive = catalog.find(
       ({ lifecycle, effect }) =>
@@ -1407,11 +1412,23 @@ async function draftsOf(
       );
       if (!rows.length) continue;
       if (!rows[0]!.draft) {
-        // Void since: nothing of it is owed.
-        const mine = lines.has('issued');
-        if (mine)
-          return stop(
+        // Void since, or credited in full: nothing of it stands, whether or
+        // not it may be billed again, so nothing is in the way.
+        standing ??= new Set(
+          (
+            await under(() =>
+              billedLines({ client, storage, view, company }, [
+                { entityId: record.entityId, ids: [record.recordId] },
+              ]),
+            )
+          ).flatMap(({ lineId, stands }) => (stands ? [lineId] : [])),
+        );
+        if ([...lines].some((id) => standing!.has(id)))
+          await stopNamed(
             `What it billed was issued since, on ${rows[0]!.number ?? 'a bill'}. Void that bill first, or credit it, then take this back.`,
+            new Set([item.entityId]),
+            company,
+            mayRead,
           );
         continue;
       }

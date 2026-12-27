@@ -1024,6 +1024,8 @@ export async function agreedPriceOf(
   readonly name: string;
   /** STAGE-BILLS-1: marked as the agreed total, and billed whole. */
   readonly total: boolean;
+  /** Such a total of exactly 0.00: there is nothing to bill for it. */
+  readonly nothing: boolean;
   readonly button: string;
   /** A part of it is on an issued bill. */
   readonly billed: boolean;
@@ -1034,8 +1036,13 @@ export async function agreedPriceOf(
     const { relationId, amountFieldId, lines, marked } = agreed;
     if (relationId === except || (onlyMarked && !marked)) continue;
     const text = nameColumnOf(lines);
-    const { rows } = await client.query<{ id: string; name: string | null }>(
-      `SELECT record_id::text AS id, ${text ? `${text}::text` : 'NULL::text'} AS name
+    const { rows } = await client.query<{
+      id: string;
+      name: string | null;
+      nothing: boolean;
+    }>(
+      `SELECT record_id::text AS id, ${text ? `${text}::text` : 'NULL::text'} AS name,
+              coalesce(${columnOf(storage, lines, amountFieldId)} = 0, false) AS nothing
          FROM ${fulfillmentTable(lines)}
         WHERE ${HERE} AND ${columnOf(storage, lines, relationId)} = $1
           AND archived_at IS NULL
@@ -1051,6 +1058,7 @@ export async function agreedPriceOf(
     if (rows[0])
       return {
         total: marked !== null,
+        nothing: marked !== null && rows.every((row) => row.nothing),
         entityId: lines.entityId,
         name: rows[0].name?.trim() || 'a line of it',
         button: agreed.button,

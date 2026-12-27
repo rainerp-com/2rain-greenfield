@@ -247,8 +247,8 @@
       "name": "sb-undo-of-an-issued-bill",
       "claim": "An action is not taken back while the bill it made is issued.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "      if (row.issued) of.add('issued');\n",
-      "replacement": "",
+      "original": "        if ([...lines].some((id) => standing!.has(id)))\n",
+      "replacement": "        if ([...lines].some((id) => standing!.has(`${id}!`)))\n",
       "test": {
         "files": ["test/postgres/stage-bills-shop.test.ts"]
       },
@@ -286,8 +286,8 @@
       "name": "sb-limit-counts-the-total",
       "claim": "The credit limit counts 150.00 agreed, and not the 314.00 it stands for.",
       "file": "packages/postgres-provider/src/credit-exposure.ts",
-      "original": "      record.notOwed.add(part);\n    else if (part !== null) record.parts",
-      "replacement": "      record.parts.push({ id: part, amount });\n    else if (part !== null) record.parts",
+      "original": "        (!total || is('agreed', line) || is('extra', line)),\n",
+      "replacement": "        (total || !total || is('agreed', line)),\n",
       "test": {
         "files": ["test/postgres/stage-bills-limits.test.ts"]
       },
@@ -330,6 +330,62 @@
           "file": "test/postgres/staff-finished-goods-closed.test.ts",
           "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
           "expected": "rules"
+        }
+      ]
+    },
+    {
+      "name": "sb-several-units-one-total",
+      "claim": "The rent of the units of an order is not issued beside the agreed total of that order: 200.00, never 740.00.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        ...row.sources,\n      ]) {\n        if (!record) continue;\n",
+      "replacement": "        row.sources[0]!,\n      ]) {\n        if (!record) continue;\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-units.test.ts",
+          "name": "the rent alone is not issued any more",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/stage-bills-units.test.ts",
+          "name": "nor beside the total on one draft",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "sb-limit-asks-a-changed-mark",
+      "claim": "An open job whose agreed total becomes an extra, or whose work does, is asked against the credit limit again.",
+      "file": "packages/postgres-provider/src/credit-limit-kept.ts",
+      "original": "  if (!creating && !written && !marked && !back && !gone) return null;\n",
+      "replacement": "  if (!creating && !written && !back && !gone) return null;\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "an open job is asked again by its marks",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "sb-undo-names-no-number",
+      "claim": "The number of the bill that stops an undo is told only to who may read bills.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "            new Set([item.entityId]),\n            company,\n            mayRead,\n",
+      "replacement": "            new Set(),\n            company,\n            mayRead,\n",
+      "test": {
+        "files": ["test/postgres/stage-bills-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "who may not read bills is told no number",
+          "expected": "did not match"
         }
       ]
     }
