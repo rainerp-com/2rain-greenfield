@@ -573,6 +573,15 @@ test(
               );
               assert.equal(none.status, 404);
             }
+            // The database asked alone gives nothing either; with the right
+            // it does.
+            await holds(rental, all);
+            assert.notEqual((await asked(rental)).accounts, null);
+            assert.equal((await asked(rental)).lines?.length, 2);
+            await holds(rental, without(JOURNAL_READ[0]));
+            const { accounts, lines } = await asked(rental);
+            assert.equal(accounts, null, 'the database gave the balances');
+            assert.equal(lines, null, 'the database gave the lines');
           },
         );
         await r.test(
