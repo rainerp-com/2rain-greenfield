@@ -41,6 +41,31 @@
           "file": "test/unit/step-buttons.test.ts",
           "name": "the rights of an act that asks for a company are asked in the one answered, on a record no company owns too",
           "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "an act in parts that ends early says what the parts before did, whatever ended it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveToCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeMoveBack: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "makeBillThere: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -83,6 +108,11 @@
           "file": "test/unit/step-buttons.test.ts",
           "name": "a row is named by its source, and may stand for no record",
           "expected": "reading 'rowId'"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "makeBillThere: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -142,6 +172,11 @@
           "file": "test/unit/step-buttons.test.ts",
           "name": "a button that changed since it was shown is read again; one whose act went or changed is idle and stops nothing",
           "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "makeBillThere: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
         }
       ]
     },
@@ -158,6 +193,16 @@
         {
           "file": "test/unit/step-buttons.test.ts",
           "name": "a form sent again is not done again, also where nothing it showed has changed",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a yes: the right, then what this form did already, then what was shown, then the engine",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a fault while asking whether it was done is never a “no”",
           "expected": "Expected values to be strictly equal"
         }
       ]
@@ -294,6 +339,21 @@
         {
           "file": "test/unit/step-buttons.test.ts",
           "name": "a value of the record that is not there is asked where the act needs it; a reworded question keeps its own name for whoever approves",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveToCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeMoveBack: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "an invented act of two companies: every kind of ask, lines, a choice that hangs on another, and a company filled in by its name",
           "expected": "The input did not match the regular expression"
         }
       ]

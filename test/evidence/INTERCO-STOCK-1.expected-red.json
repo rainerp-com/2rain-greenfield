@@ -46,6 +46,11 @@
           "file": "test/postgres/company-moves.test.ts",
           "name": "goods that left the other company since are not taken back",
           "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "put together: 24.50 on both sides is taken out whole",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
