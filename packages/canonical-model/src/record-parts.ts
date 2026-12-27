@@ -126,6 +126,9 @@ export interface RecordPartAnswer {
     readonly say?: readonly string[];
     readonly ways?: readonly PartWay[];
   }[];
+  /** What the engine calls it this time ("3 lines have no item yet"): the
+   * title of a default part. A part the company placed keeps its own. */
+  readonly title?: string;
   /** What the rows are, for a table. */
   readonly caption?: string;
   /** Said whatever columns are shown: what is left out, what is not told. */

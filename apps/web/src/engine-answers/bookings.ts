@@ -4,6 +4,7 @@ import {
 } from '../../../../packages/canonical-model/src/booking-facts-source.js';
 import {
   kindShortRest,
+  kindShortTitle,
   kindShortWords,
 } from '../../../../packages/canonical-model/src/kind-short-words.js';
 import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
@@ -25,6 +26,7 @@ registerEngineSourceReader({
       ? [
           {
             source: SHORT_OF_KIND_SOURCE,
+            title: kindShortTitle(short),
             columns: named(SHORT_OF_KIND_COLUMNS),
             rows: short.lines.map((line, k) =>
               row(SHORT_OF_KIND_COLUMNS, `${line.by.recordId}/${String(k)}`, [

@@ -195,6 +195,7 @@ export const withoutItemAnswer = (
   lines: readonly string[],
 ): RecordPartAnswer => ({
   source: WITHOUT_ITEM_SOURCE,
+  title: `${lines.length === 1 ? '1 line has' : `${String(lines.length)} lines have`} no item yet`,
   columns: named(WITHOUT_ITEM_COLUMNS),
   rows: lines.map((line) =>
     row(WITHOUT_ITEM_COLUMNS, line, [withoutItemSentence(line)]),
@@ -239,6 +240,7 @@ function givenAnswer(given: ArrivalGiven): RecordPartAnswer {
   return {
     source: GIVEN_SOURCE,
     columns: named(GIVEN_COLUMNS),
+    title: givenIntro(given.letGo).title,
     caption: givenIntro(given.letGo).text,
     rows: given.holds.map((hold, k) =>
       row(

@@ -31,13 +31,17 @@ function worded(
   const [first] = tables;
   if (!first) return null;
   if (tables.every(({ status }) => status === 'withheld'))
-    return { ...notTold(source, 'withheld'), say: first.notes };
+    return {
+      ...notTold(source, 'withheld'),
+      title: first.heading,
+      say: first.notes,
+    };
   return {
     source,
     columns: named(columns),
-    ...(tables.length > 1 && {
-      caption: tables.map(({ heading }) => heading).join('; '),
-    }),
+    ...(tables.length > 1
+      ? { caption: tables.map(({ heading }) => heading).join('; ') }
+      : { title: first.heading }),
     rows: tables.flatMap((table, t) =>
       table.rows.map(({ line, cells }, k) =>
         row(

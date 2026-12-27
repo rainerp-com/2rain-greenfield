@@ -7330,8 +7330,13 @@ export function renderKnownPart(
       return quiet ? '' : renderKnownEntry(context, entry, answer);
     })
     .join('');
+  const heading =
+    (placed || entries.length > 1
+      ? undefined
+      : answers.find((one) => one.source === entries[0]?.source)?.title) ??
+    title;
   return html
-    ? `<section class="panel" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(title)}</h2>${html}</section>`
+    ? `<section class="panel" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(heading)}</h2>${html}</section>`
     : '';
 }
 export const renderPlacedPart = (
