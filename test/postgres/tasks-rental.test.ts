@@ -1,4 +1,4 @@
-// postgres-suite: postgres-824 (estimate 400 s)
+// postgres-suite: postgres-825 (estimate 400 s)
 /**
  * TASKS-RENTAL: ten of the forty everyday tasks (FORTY-TASKS.md: 5, 6, 9, 10,
  * 14, 18, 23, 28, 31 and 37), one company, one database, from blank, one month.

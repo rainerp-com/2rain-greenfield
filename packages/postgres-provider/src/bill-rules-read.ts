@@ -75,6 +75,11 @@ export interface LineStanding {
   readonly neverBooked: boolean;
   readonly amount: string | null;
 }
+/** LINES-FOLLOW-1: a line in words alone is billed once its item is chosen, but
+ * an agreed total is no part, and nothing is owed for what it stands for. */
+export const needsNoItem = (line: LineStanding | undefined): boolean =>
+  line !== undefined &&
+  (line.mark === 'agreed' || line.mark === 'never' || line.covered);
 export interface RecordStanding {
   /** Its lines that are marked as the agreed total: one, or it is refused. */
   readonly totals: readonly { readonly id: string; readonly name: string }[];

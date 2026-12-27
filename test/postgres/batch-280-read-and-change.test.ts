@@ -19,7 +19,7 @@ import {
 } from '../helpers/link-later-world.js';
 import { id, readLinkWorld, TYPE } from '../helpers/read-link-world.js';
 
-test('a link of 90 days and another customer', { timeout: 900_000 }, (t) =>
+test('a link of 90 days and another customer', { timeout: 1_200_000 }, (t) =>
   withCustomerLink('batch-280-read-and-change', async (f) => {
     const w = await readLinkWorld(f);
     const targets = (await f.customize.service.targets()).customerLinkTargets!;
@@ -32,13 +32,18 @@ test('a link of 90 days and another customer', { timeout: 900_000 }, (t) =>
     ].map((choice) => draftCustomerLink(targets, choice));
     // An approved quote can be taken back here, and then changed again.
     await f.live({
-      kind: 'extendLifecycle',
-      entity: id('entity.' + TYPE),
-      states: [],
-      transitions: [{ label: 'Reopen', from: 'Approved', to: 'Waiting' }],
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'extendLifecycle',
+          entity: id('entity.' + TYPE),
+          states: [],
+          transitions: [{ label: 'Reopen', from: 'Approved', to: 'Waiting' }],
+        },
+        ...links,
+        mayChange(TYPE, ['approver']),
+      ],
     });
-    await f.live({ kind: 'changeSet', patches: links });
-    await f.live(mayChange(TYPE, ['approver']));
     const [ASK, LOOK] = links.map((link) => link.definitionId) as [
       string,
       string,

@@ -405,9 +405,15 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // STAGE-BILLS-1, in the family of pages.
     DOCGEN_RULES_SURFACE_READER,
     BOOKING_KIND_OPERATION_READER,
+    // READ-LINK-90-1, in the family of pages.
+    CUSTOMER_LINK_READ_SURFACE_READER,
     // LINK-SET-LATER S3, in the family of operations.
     LINK_LATER_OPERATION_READER,
+    // REPORT-OPENS-1, in the family of pages.
+    REPORT_PAPERS_SURFACE_READER,
     BOOKING_MOMENTS_OPERATION_READER,
+    // FEE-AT-28-1, in the family of pages.
+    BILLING_WITH_TIME_SURFACE_READER,
     // FACTS-OF-DATES-1, in the family of operations.
     CALENDAR_COUNT_OPERATION_READER,
     LINK_CONDITION_OPERATION_READER,
@@ -415,22 +421,16 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CLOCK_START_OPERATION_READER,
     // LINES-FOLLOW-1.
     LINES_FOLLOW_OPERATION_READER,
-    // REPORT-OPENS-1, in the family of pages.
-    REPORT_PAPERS_SURFACE_READER,
-    // FEE-AT-28-1, in the family of pages.
-    BILLING_WITH_TIME_SURFACE_READER,
-    // BILL-ACCOUNT-1, in the family of operations.
-    LINE_ACCOUNT_OPERATION_READER,
-    // IMPORT-FILE-1.
-    FILE_IMPORT_OPERATION_READER,
+    // STAGE-BILLS-1, in the family of operations.
+    LINKED_STEP_BILL_OPERATION_READER,
     // ROLE-PDF-1, in the family of operations.
     ROLE_PAPERS_OPERATION_READER,
     // ONE-SHOP-ROLE-1.
     OWN_RESULT_OPERATION_READER,
-    // READ-LINK-90-1.
-    CUSTOMER_LINK_READ_SURFACE_READER,
-    // STAGE-BILLS-1, in the family of operations.
-    LINKED_STEP_BILL_OPERATION_READER,
+    // BILL-ACCOUNT-1, in the family of operations.
+    LINE_ACCOUNT_OPERATION_READER,
+    // IMPORT-FILE-1.
+    FILE_IMPORT_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

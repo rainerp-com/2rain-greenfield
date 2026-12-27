@@ -1,4 +1,4 @@
-// postgres-suite: postgres-823 (estimate 170 s)
+// postgres-suite: postgres-824 (estimate 170 s)
 /**
  * TASKS-RENTAL: what the set-up of the rental company met on its way, cured in
  * batch 281; what is still missing is said as today's. The record is `docs/execution/packets/TASKS-RENTAL.md`.

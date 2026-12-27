@@ -1,4 +1,4 @@
-// postgres-suite: postgres-795 (estimate 200 s)
+// postgres-suite: postgres-796 (estimate 200 s)
 /**
  * CANCELLED-ASKS-1: what a customer's own page asks. A quote is sent to be
  * approved and an order form to be signed. Dropped, neither page asks for an
