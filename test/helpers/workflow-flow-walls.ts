@@ -753,7 +753,7 @@ export async function toldScenarios(t: TestContext, desk: FlowDesk) {
            SELECT r.*, w.company_id, gen_random_uuid() AS new_run, gen_random_uuid() AS new_instance
              FROM platform.workflow_runs r JOIN platform.workflow_waits w USING (tenant_id,environment_id,run_id),
                   generate_series(1,$2)
-            WHERE r.tenant_id=$1 AND r.run_id=(SELECT x.run_id FROM platform.workflow_waits x
+            WHERE r.tenant_id=$1 AND NOT w.ended AND r.run_id=(SELECT x.run_id FROM platform.workflow_waits x
               JOIN platform.workflow_runs y USING (tenant_id,environment_id,run_id)
              WHERE x.tenant_id=$1 AND NOT x.ended AND y.status='WAITING' LIMIT 1)`,
           [desk.tenantId, copies],

@@ -89,6 +89,9 @@ export async function flowDesk(
   const gateway = new PostgresWorkflowGateway(
     runtimePool,
     INVENTORY_WRITE_INVARIANTS,
+    undefined,
+    // As the local demo says: a company's own programs may run beside it.
+    true,
   );
 
   /** Saved, verified, approved and made live. Returns what was read. */

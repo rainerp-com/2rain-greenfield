@@ -18,7 +18,7 @@ import {
   heavyQuillons,
 } from '../helpers/workflow-flow-query.js';
 import { probeAfterYes } from '../helpers/workflow-flow-walls.js';
-import { entity } from '../helpers/workflow-flow-world.js';
+import { entity, field } from '../helpers/workflow-flow-world.js';
 
 test(
   'a workflow reads through a query of its company, and rests without it',
@@ -116,14 +116,16 @@ test(
           );
 
           await t.test(
-            'a field that must be filled in goes live, and the workflow that makes the record without it rests',
+            'probes are numbered from now on: that goes live, and the workflow that names them itself rests',
             async () => {
               await desk.automate(probeAfterYes());
               assert.equal((await cards()).get('probe-after-yes'), null);
               await desk.publish({
-                kind: 'addField',
+                kind: 'declareNumbering',
                 entity: entity('probe'),
-                field: { label: 'Place', type: 'text', required: true },
+                numberField: field('probe_name'),
+                prefix: 'P',
+                start: '0001',
               });
               const told = await cards();
               assert.equal(told.get('day-for-heavy'), null);
