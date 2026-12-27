@@ -28,8 +28,8 @@
       "name": "own-bill-replaced-stays",
       "claim": "Money: a removed bill that another one replaced cannot be restored beside it.",
       "file": "db/migrations/0364_intercompany_bills.sql",
-      "original": "  RETURN EXISTS (SELECT FROM platform.intercompany_bills b\n    WHERE (b.tenant_id, b.environment_id, b.bill_record_id) = (t, e, record) AND b.replaced_at IS NULL); END $$;",
-      "replacement": "  RETURN true; END $$;",
+      "original": "  RETURN EXISTS (SELECT FROM platform.intercompany_bills b\n    WHERE (b.tenant_id, b.environment_id, b.bill_record_id) = (t, e, record) AND b.replaced_at IS NULL);",
+      "replacement": "  RETURN true;",
       "test": {
         "files": ["test/postgres/own-company-bills-match.test.ts"]
       },
@@ -164,8 +164,8 @@
       "name": "own-company-not-told",
       "claim": "Company separation: who works in one company is not told that there is another.",
       "file": "db/migrations/0364_intercompany_bills.sql",
-      "original": "    WHERE north_star_internal.ledger_may_read(x.id) AND north_star_internal.ledger_company_live(x.id, false) IS NOT NULL); END $$;",
-      "replacement": "    ); END $$;",
+      "original": "    WHERE north_star_internal.ledger_may_read(x.id) AND north_star_internal.ledger_company_live(x.id, false) IS NOT NULL)",
+      "replacement": "    )",
       "test": {
         "files": ["test/postgres/own-company-bills.test.ts"]
       },
