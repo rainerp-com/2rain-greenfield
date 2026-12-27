@@ -1743,6 +1743,8 @@ test('a kept workflow whose start is gone rests: it stops no upgrade and no othe
   const upgraded = await customization.compileInSandbox({
     ...without,
     chain: [kept],
+    // Saved over a version of ours that had both.
+    origins: [{ patchId: '1', differentBase: true, parent: inspections }],
     upgradeBaseRoot: tip.compiled.releaseRoot,
   });
   assert.ok(upgraded.status === 'compiled', JSON.stringify(upgraded));

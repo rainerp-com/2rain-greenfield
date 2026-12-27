@@ -72,6 +72,8 @@ const STOPS: Readonly<Record<string, string>> = {
   'permanent-guest-failure': 'Its program failed.',
   'current-policy-refused':
     'The workflow, or who approved it, no longer has a right it needs.',
+  'company-query-gave-no-rows':
+    'A query of your own that it reads gave no rows. Open it under “Your calculations and queries” to see why.',
 };
 /** Why a run stopped, in words. */
 export const stopWords = (reason: string | null): string | null =>

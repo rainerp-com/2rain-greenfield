@@ -33,7 +33,15 @@ import {
   createSourceListReader,
   SourceListRefusal,
 } from './engine-source-list.js';
+import { CompanyQueryRefusal } from './company-query-source.js';
+import { WorkflowEffectRefusal } from './workflow-execution.js';
 import './engine-readers.js';
+
+const QUERY_LIMITS: ReadonlySet<string> = new Set([
+  'tooManyRows',
+  'tooMuch',
+  'tooLong',
+]);
 
 /** Rows one read gives a body; what is more is an answer, not a part. */
 export const WORKFLOW_SOURCE_ROWS = 500;
@@ -238,6 +246,15 @@ export async function readEngine(
           })),
         };
   } catch (error) {
+    if (error instanceof CompanyQueryRefusal) {
+      // A limit is an answer; what may be otherwise in a moment is tried again;
+      // everything else stops the run in words.
+      if (QUERY_LIMITS.has(error.reason))
+        return { outcome: 'unsupported', records: [] };
+      if (error.reason === 'notShown') return 'withheld';
+      if (error.reason === 'busy' || error.reason === 'changed') throw error;
+      throw new WorkflowEffectRefusal('company-query-gave-no-rows');
+    }
     if (
       error instanceof SourceListRefusal &&
       error.code === 'SOURCE_LIST_TOO_MANY'

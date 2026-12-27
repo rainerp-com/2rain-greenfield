@@ -24,7 +24,7 @@
  * |                                               | time, live: every list    |
  * |                                               | beneath it WHOLE for both |
  * | a paper, an e-mail, a customer's link, a      | REFUSED, by the reading   |
- * | schedule, any other automation, a company rule | function itself          |
+ * | schedule, any other automation, a rule        | function itself           |
  *
  * WHAT A CALLER MAY RELY ON:
  *
@@ -118,8 +118,8 @@ export const COMPANY_CODE_PLACES = Object.freeze({
  * no ID under them as a conflict (`upgrade-replay.ts`), and a program that has
  * one is left out when a release is admitted (`releaseLogicBlockIssues`). This
  * holds for saved logic blocks: a lane that adds a part to them names it here and
- * nowhere else. A workflow is saved elsewhere and rests by a rule of its own,
- * which belongs in this place too.
+ * nowhere else. A workflow is saved elsewhere and rests by a rule of its own:
+ * `WORKFLOW_GIVES_WAY_PARTS`, below.
  *
  * A program that DECIDES never gives way, whatever else it has: a price, a check
  * or a step hangs on it.
@@ -134,6 +134,19 @@ export const givesWay = (program: {
     (part) =>
       (program as Readonly<Record<string, unknown>>)[part] !== undefined,
   );
+
+/**
+ * Promise 8 for a workflow (CODE-FLOW-1): what starts it and what it may read,
+ * do and propose. An upgrade counts no ID under them as a conflict, and a
+ * release in which one of them is gone, or its examples no longer pass, goes
+ * live without the workflow: it RESTS (`workflow-rests.ts`). That is so though a
+ * workflow acts, for nothing hangs on it: no price, check or step waits for it,
+ * and what it does itself or proposes is simply not begun.
+ */
+export const WORKFLOW_GIVES_WAY_PARTS: readonly string[] = [
+  'trigger',
+  'grants',
+];
 
 /** What a program may answer. Each kind has a check and limits of its own;
  * only `rows` is built, and the others are refused until their lane opens

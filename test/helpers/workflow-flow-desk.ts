@@ -92,7 +92,7 @@ export async function flowDesk(
   );
 
   /** Saved, verified, approved and made live. Returns what was read. */
-  const automate = async (made: FlowMade) => {
+  const automate = async (made: FlowMade, before: readonly unknown[] = []) => {
     const operator = await approver();
     await provisionLocalDemoAuthorization(
       pool,
@@ -121,7 +121,7 @@ export async function flowDesk(
       undefined,
       made.trigger as never,
       // As Customize hands it in: the live design reads none of them yet.
-      catalogueReads(engineCatalogue(flowRelease().authored)),
+      catalogueReads(engineCatalogue(flowRelease(before).authored)),
     );
     const bodyDigest = await withTrustedRequestTransaction(
       runtimePool,

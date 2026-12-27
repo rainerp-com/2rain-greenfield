@@ -26,9 +26,15 @@ export class PostgresWorkflowWorker {
     runtimePool: Pool,
     writeInvariants: readonly ModuleWriteInvariantProvider[],
     businessClock?: WorkflowBusinessClock,
+    companyCodeHere = false,
   ) {
     this.#consumer = new PostgresWorkflowConsumer(workerPool);
-    this.#gateway = new PostgresWorkflowGateway(runtimePool, writeInvariants);
+    this.#gateway = new PostgresWorkflowGateway(
+      runtimePool,
+      writeInvariants,
+      undefined,
+      companyCodeHere,
+    );
     this.#execution = new PostgresWorkflowExecution(
       workerPool,
       runtimePool,
@@ -64,6 +70,8 @@ export interface WorkflowSchedulerConfig {
   readonly businessClock?: WorkflowBusinessClock;
   readonly workerDatabaseUrl: string;
   readonly runtimeDatabaseUrl: string;
+  /** The composition's word that a company's own programs may run beside it. */
+  readonly companyCodeHere?: boolean;
 }
 
 export function workflowSchedulerConfig(
@@ -124,6 +132,7 @@ export function startWorkflowScheduler(
     runtimePool,
     writeInvariants,
     config.businessClock,
+    config.companyCodeHere,
   );
   const stop = superviseWorkerPolls(
     [...registrations.map((register) => register(workerPool)), worker],

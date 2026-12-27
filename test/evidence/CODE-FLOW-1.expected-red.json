@@ -76,6 +76,40 @@
       ]
     },
     {
+      "name": "code-flow-gives-way",
+      "claim": "What a workflow names is no conflict of an upgrade (ruling 1 of batch 284): without it a version of ours that retires a list or an action is refused by every company whose workflow uses it.",
+      "file": "packages/customization/src/upgrade-replay.ts",
+      "original": "const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS];",
+      "replacement": "const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS.slice(2)];",
+      "test": {
+        "files": ["test/unit/workflow-triggers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "a kept workflow whose start is gone rests: it stops no upgrade and no other change, and is refused only when it is drafted",
+          "expected": "RETIRED_TARGET"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-only-a-run",
+      "claim": "The door that a run of a workflow opens to a company's own query lets nobody else through (ruling 2 of batch 284). The mutant answers whoever says that they are a run.",
+      "file": "packages/postgres-provider/src/company-query-read.ts",
+      "original": "  return (await isAutomation()) === run ? null : 'notAPerson';",
+      "replacement": "  return run || !(await isAutomation()) ? null : 'notAPerson';",
+      "test": {
+        "files": ["test/unit/company-query-who.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-query-who.test.ts",
+          "name": "a run of a workflow is answered, and nobody else passes as one",
+          "expected": "somebody passed as a run"
+        }
+      ]
+    },
+    {
       "name": "code-flow-asked-rests",
       "claim": "No yes and no words for a step whose run read what this person may not see (point 7).",
       "file": "packages/postgres-provider/src/workflow-asked.ts",

@@ -18,7 +18,10 @@ import {
   popupOptions,
 } from '../../canonical-model/src/popup-actions.js';
 import { compileLiteralFormulaRules } from '../../compiler/src/formula-validation-plan.js';
-import { GIVES_WAY_PARTS } from '../../canonical-model/src/company-code.js';
+import {
+  GIVES_WAY_PARTS,
+  WORKFLOW_GIVES_WAY_PARTS,
+} from '../../canonical-model/src/company-code.js';
 import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
 import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
@@ -115,6 +118,7 @@ const logicBlockProseKeys = [
   'examples',
   ...GIVES_WAY_PARTS,
 ];
+const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS];
 
 function referencedIds(
   value: unknown,
@@ -133,7 +137,9 @@ function referencedIds(
     const keys =
       (value as { kind?: unknown }).kind === 'saveLogicBlock'
         ? logicBlockProseKeys
-        : skipped;
+        : (value as { kind?: unknown }).kind === 'saveWorkflow'
+          ? workflowProseKeys
+          : skipped;
     for (const [key, child] of Object.entries(value))
       if (!keys.includes(key)) referencedIds(child, out, keys);
   }

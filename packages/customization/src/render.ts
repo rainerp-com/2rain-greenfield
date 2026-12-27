@@ -305,7 +305,9 @@ import { actWords, workflowStartWords } from './workflow-start-words.js';
 import {
   WORKFLOW_LOST_ITS_GROUND,
   workflowRestsBecause,
+  workflowRestsLine,
 } from '../../canonical-model/src/workflow-rests.js';
+import { readName } from '../../canonical-model/src/company-query.js';
 import { unshownFlowTypes } from '../../canonical-model/src/workflow-sources.js';
 
 /**
@@ -1962,9 +1964,7 @@ export function renderReleaseDiff(input: {
       ? restsBecause(from, previous, input.resting?.from)
       : null;
     if (rests && rests !== rested)
-      lines.push(
-        `The workflow “${workflow.workflowId}” rests from now on: nothing starts it. ${rests}`,
-      );
+      lines.push(workflowRestsLine(workflow.workflowId, rests));
     if (rested && !rests)
       lines.push(
         `The workflow “${workflow.workflowId}” no longer rests: it starts again.`,
@@ -1994,11 +1994,14 @@ export function renderReleaseDiff(input: {
         ? [
             `Reads what the system works out: ${(({ sources, figures }) =>
               workflow.grants.reads
-                .map(
-                  (id) => sources.get(id) ?? figures.get(id) ?? { label: id },
+                .map((id) =>
+                  readName(
+                    to,
+                    id,
+                    (sources.get(id) ?? figures.get(id))?.label ?? id,
+                  ),
                 )
-                .map(({ label }) => `“${label}”`)
-                .join(', '))(engineCatalogue(to))}.`,
+                .join('; '))(engineCatalogue(to))}.`,
           ]
         : []),
       ...(workflow.grants.proposes?.length

@@ -10,6 +10,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import { readWorkflowBundle, verifyWorkflowBundle } from './workflow-bundle.js';
+import { SandboxFailure } from '../../customization/src/sandbox.js';
 import { workflowTriggerSource } from './workflow-consumer.js';
 import {
   sha256,
@@ -111,13 +112,26 @@ export async function verifyWorkflowDefinitions(
       context,
       binding.bodyDigest,
     );
-    const compiled = await verifyWorkflowBundle(
-      view,
-      binding.grants,
-      bundle,
-      undefined,
-      binding.trigger,
-    );
+    let compiled;
+    try {
+      compiled = await verifyWorkflowBundle(
+        view,
+        binding.grants,
+        bundle,
+        undefined,
+        binding.trigger,
+      );
+    } catch (error) {
+      // CODE-FLOW-1: one that passed in an earlier release rests from now on: it
+      // gets no definition and no evidence, so nothing can start it. One that is
+      // new, or that could not be tried at all, is refused as before.
+      if (
+        error instanceof SandboxFailure ||
+        !(await verifiedBefore(client, context, binding))
+      )
+        throw error;
+      continue;
+    }
     if (compiled.executable !== bundle.executable)
       throw new Error('Workflow executable does not match the pinned bundle');
     verified.push({
@@ -128,6 +142,27 @@ export async function verifyWorkflowDefinitions(
     });
   }
   return verified;
+}
+
+/** Whether this very workflow, body and grants, passed for another release. */
+async function verifiedBefore(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  { workflowId, bodyDigest, grants }: WorkflowBinding,
+): Promise<boolean> {
+  const { rows } = await client.query<{ found: boolean }>(
+    `SELECT EXISTS (SELECT FROM platform.workflow_definitions
+       WHERE (tenant_id, environment_id, workflow_id, body_digest) = ($1, $2, $3, $4)
+         AND grants = $5::jsonb) AS found`,
+    [
+      context.tenantId,
+      context.environmentId,
+      workflowId,
+      bodyDigest,
+      JSON.stringify(grants),
+    ],
+  );
+  return rows[0]?.found === true;
 }
 
 type VerifiedDefinition = Awaited<
@@ -306,12 +341,21 @@ export async function assertWorkflowEvidence(
     [context.tenantId, context.environmentId, evidenceId, releaseRoot],
   );
   const byId = new Map(rows.map((row) => [row.workflow_id, row]));
+  // CODE-FLOW-1: one without evidence has no definition either and rests; that
+  // is so only for one that passed before. Evidence there is has to match.
+  let resting = 0;
+  for (const binding of bindings)
+    if (!byId.has(binding.workflowId)) {
+      if (!(await verifiedBefore(client, context, binding))) break;
+      resting += 1;
+    }
   if (
-    rows.length !== bindings.length ||
+    rows.length + resting !== bindings.length ||
     bindings.some((binding) => {
       const row = byId.get(binding.workflowId);
+      if (!row) return false;
       return (
-        !row?.matches ||
+        !row.matches ||
         row.body_digest !== binding.bodyDigest ||
         row.event_type !== workflowTriggerSource(binding.trigger).eventType ||
         row.record_type !== workflowTriggerSource(binding.trigger).recordType ||

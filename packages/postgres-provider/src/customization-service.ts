@@ -272,9 +272,12 @@ import {
 } from './workflow-sdk.js';
 import { catalogueReads } from './workflow-engine-reads.js';
 import {
+  WORKFLOW_EXAMPLES_FAIL,
   WORKFLOW_LOST_ITS_GROUND,
   workflowRestsBecause,
+  workflowRestsLine,
 } from '../../canonical-model/src/workflow-rests.js';
+import { readName } from '../../canonical-model/src/company-query.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
@@ -1928,31 +1931,31 @@ export class PostgresCustomizationService {
     }
     // CODE-FLOW-1: one that rests in the new version has nothing to replay.
     const resting = restingWorkflows(candidate.compiled);
+    const upgradeText: string[] = [step.rendered.text];
     if (
       'workflows' in candidateDefinition &&
       candidateDefinition.workflows?.length
     ) {
-      const finding = await checkRetainedWorkflowReplay(
-        this.connection.runtimePool,
-        context,
-        candidate.compiled,
-        identity.releaseId,
-        candidateDefinition.workflows.filter(
-          ({ workflowId }) => !resting.includes(workflowId),
-        ),
-      );
-      if (finding)
-        throw new CustomizationServiceRefusal(
-          finding.code,
-          `${finding.subject}: ${finding.expected} — ${UPGRADE_CODES_V1[finding.code]}`,
-          { findings: [finding], blocked: [] },
-        );
+      for (const workflow of candidateDefinition.workflows)
+        if (
+          !resting.includes(workflow.workflowId) &&
+          (await checkRetainedWorkflowReplay(
+            this.connection.runtimePool,
+            context,
+            candidate.compiled,
+            identity.releaseId,
+            [workflow],
+          ))
+        )
+          upgradeText.push(
+            workflowRestsLine(workflow.workflowId, WORKFLOW_EXAMPLES_FAIL),
+          );
     }
     if (existing) {
       return {
         status: 'drafted' as const,
         upgradeId: existing.upgradeId,
-        renderedDiff: step.rendered.text,
+        renderedDiff: upgradeText.join('\n'),
         releaseRoot: candidate.compiled.releaseRoot,
       };
     }
@@ -2010,7 +2013,7 @@ export class PostgresCustomizationService {
     return {
       status: 'drafted' as const,
       upgradeId,
-      renderedDiff: step.rendered.text,
+      renderedDiff: upgradeText.join('\n'),
       releaseRoot: candidate.compiled.releaseRoot,
     };
   }
@@ -3222,9 +3225,11 @@ export class PostgresCustomizationService {
     );
     const left = declared.filter(({ workflowId }) => !live.has(workflowId));
     if (!left.length) return [];
+    const release = await this.#loadRelease(context, releaseId);
     const design = parseNormalizedApplicationPackageJson(
-      (await this.#loadRelease(context, releaseId)).normalizedDefinitionBytes,
+      release.normalizedDefinitionBytes,
     );
+    const lost = restingWorkflows(release.compiled);
     const catalogue = engineCatalogue(design);
     return left.flatMap(({ workflowId, bundle }) => {
       const workflow = (
@@ -3239,7 +3244,9 @@ export class PostgresCustomizationService {
               trigger: workflowStartWords(workflow.trigger, design),
               rests:
                 workflowRestsBecause(design, workflow, catalogue) ??
-                WORKFLOW_LOST_ITS_GROUND,
+                (lost.includes(workflowId)
+                  ? WORKFLOW_LOST_ITS_GROUND
+                  : WORKFLOW_EXAMPLES_FAIL),
             },
           ]
         : [];
@@ -4641,7 +4648,11 @@ export class PostgresCustomizationService {
     for (const id of workflow.grants.reads ?? [])
       labels.set(
         id,
-        (catalogue.sources.get(id) ?? catalogue.figures.get(id))?.label ?? id,
+        readName(
+          definition,
+          id,
+          (catalogue.sources.get(id) ?? catalogue.figures.get(id))?.label ?? id,
+        ),
       );
     for (const query of definition.queries) {
       const entity = definition.entities.find(

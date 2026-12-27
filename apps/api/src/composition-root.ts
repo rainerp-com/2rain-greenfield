@@ -305,7 +305,8 @@ export async function startComposedApplication(
         : undefined;
     if (options.workflowScheduler && runtime.identityMode === 'LOCAL_DEMO') {
       workflows = startWorkflowScheduler(
-        options.workflowScheduler,
+        // The local demo holds no customer's login.
+        { ...options.workflowScheduler, companyCodeHere: true },
         () => {
           process.stderr.write('WORKFLOW_SCHEDULER_POLL_FAILED\n');
         },

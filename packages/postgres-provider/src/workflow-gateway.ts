@@ -57,6 +57,14 @@ import {
   type WorkflowGateway,
   type WorkflowRunPin,
 } from './workflow-execution.js';
+import { storageOf } from './charge-so-far.js';
+import {
+  companyQueriesOf,
+  companyQueryDesign,
+  type CompanyQueryDesign,
+} from './company-query-read.js';
+import { answerCompanyQueriesOf } from './company-query-source.js';
+import { restsAsker } from '../../runtime/src/engine-rests.js';
 import { readEngine } from './workflow-engine-reads.js';
 import type { WorkflowCall } from './workflow-sdk.js';
 
@@ -64,6 +72,9 @@ import type { WorkflowCall } from './workflow-sdk.js';
 export class PostgresWorkflowGateway implements WorkflowGateway {
   readonly #loader: PostgresRequestRuntimeViewService;
   readonly #entryPolicy: PostgresCurrentPolicyGateway;
+  /** The last design whose own queries were asked for; one walk of it. */
+  #design: { readonly root: string; readonly of: CompanyQueryDesign } | null =
+    null;
 
   constructor(
     private readonly pool: Pool,
@@ -75,6 +86,9 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
      * a total is unreadable (fail closed), never read as "no narrowing".
      */
     private readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | null,
+    /** Whether a company's own programs may run here: the composition's word,
+     * and silence is no (`whoMayAsk`). */
+    private readonly companyCodeHere = false,
   ) {
     this.#loader = new PostgresRequestRuntimeViewService(pool);
     this.#entryPolicy = new PostgresCurrentPolicyGateway(pool, []);
@@ -149,7 +163,10 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       }
     }
 
-    const bindings = await this.#loadBindings(actor, scope);
+    const definition = await this.#loadDefinition(actor, scope);
+    const bindings = currentPolicyBindingsFromPermissions(
+      definition.permissions,
+    );
     const operations = parsePinnedOperationCatalog(
       actor.projections.operation.payload,
     );
@@ -277,12 +294,37 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       interpreter.observeQueryPolicyNarrowing(this.queryPolicyNarrowing);
     try {
       if (call.kind === 'query' && run.grants.reads?.includes(call.id)) {
-        const read = await readEngine(
-          {
+        const queryGateway = new SemanticQueryGateway(
+          intersection,
+          interpreter,
+        );
+        // A company's own query, by this gateway alone: each list beneath it
+        // is asked of the robot and of the approver together, and whole.
+        answerCompanyQueriesOf(queryGateway, async (view) => {
+          if (this.#design?.root !== run.release_root)
+            this.#design = {
+              root: run.release_root,
+              of: companyQueryDesign(definition),
+            };
+          const storage = await storageOf(this.pool, view);
+          return companyQueriesOf({
             pool: this.pool,
-            queryGateway: new SemanticQueryGateway(intersection, interpreter),
-            policy: intersection,
-          },
+            view,
+            gateway: queryGateway,
+            design: this.#design.of,
+            ask: (company) =>
+              restsAsker(
+                { gateway: queryGateway, policy: intersection },
+                view,
+                company,
+              ),
+            storage: () => storage,
+            here: this.companyCodeHere,
+            run: true,
+          });
+        });
+        const read = await readEngine(
+          { pool: this.pool, queryGateway, policy: intersection },
           actor,
           run.legal_entity_id,
           call.id,
@@ -293,11 +335,11 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         return read;
       }
       if (call.kind === 'query') {
-        const definition = registeredSemanticQueryFromPinnedView(
+        const registered = registeredSemanticQueryFromPinnedView(
           actor,
           call.id,
         );
-        if (definition && 'readModel' in definition && definition.readModel)
+        if (registered && 'readModel' in registered && registered.readModel)
           throw new WorkflowEffectRefusal('unsupported-read-model');
         const denialRecorder = new PostgresSemanticQueryDenialRecorder(
           this.pool,
@@ -305,7 +347,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
           this.pool,
           'WORKFLOW',
         );
-        const company = definition?.legalEntityScope?.operand.parameterId;
+        const company = registered?.legalEntityScope?.operand.parameterId;
         const selected = company && asObject(call.input)[company];
         if (
           !company ||
@@ -338,7 +380,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
           arguments: call.input,
         };
         const result =
-          definition.queryType === 'aggregate'
+          registered.queryType === 'aggregate'
             ? await gateway.invokeAggregate(actor, request)
             : await gateway.invoke(actor, request);
         return (
@@ -461,7 +503,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     }
   }
 
-  async #loadBindings(
+  async #loadDefinition(
     view: RequestRuntimeView,
     scope: { tenantId: string; environmentId: string },
   ) {
@@ -487,9 +529,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         )
       ).rows[0];
       if (!row) throw new WorkflowEffectRefusal('unavailable-release-artifact');
-      return currentPolicyBindingsFromPermissions(
-        parseNormalizedApplicationPackageJson(row.desired_state).permissions,
-      );
+      return parseNormalizedApplicationPackageJson(row.desired_state);
     });
   }
 }

@@ -104,6 +104,14 @@ function readProblem(catalogue: EngineCatalogue, id: string): string | null {
 export const WORKFLOW_LOST_ITS_GROUND =
   'What starts it, or an action or list it uses, is not there any more or has changed.';
 
+/** What whoever approves reads of one that rests from now on. */
+export const workflowRestsLine = (workflowId: string, why: string): string =>
+  `The workflow “${workflowId}” rests from now on: nothing starts it. ${why}`;
+
+/** Or its own examples: it is tried again before each release. */
+export const WORKFLOW_EXAMPLES_FAIL =
+  'Its own examples no longer pass in this version: something it makes or reads asks for more than it gives. Save it again with examples that pass.';
+
 /** Why this workflow cannot run in this design, or null. */
 export function workflowRestsBecause(
   design: unknown,
