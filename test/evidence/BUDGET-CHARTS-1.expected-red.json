@@ -251,8 +251,8 @@
       "name": "paste-two-readings-asked",
       "claim": "A number that can be read two ways is asked about.",
       "file": "packages/runtime/src/import-profile/plan.ts",
-      "original": "return dot && comma && !equal(dot.value, comma.value)",
-      "replacement": "return dot && comma && !equal(dot.value, dot.value)",
+      "original": "if (style === 'ambiguous') return 'ambiguous' as const;",
+      "replacement": "if (style === 'ambiguous') return parseAmount(text, 'dot');",
       "test": {
         "files": ["test/unit/pasted-rows.test.ts"]
       },
