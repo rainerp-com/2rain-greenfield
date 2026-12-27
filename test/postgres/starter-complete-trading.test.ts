@@ -1,8 +1,7 @@
-// postgres-suite: postgres-730 (estimate 420 s)
+// postgres-suite: postgres-730 (estimate 600 s)
 /**
- * STARTER-2: a company that has every step of the starter buys, sells, bills,
- * takes back and credits on them, by clicking. Every figure is worked out by
- * hand. Split from `starter-complete`, which takes the steps (BATCH-277).
+ * STARTER-2, by clicking: a company with every step of the starter buys, sells,
+ * bills, takes back and credits. Every figure is worked out by hand.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -37,7 +36,7 @@ const compiled = installableRelease(
 
 test('a company with the whole starter trades on it', async (t) => {
   await withStarterWorld(
-    'starter-complete-shop',
+    'starter-trading',
     async (world) => {
       const { pool } = world;
       const { o } = await world.person('manager');
