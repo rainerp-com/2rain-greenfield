@@ -244,8 +244,8 @@ async function journey() {
           r.erpOrigin +
           '/?' +
           new URLSearchParams({
-            surface: 'northstar.app:surface.purchase_order_list',
-            'northstar.app:parameter.commercial_purchase_order_list_legal_entity_scope':
+            surface: 'northstar.app:surface.inventory_transaction_list',
+            'northstar.app:parameter.inventory_document_list_legal_entity_scope':
               company,
           });
         await page.goto(list);
@@ -256,7 +256,7 @@ async function journey() {
         const res = await page.goto(list);
         assert.equal(res?.status(), 200);
         await page
-          .getByRole('heading', { name: /^purchase orders$/iu })
+          .getByRole('heading', { name: /^inventory transactions$/iu })
           .first()
           .waitFor();
         assert.equal(
@@ -275,7 +275,7 @@ async function journey() {
           JSON.stringify(timing),
         );
         process.stdout.write(
-          'Signed-in purchase-order list used ' +
+          'Signed-in stock document list used ' +
             timing.transactions +
             ' transactions and ' +
             timing.statements +

@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 

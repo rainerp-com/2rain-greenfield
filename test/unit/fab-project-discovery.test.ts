@@ -16,6 +16,7 @@
  * A RECORD, not a feature test. Probes for kinds that do not exist use
  * plausible names only to read the parser's "unsupported" answer.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

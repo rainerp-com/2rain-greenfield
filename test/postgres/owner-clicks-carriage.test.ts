@@ -439,7 +439,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
           });
         assert.deepEqual(await figures(null), ['1200', '720', 2]);
         assert.deepEqual(
-          await figures('northstar.app:permission.vendor_bill_read'),
+          await figures('northstar.app:permission.custom_arrivals_read'),
           ['1200', undefined, 0],
           'a cost was told to somebody who may not read what items cost',
         );

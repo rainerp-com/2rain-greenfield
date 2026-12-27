@@ -79,10 +79,10 @@ test("an owner alone holds a customer's money for a record, gives it back and us
           await approveOnDecisions(page, title, true);
           await waitUntilLive(o, title, entry);
         };
-        const [requests, arrivals, order, receipt] = SALE_DESIGNS;
-        assert.ok(requests?.kind === 'record' && arrivals?.kind === 'record');
+        const [ordered, arrivals, order, receipt] = SALE_DESIGNS;
+        assert.ok(ordered?.kind === 'record' && arrivals?.kind === 'record');
         assert.ok(order?.kind === 'record' && receipt?.kind === 'settlement');
-        for (const design of [requests, arrivals])
+        for (const design of [ordered, arrivals])
           await goLive(await clickRecordDesign(o, design), design.entry);
         await goLive(await clickRecordDesign(o, order), order.entry);
         await goLive(await clickSettlementDesign(o, receipt), receipt.entry);

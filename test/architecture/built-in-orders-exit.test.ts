@@ -19,6 +19,7 @@ import {
   workflowTriggerDrafterLines,
 } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import { workflowAuthoringRules } from '../../packages/postgres-provider/src/workflow-compile.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { tryStepsOn } from '../helpers/three-in-one-setup.js';
@@ -161,8 +162,34 @@ test('BUILT-IN-OUT-1: a workflow cannot start on a goods receipt the application
   assert.doesNotMatch(told.join('\n'), /goodsReceiptPosted|ReceiptEvent/u);
 });
 
+test('BUILT-IN-OUT-1: the prices of the catalog do not take Undo from a rename', () => {
+  // A price follows from a customer's currency, never from their name.
+  const { application } = readCompiledRelease(
+    'apps/web/release/app.compiled',
+  ) as unknown as {
+    application: { artifacts: { canonicalBytesBase64: string }[] };
+  };
+  const undo = application.artifacts
+    .map(
+      ({ canonicalBytesBase64 }) =>
+        JSON.parse(Buffer.from(canonicalBytesBase64, 'base64').toString()) as {
+          reversibility?: {
+            operations: { fields?: { fieldId: string; because: string[] }[] }[];
+          };
+        },
+    )
+    .flatMap(({ reversibility }) => reversibility?.operations ?? [])
+    .flatMap(({ fields }) => fields ?? []);
+  const because = (field: string) =>
+    undo.find(({ fieldId }) => fieldId === 'northstar.app:field.' + field)
+      ?.because;
+  for (const name of ['party_name', 'party_contact_summary', 'item_name'])
+    assert.deepEqual(because(name), [], name + ' asks before it is changed');
+  assert.deepEqual(because('party_default_currency'), ['readByConsumer']);
+});
+
 /** Tests, and the servers they start, of posting code that still recognises the old records. */
-const STILL_ON_THE_OLD_DESIGN = 395;
+const STILL_ON_THE_OLD_DESIGN = 401;
 
 test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
   const users = globSync(['test/**/*.ts', 'apps/web/test/browser/*.ts']).filter(

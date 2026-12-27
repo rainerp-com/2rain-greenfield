@@ -15,7 +15,7 @@ const journalLines = child(
   'bookkeeping_draft_line',
   'bookkeeping_draft_line_draft',
 );
-const reads: Record<string, readonly ChildRead[]> = {
+export const CAPABILITY_CHILDREN: Record<string, readonly ChildRead[]> = {
   inventory_transaction_post: [
     child(
       'inventory_transaction_line',
@@ -69,7 +69,7 @@ const reads: Record<string, readonly ChildRead[]> = {
   bookkeeping_draft_reopen: [journalLines],
 };
 export function capabilityChildren(operation: string): readonly ChildRead[] {
-  const declared = reads[operation];
+  const declared = CAPABILITY_CHILDREN[operation];
   if (!declared)
     throw new Error('Child read coverage is not declared for this capability');
   return declared;

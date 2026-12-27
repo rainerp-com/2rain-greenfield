@@ -1980,7 +1980,7 @@ async function postReceipt(world: AgentWorld): Promise<void> {
     request: task.request(context),
     session,
   });
-  assert.equal(run.stop, 'answered', run.answer);
+  assert.equal(run.stop, 'answered', run.answer + ' ' + (run.error ?? ''));
   assert.ok(
     session.toolCalls.every((call) => !call.isError),
     run.answer,
