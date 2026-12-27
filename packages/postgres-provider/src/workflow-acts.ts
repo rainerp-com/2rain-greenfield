@@ -137,6 +137,7 @@ const shown = (view: RequestRuntimeView, value: ImmutableJsonValue): string =>
           : 'not shown here';
 const ANSWERED: Readonly<Record<FlowAnswered['answer'], string>> = {
   done: 'It is done.',
+  agreed: 'It was answered with yes. The workflow does it itself.',
   declined: 'It was answered with no. Nothing was done.',
   withdrawn: 'The workflow has taken it back. Nothing was done.',
   lapsed: 'It can no longer be answered: its run has ended. Nothing was done.',
@@ -206,7 +207,7 @@ export function workflowEngines(
         };
 
   const proposalOf = async (view: RequestRuntimeView, thing: StepThing) =>
-    thing.rowId && UUID.test(thing.rowId)
+    thing.rowId && UUID.test(thing.rowId.split('.')[0]!)
       ? answers.told(view, thing.rowId)
       : null;
   const runOf = async (view: RequestRuntimeView, thing: StepThing) => {
@@ -235,8 +236,11 @@ export function workflowEngines(
 
   const sayYes: StepEngine = {
     kind: 'sayYes',
-    may: async (view, thing) => (await proposalOf(view, thing)) !== null,
-    did: didOf('done'),
+    // Without a row yet: whoever is told of a row holds its right.
+    may: async (view, thing) =>
+      thing.rowId === null || (await proposalOf(view, thing)) !== null,
+    did: async (view, thing) =>
+      (await didOf('done')(view, thing)) ?? didOf('agreed')(view, thing),
     async read(view, thing) {
       const found = await answers.read(view, thing.rowId ?? '');
       const stop = await standing(view, found);
@@ -252,6 +256,12 @@ export function workflowEngines(
               value: await named(view, proposal.record, proposal.company),
             },
             { label: 'Prepared by the workflow', value: proposal.workflowId },
+            {
+              label: 'Who does it',
+              value: proposal.asked
+                ? 'The workflow itself, after your yes'
+                : 'You, by your own press',
+            },
           ],
         },
         saidOf(proposal.says),
@@ -290,13 +300,18 @@ export function workflowEngines(
         locks: null,
         run: async () => {
           const said = await answers.yes(view, proposal.proposalId, digest);
-          if (said?.status === 'answered' && said.answer === 'done')
+          if (
+            said?.status === 'answered' &&
+            (said.answer === 'done' || said.answer === 'agreed')
+          )
             return {
               kind: 'done',
               says:
                 'now' in said
                   ? [
-                      `Done: ${actLabel(view, proposal.act)}. The workflow goes on.`,
+                      proposal.asked
+                        ? `Yes to: ${actLabel(view, proposal.act)}. The workflow does it now.`
+                        : `Done: ${actLabel(view, proposal.act)}. The workflow goes on.`,
                     ]
                   : [
                       'Somebody else did it a moment ago. Nothing was done a second time.',
@@ -350,7 +365,11 @@ export function workflowEngines(
             kind: 'follows',
             sentences: [
               'Nothing is done. The workflow is told no and goes on with that.',
-              ...(reason ? [`Your reason: ${reason}`] : []),
+              ...(!reason
+                ? []
+                : proposal.asked
+                  ? ['A reason is not kept for this question.']
+                  : [`Your reason: ${reason}`]),
             ],
           },
         ],
@@ -400,7 +419,10 @@ export function workflowEngines(
     nothing: string,
   ): StepEngine => ({
     kind,
-    may: async (view, thing) => (await runOf(view, thing))?.mayStop === true,
+    may: async (view, thing) =>
+      thing.rowId === null
+        ? answers.mayStop(view)
+        : (await runOf(view, thing))?.mayStop === true,
     // A run that no longer can says so: there is nothing to do twice.
     did: () => Promise.resolve(null),
     async read(view, thing) {

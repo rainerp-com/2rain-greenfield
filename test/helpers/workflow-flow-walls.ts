@@ -126,7 +126,7 @@ function pagesOf(desk: FlowDesk) {
         partIds: ['outing', 'zibbet', 'quillon'].map(entity),
         only: {
           by: {
-            columnId: WORKFLOW_COLUMN.record,
+            columnId: WORKFLOW_COLUMN.of,
             values: [`${typeId} ${recordId}`],
           },
         },

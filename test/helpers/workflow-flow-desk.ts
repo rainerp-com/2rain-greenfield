@@ -149,6 +149,15 @@ export async function flowDesk(
     return draft;
   };
 
+  /** Any other change of the design, live as an owner makes it. */
+  const publish = async (change: unknown) => {
+    const draft = await service.draft(change as never, 'visualBuilder');
+    assert.ok(draft.status === 'drafted', JSON.stringify(draft).slice(0, 3000));
+    await service.approve(draft.patchId);
+    const live = await service.activate(draft.patchId);
+    assert.equal(live.status, 'activated', JSON.stringify(live));
+  };
+
   let now = new Date();
   const consumer = new PostgresWorkflowConsumer(worker);
   const execution = new PostgresWorkflowExecution(
@@ -193,6 +202,7 @@ export async function flowDesk(
     service,
     execution,
     automate,
+    publish,
     work,
     as,
     engines: runtime.engines,

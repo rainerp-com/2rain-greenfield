@@ -943,6 +943,8 @@ export function composeServingGateways(
     operations: operationGateway,
     mediation: operationMediation,
     queries: queryGateway,
+    readStep: async (view, step) =>
+      (await recordApprovals.readStep!(view as never, step)) ?? null,
   });
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.

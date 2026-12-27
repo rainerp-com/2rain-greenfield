@@ -24,7 +24,6 @@
 import type { LinkedStepRefusal } from './linked-step.js';
 import {
   flowTypes,
-  hasFlows,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_RUNS_SOURCE,
 } from './workflow-sources.js';
@@ -324,7 +323,7 @@ const answersWorkflows =
   (sourceId: string, of: 'acted' | 'started') =>
   ({ part }: DesignIndex): readonly StepOffer[] => {
     const workflows = part('workflows');
-    if (!hasFlows({ workflows })) return [];
+    if (!workflows.length) return [];
     const types = flowTypes({
       workflows,
       operations: part('operations'),

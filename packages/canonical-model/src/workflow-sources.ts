@@ -9,6 +9,7 @@
  * own right, the record's own read and all that the run had read before.
  */
 import {
+  ASKED_RECORD,
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
@@ -20,6 +21,8 @@ export const WORKFLOW_OPEN_SOURCE = `${P}:source.open`;
 export const WORKFLOW_RUNS_SOURCE = `${P}:source.runs`;
 export const WORKFLOW_COLUMN = {
   record: `${P}:column.record`,
+  /** What a record's own page asks by; the same record. */
+  of: `${P}${ASKED_RECORD}`,
   title: `${P}:column.title`,
   act: `${P}:column.act`,
   says: `${P}:column.says`,
@@ -35,6 +38,7 @@ export const WORKFLOW_COLUMN = {
 export const WORKFLOW_STANDS = {
   done: `${P}:stands.done`,
   waits: `${P}:stands.waits`,
+  agreed: `${P}:stands.agreed`,
   declined: `${P}:stands.declined`,
   withdrawn: `${P}:stands.withdrawn`,
   lapsed: `${P}:stands.lapsed`,
@@ -64,16 +68,9 @@ export const proposedActs = (revision: unknown): readonly string[] => [
     ),
   ),
 ];
-/** Whether a design has a workflow that may ask a person or wait. */
-export const hasFlows = (revision: unknown): boolean =>
-  rowsOf(revision, 'workflows').some(
-    ({ grants }) =>
-      (grants as { readonly proposes?: unknown } | undefined)?.proposes !==
-      undefined,
-  );
-
-/** The record types the proposed acts are about, and those whose records start
- * such a workflow: a row of each source stands for a record of these. */
+/** The record types a row of each source can stand for. `started`: those whose
+ * records start a workflow. `acted`: those a proposed act is about, and, where a
+ * workflow may do something itself after a yes, those that start it. */
 export function flowTypes(revision: unknown): {
   readonly acted: readonly string[];
   readonly started: readonly string[];
@@ -90,23 +87,24 @@ export function flowTypes(revision: unknown): {
   );
   const each = (types: readonly (string | undefined)[]) =>
     [...new Set(types)].filter((one) => one !== undefined).sort();
+  const starts = rowsOf(revision, 'workflows').map(({ trigger, grants }) => ({
+    type: (trigger as { readonly recordTypeId?: string } | undefined)
+      ?.recordTypeId,
+    does: !!(grants as { readonly operations?: readonly string[] } | undefined)
+      ?.operations?.length,
+  }));
   return {
-    acted: each(
-      acts.size
+    acted: each([
+      ...(acts.size
         ? rowsOf(revision, 'operations').map((one) =>
             acts.has(String(one.operationId))
               ? readsOne.get(target(one.readBack))
               : undefined,
           )
-        : [],
-    ),
-    started: each(
-      rowsOf(revision, 'workflows').map(({ trigger, grants }) =>
-        (grants as { readonly proposes?: unknown } | undefined)?.proposes
-          ? (trigger as { readonly recordTypeId?: string }).recordTypeId
-          : undefined,
-      ),
-    ),
+        : []),
+      ...starts.map(({ type, does }) => (does ? type : undefined)),
+    ]),
+    started: each(starts.map(({ type }) => type)),
   };
 }
 
@@ -133,6 +131,11 @@ const recordColumns = (
     },
   },
   text(WORKFLOW_COLUMN.title, 'Name'),
+  {
+    columnId: WORKFLOW_COLUMN.of,
+    label: 'Of the record',
+    value: { kind: 'record', typeIds },
+  },
 ];
 
 /** The columns of a source, its records being of these types. */
@@ -176,6 +179,7 @@ export const workflowColumns = (
             options: [
               { optionId: WORKFLOW_STANDS.done, label: 'Done' },
               { optionId: WORKFLOW_STANDS.waits, label: 'Waits' },
+              { optionId: WORKFLOW_STANDS.agreed, label: 'Agreed' },
               { optionId: WORKFLOW_STANDS.declined, label: 'Declined' },
               {
                 optionId: WORKFLOW_STANDS.withdrawn,
@@ -203,7 +207,7 @@ export const workflowColumns = (
 registerEngineSourceProvider({
   provider: P,
   sources(revision): readonly EngineSourceDeclaration[] {
-    if (!hasFlows(revision)) return [];
+    if (!rowsOf(revision, 'workflows').length) return [];
     const listOf = new Map(
       rowsOf(revision, 'queries').flatMap((one) =>
         one.queryType === 'list' && one.lifecycle !== 'retired'
@@ -240,7 +244,7 @@ registerEngineSourceProvider({
       speaksOf: 'now' as const,
       companies: 'one' as const,
       judged: true as const,
-      narrowedBy: [WORKFLOW_COLUMN.record],
+      narrowedBy: [WORKFLOW_COLUMN.of],
       limits: { rows: WORKFLOW_ROWS_LIMIT },
     };
     return [

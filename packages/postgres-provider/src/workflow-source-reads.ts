@@ -78,6 +78,7 @@ async function openRows(
         version: 'open',
         values: {
           [WORKFLOW_COLUMN.record]: `${one.record.recordTypeId} ${one.record.recordId}`,
+          [WORKFLOW_COLUMN.of]: `${one.record.recordTypeId} ${one.record.recordId}`,
           [WORKFLOW_COLUMN.title]: await title(one.record),
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
           [WORKFLOW_COLUMN.says]: one.says,
@@ -151,6 +152,7 @@ async function runRows(
       };
       const values: EngineRow = {
         [WORKFLOW_COLUMN.record]: `${run.record.recordTypeId} ${run.record.recordId}`,
+        [WORKFLOW_COLUMN.of]: `${run.record.recordTypeId} ${run.record.recordId}`,
         [WORKFLOW_COLUMN.title]: await title(run.record),
         [WORKFLOW_COLUMN.workflow]: run.workflowId,
         [WORKFLOW_COLUMN.run]: run.runId,
@@ -180,6 +182,37 @@ async function runRows(
           null,
         );
     }
+  }
+  // Starts that wait their turn stand there too, by the workflow's name.
+  const waiting: Awaited<ReturnType<WorkflowAnswers['waiting']>>[number][] = [];
+  if (!only?.rowIds)
+    for (const { record } of asks)
+      waiting.push(
+        ...(await answers.waiting(view, {
+          company,
+          ...(record && { record }),
+        })),
+      );
+  for (const one of waiting) {
+    if (!partIds.includes(one.record.recordTypeId)) continue;
+    const record = `${one.record.recordTypeId} ${one.record.recordId}`;
+    rows.push({
+      rowId: `${one.instanceId}.start`,
+      version: one.dropped ? 'dropped' : 'waits',
+      values: {
+        [WORKFLOW_COLUMN.record]: record,
+        [WORKFLOW_COLUMN.title]: await title(one.record),
+        [WORKFLOW_COLUMN.workflow]: one.workflowId,
+        [WORKFLOW_COLUMN.run]: one.instanceId,
+        [WORKFLOW_COLUMN.since]: one.notBefore,
+        [WORKFLOW_COLUMN.step]: '0',
+        [WORKFLOW_COLUMN.what]: one.dropped
+          ? 'It has not started: too many starts were waiting already. Whoever runs this system must let it start.'
+          : 'It has not started yet: too many of its runs are open. It tries again by itself.',
+        [WORKFLOW_COLUMN.who]: null,
+        [WORKFLOW_COLUMN.stands]: WORKFLOW_STANDS.waits,
+      },
+    });
   }
   return { kind: 'rows', rows };
 }
