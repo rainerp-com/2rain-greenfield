@@ -6,8 +6,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { knownForAll } from '../../packages/canonical-model/src/source-list.js';
 import {
   engineRowsWritten,
+  engineValueText,
+  staffPageInCell,
   standsForRecord,
   totalsWords,
 } from '../../apps/web/src/engine-list.js';
@@ -429,4 +432,46 @@ test('every value is written by its declared kind, on the page and in a file', (
     ]),
     [{ label: 'Left', said: '200.00 CAD, 12.50 USD' }],
   );
+});
+
+test('a cell opens a page of the staff sign-in, and no other address', () => {
+  const column = {
+    columnId: 'acme.test:column.act',
+    label: 'Act',
+    value: { kind: 'page' as const, label: 'Send it' },
+  };
+  const said = (path: string, staffOrigin?: string, file = false) => {
+    const values = { [column.columnId]: path };
+    return [
+      engineValueText(column, values, {
+        staffOrigin,
+        ...(file && { file: new Set<string>() }),
+      }),
+      staffPageInCell(
+        [column],
+        column.columnId,
+        { values } as never,
+        staffOrigin,
+      ),
+    ];
+  };
+  const origin = 'https://staff.test';
+  const path = '/customer-links#company=1&record=a-b&action=issue';
+  assert.deepEqual(said(path, origin), ['Send it', origin + path]);
+  // Without a sign-in there is no such page, and a file has no link.
+  assert.deepEqual(said(path), [null, null]);
+  assert.equal(said(path, origin, true)[0], null);
+  for (const wrong of [
+    'https://elsewhere.test/',
+    '//elsewhere.test/',
+    '.elsewhere.test/',
+    '@elsewhere.test',
+    '/a/../b',
+    '/x?next=//elsewhere.test',
+    '/x#"><script>',
+    '',
+  ])
+    assert.deepEqual(said(wrong, origin), [null, null], wrong);
+  // Nothing goes by it.
+  assert.equal(knownForAll(column), false);
 });

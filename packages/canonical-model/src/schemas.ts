@@ -1874,6 +1874,9 @@ const listColumn = z.strictObject({
   field: CanonicalIdSchema,
   /** The column names a declared relation instead of a stored field. */
   relation: z.literal(true).optional(),
+  /** SMART-LIST-1: `field` is a figure an engine declares of the listed record
+   * (`engine-sources.ts`); it is read by the engine, never by the query. */
+  figure: z.literal(true).optional(),
   role: z.enum(['title', 'value', 'status']),
   priority: boundedOrderKey,
   sortable: z.boolean(),
@@ -1905,15 +1908,6 @@ const listColumn = z.strictObject({
    * key (ADR-0047 §7).
    */
   overdue: z.strictObject({ view: CanonicalIdSchema }).optional(),
-  /**
-   * RUNNING-CHARGE: the cell is the running charge (before tax) that a bound
-   * rate plan's quote query reads for the row's record, under the viewer's
-   * own grants, after paging. Its `field` is that query's explanation result.
-   * Optional v6 key (ADR-0047 §7).
-   */
-  charge: z
-    .strictObject({ query: compositionReference('queryReference') })
-    .optional(),
   /**
    * TOTALS-SHOWN-1: the cell is a total (or derived total) of the row's
    * record, read after paging through the record type's own `get`, so the

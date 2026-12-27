@@ -35,6 +35,8 @@ export interface ListConditionSource {
   readonly column: (physicalName: string) => string;
   /** The companies the rows are read in. */
   readonly companies: readonly string[];
+  /** A figure of the catalogue that stands beside each row. */
+  readonly engine?: (valueId: string) => ConditionColumn | undefined;
   /** One value of the record a link names, as the person may read it. */
   readonly linked: (
     relationId: string,
@@ -123,6 +125,16 @@ export async function listConditions(
     ({ currencies = [], links = [] }: BoundCondition, operands: unknown[]) =>
     (operand: ConditionValue['operand']): ConditionColumn => {
       const by = currencies.find(({ of }) => of === operandKey(operand))?.by;
+      if (operand.kind === 'engine') {
+        const value = source.engine?.(operand.valueId);
+        const currency = by === undefined ? undefined : source.engine?.(by);
+        return value && (by === undefined || currency)
+          ? { ...value, ...(currency && { currency: currency.sql }) }
+          : refuse(
+              operand.valueId,
+              'a list goes by a figure its engine declares',
+            );
+      }
       const beside = by === undefined ? {} : { currency: stored(by).sql };
       switch (operand.kind) {
         case 'field':
@@ -165,11 +177,6 @@ export async function listConditions(
             linked.value,
           );
         }
-        default:
-          return refuse(
-            operandKey(operand),
-            'a condition reads a field the list query selects',
-          );
       }
     };
   const asked = [list.query, ...(list.query.viewCounts ?? [])].flatMap(

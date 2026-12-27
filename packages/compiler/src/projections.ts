@@ -1,3 +1,4 @@
+import { figuresInList } from '../../canonical-model/src/figure-columns.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
@@ -137,6 +138,7 @@ import {
   SOURCE_LIST_SURFACE_READER,
   conditionValuesOf,
   surfacesListSources,
+  surfacesShowFigures,
 } from '../../canonical-model/src/source-list.js';
 import {
   engineCatalogue,
@@ -294,14 +296,8 @@ import {
   readsPapers,
   REPORT_PAPERS_SURFACE_READER,
 } from '../../canonical-model/src/report-papers.js';
-import {
-  billingReleaseTerms,
-  RUNNING_CHARGE_SURFACE_READER,
-} from '../../canonical-model/src/billing.js';
-import {
-  listNeedsRunningChargeReader,
-  surfacesShowTotals,
-} from '../../canonical-model/src/surface-list.js';
+import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
+import { surfacesShowTotals } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   POPUP_READER,
@@ -2573,12 +2569,6 @@ function surfaceManifestPayload(
     )
       ? LIST_FILTER_SURFACE_READER
       : 0,
-    // RUNNING-CHARGE: a List column read per row through a plan's quote.
-    original.surfaces.some((surface) =>
-      listNeedsRunningChargeReader((surface as { list?: unknown }).list),
-    )
-      ? RUNNING_CHARGE_SURFACE_READER
-      : 0,
     // TOTALS-SHOWN-1: a total in a List or under a dataset.
     surfacesShowTotals(original.surfaces) ? SHOWN_TOTAL_SURFACE_READER : 0,
     original.entities.some(
@@ -2693,7 +2683,10 @@ function surfaceManifestPayload(
     surfacesHaveConditions(original.surfaces)
       ? VIEW_CONDITION_SURFACE_READER
       : 0,
-    surfacesListSources(original.surfaces) ? SOURCE_LIST_SURFACE_READER : 0,
+    surfacesListSources(original.surfaces) ||
+      surfacesShowFigures(original.surfaces)
+      ? SOURCE_LIST_SURFACE_READER
+      : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -2737,6 +2730,12 @@ function surfaceManifestPayload(
         : [],
     ),
   );
+  // And of the figures, only those a List of this design shows or goes by.
+  const figured = new Set<string>(
+    original.surfaces.flatMap((surface) =>
+      'list' in surface && surface.list ? [...figuresInList(surface.list)] : [],
+    ),
+  );
   return {
     payload: {
       kind: 'surfaceManifestPayload',
@@ -2749,6 +2748,13 @@ function surfaceManifestPayload(
               void ready;
               return listed.has(source.sourceId) ? [source] : [];
             }),
+          }
+        : {}),
+      ...(figured.size
+        ? {
+            engineFigures: [...engines().figures.values()].filter(
+              ({ figureId }) => figured.has(figureId),
+            ),
           }
         : {}),
       ...(navigation ? { navigation } : {}),

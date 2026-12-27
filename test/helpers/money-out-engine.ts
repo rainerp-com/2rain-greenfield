@@ -31,6 +31,11 @@ export const OUT_PARTS = {
   hires: `${P}:part.hires`,
 } as const;
 export const OUT_LIMIT = 500;
+/** Figures of a repair bill: known for every one, but for the last. */
+export const BILL_LATE = `${P}:figure.bill_late`;
+export const BILL_TWICE = `${P}:figure.bill_twice`;
+export const BILL_TWICE_IN = `${P}:figure.bill_twice_currency`;
+export const BILL_SAID = `${P}:figure.bill_said`;
 
 const N = 'northstar.app:';
 export const OUT_TYPES = {
@@ -110,6 +115,52 @@ const columns: readonly EngineColumnDeclaration[] = [
 
 registerEngineSourceProvider({
   provider: P,
+  figures: (revision) => {
+    const there = (
+      ((revision as { entities?: readonly { entityId?: unknown }[] })
+        .entities ?? []) as readonly { entityId?: unknown }[]
+    ).some(({ entityId }) => entityId === OUT_TYPES.bills);
+    if (!there) return [];
+    const of = {
+      ofTypeId: OUT_TYPES.bills,
+      speaksOf: 'now' as const,
+      limits: { rows: OUT_LIMIT },
+    };
+    const queryIds = [`${N}query.custom_repair_bill_list`];
+    return [
+      {
+        ...of,
+        figureId: BILL_LATE,
+        label: 'Days late',
+        value: { kind: 'count', unit: 'days' },
+        known: 'every',
+        rests: { queryIds, fieldIds: [OUT_FIELDS.bills.due] },
+      },
+      {
+        ...of,
+        figureId: BILL_TWICE,
+        label: 'Twice what is left',
+        value: { kind: 'money', currency: { columnId: BILL_TWICE_IN } },
+        beside: [
+          {
+            columnId: BILL_TWICE_IN,
+            label: 'Currency',
+            value: { kind: 'text' },
+          },
+        ],
+        known: 'every',
+        rests: { queryIds, fieldIds: [OUT_FIELDS.bills.left] },
+      },
+      {
+        ...of,
+        figureId: BILL_SAID,
+        label: 'In words',
+        value: { kind: 'text' },
+        known: 'shown',
+        rests: { queryIds, fieldIds: [] },
+      },
+    ];
+  },
   sources: (revision) => {
     const entities = new Set(
       (

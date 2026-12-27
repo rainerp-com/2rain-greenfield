@@ -74,7 +74,11 @@ export type EngineValue =
       readonly kind: 'record';
       readonly typeIds: readonly string[];
       readonly title?: EngineColumnRef;
-    };
+    }
+  /** The page of the staff sign-in where a person confirms an act on this row:
+   * its path, `/page#values`. A reader draws it as a link that says `label`;
+   * opening it does nothing yet, and nothing goes by it. */
+  | { readonly kind: 'page'; readonly label: string };
 
 export interface EngineOption {
   readonly optionId: string;
@@ -97,6 +101,9 @@ export interface EngineRests {
   /** Of these lists, the ones whose every record counts (the days a company is
    * closed): whoever is kept to their own is told nothing. */
   readonly wholeQueryIds?: readonly string[];
+  /** Queries that only have to be this person's to ask, because the engine reads
+   * through them itself: the lines of one record, one document. */
+  readonly readQueryIds?: readonly string[];
   /** Fields; one kept from the person withholds what rests on it. */
   readonly fieldIds: readonly string[];
   /** Fields that only name a row: one kept from the person is left out of the
@@ -104,6 +111,9 @@ export interface EngineRests {
   readonly nameFieldIds?: readonly string[];
   /** Acts: only who may do them is told ("may send", "may decide"). */
   readonly operationIds?: readonly string[];
+  /** Permissions of the platform that are no act of the design (sending a
+   * customer a link). */
+  readonly permissionIds?: readonly string[];
 }
 
 /** One value beside each record of a type. */
@@ -115,7 +125,15 @@ export interface EngineFigureDeclaration {
   readonly value: EngineValue;
   /** Values that belong to it and are shown with it: its currency or unit. */
   readonly beside?: readonly EngineColumnDeclaration[];
+  /** The text of `beside` that is read under the value, or in its place where
+   * there is none: why, or what of it is what. */
+  readonly note?: EngineColumnRef;
+  /** What it says, as the end of “… is”, for whoever approves showing it. */
+  readonly about?: string;
   readonly rests: EngineRests;
+  /** The engine itself is asked whether this person may have it, for rights that
+   * `rests` cannot say (`EngineSourceReader.mayFigure`). */
+  readonly judged?: true;
   /**
    * `every`: known for every record of the company at once, so a view may
    * compare, sort and add it up. `shown`: worked out for the records of one
@@ -217,6 +235,8 @@ export interface EngineLimits {
   /** The most rows (of a figure: records) one read works out, after it was
    * narrowed and after its day or period. */
   readonly rows: number;
+  /** The most rows a page may have that shows it, where each costs a read. */
+  readonly page?: number;
 }
 
 /** A row an act stands on. The version changes whenever the row does: a yes
@@ -305,6 +325,12 @@ function figureProblem(figure: EngineFigureDeclaration): string | null {
   if (!sound(figure.figureId) || !sound(figure.ofTypeId))
     return 'has no canonical ID';
   if (figure.rests.queryIds.length === 0) return 'rests on no right';
+  if (
+    figure.note &&
+    figure.beside?.find(({ columnId }) => columnId === figure.note!.columnId)
+      ?.value.kind !== 'text'
+  )
+    return 'has a note that is no text beside it';
   return (
     limitProblem(figure.limits) ??
     columnsProblem([

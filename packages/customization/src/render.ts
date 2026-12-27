@@ -5239,7 +5239,7 @@ function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
-/** SMALL-GAPS-275: what the page "Ready to bill" of a live button shows now. */
+/** SMALL-GAPS-275: what the list "Ready to bill" holds of a live button now. */
 function changedReadySentences(
   to: DiffDefinition,
   before: DocumentGenerationDeclaration,
@@ -6264,14 +6264,14 @@ function savedViewLines(
     lines.push(
       `  Sort: ${layout.sort.map(({ columnId, direction }) => `${String(headings.get(columnId))} ${direction}`).join(', ')}.`,
     );
-  // RUNNING-CHARGE: say where the number comes from and who sees it.
-  for (const column of list!.columns as Json[]) {
-    const quoteId = (
-      (column.charge as Json | undefined)?.query as Json | undefined
-    )?.targetId;
-    if (!quoteId || !layout.columns.includes(String(column.columnId))) continue;
+  // SMART-LIST-1: say where a figure comes from and who sees it.
+  for (const column of list.columns as Json[]) {
+    if (!column.figure || !layout.columns.includes(String(column.columnId)))
+      continue;
+    const figure = catalogue().figures.get(String(column.field));
+    if (!figure) continue;
     lines.push(
-      `  ${String(column.label)} is what each row shown has been charged so far: what is on an invoice already, drafts included, plus what Generate charges would still draft. The billing engine works it out for each person's own access. It is shown only, never posted; people who cannot see the prices and the invoices do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
+      `  ${String(column.label)} is ${figure.about ?? 'worked out for each row when somebody looks. Nothing is stored'}. An engine works it out for each person's own access: people who may not see what it rests on do not see the column.${figure.limits.page === undefined ? '' : ` Pages show at most ${String(list.pageSize)} rows.`}`,
     );
   }
   for (const { field, value } of view.filters as {

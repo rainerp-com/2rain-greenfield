@@ -138,6 +138,8 @@ export function describedEngineValue(value: EngineValue): Described | null {
       return { kind: 'text' };
     case 'record':
       return { kind: 'link' };
+    case 'page':
+      return null;
   }
 }
 /** The columns of an engine's source, as a condition can be asked of them. */
@@ -299,6 +301,22 @@ export function comparedFieldIds({
 }: BoundCondition): readonly string[] {
   const own = conditionReads(where).flatMap((operand) =>
     operand.kind === 'field' ? [operand.fieldId] : [],
+  );
+  return [
+    ...new Set([
+      ...own,
+      ...currencies.flatMap(({ of, by }) => (own.includes(of) ? [by] : [])),
+    ]),
+  ];
+}
+
+/** The values of engines a condition compares, with the currency beside one. */
+export function engineReadsOf({
+  where,
+  currencies = [],
+}: BoundCondition): readonly string[] {
+  const own = conditionReads(where).flatMap((operand) =>
+    operand.kind === 'engine' ? [operand.valueId] : [],
   );
   return [
     ...new Set([

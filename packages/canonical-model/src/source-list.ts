@@ -27,6 +27,18 @@ type Row = Readonly<Record<string, unknown>>;
 const isRow = (value: unknown): value is Row =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Whether any List of these surfaces shows a figure of the catalogue. */
+export const surfacesShowFigures = (surfaces: readonly unknown[]): boolean =>
+  surfaces.some(
+    (surface) =>
+      isRow(surface) &&
+      isRow(surface.list) &&
+      Array.isArray(surface.list.columns) &&
+      surface.list.columns.some(
+        (column) => isRow(column) && column.figure === true,
+      ),
+  );
+
 /** Whether a List's rows are those of an engine's source. */
 export const hasSource = (
   list: unknown,
@@ -37,7 +49,9 @@ export const surfacesListSources = (surfaces: readonly unknown[]): boolean =>
 
 /** Whether a column can be compared, sorted and added up, or only shown. */
 export const knownForAll = (column: EngineColumnDeclaration): boolean =>
-  column.known !== 'shown' && column.value.kind !== 'record';
+  column.known !== 'shown' &&
+  column.value.kind !== 'record' &&
+  column.value.kind !== 'page';
 
 /** How a value of a source is drawn, by its declared kind alone. */
 export const sourceColumnFormat = ({
@@ -134,7 +148,6 @@ export function sourceListProblem(
     if (
       column.relation ||
       column.reference ||
-      column.charge ||
       column.total ||
       column.overdue ||
       (column.sortable && !knownForAll(of)) ||

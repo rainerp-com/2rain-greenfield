@@ -813,7 +813,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // SMALL-GAPS-275: the stages in which a record is ready to bill.
     ...(targets.readyButtons?.length
       ? [
-          'Live billing buttons that can have a page “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes the page off):',
+          'Live billing buttons whose records can stand on the list “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes them off it):',
           ...targets.readyButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
@@ -1318,7 +1318,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     ...targets.lists.flatMap((list) =>
       list.savedView
         ? [
-            `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}`).join(', ')}`,
+            `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}${column.extra ? ' (a figure, not shown yet)' : ''}`).join(', ')}`,
             ...(list.ofSource
               ? [
                   `  ${list.ofSource.isNew ? 'A source, not a list yet' : 'Rows an engine gives'}: ${list.ofSource.row}`,
@@ -1351,9 +1351,6 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ({ operand, label, kind, currency, options }) =>
                 `  Condition value ${JSON.stringify(operand)} "${label}" (${kind}${currency ? `, ${currency.kind === 'fixed' ? currency.code : currency.codes.join(' or ')}` : ''})${options ? `: ${options.map((option) => `${option.optionId} "${option.label}"`).join(', ')}` : ''}`,
             ),
-            ...(list.savedView.chargeSoFar
-              ? ['  Charge so far: available']
-              : []),
           ]
         : [],
     ),

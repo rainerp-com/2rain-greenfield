@@ -56,6 +56,7 @@ import {
   conditionKind,
   engineRelationSql,
 } from './engine-relation-sql.js';
+import { personOf, SourceListRefusal } from './engine-read-common.js';
 import {
   engineSourceReader,
   type EngineReadAt,
@@ -72,14 +73,6 @@ import {
   withTrustedRequestTransaction,
   withoutReadSnapshot,
 } from './request-context.js';
-
-/** Why a list over a source shows nothing, for the page to say in words. */
-export class SourceListRefusal extends Error {
-  override readonly name = 'SourceListRefusal';
-  constructor(readonly code: 'SOURCE_LIST_TOO_MANY' | 'SOURCE_LIST_CHANGED') {
-    super(code);
-  }
-}
 
 const refuse = (subject: string, message: string): never => {
   throw new SharedListContractError(
@@ -171,6 +164,39 @@ export function createSourceListReader(options: {
   };
 
   return {
+    mayFigure: (view, { figureId, provider }, company) =>
+      withoutReadSnapshot(
+        async () =>
+          (await engineSourceReader(provider).mayFigure?.(
+            { view, company, pool, queryGateway },
+            figureId,
+          )) ?? false,
+      ),
+    shownFigures: (view, { company, figures }, records) =>
+      withoutReadSnapshot(async () => {
+        const at = { view, company, pool, queryGateway };
+        const found = new Map<string, EngineRow>();
+        for (const { figure } of figures) {
+          const reader = engineSourceReader(figure.provider);
+          const named = new Set([
+            figure.figureId,
+            ...(figure.beside ?? []).map(({ columnId }) => columnId),
+          ]);
+          const values = await reader.shownFigure!(
+            at,
+            figure.figureId,
+            records,
+          );
+          for (const [recordId, row] of values)
+            found.set(recordId, {
+              ...found.get(recordId),
+              ...Object.fromEntries(
+                Object.entries(row).filter(([id]) => named.has(id)),
+              ),
+            });
+        }
+        return found;
+      }),
     withheldColumns: async (view, sourceId, company) =>
       (await allowed(view, sourceId, company))?.withheld ?? null,
     read: (view, request) =>
@@ -608,18 +634,3 @@ async function listRows(
   });
 }
 type Bind = (value: unknown) => string;
-
-/** Who asks, from the session of this very transaction. */
-async function personOf(client: PoolClient): Promise<EngineReadAt['person']> {
-  const { rows } = await client.query<{
-    principal: string | null;
-    record: string | null;
-  }>(
-    `SELECT nullif(current_setting('north_star.principal_id',true),'') AS principal,
-            (SELECT record_id::text FROM north_star_internal.staff_linked_record_read()) AS record`,
-  );
-  return {
-    principalId: rows[0]?.principal ?? '',
-    recordId: rows[0]?.record ?? null,
-  };
-}

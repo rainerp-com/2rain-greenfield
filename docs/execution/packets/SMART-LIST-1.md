@@ -42,7 +42,7 @@ values (`ConditionValue`), and get the check, the words, the answer for a row at
 | `saveListView` | widened: `conditions`; no new kind for views |
 | Validation predicate (`formula-validation.ts`) | widened: the one language; stored rules keep their bytes |
 | `linked` and `filters` of a view, `record-condition.ts`, `ReportFilterV2Schema`, `DerivedValueConditionSchema`, `before`, `band` | left with their bytes; to be read into the one language, a later slice: their forms move over then |
-| `chargeSoFar` on a view | to be absorbed by slice 2: a figure of the catalogue |
+| `chargeSoFar` on a view | absorbed: a figure of the catalogue; the old spelling adds its column |
 | The first page's part `late` | absorbed: a card or a list of the list “Late”, like any other list |
 | A second kind of list, a new change kind | not made: `saveListView` names a source instead of a list, and changes or takes off a view |
 
@@ -58,10 +58,12 @@ values (`ConditionValue`), and get the check, the words, the answer for a row at
 
 ## Slices
 1. Conditions (days, numbers, money, choices, empty, a linked record's fields), all, any or not: DONE.
-2. Figures of the catalogue beside records: column, condition, sort, total; `chargeSoFar` an entry, its private wire gone: OPEN.
+2. Figures of the catalogue beside records: column, condition, sort, total; `chargeSoFar` an entry, its private wire gone: DONE.
 3. A list on a source, made, renamed, arranged and changed in Customize; tabs, totals for each currency, card, first page, CSV: DONE.
 4. Made again from the block and deleted: Late DONE (page, first-page part, menu link, gateway); Due DONE (page, menu link, link on a
-type's list; the record's own Due part is RECORD-PARTS-1's); Links to send again, Ready to bill, Journals that repeat: OPEN.
+type's list; the record's own Due part is RECORD-PARTS-1's); Links to send again DONE (page, link on a type's list, gateway); Ready
+to bill DONE for what a button bills (page, link, looks of 200: what is certainly billed is left out in the database, so all of it is
+told and added up, to 1,000 open records); the page of what a price rule charges stays with its press until TICK-ACT-1. Journals: OPEN.
 5. Conditions on board, calendar, map, timeline and report rows. 6. My time, approvals and "issued, not sent" as sources or figures.
 
 ## Test it yourself

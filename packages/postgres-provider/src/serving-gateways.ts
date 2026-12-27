@@ -63,6 +63,8 @@ import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import './step-due-read.js';
+import './links-again-read.js';
+import './ready-to-bill-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
@@ -1246,6 +1248,12 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['listSourcesWith']>
   ): void {
     this.#sources = args[0];
+  }
+
+  override async previewFigures(
+    ...args: Parameters<SemanticQueryGateway['previewFigures']>
+  ): ReturnType<SemanticQueryGateway['previewFigures']> {
+    return (await this.#gateway(args[0])).previewFigures(...args);
   }
 
   override async previewSourceColumns(

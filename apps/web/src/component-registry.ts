@@ -86,10 +86,13 @@ import type {
   DueRow,
 } from '../../../packages/canonical-model/src/due-again.js';
 import {
+  engineNotesOf,
   engineNumbers,
+  engineColumnsOf,
   engineRowsWritten,
   recordInCell,
   sourceOfList,
+  staffPageInCell,
   standsForRecord,
   totalsWords,
 } from './engine-list.js';
@@ -410,11 +413,6 @@ import {
 } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
-import {
-  atEndNote,
-  type ChargeSoFar,
-  type ChargesSoFar,
-} from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import { evaluateRegisteredOperationPrecondition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
@@ -482,7 +480,6 @@ import {
   orderedViews,
   overdueDays,
   listTones,
-  moneyText,
   startOfTodayUtc,
   type DeclaredListColumn,
   type DeclaredListRowAction,
@@ -690,12 +687,13 @@ export interface DeclaredListRenderData {
    * RUNNING-CHARGE: each running charge column's read for this page, by
    * column id. A column whose read is absent or withheld is not shown.
    */
-  readonly charges?: Readonly<Record<string, ChargesSoFar>>;
   /** TOTALS-SHOWN-1: the totals of the records this page shows. */
   readonly totals?: ListTotals;
   /** MARK-SENT-1: absent on a type whose documents nobody sends. */
   readonly sending?: ListSending;
   readonly state: DeclaredListState;
+  /** Where the staff sign-in is served. */
+  readonly staffOrigin?: string;
 }
 
 export interface StaffChargeChoice {
@@ -1019,8 +1017,6 @@ export type SurfaceDataRenderState =
       readonly readyToBill?: string;
       /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
       readonly readyToCheck?: string;
-      /** LINK-DAYS-1: customer links a published change ended. */
-      readonly linksToSend?: { readonly count: number; readonly href: string };
       /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
       readonly openingBills?: string;
       readonly orderFromList?: string;
@@ -1882,7 +1878,10 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     // SMART-LIST-1: rows an engine gives open the record they stand for.
     const source = sourceOfList(context.view, context.surface.list);
+    const engine = engineColumnsOf(context.view, context.surface.list);
+    const notes = engineNotesOf(context.view, context.surface.list);
     const { on } = data.result.listCoverage;
+    const { staffOrigin } = data.declaredList;
     const pageOf = (of: ReturnType<typeof standsForRecord>) => {
       const page = of && recordPageOf(context, of.entityId);
       return page ? surfaceHref(page, of.recordId, false, context) : null;
@@ -1895,19 +1894,14 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     };
     const sent = withSentColumn(
       context.surface.list,
-      source
-        ? engineRowsWritten(source.columns, data.records, on)
+      engine.length
+        ? engineRowsWritten(engine, data.records, { ...on, staffOrigin })
         : data.records,
       data.declaredList.sending,
     );
-    const charged = withRunningCharges(
+    const totalled = withListTotals(
       sent.list,
       sent.records,
-      data.declaredList.charges ?? {},
-    );
-    const totalled = withListTotals(
-      charged.list,
-      charged.records,
       data.declaredList.totals,
     );
     return slotPanel(
@@ -1918,24 +1912,29 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           ...(context.data?.status === 'READY' && context.data.places
             ? { places: context.data.places }
             : {}),
-          chargeRefusal: (record, column) =>
-            charged.refusal(record, column) ?? totalled.missing(record, column),
-          chargeSplit: charged.split,
+          chargeRefusal: totalled.missing,
           ...(data.result.listCoverage.totalCount === 0 && {
             unfilteredHref: unfilteredListHref(context),
           }),
           coverage: data.result.listCoverage,
           detailHref,
-          ...(source && {
+          ...(engine.length && {
             engine: {
-              numbers: engineNumbers(source.columns),
+              numbers: engineNumbers(engine),
               totals: totalsWords(
-                source.columns,
+                engine,
                 data.result.listCoverage.totals ?? [],
               ),
               ...(on && { day: on.day }),
+              note: (record: SemanticRecordDto, columnId: string) => {
+                const of = notes.get(columnId);
+                const said = of && record.values[of];
+                return typeof said === 'string' ? said : null;
+              },
               cellHref: (record: SemanticRecordDto, columnId: string) =>
-                pageOf(recordInCell(source, columnId, record)),
+                pageOf(recordInCell({ columns: engine }, columnId, record)),
+              pageHref: (record: SemanticRecordDto, columnId: string) =>
+                staffPageInCell(engine, columnId, record, staffOrigin),
             },
           }),
           exportLimit: source
@@ -9932,92 +9931,6 @@ function declaredStatusRole(
   return column.statusRoles?.find((entry) => entry.value === raw)?.role ?? null;
 }
 
-/** What of a charge so far is on an invoice already, and what is not. */
-export const chargeSplit = (
-  charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
-) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
-
-/**
- * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer
- * may not read (withheld, or not read) left out of its columns and views --
- * and each row's charge text beside its values. A row whose quote refused has
- * no text; its reason stands in the cell.
- */
-export function withRunningCharges(
-  list: SurfaceList,
-  records: readonly SemanticRecordDto[],
-  charges: Readonly<Record<string, ChargesSoFar>>,
-): {
-  readonly list: SurfaceList;
-  readonly records: readonly SemanticRecordDto[];
-  readonly refusal: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
-  readonly split: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
-} {
-  const chargeColumns = list.columns.filter((column) => column.charge);
-  if (chargeColumns.length === 0)
-    return { list, records, refusal: () => null, split: () => null };
-  const hidden = new Set(
-    chargeColumns
-      .filter((column) => charges[column.columnId]?.status !== 'read')
-      .map((column) => column.columnId),
-  );
-  const shown = chargeColumns.filter((column) => !hidden.has(column.columnId));
-  const cell = (recordId: string, columnId: string) => {
-    const read = charges[columnId];
-    return read?.status === 'read' ? read.cells[recordId] : undefined;
-  };
-  return {
-    list: {
-      ...list,
-      columns: list.columns.filter((column) => !hidden.has(column.columnId)),
-      views: list.views.map((view) =>
-        view.layout
-          ? {
-              ...view,
-              layout: {
-                ...view.layout,
-                columns: view.layout.columns.filter((id) => !hidden.has(id)),
-              },
-            }
-          : view,
-      ),
-    },
-    records: records.map((record) => {
-      const texts = Object.fromEntries(
-        shown.flatMap((column) => {
-          const charge = cell(record.recordId, column.columnId);
-          return charge?.status === 'charge'
-            ? [[column.field, `${moneyText(charge.total)} ${charge.currency}`]]
-            : [];
-        }),
-      );
-      return Object.keys(texts).length === 0
-        ? record
-        : {
-            ...record,
-            displayValues: { ...(record.displayValues ?? {}), ...texts },
-          };
-    }),
-    refusal: (record, column) => {
-      if (!column.charge) return null;
-      const charge = cell(record.recordId, column.columnId);
-      return charge?.status === 'refused' ? charge.reason : null;
-    },
-    split: (record, column) => {
-      if (!column.charge) return null;
-      const charge = cell(record.recordId, column.columnId);
-      return charge?.status === 'charge' ? chargeSplit(charge) : null;
-    },
-  };
-}
-
 /** TOTALS-SHOWN-1: a list page's totals, by record and by total. */
 export interface ListTotals {
   /** Totals the viewer may see on no row: their columns are left out. */
@@ -10118,15 +10031,10 @@ export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
   /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
   readonly sending?: ListSending;
-  /** RUNNING-CHARGE: why a row's running charge cell is blank, if it is. */
   /** RENT-STOPS-1: one more column at the end, “Where it is”. */
   readonly places?: ReadonlyMap<string, string>;
+  /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
   readonly chargeRefusal?: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
-  /** RUNNING-CHARGE-2: the billed and not yet billed parts of a cell. */
-  readonly chargeSplit?: (
     record: SemanticRecordDto,
     column: DeclaredListColumn,
   ) => string | null;
@@ -10151,8 +10059,18 @@ export interface DeclaredListRenderInput {
     readonly numbers: ReadonlySet<string>;
     readonly totals: ReturnType<typeof totalsWords>;
     readonly day?: string;
+    /** What an engine says under a value, or in its place. */
+    readonly note?: (
+      record: SemanticRecordDto,
+      columnId: string,
+    ) => string | null;
     /** The page of the record a cell names. */
     readonly cellHref?: (
+      record: SemanticRecordDto,
+      columnId: string,
+    ) => string | null;
+    /** The staff page a cell opens. */
+    readonly pageHref?: (
       record: SemanticRecordDto,
       columnId: string,
     ) => string | null;
@@ -10733,11 +10651,15 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             text === null
               ? null
               : (input.engine?.cellHref?.(record, column.field) ?? null);
+          const opens = input.engine?.pageHref?.(record, column.field) ?? null;
+          if (opens !== null)
+            return `<td ${label}><a class="secondary-action" href="${escapeHtml(opens)}">${escapeHtml(text!)}</a>${pill}</td>`;
           if (named !== null)
             return `<td ${label}>${clipped(column, `<a class="record-link" href="${escapeHtml(named)}">${escapeHtml(text!)}</a>`)}${pill}</td>`;
-          const split = input.chargeSplit?.(record, column) ?? null;
-          if (split !== null && text !== null)
-            return `<td ${label}>${escapeHtml(text)}<br><span class="muted" data-charge-split>${escapeHtml(split)}</span>${pill}</td>`;
+          // SMART-LIST-1: what an engine says under its value, or in its place.
+          const note = input.engine?.note?.(record, column.field) ?? null;
+          if (note !== null)
+            return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}<br><span class="muted" data-figure-note>${escapeHtml(note)}</span>${pill}</td>`;
           return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
         })
         .join('');

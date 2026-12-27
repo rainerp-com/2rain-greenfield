@@ -12,7 +12,10 @@ import {
   engineCatalogue,
   linkedReadsOf,
   listConditionProblem,
+  chargeFigureId,
   conditionValuesOf,
+  figureAdds,
+  figureColumn,
   hasSource,
   offeredSourceColumns,
   sourceListColumn,
@@ -22,12 +25,11 @@ import {
   type ProvidedSource,
   type BoundCondition,
   type Condition,
-  RUNNING_CHARGE_PAGE_LIMIT,
   isViewerOperand,
 } from '@north-star/canonical-model';
 import type { CustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
-import { declareDefaultList, listColumn, listColumnId } from './editor.js';
+import { declareDefaultList, listColumn } from './editor.js';
 import { sourceListSurfaceId } from './source-list-id.js';
 import { ownRecordsGroup } from './own-records-group.js';
 import {
@@ -168,6 +170,17 @@ export function arrangeLayout(
           role: 'value',
         });
     });
+  // And a list of records any figure an engine declares of them.
+  const figures = source
+    ? []
+    : (engineCatalogue(authored).figuresOf.get(entityId) ?? []);
+  figures.forEach((figure, index) => {
+    if (!byField.has(figure.figureId))
+      byField.set(
+        figure.figureId,
+        figureColumn(figure, columns.length + index) as unknown as Json,
+      );
+  });
   for (const field of source ? [] : list(authored, 'fields')) {
     const id = String(field.fieldId);
     if ((field.entity as Json).targetId === entityId && !byField.has(id))
@@ -203,7 +216,15 @@ export function arrangeLayout(
       (column) => !(patch.order ?? []).includes(String(column.field)),
     ),
   ].filter((column) => !hidden.has(String(column.field)));
-  if (source && ordered.length > SOURCE_LIST_COLUMNS)
+  if (
+    ordered.some((column) => column.figure) &&
+    (query!.legalEntityScope as Json | undefined)?.cardinality !== 'exactlyOne'
+  )
+    return refusal('CUSTOMIZE_LIST_VIEW_INVALID', ONE_COMPANY);
+  if (
+    (source || ordered.some((column) => column.figure)) &&
+    ordered.length > SOURCE_LIST_COLUMNS
+  )
     return refusal(
       'CUSTOMIZE_LIST_VIEW_INVALID',
       `A list shows at most ${String(SOURCE_LIST_COLUMNS)} columns. Hide one first.`,
@@ -490,10 +511,19 @@ export function saveListView(
     }
     return null;
   }
+  // RUNNING-CHARGE-2: how a change asked for it before it was a figure.
   const charge = patch.chargeSoFar
-    ? runningChargeColumn(authored, declared, query!)
+    ? chargeFigureId(String((query?.sourceEntity as Json).targetId))
     : undefined;
-  if (charge && 'refusal' in charge) return charge.refusal;
+  if (charge !== undefined && !catalogue().figures.has(charge))
+    return refusal(
+      'CUSTOMIZE_LIST_VIEW_INVALID',
+      "Nothing bills this list's record type yet. Add a price rule that drafts onto an invoice first.",
+    );
+  const chosen =
+    charge === undefined || patch.columns.includes(charge)
+      ? patch.columns
+      : [...patch.columns, charge];
   const viewId = `${namespace}:list_view.custom_${local}_${slug(patch.label)}`;
   if (
     views.some(
@@ -520,26 +550,42 @@ export function saveListView(
       column,
     ]),
   );
-  // The charge column follows the chosen ones, unless they already name it.
-  const shown =
-    charge && !patch.columns.includes(String(charge.column.columnId))
-      ? [...patch.columns, String(charge.column.columnId)]
-      : patch.columns;
-  if (charge) {
-    if (!columns.has(String(charge.column.columnId))) {
-      if (columns.size >= 16)
-        return refusal(
-          'CUSTOMIZE_LIST_VIEW_INVALID',
-          'This list already has sixteen columns; the charge so far needs one more.',
-        );
-      columns.set(String(charge.column.columnId), charge.column);
-    }
-    if (shown.length > 16)
-      return refusal(
-        'CUSTOMIZE_LIST_VIEW_INVALID',
-        'Choose at most fifteen columns besides the charge so far.',
-      );
-  }
+  // SMART-LIST-1: a view shows a figure an engine declares of these records;
+  // the list then has it as one more column.
+  const figures = overSource
+    ? []
+    : chosen.flatMap((id) => {
+        const figure = columns.has(id)
+          ? undefined
+          : id.includes(':figure.')
+            ? catalogue().figures.get(id)
+            : undefined;
+        return figure?.ofTypeId ===
+          String((query!.sourceEntity as Json).targetId)
+          ? [figure]
+          : [];
+      });
+  if (
+    figures.length &&
+    (query!.legalEntityScope as Json | undefined)?.cardinality !== 'exactlyOne'
+  )
+    return refusal('CUSTOMIZE_LIST_VIEW_INVALID', ONE_COMPANY);
+  if (columns.size + figures.length > SOURCE_LIST_COLUMNS && figures.length)
+    return refusal(
+      'CUSTOMIZE_LIST_VIEW_INVALID',
+      `This list already has ${String(columns.size)} columns, and it shows at most ${String(SOURCE_LIST_COLUMNS)}. Hide one first.`,
+    );
+  const added = figures.map((figure, index): Json => ({
+    ...(figureColumn(figure, columns.size + index) as unknown as Json),
+    orderKey:
+      Math.max(
+        0,
+        ...(declared.columns as Json[]).map((one) => Number(one.orderKey)),
+      ) +
+      (index + 1) * 10,
+  }));
+  for (const column of added) columns.set(String(column.columnId), column);
+  const shown = chosen;
   if (
     firstDuplicate(patch.columns) ||
     patch.columns.some((id) => !columns.has(id)) ||
@@ -585,7 +631,12 @@ export function saveListView(
         ? catalogue()
             .sources.get(String((declared.source as Json).sourceId))
             ?.columns.flatMap(({ columnId, adds }) => (adds ? [columnId] : []))
-        : [],
+        : patch.totals.filter((id) => {
+            const figure = columns.get(id)?.figure
+              ? catalogue().figures.get(id)
+              : undefined;
+            return figure !== undefined && figureAdds(figure);
+          }),
     );
     if (
       firstDuplicate(patch.totals) ||
@@ -618,19 +669,13 @@ export function saveListView(
       },
     });
   }
-  if (
-    charge &&
-    !(declared.columns as Json[]).some(
-      (column) => column.columnId === charge.column.columnId,
-    )
-  ) {
-    (declared.columns as Json[]).push(charge.column);
-    // A quote is read per row shown: the page stays within the read's cap.
-    declared.pageSize = Math.min(
-      Number(declared.pageSize),
-      RUNNING_CHARGE_PAGE_LIMIT,
-    );
-  }
+  // Where a figure costs a read for each row, a page stays small.
+  const page = Math.min(
+    ...figures.map(({ limits }) => limits.page ?? Infinity),
+    Number(declared.pageSize),
+  );
+  declared.pageSize = page;
+  (declared.columns as Json[]).push(...added);
   const view = {
     viewId: changed?.viewId ?? viewId,
     label: patch.label,
@@ -702,89 +747,8 @@ function readByList(authored: Json, query: Json, field: string): void {
   });
 }
 
-/** The label every charge so far column carries (BILLING-BINDINGS Q7). */
-export const RUNNING_CHARGE_LABEL = 'Charge so far (before tax)';
-
-/**
- * RUNNING-CHARGE-2: the price rules one Generate drafts for a record type, by
- * plan ID; empty when nothing bills it onto an invoice. The column names the
- * first rule's quote and reads them all, so a rule added later counts too.
- */
-export function draftingQuotes(authored: Json, entityId: string): string[] {
-  const queries = list(authored, 'queries');
-  // A package with no price rule has no `billingPlans` key at all.
-  return ((authored.billingPlans as Json[] | undefined) ?? [])
-    .filter((plan) => (plan.bindings as Json | undefined)?.drafts)
-    .map((plan) => ({
-      id: String(plan.id),
-      quote: String((plan.bindings as Json).quoteQueryId),
-    }))
-    .filter(({ quote }) =>
-      queries.some(
-        (q) =>
-          q.queryId === quote && (q.sourceEntity as Json).targetId === entityId,
-      ),
-    )
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map(({ quote }) => quote);
-}
-
-/** The List column that shows the charge so far per row: the one already
- * declared, or a new one. Refused in the owner's words when nothing bills
- * this list's record type. */
-function runningChargeColumn(
-  authored: Json,
-  declared: Json,
-  query: Json,
-): { column: Json } | { refusal: Outcome } {
-  const entityId = String((query.sourceEntity as Json).targetId);
-  const quotes = draftingQuotes(authored, entityId);
-  const quoteQueryId = quotes[0];
-  const quote = list(authored, 'queries').find(
-    (candidate) => candidate.queryId === quoteQueryId,
-  );
-  const explanation = (
-    (quote?.readModel as Json | undefined)?.resultFields as Json | undefined
-  )?.explanation;
-  if (typeof explanation !== 'string')
-    return {
-      refusal: refusal(
-        'CUSTOMIZE_LIST_VIEW_INVALID',
-        "Nothing bills this list's record type yet. Add a price rule that drafts onto an invoice first.",
-      ),
-    };
-  const existing = (declared.columns as Json[]).find((column) =>
-    quotes.includes(
-      ((column.charge as Json | undefined)?.query as Json | undefined)
-        ?.targetId as string,
-    ),
-  );
-  if (existing) return { column: existing };
-  const columns = declared.columns as Json[];
-  return {
-    column: {
-      columnId: listColumnId(
-        namespaceOf(authored),
-        localOf(entityId),
-        quoteQueryId!,
-      ),
-      label: RUNNING_CHARGE_LABEL,
-      orderKey: nextOrder(columns),
-      field: explanation,
-      role: 'value',
-      priority: columns.length,
-      sortable: false,
-      format: 'money',
-      charge: {
-        query: {
-          kind: 'queryReference',
-          schemaVersion: version,
-          targetId: quoteQueryId,
-        },
-      },
-    },
-  };
-}
+const ONE_COMPANY =
+  'A figure is worked out in one company, and these records are not kept for each company.';
 
 /** A stage or choice of a linked record that a view can go by. */
 export interface LinkedViewChoice {

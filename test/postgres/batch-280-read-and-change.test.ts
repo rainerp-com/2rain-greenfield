@@ -18,6 +18,7 @@ import {
   type Preview,
 } from '../helpers/link-later-world.js';
 import { id, readLinkWorld, TYPE } from '../helpers/read-link-world.js';
+import { linksAgain } from '../helpers/links-again.js';
 
 test('a link of 90 days and another customer', { timeout: 900_000 }, (t) =>
   withCustomerLink('batch-280-read-and-change', async (f) => {
@@ -147,12 +148,9 @@ test('a link of 90 days and another customer', { timeout: 900_000 }, (t) =>
           companyOwnership: 'entityOwned',
           fields: [{ label: 'Name', type: 'text', required: true }],
         });
-        const { links: listed } = await f.app.runtime.entry.run({}, (view) =>
-          f.app.runtime.documents!.contactLinksEnded!(view, {
-            companyId: company,
-            entityId: id('entity.' + TYPE),
-          }),
-        );
+        const again = linksAgain(f, company);
+        await again.make();
+        const listed = await again.read();
         const offers = (record: string) =>
           listed
             .filter((row) => row.recordId === record)

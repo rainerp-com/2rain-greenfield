@@ -151,13 +151,12 @@ const ready = async (w: LostWorld) => {
             documentGenerations: DocumentGenerationDeclaration[];
           }
         ).documentGenerations.find(({ label }) => label === 'Bill extras')!,
-        null,
       ),
   );
   assert.equal(read.status, 'read');
   return new Map(
     (read.status === 'read' ? read.rows : []).map(
-      ({ record, amount, waits }) => [record.recordId, { amount, waits }],
+      ({ recordId, amount, waits }) => [recordId, { amount, waits }],
     ),
   );
 };

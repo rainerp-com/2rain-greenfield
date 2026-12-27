@@ -25,6 +25,7 @@ import {
   startOfTodayUtc,
 } from './list-declaration.js';
 import {
+  engineColumnsOf,
   engineRowsWritten,
   mayOpenList,
   sourceOfList,
@@ -717,13 +718,10 @@ export async function launcherTiles(
               list,
               viewId: state.viewId,
               withoutLabels,
-              rows: (source
-                ? engineRowsWritten(
-                    source.columns,
-                    result.records,
-                    result.listCoverage.on,
-                  )
-                : result.records
+              rows: engineRowsWritten(
+                engineColumnsOf(view, list),
+                result.records,
+                result.listCoverage.on,
               ).map((record) => {
                 const at = pageOf(record);
                 if (!at) return { record, href: null };
@@ -896,7 +894,7 @@ export function renderQueuePreview(
   const preview = tile.preview!;
   // RUNNING-CHARGE: a queue preview reads no charge, and no total.
   const columns = orderedColumns(preview.list, preview.viewId).filter(
-    (column) => !column.charge && !column.total,
+    (column) => !column.total,
   );
   const body =
     preview.rows === null

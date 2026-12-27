@@ -98,7 +98,9 @@ export function viewOf(
     kind: 'saveListView',
     surface: listOf(type),
     label,
-    columns: savedView!.columns.map(({ columnId }) => columnId),
+    columns: savedView!.columns.flatMap(({ columnId, extra }) =>
+      extra ? [] : [columnId],
+    ),
     sort,
     filters: [],
     conditions,

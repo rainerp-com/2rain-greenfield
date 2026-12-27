@@ -86,6 +86,7 @@ import { sourceListTargets, savedViewTargets } from './source-list-targets.js';
 import type { Condition } from '../../canonical-model/src/condition.js';
 import type { LinkedViewFilter } from '../../canonical-model/src/linked-view-filter.js';
 import { hasSource } from '../../canonical-model/src/source-list.js';
+import { figureAdds } from '../../canonical-model/src/figure-columns.js';
 import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
@@ -276,11 +277,7 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
-import {
-  draftingQuotes,
-  linkedViewChoices,
-  type LinkedViewChoice,
-} from './apply/list-view.js';
+import { linkedViewChoices, type LinkedViewChoice } from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 import { asksMore, factOffers } from './when-then.js';
 
@@ -375,7 +372,6 @@ export interface SavedViewTarget {
   readonly linked?: readonly LinkedViewFilter[];
   readonly conditions?: Condition;
   readonly totals?: readonly string[];
-  readonly chargeSoFar?: true;
 }
 
 export interface CustomizationTargets {
@@ -793,6 +789,8 @@ export interface CustomizationTargets {
         readonly sortable: boolean;
         /** It can be added up under the rows. */
         readonly adds?: true;
+        /** A figure the list does not show yet; a view can add it. */
+        readonly extra?: true;
       }[];
       readonly filters: readonly {
         readonly field: string;
@@ -817,9 +815,6 @@ export interface CustomizationTargets {
       readonly compared?: readonly ConditionValue[];
       /** Each record belongs to a company, which has a day of its own. */
       readonly ofCompany?: true;
-      /** RUNNING-CHARGE-2: a price rule bills this record type onto an
-       * invoice, so a view can show each row's charge so far. */
-      readonly chargeSoFar?: true;
     };
   }[];
   readonly recordTypes: readonly {
@@ -1960,6 +1955,12 @@ export function customizationTargets(definition: {
       };
     })
     .filter((form) => form.fields.length > 0);
+  // Once for the whole design (`engine-sources.ts`), not once for each list.
+  const catalogue = engineCatalogue(definition);
+  const figuresOffered = (query: Json | undefined, entityId: string) =>
+    (query?.legalEntityScope as Json | undefined)?.cardinality === 'exactlyOne'
+      ? (catalogue.figuresOf.get(entityId) ?? [])
+      : [];
   const availableColumns = (surface: Json) => {
     const query = definition.queries.find(
       (q) => q.queryId === (surface.dataSource as Json).targetId,
@@ -1982,6 +1983,14 @@ export function customizationTargets(definition: {
       .map((c) => ({ fieldId: String(c.field), label: String(c.label) }));
     return [
       ...columns,
+      // SMART-LIST-1: figures an engine declares of these records.
+      ...figuresOffered(query, String(entityId))
+        .filter(({ figureId }) => !columns.some((c) => c.fieldId === figureId))
+        .map(({ figureId, label }) => ({
+          fieldId: figureId,
+          label,
+          hidden: true as const,
+        })),
       ...definition.fields
         .filter(
           (f) =>
@@ -1995,8 +2004,6 @@ export function customizationTargets(definition: {
         })),
     ];
   };
-  // Once for the whole design (`engine-sources.ts`), not once for each list.
-  const catalogue = engineCatalogue(definition);
   const lists = definition.surfaces
     .filter(
       (surface) =>
@@ -2037,6 +2044,16 @@ export function customizationTargets(definition: {
               title: index === 0,
               sortable: true,
             }));
+      const own = new Set(visible.map(({ columnId }) => columnId));
+      const figures = figuresOffered(
+        (definition.queries as Json[]).find(
+          (q) => q.queryId === (surface.dataSource as Json).targetId,
+        ),
+        entity,
+      );
+      const addable = new Set(
+        figures.filter(figureAdds).map(({ figureId }) => figureId),
+      );
       const filters = (declared?.filters ?? []) as NonNullable<
         CustomizationTargets['lists'][number]['savedView']
       >['filters'];
@@ -2118,9 +2135,6 @@ export function customizationTargets(definition: {
         catalogue,
         (linked) => tierBoundary(linked) === null,
       );
-      const charged =
-        draftingQuotes(definition as unknown as Json, String(entity)).length >
-        0;
       return {
         columns,
         label: String(surface.label),
@@ -2131,14 +2145,30 @@ export function customizationTargets(definition: {
         ).length ?? 0) < 8 && visible.length > 0
           ? {
               savedView: {
-                columns: visible,
+                columns: [
+                  ...visible.map((column) => ({
+                    ...column,
+                    ...(addable.has(column.columnId) && {
+                      adds: true as const,
+                    }),
+                  })),
+                  ...figures
+                    .filter(({ figureId }) => !own.has(figureId))
+                    .map((figure) => ({
+                      columnId: figure.figureId,
+                      label: figure.label,
+                      title: false,
+                      sortable: figure.known === 'every',
+                      ...(figureAdds(figure) && { adds: true as const }),
+                      extra: true as const,
+                    })),
+                ],
                 filters,
                 choices,
                 mine,
                 ...(linked.length && { linked }),
                 ...(compared.length && { compared }),
                 ...(ofCompany && { ofCompany: true as const }),
-                ...(charged && { chargeSoFar: true as const }),
               },
             }
           : {}),

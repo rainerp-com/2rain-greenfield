@@ -1,3 +1,5 @@
+import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
+import { comparedFigures } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
   isViewerBoundView,
   isViewerOperand,
@@ -679,6 +681,30 @@ export function declaredListArguments(
   const columns = new Map<string, DeclaredListColumn>(
     list.columns.map((column) => [column.columnId, column]),
   );
+  // SMART-LIST-1: the figures this request shows or goes by, and no other: each
+  // is worked out by its engine.
+  const engine = list.source
+    ? []
+    : [
+        ...new Set<string>([
+          ...(options.mode === 'count'
+            ? []
+            : [
+                ...orderedColumns(list, state.viewId).flatMap(
+                  ({ figure, field }) => (figure ? [field] : []),
+                ),
+                ...state.sort.flatMap(({ columnId }) => {
+                  const column = columns.get(columnId);
+                  return column?.figure ? [column.field] : [];
+                }),
+                ...(options.mode === 'page' ? (view?.totals ?? []) : []),
+              ]),
+          ...comparedFigures(view?.conditions),
+          ...(options.viewCounts ?? []).flatMap(({ conditions }) =>
+            comparedFigures(conditions),
+          ),
+        ]),
+      ];
   const sort = Object.freeze(
     options.mode === 'count'
       ? []
@@ -761,6 +787,7 @@ export function declaredListArguments(
     ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
     ...(view?.conditions ? { conditions: view.conditions } : {}),
     ...(list.source ? { source: list.source.sourceId } : {}),
+    ...(engine.length ? { engine } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
     requestedPageSize: pageSize,
@@ -789,6 +816,7 @@ export function declaredListArguments(
       ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
       ...(view?.conditions ? { conditions: view.conditions } : {}),
       ...(list.source ? { source: list.source.sourceId } : {}),
+      ...(engine.length ? { engine } : {}),
       ...(view?.totals && options.mode === 'page'
         ? { totals: view.totals }
         : {}),
@@ -890,18 +918,7 @@ export type FieldPresenter = (
   value: RuntimeViewContract.ImmutableJsonValue,
 ) => string;
 
-/**
- * An exact decimal shown as money: grouped digits and at least two decimals.
- * Never rounded -- a stored price of 12.345 reads 12.345 -- and anything that
- * is not a plain decimal string is shown as it is.
- */
-export function moneyText(value: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return value;
-  const [, sign, whole, fraction = ''] = match;
-  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
-  return `${sign}${grouped}.${fraction.replace(/0+$/u, '').padEnd(2, '0')}`;
-}
+export { moneyText };
 
 /** The display text of one declared cell, from server-projected values only. */
 /** Whether a column shows what an engine declares, not a field of the record. */
@@ -921,7 +938,7 @@ export function declaredCellText(
     );
   // RUNNING-CHARGE: the page's read put the charge's text beside the row.
   // TOTALS-SHOWN-1: likewise a total, read through the record's own get.
-  if (column.charge || column.total) {
+  if (column.total) {
     const display = record.displayValues?.[column.field];
     return typeof display === 'string' ? display : null;
   }
@@ -1243,7 +1260,7 @@ export function declaredListCsv(
   ];
   // RUNNING-CHARGE: a charge is read for one page at most, never exported;
   // nor is a total (TOTALS-SHOWN-1).
-  const all = orderedColumns(list, viewId).filter((c) => !c.charge && !c.total);
+  const all = orderedColumns(list, viewId).filter((c) => !c.total);
   const columns = all.filter((c) => !columnNameWithheld(c, withoutLabels));
   const hidden = all.filter((c) => columnNameWithheld(c, withoutLabels));
   const rows = [

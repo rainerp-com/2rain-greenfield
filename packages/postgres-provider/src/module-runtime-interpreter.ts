@@ -1,3 +1,8 @@
+import {
+  engineFigurePlan,
+  engineTotals,
+  type EngineFigurePlan,
+} from './engine-figures.js';
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
 import { askingStagesIn } from './first-stage.js';
@@ -19534,6 +19539,7 @@ async function executeQueryOnClient(
           list.query.search.trim() === ''
             ? undefined
             : await mergedRecords(client, entity),
+          await engineFigurePlan(client, request.view, storage, list),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -24227,6 +24233,8 @@ async function listSharedRecords(
   storage: StorageTargetPayloadV1 | null = null,
   notSent: NotSentPlan | null = null,
   merged: ReadonlyMap<string, string> = new Map(),
+  /** SMART-LIST-1: figures of the catalogue beside each record. */
+  engine: EngineFigurePlan | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -24262,6 +24270,14 @@ async function listSharedRecords(
       : []),
     ...(figures
       ? [listFiguresFromSql(entity, sourceAlias, figures, readScope, values)]
+      : []),
+    ...(engine
+      ? [
+          engine.from(
+            qualified(sourceAlias, entity.recordIdentity.column),
+            (value) => parameter(values, value),
+          ),
+        ]
       : []),
   ].join('\n');
   const figureColumns = figures ? listFigureColumns(figures) : [];
@@ -24427,6 +24443,7 @@ async function listSharedRecords(
     selected: selectedColumns,
     column: (physicalName) => qualified(sourceAlias, physicalName),
     companies: readScope?.legalEntityIds ?? [],
+    ...(engine && { engine: engine.value }),
     linked: (relationId, target, fieldId, operands) => {
       const linked = linkedRecordSql(
         storage,
@@ -24496,7 +24513,7 @@ async function listSharedRecords(
   const limitSql = parameter(pageValues, list.query.effectivePageSize + 1);
   const offsetSql = parameter(pageValues, list.query.pageOffset);
   const rows = await client.query<QueryResultRow>(
-    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}
+    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}${(engine?.selected ?? []).map(({ sql, as }) => `, ${sql} AS ${quoted(as)}`).join('')}
        ${fromSql}
       WHERE ${whereSql}
       ORDER BY ${listOrderBy(
@@ -24505,6 +24522,7 @@ async function listSharedRecords(
         selectedColumns,
         relationPlans,
         list,
+        engine,
       )}
       LIMIT ${limitSql} OFFSET ${offsetSql}`,
     pageValues,
@@ -24574,16 +24592,35 @@ async function listSharedRecords(
     );
   }
   const pageRows = rows.rows.slice(0, list.query.effectivePageSize);
-  const records = pageRows.map((row) =>
-    toListDto(
+  const records = pageRows.map((row) => {
+    const dto = toListDto(
       entity,
       row,
       selectedColumns,
       relationPlans,
       progress,
       figureColumns,
-    ),
-  );
+    );
+    return engine
+      ? Object.freeze({
+          ...dto,
+          values: Object.freeze({
+            ...dto.values,
+            ...Object.fromEntries(
+              engine.selected.map(({ as, valueId }) => [
+                valueId,
+                (row[as] as string | null | undefined) ?? null,
+              ]),
+            ),
+          }),
+        })
+      : dto;
+  });
+  const totals = await engineTotals(client, engine, list.query.totals, {
+    from: fromSql,
+    where: whereSql,
+    values,
+  });
   const nextOffset = list.query.pageOffset + records.length;
   const otherCurrency =
     kept === null || !list.query.conditions
@@ -24651,6 +24688,8 @@ async function listSharedRecords(
       : {}),
     ...(list.query.conditions ? { conditions: list.query.conditions } : {}),
     ...(otherCurrency ? { notCompared: otherCurrency } : {}),
+    ...(list.query.engine ? { engine: list.query.engine } : {}),
+    ...(totals ? { totals } : {}),
     ...(viewCounts
       ? {
           viewCounts: Object.freeze(
@@ -24992,6 +25031,7 @@ function listOrderBy(
   selectedColumns: readonly StorageEntity['columns'][number][],
   relations: readonly ListRelationPlan[],
   list: AuthorizedSharedListRequest,
+  engine: EngineFigurePlan | null = null,
 ): string {
   const selectedById = new Map(
     selectedColumns.map((column) => [column.canonicalFieldId, column] as const),
@@ -25006,7 +25046,7 @@ function listOrderBy(
       ? listSortExpression(column, sourceAlias)
       : relation
         ? relationLabelSql(relation)
-        : null;
+        : (engine?.value(sort.fieldId)?.sql ?? null);
     if (!expression) {
       throw new SharedListContractError(
         'LIST_FIELD_NOT_AUTHORIZED',

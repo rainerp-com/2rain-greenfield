@@ -2,6 +2,10 @@
 import { dueStorage } from '../../packages/postgres-provider/src/meter-readings.js';
 import { registerEngineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import {
+  BILL_LATE,
+  BILL_SAID,
+  BILL_TWICE,
+  BILL_TWICE_IN,
   MONEY_OUT_PROVIDER,
   OUT,
   OUT_FIELDS,
@@ -14,6 +18,39 @@ export const moneyOutAsked = { source: 0, shown: 0 };
 
 registerEngineSourceReader({
   provider: MONEY_OUT_PROVIDER,
+  figure: ({ storage, companies }, figureId) => {
+    const [{ company, day }] = companies as readonly [
+      (typeof companies)[number],
+    ];
+    const at = dueStorage(storage, OUT_TYPES.bills);
+    const fields = OUT_FIELDS.bills;
+    return Promise.resolve(
+      figureId === BILL_LATE
+        ? {
+            kind: 'statement',
+            text: `SELECT r.${at.id} AS row_id, ($2::date - r.${at.column(fields.due)}::date) AS late
+                     FROM ${at.table} r WHERE ${at.live('r')} AND r.${at.column(fields.due)} IS NOT NULL`,
+            values: [company, day],
+            columns: { late: BILL_LATE },
+          }
+        : {
+            kind: 'statement',
+            text: `SELECT r.${at.id} AS row_id, (r.${at.column(fields.left)}::numeric * 2)::text AS twice, 'CAD' AS currency
+                     FROM ${at.table} r WHERE ${at.live('r')}`,
+            values: [company],
+            columns: { twice: BILL_TWICE, currency: BILL_TWICE_IN },
+          },
+    );
+  },
+  shownFigure: (_at, _figureId, records) =>
+    Promise.resolve(
+      new Map(
+        records.map(({ recordId }) => [
+          recordId,
+          { [BILL_SAID]: `Bill ${recordId}` },
+        ]),
+      ),
+    ),
   source: async ({ storage, companies, hidden }, _sourceId, partIds, only) => {
     moneyOutAsked.source += 1;
     const [{ company, day }] = companies as readonly [

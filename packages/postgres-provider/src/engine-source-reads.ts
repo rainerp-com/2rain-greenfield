@@ -98,13 +98,26 @@ export type EngineRelation =
 export interface EngineSourceReader {
   readonly provider: string;
   /** Each `rowId` is a record of the type; one without a row has no value.
-   * `recordIds`: these alone, the same answer the whole read gives for them. A
-   * figure that is known for shown records only is never asked without. */
+   * `recordIds`: these alone, the same answer the whole read gives for them. */
   figure?(
     at: EngineReadAt,
     figureId: string,
     recordIds?: readonly string[],
   ): Promise<EngineRelation>;
+  /** A figure that is known for shown records only: its values and those beside
+   * it, for these records. It is asked after the page's snapshot is closed, and
+   * reads as this person; a record it says nothing of has no value. */
+  shownFigure?(
+    at: EngineShownAt,
+    figureId: string,
+    records: readonly {
+      readonly recordId: string;
+      readonly revision: number;
+    }[],
+  ): Promise<ReadonlyMap<string, EngineRow>>;
+  /** Whether this person may have a figure that says `judged`. It is asked
+   * without recording a denial, and tells nothing of any record. */
+  mayFigure?(at: EngineShownAt, figureId: string): Promise<boolean>;
   /** `partIds`: the parts this person may read; the others are left out.
    * `only`: these rows, or the rows with these values of a column the source
    * can be narrowed by. */
@@ -131,7 +144,14 @@ export interface EngineSourceReader {
 }
 
 const readers = new Map<string, EngineSourceReader>();
-const HALVES = ['figure', 'source', 'prepare', 'shown'] as const;
+const HALVES = [
+  'figure',
+  'shownFigure',
+  'mayFigure',
+  'source',
+  'prepare',
+  'shown',
+] as const;
 
 /** One registration for each provider and half; the halves may be registered
  * apart, and none can take the place of another. */

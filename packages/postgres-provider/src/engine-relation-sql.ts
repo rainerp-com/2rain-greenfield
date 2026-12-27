@@ -17,6 +17,7 @@ const CASTS = {
   quantity: 'numeric',
   money: 'numeric',
   record: 'text',
+  page: 'text',
 } as const;
 
 /** What a declared value is to a condition. */

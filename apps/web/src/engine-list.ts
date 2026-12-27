@@ -6,8 +6,13 @@
  */
 import type {
   EngineColumnDeclaration,
+  ProvidedFigure,
   ProvidedSource,
 } from '../../../packages/canonical-model/src/engine-sources.js';
+import {
+  figureAsColumn,
+  figuresInList,
+} from '../../../packages/canonical-model/src/figure-columns.js';
 import { hasSource } from '../../../packages/canonical-model/src/source-list.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/schemas.js';
 import { pinnedEngineEntries } from '../../../packages/runtime/src/engine-rests.js';
@@ -17,7 +22,7 @@ import type {
   SemanticQueryGateway,
   SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { moneyText } from './list-declaration.js';
+import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
 
 interface Page {
   readonly dataSourceQueryId: string;
@@ -37,6 +42,39 @@ export function sourceOfList(
     ) ?? null
   );
 }
+
+/** Every value of an engine a list's rows carry, by its declaration: the columns
+ * of its source, or the figures beside its records with what goes with them. */
+export function engineColumnsOf(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  list: SurfaceList | undefined,
+): readonly EngineColumnDeclaration[] {
+  const source = sourceOfList(view, list);
+  if (source || !list) return source?.columns ?? [];
+  const used = figuresInList(list);
+  return used.size === 0
+    ? []
+    : pinnedEngineEntries<ProvidedFigure>(view, 'engineFigures').flatMap(
+        (figure) =>
+          used.has(figure.figureId)
+            ? [figureAsColumn(figure), ...(figure.beside ?? [])]
+            : [],
+      );
+}
+
+/** The text beside each figure that is read under it, by the figure's ID. */
+export const engineNotesOf = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  list: SurfaceList | undefined,
+): ReadonlyMap<string, string> => {
+  const used = list ? figuresInList(list) : new Set<string>();
+  return new Map(
+    pinnedEngineEntries<ProvidedFigure>(view, 'engineFigures').flatMap(
+      ({ figureId, note }) =>
+        note && used.has(figureId) ? [[figureId, note.columnId] as const] : [],
+    ),
+  );
+};
 
 /** Whether this person may open a page's list in a company. Rows an engine
  * gives are asked of the engine's own rights, never of the page's query. */
@@ -68,21 +106,33 @@ export async function mayOpenList(
 export async function hiddenInList(
   view: RequestRuntimeView,
   gateway: Partial<
-    Pick<SemanticQueryGateway, 'previewWithheldFields' | 'previewSourceColumns'>
+    Pick<
+      SemanticQueryGateway,
+      'previewWithheldFields' | 'previewSourceColumns' | 'previewFigures'
+    >
   >,
   page: Page,
   queryId: string,
   companies: readonly string[],
 ): Promise<ReadonlySet<string>> {
   const source = sourceOfList(view, page.list);
-  if (source === undefined)
-    return (
+  if (source === undefined) {
+    const withheld =
       (await gateway.previewWithheldFields?.(
         view as never,
         queryId,
         companies,
-      )) ?? new Set()
-    );
+      )) ?? new Set<string>();
+    const figures = page.list ? [...figuresInList(page.list)] : [];
+    if (figures.length === 0) return withheld;
+    // A figure is worked out in one company; elsewhere it is not there.
+    const [company, ...others] = companies;
+    const without =
+      company !== undefined && others.length === 0
+        ? await gateway.previewFigures?.(view as never, figures, company)
+        : new Set(figures);
+    return new Set([...withheld, ...(without ?? [])]);
+  }
   const declared = new Set(source?.columns.map(({ columnId }) => columnId));
   const gone = page.list!.columns.flatMap(({ field }) =>
     declared.has(field) ? [] : [field],
@@ -118,16 +168,41 @@ export interface EngineWriting {
   /** For a file: plain figures and days, with the currency or unit only where
    * none of these columns holds it. */
   readonly file?: ReadonlySet<string>;
+  /** Where the staff sign-in is served; without it no such page opens. */
+  readonly staffOrigin?: string | undefined;
 }
+
+/** A path of the sign-in's own pages, and nothing else. */
+const staffPage = (path: string) =>
+  /^\/[a-z][a-z0-9-]*(?:#[\w%=&.+*~:-]*)?$/u.test(path);
+
+/** The staff page a cell opens, where its column is one of those. */
+export const staffPageInCell = (
+  columns: readonly EngineColumnDeclaration[],
+  columnId: string,
+  { values }: SemanticRecordDto,
+  staffOrigin: string | undefined,
+): string | null => {
+  const column = columns.find((one) => one.columnId === columnId);
+  const path = values[columnId];
+  return column?.value.kind === 'page' &&
+    staffOrigin &&
+    typeof path === 'string' &&
+    staffPage(path)
+    ? staffOrigin + path
+    : null;
+};
 
 /** One value as it is read, by its declared kind; null when it is empty. */
 export function engineValueText(
   { columnId, value }: EngineColumnDeclaration,
   values: SemanticRecordDto['values'],
-  { zone, file }: EngineWriting = {},
+  { zone, file, staffOrigin }: EngineWriting = {},
 ): string | null {
   const stored = values[columnId];
   if (typeof stored !== 'string') return null;
+  if (value.kind === 'page')
+    return staffOrigin && !file && staffPage(stored) ? value.label : null;
   if (file) {
     if (value.kind === 'date' || value.kind === 'instant') return stored;
     const of =
@@ -188,18 +263,20 @@ export const engineRowsWritten = (
   records: readonly SemanticRecordDto[],
   writing?: EngineWriting,
 ): readonly SemanticRecordDto[] =>
-  records.map((record) => ({
-    ...record,
-    displayValues: {
-      ...record.displayValues,
-      ...Object.fromEntries(
-        columns.map((column) => [
-          column.columnId,
-          engineValueText(column, record.values, writing),
-        ]),
-      ),
-    },
-  }));
+  columns.length === 0
+    ? records
+    : records.map((record) => ({
+        ...record,
+        displayValues: {
+          ...record.displayValues,
+          ...Object.fromEntries(
+            columns.map((column) => [
+              column.columnId,
+              engineValueText(column, record.values, writing),
+            ]),
+          ),
+        },
+      }));
 
 interface NamedRecord {
   readonly entityId: string;
@@ -219,7 +296,7 @@ export const standsForRecord = (
 
 /** The record a cell names: a column of records, or the text that names one. */
 export const recordInCell = (
-  { columns }: ProvidedSource,
+  { columns }: Pick<ProvidedSource, 'columns'>,
   columnId: string,
   { values }: SemanticRecordDto,
 ): NamedRecord | null => {

@@ -268,7 +268,6 @@ import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recogn
 import type { PopupOption } from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
-  RUNNING_CHARGE_PAGE_LIMIT,
   canonicalizeAndHash,
   DEFAULT_TIME_TOTAL_SCALE,
   layoutDigest,
@@ -578,6 +577,7 @@ interface CustomizationTargets {
         readonly title: boolean;
         readonly sortable: boolean;
         readonly adds?: true;
+        readonly extra?: true;
       }[];
       readonly filters: readonly {
         readonly field: string;
@@ -603,7 +603,6 @@ interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
-      readonly chargeSoFar?: true;
     };
   }[];
   readonly recordTypes: readonly {
@@ -4582,6 +4581,9 @@ async function metricForm(
   return `${pageHeading('Add a metric for ' + target.label)}<form class="panel" method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addMetricCard"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>Card name <input name="label" required maxlength="80"></label><label for="metric-view">View</label> <select id="metric-view" name="view"><option value="">Default view</option>${views}</select><label for="metric-measure">Measure</label> <select id="metric-measure" name="sumField"><option value="">Count records</option>${measures}</select><p><button class="primary-action">Draft metric</button></p></form>${backLink()}`;
 }
 
+/** Columns a view's form can offer: those of the list, and figures beside. */
+const MOST_VIEW_COLUMNS = 40;
+
 function savedViewPicker(targets: CustomizationTargets): string {
   const options = targets.lists
     .filter((list) => list.savedView ?? list.views)
@@ -4654,7 +4656,8 @@ async function savedViewForm(
     const n = index + 1;
     const heading = escapeHtml(column.label);
     const hidden =
-      !column.title && (now ? place(column.columnId) < 0 : index >= 16);
+      !column.title &&
+      (now ? place(column.columnId) < 0 : column.extra === true || index >= 16);
     return {
       cells: [
         heading,
@@ -4730,11 +4733,6 @@ async function savedViewForm(
     view.ofCompany === true,
     now?.conditions,
   );
-  // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
-  // charge so far.
-  const charge = view.chargeSoFar
-    ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"${now?.chargeSoFar ? ' checked' : ''}> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
-    : '';
   const isNew = list.ofSource?.isNew === true;
   const what = list.ofSource
     ? `<p>One row is: ${escapeHtml(list.ofSource.row)}</p>`
@@ -4750,7 +4748,7 @@ async function savedViewForm(
   const off = now
     ? `<form class="panel" method="post" data-customize-form="savedViewOff"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><input type="hidden" name="view" value="${escapeHtml(now.viewId)}"><input type="hidden" name="label" value="${escapeHtml(now.label)}"><input type="hidden" name="off" value="on">${now.columns.map((columnId, index) => `<input type="hidden" name="view_column_${index + 1}" value="${escapeHtml(columnId)}"><input type="hidden" name="view_position_${index + 1}" value="${index + 1}">`).join('')}<p>Take this view off.${list.ofSource && list.views?.length === 1 ? ' It is the last one, so the list goes too.' : ''} No record is changed.</p><p><button class="secondary-action">Draft taking it off</button></p></form>`
     : '';
-  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${charge}<p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
+  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}<p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
 }
 
 /**
@@ -5292,7 +5290,10 @@ export function patchFromForm(
           ? patches[0]
           : { kind: 'changeSet', patches };
       }
-      const totals = Array.from({ length: 16 }, (_, index) => index + 1)
+      const totals = Array.from(
+        { length: MOST_VIEW_COLUMNS },
+        (_, index) => index + 1,
+      )
         .filter(
           (n) =>
             form[`view_total_${n}`] === 'on' && form[`view_hide_${n}`] !== 'on',
@@ -5306,7 +5307,10 @@ export function patchFromForm(
         ...(form.listLabel && { listLabel: form.listLabel }),
         ...(totals.length && { totals }),
         label: form.label,
-        columns: Array.from({ length: 16 }, (_, index) => index + 1)
+        columns: Array.from(
+          { length: MOST_VIEW_COLUMNS },
+          (_, index) => index + 1,
+        )
           .filter(
             (n) => form[`view_column_${n}`] && form[`view_hide_${n}`] !== 'on',
           )
@@ -5350,7 +5354,6 @@ export function patchFromForm(
                 : [],
         ),
         ...conditionFromForm(form),
-        ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };
     }
     case 'arrangeLayout': {
@@ -8047,7 +8050,7 @@ function readyButtonForms(buttons: readonly ReadyButton[]): string {
   return buttons
     .map(
       (one) =>
-        `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list then has a page “Ready to bill” with the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. Tick none to take the page away.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list “Ready to bill” then holds the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. You make that list under “Save a list view”. Tick none to take them off it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
     )
     .join('');
 }

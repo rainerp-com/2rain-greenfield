@@ -26,9 +26,6 @@ export function savedViewTargets(surface: Surface): {
   views?: readonly SavedViewTarget[];
 } {
   const list = surface.list as SurfaceList | undefined;
-  const charge = new Set(
-    list?.columns.flatMap(({ charge, columnId }) => (charge ? [columnId] : [])),
-  );
   const views = (list?.views ?? [])
     .filter((view) => view.layout)
     .map((view): SavedViewTarget => ({
@@ -40,9 +37,6 @@ export function savedViewTargets(surface: Surface): {
       ...(view.linked && { linked: view.linked }),
       ...(view.conditions && { conditions: view.conditions.where }),
       ...(view.totals && { totals: view.totals }),
-      ...(view.layout!.columns.some((id) => charge.has(id)) && {
-        chargeSoFar: true as const,
-      }),
     }));
   return views.length ? { views } : {};
 }

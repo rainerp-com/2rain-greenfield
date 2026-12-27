@@ -13,7 +13,6 @@ import {
   companyMomentWords,
 } from '../../../packages/runtime/src/company-time.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
-import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
   OLD_TAX_CODES,
   TAX_TITLE,
@@ -190,7 +189,6 @@ import {
 import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
-  chooseItems,
   billedSharesTold,
   moveBillStopWarning,
   stoppedSources,
@@ -559,8 +557,6 @@ import {
   pressRefusal,
   isDue,
   readReadyPage,
-  readyName,
-  type ReadyPart,
   READY_TO_BILL,
   leftOver,
   REST,
@@ -848,7 +844,6 @@ import {
   documentDeadline,
   DocumentRequestError,
   type ContactRecordAccess,
-  type EndedCustomerLink,
   type DocumentGateway,
   type RecordSignatures,
   type StatementEdition,
@@ -970,7 +965,14 @@ import type {
   StarterScreen,
 } from './starter-screen.js';
 import { sharedNamesPage } from './shared-names-page.js';
+import type { ProvidedFigure } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
+  comparedFigures,
+  figuresInList,
+} from '../../../packages/canonical-model/src/figure-columns.js';
+import { pinnedEngineEntries } from '../../../packages/runtime/src/engine-rests.js';
+import {
+  engineColumnsOf,
   engineRowsWritten,
   hiddenInList,
   mayOpenList,
@@ -3159,62 +3161,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
-  if (declaredList && url.searchParams.get(LINKS_TO_SEND) === '1') {
-    const links = await linksToSend(view, gateways, binding, url);
-    if (!links)
-      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-    const { selected, surfaces, navigation } = selection;
-    const context = { view, legalEntitySelection: [links.company] };
-    const detail = surfaces.find(
-      (surface) =>
-        surface.surfaceRole === 'record' &&
-        surface.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
-    );
-    return {
-      statusCode: 200,
-      html: shellDocument(
-        view,
-        surfaces,
-        navigation,
-        selected,
-        renderLinksToSend(links.ended.links, {
-          next: links.ended.next
-            ? `${surfaceHref(selected, undefined, false, context)}&${LINKS_TO_SEND}=1&after=${links.ended.next}`
-            : null,
-          record: (recordId) =>
-            detail
-              ? surfaceHref(detail, recordId, false, context)
-              : surfaceHref(selected, undefined, false, context),
-          send: (link) =>
-            links.staffOrigin +
-            '/customer-links#' +
-            new URLSearchParams({
-              company: links.company,
-              record: link.recordId,
-              definition: link.definitionId,
-              action: 'issue',
-              version: link.versionId,
-            }).toString(),
-          list: {
-            href: surfaceHref(selected, undefined, false, context),
-            label: selected.label,
-          },
-        }),
-        workspaceContext,
-      ),
-    };
-  }
-  if (url.searchParams.has(BOOKS))
-    return booksPage(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      workspaceContext,
-      null,
-    );
   if (declaredList && url.searchParams.get(READY_TO_CHECK) === '1')
     return readyToCheck(
       view,
@@ -3310,10 +3256,21 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.queryGateway,
         declaredList.now,
         selection.selected.surfaceId,
-        gateways.chargesSoFar,
         gateways.documentSends,
         gateways.documentEmails,
       );
+      if (
+        data.status === 'READY' &&
+        data.declaredList &&
+        gateways.contactStaffOrigin
+      )
+        data = {
+          ...data,
+          declaredList: {
+            ...data.declaredList,
+            staffOrigin: gateways.contactStaffOrigin,
+          },
+        };
       // What stands on a list of records is asked by its type; rows an engine
       // gives are no records of one.
       const ofRecords = !declaredList.list.source;
@@ -3434,13 +3391,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list' &&
         // A line is billed with its record, on that record's list.
-        (billsAlone(
-          view,
-          gateways.chargesSoFar,
-          binding.query.sourceEntityId,
-        ) ||
-          readyButtonsOf(view, gateways, binding.query.sourceEntityId).length >
-            0)
+        billsAlone(view, gateways.chargesSoFar, binding.query.sourceEntityId)
       )
         data = {
           ...data,
@@ -3464,27 +3415,6 @@ async function renderSurfaceRuntimeWithDataInContext(
           })
           .catch(() => null);
         if (kindShort) data = { ...data, kindShort };
-      }
-      if (
-        ofRecords &&
-        data.status === 'READY' &&
-        selection.selected.surfaceRole === 'list'
-      ) {
-        const at = linksToSendAt(gateways, binding, url);
-        const count = at
-          ? ((await gateways.documents?.contactLinksEndedCount?.(view, {
-              companyId: at.company,
-              entityId: binding.query.sourceEntityId,
-            })) ?? 0)
-          : 0;
-        if (at && count)
-          data = {
-            ...data,
-            linksToSend: {
-              count,
-              href: `${surfaceHref(selection.selected, undefined, false, { view, legalEntitySelection: [at.company] })}&${LINKS_TO_SEND}=1`,
-            },
-          };
       }
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
@@ -5563,7 +5493,6 @@ async function declaredListData(
   queryGateway: SemanticQueryGateway,
   now: Date,
   surfaceId: string,
-  chargesSoFar?: ChargeSoFarGateway,
   documentSends?: DocumentSendGateway,
   documentEmails?: DocumentEmailGateway,
 ): Promise<SurfaceDataRenderState> {
@@ -5677,9 +5606,17 @@ async function declaredListData(
           false,
         ),
     );
-    if (savedViews.length > 0) {
+    // A tab that goes by a figure is counted alone: where its engine cannot
+    // answer, only that tab is without a number.
+    const alone = savedViews.filter(
+      (candidate) => comparedFigures(candidate.conditions).length > 0,
+    );
+    for (const batch of [
+      savedViews.filter((candidate) => !alone.includes(candidate)),
+      ...alone.map((candidate) => [candidate]),
+    ].filter(({ length }) => length > 0)) {
       try {
-        const groups = savedGroups(savedViews);
+        const groups = savedGroups(batch);
         const args = argumentsFor(
           'count',
           { ...state, filterValues: {} },
@@ -5810,15 +5747,6 @@ async function declaredListData(
                 ),
               }
             : {}),
-          ...(await runningCharges(
-            view,
-            binding,
-            list,
-            state.viewId,
-            result,
-            url,
-            chargesSoFar,
-          )),
           ...(await listTotals(
             view,
             binding,
@@ -7403,54 +7331,6 @@ async function statementEmailPanel(
 }
 
 /**
- * RUNNING-CHARGE-2: each charge so far column of the page, read after paging
- * for the records the page shows, under the viewer's own view. A page read in
- * more than one company, or a server without the reader, shows no column.
- */
-async function runningCharges(
-  view: RuntimeViewContract.RequestRuntimeView,
-  binding: CompiledSurfaceDataBinding,
-  list: SurfaceList,
-  viewId: string | null,
-  result: SemanticQueryResultEnvelope,
-  url: URL,
-  gateway: ChargeSoFarGateway | undefined,
-): Promise<{ charges?: Readonly<Record<string, ChargesSoFar>> }> {
-  const columns = orderedColumns(list, viewId).filter(
-    (column) => column.charge,
-  );
-  if (columns.length === 0 || !gateway) return {};
-  const records = result.records.map(({ recordId, revision }) => ({
-    recordId,
-    revision,
-  }));
-  const selection = legalEntitySelectionForSurface(binding, url);
-  const company = selection.length === 1 ? selection[0]! : null;
-  const charges: Record<string, ChargesSoFar> = {};
-  for (const column of columns)
-    charges[column.columnId] = await gateway
-      .read(view, {
-        quoteQueryId: column.charge!.query.targetId,
-        records,
-        company,
-      })
-      // Every row says so; the list itself still shows.
-      .catch(() => ({
-        status: 'read' as const,
-        cells: Object.fromEntries(
-          records.map(({ recordId }) => [
-            recordId,
-            {
-              status: 'refused' as const,
-              reason: 'The charge so far cannot be shown now.',
-            },
-          ]),
-        ),
-      }));
-  return { charges: Object.freeze(charges) };
-}
-
-/**
  * TOTALS-SHOWN-1: each total column of the page, read after paging through the
  * record type's own get, so a row and its record page state one figure under
  * the viewer's own rights. The page is held to LIST_TOTAL_PAGE_LIMIT rows.
@@ -7619,86 +7499,6 @@ const readyTable = (heads: readonly string[], rows: readonly string[]) =>
 /** A cell with its column's name, which a phone shows beside the value. */
 const readyCell = (label: string, html: string) =>
   `<td data-label="${label}">${html}</td>`;
-
-/** SMALL-GAPS-275: said in place of a part whose amounts are not this person's. */
-export const NO_PRICES =
-  'This list shows prices and invoices, and you may not see both. Ask an owner of the business.';
-/** What is done and still to bill, by each button that bills it. */
-export function renderReadyLines(
-  label: string,
-  parts: readonly ReadyPart[],
-  title: string | undefined,
-  links: {
-    readonly record: (recordId: string) => string;
-    /** One part from a place on, or from its first record. */
-    readonly at: (part: number, after: string | null) => string;
-    readonly list: string;
-    readonly day: (zone: string, instant: string) => string;
-  },
-): string {
-  const heads = [
-    'Record',
-    'Customer',
-    'Still to bill, before tax',
-    'Done since',
-  ];
-  const part = ({ label: button, read }: ReadyPart, index: number) => {
-    if (read.status === 'withheld')
-      return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${NO_PRICES}</p></section>`;
-    const rows = read.rows.map(
-      ({ record, customer, since, amount, unchosen, waits }) => {
-        return `<tr>${[
-          readyCell(
-            heads[0]!,
-            `<a href="${escapeHtml(links.record(record.recordId))}">${escapeHtml(readyName(record, title))}</a>`,
-          ),
-          readyCell(heads[1]!, escapeHtml(customer ?? 'See the record')),
-          readyCell(
-            heads[2]!,
-            [
-              ...(amount === null
-                ? []
-                : [amount.replace(/\d+\.\d+/gu, (one) => moneyText(one))]),
-              // LINES-FOLLOW-1: why some of it cannot be billed yet.
-              ...(unchosen ? [chooseItems(unchosen)] : []),
-            ]
-              .map(escapeHtml)
-              .join('<br>') +
-              // STAGE-BILLS-1: what of it waits, and for what.
-              (waits ?? []).map((why) => `<p>${escapeHtml(why)}</p>`).join(''),
-          ),
-          readyCell(
-            heads[3]!,
-            escapeHtml(since ? links.day(read.zone, since) : 'See the record'),
-          ),
-        ].join('')}</tr>`;
-      },
-    );
-    const looked = rows.length
-      ? 'Done, and not billed or billed only in part: the one that was done first on top. A draft invoice counts as billed while it stands.'
-      : `${
-          read.next || read.unread
-            ? 'Nothing this page looked at is known to be left to bill.'
-            : read.later
-              ? 'Nothing further on is left to bill.'
-              : 'Nothing that is done is left to bill.'
-        }${read.later ? ' There may be some on earlier pages.' : ''}`;
-    const more = [
-      ...(read.later
-        ? [
-            `<a class="secondary-action" href="${escapeHtml(links.at(index, null))}">Look from the first one again</a>`,
-          ]
-        : []),
-      ...(read.next
-        ? [
-            `<a class="secondary-action" href="${escapeHtml(links.at(index, read.next))}">Look at the next ones</a>`,
-          ]
-        : []),
-    ].join(' ');
-    return `<section class="panel" aria-label="${escapeHtml(button)}"><h2>${escapeHtml(button)}</h2><p>${looked}${read.unread ? ` ${String(read.unread)} more ${read.unread === 1 ? 'is' : 'are'} done, but what is left to bill cannot be told to you here.` : ''}</p>${rows.length ? readyTable(heads, rows) : ''}${more ? `<p>${more}</p>` : ''}</section>`;
-  };
-  return `<header class="surface-heading"><div><h1>Ready to bill: ${escapeHtml(label)}</h1></div></header>${parts.map(part).join('')}<p><a href="${escapeHtml(links.list)}">Back to ${escapeHtml(label)}</a></p>`;
-}
 
 export function renderReadyPage(
   label: string,
@@ -7917,163 +7717,6 @@ async function readyRoute(
   };
 }
 
-/**
- * LINK-DAYS-1, "Links to send again": beside the list of a record type whose
- * customers may answer for days, every link a published change ended before the
- * customer answered. Nothing is sent by itself: each button opens the staff
- * page for that one link, filled in, where the sender confirms it.
- */
-const LINKS_TO_SEND = 'linksEnded';
-const LINKS_TO_SEND_TITLE = 'Links to send again';
-
-function renderLinksToSend(
-  links: readonly EndedCustomerLink[],
-  at: {
-    readonly record: (recordId: string) => string;
-    readonly send: (link: EndedCustomerLink & { versionId: string }) => string;
-    readonly list: { readonly href: string; readonly label: string };
-    readonly next: string | null;
-  },
-): string {
-  // READ-LINK-90-1: sent again it takes an answer again; the sender reads that.
-  const lapsed = (link: EndedCustomerLink) =>
-    link.lapsed && link.again
-      ? `The time to answer was over on ${link.lapsed}; sending it again lets the customer answer until ${link.again}. `
-      : '';
-  const row = (link: EndedCustomerLink) =>
-    `<li><a href="${escapeHtml(at.record(link.recordId))}">${escapeHtml(link.record)}</a> · ${escapeHtml(link.recipient)} · ${escapeHtml(link.label)} ${
-      link.versionId
-        ? `${escapeHtml(lapsed(link))}<a class="secondary-action" href="${escapeHtml(at.send({ ...link, versionId: link.versionId }))}">Send a new link</a>`
-        : 'It has changed since. Open it, make the document again, then send that.'
-    }</li>`;
-  return `<section class="panel"><h1>${LINKS_TO_SEND_TITLE}</h1>${
-    links.length
-      ? `<p>A change that went live ended these links before the customer answered, or while the customer could still read. The customer gets nothing until you hand over the new link.</p><ul>${links.map(row).join('')}</ul>`
-      : `<p>${at.next ? 'What stood here is settled.' : 'No link has to be sent again.'}</p>`
-  }${at.next ? `<p><a href="${escapeHtml(at.next)}">Show older links</a></p>` : ''}<p><a href="${escapeHtml(at.list.href)}">Back to ${escapeHtml(at.list.label)}</a></p></section>`;
-}
-
-/** LINK-DAYS-1: null where this list, company or installation has none. */
-function linksToSendAt(
-  gateways: SurfaceRuntimeGateways,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-) {
-  const companies = legalEntitySelectionForSurface(binding, url);
-  const staffOrigin = gateways.contactStaffOrigin;
-  if (
-    companies.length !== 1 ||
-    !staffOrigin ||
-    !gateways.documents?.contactLinksEnded
-  )
-    return null;
-  return { company: companies[0]!, staffOrigin };
-}
-async function linksToSend(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-) {
-  const at = linksToSendAt(gateways, binding, url);
-  return at
-    ? {
-        ...at,
-        ended: await gateways.documents!.contactLinksEnded!(view, {
-          companyId: at.company,
-          entityId: binding.query.sourceEntityId,
-          after: url.searchParams.get('after') ?? undefined,
-        }),
-      }
-    : null;
-}
-
-/** SMALL-GAPS-275: the buttons whose owner said what is ready to bill. */
-const readyButtonsOf = (
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  entityId: string,
-) =>
-  gateways.unbilledLines?.ready
-    ? billButtonsOf(view, entityId).filter((b) => b.readyStateIds?.length)
-    : [];
-
-/** What is done and not billed in full, for a type a button bills. */
-async function readyLines(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  { selected, surfaces, navigation }: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-): Promise<SurfaceRuntimeResponse> {
-  const entityId = binding.query.sourceEntityId;
-  const buttons = readyButtonsOf(view, gateways, entityId);
-  const companies = legalEntitySelectionForSurface(binding, url);
-  if (
-    !buttons.length ||
-    companies.length !== 1 ||
-    selected.surfaceRole !== 'list'
-  )
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const context = { view, legalEntitySelection: [companies[0]!] };
-  // Each button's part stands at its own place in its own records.
-  const places = buttons.map((_, part) =>
-    url.searchParams.get(`after${String(part)}`),
-  );
-  const parts: ReadyPart[] = [];
-  for (const [part, button] of buttons.entries())
-    parts.push({
-      operationId: button.operationId,
-      label: button.label,
-      read: await gateways.unbilledLines!.ready!(
-        view,
-        companies[0]!,
-        button,
-        places[part] ?? null,
-      ),
-    });
-  const detail = surfaces.find(
-    (surface) =>
-      surface.surfaceRole === 'record' &&
-      surface.lifecycle === 'active' &&
-      surfaceSourceEntityId(view, surface) === entityId,
-  );
-  const list = surfaceHref(selected, undefined, false, context);
-  return {
-    statusCode: parts.every(({ read }) => read.status === 'withheld')
-      ? 403
-      : 200,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      renderReadyLines(
-        selected.label,
-        parts,
-        selected.list?.columns.find((column) => column.role === 'title')?.field,
-        {
-          record: (recordId) =>
-            detail ? surfaceHref(detail, recordId, false, context) : list,
-          at: (part, after) =>
-            `${readyPath(view, selected, companies, 1)}${places
-              .map((place, n) => {
-                const from = n === part ? after : place;
-                return from
-                  ? `&after${String(n)}=${encodeURIComponent(from)}`
-                  : '';
-              })
-              .join('')}`,
-          list,
-          day: (zone, instant) => reading(zone, true)(instant),
-        },
-      ),
-      workspaceContext,
-    ),
-  };
-}
-
 async function readyToBill(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -8086,14 +7729,7 @@ async function readyToBill(
   const { selected, surfaces, navigation } = selection;
   const route = await readyRoute(view, gateways, selection, binding, url);
   if (!route)
-    return readyLines(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      workspaceContext,
-    );
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const shell = (body: string, statusCode = 200) => ({
     statusCode,
     html: shellDocument(
@@ -11935,6 +11571,7 @@ async function exportDeclaredList(
   const source = sourceOfList(view, list);
   if (source === null)
     return renderApplicationDiagnostic(422, { code: 'LIST_SOURCE_GONE' });
+  const engine = engineColumnsOf(view, list);
   const exportMaximumResultCount = source
     ? SOURCE_LIST_EXPORT
     : 'exportMaximumResultCount' in binding.query
@@ -11995,8 +11632,8 @@ async function exportDeclaredList(
     download: Object.freeze({
       body: declaredListCsv(
         list,
-        source
-          ? engineRowsWritten(source.columns, result.records, {
+        engine.length
+          ? engineRowsWritten(engine, result.records, {
               file: new Set(
                 orderedColumns(list, state.viewId).map(({ field }) => field),
               ),
@@ -15766,9 +15403,6 @@ function renderSelectedSurface(
     (data.status === 'READY' && data.readyToCheck
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToCheck)}">Ready to check</a></p>`
       : '') +
-    (data.status === 'READY' && data.linksToSend
-      ? `<p><a class="secondary-action" href="${escapeHtml(data.linksToSend.href)}">${LINKS_TO_SEND_TITLE} (${String(data.linksToSend.count)})</a></p>`
-      : '') +
     (data.status === 'READY' && data.openingBills
       ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
       : '') +
@@ -15884,7 +15518,10 @@ async function withoutWithheldFields(
   gateway: Partial<
     Pick<
       SemanticQueryGateway,
-      'previewWithheldFields' | 'previewOwnStart' | 'previewSourceColumns'
+      | 'previewWithheldFields'
+      | 'previewOwnStart'
+      | 'previewSourceColumns'
+      | 'previewFigures'
     >
   >,
   selection: SelectedSurface,
@@ -15898,9 +15535,12 @@ async function withoutWithheldFields(
   const forRole = roleHiddenFieldIds(view);
   const restricted = hasOwnRecords(view);
   if (fresh && forRole.size === 0 && !restricted) return selection;
-  // Advisory: the read decides again, and withholds.
+  // Advisory: the read decides again, and withholds. A figure is worked out in
+  // one company, so whether it is there is asked of that company.
   const companies =
-    forRole.size || restricted
+    forRole.size ||
+    restricted ||
+    (selected.list && figuresInList(selected.list).size)
       ? companiesOfPage(view, selected, requestUrl)
       : [];
   // A document's form holds its lines as well: their own hidden fields too.
@@ -16039,8 +15679,15 @@ function bookedDatesNote(
 /** COST-HIDDEN-1: said once for the page, naming what is left out. */
 function withheldFieldsNote(
   view: RuntimeViewContract.RequestRuntimeView,
-  { withheldFieldIds }: CompiledSurfaceDefinition,
+  { withheldFieldIds: withheld }: CompiledSurfaceDefinition,
 ): string {
+  // A figure that is kept from the person is not named either.
+  const figures = new Set(
+    pinnedEngineEntries<ProvidedFigure>(view, 'engineFigures').map(
+      ({ figureId }) => figureId,
+    ),
+  );
+  const withheldFieldIds = withheld?.filter((id) => !figures.has(id));
   if (!withheldFieldIds?.length) return '';
   // READ-SCOPE-1: what the company keeps from the role is said as such.
   const forRole = keptFromRoles(view);

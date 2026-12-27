@@ -7,6 +7,7 @@ import type { EngineRests } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import { fieldsWithheldFrom } from './agreed-prices.js';
 import {
+  authorizeCurrentPolicy,
   legalEntityIdsFromIssuedReadScope,
   type CurrentPolicyGateway,
   type RequestRuntimeView,
@@ -87,6 +88,21 @@ export function restsAsker(
       !(await mayDo?.(view, rests.operationIds, company))
     )
       return null;
+    for (const queryId of rests.readQueryIds ?? [])
+      if (
+        (await gateway.previewEligibility(view as never, queryId, company)) !==
+        'eligible'
+      )
+        return null;
+    for (const permissionId of rests.permissionIds ?? [])
+      if (
+        (
+          await authorizeCurrentPolicy(policy, view, permissionId, {
+            legalEntityId: company,
+          })
+        ).decision !== 'ALLOW'
+      )
+        return null;
     const names = rests.nameFieldIds ?? [];
     const asked = [...rests.fieldIds, ...names];
     const hidden = asked.length
