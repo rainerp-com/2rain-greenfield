@@ -581,6 +581,11 @@ export function compilePresentation(
   }
   if ((revision.density !== null || revision.viewDensity.length) && !list)
     throw new PresentationProblem(subject, 'Density applies to a list');
+  if (revision.labels && list)
+    throw new PresentationProblem(
+      subject,
+      'Where names stand applies to a record page',
+    );
   for (const view of revision.viewDensity)
     check(view.viewId, () => {
       if (!list?.views.some((v) => v.viewId === view.viewId))

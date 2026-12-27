@@ -1,3 +1,4 @@
+import { presentedField } from './field-value-format.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import {
   taxReasonRows,
@@ -1863,6 +1864,8 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? { presentation: context.surface.presentation }
             : {}),
           now: data.declaredList.now,
+          isNumber: (fieldId) =>
+            NUMBER_KINDS.has(presentedField(context.view, fieldId)?.kind ?? ''),
           // A band figure reads as the label its List declares for the value.
           present: (record, fieldId, value) =>
             figureBandLabel(context.surface.list!, fieldId, value) ??
@@ -5974,11 +5977,13 @@ function renderKeyFacts(context: SurfaceComponentContext): string {
   if (!record && context.surface.surfaceRole === 'form') {
     return slotPanel(context, '', 'key-facts-slot');
   }
-  // A record page whose title already names the record and its state keeps
-  // its identity and revision in its menu (LOOK-1 round 3).
+  // A page whose title already names the record and its state keeps its
+  // identity and revision in the record page's menu (LOOK-1 round 3); the
+  // edit form's title says the same, so it repeats no card of its own.
   if (
     record &&
-    context.surface.surfaceRole === 'record' &&
+    (context.surface.surfaceRole === 'record' ||
+      context.surface.surfaceRole === 'form') &&
     hasSurfaceSlot(context, 'titleStatus')
   )
     return slotPanel(context, '', 'key-facts-slot');
@@ -9434,7 +9439,7 @@ function renderFormFields(
     })
     .join('');
   const legend = anyRequired
-    ? '<p class="form-legend" data-form-required-legend>Fields marked with an asterisk (*) are required.</p>'
+    ? '<p class="form-legend" data-form-required-legend>* Required</p>'
     : '';
   const summary =
     problems.length === 0
@@ -10037,6 +10042,14 @@ function diagnostic(ref: SurfaceMessageRef): string {
 // Declared List markup (canonical `surface.list`), rendered only from the
 // closed registry; list-declaration.ts holds the markup-free request state.
 /** The fields a List declares as figures: every one a number. */
+/** What reads as a figure, so it sits right-aligned under its header. */
+const NUMBER_KINDS: ReadonlySet<string> = new Set([
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
+
 function numericListFields(list: SurfaceList): ReadonlySet<string> {
   const fields = new Set<string>();
   const progress = list.progress;
@@ -10276,6 +10289,8 @@ export interface DeclaredListRenderInput {
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
   readonly present: FieldPresenter;
+  /** SCREENS-UPGRADE-1: whether a field holds a figure, to line it up. */
+  readonly isNumber?: (fieldId: string) => boolean;
   /** SMALL-GAPS-271: what a view keeps by the records its rows link to. */
   readonly linkedWords?: (
     link: string,
@@ -10854,7 +10869,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // and the List's declared sums, totals, progress and supply figures.
   const numeric = numericListFields(list);
   const kind = (column: (typeof columns)[number]) =>
-    column.format === 'money' || column.total || numeric.has(column.field)
+    column.format === 'money' ||
+    column.total ||
+    numeric.has(column.field) ||
+    (column.role !== 'title' && input.isNumber?.(column.field))
       ? ' data-cell-kind="number"'
       : '';
   // UI-CUSTOM-1: declared tones (the release's own first), column sizing
@@ -11064,11 +11082,14 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             share === null
               ? ''
               : `<svg class="cell-bar" aria-hidden="true" focusable="false"><rect class="cell-bar__track" width="100%" height="6" rx="3"></rect><rect width="${String(share)}%" height="6" rx="3"></rect></svg>`;
-          return `<td ${label}${bar ? ' data-cell-bar' : ''}>${bar}${
+          // A rule's word stands before a figure, so the figures of a column
+          // end on one line; after anything else.
+          const leads = kind(column) !== '';
+          return `<td ${label}${bar ? ' data-cell-bar' : ''}>${leads && pill ? `${pill.trimStart()} ` : ''}${bar}${
             state.typing && typed.has(column.columnId) && !record.archived
               ? `<a class="cell-edit" href="${escapeHtml(typeRowHref(state, base, record.recordId, column.field))}" aria-label="${escapeHtml(`Edit ${column.label}: ${text ?? 'blank'}`)}">${shown}</a>`
               : shown
-          }${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
+          }${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${leads ? '' : pill}</td>`;
         })
         .join('');
       const title =
@@ -11118,8 +11139,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}<label><span class="sr-only">Go to page</span><input type="number" name="page" min="1" max="${String(pageCount)}" value="${String(page)}" inputmode="numeric"></label><button class="secondary-action" type="submit">Go</button></form></nav>`
       : '';
   const count = `${String(coverage.totalCount)} matching ${coverage.totalCount === 1 ? 'record' : 'records'}`;
+  // Which of them are shown says something only when some are not.
   const range =
-    coverage.totalCount > 0
+    coverage.totalCount > lastVisible - firstVisible + 1
       ? `Showing ${String(firstVisible)}–${String(lastVisible)}`
       : '';
   // A List that compares dates with today names the day it was counted on.
@@ -12306,6 +12328,15 @@ function reportFigures(
     const { dots, pieces, areas, stops, zero } = lineAt(part.points);
     const { width, height } = LINE_BOX;
     const named = namedPoints(part.points);
+    // The level line stands at the foot unless something is below it.
+    const said = [
+      ...(part.points.some((p) => Number(p.value) < 0)
+        ? ['The level line is zero.']
+        : []),
+      ...(stops
+        ? ['Where the line stops, there is nothing for that time.']
+        : []),
+    ];
     return figure(
       `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${figureOf(p)}`).join(', ')}`)}">${areas.map((p) => `<polygon points="${p}"/>`).join('')}<line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
         .map((dot, i) =>
@@ -12315,7 +12346,7 @@ function reportFigures(
         )
         .join(
           '',
-        )}</svg><p>The level line is zero.${stops ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${mark(p, h(p.label))}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
+        )}</svg>${said.length ? `<p>${said.join(' ')}</p>` : ''}<dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${mark(p, h(p.label))}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
     );
   });
   return parts.join('');

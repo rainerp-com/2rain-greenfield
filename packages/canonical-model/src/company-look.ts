@@ -33,6 +33,8 @@ export const LOOK_GROUNDS = [
 ] as const;
 export const LOOK_CORNERS = ['soft', 'square', 'round'] as const;
 export const LOOK_ROWS = ['comfortable', 'compact'] as const;
+/** Where a field's name stands on a page: over what it names, or beside it. */
+export const LABEL_PLACES = ['above', 'beside'] as const;
 export const LOOK_MODES = ['device', 'light', 'dark'] as const;
 
 /** The whole look; the patch that changes it states the same members. */
@@ -45,6 +47,8 @@ export const COMPANY_LOOK_MEMBERS = {
   rows: z.enum(LOOK_ROWS),
   /** What a person who has not chosen sees: their device's, light or dark. */
   mode: z.enum(LOOK_MODES),
+  /** Left out where every name stands above its field. */
+  labels: z.enum(LABEL_PLACES).optional(),
 } as const;
 /** A colour of its own is stated, and only where it is used. */
 export const brandIsStated = (look: {
@@ -80,4 +84,5 @@ export const sameLook = (a: CompanyLook, b: CompanyLook): boolean =>
   a.ground === b.ground &&
   a.corners === b.corners &&
   a.rows === b.rows &&
-  a.mode === b.mode;
+  a.mode === b.mode &&
+  (a.labels ?? 'above') === (b.labels ?? 'above');

@@ -12,7 +12,7 @@ export function applyCompanyLook(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareCompanyLook' }>,
 ): Outcome | null {
-  const { accent, brand, ground, corners, rows, mode } = patch;
+  const { accent, brand, ground, corners, rows, mode, labels } = patch;
   const next: CompanyLook = {
     schemaVersion: version,
     accent,
@@ -21,6 +21,7 @@ export function applyCompanyLook(
     corners,
     rows,
     mode,
+    ...(labels === 'beside' ? { labels } : {}),
   };
   if (sameLook(next, companyLookOf(authored) ?? STANDARD_LOOK))
     return refusal(

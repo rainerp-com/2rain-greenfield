@@ -34,6 +34,10 @@ export const ROW_WORDS = {
   comfortable: 'Comfortable',
   compact: 'Compact, more on one screen',
 } as const;
+export const LABEL_WORDS = {
+  above: 'Above the field',
+  beside: 'Beside the field',
+} as const;
 export const MODE_WORDS = {
   device: 'As their own device is set',
   light: 'Light',
@@ -61,6 +65,11 @@ export function companyLookSentences(from: unknown, to: unknown): string[] {
     ['Corners', CORNER_WORDS[before.corners], CORNER_WORDS[after.corners]],
     ['Rows', ROW_WORDS[before.rows], ROW_WORDS[after.rows]],
     ['Light or dark', MODE_WORDS[before.mode], MODE_WORDS[after.mode]],
+    [
+      'Field names',
+      LABEL_WORDS[before.labels ?? 'above'],
+      LABEL_WORDS[after.labels ?? 'above'],
+    ],
   ].filter(([, was, is]) => was !== is);
   return [
     `Change how the application looks for everybody in it: ${changed.map(([name, was, is]) => `${name!} from “${was!}” to “${is!}”`).join('; ')}. The colours of a status stay. Whoever chose light or dark for themself keeps it.`,

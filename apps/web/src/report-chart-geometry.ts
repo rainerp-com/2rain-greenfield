@@ -78,10 +78,21 @@ export function namedPoints(points: readonly ChartPoint[]) {
     known.reduce((best, p) =>
       pick(Number(p.value), Number(best.value)) ? p : best,
     );
-  return [
+  // A point that is two of them is told once: "Last and highest".
+  const told = new Map<ChartPoint, string>();
+  for (const [name, point] of [
     ['First', known[0]!],
-    ['Last', known.at(-1)!],
-    ['Highest', by((a, b) => a > b)],
-    ['Lowest', by((a, b) => a < b)],
-  ] as const;
+    ['last', known.at(-1)!],
+    ['highest', by((a, b) => a > b)],
+    ['lowest', by((a, b) => a < b)],
+  ] as const) {
+    const before = told.get(point);
+    told.set(
+      point,
+      before
+        ? `${before.replace(' and ', ', ')} and ${name}`
+        : `${name[0]!.toUpperCase()}${name.slice(1)}`,
+    );
+  }
+  return [...told].map(([point, name]) => [name, point] as const);
 }

@@ -11,6 +11,13 @@
  * the bulk bar's `:has()` toggles, print, reduced motion and the 44px touch
  * floor on phone-width targets.
  */
+/** The parts of a record page that join into one sheet beside its rail. */
+const SHEET_PART =
+  ':is(.composition-facts,.composition-collection:not([data-composition-rail],[data-resolution=empty]),[data-composition-fields])';
+/** A page whose field names stand beside their fields: its company's choice,
+ * or the page's own over it. */
+const BESIDE =
+  ':is(:root[data-labels=beside] .surface-grid:not([data-labels=above]),.surface-grid[data-labels=beside])';
 export const LEDGER_STYLES = `
 .surface-grid:has(> .map-canvas){display:flex;flex-direction:column;reading-flow:flex-visual;gap:1rem}
 .surface-grid:has(> .map-canvas)>.surface-slot{display:block}
@@ -804,8 +811,10 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 /* One document sheet (LOOK-1 round 3): the facts, the line datasets and the
    details join into one bordered sheet divided by rules. */
 .surface-grid:has(.composition-rail) :is(.composition-facts,.composition-collection:not([data-composition-rail]),[data-composition-fields]){margin-bottom:0;border-radius:0;border-top-width:0}
-.surface-grid:has(.composition-rail) .composition-facts{border-top-width:1px;border-radius:var(--r-lg) var(--r-lg) 0 0}
-.surface-grid:has(.composition-rail) [data-composition-fields]{border-radius:0 0 var(--r-lg) var(--r-lg);margin-bottom:var(--gap)}
+/* Its first part, whichever the page has first, closes the sheet's top; its
+   last closes the bottom. */
+.surface-grid:has(.composition-rail) ${SHEET_PART}:not(${SHEET_PART}~*,:has(${SHEET_PART})~* *){border-top-width:1px;border-top-left-radius:var(--r-lg);border-top-right-radius:var(--r-lg)}
+.surface-grid:has(.composition-rail) .surface-slot:not(:has(~.surface-slot ${SHEET_PART})) ${SHEET_PART}:not(:has(~${SHEET_PART})){border-bottom-left-radius:var(--r-lg);border-bottom-right-radius:var(--r-lg);margin-bottom:var(--gap)}
 /* The rail is one column: it spans the sheet's rows, whose gap is each
    item's margin, so the rows it spans past the sheet's last add nothing. */
 .surface-grid:has(.composition-rail) .composition-rail{grid-column:2;grid-row:span 12}
@@ -1042,6 +1051,7 @@ main{padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
   & [data-card-slot=fact-2]{order:2}
   & [data-card-slot=fact-3]{order:3}
   &>td[data-card-slot] a,&>td[data-cell-role=status] a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+  &>td[data-cell-role=status][data-cell-kind=number]::before{content:attr(data-column-label);color:var(--muted);font-size:11px;font-weight:500}
   &>td[data-card-slot^=fact-],&>td[data-cell-role=input]{display:inline-flex;align-items:baseline;gap:4px}
   &>td:is([data-card-slot^=fact-],[data-cell-role=input])::before{content:attr(data-column-label);color:var(--muted);font-size:11px;font-weight:500;text-align:left}
   &>td:is([data-cell-kind=number],[data-cell-role=quantity],:has(.cell-numeric)){text-align:right}
@@ -1171,7 +1181,12 @@ table.draft-lines.form-fields{border-top:0}
 .data-panel>.data-table-wrap[data-compact=scrollTable]{margin-inline:calc(-1 * var(--pad-x));max-width:calc(100% + 2 * var(--pad-x))}
 .data-panel>.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td:first-child{padding-inline-start:var(--pad-x)}
 .data-panel>.data-table-wrap[data-compact=scrollTable] tr[data-compact-card=true] td:last-child{padding-inline-end:var(--pad-x)}
-.draft-lines td[data-cell-kind=number]::before{text-align:right}
+.draft-lines td[data-cell-kind=number],.draft-lines td[data-cell-kind=number] input{text-align:left}
+.draft-line__cell:has(>.derived-value){display:flex;align-items:baseline;gap:8px}
+.draft-line__cell:has(>.derived-value)::before{margin:0}
+.draft-lines td.draft-line__cell--more{display:inline-block;width:calc(100% - 52px);vertical-align:middle}
+.draft-lines td.draft-line__cell--remove{display:inline-block;width:44px;vertical-align:middle}
+.draft-line__cell--more::before{content:none}
 
 }
 /* ---------- FORMS-UX-1 round 2: the page header band ----------
@@ -1274,7 +1289,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .list-controls .form-field{display:flex;align-items:center;gap:6px;margin:0}
 .list-controls .form-field>label{display:block;white-space:nowrap}
-.list-controls__search{flex:1 1 14rem;min-width:0}
+.list-controls__search{flex:1 1 9rem;min-width:0}
 .list-controls__search>label{display:block;width:100%}
 .list-controls :is(input,select){width:auto;height:var(--ctl-h)}
 .list-controls__search input{width:100%}
@@ -1323,8 +1338,8 @@ tr[data-row-typing]>td{background:var(--accent-soft)}
 /* Each field is two rows of its grid (subgrid), so values in one grid row
    share a top even when one label wraps. */
 :is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid)>div{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:3px;align-content:start}
-:is(.composition-header-facts,.record-fields,.key-fact-grid)>[data-field-quiet]{display:none}
-:is(.composition-facts,[data-composition-fields],[data-show-fields-scope]):has(.show-all-fields[open]) :is(.composition-header-facts,.record-fields)>[data-field-quiet]{display:grid}
+:is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid)>[data-field-quiet][data-field-quiet]{display:none}
+:is(.composition-facts,[data-composition-fields],[data-show-fields-scope]):has(.show-all-fields[open]) :is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid)>[data-field-quiet][data-field-quiet]{display:grid}
 .show-all-fields{margin-top:-6px}
 .show-all-fields>summary{display:inline-flex;align-items:center;gap:4px;min-height:44px;color:var(--accent-text);font-size:var(--t-small);font-weight:500;cursor:pointer;list-style:none}
 .show-all-fields>summary::-webkit-details-marker{display:none}
@@ -1495,6 +1510,83 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .field-opens :is(button,a){display:inline-flex;flex-direction:column;align-items:flex-start;gap:0;height:auto;min-height:32px;max-width:100%;padding:5px 10px;white-space:normal;text-align:start}
 .field-opens__value{white-space:nowrap}
 .field-opens__does{display:inline-flex;align-items:center;gap:4px;color:var(--accent-text);font-size:var(--t-caption);font-weight:500}
+/* SCREENS-UPGRADE-1: small things share a line with what they are about. */
+.page-header__title:has(.eyebrow)>:is(.status-pill,.page-header__unsaved){align-self:flex-end;margin-bottom:5px}
+.form-fields label>span:first-child>.status-pill{margin-block:-4px;margin-inline-start:6px;vertical-align:middle}
+.panel .form-fields.form-fields:not(:has(~*)),#surface-record-form>.form-fields:last-of-type{margin-bottom:0}
+.panel>:is(.composition-header-facts,.record-fields,.key-fact-grid):last-child{margin-bottom:-14px}
+.form-legend{margin:0 0 -4px;text-align:end}
+.panel__heading+form>.form-legend{margin-top:-22px;line-height:22px}
+.form-field:has(>.form-empty-intent){position:relative}
+.form-field>.form-empty-intent:not([open]){position:absolute;top:0;right:0}
+.form-field:has(>.form-empty-intent)>label>span:first-child{padding-inline-end:44px}
+.form-fields .form-empty-intent{padding-top:0}
+.form-field>.form-empty-intent>summary{line-height:18px;list-style:none}
+.data-panel>form.form-fields[data-list-search]{grid-template-columns:minmax(0,28rem) auto;align-items:end;justify-content:start}
+.panel .record-section-group:first-child>summary{padding-top:0;min-height:0}
+.form-field>.form-empty-intent[open]>summary{position:absolute;top:0;right:0}
+.form-fields label:has(>.field-unit),.field-off:has(>.field-unit){grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.form-fields label:has(>.field-unit)>span:first-child{grid-column:1/-1}
+.form-field>.form-empty-intent>summary::-webkit-details-marker{display:none}
+.form-field>.form-empty-intent:not([open])>summary:not(:hover,:focus-visible){color:var(--muted)}
+.composition-rail>[data-composition-rail]{box-shadow:none}
+.composition-rail>[data-composition-rail][data-resolution=empty]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:10px}
+/* A slot with nothing to say yet adds no gap of its own. */
+.surface-grid>.surface-slot>div:empty{margin-bottom:calc(-1 * var(--gap))}
+/* A rule's word stands before a figure, so the figures end on one line. */
+.data-table-wrap td[data-cell-kind=number]>.status-pill{margin-inline-end:8px}
+.data-table-wrap td .status-pill{position:relative;top:-.5px}
+.show-all-fields>summary{border:0}
+.queue-count[data-zero]{border-color:transparent;background:transparent;color:var(--muted-on-tint);font-weight:400}
+.list-summary{margin-bottom:6px}
+.sidebar .navigation-tree>li+li>.navigation-group:not([open])>summary{margin-top:2px}
+@container ledger (min-width:901px){
+.show-all-fields>summary{min-height:28px}
+.show-all-fields{margin-top:-4px}
+.panel>.show-all-fields:last-child:not([open]){margin-bottom:-6px}
+}
+@container ledger (max-width:900px){
+main .form-field>.form-empty-intent:not([open]),main .form-field>.form-empty-intent[open]>summary{top:-13px;text-align:end}
+.page-header .record-breadcrumb,.record-breadcrumb{flex-wrap:nowrap;white-space:nowrap}
+main .record-breadcrumb>*{min-width:0;flex:none}
+main .record-breadcrumb.record-breadcrumb>a:not(.record-link){display:block;flex:0 1 auto;line-height:44px;overflow:hidden;text-align:center;text-overflow:ellipsis}
+}
+@container ledger (max-width:800px){
+[data-declared-list]{row-gap:8px}
+[data-declared-list] .list-summary{margin:0}
+[data-declared-list]>.panel__heading{flex:1 0 100%}
+[data-declared-list]>.list-bar>.list-tools{display:contents}
+[data-declared-list] .list-tools>:not(.list-export--refused){flex:0 0 auto;order:-1;margin:0}
+.list-tools :is(.secondary-action,summary),.list-filter>summary{padding-inline:10px}
+.list-tools>.secondary-action{padding-inline:10px}
+[data-declared-list]>.list-bar~.data-table-wrap{margin-top:0}
+.data-table-wrap tr[data-compact-card=true] td.selection-cell .record-selector{place-items:center start}
+.data-table-wrap tr[data-compact-card=true] td.selection-cell .record-selector__input{margin-inline-start:0}
+}
+/* A field's name beside it. A phone's form keeps names above: beside, the
+   control would be too narrow to type in. */
+${BESIDE} :is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid)>div:nth-child(n){grid-row:auto;grid-template-columns:minmax(0,38%) minmax(0,1fr);grid-template-rows:auto;column-gap:12px;align-items:baseline;margin-bottom:10px}
+@container ledger (min-width:561px){
+${BESIDE} .form-fields:not(table,[data-list-search],:has(>[data-span])),${BESIDE} #surface-record-form .form-fields:not(:has(>[data-span])){grid-template-columns:repeat(2,minmax(0,1fr))}
+${BESIDE} :is(#surface-record-form,.surface-slot) .form-fields:not(table):has(>[data-span]){--span:6}
+${BESIDE} .form-fields>:is([data-span=third],[data-span=quarter]):nth-child(n){grid-column:span 6}
+${BESIDE} .form-field{grid-template-columns:minmax(0,34%) minmax(0,1fr);column-gap:12px;align-items:start}
+${BESIDE} .form-field:has(>label>.field-unit){grid-template-columns:minmax(0,34%) minmax(0,1fr) auto}
+${BESIDE} .form-field>label:not(.form-field__label){display:contents}
+${BESIDE} .form-field>*,${BESIDE} .form-field>label:not(.form-field__label)>*{grid-column:2/-1;min-width:0}
+${BESIDE} .form-field>label:has(>.field-unit)>input{grid-column:2}
+${BESIDE} .form-field>label>.field-unit{grid-column:3;align-self:center}
+${BESIDE} .form-field>.form-field__label,${BESIDE} .form-field>label>span:first-child{grid-column:1;padding-block:calc((var(--ctl-h) - 18px) / 2);line-height:18px}
+${BESIDE} .form-field input[type=checkbox]{margin-block:calc((var(--ctl-h) - 16px) / 2)}
+${BESIDE} .form-field.form-field>.form-empty-intent:not([open]),${BESIDE} .form-field.form-field>.form-empty-intent[open]>summary{grid-column:1/2;top:calc((var(--ctl-h) - 18px) / 2)}
+${BESIDE} .form-field>label>span:first-child>.status-pill{width:max-content;max-width:100%;height:auto;margin:2px 0 0;white-space:normal}
+}
+@container ledger (min-width:1001px){
+${BESIDE} :is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid):not(:has(>[data-span])){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container ledger (max-width:560px){
+${BESIDE} :is(.composition-header-facts,.record-fields:not(.composition-task-context .record-fields,.record-technical .record-fields),.key-fact-grid){grid-template-columns:minmax(0,1fr)}
+}
 `;
 
 /** Additional styles for resource-grouped Calendar entries. */

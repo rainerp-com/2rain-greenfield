@@ -820,7 +820,7 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
-import { loadRowButtons, type RowButton } from './page-look.js';
+import { labelsMark, loadRowButtons, type RowButton } from './page-look.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
@@ -14820,7 +14820,7 @@ function renderSelectedSurface(
       ? `<p><a class="secondary-action" href="${escapeHtml(data.planForMade)}">Plan for made parts</a></p>`
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
-    <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
+    <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}"${labelsMark(selected.surfaceRole === 'form' ? findRelatedSurface(view, selected, surfaces, 'record') : selected)}>
       ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
@@ -22196,6 +22196,7 @@ function lookAttributes(view: RuntimeViewContract.RequestRuntimeView): string {
     ['corners', look.corners, STANDARD_LOOK.corners],
     ['density', look.rows, STANDARD_LOOK.rows],
     ['theme', look.mode, STANDARD_LOOK.mode],
+    ['labels', look.labels ?? 'above', 'above'],
   ]
     .filter(([, chosen, standard]) => chosen !== standard)
     .map(([name, chosen]) => ` data-${name!}="${escapeHtml(chosen!)}"`)
@@ -22260,7 +22261,7 @@ function renderWorkQueues(
       const current =
         selected?.surfaceId === tile.surface && currentView === tile.view;
       const count = counts?.get(tile.tileId);
-      return `<li><a href="${escapeHtml(href)}" data-queue="${escapeHtml(tile.tileId)}"${current ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${declaredIcon(tile.icon) ?? NAVIGATION_ICONS.queue}</span><span>${escapeHtml(tile.label)}</span>${typeof count === 'number' ? `<span class="queue-count">${String(count)}</span>` : ''}</a></li>`;
+      return `<li><a href="${escapeHtml(href)}" data-queue="${escapeHtml(tile.tileId)}"${current ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${declaredIcon(tile.icon) ?? NAVIGATION_ICONS.queue}</span><span>${escapeHtml(tile.label)}</span>${typeof count === 'number' ? `<span class="queue-count"${count === 0 ? ' data-zero' : ''}>${String(count)}</span>` : ''}</a></li>`;
     })
     .join('');
   const home = `<li><a href="${escapeHtml(scopedSurfaceHref(view, launcher, workspaceContext, {}))}"${selected?.surfaceId === launcher.surfaceId ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${navigationIcon(launcher)}</span><span>${escapeHtml(launcher.label)}</span></a></li>`;

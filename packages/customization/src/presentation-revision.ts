@@ -8,6 +8,7 @@ import {
   COLUMN_WIDTHS,
   DENSITIES,
   FIELD_SPANS,
+  LABEL_PLACES,
   MAX_BUTTON_LOOKS,
   MAX_BUTTON_MENUS,
   MAX_SIZING_ENTRIES,
@@ -213,6 +214,8 @@ export const PresentationDraftSchema = z.strictObject({
     .max(MAX_SIZING_ENTRIES)
     .optional(),
   density: z.enum(DENSITIES).optional(),
+  /** A record page's field names; standard follows the application. */
+  labels: z.enum([...LABEL_PLACES, 'standard']).optional(),
   /** A record page's own: how wide each field is; standard takes its size away. */
   fields: z
     .array(
@@ -380,7 +383,8 @@ export function presentationMember(
   if (
     target.page
       ? draft.columns?.length || draft.density
-      : draft.fields?.length ||
+      : draft.labels ||
+        draft.fields?.length ||
         draft.lineTables?.length ||
         draft.buttons?.length ||
         draft.menus?.length ||
@@ -702,6 +706,7 @@ export function presentationMember(
   if (unused)
     throw new Error(`Put at least one button in ${unused.label.text}.`);
   const nextMenus = standing.filter(inUse);
+  const labels = draft.labels ?? current?.labels;
   const patch: PresentationRevisionPatch = {
     kind: 'addPresentationRevision',
     schemaVersion: v,
@@ -716,6 +721,7 @@ export function presentationMember(
     sizing,
     density: draft.density ?? current?.density ?? null,
     viewDensity: current?.viewDensity ?? [],
+    ...(labels && labels !== 'standard' ? { labels } : {}),
     ...(nextButtons.length ? { buttons: nextButtons } : {}),
     ...(nextMenus.length ? { menus: nextMenus } : {}),
     ...(nextStates.length ? { states: nextStates } : {}),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { LABEL_PLACES } from './company-look.js';
 import { LayoutTextSchema } from './layout.js';
 import type { ValidationPredicate } from './formula-validation.js';
 
@@ -171,6 +172,8 @@ export const CONTEXT_OPERANDS: ReadonlySet<string> = new Set(
 
 export const MAX_TONE_RULES = 24;
 export const MAX_SIZING_ENTRIES = 48;
+
+export { LABEL_PLACES };
 
 const version = z.literal('v6');
 const id = z
@@ -457,6 +460,8 @@ export function surfacePresentationRevisionSchema(
         }),
       )
       .max(8),
+    /** Where the page's field names stand, when not as the application's. */
+    labels: z.enum(LABEL_PLACES).optional(),
     /** Only on a record page, and only when it states any. */
     buttons: z.array(ButtonLookSchema).min(1).max(MAX_BUTTON_LOOKS).optional(),
     menus: z.array(ButtonMenuSchema).min(1).max(MAX_BUTTON_MENUS).optional(),

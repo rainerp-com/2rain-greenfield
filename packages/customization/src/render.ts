@@ -2730,6 +2730,7 @@ export function renderReleaseDiff(input: {
         hidden?: string[];
       }[];
       density: string | null;
+      labels?: string;
       viewDensity?: { viewId: string; density: string }[];
     };
     const presented = after.presentation as Presented | undefined;
@@ -2828,6 +2829,12 @@ export function renderReleaseDiff(input: {
             lines.push(
               `${on}, stop setting the density of view ${view.viewId}.`,
             );
+        if (presented.labels !== was?.labels)
+          lines.push(
+            presented.labels
+              ? `${on}, put each field's name ${presented.labels} the field.`
+              : `${on}, put each field's name where the application puts it.`,
+          );
         if (presented.density)
           lines.push(`${on}, use ${presented.density} density.`);
       }

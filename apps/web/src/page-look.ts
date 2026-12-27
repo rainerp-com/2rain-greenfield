@@ -258,6 +258,13 @@ const activeRevision = (surface: CompiledSurfaceDefinition) =>
     ? surface.presentation.revision
     : undefined;
 
+/** Where this page's field names stand, when it has a place of its own; a
+ * form follows its record's page. */
+export function labelsMark(page: CompiledSurfaceDefinition | undefined): string {
+  const labels = page && activeRevision(page)?.labels;
+  return labels ? ` data-labels="${labels}"` : '';
+}
+
 const looks = new WeakMap<object, Map<string, PageLook>>();
 /** One look per record and page of a request: its slots share what they drew. */
 export function pageLook(

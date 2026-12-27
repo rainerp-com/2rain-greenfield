@@ -225,7 +225,16 @@ function pageSizes(target: PresentationTarget, source: string): string {
         span(one.id)?.span ?? 'standard',
       ),
     )
-    .join('')}</div></details>
+    .join('')}</div>${select(
+      'labels',
+      'Where each field’s name stands',
+      [
+        ['standard', 'As the application'],
+        ['above', 'Above the field'],
+        ['beside', 'Beside the field'],
+      ],
+      now?.labels ?? 'standard',
+    )}</details>
 ${page.tables.map((table, at) => tableSizes(target, table, at)).join('')}
 <details open><summary>Buttons</summary><p>The application paints each button for what it does, so a careful one looks the same everywhere.</p><div class="data-table-wrap"><table class="look-table"><thead><tr><th scope="col">Button</th><th scope="col">What it is for</th><th scope="col">Picture</th><th scope="col">Where it stands</th><th scope="col">Also on the form</th></tr></thead><tbody>${page.buttons
     .map((one, at) => {
@@ -510,6 +519,7 @@ function pageDraft(target: PresentationTarget, form: Form) {
   if (!page) throw new Error('Choose a record page.');
   return {
     replaceSizing: true,
+    ...(form.labels ? { labels: form.labels } : {}),
     fields: page.fields.flatMap((one, at) => {
       const width = form[`field${String(at)}`] ?? 'standard';
       return width === 'standard' ? [] : [{ fieldId: one.id, width }];
