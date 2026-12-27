@@ -42,6 +42,25 @@ export interface TickResult {
   /** What each row adds to `money`, by record. */
   readonly parts?: Readonly<Record<string, string>>;
   readonly made?: { readonly entityId: string; readonly recordId: string };
+  /** What an engine told in parts of its own, each with its own columns. */
+  readonly tables?: readonly {
+    readonly title?: string;
+    readonly columns: readonly string[];
+    readonly rows: readonly (readonly string[])[];
+  }[];
+  /** Files the person should open before the yes. */
+  readonly files?: readonly TickFile[];
+  /** One digest of everything an engine read, also what no page shows. */
+  readonly read?: string;
+}
+/** A file of a record, on a page that shows its files. */
+export interface TickFile {
+  readonly label: string;
+  readonly surfaceId: string;
+  readonly company: string;
+  readonly recordId: string;
+  readonly linkId: string;
+  readonly versionId: string;
 }
 
 /** Something an engine must know that the design does not ask for. */

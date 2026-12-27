@@ -8,11 +8,12 @@
 import { randomUUID } from 'node:crypto';
 
 import {
-  MOST_TICKED,
   tickButtonKey,
   type CompiledTickAction,
   type CompiledTickAsk,
 } from '../../../packages/canonical-model/src/tick-actions.js';
+import type { StepAsk } from '../../../packages/canonical-model/src/step-catalog.js';
+import type { TickStart } from '../../../packages/postgres-provider/src/tick-engine-rows.js';
 import type {
   TickOutcome,
   TickPressed,
@@ -26,6 +27,7 @@ import type {
 } from '../../../packages/runtime/src/request-runtime-view.js';
 import type {
   TickAnswers,
+  TickFile,
   TickQuestion,
   TickResult,
 } from '../../../packages/runtime/src/tick-engine.js';
@@ -103,6 +105,8 @@ export interface TickPageHost {
   ) => Promise<string | null>;
   /** The page of a record, or null when there is none. */
   readonly hrefOf: (entityId: string, recordId: string) => string | null;
+  /** Where a file of a record opens. */
+  readonly fileHref: (file: TickFile) => string;
   /** Its own address, where every step is sent. */
   readonly here: string;
   readonly listLabel: string;
@@ -197,14 +201,19 @@ function figureOf(
 
 // ---- What is typed -----------------------------------------------------------
 
+/** A longer text is written on several lines. */
+const ONE_LINE = 240;
 function control(
   name: string,
   label: string,
   kind: string,
   options: readonly { readonly id: string; readonly label: string }[],
   value: string,
+  { required = true, maximumLength }: Partial<StepAsk> = {},
 ): string {
-  const own = ` name="${h(name)}" aria-label="${h(label)}" required`;
+  const own = ` name="${h(name)}" aria-label="${h(label)}"${required ? ' required' : ''}${maximumLength ? ` maxlength="${String(maximumLength)}"` : ''}`;
+  if (kind === 'textFieldType' && (maximumLength ?? 0) > ONE_LINE)
+    return `<textarea${own} rows="6">\n${h(value)}</textarea>`;
   const choices =
     kind === 'booleanFieldType'
       ? [
@@ -219,10 +228,17 @@ function control(
 /** What was typed, as the action takes it, or null when it is no such value. */
 function typed(
   draw: TickDraw,
-  { fieldKind, options }: CompiledTickAsk,
+  { fieldKind, options, own }: CompiledTickAsk,
   raw: string | undefined,
 ): ImmutableJsonValue | null {
   const value = (raw ?? '').trim();
+  if (own) {
+    if (value === '') return own.required ? null : '';
+    if (own.type === 'yesNo')
+      return value === 'true' ? 'yes' : value === 'false' ? 'no' : null;
+    // Whether a choice is one, the engine says; it offered it.
+    if (!NUMBER_KINDS.has(fieldKind)) return value.replace(/\r\n?/gu, '\n');
+  }
   if (value === '') return null;
   if (NUMBER_KINDS.has(fieldKind)) return draw.decimal(value);
   if (fieldKind === 'booleanFieldType')
@@ -233,7 +249,20 @@ function typed(
     return /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : null;
   return value.replace(/\r\n?/gu, '\n');
 }
-const startOf = (ask: CompiledTickAsk, row: ShownRow): string => {
+/** A yes or no as the control has it, and as an engine takes it. */
+const YES_NO = new Map([
+  ['yes', 'true'],
+  ['no', 'false'],
+]);
+const startOf = (
+  ask: CompiledTickAsk,
+  row: ShownRow,
+  engine: TickStart | undefined,
+): string => {
+  if (ask.own) {
+    const start = engine?.starts[ask.own.id] ?? '';
+    return ask.own.type === 'yesNo' ? (YES_NO.get(start) ?? '') : start;
+  }
   const value = row.record.values[ask.fieldId];
   return typeof value === 'string' ||
     typeof value === 'number' ||
@@ -241,6 +270,10 @@ const startOf = (ask: CompiledTickAsk, row: ShownRow): string => {
     ? String(value)
     : '';
 };
+
+/** What it is chosen from: the field's own, or what the engine offers here. */
+const choicesOf = (ask: CompiledTickAsk, engine: TickStart | undefined) =>
+  ask.own ? (engine?.choices?.[ask.own.id] ?? []) : ask.options;
 
 const askedIn = (action: CompiledTickAction, per: 'press' | 'row') =>
   action.asks.flatMap((ask, at) => (ask.per === per ? [{ ask, at }] : []));
@@ -347,23 +380,23 @@ export async function tickPages(
     );
   const ids = ticksOf(submission, action);
   if (!ids.length) return say(['Tick the rows first.'], 'Nothing was done');
-  if (ids.length > MOST_TICKED)
+  if (ids.length > action.most)
     return say(
       [
-        `You ticked ${rowsWord(ids.length)}. Tick at most ${String(MOST_TICKED)} at a time.`,
+        `You ticked ${rowsWord(ids.length)}. Tick at most ${String(action.most)} at a time.`,
       ],
       'Nothing was done',
     );
   const questions = gateway.questions(action);
   const own = await gateway.own({ view, company, action }, ids);
-  const rows: ShownRow[] = [];
+  const ticked: ShownRow[] = [];
   let unread = 0;
   for (const { entityId, recordId, turn } of ids) {
     const record = own.has(recordId)
       ? await host.read(entityId, recordId)
       : null;
     if (record && !record.archived)
-      rows.push({
+      ticked.push({
         entityId,
         recordId,
         revision: record.revision,
@@ -389,11 +422,33 @@ export async function tickPages(
         ]
       : []),
   ];
-  if (!rows.length)
+  if (!ticked.length)
     return say(
       ['None of the rows you ticked can be opened now.'],
       'Nothing was done',
     );
+  // What an engine asks starts as the engine says; a row it cannot do now is
+  // named, and out of everything that follows.
+  // At the yes the runner looks at each row itself: first whether this very form
+  // did it already.
+  const starts =
+    step === 'press'
+      ? new Map<string, never>()
+      : await gateway.starts(view, company, action, ticked);
+  const rows: ShownRow[] = [];
+  const stopped: string[] = [];
+  for (const row of ticked) {
+    const start = starts.get(row.recordId);
+    if (start && 'error' in start)
+      stopped.push(`${row.title}: ${refusedWords(start.error)}`);
+    else rows.push(row);
+  }
+  if (!rows.length) return say([...gone, ...stopped], 'Nothing was done');
+  gone.push(...stopped);
+  const startAt = (recordId: string) => {
+    const start = starts.get(recordId);
+    return start && 'starts' in start ? start : undefined;
+  };
   const rowOf = (recordId: string) =>
     rows.find((one) => one.recordId === recordId);
   const linked = (entityId: string, recordId: string, words: string) => {
@@ -434,7 +489,9 @@ export async function tickPages(
               `<div class="form-fields">${once
                 .map(({ ask: one, at }) => {
                   const name = `${ONCE}${String(at)}`;
-                  return `<div class="form-field"><label><span>${h(one.label)}</span>${control(name, one.label, one.fieldKind, one.options, submission[name] ?? '')}</label></div>`;
+                  // One answer for all: what the first row starts with, where it
+                  // may choose from the same.
+                  return `<div class="form-field"><label><span>${h(one.label)}</span>${control(name, one.label, one.fieldKind, choicesOf(one, startAt(rows[0]!.recordId)), submission[name] ?? '', one.own)}</label></div>`;
                 })
                 .join('')}${all
                 .map((one) => {
@@ -458,7 +515,7 @@ export async function tickPages(
                     `<tr role="row"><td role="cell" data-column-label="Row">${rowLink(row.recordId)}</td>${inRow
                       .map(({ ask: one, at }) => {
                         const name = `${IN_ROW}${String(at)}_${row.recordId}`;
-                        return `<td role="cell" data-column-label="${h(one.label)}">${control(name, `${one.label}, ${row.title}`, one.fieldKind, one.options, submission[name] ?? startOf(one, row))}</td>`;
+                        return `<td role="cell" data-column-label="${h(one.label)}">${control(name, `${one.label}, ${row.title}`, one.fieldKind, choicesOf(one, startAt(row.recordId)), submission[name] ?? startOf(one, row, startAt(row.recordId)), one.own)}</td>`;
                       })
                       .join('')}</tr>`,
                 )
@@ -630,7 +687,7 @@ export async function tickPages(
     const grouped = results.some((one) => one.of);
     const figure = action.figureFieldId;
     // Where it changes nothing of the row itself, the heading said it all.
-    const tells = action.kind === 'move' || action.asks.length > 0;
+    const tells = action.kind === 'move' || action.asks.some(({ own }) => !own);
     const columns = [
       ...(grouped ? ['For'] : []),
       'Row',
@@ -684,12 +741,25 @@ export async function tickPages(
     return draw.table(columns, lines);
   };
   const detail = async (result: TickResult) =>
-    result.summary || result.rows.length || result.said.length
+    result.summary ||
+    result.rows.length ||
+    result.said.length ||
+    result.tables?.length
       ? panel(
           `${await nameOfResult(result)}${result.money ? `: ${totalWords(moneyOf(result))}` : ''}`,
-          `${result.summary ? `<p>${h(result.summary)}</p>` : ''}${result.rows.length ? draw.table(result.columns, result.rows) : ''}${result.said.length ? listed(result.said.map(h)) : ''}`,
+          `${result.summary ? `<p>${h(result.summary)}</p>` : ''}${result.rows.length ? draw.table(result.columns, result.rows) : ''}${(result.tables ?? []).map(partOf).join('')}${result.files?.length ? `<p>Open and read: ${result.files.map((file) => `<a href="${h(host.fileHref(file))}" target="_blank" rel="noopener" data-tick-file>${h(file.label)}</a>`).join(', ')}</p>` : ''}${result.said.length ? listed(result.said.map(h)) : ''}`,
         )
       : '';
+  /** Two values a line read as words beside their name, never as a table without
+   * a heading; a longer text keeps its lines. */
+  const partOf = ({
+    title,
+    columns,
+    rows: lines,
+  }: NonNullable<TickResult['tables']>[number]) =>
+    columns.length
+      ? `${title ? `<h3>${h(title)}</h3>` : ''}${draw.table(columns, lines)}`
+      : `<dl class="record-fields">${lines.map(([name, value]) => `<div><dt>${h(name ?? '')}</dt><dd class="work-log-body">${h(value ?? '')}</dd></div>`).join('')}</dl>`;
   if (step !== 'press') return review(pressed, [], 'Left out');
 
   // ---- The yes
@@ -876,7 +946,8 @@ function whatHappens(
     value === undefined || value === null || value === ''
       ? 'nothing'
       : draw.value(record, fieldId, value);
-  const set = action.asks.map((ask) => {
+  const set = action.asks.flatMap((ask) => {
+    if (ask.own) return [];
     const value = (ask.per === 'row' ? own : answers.once)?.[ask.fieldId];
     return `${ask.label}: ${show(ask.fieldId, record.values[ask.fieldId])} becomes ${show(ask.fieldId, value)}`;
   });

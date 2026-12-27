@@ -21,8 +21,14 @@
  * showed its figures, be it the yes of its button, of a reviewed list of steps
  * or of an import; never by a company rule, and never with nobody there.
  */
+import { EMAIL_ADDRESS_MAXIMUM } from './document-email.js';
+import {
+  EMAIL_SUBJECT_MAXIMUM,
+  EMAIL_WORDS_MAXIMUM,
+} from './document-email-schema.js';
 import type { LinkedStepRefusal } from './linked-step.js';
 import { preparedPresses } from './rate-plans-of.js';
+import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -39,6 +45,7 @@ export type StepEngineKind =
   | 'removeTime'
   | 'giveNumbers'
   | 'prepareDue'
+  | 'sendReminder'
   | 'settle';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
@@ -66,6 +73,8 @@ export interface TickedRows {
   readonly by: 'row' | 'link';
   /** What the books allow; the owner of the design chooses among these. */
   readonly together: readonly TickTogether[];
+  /** At most this many rows at a time, where one of them takes long. */
+  readonly most?: number;
   /** What it really does, whatever words a company gives its button: read by who
    * approves the button and by who presses it. */
   readonly says: string;
@@ -612,6 +621,86 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  // TICK-ACT-1: a reminder of an unpaid document, as SEND-MAIL-1 sends one.
+  sendReminder: {
+    ...engine('sendReminder', ['record', 'value'], {
+      notAStep: 'a person reads each email before it goes',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Send a reminder',
+        does: 'It sends the customer a reminder by email, with the PDF of the document, on one of the days your company chose. The person reads the address, the words and the PDF first.',
+        asks: [
+          {
+            id: 'address',
+            label: 'Email address',
+            type: 'text',
+            required: true,
+            starts: 'now',
+            maximumLength: EMAIL_ADDRESS_MAXIMUM,
+          },
+          {
+            id: 'subject',
+            label: 'Subject',
+            type: 'text',
+            required: true,
+            starts: 'now',
+            maximumLength: EMAIL_SUBJECT_MAXIMUM,
+          },
+          {
+            id: 'words',
+            label: 'Words',
+            type: 'text',
+            required: true,
+            starts: 'now',
+            maximumLength: EMAIL_WORDS_MAXIMUM,
+          },
+        ],
+        offered: {
+          // A design that sends no email is not walked for it.
+          byDesign: ({ part }) =>
+            part('documentEmails').length
+              ? reminderTypes(
+                  Object.fromEntries(
+                    REMINDER_PARTS.map((key) => [key, part(key)]),
+                  ),
+                ).map(({ entityId, operationId, email }) => ({
+                  entityId,
+                  // Its own, and the Issue whose right it is.
+                  operationIds: [operationId, email.operationId],
+                }))
+              : [],
+        },
+        reads: [
+          'the document, what is still to pay and when it was due',
+          'its customer and the customer’s address',
+          'the emails it had before',
+          'its PDF, made when the email is read',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          unavailable: 'Reminders of this document are not sent from here.',
+          notAllowed: 'Only somebody who may issue this document can send it.',
+          changed:
+            'This document, its customer or its emails changed since you looked. Nothing was sent. Read it again.',
+          notDue:
+            'No reminder of this document is due. It is paid, a reminder for this day went already, or its day has not come.',
+        },
+        again:
+          'One document gets one reminder for each of the chosen days. The same form twice sends one.',
+        undo: 'An email that went cannot be taken back.',
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    onlyByYes: 'sends',
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'It sends an email to the customer of each row, with the PDF of the document. An email that went cannot be taken back.',
+    },
+  },
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
   prepareDue: engine('prepareDue', ['record', 'draft'], {
     notAStep: 'it goes over all records something is due on, a part at a time',

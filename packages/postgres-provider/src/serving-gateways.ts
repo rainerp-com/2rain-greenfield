@@ -13,6 +13,7 @@ import { statementIssuePermission } from '../../canonical-model/src/customer-sta
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import { NO_MAIL_SERVICE } from '../../runtime/src/mail-sender.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
@@ -66,6 +67,7 @@ import './step-due-read.js';
 import './links-again-read.js';
 import './ready-to-bill-read.js';
 import './open-documents-read.js';
+import './reminders-read.js';
 import './prepared-source-read.js';
 import './repeat-months-read.js';
 import { createSourceListReader } from './engine-source-list.js';
@@ -78,6 +80,7 @@ import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { prepareDueEngine } from './prepare-due-action.js';
+import { sendReminderEngine } from './send-reminder.js';
 import { settleRows } from './settle-rows.js';
 import {
   createStepButtonGateway,
@@ -946,6 +949,13 @@ export function composeServingGateways(
       operationGateway,
       operationMediation,
     ),
+    sendReminderEngine({
+      ...acting,
+      pool: runtimePool,
+      queryGateway,
+      documents,
+      sender: NO_MAIL_SERVICE,
+    }),
     settleRows(
       runtimePool,
       policy,

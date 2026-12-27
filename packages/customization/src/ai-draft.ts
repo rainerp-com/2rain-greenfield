@@ -1253,6 +1253,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 label: e.name,
                 together: e.ticked.together,
                 ...(e.mustAsk.length ? { mustAsk: e.mustAsk } : {}),
+                ...(e.ownAsks?.length
+                  ? {
+                      mayAsk: e.ownAsks.map(({ fieldId, label }) => ({
+                        id: fieldId,
+                        label,
+                      })),
+                    }
+                  : {}),
               })),
               ...(o.type.entries.some((e) => e.mayAsk)
                 ? {

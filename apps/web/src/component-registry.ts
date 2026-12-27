@@ -34,13 +34,8 @@ import {
   type JournalReversalPanel,
   type ReversalsWaiting,
 } from './journal-reversal.js';
-import {
-  draftValues,
-  emailOutcome,
-  reminderValues,
-  type EmailDraft,
-  type ReminderRow,
-} from './document-email.js';
+import { emailOutcome } from '../../../packages/runtime/src/document-email-words.js';
+import { draftValues, type EmailDraft } from './document-email.js';
 import {
   DOCUMENT_EMAIL_LABEL,
   EMAIL_ADDRESS_MAXIMUM,
@@ -12602,7 +12597,7 @@ function reviewRequestSentence(status: string, reason: string): string {
   );
 }
 
-// SEND-MAIL-1: "Send by email" on a document, and the list of reminders.
+// SEND-MAIL-1: "Send by email" on a document.
 
 const emailHidden = (values: Readonly<Record<string, string | number>>) =>
   Object.entries(values)
@@ -12687,35 +12682,10 @@ export function renderEmailReview(input: {
   readonly grant: string;
 }): string {
   const { draft, said } = input;
-  const { toFieldId, reminder, owed, ...rest } = said;
+  const { toFieldId, owed, reminder: _reminder, ...rest } = said;
+  void _reminder;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
-}
-
-/** The unpaid documents due for a reminder today; each is approved by itself. */
-export function renderReminders(input: {
-  readonly label: string;
-  readonly rows: readonly ReminderRow[];
-  /** More are due that this person may read. */
-  readonly more: boolean;
-  readonly back: string;
-  readonly may: boolean;
-  readonly sender: Pick<MailSender, 'nothingLeaves'>;
-}): string {
-  const h = escapeHtml;
-  const days = (count: number) =>
-    `${String(count)} ${count === 1 ? 'day' : 'days'}`;
-  const rows = input.rows
-    .map(
-      (row) =>
-        `<tr><td><a href="${h(row.path)}">${h(row.name)}</a></td><td>${h(row.customer ?? NAME_NOT_SHOWN)}</td><td>${h(row.owed)}</td><td>${h(row.due)}, ${h(days(row.late))} late</td><td>${h(days(row.days))} after it was due${row.last ? `<br><strong data-last-reminder>${h(row.last)}</strong>` : ''}${row.noAddress ? `<br><strong data-no-address>${h(row.noAddress)}</strong>` : ''}</td><td>${input.may ? `<form method="post" action="${h(row.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: row.revision, remind: row.days })}<button type="submit">Read and approve</button></form>` : ''}</td></tr>`,
-    )
-    .join('');
-  return `<h1>Reminders to send</h1><p>${h(input.label)} that are not fully paid. Nothing goes by itself: read each one and say yes to it.</p>${noticeHtml(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : [])}${input.may ? '' : '<p>Only somebody who may issue this document can send a reminder.</p>'}${
-    rows
-      ? `<table data-email-reminders><thead><tr><th>Document</th><th>Customer</th><th>Still to pay</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>${rows}</tbody></table>${input.more ? `<p>These are the ${String(input.rows.length)} that are latest. More are due; they follow when these are done.</p>` : ''}`
-      : '<p data-no-reminders>No reminder is due today.</p>'
-  }<a class="secondary-action" href="${h(input.back)}">Back to the list</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** Each line that the void would make due again, and the lines it would not. */

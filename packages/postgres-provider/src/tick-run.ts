@@ -15,11 +15,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
-import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
 import {
-  MOST_TICKED,
-  type CompiledTickAction,
-} from '../../canonical-model/src/tick-actions.js';
+  buttonEntry,
+  STEP_CATALOG,
+} from '../../canonical-model/src/step-catalog.js';
+import { type CompiledTickAction } from '../../canonical-model/src/tick-actions.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -58,6 +58,7 @@ import {
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
 import type { StepEngines } from './step-engines.js';
+import { tickedEngineRow, type TickStart } from './tick-engine-rows.js';
 import { lockStepKeys, lockStepRecords } from './step-locks.js';
 
 type Operations = Pick<
@@ -157,6 +158,7 @@ const digestOf = (
           result.money ?? null,
           sorted(result.parts ?? {}),
           figuresDigest(result, null, ''),
+          result.read ?? null,
           result.recordIds.map((id) => {
             const row = rows.find((one) => one.recordId === id);
             return [
@@ -498,6 +500,14 @@ export function tickRun(
 
   const engineOf = (action: CompiledTickAction): TickedHalf | undefined =>
     engines.of(action.kind)?.ticked;
+  /** An act of an engine that takes each row by itself, as its button does. */
+  const engineRow = (action: CompiledTickAction) => {
+    const engine = engines.of(action.kind);
+    const entry = buttonEntry(action.kind);
+    return entry?.family === 'engine' && engine && !engine.ticked
+      ? tickedEngineRow(engine, entry)
+      : null;
+  };
   const operationIds = async (
     view: RequestRuntimeView,
     action: CompiledTickAction,
@@ -506,6 +516,12 @@ export function tickRun(
     const engine = engineOf(action);
     if (engine) return engine.operationIds(view, action, entityId);
     const operationId = operationOf(action, entityId);
+    if (STEP_CATALOG[action.kind].family === 'engine')
+      return (
+        (engineRow(action) &&
+          action.on.find((one) => one.entityId === entityId)?.operationIds) ??
+        null
+      );
     // An entry that puts rows together does nothing without its engine.
     return STEP_CATALOG[action.kind].ticked?.by === 'row' &&
       operationId !== undefined &&
@@ -547,9 +563,12 @@ export function tickRun(
   ): Promise<ReadonlySet<string>> => {
     const allowed = await mayOn(view, company, action);
     const found = new Set<string>();
+    const engine = engineRow(action);
     for (const { entityId, recordId } of rows)
       if (
         allowed.has(entityId) &&
+        (!engine ||
+          (await engine.may({ view, company }, { entityId, recordId }))) &&
         (await operations.mayTouchRecord(
           view as OperationView,
           entityId,
@@ -562,7 +581,7 @@ export function tickRun(
   const admitted = async (request: TickRequest) => {
     if (
       !request.rows.length ||
-      request.rows.length > MOST_TICKED ||
+      request.rows.length > request.action.most ||
       new Set(request.rows.map((row) => row.recordId)).size !==
         request.rows.length
     )
@@ -604,7 +623,22 @@ export function tickRun(
   const review = async (request: TickRequest): Promise<TickReview> => {
     if (!(await admitted(request))) return { status: 'withheld' };
     const { action, rows } = request;
-    const follows = await followsOf(request);
+    const engine = engineRow(action);
+    // An engine reads by itself, and writes nothing until the yes.
+    const lookAt = engine
+      ? async (row: TickPressed) => {
+          await unchanged(request.view, request.company, [row], null);
+          const result = engine.result(row, await engine.read(request, row));
+          return [
+            {
+              ...result,
+              digest: digestOf(request, [result], [row], new Map()),
+            },
+          ];
+        }
+      : async (row: TickPressed) =>
+          (await rehearsed(request, [row], follows)).results;
+    const follows: Follows = engine ? new Map() : await followsOf(request);
     if (action.together === 'all')
       try {
         const { results, digest } = await rehearsed(request, rows, follows);
@@ -632,7 +666,7 @@ export function tickRun(
         continue;
       }
       try {
-        results.push(...(await rehearsed(request, [row], follows)).results);
+        results.push(...(await lookAt(row)));
       } catch (error) {
         stop(row);
         if (error instanceof TickRowsLeft) left.push(row.recordId);
@@ -744,8 +778,28 @@ export function tickRun(
     const left: string[] = [];
     const changed: string[] = [];
     const before: string[] = [];
+    const byItself = engineRow(action);
     const stands = async (recordId: string) =>
+      (byItself !== null &&
+        (await byItself.did(
+          request,
+          rows.find((one) => one.recordId === recordId)!,
+          rowKey(key, recordId),
+        )) !== null) ||
       (await standing(view, [rowKey(key, recordId)])).size > 0;
+    /** One row of an engine: read again, compared, and then done by it. */
+    const engineRun = async (row: TickPressed) => {
+      await unchanged(view, request.company, [row], null);
+      const again = await byItself!.read(request, row);
+      const read = digestOf(
+        request,
+        [byItself!.result(row, again)],
+        [row],
+        new Map(),
+      );
+      if (read !== row.digest) throw new FiguresChanged();
+      return byItself!.run(row, again, rowKey(key, row.recordId));
+    };
     const { stop, waits } = turns();
     for (const row of rows) {
       const { recordId } = row;
@@ -759,6 +813,10 @@ export function tickRun(
         continue;
       }
       try {
+        if (byItself) {
+          done.push(await engineRun(row));
+          continue;
+        }
         const follows = await followsOf({ ...request, rows: [row] });
         done.push(
           ...(await commit(rowKey(key, recordId), [row], follows, row.digest)),
@@ -790,6 +848,30 @@ export function tickRun(
       )?.targetEntityId ?? null,
     questions: (action: CompiledTickAction): readonly TickQuestion[] =>
       engineOf(action)?.questions?.(action) ?? [],
+    /** What each row starts with, where an engine asks; or why it cannot be. */
+    starts: async (
+      view: RequestRuntimeView,
+      company: string | null,
+      action: CompiledTickAction,
+      rows: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
+    ): Promise<ReadonlyMap<string, TickStart | TickRefused>> => {
+      const found = new Map<string, TickStart | TickRefused>();
+      const engine = engineRow(action);
+      if (!engine || !action.asks.some(({ own }) => own)) return found;
+      const touched = await own({ view, company, action }, rows);
+      for (const row of rows)
+        if (touched.has(row.recordId))
+          found.set(
+            row.recordId,
+            await engine
+              .start({ view, company }, row)
+              .catch((error: unknown): TickRefused => {
+                if (!(error instanceof TickRefusal)) throw error;
+                return { at: { recordId: row.recordId }, error };
+              }),
+          );
+      return found;
+    },
     review,
     press,
   };

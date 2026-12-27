@@ -26,7 +26,6 @@ import {
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
-import { tickedButton } from '../helpers/ticked-buttons.js';
 
 const LIST = 'custom_bills_to_pay';
 const SURFACE = `${NS}:surface.${LIST}_list`;
@@ -37,158 +36,149 @@ test(
   { timeout: 900_000 },
   async (t) => {
     const types = [supplierTypes(), freightTypes()];
+    // The ready list brings its button "Pay".
     const list = readyList(OPEN_DOCUMENTS_SOURCE)(booksAuthored(types));
-    const pay = tickedButton(booksAuthored([...types, list]), {
-      list: SURFACE,
-      label: 'Pay',
-      action: `${NS}:operation.custom_office_allocation_create`,
-      together: 'all',
-    });
-    await withMonthlyBooks(
-      'open-documents',
-      [...types, list, pay],
-      async (w) => {
-        const a = await w.supplier('Supplier A');
-        const b = await w.supplier('Supplier B');
-        const bank = w.accounts.get(`${COMPANY} 1010`)!;
-        const day = firstOf(-1);
-        const goods = await w.bill(a, 'A goods', '100', day);
-        const freight = await w.bill(
-          a,
-          'A freight',
-          '50',
-          day,
-          COMPANY,
-          undefined,
-          FREIGHT,
+    await withMonthlyBooks('open-documents', [...types, list], async (w) => {
+      const a = await w.supplier('Supplier A');
+      const b = await w.supplier('Supplier B');
+      const bank = w.accounts.get(`${COMPANY} 1010`)!;
+      const day = firstOf(-1);
+      const goods = await w.bill(a, 'A goods', '100', day);
+      const freight = await w.bill(
+        a,
+        'A freight',
+        '50',
+        day,
+        COMPANY,
+        undefined,
+        FREIGHT,
+      );
+      const other = await w.bill(b, 'B goods', '25', day);
+      const read = () =>
+        w.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) =>
+            readSourceView(
+              w.app.runtime.queryGateway,
+              view,
+              SURFACE,
+              'To pay',
+              COMPANY,
+            ),
         );
-        const other = await w.bill(b, 'B goods', '25', day);
-        const read = () =>
-          w.app.runtime.entry.run(
-            { headers: { cookie: 'northstar-demo-actor=manager' } },
-            (view) =>
-              readSourceView(
-                w.app.runtime.queryGateway,
-                view,
-                SURFACE,
-                'To pay',
-                COMPANY,
-              ),
-          );
-        const page = `${w.app.baseUrl}/?${new URLSearchParams({ surface: SURFACE, [`${NS}:parameter.custom_office_bill_list_legal_entity_scope`]: COMPANY }).toString()}`;
+      const page = `${w.app.baseUrl}/?${new URLSearchParams({ surface: SURFACE, [`${NS}:parameter.custom_office_bill_list_legal_entity_scope`]: COMPANY }).toString()}`;
 
-        await t.test('the list holds both types, with their sum', async () => {
-          const shown = await read();
-          assert.equal(shown.total, 3);
-          assert.deepEqual(
-            shown.rows
-              .map(({ entityId, recordId }) => `${entityId!} ${recordId!}`)
-              .sort(),
-            [
-              `${BILL_TYPE} ${goods}`,
-              `${BILL_TYPE} ${other}`,
-              `${NS}:entity.${FREIGHT} ${freight}`,
-            ].sort(),
-          );
-          assert.deepEqual(
-            shown.totals.map(({ sums }) => sums),
-            [[{ in: 'CAD', value: '175' }]],
-          );
-          const open = await w.visit(page);
-          for (const words of ['A goods', 'A freight', 'Supplier A', '175.00'])
-            assert.ok(open.text.includes(words), open.text.slice(0, 900));
-          for (const id of [goods, freight, other])
-            assert.match(open.html, new RegExp(`name="tick_${id}"`, 'u'));
-        });
+      await t.test('the list holds both types, with their sum', async () => {
+        const shown = await read();
+        assert.equal(shown.total, 3);
+        assert.deepEqual(
+          shown.rows
+            .map(({ entityId, recordId }) => `${entityId!} ${recordId!}`)
+            .sort(),
+          [
+            `${BILL_TYPE} ${goods}`,
+            `${BILL_TYPE} ${other}`,
+            `${NS}:entity.${FREIGHT} ${freight}`,
+          ].sort(),
+        );
+        assert.deepEqual(
+          shown.totals.map(({ sums }) => sums),
+          [[{ in: 'CAD', value: '175' }]],
+        );
+        const open = await w.visit(page);
+        for (const words of ['A goods', 'A freight', 'Supplier A', '175.00'])
+          assert.ok(open.text.includes(words), open.text.slice(0, 900));
+        for (const id of [goods, freight, other])
+          assert.match(open.html, new RegExp(`name="tick_${id}"`, 'u'));
+      });
 
-        await t.test(
-          'ticked and paid: 150.00 to A for two types, 25.00 to B, bank −175.00',
-          async () => {
-            const ticked = {
-              tickButton: 'Pay',
-              ...Object.fromEntries(
-                (await read()).rows.map(({ entityId, recordId }) => [
-                  `tick_${recordId!}`,
-                  `0 ${entityId!}`,
-                ]),
-              ),
-            };
-            const asked = await w.visit(page, ticked);
-            assert.equal(asked.status, 200, asked.text.slice(0, 600));
-            const review = await w.visit(page, {
-              ...asked.fields,
-              ask_date: today(),
-              ask_account: bank,
-              tickStep: 'review',
-            });
-            assert.match(review.text, /3 rows, CAD 175\.00/u);
-            assert.match(review.text, /Supplier A: CAD 150\.00/u);
-            assert.match(review.text, /Supplier B: CAD 25\.00/u);
-            assert.equal((await w.documents(PAYMENT_TYPE)).length, 0);
-            const yes = { ...review.fields, tickStep: 'press' };
-            const done = await w.visit(page, yes);
-            assert.match(done.text, /Done: 3 rows, CAD 175\.00/u);
-            assert.deepEqual(
-              (await w.documents(PAYMENT_TYPE)).map((p) => [
-                p.total,
-                p.balance,
-                p.state,
+      await t.test(
+        'ticked and paid: 150.00 to A for two types, 25.00 to B, bank −175.00',
+        async () => {
+          const ticked = {
+            tickButton: 'Pay',
+            ...Object.fromEntries(
+              (await read()).rows.map(({ entityId, recordId }) => [
+                `tick_${recordId!}`,
+                `0 ${entityId!}`,
               ]),
-              [
-                ['150', '0', 'settled'],
-                ['25', '0', 'settled'],
-              ],
-            );
-            for (const type of [BILL_TYPE, `${NS}:entity.${FREIGHT}`])
-              for (const bill of await w.documents(type))
-                assert.equal(bill.balance, '0', bill.name);
-            assert.deepEqual(await w.books(), {
-              '1010': '-17500',
-              '2000': '0',
-              '6000': '17500',
-            });
-            assert.equal(await w.entries(), 5);
-            assert.match(
-              (await w.visit(page, yes)).text,
-              /This form was sent before/u,
-            );
-            assert.equal(await w.entries(), 5, 'a bill was paid twice');
-            assert.equal((await read()).total, 0);
-          },
-        );
+            ),
+          };
+          const asked = await w.visit(page, ticked);
+          assert.equal(asked.status, 200, asked.text.slice(0, 600));
+          const review = await w.visit(page, {
+            ...asked.fields,
+            ask_date: today(),
+            ask_account: bank,
+            tickStep: 'review',
+          });
+          assert.match(review.text, /3 rows, CAD 175\.00/u);
+          assert.match(review.text, /Supplier A: CAD 150\.00/u);
+          assert.match(review.text, /Supplier B: CAD 25\.00/u);
+          assert.equal((await w.documents(PAYMENT_TYPE)).length, 0);
+          const yes = { ...review.fields, tickStep: 'press' };
+          const done = await w.visit(page, yes);
+          assert.match(done.text, /Done: 3 rows, CAD 175\.00/u);
+          assert.deepEqual(
+            (await w.documents(PAYMENT_TYPE)).map((p) => [
+              p.total,
+              p.balance,
+              p.state,
+            ]),
+            [
+              ['150', '0', 'settled'],
+              ['25', '0', 'settled'],
+            ],
+          );
+          for (const type of [BILL_TYPE, `${NS}:entity.${FREIGHT}`])
+            for (const bill of await w.documents(type))
+              assert.equal(bill.balance, '0', bill.name);
+          assert.deepEqual(await w.books(), {
+            '1010': '-17500',
+            '2000': '0',
+            '6000': '17500',
+          });
+          assert.equal(await w.entries(), 5);
+          assert.match(
+            (await w.visit(page, yes)).text,
+            /This form was sent before/u,
+          );
+          assert.equal(await w.entries(), 5, 'a bill was paid twice');
+          assert.equal((await read()).total, 0);
+        },
+      );
 
-        await t.test(
-          'an open payment stands in the source and has no box',
-          async () => {
-            const paid = crypto.randomUUID();
-            const own = (local: string) =>
-              `${NS}:field.custom_office_payment_${local}`;
-            await w.world.invoke('custom_office_payment_create', {
-              recordId: paid,
-              legalEntityId: COMPANY,
-              values: {
-                [own('name')]: 'In advance',
-                [own('currency')]: 'CAD',
-                [own('document_date')]: today(),
-                [own('amount')]: '40',
-              },
-              relations: {
-                [`${NS}:relation.custom_office_payment_supplier`]: b,
-              },
-            } as never);
-            await w.issue('custom_office_payment', paid, bank);
-            // Not among what is owed; a made-up tick of it does nothing.
-            assert.equal((await read()).total, 0);
-            assert.ok(OPEN_DOCUMENT_WHAT.paid);
-            const refused = await w.visit(page, {
-              tickButton: 'Pay',
-              [`tick_${paid}`]: `2 ${PAYMENT_TYPE}`,
-            });
-            assert.equal(refused.status, 422);
-            assert.match(refused.text, /None of the rows you ticked/u);
-          },
-        );
-      },
-    );
+      await t.test(
+        'an open payment stands in the source and has no box',
+        async () => {
+          const paid = crypto.randomUUID();
+          const own = (local: string) =>
+            `${NS}:field.custom_office_payment_${local}`;
+          await w.world.invoke('custom_office_payment_create', {
+            recordId: paid,
+            legalEntityId: COMPANY,
+            values: {
+              [own('name')]: 'In advance',
+              [own('currency')]: 'CAD',
+              [own('document_date')]: today(),
+              [own('amount')]: '40',
+            },
+            relations: {
+              [`${NS}:relation.custom_office_payment_supplier`]: b,
+            },
+          } as never);
+          await w.issue('custom_office_payment', paid, bank);
+          // Not among what is owed; a made-up tick of it does nothing.
+          assert.equal((await read()).total, 0);
+          assert.ok(OPEN_DOCUMENT_WHAT.paid);
+          const refused = await w.visit(page, {
+            tickButton: 'Pay',
+            [`tick_${paid}`]: `2 ${PAYMENT_TYPE}`,
+          });
+          assert.equal(refused.status, 422);
+          assert.match(refused.text, /None of the rows you ticked/u);
+        },
+      );
+    });
   },
 );

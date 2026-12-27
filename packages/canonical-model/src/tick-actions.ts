@@ -14,7 +14,9 @@ import { engineCatalogue, type EngineCatalogue } from './engine-sources.js';
 import { settlingApplications } from './settling-document.js';
 import { hasSource } from './source-list.js';
 import {
+  buttonOffers,
   STEP_CATALOG,
+  type StepAsk,
   type StepKind,
   type TickedRows,
   type TickTogether,
@@ -124,6 +126,14 @@ const TYPED = new Set([
 const kindOf = (field: Json | undefined) =>
   String((field?.fieldType as Json | undefined)?.kind);
 
+/** A question of an engine's own (`StepAsk`), as a button names it. */
+export interface TickOwnAsk {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly ask: StepAsk;
+}
+const ownAskId = (ask: StepAsk) => `ask.${ask.id}`;
+
 /** An action that can be done on ticked rows of one record type. */
 export interface TickedEntry {
   readonly operationId: string;
@@ -136,6 +146,9 @@ export interface TickedEntry {
   readonly mustAsk: readonly string[];
   /** Whether the owner chooses what it asks for. */
   readonly mayAsk: boolean;
+  /** What an engine's act asks itself, each with what the row starts with. What
+   * the owner lets nobody type stays as it starts. */
+  readonly ownAsks?: readonly TickOwnAsk[];
   /** Of what the button was agreed to: another one makes the button idle. */
   readonly contractVersion: string;
   /** Entries of several record types with the same words here are one action
@@ -150,6 +163,8 @@ export interface TickedOperation {
   readonly entityId: string;
   readonly operationId: string;
   readonly contractVersion: string;
+  /** Every operation the act of an engine rests on, where it is one. */
+  readonly operationIds?: readonly string[];
 }
 /** What can be ticked for the rows of one record type. */
 export interface TickedType {
@@ -330,8 +345,75 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     );
     if (found?.kind && !found.problem) add(entityId, found.kind, undefined);
   }
+  // The acts of engines that take a record each, as behind its own button.
+  for (const offered of buttonOffers(def).values())
+    for (const { entry, offer } of offered) {
+      const { ticked, button, kind } = entry;
+      const [operationId] = offer.operationIds;
+      if (
+        ticked?.by !== 'row' ||
+        entry.family !== 'engine' ||
+        button.on !== 'record' ||
+        offer.entityId === undefined ||
+        operationId === undefined
+      )
+        continue;
+      const ownAsks = button.asks.flatMap((ask): TickOwnAsk[] =>
+        ask.type === 'lines'
+          ? []
+          : [{ fieldId: ownAskId(ask), label: ask.label, ask }],
+      );
+      if (ownAsks.length < button.asks.length) continue;
+      const contractVersion = layoutDigest({
+        entry: { kind, by: ticked.by, together: ticked.together },
+        version: button.version,
+        entityId: offer.entityId,
+        operationIds: offer.operationIds,
+        asks: ownAsks.map(({ ask }) => [ask.id, ask.type, ask.required]),
+      });
+      of(offer.entityId).entries.push({
+        operationId,
+        kind,
+        ticked,
+        name: button.label,
+        // What it cannot start with is always typed.
+        mustAsk: ownAsks.flatMap(({ fieldId, ask }) =>
+          ask.required && ask.starts === 'empty' ? [fieldId] : [],
+        ),
+        mayAsk: false,
+        ownAsks,
+        contractVersion,
+        same: kind,
+        on: [
+          {
+            entityId: offer.entityId,
+            operationId,
+            contractVersion,
+            operationIds: offer.operationIds,
+          },
+        ],
+      });
+    }
   return types;
 }
+/** Everything a person could type for these rows, as a form offers it: the
+ * fields of the record type, and what an act asks itself. */
+export const tickedFields = ({
+  entries,
+  fields,
+}: TickedType): readonly Pick<TickField, 'fieldId' | 'label'>[] => {
+  const all = new Map(
+    fields.map(({ fieldId, label }) => [fieldId, label] as const),
+  );
+  for (const { name, mustAsk, ownAsks = [] } of entries) {
+    for (const { fieldId, label } of ownAsks)
+      all.set(fieldId, `${name}: ${label}`);
+    // What an action always asks, though no other may change it.
+    for (const fieldId of mustAsk)
+      if (!all.has(fieldId)) all.set(fieldId, `${name}: ${fieldId}`);
+  }
+  return [...all].map(([fieldId, label]) => ({ fieldId, label }));
+};
 
 /** A list whose rows can be ticked. */
 export interface TickList {
@@ -406,7 +488,8 @@ export function tickedTypeOf(
   const found = new Map<string, OfferedEntry>();
   for (const entityId of entityIds)
     for (const entry of types.get(entityId)?.entries ?? []) {
-      if (entry.mayAsk || entry.mustAsk.length) continue;
+      // The questions of an engine are the same for every type.
+      if (entry.mayAsk || (entry.mustAsk.length && !entry.ownAsks)) continue;
       const known = found.get(entry.same);
       // Of one type two that are the same are told apart by nobody: the first.
       if (known?.on.some((one) => one.entityId === entityId)) continue;
@@ -453,7 +536,8 @@ export function tickActionProblem(
   for (const one of asked)
     if (
       !entry.mustAsk.includes(one) &&
-      !(entry.mayAsk && type.fields.some((field) => field.fieldId === one))
+      !(entry.mayAsk && type.fields.some((field) => field.fieldId === one)) &&
+      !entry.ownAsks?.some((own) => own.fieldId === one)
     )
       return `“${button}” asks for a field that its action does not take (${one}).`;
   if (entry.mayAsk && !asked.length)
@@ -481,6 +565,8 @@ export interface CompiledTickAsk extends TickAsk {
   readonly label: string;
   /** The kind of field, in the words of the language (`dateFieldType`). */
   readonly fieldKind: string;
+  /** An engine's own question: its answer goes to the engine as text. */
+  readonly own?: StepAsk;
   readonly options: readonly { readonly id: string; readonly label: string }[];
 }
 /** One button as a page and the runner read it. */
@@ -496,7 +582,10 @@ export interface CompiledTickAction {
   readonly on: readonly {
     readonly entityId: string;
     readonly operationId: string;
+    readonly operationIds?: readonly string[];
   }[];
+  /** Rows of one press. */
+  readonly most: number;
   readonly kind: StepKind;
   /** What it really does, beside the company's own word for it. */
   readonly does: string;
@@ -505,6 +594,16 @@ export interface CompiledTickAction {
   readonly figureFieldId?: string;
   readonly figureLabel?: string;
 }
+
+/** The control an engine's question is typed in; any other type is chosen from
+ * what the engine offers for the row. */
+const OWN_KINDS: Readonly<Partial<Record<StepAsk['type'], string>>> = {
+  quantity: 'quantityFieldType',
+  amount: 'moneyFieldType',
+  day: 'dateFieldType',
+  yesNo: 'booleanFieldType',
+  text: 'textFieldType',
+};
 
 /**
  * What a page and the runner work with, worked out from the design whenever a
@@ -536,14 +635,27 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
         operationId: own.operationId,
         contractVersion: own.contractVersion,
         together: own.together,
-        on: entry.on.map(({ entityId, operationId }) => ({
+        on: entry.on.map(({ entityId, operationId, operationIds }) => ({
           entityId,
           operationId,
+          ...(operationIds && { operationIds }),
         })),
+        most: Math.min(entry.ticked.most ?? MOST_TICKED, MOST_TICKED),
         kind: entry.kind,
         does: entry.name,
         says: entry.ticked.says,
         asks: own.asks.map((ask) => {
+          const question = entry.ownAsks?.find(
+            ({ fieldId }) => fieldId === ask.fieldId,
+          );
+          if (question)
+            return {
+              ...ask,
+              label: question.label,
+              fieldKind: OWN_KINDS[question.ask.type] ?? 'enumFieldType',
+              options: [],
+              own: question.ask,
+            };
           const field = fields.get(ask.fieldId);
           return {
             ...ask,

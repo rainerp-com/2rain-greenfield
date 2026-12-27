@@ -22,6 +22,11 @@ import {
   openDocumentTypes,
   type OpenDocumentType,
 } from './open-document-source.js';
+import {
+  reminderDueTypes,
+  REMINDERS_SOURCE,
+  type ReminderDueType,
+} from './reminder-source.js';
 import { bindTickActions, type CompiledTickAction } from './tick-actions.js';
 
 export interface EnginesInUse {
@@ -37,6 +42,8 @@ export interface EnginesInUse {
   readonly tickActions: readonly CompiledTickAction[];
   /** What the source of open documents is read from. */
   readonly openDocuments: readonly OpenDocumentType[];
+  /** What the source of due reminders is read from. */
+  readonly reminders: readonly ReminderDueType[];
 }
 
 interface Design {
@@ -83,6 +90,9 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     tickActions,
     openDocuments: sources.has(OPEN_DOCUMENTS_SOURCE)
       ? openDocumentTypes(definition)
+      : [],
+    reminders: sources.has(REMINDERS_SOURCE)
+      ? reminderDueTypes(definition)
       : [],
     sources: [...catalogue.sources.values()].flatMap((one) => {
       const { ready, ...source } = one;

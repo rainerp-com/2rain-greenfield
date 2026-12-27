@@ -237,14 +237,18 @@ export function tickedButtonSentences(
     const entry = offers
       .get(one.surfaceId)
       ?.type.entries.find((e) => e.operationId === target.operationId);
+    const nameOf = (id: string) => {
+      const own = entry?.ownAsks?.find(({ fieldId }) => fieldId === id);
+      return own ? `“${own.label}”` : (labels.get(id) ?? id);
+    };
     const asks = (per: 'press' | 'row') =>
       target.asks
         .filter((ask) => ask.per === per)
-        .map((ask) => labels.get(ask.fieldId) ?? ask.fieldId)
+        .map((ask) => nameOf(ask.fieldId))
         .join(', ');
     const [once, inRow] = [asks('press'), asks('row')];
     return [
-      `${list(one)} ${old ? 'changes' : 'gets'} the button “${one.button}” over the ticked rows${old && old.button !== one.button ? `, which was “${old.button}”` : ''}. It does “${entry?.name ?? target.operationId}” on each ticked row, at most ${String(MOST_TICKED)} at a time.${entry ? ` ${entry.ticked.says}` : ''}`,
+      `${list(one)} ${old ? 'changes' : 'gets'} the button “${one.button}” over the ticked rows${old && old.button !== one.button ? `, which was “${old.button}”` : ''}. It does “${entry?.name ?? target.operationId}” on each ticked row, at most ${String(entry?.ticked.most ?? MOST_TICKED)} at a time.${entry ? ` ${entry.ticked.says}` : ''}`,
       ...(once ? [`The person types ${once} once for all of them.`] : []),
       ...(inRow ? [`The person types ${inRow} in each row.`] : []),
       ...(target.figureFieldId

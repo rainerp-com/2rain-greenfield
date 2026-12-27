@@ -74,7 +74,17 @@ export interface StepRecord {
   readonly recordId: string;
   readonly label: string;
 }
-export type StepValue = string | StepRecord;
+/** A file of a record, which the page opens. */
+export interface StepFile {
+  readonly kind: 'file';
+  readonly label: string;
+  readonly surfaceId: string;
+  readonly company: string;
+  readonly recordId: string;
+  readonly linkId: string;
+  readonly versionId: string;
+}
+export type StepValue = string | StepRecord | StepFile;
 /** The general parts everything read and everything done is told in. */
 export type StepPart =
   | {
@@ -418,7 +428,7 @@ const realDay = (value: string) =>
   !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 /** Why an answer is none of its type, in words; null where it is one. */
-function wrong(
+export function wrongAnswer(
   { type, required, maximumLength }: StepAsk,
   label: string,
   value: string,
@@ -780,7 +790,7 @@ export function createStepButtonGateway(options: {
           return `“${label}” takes ${String(ask.most)} lines at most; these are ${String(lines.length)}. Do it in parts.`;
         for (const at of lines)
           for (const one of worded.of(ask)) {
-            const problem = wrong(
+            const problem = wrongAnswer(
               one.ask as StepAsk,
               `${one.label}, line ${String(at + 1)}`,
               answers[`${ask.id}.${String(at)}.${one.ask.id}`] ?? '',
@@ -788,7 +798,7 @@ export function createStepButtonGateway(options: {
             if (problem) return problem;
           }
       } else if (open || answers[ask.id]) {
-        const problem = wrong(ask, label, answers[ask.id] ?? '');
+        const problem = wrongAnswer(ask, label, answers[ask.id] ?? '');
         if (problem) return problem;
       }
     }

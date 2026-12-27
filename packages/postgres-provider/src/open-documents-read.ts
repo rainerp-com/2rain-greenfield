@@ -33,11 +33,13 @@ const COLUMNS = {
   currency: OPEN_DOCUMENT.currency,
 } as const;
 
-function statementOf(
+export function openDocumentStatement(
   { storage, own, hidden }: EngineReadAt,
   one: OpenDocumentType,
   values: unknown[],
   only: { readonly column: 'document' | 'party'; readonly ids: string } | null,
+  /** The party's own address, where the caller lists it. */
+  addressFieldId?: string | null,
 ): string {
   const bind = (value: unknown) => `$${String(values.push(value))}`;
   const at = dueStorage(storage, one.entityId);
@@ -68,7 +70,11 @@ function statementOf(
        ${column(one.dateFieldId, 'date')} AS dated, ${due} AS due,
        CASE WHEN ${due} IS NULL THEN NULL ELSE $2::date - ${due} END AS late,
        ${column(one.totalFieldId, 'numeric')} AS total, ${column(one.balanceFieldId, 'numeric')} AS balance,
-       ${column(one.currencyFieldId, 'text')} AS currency
+       ${column(one.currencyFieldId, 'text')} AS currency${
+         addressFieldId === undefined
+           ? ''
+           : `, ${name(addressFieldId, () => `nullif(p.${entities.column(party, addressFieldId!)}::text, '')`)} AS address`
+       }
   FROM ${at.table} r
   LEFT JOIN ${entities.table(party)} p
     ON p.tenant_id = r.tenant_id AND p.environment_id = r.environment_id
@@ -106,7 +112,7 @@ registerEngineSourceReader({
         ? {
             kind: 'statement',
             text: types
-              .map((one) => statementOf(at, one, values, narrowed))
+              .map((one) => openDocumentStatement(at, one, values, narrowed))
               .join('\nUNION ALL\n'),
             values,
             columns: COLUMNS,

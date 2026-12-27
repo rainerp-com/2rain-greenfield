@@ -264,6 +264,7 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
+import { tickedFields } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   tickedOptionId,
   type TickedButtonOffer,
@@ -6431,16 +6432,8 @@ function tickedEditor(o: TickedButtonOffer, actionId: string | null) {
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const choice = (val: string, label: string, selected: boolean) =>
     `<option value="${escapeHtml(val)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-  const { entries, fields, figures } = o.type;
-  // What an action always asks, though no other may change it.
-  const asked = [
-    ...fields,
-    ...entries.flatMap((entry) =>
-      entry.mustAsk
-        .filter((id) => !fields.some((f) => f.fieldId === id))
-        .map((id) => ({ fieldId: id, label: `${entry.name}: ${id}` })),
-    ),
-  ];
+  const { entries, figures } = o.type;
+  const asked = tickedFields(o.type);
   const how = (id: string) =>
     own?.asks.find((ask) => ask.fieldId === id)?.per ?? '';
   return `${pageHeading(o.page + ' · over the ticked rows')}${idle ? `<p role="alert">${escapeHtml(idle)}</p>` : ''}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', tickedOptionId(o))}${hidden('predecessor', revision?.revisionId ?? '')}${hidden('button', revision?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(revision?.label.text ?? '')}"></label><label>What it does on each ticked row <select name="ticked:action" required>${choice('', 'Choose…', !own)}${entries

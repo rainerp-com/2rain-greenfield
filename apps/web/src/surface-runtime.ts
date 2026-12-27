@@ -4,6 +4,7 @@ import {
 } from '../../../packages/canonical-model/src/tick-actions.js';
 import type { TickRunGateway } from '../../../packages/postgres-provider/src/tick-run.js';
 import { TICK_BUTTON, tickBox, tickPages } from './tick-actions.js';
+import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
@@ -278,10 +279,9 @@ import { voidOf } from '../../../packages/runtime/src/bill-again-operations.js';
 import {
   addressSource,
   emailNotices,
+} from '../../../packages/runtime/src/document-email-words.js';
+import {
   readEmailForm,
-  lastReminder,
-  remindersHref,
-  type ReminderRow,
   type DocumentEmailGateway,
   type EmailDraft,
 } from './document-email.js';
@@ -294,7 +294,6 @@ import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-mode
 import {
   DOCUMENT_EMAIL_LABEL,
   DOCUMENT_EMAIL_REFUSALS,
-  type DocumentEmailBinding,
   DocumentEmailArguments,
   emailGone,
   emailNamesIn,
@@ -764,7 +763,6 @@ import {
   renderEmailForm,
   renderEmailPanel,
   renderEmailReview,
-  renderReminders,
   statementAccountActionsHtml,
   renderDocumentSection,
   surfaceSupportsRuntimeIntent,
@@ -2662,16 +2660,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       ),
     );
   }
-  if (url.searchParams.has('emailReminders')) {
-    const reminders = await remindersPage(
-      view,
-      gateways,
-      selection,
-      binding,
-      legalEntitySelection,
-    );
-    if (reminders) return reminders;
-  }
   if (selection.selected.map) {
     try {
       const company =
@@ -3218,7 +3206,6 @@ async function renderSurfaceRuntimeWithDataInContext(
         declaredList.now,
         selection.selected.surfaceId,
         gateways.documentSends,
-        gateways.documentEmails,
       );
       if (
         data.status === 'READY' &&
@@ -5451,7 +5438,6 @@ async function declaredListData(
   now: Date,
   surfaceId: string,
   documentSends?: DocumentSendGateway,
-  documentEmails?: DocumentEmailGateway,
 ): Promise<SurfaceDataRenderState> {
   // MARK-SENT-1: only a list that shows the state of documents we send.
   const send =
@@ -5693,14 +5679,6 @@ async function declaredListData(
                         withheld,
                       ),
                     ).then((counted) => counted?.totalCount ?? null),
-                  await listReminders(
-                    view,
-                    documentEmails,
-                    queryGateway,
-                    binding,
-                    surfaceId,
-                    legalEntitySelectionForSurface(binding, url),
-                  ),
                 ),
               }
             : {}),
@@ -5718,207 +5696,6 @@ async function declaredListData(
     : data;
 }
 
-/** SEND-MAIL-1: the link to the reminders of this type, or undefined. */
-async function listReminders(
-  view: RuntimeViewContract.RequestRuntimeView,
-  documentEmails: DocumentEmailGateway | undefined,
-  queries: Pick<SemanticQueryGateway, 'invoke'>,
-  binding: CompiledSurfaceDataBinding,
-  surfaceId: string,
-  companies: readonly string[],
-): Promise<ListSending['reminders']> {
-  const email = documentEmailOf(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
-    binding.query.sourceEntityId,
-  )?.documentEmail;
-  const scope = binding.query.legalEntityScope?.operand.parameterId;
-  const [company, ...others] = companies;
-  if (
-    !email?.reminders ||
-    !documentEmails?.reminders ||
-    !scope ||
-    !company ||
-    others.length
-  )
-    return undefined;
-  return {
-    href: remindersHref(surfaceId, scope, company),
-    due: await (async () => {
-      for await (const _ of readableReminders(
-        view,
-        queries,
-        documentEmails.reminders!,
-        email,
-        company,
-      ))
-        return true;
-      return false;
-    })().catch(() => null),
-  };
-}
-
-/** At most this many reminders are shown at once, the latest first. */
-const REMINDERS_SHOWN = 25;
-/** At most this many are looked at to find those a person may read. */
-const REMINDERS_READ = 200;
-
-/**
- * The reminders that are due, the latest first, each read under this person's
- * own rights: a document they may not read is no row and is not counted.
- */
-async function* readableReminders(
-  view: RuntimeViewContract.RequestRuntimeView,
-  queries: Pick<SemanticQueryGateway, 'invoke'>,
-  reminders: NonNullable<DocumentEmailGateway['reminders']>,
-  email: DocumentEmailBinding,
-  company: string,
-) {
-  const query = registeredSemanticQueryFromPinnedView(
-    view,
-    email.entityId.replace(':entity.', ':query.') + '_get',
-  );
-  const scope = query?.legalEntityScope?.operand.parameterId;
-  const link = email.customerRelationId;
-  if (!query || !scope || !link) return;
-  for (const due of await reminders(view, email, company, REMINDERS_READ)) {
-    const record = (
-      await queries.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId: due.recordId,
-          [scope]: company,
-          relationTargets: [link],
-        },
-      })
-    ).records[0];
-    if (record) yield { ...due, record, scope };
-  }
-}
-
-/** SEND-MAIL-1: the page behind that link; null: this list has none. */
-async function remindersPage(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  companies: readonly string[],
-): Promise<SurfaceRuntimeResponse | null> {
-  const { documentEmails } = gateways;
-  const operation = documentEmailOf(
-    parsePinnedOperationCatalog(view.projections.operation.payload),
-    binding.query.sourceEntityId,
-  );
-  const email = operation?.documentEmail;
-  const listScope = binding.query.legalEntityScope?.operand.parameterId;
-  const [company, ...others] = companies;
-  const detail = findRelatedSurface(
-    view,
-    selection.selected,
-    selection.surfaces,
-    'record',
-  );
-  if (
-    !email?.reminders ||
-    !email.customerRelationId ||
-    !documentEmails?.reminders ||
-    !listScope ||
-    !company ||
-    others.length ||
-    !detail
-  )
-    return null;
-  const link = email.customerRelationId;
-  const customerQuery = registeredSemanticQueryFromPinnedView(
-    view,
-    email.counterpartyEntityId.replace(':entity.', ':query.') + '_get',
-  );
-  const rows: ReminderRow[] = [];
-  let more = false;
-  for await (const { recordId, days, late, record, scope } of readableReminders(
-    view,
-    gateways.queryGateway,
-    documentEmails.reminders,
-    email,
-    company,
-  )) {
-    if (rows.length === REMINDERS_SHOWN) {
-      more = true;
-      break;
-    }
-    const customer = record.relationLabels?.[link];
-    const customerScope = customerQuery?.legalEntityScope;
-    const read =
-      customer?.recordId && customerQuery
-        ? await gateways.queryGateway
-            .invoke(view, {
-              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-              queryId: customerQuery.queryId,
-              arguments: {
-                recordId: customer.recordId,
-                ...(customerScope && {
-                  [customerScope.operand.parameterId]:
-                    customerScope.cardinality === 'exactlyOne'
-                      ? company
-                      : [company],
-                }),
-              },
-            })
-            .then(
-              ({ records }) => records[0]?.values,
-              () => undefined,
-            )
-        : undefined;
-    const own = email.addressFieldId && read?.[email.addressFieldId];
-    const name =
-      email.counterpartyNameFieldId && read?.[email.counterpartyNameFieldId];
-    const shown = (fieldId: string | undefined) => {
-      const value = fieldId && record.values[fieldId];
-      return fieldId && value
-        ? displayFieldValue(view, record, fieldId, value)
-        : '';
-    };
-    rows.push({
-      name: shown(email.names.number) || 'Document',
-      customer: typeof name === 'string' ? name : null,
-      owed: shown(email.reminders.balanceFieldId),
-      due: shown(email.reminders.dueDateFieldId),
-      late,
-      days,
-      path: sentPath(detail.surfaceId, recordId, scope, company),
-      revision: record.revision,
-      noAddress:
-        typeof own === 'string' && isEmailAddress(own.trim())
-          ? null
-          : 'No email address to fill in; you type it.',
-      last: lastReminder(
-        (await documentEmails.read(view, email, [company], [recordId])).get(
-          recordId,
-        ) ?? [],
-      ),
-    });
-  }
-  const may =
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      [operation!.operationId],
-      company,
-    )) === 'eligible';
-  return {
-    statusCode: 200,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reminders to send · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card">${renderReminders(
-      {
-        label: selection.selected.label,
-        rows,
-        more,
-        back: `/?${new URLSearchParams({ surface: selection.selected.surfaceId, [listScope]: company }).toString()}`,
-        may,
-        sender: documentEmails.sender,
-      },
-    )}</main></body></html>`,
-  };
-}
-
 /**
  * MARK-SENT-1: the list's own answer about sending. The count is of every
  * issued document of the company not marked as sent, whatever else the page is
@@ -5933,10 +5710,8 @@ async function listSending(
   companies: readonly string[],
   active: boolean,
   count: () => Promise<number | null>,
-  reminders: ListSending['reminders'],
 ): Promise<ListSending> {
   return {
-    ...(reminders && { reminders }),
     active,
     after: send.stateFieldId,
     notSent: await count().catch(() => null),
@@ -6764,6 +6539,18 @@ const storedAmount = (value: unknown): string | null =>
 const sha256Of = (bytes: Uint8Array) =>
   createHash('sha256').update(bytes).digest('hex');
 
+/** Where a file of a record opens. */
+const recordFileHref = (file: Omit<TickFile, 'label'>): string =>
+  '/documents?' +
+  new URLSearchParams({
+    mode: 'preview',
+    surface: file.surfaceId,
+    record: file.recordId,
+    company: file.company,
+    link: file.linkId,
+    version: file.versionId,
+  }).toString();
+
 /** SEND-MAIL-1: the record of the page. The PDF is made by the press. */
 function recordEmailSubject(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -6844,16 +6631,14 @@ function recordEmailSubject(
           );
           return found;
         },
-        href: (link, version) =>
-          '/documents?' +
-          new URLSearchParams({
-            mode: 'preview',
-            surface: surface.surfaceId,
-            record: recordId,
+        href: (linkId, versionId) =>
+          recordFileHref({
+            surfaceId: surface.surfaceId,
             company,
-            link,
-            version,
-          }).toString(),
+            recordId,
+            linkId,
+            versionId,
+          }),
       };
     },
   };
@@ -7095,19 +6880,10 @@ async function submitDocumentEmail(
       standing,
       sender: documentEmails.sender,
     });
-    const { reminders } = email;
-    const reminding =
-      form.action === 'prepare' ? form.remind : form.draft.reminder?.days;
-    if (
-      reminding &&
-      (!reminders?.days.includes(reminding) || document.owed === null)
-    )
-      return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailReminder']!);
-    const start = reminding && reminders ? reminders : email;
     // Words that name what is still to pay hold only for the amount of now.
-    const namesOwed =
-      !!reminding ||
-      emailNamesIn(`${start.subject} ${start.words}`).names.includes('owed');
+    const namesOwed = emailNamesIn(
+      `${email.subject} ${email.words}`,
+    ).names.includes('owed');
     if (namesOwed && document.owed === null)
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailAmount']!);
     let draft: EmailDraft;
@@ -7121,10 +6897,10 @@ async function submitDocumentEmail(
         expectedRevision: document.revision,
         to: isEmailAddress(own) ? own : '',
         // Held to one line and to the limit; the person reads and may change it.
-        subject: fillEmailNames(start.subject, values)
+        subject: fillEmailNames(email.subject, values)
           .replace(/\s+/gu, ' ')
           .slice(0, EMAIL_SUBJECT_MAXIMUM),
-        words: fillEmailNames(start.words, values).slice(
+        words: fillEmailNames(email.words, values).slice(
           0,
           EMAIL_WORDS_MAXIMUM,
         ),
@@ -7134,7 +6910,6 @@ async function submitDocumentEmail(
         earlier: emails.length,
         earlierGone: emails.filter(emailGone).length,
         standingSend: standing?.sendNo ?? 0,
-        reminder: reminding ? { days: reminding } : null,
         owed: namesOwed ? document.owed : null,
       };
     } else {
@@ -7176,7 +6951,8 @@ async function submitDocumentEmail(
       earlier: draft.earlier,
       earlierGone: draft.earlierGone,
       standingSend: draft.standingSend,
-      reminder: draft.reminder,
+      // A reminder is an act of its own (`send-reminder.ts`).
+      reminder: null,
       owed: draft.owed,
       sender: documentEmails.sender.id,
     });
@@ -10504,6 +10280,7 @@ async function submitTicked(
         );
         return page ? surfaceHref(page, recordId, false, context) : null;
       },
+      fileHref: recordFileHref,
       here: `${url.pathname}${url.search}`,
       listLabel: selected.label,
       shell: (body, statusCode = 200) => ({
@@ -14279,6 +14056,7 @@ async function submitStepButton(
   const { title, html, status } = stepPage(answer, asked, {
     url: url.pathname + url.search,
     link: mergeRecordLink(view, selection.surfaces, company),
+    file: recordFileHref,
     requestKey: randomUUID(),
   });
   return Object.freeze({

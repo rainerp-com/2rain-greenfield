@@ -39,10 +39,7 @@ import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
-import {
-  documentEmailReader,
-  documentReminderReader,
-} from '../../../packages/postgres-provider/src/document-email.js';
+import { documentEmailReader } from '../../../packages/postgres-provider/src/document-email.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { openItemVoids } from '../../../packages/postgres-provider/src/open-item-voids.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
@@ -399,7 +396,6 @@ export async function createPilotApplication(options: {
         // SEND-MAIL-1: the emails of a document and what became of each.
         documentEmails: {
           read: documentEmailReader(pool, queryGateway),
-          reminders: documentReminderReader(pool),
           sender: NO_MAIL_SERVICE,
         },
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.

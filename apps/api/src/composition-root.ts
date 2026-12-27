@@ -392,7 +392,6 @@ export async function startComposedApplication(
         itemVoids: runtime.itemVoids,
         documentEmails: {
           read: runtime.documentEmails,
-          reminders: runtime.documentReminders,
           sender: NO_MAIL_SERVICE,
         },
         recordInvoiced: runtime.recordInvoiced,

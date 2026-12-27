@@ -360,6 +360,7 @@ export * from './due-again-source.js';
 export * from './links-again-source.js';
 export * from './ready-source.js';
 export * from './open-document-source.js';
+export * from './reminder-source.js';
 export * from './prepared-source.js';
 export * from './engines-in-use.js';
 export * from './repeat-months-source.js';
