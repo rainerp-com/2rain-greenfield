@@ -596,7 +596,7 @@ export function ownCompanyBills(
       }),
       ...used.map(({ application }) => {
         const entity = storage.entity(application.entityId);
-        return `SELECT ${storage.column(entity, application.amountFieldId)} FROM ${storage.table(entity)}
+        return `SELECT ${storage.column(entity, application.amountFieldId)} AS amount FROM ${storage.table(entity)}
                  WHERE ${storage.relation(entity, application.targetRelationId)} = $1::uuid AND ${storage.company(entity)} = $2::uuid
                    AND ${storage.archived(entity)} IS NULL`;
       }),

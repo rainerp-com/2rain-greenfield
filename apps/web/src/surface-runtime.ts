@@ -8797,10 +8797,17 @@ async function ownBillPanel(
 ): Promise<string> {
   const gateway = gateways.ownCompanyBills;
   if (!gateway) return '';
-  const [papers, offer] = [
-    await gateway.papers(view, company, record).catch(() => null),
-    await gateway.offer(view, company, record).catch(() => null),
-  ];
+  let papers: Awaited<ReturnType<typeof gateway.papers>>;
+  let offer: Awaited<ReturnType<typeof gateway.offer>>;
+  try {
+    papers = await gateway.papers(view, company, record);
+    offer = await gateway.offer(view, company, record);
+  } catch {
+    // Said, and named to nobody: who may not see it is told the same.
+    return ownBillPanelOf(
+      '<p>What stands between your own companies cannot be shown now. Try again.</p>',
+    );
+  }
   const named = (id: string) =>
     companyNamed(view, surfaces, gateways, record.entityId, id);
   const link = (one: {

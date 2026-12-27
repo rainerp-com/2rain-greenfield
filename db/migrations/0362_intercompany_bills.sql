@@ -295,6 +295,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       VALUES (t, e, company, counterparty, as_side, entity, record, person); END IF;
   RETURN true; END $$;
 
+-- Whether a record stands for one of our companies, in any company: a merge asks it before the record goes.
+CREATE FUNCTION north_star_internal.intercompany_party_stands(entity text, record uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.intercompany_parties p WHERE (p.tenant_id, p.environment_id, p.party_entity_id, p.party_record_id)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, record) AND p.ended_at IS NULL)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.intercompany_party_stands(text,uuid) FROM PUBLIC;
+-- Asked beside require_record_archivable, by the same role.
+GRANT EXECUTE ON FUNCTION north_star_internal.intercompany_party_stands(text,uuid) TO north_star_module_runtime;
+
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY[
       'north_star_internal.intercompany_forward()',

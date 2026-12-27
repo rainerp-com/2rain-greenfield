@@ -45,6 +45,9 @@ const ASKED: Answers = {
     fixed_assets`),
   'a proof that a customer is not charged a tax: `tax_proof_stands`': words(`
     tax_customer_proofs`),
+  'a customer or supplier that stands for one of our own companies: `intercompany_party_stands`':
+    words(`
+    intercompany_parties`),
   'what an issued invoice line took up: `open_item_line_invoiced`, `require_record_archivable`':
     words(`
     open_item_supplied_lines`),
@@ -86,6 +89,8 @@ const HISTORY: Answers = {
     stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
+  'the bill an invoice became; both are documents that are asked':
+    words('intercompany_bills'),
   'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
     words('cost_plans'),
   'where a line stood from which day, and the cents of a later cost its parts took; the link of the line itself is asked, and both keep the names they had':
@@ -395,6 +400,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'monthlyBooks',
       'normalizationProfileVersion',
       'operationRoleNarrowings',
+      'ownCompanyBills',
       'package',
       'permissions',
       'postingRules',

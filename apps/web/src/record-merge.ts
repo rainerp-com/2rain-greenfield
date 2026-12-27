@@ -217,6 +217,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'A connected system keeps this record up to date. Disconnect it there first.',
   agreedPrices:
     'It has prices agreed for it, and agreed prices cannot move to another record.',
+  ownCompany:
+    'This record stands for one of your own companies, and that cannot move to another record by itself. Take it off on “Our own companies”, beside the list of your invoices, and name the one that stays there. Then merge.',
   taxProof:
     'Your company holds a proof that this customer is not charged a tax, and a proof cannot move to another record. Enter its last day on the page Sales tax, and enter it for the one that stays. The merge works from the day after the last day.',
   fixedAsset:

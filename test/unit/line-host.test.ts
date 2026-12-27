@@ -65,6 +65,7 @@ import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/
 import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/report-chart.js';
 import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/src/monthly-books.js';
+import { OWN_COMPANY_BILLS_OPERATION_READER } from '../../packages/canonical-model/src/own-company-bills.js';
 import {
   CREDIT_LIMIT_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
@@ -400,6 +401,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CLOCK_START_OPERATION_READER,
     // LINES-FOLLOW-1.
     LINES_FOLLOW_OPERATION_READER,
+    OWN_COMPANY_BILLS_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

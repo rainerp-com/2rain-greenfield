@@ -275,6 +275,7 @@ export const reachabilityProducers = [
     'test/unit/link-later.test.ts',
     'test/unit/facts-of-dates-count.test.ts',
     'test/unit/shop-several.test.ts',
+    'test/unit/own-company-bills.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -355,6 +356,7 @@ export const reachabilityProducers = [
     'test/unit/link-later-counted.test.ts',
     'test/unit/rent-stops-customize.test.ts',
     'test/unit/batch-279-named-work.test.ts',
+    'test/unit/declare-own-company-bills-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
