@@ -242,6 +242,50 @@ test(
       );
 
       await t.test(
+        'a long press stops in time, and the same yes goes on: each row is done once',
+        async () => {
+          const ids = [
+            await draft('Long 1', '1', today()),
+            await draft('Long 2', '2', today()),
+            await draft('Long 3', '3', today()),
+          ];
+          const read = await w.visit(page, {
+            tickButton: 'Issue them',
+            ...(await tick(...ids)),
+          });
+          const before = await w.entries();
+          // Each look at the clock is fifteen seconds later.
+          const real = performance.now.bind(performance);
+          let looks = 0;
+          const slow = t.mock.method(
+            performance,
+            'now',
+            () => real() + 15_000 * looks++,
+          );
+          let part: Page;
+          try {
+            part = await press(read);
+          } finally {
+            slow.mock.restore();
+          }
+          assert.match(part.text, /Done: [12] rows?, CAD/u);
+          assert.match(part.text, /Not done yet: [12] rows?/u);
+          const made = (await w.entries()) - before;
+          assert.ok(made > 0 && made < 3, String(made));
+          const rest = await press(part);
+          assert.match(
+            rest.text,
+            new RegExp(`Done: ${String(3 - made)} rows?, CAD`, 'u'),
+          );
+          assert.doesNotMatch(rest.text, /Not done yet/u);
+          assert.equal((await w.entries()) - before, 3);
+          // The first form again: nothing is done a second time.
+          assert.match((await press(read)).text, /this form did it before/u);
+          assert.equal((await w.entries()) - before, 3);
+        },
+      );
+
+      await t.test(
         'the button changed between reading and pressing: nothing is done',
         async () => {
           const id = await draft('T', '10', today());

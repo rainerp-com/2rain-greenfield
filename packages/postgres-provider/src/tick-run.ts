@@ -127,6 +127,9 @@ export type TickOutcome =
       /** `each`: a wait ran out or an answer was lost. Only the same yes under
        * the same key finds out; it is done once at most. */
       readonly unknown: readonly string[];
+      /** `each`: not begun, because one answer of the server may not last longer.
+       * The same yes under the same key goes on with them. */
+      readonly waiting: readonly string[];
     }
   /** `all`: the same, of all rows. */
   | { readonly status: 'unknown' }
@@ -137,6 +140,10 @@ export type TickOutcome =
     }
   | { readonly status: 'changed' }
   | Exclude<TickReview, { readonly status: 'ready' }>;
+
+/** How long one press of `each` begins another row. A row that is begun has the
+ * time of a press of its own; the first one is always begun. */
+const EACH_GOES_ON_FOR = 20_000;
 
 /** Everything a person read of one result, but not what no one can know
  * before: the moment, and the numbers the press gives. */
@@ -846,6 +853,7 @@ export function tickRun(
             changed: [],
             before: [],
             unknown: [],
+            waiting: [],
           };
         } catch (error) {
           // The same form sent twice at one moment: the first one stands.
@@ -870,6 +878,9 @@ export function tickRun(
     const changed: string[] = [];
     const before: string[] = [];
     const unknown: string[] = [];
+    const waiting: string[] = [];
+    const began = performance.now();
+    let begun = false;
     const byItself = engineRow(action);
     const stands = async (row: TickPressed) =>
       (await did({ ...request, rows: [row] }, key)).rows.size > 0;
@@ -916,6 +927,11 @@ export function tickRun(
         refused.push(wait);
         continue;
       }
+      if (begun && performance.now() - began > EACH_GOES_ON_FOR) {
+        waiting.push(recordId);
+        continue;
+      }
+      begun = true;
       try {
         if (byItself) {
           done.push(await engineRun(row));
@@ -951,6 +967,7 @@ export function tickRun(
       changed,
       before,
       unknown,
+      waiting,
     };
   };
 

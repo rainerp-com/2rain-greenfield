@@ -16,6 +16,16 @@
           "file": "test/postgres/ticked-rows.test.ts",
           "name": "an answer that got lost: not known yet; to look does nothing, the same yes does it once; a right that went away since still tells what was done",
           "expected": "200 !== 409|409 !== 200|did not match"
+        },
+        {
+          "file": "test/postgres/ticked-rows.test.ts",
+          "name": "two of three can be issued: both are, each with its own entry; the third is named and stays a draft",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/ticked-rows.test.ts",
+          "name": "a long press stops in time, and the same yes goes on: each row is done once",
+          "expected": "did not match"
         }
       ]
     },
@@ -83,7 +93,7 @@
         {
           "file": "test/unit/ticked-button-customize.test.ts",
           "name": "it is closed where people sign in, by its place and by its runner",
-          "expected": "tickedRows|true"
+          "expected": "is open where people sign in"
         }
       ]
     }

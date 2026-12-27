@@ -924,13 +924,16 @@ export async function tickPages(
         ),
       ),
     );
+  /** The same yes of these rows, under the same key. */
+  const sameYes = (rowsOf: readonly TickPressed[], buttons: string) =>
+    `<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, key)}${hidden(DIGEST, digest)}${rowsOf.map((row) => `${box(row)}${row.digest ? hidden(`${SEEN}${row.recordId}`, row.digest) : ''}`).join('')}${echoed.join('')}<p>${buttons}</p></form>`;
   /** Nobody knows yet whether it was done: the same yes, under the same key. To
    * look comes first; to press again does it, if it was not done. */
   const notKnown = (rowsOf: readonly TickPressed[], lines: string[] = []) =>
     host.shell(
       `${heading(action.button)}${lines.length ? panel('What was done', listed(lines), 'status') : ''}${panel(
         'Not known yet',
-        `<p data-tick-unknown>It is not known yet whether this was done: somebody else is working on the same records, or the answer got lost. However often you press, it is done once at most.</p>${rowsOf.length < pressed.length ? listed(rowsOf.map((row) => rowLink(row.recordId))) : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, key)}${hidden(DIGEST, digest)}${rowsOf.map((row) => `${box(row)}${row.digest ? hidden(`${SEEN}${row.recordId}`, row.digest) : ''}`).join('')}${echoed.join('')}<p><button class="primary-action" type="submit" name="${STEP}" value="look">Look again</button> <button class="secondary-action" type="submit" name="${STEP}" value="press">Press again: it is done if it was not</button></p></form>`,
+        `<p data-tick-unknown>It is not known yet whether this was done: somebody else is working on the same records, or the answer got lost. However often you press, it is done once at most.</p>${rowsOf.length < pressed.length ? listed(rowsOf.map((row) => rowLink(row.recordId))) : ''}${sameYes(rowsOf, `<button class="primary-action" type="submit" name="${STEP}" value="look">Look again</button> <button class="secondary-action" type="submit" name="${STEP}" value="press">Press again: it is done if it was not</button>`)}`,
         'alert',
       )}${back}`,
       409,
@@ -1050,15 +1053,27 @@ export async function tickPages(
       const open = pressed.filter((row) =>
         outcome.unknown.includes(row.recordId),
       );
+      const waiting = pressed.filter((row) =>
+        outcome.waiting.includes(row.recordId),
+      );
+      const changedLines = again.map(
+        ({ recordId }) =>
+          `<strong>${rowLink(recordId)}:</strong> what would happen changed since you read it. It was not done.`,
+      );
+      // What waits is among them: to press again does it as well.
       if (open.length)
-        return notKnown(open, [
-          ...lines,
-          ...not,
-          ...again.map(
-            ({ recordId }) =>
-              `<strong>${rowLink(recordId)}:</strong> what would happen changed since you read it. It was not done.`,
-          ),
-        ]);
+        return notKnown(
+          [...open, ...waiting],
+          [...lines, ...not, ...changedLines],
+        );
+      if (waiting.length)
+        return host.shell(
+          `${heading(action.button)}${done}${not.length || again.length ? panel('Not done', listed([...not, ...changedLines]), 'alert') : ''}${panel(
+            `Not done yet: ${rowsWord(waiting.length)}`,
+            `<p>It takes longer than one press may last. Your yes stands for these as well; what is done stays done.</p>${listed(waiting.map((row) => rowLink(row.recordId)))}${sameYes(waiting, `<button class="primary-action" type="submit" name="${STEP}" value="press">${h(`Go on with ${rowsWord(waiting.length)}`)}</button>`)}`,
+            'alert',
+          )}${back}`,
+        );
       if (!again.length)
         return host.shell(`${heading(action.button)}${done}${notDone}${back}`);
       // What stands on the page of the rows that are read again.

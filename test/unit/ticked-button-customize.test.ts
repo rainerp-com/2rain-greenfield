@@ -349,6 +349,7 @@ test('it is closed where people sign in, by its place and by its runner', () => 
     STAFF_PARTS_CLOSED.untilOwnReview.addPopupActionRevision!.includes(
       'kind=tickedRows',
     ),
+    'a button over ticked rows is open where people sign in',
   );
   // Whoever adds one has it reviewed first; the runner there cannot pay.
   assert.match(

@@ -398,7 +398,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/tick-actions.ts': {
     '<button class="primary-action bulk-ready" type="submit" name="${TICK_BUT': 1,
     '<button class="primary-action" type="submit" name="${STEP}" value="look"': 1,
-    '<button class="primary-action" type="submit" name="${STEP}" value="press': 1,
+    '<button class="primary-action" type="submit" name="${STEP}" value="press': 2,
     '<button class="secondary-action" type="submit" name="${STEP}" value="ope': 1,
     '<button class="secondary-action" type="submit" name="${STEP}" value="pre': 1,
     '<button class="primary-action" type="submit" name="${STEP}" value="revie': 1,
