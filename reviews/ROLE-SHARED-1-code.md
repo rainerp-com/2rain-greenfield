@@ -1,3 +1,28 @@
+Verdict: ACCEPT
+815bfd2cfd18c90d2157b3f89cfc0bfef77e3f8d
+
+Second read, 27 December: the cures only, 203685704..815bfd2cf. Read, not run. Both blocking points are cured. Tick B (due costs and bank match) may join batch 281. **One thing is owed before the join: the record was not changed and still describes the removed page** (last section).
+
+**1. The hand-made page is gone.** Page, button, address, gateway, both SQL functions that served only it, and its entry in the list of allowed pages are out; `app-server.ts` is again as on the base. Nothing in `apps` or `packages` names them.
+- *Tick A is offered nowhere.* It is not in the list Customize draws from, not in the assistant's text, in no starter, and `staff open-kinds` knows no name for it. Sent all the same, `RoleChoicesSchema` refuses it, so no design can carry it. In the sign-in's database it still waits for `rolePartiesAdd`, which nothing can open.
+- *Its wall stands and is tested as before.* The tests now press through the gateway instead of the page: adding, fields, kinds, the other company, the address, the email field, two connections, taken off. The tests of the page itself (same name, number taken, choice of company) went with it and belong to ROLE-SHARED-2.
+- *Controls:* 22. The 20 old ones still remove the same lines; three name the new wording or one more test they turn red. Two are new, one for each cure. I checked all 22: each text to change stands exactly once in its file, and each test it names exists.
+
+**2. Nothing due: cured in the database.** `'spreads'` is empty for who gets through by the tick alone; the owner reads it as before. Tested both ways: after January's 120.00 Priya gets 0 bills and Nora 1; with a cost that begins in 2098 Priya reads "No month is due to be booked now" and no 1440, on the real page. The hint how to end a cost early is gone for her too.
+
+**3. Joining notes.** Still true: 0365 and 0375 are the texts to add to, the provisional numbers, the import, ROLE-LINE-1, SOLE-GIVER-1, `party_of_one_company`. Changed by the cure:
+- CLOSED-WORDS-1 asks only `prepares_month`; nobody can hold `adds_parties`.
+- Keep the row `rolePartiesAdd` in 0375's text and the `adds_parties` row in 0365's: the first keeps tick A shut in the database, the tests of the wall need the second.
+- Do not add `addParties` to `ROLE_CHOICES`, `ROLE_CHOICE_ORDER` or `STAFF_PARTS_OPENABLE` while merging the lists of the other role pieces.
+
+**Owed in the record before the join (words only, no new read):** it still lists `role-party-press.ts` and `?roleContact=`, says "closed under two names", counts 20 controls, tells the installer to open `rolePartiesAdd` (that command is now refused) and the owner to add Ruben Oak on the page. It does not say why tick A is closed, nor what ran on this head.
+
+**For ROLE-SHARED-2:** `askRolePress` in the general writer still looks for `party_role_kind`, and the gateway for `addParties` by name. Nobody can reach either today; they go when the ordinary form is pressed by a tick.
+
+---
+
+# First read, 203685704: REVISE (kept as it was)
+
 Verdict: REVISE
 203685704961e55e18615ba9217707e969cf70bd
 
