@@ -49,7 +49,12 @@
         {
           "file": "test/integration/workflow-flow.test.ts",
           "name": "an act that cannot be a prepared press is refused when it is drafted, and says why",
-          "expected": "did not match the regular expression /needs an approval/"
+          "expected": "needs an approval"
+        },
+        {
+          "file": "test/integration/workflow-flow.test.ts",
+          "name": "an approval put on an act later lets the workflow rest, and stops no change of the company",
+          "expected": "rests from now on"
         }
       ]
     },
