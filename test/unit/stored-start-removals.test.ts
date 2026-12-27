@@ -19,8 +19,10 @@ import {
   applyCustomizationPatches,
   customizationTargets,
   draftBookingClass,
+  draftBookingStates,
   draftResourceBlock,
   draftResourceEligibility,
+  CustomizationPatchSchema,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { predecessorOf } from '../../packages/customization/src/report-revision.js';
@@ -332,3 +334,161 @@ test('a later revision of a view, a report or an arrangement stands in for the o
   }
   assert.ok(seen.length >= 10, seen.join());
 });
+
+// What stands on what is taken off (code review, point 1).
+const own = (local: string) => 'northstar.app:' + local;
+const typeId = own('entity.custom_equipment_type');
+const orderId = own('entity.custom_rental_order');
+const named = (label: string, fields: Row[] = []) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields: [
+    { label: 'Name', type: 'text', required: true },
+    { label: 'Zone', type: 'text' },
+    ...fields,
+  ],
+});
+const classes = (design: Row) =>
+  customizationTargets(normalizeApplicationPackage(design)).bookingClasses!;
+const classOff = (design: Row) =>
+  draftBookingClass(classes(design), {
+    kind: 'declareBookingClass',
+    bookingClass: { action: 'retire', classEntity: typeId },
+  });
+/** Units reserved by their type on an order that has stages. */
+const reservedByType = () =>
+  grown(
+    [
+      named('Equipment type'),
+      named('Equipment', [
+        {
+          label: 'Status',
+          type: 'choice',
+          required: true,
+          options: ['Ready', 'Down'],
+        },
+      ]),
+      named('Rental order'),
+      {
+        kind: 'declareLifecycle',
+        entity: orderId,
+        initial: 'Quote',
+        states: [{ label: 'Quote' }, { label: 'Reserved' }],
+        transitions: [
+          { label: 'Reserve', from: 'Quote', to: 'Reserved' },
+          { label: 'Reopen', from: 'Reserved', to: 'Quote' },
+        ],
+      },
+    ],
+    (design) =>
+      draftBookingClass(classes(design), {
+        kind: 'declareBookingClass',
+        bookingClass: {
+          action: 'declare',
+          resource: { entityId: typeId },
+          member: { entityId: equipmentId },
+          owner: { entityId: orderId },
+        },
+      }),
+  );
+const stages = (design: Row) =>
+  customizationTargets(design as never).bookingStates!;
+const reserved = (design: Row) =>
+  stages(design).find(({ ownerEntity }) => ownerEntity === orderId)!.slotId;
+const limit = (bookingStates: Row) => (design: Row) =>
+  draftBookingStates(stages(design), {
+    kind: 'limitBookingStates',
+    bookingStates: { ...bookingStates, slotId: reserved(design) },
+  })[0];
+/** Each kind that can be taken off again: written on the class, taken off. */
+const onTheClass: Record<
+  string,
+  readonly [
+    on: (design: Row) => unknown,
+    off: (design: Row) => unknown,
+    said: RegExp,
+  ]
+> = {
+  declareResourceBlock: [
+    block(bookingRuleDrafts.RB01),
+    noBlock,
+    /^The booking of Equipment type carries the rule that blocks Equipment\. Remove that rule first/u,
+  ],
+  limitBookingStates: [
+    limit({ action: 'limit', states: ['Reserved'] }),
+    limit({ action: 'open' }),
+    /still stands on what this change takes off\. Take that off first\.$/u,
+  ],
+};
+/** Kinds that can be taken off and never write on what another one made. */
+const writesNothingOnAnother = [
+  // Its own Hold only, and a class offers none (asked below).
+  'declareResourceEligibility',
+  'declareBookableResource',
+  'declareBookingClass',
+  'declareBookingSet',
+];
+
+test('every kind that can be taken off is asked what it writes on another, and what it drops whole', () => {
+  const removable: string[] = [];
+  const drops: string[] = [];
+  for (const [kind, example] of Object.entries<ReplayCase>(changeKindCases)) {
+    const change = example.change as Row;
+    const removal = {
+      ...change,
+      choices: null,
+      // A set is taken off as the revision after the one it names.
+      ...('predecessor' in change && { predecessor: change.setRevision }),
+    };
+    if (!change.choices || !CustomizationPatchSchema.safeParse(removal).success)
+      continue;
+    removable.push(kind);
+    const chain = recordedChanges([...(example.prefix ?? []), change, removal]);
+    const from = example.source ?? base;
+    const [before, after] = [chain.slice(0, -1), chain].map((changes) => {
+      const made = applyCustomizationPatches(from, changes);
+      assert.ok(made.status === 'applied', `${kind}: ${JSON.stringify(made)}`);
+      return new Set(
+        (made.authored.operations as Row[]).map(
+          ({ operationId }) => operationId,
+        ),
+      );
+    });
+    if ([...before!].some((one) => !after!.has(one))) drops.push(kind);
+  }
+  assert.deepEqual(
+    removable.sort(),
+    [...Object.keys(onTheClass), ...writesNothingOnAnother].sort(),
+  );
+  assert.deepEqual(rules(designOf(reservedByType())).eligibility, []);
+  // Another kind that drops parts whole needs its own chain below.
+  assert.deepEqual(drops, ['declareBookingClass']);
+});
+
+for (const [kind, [on, off, said]] of Object.entries(onTheClass))
+  test(`a class is not taken off while a later change stands on it: ${kind}`, () => {
+    const chain = grown(reservedByType(), on);
+    const both = (last: unknown) => {
+      const changes = recordedChanges([...chain, last]);
+      return [
+        appliedToStored(normalizeApplicationPackage(designOf(chain)), changes),
+        applyCustomizationPatches(base, changes),
+      ] as const;
+    };
+    const [stored, whole] = both(classOff(designOf(chain)));
+    assert.ok(
+      stored.status === 'refused',
+      'the class was taken off with what stands on it',
+    );
+    assert.match(stored.message, said);
+    assert.equal(whole.status, 'refused');
+    // That first and then the class: in two changes, and in one.
+    const design = designOf(chain);
+    assertSameBothWays(kind, base, grown(chain, off, classOff));
+    assertSameBothWays(
+      kind,
+      base,
+      grown(chain, () => set(off(design), classOff(design))),
+    );
+  });

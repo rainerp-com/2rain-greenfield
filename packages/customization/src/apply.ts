@@ -17,7 +17,7 @@ import {
   undecidedSteps,
 } from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
-import { retiredBookingClasses } from './booking-class.js';
+import { openedClassLimits, retiredBookingClasses } from './booking-class.js';
 import { retiredBookableResources } from './booking-slot.js';
 import { supersededReports } from './report-revision.js';
 import {
@@ -28,6 +28,7 @@ import {
 import { historicalLayout, type LayoutReplay } from './layout-revision.js';
 import {
   copyPlainData,
+  normalizeApplicationPackage,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
 import type {
@@ -343,14 +344,28 @@ export function applyCustomizationPatches(
           patchIndex: index,
           ...memberOf(change, memberIndex),
         });
-      if (standing !== undefined && JSON.stringify(authored) === standing)
-        return Object.freeze({
-          status: 'refused' as const,
-          code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
-          message: removalSentence,
-          patchIndex: index,
-          ...memberOf(change, memberIndex),
-        });
+      if (standing !== undefined) {
+        const problem =
+          JSON.stringify(authored) === standing
+            ? removalSentence
+            : stillStands(
+                JSON.parse(standing) as Json,
+                authored,
+                patch as never,
+                previous,
+              );
+        if (problem)
+          return Object.freeze({
+            status: 'refused' as const,
+            code:
+              problem === removalSentence
+                ? ('CUSTOMIZE_TARGET_NOT_FOUND' as const)
+                : ('CUSTOMIZE_BOOKING_RULE_CONFLICT' as const),
+            message: problem,
+            patchIndex: index,
+            ...memberOf(change, memberIndex),
+          });
+      }
       const undecided =
         askedBefore &&
         isBookingRule(effectivePatch) &&
@@ -436,6 +451,10 @@ export function applyCustomizationPatches(
         origins,
         checkLinksOnLastChange,
         recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
       );
     const waiting = waits.find(
       (one) => !waitedBefore?.some((before) => before.rule === one.rule),
@@ -457,6 +476,10 @@ export function applyCustomizationPatches(
         origins,
         checkLinksOnLastChange,
         recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
       );
     const skips = unposted.find(
       (one) => !unpostedBefore?.some((before) => before.key === one.key),
@@ -500,6 +523,10 @@ export function applyCustomizationPatches(
         origins,
         checkLinksOnLastChange,
         recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
       );
     if (shown)
       return Object.freeze({
@@ -573,7 +600,7 @@ const REMOVALS: Readonly<
       | 'takesOff'
       /** The later revision stands in its place; only its checks are passed. */
       | 'replaces'
-      /** The declaration writes nothing into the design. */
+      /** It left nothing in the design. */
       | 'wroteNothing'
     >
   >
@@ -591,9 +618,124 @@ const REMOVALS: Readonly<
   addTimelineViewRevision: 'replaces',
   addWorkPlan: 'replaces',
   declareBookableResource: 'wroteNothing',
+  // Opened again before the class of its role is taken off.
+  limitBookingStates: 'wroteNothing',
 });
 const removalSentence =
   'This would take off something that stands in your live design, and the change does not take it out. Nothing was changed.';
+
+/** What a removal can drop whole, each with its own ID. */
+const DROPPED = {
+  operations: 'operationId',
+  queries: 'queryId',
+  permissions: 'permissionId',
+  surfaces: 'surfaceId',
+  fields: 'fieldId',
+  relations: 'relationId',
+} as const;
+
+/**
+ * WRITTEN-AT-APPLY-1 (code review, point 1): a removal never takes with it
+ * what a LATER change wrote on the same thing: a rule that blocks a unit, a
+ * condition, a limit to a stage. No list of kinds: the declaration is made
+ * again on the design without it, and whatever is dropped may say no more
+ * than that gives. Our own words may differ: they may be older ones.
+ * Where the whole chain is made again, the later change finds nothing to
+ * stand on and refuses by itself.
+ */
+function stillStands(
+  before: Json,
+  after: Json,
+  removal: SingleCustomizationPatch & { readonly choices: null },
+  previous: readonly SingleCustomizationPatch[],
+): string | null {
+  const gone = Object.entries(DROPPED).flatMap(([table, key]) => {
+    const left = new Set(list(after, table).map((row) => row[key]));
+    return list(before, table)
+      .filter((row) => !left.has(row[key]))
+      .map((row) => ({ table, key, id: String(row[key]) }));
+  });
+  if (!gone.length) return null;
+  const at = previous.findLastIndex(
+    (patch) =>
+      'choices' in patch && patch.choices && declares(patch, removal as Json),
+  );
+  const again = structuredClone(after);
+  if (at < 0 || applyOne(again, previous[at]!, previous.slice(0, at)))
+    return removalSentence;
+  const [stood, written] = [before, again].map((design) => {
+    const normalized = normalizeApplicationPackage(design) as unknown as Json;
+    return new Map(
+      gone.map(({ table, key, id }) => [
+        id,
+        list(normalized, table).find((row) => row[key] === id),
+      ]),
+    );
+  });
+  const changed = gone.filter(({ id }) =>
+    saysMore(stood!.get(id), written!.get(id)),
+  );
+  if (!changed.length) return null;
+  // Whose it is: the last change since that names the thing, or its role.
+  const names = changed.flatMap(({ id }) => {
+    const slot = (stood!.get(id)?.booking as Json | undefined)?.slotId;
+    return [id, ...(slot ? [slot] : [])].map((name) => JSON.stringify(name));
+  });
+  const since = previous.slice(at + 1);
+  const by = since.findLast(
+    (patch, index) =>
+      names.some((name) => JSON.stringify(patch).includes(name)) &&
+      !(
+        'choices' in patch &&
+        (!patch.choices ||
+          since
+            .slice(index + 1)
+            .some(
+              (later) =>
+                'choices' in later &&
+                !later.choices &&
+                declares(patch, later as Json),
+            ))
+      ),
+  );
+  if (!by) return removalSentence;
+  if (by.kind === 'declareResourceBlock' && by.choices) {
+    const label = (entity: string) =>
+      String(
+        list(before, 'entities').find((row) => row.entityId === entity)
+          ?.label ?? entity,
+      );
+    return `The booking of ${label(by.choices.anchors[0]!.resourceEntity)} carries the rule that blocks ${label(by.targetId)}. Remove that rule first, then remove the booking.`;
+  }
+  return `“${changeMemberTitle(by)}” still stands on what this change takes off. Take that off first.`;
+}
+
+/** Whether a change is the one a removal names: the same kind and target. */
+const declares = (patch: SingleCustomizationPatch, removal: Json): boolean =>
+  Object.entries(removal).every(
+    ([key, value]) =>
+      key === 'choices' ||
+      JSON.stringify(value) === JSON.stringify((patch as Json)[key]),
+  );
+
+/** Whether a part says something the other does not; words are not asked. */
+function saysMore(stood: unknown, written: unknown): boolean {
+  if (stood === undefined || stood === null) return false;
+  if (typeof stood !== 'object')
+    return typeof stood === 'string' && !/^[^\s:]+:[^\s:]+$/u.test(stood)
+      ? typeof written !== 'string'
+      : stood !== written;
+  if (typeof written !== 'object' || written === null) return true;
+  if (Array.isArray(stood))
+    return (
+      !Array.isArray(written) ||
+      stood.length > written.length ||
+      stood.some((value, index) => saysMore(value, written[index]))
+    );
+  return Object.entries(stood).some(([key, value]) =>
+    saysMore(value, (written as Json)[key]),
+  );
+}
 
 /** The kinds of the held changes that the new one passes over from now on. */
 function takenOff(
@@ -766,7 +908,10 @@ export function applyOne(
       return addBookingSlotTasks(authored, patch, previous);
     case 'limitBookingStates': {
       // BOOKING-SLOT-UI slice 3 (§3.6): the role's state limit.
+      if (identityOnly && patch.choices) return null;
       const problem = applyBookingStates(authored, patch, previous);
+      // Opened, and its class taken off since: made again, neither is there.
+      if (identityOnly && problem?.cause === 'slotUnknown') return null;
       return problem
         ? refusal(
             'CUSTOMIZE_BOOKING_STATES_CONFLICT',
@@ -864,6 +1009,7 @@ function chainDecisions(
   const retiredRules = retiredBookingRules(patches);
   const retiredClasses = retiredBookingClasses(patches);
   const retiredResources = retiredBookableResources(patches);
+  const openedLimits = openedClassLimits(patches, retiredClasses);
   return patches.map((change, index) =>
     (change.kind === 'changeSet' ? change.patches : [change]).map(
       (patch): MemberDecision => {
@@ -885,7 +1031,8 @@ function chainDecisions(
           (isBookingRule(patch) && retiredRules.has(patch)) ||
           (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)) ||
           (patch.kind === 'declareBookableResource' &&
-            retiredResources.has(patch));
+            retiredResources.has(patch)) ||
+          openedLimits.has(patch);
         return check ? { check, identityOnly } : { identityOnly };
       },
     ),

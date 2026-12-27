@@ -7864,6 +7864,33 @@ export class PostgresCustomizationService {
     releaseId: MintedUuid,
     beforeFence?: string | null,
   ): Promise<ReleaseState> {
+    const state = await this.#recordedState(context, releaseId, beforeFence);
+    const { upgrade } = state;
+    if (!upgrade) return state;
+    // WRITTEN-AT-APPLY-1 (tamper review): an approval copies its list from the
+    // upgrade's own row, and the ERP's login may write such rows. So the list
+    // is held against the changes the company really had when it was upgraded.
+    const source = await this.#state(
+      context,
+      upgrade.sourceReleaseId,
+      state.upgradeFence,
+    );
+    if (
+      canonicalize(source.chain.map((record) => record.patchId)) !==
+      canonicalize(upgrade.patchIds)
+    )
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'the live upgrade does not carry the changes of the design it came from',
+      );
+    return state;
+  }
+
+  async #recordedState(
+    context: TrustedRequestContext,
+    releaseId: MintedUuid,
+    beforeFence?: string | null,
+  ): Promise<ReleaseState> {
     return withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,

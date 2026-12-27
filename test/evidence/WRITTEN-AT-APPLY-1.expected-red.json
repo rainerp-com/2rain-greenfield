@@ -132,8 +132,8 @@
       "name": "a-removal-without-effect-is-refused",
       "file": "packages/customization/src/apply.ts",
       "claim": "A removal that takes nothing off is refused: said to be done, it would leave a rule or a right standing that the owner believes gone.",
-      "original": "      if (standing !== undefined && JSON.stringify(authored) === standing)\n",
-      "replacement": "      if (standing === '')\n",
+      "original": "          JSON.stringify(authored) === standing\n            ? removalSentence\n",
+      "replacement": "          JSON.stringify(authored) === standing\n            ? null\n",
       "test": {
         "files": ["test/unit/stored-start-removals.test.ts"],
         "namePattern": "a removal that takes nothing off"
@@ -161,6 +161,42 @@
           "file": "test/postgres/written-at-apply-signed.test.ts",
           "name": "a change people signed before the migration goes on when it is what they signed, and waits when it is not",
           "expected": "an altered change was taken for the one people signed"
+        }
+      ]
+    },
+    {
+      "name": "what-is-live-names-the-changes-it-came-from",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "The live upgrade carries every change of the design it came from: its approval copies the list from a row the ERP's login may write, so a list that lost a narrowed right would give it back at the next platform upgrade.",
+      "original": "      canonicalize(source.chain.map((record) => record.patchId)) !==\n      canonicalize(upgrade.patchIds)\n",
+      "replacement": "      source.chain.length < 0\n",
+      "test": {
+        "files": ["test/postgres/written-at-apply-upgrade.test.ts"],
+        "namePattern": "a company with our older words"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/written-at-apply-upgrade.test.ts",
+          "name": "a company with our older words takes the platform upgrade, reads the newer ones, and saves again after it",
+          "expected": "the narrowed right was lost from the history behind the upgrade"
+        }
+      ]
+    },
+    {
+      "name": "a-class-is-not-taken-off-with-its-block",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "A reservable class is not taken off while a rule that blocks its units stands on it: the rule would go with it, and a unit in repair could be booked.",
+      "original": "            : stillStands(\n",
+      "replacement": "            : ((..._asked: unknown[]): string | null => null)(\n",
+      "test": {
+        "files": ["test/unit/stored-start-removals.test.ts"],
+        "namePattern": "stands on it: declareResourceBlock"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-start-removals.test.ts",
+          "name": "a class is not taken off while a later change stands on it: declareResourceBlock",
+          "expected": "the class was taken off with what stands on it"
         }
       ]
     }

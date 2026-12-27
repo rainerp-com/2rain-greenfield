@@ -11,6 +11,7 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
+import { plantTwin } from '../helpers/planted-upgrade.js';
 import { beforeApprovedChanges } from '../helpers/before-approved-changes.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { olderWords } from '../helpers/older-words.js';
@@ -52,7 +53,6 @@ test(
           sandboxLaunch: olderWords,
         });
         const published: string[] = [];
-        let waiting: string;
         try {
           for (const change of [
             recordType('Crane'),
@@ -79,7 +79,6 @@ test(
             'declarativeEditor',
           );
           assert.ok(draft.status === 'drafted', JSON.stringify(draft));
-          waiting = draft.releaseId;
         } finally {
           await older.close();
           await first.close();
@@ -123,25 +122,15 @@ test(
           assert.ok(found.status === 'drafted');
           assert.equal(found.upgradeId, prepared.upgradeId);
 
-          // A row the ERP's login may write: an upgrade that leaves out the
-          // narrowed right. Its list is not the live design's.
-          const { rows: forged } = await pool.query<{ upgrade_id: string }>(
-            `WITH body AS (
-               SELECT u.*, gen_random_uuid() AS id, r.release_id, r.app_package_revision_id AS revision,
-                      jsonb_build_object('version','northstar.customization-upgrade/v1','sourceReleaseId',u.source_release_id,
-                        'baseReleaseId',u.base_release_id,'candidateReleaseId',r.release_id,
-                        'candidateRevisionId',r.app_package_revision_id,'patchIds',jsonb_build_array($2::text)) AS says
-                 FROM platform.customization_upgrades u, platform.tenant_releases r
-                WHERE u.upgrade_id = $1 AND r.release_id = $3)
-             INSERT INTO platform.customization_upgrades (tenant_id, environment_id, upgrade_id, source_release_id,
-               base_release_id, candidate_release_id, candidate_revision_id, payload, payload_digest, authored_by, compiler_acknowledgement)
-             SELECT tenant_id, environment_id, id, source_release_id, base_release_id, release_id, revision,
-                    convert_to(says::text,'UTF8'), encode(sha256(convert_to(says::text,'UTF8')),'hex'), authored_by, compiler_acknowledgement
-               FROM body RETURNING upgrade_id`,
-            [prepared.upgradeId, published[0], waiting],
+          // Rows the ERP's login may write: a twin of this upgrade, with the
+          // right result and a list that leaves out the narrowed right.
+          const twin = await plantTwin(
+            pool,
+            prepared.upgradeId,
+            published.slice(0, 1),
           );
           await assert.rejects(
-            service.approve(forged[0]!.upgrade_id),
+            service.approve(twin.upgradeId),
             {
               code: 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
               message: /patch chain differs from its source release/u,
@@ -149,8 +138,22 @@ test(
             'an upgrade that leaves out a narrowed right was approved',
           );
 
+          // The person signs the right one and the approval names the twin:
+          // the same design goes live, and no later change is built on it.
+          await twin.standBack();
           await service.approve(prepared.upgradeId);
-          await service.activate(prepared.upgradeId);
+          await twin.nameInApproval(twin.upgradeId, published.slice(0, 1));
+          await service.activate(twin.upgradeId);
+          await assert.rejects(
+            service.draft(recordType('Crate'), 'declarativeEditor'),
+            {
+              code: 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+              message: /does not carry the changes of the design it came from/u,
+            },
+            'the narrowed right was lost from the history behind the upgrade',
+          );
+          await twin.nameInApproval(prepared.upgradeId, published);
+          await twin.takeAway();
           const upgraded = await liveDesign();
           assert.ok(upgraded.includes('"label":"Custom"'));
           assert.ok(!upgraded.includes('Own records'));

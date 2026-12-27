@@ -108,17 +108,15 @@ function draftProfile(input: {
 
 /**
  * WRITTEN-AT-APPLY-1: asked at every start, here in the isolated worker: the
- * design the change is applied to is the stored one, to the byte.
+ * design the change is applied to is the stored one, to the byte. Null: not.
  */
-function startOf(stored: Uint8Array): Readonly<Record<string, unknown>> {
+function startOf(stored: Uint8Array): Readonly<Record<string, unknown>> | null {
   const authored = authoredOfStored(stored);
-  if (
-    !Buffer.from(
-      canonicalizeNormalized(normalizeApplicationPackage(authored)),
-    ).equals(stored)
-  )
-    throw new TypeError('the stored design does not convert back to itself');
-  return authored;
+  return Buffer.from(
+    canonicalizeNormalized(normalizeApplicationPackage(authored)),
+  ).equals(stored)
+    ? authored
+    : null;
 }
 
 export function compileCustomizationCandidate(input: {
@@ -164,6 +162,13 @@ export function compileCustomizationCandidate(input: {
     input.base === 'tip'
       ? startOf(input.parent.normalizedDefinitionBytes)
       : input.base;
+  if (!base)
+    return Object.freeze({
+      diagnostics: [],
+      message:
+        'Your live design cannot be opened for a change: read back, it is not the design that was stored. Nothing was changed. Tell whoever runs your application.',
+      status: 'rejected' as const,
+    });
   const preview =
     input.changeSetPreview && !input.upgradeReplay && last?.kind === 'changeSet'
       ? changeSetPreviewBuilder(
