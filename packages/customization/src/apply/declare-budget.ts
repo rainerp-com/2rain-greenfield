@@ -3,6 +3,7 @@ import {
   companyBudgetProblem,
 } from '../../../canonical-model/src/company-budget.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { applyFileImport } from './declare-file-import.js';
 import {
   type Json,
   type Outcome,
@@ -55,5 +56,36 @@ export function applyBudget(
   const problem = companyBudgetProblem(authored, budget);
   if (problem) return refuse(problem.message);
   authored.companyBudget = budget;
-  return null;
+  return patch.page ? rowsPage(authored, budget) : null;
 }
+
+/** The page people paste a budget into: an entry of “Records from a file” like
+ * one a company makes itself, to rename, change or take off there. */
+const rowsPage = (
+  authored: Json,
+  budget: {
+    readonly entityId: string;
+    readonly accountFieldId: string;
+    readonly monthFieldId: string;
+    readonly amountFieldId: string;
+  },
+): Outcome | null =>
+  list({ fileImports: authored.fileImports ?? [] }, 'fileImports').some(
+    (one) => one.entityId === budget.entityId,
+  )
+    ? null
+    : applyFileImport(authored, {
+        kind: 'declareFileImport',
+        entity: budget.entityId,
+        take: true,
+        title: 'Paste rows',
+        columns: [
+          budget.accountFieldId,
+          budget.monthFieldId,
+          budget.amountFieldId,
+        ],
+        months: [budget.monthFieldId],
+        across: budget.monthFieldId,
+        same: [budget.accountFieldId, budget.monthFieldId],
+        ifSame: 'replace',
+      });

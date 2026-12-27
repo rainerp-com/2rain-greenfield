@@ -52,7 +52,6 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
-  renderBudgetPaste,
   renderGiveNumbers,
   renderLineMove,
   renderLinkChange,
@@ -78,7 +77,6 @@ import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
 import { LINK_CHANGE_PARAMETER } from './link-change.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
-import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -1782,39 +1780,6 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderTaxSettings(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // BUDGET-CHARTS-1: rows pasted into the budget, read and then added.
-    if (
-      gateways &&
-      url.searchParams.has(BUDGET_PASTE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) || !submission.budgetKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderBudgetPaste(view, url, gateways, submission),
       );
       writeHtml(
         response,

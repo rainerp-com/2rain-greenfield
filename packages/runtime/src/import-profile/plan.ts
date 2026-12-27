@@ -240,6 +240,17 @@ const DOLLARS: Readonly<Record<string, string>> = {
   NZ$: 'NZD',
 };
 
+/** Currencies written with a plain "$". */
+const DOLLAR_CODES: ReadonlySet<string> = new Set([
+  'CAD',
+  'USD',
+  'AUD',
+  'NZD',
+  'MXN',
+  'HKD',
+  'SGD',
+]);
+
 /**
  * The one reader of "which currencies does this text name", for cells,
  * headings and the labels of totals. Upper and lower case and separators do
@@ -377,6 +388,11 @@ function currencyReasons(
   }
   for (const code of currenciesNamed(cells[column]!))
     if (code !== stated) differs(code);
+  // "$" names no one currency, but it is no sign of the euro.
+  if (/(?:^|[^\p{L}])\$/u.test(cells[column]!) && !DOLLAR_CODES.has(stated))
+    reasons.push(
+      `"${shown(cells[column]!.trim())}" has a sign that does not belong to ${stated}. Amounts are never converted.`,
+    );
   return reasons;
 }
 

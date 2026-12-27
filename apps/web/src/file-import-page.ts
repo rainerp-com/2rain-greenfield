@@ -147,7 +147,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       }</section>`
     : '';
   if (!state || state.stage === 'file')
-    return `${heading}${problem(state?.problem)}${takenBack}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}${asked(page)}<label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to ${String(page.start?.most ?? 100)} rows, 64 columns and 256 KB. Nothing is saved until you say so.</p><button class="primary-action" type="submit">Read the file</button></form>${pasteForm(page, hidden)}${
+    return `${heading}${problem(state?.problem)}${takenBack}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}${asked(page)}<div class="composition-inputs"><label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label></div><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to ${String(page.start?.most ?? 100)} rows, 64 columns and 256 KB. Nothing is saved until you say so.</p><button class="primary-action" type="submit">Read the file</button></form>${pasteForm(page, hidden)}${
       earlier?.imports.length
         ? `<section class="panel" data-imports><h2>Brought in before</h2><table><thead><tr><th scope="col">File</th><th scope="col">When</th><th scope="col">Who</th><th scope="col">Records</th>${earlier.imports.some((one) => one.changed) ? '<th scope="col">Changed</th>' : ''}<th scope="col">Taken back</th>${earlier.mayReturn ? '<th scope="col"></th>' : ''}</tr></thead><tbody>${earlier.imports
             .map(
@@ -353,7 +353,7 @@ function asked(page: FileImportPage): string {
         `<label class="field">Currency of ${h(label)} <select name="currency:${h(column)}" required><option value="">Say the currency</option>${CURRENCIES.map((code) => `<option${code === saidCurrency?.[column] ? ' selected' : ''}>${code}</option>`).join('')}</select></label>`,
     )
     .join('');
-  return `<div class="form-grid">${start.columns ? money : ''}${totalsAsked(page)}</div>${start.totals.length ? '<p class="hint">Nothing is saved unless the rows add up to the total. Rows that are there already count too.</p>' : ''}`;
+  return `<div class="composition-inputs">${start.columns ? money : ''}${totalsAsked(page)}</div>${start.totals.length ? '<p class="hint">Nothing is saved unless the rows add up to the total. Rows that are there already count too.</p>' : ''}`;
 }
 /** Rows from the clipboard, or typed, for the same reading and the same yes. */
 function pasteForm(
@@ -367,9 +367,9 @@ function pasteForm(
     ? ` Or one column for each ${h(start.across)}, named by its heading.`
     : '';
   const typed = columns
-    ? `<details><summary>Or type a few rows</summary><div class="data-table-wrap"><table><thead><tr>${columns.map((label) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: TYPED_ROWS }, (_, row) => `<tr>${columns.map((label, at) => `<td><input name="cell:${String(row)}:${String(at)}" aria-label="${h(label)}, row ${String(row + 1)}" autocomplete="off"></td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`
+    ? `<details><summary>Or type a few rows</summary><div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((label) => `<th scope="col" role="columnheader">${h(label)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${Array.from({ length: TYPED_ROWS }, (_, row) => `<tr role="row">${columns.map((label, at) => `<td role="cell" data-column-label="${h(label)}"><input name="cell:${String(row)}:${String(at)}" aria-label="${h(label)}, row ${String(row + 1)}" autocomplete="off"></td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`
     : '';
-  return `<form class="panel" method="post" data-import-paste>${hidden('importAction', 'paste')}${asked(page)}<label class="field">Rows copied from a spreadsheet <textarea name="pasted" rows="8">${h(page.pasted ?? '')}</textarea></label><p>${columns ? `These columns, in this order: ${h(columns.join(', '))}; or any order with their headings.${ways}` : 'Copy the headings too: the first line names the columns.'}${start.same ? ` A row with the same ${h(start.same.columns.join(' and '))} as a record that is there ${start.same.then === 'replace' ? 'replaces what stands on it, after you have read both' : 'is not brought in a second time'}.` : ''} Nothing is saved until you say so.</p>${typed}<button class="primary-action" type="submit">Check the rows</button></form>`;
+  return `<form class="panel" method="post" data-import-paste>${hidden('importAction', 'paste')}${asked(page)}<div class="composition-inputs"><label>Rows copied from a spreadsheet <textarea name="pasted" rows="8">${h(page.pasted ?? '')}</textarea></label></div><p>${columns ? `These columns, in this order: ${h(columns.join(', '))}; or any order with their headings.${ways}` : 'Copy the headings too: the first line names the columns.'}${start.same ? ` A row with the same ${h(start.same.columns.join(' and '))} as a record that is there ${start.same.then === 'replace' ? 'replaces what stands on it, after you have read both' : 'is not brought in a second time'}.` : ''} Nothing is saved until you say so.</p>${typed}<button class="primary-action" type="submit">Check the rows</button></form>`;
 }
 
 /** A missing column as an ordinary new field: preview, draft, review. */

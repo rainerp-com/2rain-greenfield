@@ -1384,7 +1384,7 @@ export function recordFileImport(
           state: {
             ...companyOf(t),
             stage: 'file' as const,
-            problem: fileProblem(error),
+            problem: fileProblem(error, rowsAtOnce(t.part)),
           },
         };
       if (error instanceof FileReadBusy)
@@ -2103,13 +2103,13 @@ const rowReason = (code: string, message: string) =>
         ? 'This value is required.'
         : message || `The record could not be created (${code}).`;
 
-function fileProblem(error: RecordImportInputError): string {
+function fileProblem(error: RecordImportInputError, most: number): string {
   const at = error.row > 0 ? ` (row ${String(error.row + 1)})` : '';
   switch (error.code) {
     case 'import.fileTooLarge':
       return 'The file is larger than 256 KB. Split it and import each part.';
     case 'import.tooManyRecords':
-      return 'The file has more than 100 rows. Split it and import each part; a row already added is not added again.';
+      return `The file has more than ${String(most)} rows. Split it and import each part; a row already added is not added again.`;
     case 'import.tooManyColumns':
       return 'The file has more than 64 columns.';
     case 'import.cellTooLarge':

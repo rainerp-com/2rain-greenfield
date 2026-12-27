@@ -30,6 +30,9 @@ export const BudgetPatch = z.strictObject({
   // Not `amount`: in an approval that is an object (as in declareBuyingOrders).
   amountField: draftId.optional(),
   remove: z.literal('yes').optional(),
+  /** IMPORT-BOOKS-1: its list also gets a page for rows, as saved design. A
+   * member from before says nothing of it and writes what it wrote then. */
+  page: z.literal('yes').optional(),
 });
 
 type Row = Record<string, unknown>;
@@ -83,7 +86,7 @@ export function budgetSentences(
       : []),
     ...(after
       ? [
-          `“${label(to, 'entities', after.entityId)}” is the budget of each company: “${label(to, 'fields', after.accountFieldId)}” is the account code, “${label(to, 'fields', after.monthFieldId)}” the month and “${label(to, 'fields', after.amountFieldId)}” the amount. The income statement shows Budget and Difference beside the posted figure when it is run for whole months. Only a person who may read both the statement and “${label(to, 'entities', after.entityId)}” with these three fields sees them. Whoever may add such a record may also paste rows from a spreadsheet, after reading them on a check page. It posts nothing and gives nobody a new right.`,
+          `“${label(to, 'entities', after.entityId)}” is the budget of each company: “${label(to, 'fields', after.accountFieldId)}” is the account code, “${label(to, 'fields', after.monthFieldId)}” the month and “${label(to, 'fields', after.amountFieldId)}” the amount. The income statement shows Budget and Difference beside the posted figure when it is run for whole months. Only a person who may read both the statement and “${label(to, 'entities', after.entityId)}” with these three fields sees them. It posts nothing and gives nobody a new right.`,
         ]
       : []),
   ];
@@ -108,8 +111,12 @@ export const budgetKind = defineChangeKind({
   apply: applyBudget,
   drafter: {
     input: BudgetPatch,
+    toMembers: ({ req }) => [
+      { ...req, ...(req.remove === undefined && { page: 'yes' }) },
+    ],
+    hidden: ['page'],
     guidance:
-      'Use declareBudget when the owner wants to compare what was posted with a budget ("show the budget beside the income statement", "are we over budget"). A row is one account code, one month and one amount. When no listed type fits, first add a record type with a text field, a date field and a money field with a fixed currency, all three required, and name it here in the same change set. The income statement then shows Budget and Difference for whole months, for people who may read both. It has no budget by department, quarter or record, warns nobody and stops nothing. remove "yes" takes it off and keeps the rows. Publishing adds no permissions and posts nothing.',
+      'Use declareBudget when the owner wants to compare what was posted with a budget ("show the budget beside the income statement", "are we over budget"). A row is one account code, one month and one amount. When no listed type fits, first add a record type with a text field, a date field and a money field with a fixed currency, all three required, and name it here in the same change set. The income statement then shows Budget and Difference for whole months, for people who may read both. It has no budget by department, quarter or record, warns nobody and stops nothing. Its list also gets a page to paste rows into, “Paste rows”, which declareFileImport changes or takes off. remove "yes" takes the budget off and keeps the rows. Publishing adds no permissions and posts nothing.',
     examples: [
       {
         kind: 'declareBudget',
