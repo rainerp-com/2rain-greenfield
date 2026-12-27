@@ -487,7 +487,7 @@ import {
   type FieldPresenter,
   viewLinks,
 } from './list-declaration.js';
-import { NAME_NOT_SHOWN } from './withheld-names.js';
+import { NAME_NOT_SHOWN, NOT_ALL_SHOWN } from './withheld-names.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
@@ -10467,7 +10467,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     ? `<p class="muted" data-worked-out="${escapeHtml(input.engine.day)}">Worked out for ${escapeHtml(input.engine.day)}.</p>`
     : '';
   const partly = coverage.partly
-    ? '<p role="status" data-list-partly>Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>'
+    ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}. Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>`
     : '';
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`

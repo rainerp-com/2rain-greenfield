@@ -1,7 +1,7 @@
 # SMART-LIST-1 — a list that knows what is due or waiting
 
 Status: BUILDING
-CI tier: pending full
+CI tier: pull request
 
 RULE ZERO, the test: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a
 company builds the same in Customize without us: it makes the list, its columns, its views, its card and its CSV by clicking.

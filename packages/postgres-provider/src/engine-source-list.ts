@@ -138,14 +138,25 @@ export function createSourceListReader(options: {
       if (rests && !(await ask(rests))) withheld.add(columnId);
     // An amount without its currency, or a currency without its amount, would
     // tell half of what is kept: both go.
-    for (const { columnId, value } of source.columns) {
+    const besideOf = ({ value }: (typeof source.columns)[number]) => {
       const beside =
         value.kind === 'money'
           ? value.currency
           : value.kind === 'quantity'
             ? value.unit
             : null;
-      if (typeof beside === 'object' && beside && withheld.has(beside.columnId))
+      return typeof beside === 'object' ? beside?.columnId : undefined;
+    };
+    for (const column of source.columns) {
+      const beside = besideOf(column);
+      if (beside !== undefined && withheld.has(beside))
+        withheld.add(column.columnId);
+    }
+    for (const { columnId } of source.columns) {
+      const amounts = source.columns.filter(
+        (column) => besideOf(column) === columnId,
+      );
+      if (amounts.length && amounts.every((one) => withheld.has(one.columnId)))
         withheld.add(columnId);
     }
     return {

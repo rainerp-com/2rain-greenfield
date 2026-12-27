@@ -357,7 +357,11 @@ test('a list over an engine only this test knows', async (t) => {
         assert.deepEqual(hidden, await refusals('acme.moneyout:column.none'));
         // The amount is not in the answer under any name either.
         const answer = await w.list(w.ben, BILL, { source: MONEY_OUT });
-        assert.doesNotMatch(JSON.stringify(answer), /120|column\.left/u);
+        // Nor the currency beside it, which would say that there is one.
+        assert.doesNotMatch(
+          JSON.stringify(answer),
+          /120|column\.left|column\.currency/u,
+        );
       },
     );
 
@@ -388,6 +392,17 @@ test('a list over an engine only this test knows', async (t) => {
           /Something else can be on this list too, but it is not shown/u,
         );
         assert.doesNotMatch(body, /Mower|Pump|Repair bill/u);
+        // The file says so as well, and still not what.
+        const { body: file } = await page(
+          'Everything',
+          { export: 'csv' },
+          COMPANY,
+          w.ben.actor,
+        );
+        assert.match(
+          file,
+          /\r\nRoller,[^\r]*\r\nNot everything is shown to you\.\r\n$/u,
+        );
         await w.holdsOnly(w.ben, {
           key: TECHNICIAN,
           may: (id) =>

@@ -11660,6 +11660,14 @@ async function exportDeclaredList(
           ).data?.bindings.map((b) => b.fieldId),
         ),
         withheld.labels,
+        {
+          onePage: new Set(
+            engine.flatMap(({ columnId, known }) =>
+              known === 'shown' ? [columnId] : [],
+            ),
+          ),
+          partly: coverage.partly === true,
+        },
       ),
       contentType: 'text/csv; charset=utf-8' as const,
       fileName: exportFileName(surface.label, now),

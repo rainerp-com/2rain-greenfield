@@ -33,6 +33,7 @@ import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { bookingPlacesRead, placedRoles } from './booking-places.js';
+import { NAME_KEPT } from './engine-read-common.js';
 import { dueStorage } from './meter-readings.js';
 import {
   registerEngineSourceReader,
@@ -192,6 +193,7 @@ async function stepRows(
       room,
     );
     room -= waiting.length;
+    const kept = rule.titleFieldIds.some((id) => hidden.has(id));
     if (waiting.length === 0) continue;
     const closed =
       by.kind === 'workingDays' && by.closed
@@ -222,7 +224,7 @@ async function stepRows(
         rowId: id,
         values: {
           [STEP_DUE.record]: `${rule.entityId} ${id}`,
-          [STEP_DUE.title]: title,
+          [STEP_DUE.title]: title || (kept ? NAME_KEPT : title),
           [STEP_DUE.type]: rule.entityId,
           [STEP_DUE.stage]: rule.stateId,
           [STEP_DUE.since]: start,

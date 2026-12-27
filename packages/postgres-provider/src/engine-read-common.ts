@@ -14,6 +14,10 @@ export class SourceListRefusal extends Error {
   }
 }
 
+/** What stands where a record's name is kept from the person: never an empty
+ * name, which would say that it has none. */
+export const NAME_KEPT = 'not shown to you';
+
 /** Who asks, from the session of this very transaction. */
 export async function personOf(
   client: PoolClient,
