@@ -276,7 +276,7 @@ registerEngineSourceProvider({
       byType.set(rule.entityId, [...(byType.get(rule.entityId) ?? []), rule]);
     return [...byType].flatMap(([entityId, rules]) => {
       const rests = rules.map(restsOf);
-      const every = (key: keyof EngineRests) => [
+      const every = (key: 'queryIds' | 'wholeQueryIds' | 'fieldIds') => [
         ...new Set(rests.flatMap((one) => one[key] ?? [])),
       ];
       const ids = figureIds(entityId);

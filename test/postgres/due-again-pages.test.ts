@@ -19,6 +19,7 @@ import {
   DUE_LIST,
   withDueList,
 } from '../helpers/due-fixture.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { plusDays, withDueWorld } from '../helpers/due-world.js';
 
 const RECORDS = 10_000;
@@ -230,6 +231,20 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const html = text(await recordPage('plan', p.recordId));
         assert.match(html, /“May” is finished but not counted: it has no day/u);
         assert.match(html, /“Months” is 0: nothing can be due again after/u);
+      });
+
+      await t.test('without one list, each in turn, no other day', async () => {
+        const { asked } = await oneListAway({
+          admin: w.admin,
+          gateway: w.app.runtime.queryGateway,
+          run: (work) =>
+            w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) => work(view as never),
+            ),
+          company: w.company,
+        });
+        assert.deepEqual(asked, ['northstar.due:source.due']);
       });
 
       await t.test('ten thousand records in under a second', async () => {

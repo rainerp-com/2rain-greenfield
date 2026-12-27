@@ -26,6 +26,7 @@ import {
   readReadyRows,
   readyToBillList,
 } from '../helpers/ready-list.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
 
 test('what is done and still to bill', { timeout: 900_000 }, (t) =>
@@ -278,6 +279,23 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
           ['Job Late', ...Array.from({ length: 24 }, (_, at) => nr(at + 28))],
         );
       });
+
+      await t.test(
+        'without one list, each in turn, no other figure',
+        async () => {
+          const { asked } = await oneListAway({
+            admin: w.pool,
+            gateway: w.app.runtime.queryGateway,
+            run: (work) =>
+              w.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) => work(view as never),
+              ),
+            company: w.company,
+          });
+          assert.deepEqual(asked, ['northstar.ready:source.to_bill']);
+        },
+      );
 
       await t.test('hours that run ahead of the work', async () => {
         const { id } = await job(ORDER, 'Job Hours', '1');

@@ -22,6 +22,7 @@ import {
   roleReadsRelease,
   TECHNICIAN,
 } from '../helpers/role-reads-fixture.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import {
   all,
@@ -326,6 +327,16 @@ test('a list over an engine only this test knows', async (t) => {
         ],
         'two currencies stand in one sum',
       );
+    });
+
+    await t.test('without one list, each in turn, no other value', async () => {
+      const { asked } = await oneListAway({
+        admin: w.admin,
+        gateway: w.world.runtime.queryGateway,
+        run: (work) => w.run(w.ana.actor, (view) => work(view as never)),
+        company: COMPANY,
+      });
+      assert.deepEqual(asked, [MONEY_OUT]);
     });
 
     await t.test(

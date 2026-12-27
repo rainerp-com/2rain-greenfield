@@ -232,6 +232,7 @@ const suiteDefinitions = [
       'test/unit/early-out-moved.test.ts',
       'test/unit/early-out-sums.test.ts',
       'test/unit/early-out.test.ts',
+      'test/unit/engine-one-list-away.test.ts',
       'test/unit/engine-sources.test.ts',
       'test/unit/engine-written.test.ts',
       'test/unit/entered-units.test.ts',

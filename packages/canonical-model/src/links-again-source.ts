@@ -9,6 +9,7 @@ import { staysOpenForDays, staysReadableForDays } from './documents.js';
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
+  type EngineRests,
 } from './engine-sources.js';
 import { companyListOf } from './step-deadline.js';
 
@@ -58,14 +59,88 @@ function typesWithLinks(revision: unknown) {
   });
 }
 
-const columnsOf = (typeIds: readonly string[]): EngineColumnDeclaration[] => [
+/**
+ * What a link of these types says beside its record, and whose it is to tell.
+ * Whether the paper can go out again is judged with every value it shows, so
+ * without one of their lists the answer would be "it has changed", which is not
+ * so. Whom it went to is called by the list of the contacts.
+ */
+function restsOfLinks(
+  revision: unknown,
+  typeIds: readonly string[],
+): { readonly paper: EngineRests; readonly recipient: EngineRests } {
+  const def = (revision ?? {}) as Row;
+  const rows = (key: string) =>
+    Array.isArray(def[key]) ? (def[key] as Row[]) : [];
+  const target = (reference: unknown) =>
+    String((reference as { readonly targetId?: unknown } | null)?.targetId);
+  const links = rows('customerLinks').filter(({ entityId }) =>
+    typeIds.includes(String(entityId)),
+  );
+  const listsOf = (entityIds: Iterable<string>) => {
+    const wanted = new Set(
+      [...entityIds].map(
+        (entityId) => `${entityId.replace(':entity.', ':query.')}_list`,
+      ),
+    );
+    return rows('queries').flatMap(({ queryId, lifecycle }) =>
+      lifecycle !== 'retired' && wanted.has(String(queryId))
+        ? [String(queryId)]
+        : [],
+    );
+  };
+  const shown = new Set(
+    links.flatMap(
+      ({ purpose }) =>
+        (purpose as { readonly disclosedFieldIds?: readonly string[] })
+          .disclosedFieldIds ?? [],
+    ),
+  );
+  const namespace = String(typeIds[0]).split(':')[0]!;
+  const contacts = new Set(
+    links.map(({ contactRelationId }) => String(contactRelationId)),
+  );
+  return {
+    paper: {
+      queryIds: [],
+      fieldIds: [],
+      readQueryIds: listsOf([
+        ...typeIds,
+        // Every such paper says which company it is from.
+        `${namespace}:entity.legal_entity`,
+        ...rows('fields').flatMap(({ fieldId, entity }) =>
+          shown.has(String(fieldId)) ? [target(entity)] : [],
+        ),
+      ]),
+    },
+    recipient: {
+      queryIds: [],
+      fieldIds: [],
+      names: listsOf(
+        rows('relations').flatMap(({ relationId, targetEntity }) =>
+          contacts.has(String(relationId)) ? [target(targetEntity)] : [],
+        ),
+      ).map((queryId) => ({ queryId, fieldIds: [] })),
+    },
+  };
+}
+
+const columnsOf = (
+  typeIds: readonly string[],
+  { paper, recipient }: ReturnType<typeof restsOfLinks>,
+): EngineColumnDeclaration[] => [
   {
     columnId: LINKS.record,
     label: 'Opens',
     value: { kind: 'record', typeIds, title: { columnId: LINKS.title } },
   },
   { columnId: LINKS.title, label: 'Record', value: { kind: 'text' } },
-  { columnId: LINKS.recipient, label: 'Sent to', value: { kind: 'text' } },
+  {
+    columnId: LINKS.recipient,
+    label: 'Sent to',
+    value: { kind: 'text' },
+    rests: recipient,
+  },
   { columnId: LINKS.paper, label: 'What it asked', value: { kind: 'text' } },
   {
     columnId: LINKS.state,
@@ -81,6 +156,7 @@ const columnsOf = (typeIds: readonly string[]): EngineColumnDeclaration[] => [
         },
       ],
     },
+    rests: paper,
   },
   {
     columnId: LINKS.lapsed,
@@ -99,6 +175,7 @@ const columnsOf = (typeIds: readonly string[]): EngineColumnDeclaration[] => [
     label: 'New link',
     value: { kind: 'page', label: 'Send a new link' },
     empty: true,
+    rests: paper,
   },
 ];
 
@@ -119,7 +196,8 @@ registerEngineSourceProvider({
   sources: (revision) => {
     const types = typesWithLinks(revision);
     if (types.length === 0) return [];
-    const columns = columnsOf(types.map(({ entityId }) => entityId));
+    const typeIds = types.map(({ entityId }) => entityId);
+    const columns = columnsOf(typeIds, restsOfLinks(revision, typeIds));
     const view = (label: string, conditions?: Condition) => ({
       label,
       columns: columns.flatMap(({ columnId }) =>

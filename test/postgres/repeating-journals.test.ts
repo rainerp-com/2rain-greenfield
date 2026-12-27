@@ -16,6 +16,7 @@ import {
   NS,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { repeatMonthsOf, repeatsWithList } from '../helpers/repeat-months.js';
 
 const month = (n: number) => firstOf(n).slice(0, 7);
@@ -158,6 +159,23 @@ test(
               4,
               'a refused month left a draft',
             );
+          },
+        );
+
+        await t.test(
+          'without one list, each in turn, no other month',
+          async () => {
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: w.app.runtime.queryGateway,
+              run: (work) =>
+                w.app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) => work(view as never),
+                ),
+              company: COMPANY,
+            });
+            assert.deepEqual(asked, ['northstar.repeats:source.months']);
           },
         );
 
