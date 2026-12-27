@@ -16,6 +16,8 @@ import {
   rolePool,
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import { catalogueReads } from '../../packages/postgres-provider/src/workflow-engine-reads.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
@@ -37,6 +39,7 @@ export interface FlowMade {
     readonly operations: readonly string[];
     readonly queries: readonly string[];
     readonly proposes?: readonly string[];
+    readonly reads?: readonly string[];
   };
   readonly body: string;
   readonly fixtures: readonly unknown[];
@@ -117,6 +120,8 @@ export async function flowDesk(
       undefined,
       undefined,
       made.trigger as never,
+      // As Customize hands it in: the live design reads none of them yet.
+      catalogueReads(engineCatalogue(flowRelease().authored)),
     );
     const bodyDigest = await withTrustedRequestTransaction(
       runtimePool,

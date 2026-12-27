@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 
+import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
 import type { FlowOutcome } from '../../packages/postgres-provider/src/workflow-answers.js';
 import type { FlowDesk } from './workflow-flow-desk.js';
 import {
@@ -17,11 +18,11 @@ import {
   trade,
   yes,
 } from './workflow-flow-levy.js';
-import { field, state } from './workflow-flow-world.js';
+import { entity, field, state } from './workflow-flow-world.js';
 
 export async function proposalScenarios(t: TestContext, desk: FlowDesk) {
   const at = trade(desk);
-  const { pool } = desk;
+  const { pool, tenantId } = desk;
 
   await t.test('260 hours: yes to the move, no to the levy', async () => {
     const { outing, zibbet } = await at.back('First', '260');
@@ -278,6 +279,79 @@ export async function proposalScenarios(t: TestContext, desk: FlowDesk) {
           text,
         );
       assert.equal((await at.open(outing)).length, 1);
+    },
+  );
+
+  await t.test(
+    'a record of another company is never proposed, whatever the worker says',
+    async () => {
+      const { outing, zibbet } = await at.back('Two companies', '260');
+      const [run] = await desk.runs(outing);
+      const place = await desk.as('manager', async (_, view) => {
+        const { physicalTableName, legalEntity, recordIdentity } = (
+          await storageOf(desk.runtimePool, view)
+        ).entities.find(
+          ({ entityId }) => entityId === entity('zibbet'),
+        ) as unknown as {
+          physicalTableName: string;
+          legalEntity: { column: string };
+          recordIdentity: { column: string };
+        };
+        return {
+          table: `north_star_module."${physicalTableName}"`,
+          company: `"${legalEntity.column}"`,
+          id: `"${recordIdentity.column}"`,
+        };
+      });
+      /** The worker asks, in the run's own name, for an act on this zibbet. */
+      const proposed = async (elsewhere: boolean) => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query("SET LOCAL session_replication_role='replica'");
+          if (elsewhere)
+            await client.query(
+              `UPDATE ${place.table} SET ${place.company}=gen_random_uuid() WHERE ${place.id}=$1`,
+              [zibbet],
+            );
+          await client.query(
+            "UPDATE platform.workflow_runs SET status='RUNNABLE' WHERE run_id=$1",
+            [run!.run_id],
+          );
+          await client.query(
+            `INSERT INTO platform.workflow_journal (tenant_id,environment_id,run_id,cursor,kind,canonical_bytes)
+               VALUES ($1,$2,$3,40,'REQUEST',convert_to($4,'UTF8'))`,
+            [
+              tenantId,
+              desk.environmentId,
+              run!.run_id,
+              J({
+                kind: 'propose',
+                act: NEEDS_SERVICE,
+                input: { recordId: zibbet },
+                says: 'Forged.',
+              }),
+            ],
+          );
+          await client.query("SET LOCAL session_replication_role='origin'");
+          await client.query(
+            "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
+            [tenantId, desk.environmentId],
+          );
+          await client.query('SET LOCAL ROLE north_star_workflow_worker');
+          return (
+            await client.query<{ ok: boolean }>(
+              "SELECT platform.workflow_open_proposal($1,40,gen_random_uuid(),$2,'[]'::jsonb) AS ok",
+              [run!.run_id, entity('zibbet')],
+            )
+          ).rows[0]!.ok;
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      };
+      assert.equal(await proposed(false), true, 'its own company');
+      assert.equal(await proposed(true), false, 'another company');
     },
   );
 }

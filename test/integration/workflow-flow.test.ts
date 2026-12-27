@@ -24,6 +24,7 @@ import {
 } from '../../packages/canonical-model/src/workflow-sources.js';
 import {
   catalogueReads,
+  mayReadEngine,
   pinnedReads,
 } from '../../packages/postgres-provider/src/workflow-engine-reads.js';
 import { renderReleaseDiff } from '../../packages/customization/src/index.js';
@@ -37,7 +38,12 @@ import {
   type WorkflowEvent,
   type WorkflowSdk,
 } from '../../packages/postgres-provider/src/workflow-sdk.js';
-import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  CURRENT_POLICY_DECISION_VERSION,
+  issueLegalEntityReadScope,
+  type CurrentPolicyGateway,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import { levyOver250 } from '../helpers/workflow-flow-levy.js';
 import { flowPage } from '../helpers/workflow-flow-pages.js';
 import {
@@ -204,8 +210,10 @@ test('a body proposes, waits with branches, and is told each answer by itself', 
       [entity('outing'), 'Outing'],
     ]),
     new Set(),
+    [RAISE],
   ).text;
   for (const said of [
+    'Nobody here may do Raise levy today, so nobody could say yes to it. Give somebody that right first.',
     'Proposes Needs service and says "It ran more than 250 hours.". Nothing happens until a person who may do it says yes.',
     'Waits for an answer to the proposal Needs service, or for 3 days to pass, whichever comes first.',
     'Waits for an answer to the proposal Raise levy, or for a change of the Outing, whichever comes first.',
@@ -647,4 +655,75 @@ test('rows and figures of engines are read by the call for records, and nothing 
     /depends on the person who looks|WORKFLOW/u,
   );
   assert.throws(() => design(['northstar.steps:source.nothing']));
+});
+
+test('an engine is read whole or not at all: nobody who is kept to a part is told', async () => {
+  const [source, late] = [
+    'northstar.steps:source.due',
+    'northstar.steps:figure.late_custom_quillon',
+  ];
+  const pinned = await flowView(
+    flowRelease([
+      {
+        kind: 'saveWorkflow',
+        workflow: {
+          schemaVersion: 'v6',
+          workflowId: 'late',
+          trigger,
+          bodyDigest: 'a'.repeat(64),
+          grants: { operations: [], queries: [], reads: [late, source] },
+        },
+      },
+    ]).compiled,
+  );
+  const company = event.legalEntityId;
+  const asked: string[] = [];
+  const policy: CurrentPolicyGateway = {
+    authorize: () =>
+      Promise.resolve({
+        decision: 'ALLOW',
+        decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+        policyVersion: 'fixture',
+      }),
+    readCurrentVersion: () => Promise.resolve({ policyVersion: 'fixture' }),
+  };
+  const as = (may: 'whole' | 'own' | 'nothing' | 'elsewhere') => ({
+    policy,
+    gateway: {
+      previewEligibility: (_view: unknown, id: string, of: string) => {
+        asked.push(of);
+        return Promise.resolve(
+          may === 'nothing' || (may === 'elsewhere' && of === company)
+            ? 'denied'
+            : 'eligible',
+        );
+      },
+      authorizeOwnOrWholeType: async (
+        _view: unknown,
+        _of: unknown,
+        of: string,
+      ) => ({
+        scope: await issueLegalEntityReadScope(policy, pinned, [of]),
+        own: may === 'own' ? [{ fieldId: 'x' }] : [],
+      }),
+    } as never,
+  });
+  for (const id of [source, late]) {
+    assert.equal(
+      await mayReadEngine(as('whole'), pinned, id, company),
+      true,
+      id,
+    );
+    for (const may of ['own', 'nothing', 'elsewhere'] as const)
+      assert.equal(
+        await mayReadEngine(as(may), pinned, id, company),
+        false,
+        `${id}: ${may}`,
+      );
+  }
+  assert.deepEqual([...new Set(asked)], [company]);
+  assert.equal(
+    await mayReadEngine(as('whole'), pinned, query('outing_get'), company),
+    null,
+  );
 });

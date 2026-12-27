@@ -148,11 +148,7 @@ export async function flowClicks(
           .click();
         await page.waitForLoadState('load');
         await page.locator('[name="ask:reason"]').fill('Goodwill.');
-        await page
-          .locator('button[type="submit"], button.primary-action')
-          .last()
-          .click();
-        await page.waitForLoadState('load');
+        await o.press('Review', LONG);
         assert.match(await o.text(), /Your reason: Goodwill\./u);
         await o.press('Do not', LONG);
         await desk.work();

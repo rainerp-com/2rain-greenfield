@@ -25,6 +25,8 @@ export function renderWorkflowReview(
   verification: Pick<Verification, 'sites' | 'journals' | 'coverage'>,
   labels: ReadonlyMap<string, string>,
   unattended: ReadonlySet<string>,
+  /** Acts it proposes that nobody may do as the rights stand. */
+  nobody: readonly string[] = [],
 ) {
   const label = (id: string) => labels.get(id) ?? id;
   const { sites, coverage, journals } = verification;
@@ -95,6 +97,10 @@ export function renderWorkflowReview(
           : ['Finishes without making a call.']),
       ];
     }),
+    ...nobody.map(
+      (act) =>
+        `Nobody here may do ${label(act)} today, so nobody could say yes to it. Give somebody that right first.`,
+    ),
     'Calls in the script',
     ...sites.map(
       (site, i) =>

@@ -80,7 +80,9 @@ async function openRows(
           [WORKFLOW_COLUMN.record]: `${one.record.recordTypeId} ${one.record.recordId}`,
           [WORKFLOW_COLUMN.title]: await title(one.record),
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
-          [WORKFLOW_COLUMN.says]: one.says,
+          [WORKFLOW_COLUMN.says]: one.nobody
+            ? 'Nobody here may do this. Give somebody the right, or answer it with no.'
+            : one.says,
           [WORKFLOW_COLUMN.workflow]: one.workflowId,
           [WORKFLOW_COLUMN.since]: one.proposedAt,
         },

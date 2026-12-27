@@ -44,7 +44,12 @@ const link = (owner: string, label: string, target: string) => ({
 });
 const stages = (
   owner: string,
-  moves: readonly (readonly [from: string, to: string, label: string])[],
+  moves: readonly (readonly [
+    from: string,
+    to: string,
+    label: string,
+    cancels?: 'cancels',
+  ])[],
 ) => ({
   kind: 'declareLifecycle',
   entity: entity(owner),
@@ -52,7 +57,12 @@ const stages = (
   states: [...new Set(moves.flatMap(([from, to]) => [from, to]))].map(
     (label) => ({ label }),
   ),
-  transitions: moves.map(([from, to, label]) => ({ from, to, label })),
+  transitions: moves.map(([from, to, label, cancels]) => ({
+    from,
+    to,
+    label,
+    ...(cancels && { cancels: true }),
+  })),
 });
 const number = (label: string) => ({ label, type: 'decimal', scale: 2 });
 
@@ -74,6 +84,7 @@ export function flowDesign(): CustomizationPatch[] {
     stages('outing', [
       ['Out', 'Back', 'Came back'],
       ['Back', 'Out', 'Reopen'],
+      ['Back', 'Called off', 'Call off', 'cancels'],
     ]),
     type('Levy', [
       number('Quantity'),

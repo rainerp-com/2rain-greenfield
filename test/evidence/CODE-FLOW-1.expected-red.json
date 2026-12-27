@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "CODE-FLOW-1",
+  "entries": [
+    {
+      "name": "code-flow-answer-before-time",
+      "claim": "A yes given on day two is told as a yes also when the run looks on day four (point 3a): without it a charge made by a person is taken for unanswered.",
+      "file": "packages/canonical-model/src/workflow-flow.ts",
+      "original": "    answered >= 0\n      ? answered\n      : standings.findIndex((one) => 'met' in one && one.met);",
+      "replacement": "    standings.findIndex(\n      (one) => ('met' in one && one.met) || standings.indexOf(one) === answered,\n    );",
+      "test": {
+        "files": ["test/integration/workflow-flow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/workflow-flow.test.ts",
+          "name": "an answer comes before time, and every ticket is told",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-answers-never-prepared",
+      "claim": "None of the four answers to a workflow can be prepared by a workflow (point 4): one would say yes to itself.",
+      "file": "packages/canonical-model/src/step-catalog.ts",
+      "original": "  sayYes: engine('sayYes', ['record', 'state', 'draft', 'figures'], {\n",
+      "replacement": "  sayYes: engine('sayYes', ['record', 'state', 'draft', 'figures'], {\n    ...({ workflowMayPrepare: true } as object),\n",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer to a workflow is ever a step, a rule or prepared",
+          "expected": "sayYes"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-approval-not-prepared",
+      "claim": "An act that needs an approval cannot be proposed (point 5a): a workflow's own words would stand where an approver has to.",
+      "file": "packages/compiler/src/workflows.ts",
+      "original": "  if (move?.approval !== undefined || operation.changeApproval !== undefined)",
+      "replacement": "  if (operation.changeApproval === null)",
+      "test": {
+        "files": ["test/integration/workflow-flow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/workflow-flow.test.ts",
+          "name": "a design with an act that cannot be a prepared press is refused, and says why",
+          "expected": "Missing expected"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-asked-rests",
+      "claim": "No yes and no words for a step whose run read what this person may not see (point 7).",
+      "file": "packages/postgres-provider/src/workflow-asked.ts",
+      "original": "      (written === null || written === 'read') &&\n      (await host.mayReadRests(view, row));",
+      "replacement": "      (written === null || written === 'read');",
+      "test": {
+        "files": ["test/unit/approval-read-state.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "CODE-FLOW-1: a step whose run read what this person may not see has no words and no yes",
+          "expected": "withheld|Raise Ben"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-engine-whole",
+      "claim": "Whoever is kept to their own records is told nothing of an engine's list (point 8): a workflow would act on a part as if it were the whole.",
+      "file": "packages/postgres-provider/src/workflow-engine-reads.ts",
+      "original": "    for (const plans of may.own.values()) if (plans.length) return false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/integration/workflow-flow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/workflow-flow.test.ts",
+          "name": "an engine is read whole or not at all: nobody who is kept to a part is told",
+          "expected": "own"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-empty-yes",
+      "claim": "A yes that did nothing is refused at the commit (point 1): the run would go on as if the unit had been moved.",
+      "file": "db/migrations/0381_workflow_proposals.sql",
+      "original": "  IF p.status <> 'done' THEN RAISE EXCEPTION 'workflow.nothingDone'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-proposals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals.test.ts",
+          "name": "the database refuses an empty yes, a robot and the worker",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-stop-right",
+      "claim": "Only who may retry or cancel a run may stop one (point 5c).",
+      "file": "db/migrations/0381_workflow_proposals.sql",
+      "original": "      WHERE v.tenant_id=t AND v.principal_id=person ORDER BY v.policy_version DESC LIMIT 1),false) THEN RETURN false; END IF;",
+      "replacement": "      WHERE v.tenant_id=t AND v.principal_id=person ORDER BY v.policy_version DESC LIMIT 1),true) THEN RETURN false; END IF;",
+      "test": {
+        "files": ["test/postgres/workflow-proposals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals.test.ts",
+          "name": "stopped: no further step, and what was done stays",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-other-company",
+      "claim": "A workflow of one company never proposes an act on a record of another.",
+      "file": "db/migrations/0381_workflow_proposals.sql",
+      "original": "  IF NOT FOUND OR own.archived OR own.company IS DISTINCT FROM i.legal_entity_id THEN RETURN false; END IF;",
+      "replacement": "  IF NOT FOUND OR own.archived THEN RETURN false; END IF;",
+      "test": {
+        "files": ["test/postgres/workflow-proposals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals.test.ts",
+          "name": "a record of another company is never proposed, whatever the worker says",
+          "expected": "another company"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-changed-at-commit",
+      "claim": "What a proposal rests on is compared again at the commit (point 6): a charge for 260 hours would go through after they were put right to 206.",
+      "file": "db/migrations/0381_workflow_proposals.sql",
+      "original": "    THEN RAISE EXCEPTION 'workflow.changedMeanwhile'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/workflow-proposals-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals-told.test.ts",
+          "name": "hours put right while the yes is under way: nothing is done",
+          "expected": "changed"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-told-by-right",
+      "claim": "A proposal is told only to who may do the act (point 5, 7).",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "      (await operations.previewTaskEligibility(\n        own,\n        [row.act],\n        row.company_id,\n      )) !== 'eligible' ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-proposals-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals-told.test.ts",
+          "name": "a technician who may not see outings is told that, and no more",
+          "expected": "strictly"
+        }
+      ]
+    }
+  ]
+}

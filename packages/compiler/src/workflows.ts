@@ -16,6 +16,10 @@ import {
 import { conditionTriggerRefusal } from '../../canonical-model/src/workflow-condition.js';
 import { hashCanonical } from './hash.js';
 import { linkableAction } from '../../canonical-model/src/linked-step.js';
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
 import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
 
 type CatalogEntry = Record<string, unknown>;
@@ -67,32 +71,6 @@ export const PROPOSABLE_EFFECTS: ReadonlySet<string> = new Set([
   'registeredCapabilityEffect',
 ]);
 
-/** The moves that also do steps: their own, or a company rule's. */
-const stepsOfMoves = (revision: unknown): ReadonlySet<string> => {
-  const { stateMachines = [], logicBlocks = [] } = revision as {
-    readonly stateMachines?: readonly CatalogEntry[];
-    readonly logicBlocks?: readonly {
-      readonly uses?: readonly {
-        readonly proposes?: { readonly transitionId: string };
-      }[];
-    }[];
-  };
-  return new Set([
-    ...stateMachines.flatMap((machine) =>
-      (machine.transitions as readonly CatalogEntry[]).flatMap((move) =>
-        (move.linkedSteps as readonly unknown[] | undefined)?.length
-          ? [String(move.transitionId)]
-          : [],
-      ),
-    ),
-    ...logicBlocks.flatMap(({ uses }) =>
-      (uses ?? []).flatMap(({ proposes }) =>
-        proposes ? [proposes.transitionId] : [],
-      ),
-    ),
-  ]);
-};
-
 /**
  * CODE-FLOW-1: why an act cannot be a prepared press, or null. The list is
  * closed: an act that commits in several parts, decides something, gives a
@@ -118,19 +96,19 @@ export function proposalProblem(
   const act = `“${operation.label ?? operationId}”`;
   if (operation.effect.kind === 'createRecordEffect')
     return `A workflow makes a new record by itself or proposes a button that makes one; it cannot propose ${act}.`;
-  const approved = (
-    revision as { readonly stateMachines?: readonly CatalogEntry[] }
-  ).stateMachines?.some((machine) =>
-    (machine.transitions as readonly CatalogEntry[]).some(
-      ({ transitionId, approval }) =>
-        transitionId === operation.effect.transition?.targetId &&
-        approval !== undefined,
-    ),
-  );
-  if (approved || operation.changeApproval !== undefined)
+  const design = mergedSteps(revision);
+  const move = (
+    design as { readonly stateMachines?: readonly CatalogEntry[] }
+  ).stateMachines
+    ?.flatMap(({ transitions }) => transitions as readonly CatalogEntry[])
+    .find(
+      ({ transitionId }) =>
+        transitionId === operation.effect.transition?.targetId,
+    );
+  if (move?.approval !== undefined || operation.changeApproval !== undefined)
     return `${act} needs an approval of its own, so a workflow cannot propose it: a person asks for it on the record.`;
   if (
-    stepsOfMoves(revision).has(operation.effect.transition?.targetId ?? '') ||
+    (move && stepsOfMove(design, move as never).length > 0) ||
     operation.opens !== undefined
   )
     return `A workflow cannot propose ${act} yet: it also does other steps, and those are read on the record's own page. A person presses it there.`;

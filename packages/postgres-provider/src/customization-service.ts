@@ -4527,7 +4527,33 @@ export class PostgresCustomizationService {
       verified,
       labels,
       new Set(Object.keys(unattended)),
+      await this.#actsOfNobody(context, view, workflow.grants.proposes ?? []),
     );
+  }
+
+  /** CODE-FLOW-1: of these acts, the ones no person holds the right to. */
+  async #actsOfNobody(
+    context: TrustedRequestContext,
+    view: RequestRuntimeView,
+    acts: readonly string[],
+  ): Promise<readonly string[]> {
+    if (!acts.length) return [];
+    const needs = new Map(
+      parsePinnedOperationCatalog(view.projections.operation.payload).map(
+        ({ operationId, permissionId }) => [operationId, permissionId],
+      ),
+    );
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ right: string }>(
+          'SELECT * FROM platform.workflow_held_by_nobody($1) AS "right"',
+          [acts.map((act) => needs.get(act))],
+        ),
+    );
+    const nobody = new Set(rows.map((row) => row.right));
+    return acts.filter((act) => nobody.has(needs.get(act) ?? ''));
   }
 
   /**

@@ -11,6 +11,8 @@ import {
   renderKnownPart,
   renderPlacedPart,
 } from '../../apps/web/src/component-registry.js';
+import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
+import { timeAnswers } from '../../apps/web/src/engine-answers/time.js';
 import { custodyAnswers } from '../../apps/web/src/engine-answers/custody.js';
 import { dueAnswer } from '../../apps/web/src/engine-answers/due.js';
 import { orderedForAnswer } from '../../apps/web/src/engine-answers/supply.js';
@@ -850,4 +852,106 @@ test('the page of a line can be arranged', () => {
   );
   assert.ok(ofLine.length > 0);
   assert.ok(ofLine.every(({ closed }) => closed));
+});
+
+test('by hand: parts 120.00 and time 80.00 of a repair invoiced at 150.00 leave -50.00; who may not see amounts sees the hours and never 0.00', () => {
+  const posted = {
+    status: 'available',
+    cutover: '2026-01-01T00:00:00Z',
+    months: [],
+    totals: [
+      { currency: 'CAD', revenue: '0.00', cost: '120.00', margin: '-120.00' },
+    ],
+  };
+  const labour = {
+    status: 'shown',
+    entries: 1,
+    missing: 0,
+    running: 0,
+    totals: [{ currency: 'CAD', amount: '80.00', entries: 1 }],
+  };
+  const invoiced = {
+    status: 'ready',
+    totals: [
+      {
+        currency: 'CAD',
+        invoiced: '150.00',
+        draft: '0.00',
+        credited: '0.00',
+        booked: '0.00',
+      },
+    ],
+    invoices: [],
+  };
+  const costs = (record: object, sent: object) =>
+    costAnswers({
+      record,
+      invoiced: sent,
+      typeLabel: () => 'Invoice',
+      linkLabel: () => undefined,
+      ownLabel: 'Repair',
+    } as unknown as Parameters<typeof costAnswers>[0]);
+  const time = timeAnswers([
+    {
+      entryId: 'e1',
+      personName: 'Ben Okafor',
+      workDay: '2026-06-30',
+      startedAt: '2026-06-30T08:00:00Z',
+      endedAt: '2026-06-30T10:00:00Z',
+      zone: 'UTC',
+      seconds: 7_200,
+      state: 'closed',
+      marks: [],
+      note: null,
+    },
+  ] as unknown as Parameters<typeof timeAnswers>[0]);
+  /** The company's own small part: hours, and the result alone. */
+  const page = (known: readonly RecordPartAnswer[]) =>
+    text(
+      renderKnownPart(
+        context(known),
+        'How did it go',
+        [
+          {
+            source: 'northstar.time:source.entries',
+            show: 'table',
+            columns: [
+              { columnId: 'northstar.time:column.who' },
+              { columnId: 'northstar.time:column.hours' },
+            ],
+          },
+          {
+            source: 'northstar.costing:source.result',
+            show: 'figures',
+            columns: [
+              { columnId: 'northstar.costing:column.margin', label: 'Result' },
+            ],
+          },
+        ],
+        'p',
+        true,
+      ),
+    );
+  assert.match(
+    page([
+      ...time,
+      ...costs(
+        { costObjectProfitAndLoss: posted, labourCost: labour },
+        invoiced,
+      ),
+    ]),
+    /^How did it go Who Hours Ben Okafor 2\.00 h .*Result CAD -50\.00/u,
+  );
+  const technician = page([
+    ...time,
+    ...costs(
+      {
+        costObjectProfitAndLoss: { status: 'withheld' },
+        labourCost: { status: 'withheld' },
+      },
+      { status: 'withheld' },
+    ),
+  ]);
+  assert.match(technician, /Ben Okafor 2\.00 h .*not shown to you/u);
+  assert.doesNotMatch(technician, /0\.00 |CAD|50|120|80\.00|150/u);
 });

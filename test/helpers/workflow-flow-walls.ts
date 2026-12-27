@@ -594,6 +594,222 @@ export async function toldScenarios(t: TestContext, desk: FlowDesk) {
       assert.deepEqual(waiting, []);
     },
   );
+
+  await t.test(
+    'an outing called off since: nothing that rests on it can be done',
+    async () => {
+      const { outing, zibbet } = await at.back('Called off', '260');
+      const [levy] = await at.open(outing);
+      const [service] = await at.open(zibbet);
+      const before = await read(desk, levy!.proposalId);
+      assert.ok(before?.status === 'review');
+      await desk.world.invoke('custom_outing_action_call_off', {
+        recordId: outing,
+        expectedRevision: 2,
+      });
+      for (const { proposalId } of [levy!, service!]) {
+        const now = await read(desk, proposalId);
+        assert.ok(now?.status === 'gone', J(now));
+        assert.equal(now.record.recordId, outing);
+      }
+      const said = await desk.as('manager', (answers, view) =>
+        answers.yes(view, levy!.proposalId, before.digest),
+      );
+      assert.equal(said?.status, 'gone');
+      assert.equal(await at.levies(outing), 0);
+      assert.equal(await at.moves(zibbet), 0);
+    },
+  );
+
+  await t.test(
+    'a levy raised by hand first is named, and none is added',
+    async () => {
+      const { outing } = await at.back('By hand', '260');
+      const [levy] = await at.open(outing);
+      const before = await read(desk, levy!.proposalId);
+      assert.ok(before?.status === 'review');
+      await desk.world.invoke('custom_outing_levy_generate', {
+        recordId: outing,
+        expectedRevision: 2,
+      });
+      assert.equal(await at.levies(outing), 1);
+      const now = await read(desk, levy!.proposalId);
+      const said = await desk.as('manager', (answers, view) =>
+        answers.yes(view, levy!.proposalId, before.digest),
+      );
+      for (const one of [now, said]) {
+        assert.ok(one?.status === 'refused', J(one));
+        assert.match(
+          String((one.error as Error).message),
+          /this record already raised one; open it from the link/u,
+        );
+      }
+      assert.equal(await at.levies(outing), 1);
+    },
+  );
+
+  await t.test(
+    'nobody may do it: who may stop a run is told so, and may say no',
+    async () => {
+      const { outing } = await at.back('Nobody', '260');
+      const [levy] = await at.open(outing);
+      const right = (revoked: boolean) =>
+        desk.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=CASE WHEN $2 THEN clock_timestamp() END
+          WHERE tenant_id=$1 AND permission_id='northstar.app:permission.custom_outing_levy_generate'`,
+          [desk.tenantId, revoked],
+        );
+      assert.ok((await right(true)).rowCount! > 0);
+      try {
+        assert.equal((await at.open(outing)).length, 0);
+        const told = await desk.approver((answers, view) =>
+          answers.open(view, { record: outing }),
+        );
+        assert.deepEqual(
+          told.rows.map(({ proposalId, says, nobody }) => [
+            proposalId,
+            says,
+            nobody,
+          ]),
+          [[levy!.proposalId, null, true]],
+        );
+        const yesTo = await desk.approver((answers, view) =>
+          answers.yes(view, levy!.proposalId, 'a'.repeat(64)),
+        );
+        assert.equal(yesTo?.status, 'withheld');
+        const no = await desk.approver((answers, view) =>
+          answers.no(view, levy!.proposalId, 'Nobody can.'),
+        );
+        assert.ok(no?.status === 'answered' && no.answer === 'declined', J(no));
+      } finally {
+        await right(false);
+      }
+      assert.equal(await at.levies(outing), 0);
+    },
+  );
+
+  await t.test(
+    'too many open runs: the next start waits its turn, and is told by name',
+    async () => {
+      const limit = (most: number | null) =>
+        desk.pool.query(
+          `UPDATE north_star_internal.workflow_start_limits SET flow_open=coalesce($1::int,500)`,
+          [most],
+        );
+      const { rows } = await desk.pool.query<{ open: number }>(
+        `SELECT count(*)::int AS open FROM platform.workflow_runs
+        WHERE tenant_id=$1 AND workflow_id='levy-over-250' AND status NOT IN ('COMPLETED','CANCELLED','QUARANTINED')`,
+        [desk.tenantId],
+      );
+      await limit(rows[0]!.open + 1);
+      try {
+        const [first, second] = [
+          await at.back('First in', '260'),
+          await at.back('Second in', '260'),
+        ];
+        assert.equal((await at.open(first.outing)).length, 1);
+        assert.equal((await at.open(second.outing)).length, 0);
+        const waits = await desk.approver((answers, view) =>
+          answers.waiting(view, { record: second.outing }),
+        );
+        assert.deepEqual(
+          waits.map(({ workflowId, record, dropped }) => [
+            workflowId,
+            record.recordId,
+            dropped,
+          ]),
+          [['levy-over-250', second.outing, false]],
+        );
+        // Only who may stop a run is told; another workflow starts as ever.
+        const visitor = await desk.person('waits-visitor', [
+          ['outing', 'read'],
+        ]);
+        assert.deepEqual(
+          await visitor((answers, view) => answers.waiting(view)),
+          [],
+        );
+        const { recordId } = await desk.world.create('custom_quillon', {
+          name: 'Beside it',
+        });
+        await desk.work();
+        assert.equal((await desk.runs(recordId))[0]?.status, 'WAITING');
+      } finally {
+        await limit(null);
+      }
+    },
+  );
+
+  await t.test(
+    'ten thousand waits: one look takes a bounded part of them, in turns',
+    async (t) => {
+      const copies = 10_000;
+      const client = await desk.pool.connect();
+      try {
+        await client.query('BEGIN');
+        // Copies of one real wait; only the look is measured.
+        await client.query("SET LOCAL session_replication_role='replica'");
+        await client.query(
+          `CREATE TEMP TABLE copied ON COMMIT DROP AS
+           SELECT r.*, w.company_id, gen_random_uuid() AS new_run, gen_random_uuid() AS new_instance
+             FROM platform.workflow_runs r JOIN platform.workflow_waits w USING (tenant_id,environment_id,run_id),
+                  generate_series(1,$2)
+            WHERE r.tenant_id=$1 AND r.run_id=(SELECT x.run_id FROM platform.workflow_waits x
+              JOIN platform.workflow_runs y USING (tenant_id,environment_id,run_id)
+             WHERE x.tenant_id=$1 AND NOT x.ended AND y.status='WAITING' LIMIT 1)`,
+          [desk.tenantId, copies],
+        );
+        const columns = (
+          await client.query<{ name: string }>(
+            `SELECT quote_ident(attname) AS name FROM pg_attribute WHERE attrelid='platform.workflow_runs'::regclass AND attnum>0 AND NOT attisdropped`,
+          )
+        ).rows.map(({ name }) => name);
+        const from = columns.map((name) =>
+          name === 'run_id'
+            ? 'new_run'
+            : name === 'instance_id'
+              ? 'new_instance'
+              : name,
+        );
+        await client.query(
+          `INSERT INTO platform.workflow_runs (${columns.join(',')}) SELECT ${from.join(',')} FROM copied`,
+        );
+        await client.query(
+          `INSERT INTO platform.workflow_waits (tenant_id,environment_id,run_id,cursor,company_id,began_at,due_at)
+           SELECT tenant_id,environment_id,new_run,1,company_id,now(),'2100-01-01' FROM copied`,
+        );
+        await client.query(
+          `INSERT INTO platform.workflow_record_waits SELECT tenant_id,environment_id,new_run,1,'northstar.app:entity.custom_outing',gen_random_uuid(),1 FROM copied`,
+        );
+        await client.query(
+          'ANALYZE platform.workflow_runs, platform.workflow_waits, platform.workflow_record_waits',
+        );
+        await client.query(
+          "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
+          [desk.tenantId, desk.environmentId],
+        );
+        const looks: number[] = [];
+        for (let turn = 0; turn < 21; turn += 1) {
+          const began = performance.now();
+          await client.query('SELECT platform.workflow_wake_waits(now(),500)');
+          looks.push(performance.now() - began);
+        }
+        const { rows } = await client.query<{ left: number }>(
+          `SELECT count(*)::int AS left FROM platform.workflow_waits
+          WHERE tenant_id=$1 AND NOT ended AND looked_at='-infinity'`,
+          [desk.tenantId],
+        );
+        assert.equal(rows[0]!.left, 0, 'a wait was never looked at');
+        const slowest = Math.max(...looks);
+        t.diagnostic(
+          `10,000 waits: the slowest look over 500 took ${slowest.toFixed(0)} ms`,
+        );
+        assert.ok(slowest < 5_000, `one look took ${slowest.toFixed(0)} ms`);
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    },
+  );
 }
 
 /** What a change of the design does to a run that waits. */

@@ -523,6 +523,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
    ORDER BY s.disposition DESC,s.not_before,s.instance_id LIMIT 100
 $$;
 
+-- Whether any person holds a right today, in one company or, without one, in any.
+CREATE FUNCTION north_star_internal.workflow_somebody_may(t uuid, e uuid, needed text, company uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.current_policy_memberships m
+      JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+     WHERE (m.tenant_id,m.environment_id)=(t,e) AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+       AND (company IS NULL OR m.legal_entity_id IS NULL OR m.legal_entity_id=company) AND g.permission_id=needed
+       AND NOT north_star_internal.is_not_a_person(t,e,m.principal_id))
+$$;
+-- Of these rights, the ones no person holds: said to whoever approves a workflow that would ask for them.
+CREATE FUNCTION platform.workflow_held_by_nobody(needed text[]) RETURNS SETOF text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT DISTINCT one FROM unnest(needed) one WHERE platform.workflow_may_stop() AND NOT north_star_internal.workflow_somebody_may(
+    north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),one,NULL)
+$$;
+
 -- Open proposals that no active person of this company could answer: told, without figures, to who may stop a run,
 -- so that a run never waits for weeks without anybody learning of it.
 CREATE FUNCTION platform.workflow_unanswerable(only_company uuid) RETURNS TABLE (proposal_id uuid)
@@ -534,12 +551,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND (only_company IS NULL OR p.company_id=only_company) LOOP
     SELECT o->>'permissionId' INTO needed FROM jsonb_array_elements(
       north_star_internal.workflow_release_projection(t,e,one.release,'operation-catalog')->'operations') o WHERE o->>'operationId'=one.act;
-    IF NOT EXISTS (SELECT FROM platform.current_policy_memberships m
-        JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-        JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-        WHERE (m.tenant_id,m.environment_id)=(t,e) AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-          AND (m.legal_entity_id IS NULL OR m.legal_entity_id=one.company_id) AND g.permission_id=needed
-          AND NOT north_star_internal.is_not_a_person(t,e,m.principal_id)) THEN
+    IF NOT north_star_internal.workflow_somebody_may(t,e,needed,one.company_id) THEN
       RETURN QUERY SELECT p.proposal_id FROM platform.workflow_proposals p
         WHERE (p.tenant_id,p.environment_id,p.status,p.act,p.company_id)=(t,e,'open',one.act,one.company_id); END IF; END LOOP; END $$;
 
@@ -552,11 +564,13 @@ REVOKE ALL ON FUNCTION north_star_internal.workflow_record_now(uuid,uuid,uuid,te
   platform.workflow_end_wait(uuid,integer),platform.workflow_wake_waits(timestamptz,integer),platform.workflow_stop_run(uuid),
   platform.workflow_proposal_rows(uuid,uuid,uuid,integer),platform.workflow_try_again(uuid),platform.workflow_may_stop(),
   platform.workflow_run_rows(uuid,uuid,uuid,integer),platform.workflow_unanswerable(uuid),
-  platform.workflow_asked_rows(uuid,uuid,uuid),platform.workflow_waiting_rows(uuid,uuid) FROM PUBLIC;
+  platform.workflow_asked_rows(uuid,uuid,uuid),platform.workflow_waiting_rows(uuid,uuid),
+  north_star_internal.workflow_somebody_may(uuid,uuid,text,uuid),platform.workflow_held_by_nobody(text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_open_proposal(uuid,integer,uuid,text,jsonb),platform.workflow_withdraw_proposal(uuid,integer),
   platform.workflow_begin_wait(uuid,integer,timestamptz,timestamptz,date,jsonb),platform.workflow_wait_day(uuid,timestamptz),
   platform.workflow_end_wait(uuid,integer),platform.workflow_wake_waits(timestamptz,integer) TO north_star_workflow_worker;
 GRANT EXECUTE ON FUNCTION platform.workflow_take_proposal(uuid,text),platform.workflow_decline_proposal(uuid,text,text),
   platform.workflow_stop_run(uuid),platform.workflow_proposal_rows(uuid,uuid,uuid,integer),platform.workflow_try_again(uuid),
   platform.workflow_may_stop(),platform.workflow_run_rows(uuid,uuid,uuid,integer),platform.workflow_unanswerable(uuid),
-  platform.workflow_asked_rows(uuid,uuid,uuid),platform.workflow_waiting_rows(uuid,uuid) TO north_star_runtime;
+  platform.workflow_asked_rows(uuid,uuid,uuid),platform.workflow_waiting_rows(uuid,uuid),
+  platform.workflow_held_by_nobody(text[]) TO north_star_runtime;

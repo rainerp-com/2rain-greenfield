@@ -1096,6 +1096,17 @@ test('a row is named by its source, and may stand for no record', async () => {
   assert.equal(seen[0]!.rowId, '2026-05:line/7');
   for (const rowId of [null, '', 'a b', 'x'.repeat(201)])
     assert.equal(await at(rowId), null, String(rowId));
+  // RECORD-PARTS-1: the same act on the same row where it stands in a part.
+  const inPart = {
+    ...made,
+    place: 'part' as const,
+    part: 'part/11111111-1111-4111-8111-111111111111',
+  };
+  const partView = viewOf(applied(authored, inPart));
+  const pressed = (rowId: string | null) =>
+    gateway.read(partView, { ...press, rowId }, null);
+  assert.equal((await pressed('2026-05:line/7'))?.kind, 'ask');
+  assert.equal(await pressed(null), null);
 });
 
 test('a button stands where its act can, and nowhere else', () => {

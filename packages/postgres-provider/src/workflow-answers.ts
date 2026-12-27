@@ -31,6 +31,10 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  cancelledStagesOf,
+  stageFieldOf,
+} from '../../runtime/src/bill-stages.js';
+import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationPolicyDeniedError,
@@ -106,6 +110,9 @@ export interface FlowProposalShown {
   /** The workflow makes it itself after the yes (`requestApproval`); else the
    * yes is the person's own press. */
   readonly asked?: true;
+  /** Nobody of the company may do it: told, without its words, to who may stop
+   * a run, who may answer it with no. */
+  readonly nobody?: true;
 }
 /** What the act does, as the person may read it. */
 export interface FlowDoes {
@@ -433,6 +440,19 @@ export function createWorkflowAnswers(options: {
   const { pool, operations, queries, mediation } = options;
   const { recordFor, restsShown } = flowReads(queries, options.mayReadEngine);
 
+  /** One call of the database as this person. */
+  const call = <T extends object>(
+    view: RequestRuntimeView,
+    text: string,
+    values: readonly unknown[],
+  ): Promise<readonly T[]> =>
+    withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => (await client.query<T>(text, [...values])).rows,
+      'read committed',
+    );
+
   const rowsOf = (
     view: RequestRuntimeView,
     only: {
@@ -492,6 +512,18 @@ export function createWorkflowAnswers(options: {
     return null;
   };
 
+  /** What stands on it without a word of what it rests on. */
+  const plainly = (row: Row): FlowProposalShown => ({
+    proposalId: row.proposal_id,
+    workflowId: row.workflow_id,
+    runId: row.run_id,
+    act: row.act,
+    record: { recordTypeId: row.record_type, recordId: row.record_id },
+    company: row.company_id,
+    proposedAt: row.proposed_at.toISOString(),
+    says: null,
+  });
+
   /** Null: nothing is told of it, not even that it is there. */
   const toldOf = async (
     view: RequestRuntimeView,
@@ -517,16 +549,7 @@ export function createWorkflowAnswers(options: {
     const rests = await restsShown(view, row, known);
     return {
       rests,
-      shown: {
-        proposalId: row.proposal_id,
-        workflowId: row.workflow_id,
-        runId: row.run_id,
-        act: row.act,
-        record: { recordTypeId: row.record_type, recordId: row.record_id },
-        company: row.company_id,
-        proposedAt: row.proposed_at.toISOString(),
-        says: rests ? row.plan.says : null,
-      },
+      shown: { ...plainly(row), says: rests ? row.plan.says : null },
     };
   };
 
@@ -688,21 +711,62 @@ export function createWorkflowAnswers(options: {
         : null,
   });
 
+  /** The open ones nobody here may do; empty for who may not stop a run. */
+  const unanswerable = async (
+    view: RequestRuntimeView,
+    company: string | undefined,
+  ): Promise<ReadonlySet<string>> =>
+    new Set(
+      (
+        await call<{ proposal_id: string }>(
+          view,
+          'SELECT proposal_id FROM platform.workflow_unanswerable($1)',
+          [company ?? null],
+        )
+      ).map((row) => row.proposal_id),
+    );
+
   const one = async (view: RequestRuntimeView, proposalId: string) => {
     const [row] = await rowsOf(view, { proposal: proposalId }, 1);
-    const told = row && (await toldOf(view, row));
-    return told ? { row, ...told } : null;
+    if (!row) return null;
+    const told = await toldOf(view, row);
+    if (told) return { row, ...told };
+    return row.status === 'open' &&
+      (await unanswerable(view, row.company_id)).has(row.proposal_id)
+      ? { row, rests: false, shown: { ...plainly(row), nobody: true as const } }
+      : null;
+  };
+
+  /** Whether a record it rests on was called off since: by the marks of its
+   * stages, never by a name. One that stood there already is what the body saw. */
+  const calledOff = async (
+    view: RequestRuntimeView,
+    row: Row,
+    now: FlowRecordNamed & { readonly revision: number | null },
+  ) => {
+    const seen = row.plan.seen.find(
+      (one) =>
+        one.recordTypeId === now.recordTypeId && one.recordId === now.recordId,
+    );
+    const stage = stageFieldOf(view, now.recordTypeId);
+    const over = cancelledStagesOf(view, now.recordTypeId, undefined);
+    if (!stage || !over.length || seen?.revision === now.revision) return false;
+    const values = (await recordFor(view, now, row.company_id))?.values;
+    return over.includes(String(values?.[stage]));
   };
 
   /** What stands before any reading of the act, or null: it may be read. */
-  const stopped = (
+  const stopped = async (
+    view: RequestRuntimeView,
     row: Row,
     shown: FlowProposalShown,
     rests: boolean,
-  ): Exclude<FlowReview, { status: 'review' }> | null => {
+  ): Promise<Exclude<FlowReview, { status: 'review' }> | null> => {
     if (row.status !== 'open') return answered(shown, row);
     if (!rests) return { status: 'withheld', proposal: shown };
-    const gone = row.seen_now?.find(({ archived }) => archived);
+    let gone = row.seen_now?.find(({ archived }) => archived);
+    for (const one of gone ? [] : (row.seen_now ?? []))
+      if (await calledOff(view, row, one)) gone ??= one;
     return gone
       ? {
           status: 'gone',
@@ -711,19 +775,6 @@ export function createWorkflowAnswers(options: {
         }
       : null;
   };
-
-  /** One call of the database as this person. */
-  const call = <T extends object>(
-    view: RequestRuntimeView,
-    text: string,
-    values: readonly unknown[],
-  ): Promise<readonly T[]> =>
-    withTrustedRequestTransaction(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      async (client) => (await client.query<T>(text, [...values])).rows,
-      'read committed',
-    );
 
   const asked = createAsked<RequestRuntimeView>({
     ...askedReads(options),
@@ -756,9 +807,12 @@ export function createWorkflowAnswers(options: {
       const found = await rowsOf(view, only, FLOW_ROWS + 1);
       const known = new Map<string, Promise<boolean>>();
       const rows: FlowProposalShown[] = [];
+      const nobody = await unanswerable(view, only.company);
       for (const row of found.slice(0, FLOW_ROWS)) {
         const told = await toldOf(view, row, known);
         if (told) rows.push(told.shown);
+        else if (nobody.has(row.proposal_id))
+          rows.push({ ...plainly(row), nobody: true });
       }
       rows.push(...(await asked.open(view, only)));
       return {
@@ -800,7 +854,7 @@ export function createWorkflowAnswers(options: {
       const found = await one(view, proposalId);
       if (!found) return null;
       const { row, shown, rests } = found;
-      const stop = stopped(row, shown, rests);
+      const stop = await stopped(view, row, shown, rests);
       if (stop) return stop;
       const moved = await movedOf(view, row);
       try {
@@ -832,7 +886,7 @@ export function createWorkflowAnswers(options: {
       const found = await one(view, proposalId);
       if (!found) return null;
       const { row, shown, rests } = found;
-      const stop = stopped(row, shown, rests);
+      const stop = await stopped(view, row, shown, rests);
       if (stop) return stop;
       const context = trustedContextForRequestRuntimeView(view);
       try {
@@ -912,11 +966,17 @@ export function createWorkflowAnswers(options: {
         'read committed',
       );
       if (said === 'closed') return { status: 'closed', proposal: shown };
+      if (said === 'declined')
+        return {
+          status: 'answered',
+          proposal: shown,
+          answer: 'declined',
+          made: null,
+          now: true,
+        };
       const after = await one(view, proposalId);
       if (after && after.row.status !== 'open')
-        return said === 'declined'
-          ? { ...answered(shown, after.row), now: true }
-          : answered(shown, after.row);
+        return answered(shown, after.row);
       return { status: 'changed', proposal: shown };
     },
 
@@ -936,7 +996,8 @@ export function createWorkflowAnswers(options: {
       readonly runs: readonly FlowRunTold[];
       readonly more: boolean;
     }> {
-      const { rows, mayStop, nobody } = await withTrustedRequestTransaction(
+      const nobody = await unanswerable(view, only.company);
+      const { rows, mayStop } = await withTrustedRequestTransaction(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) => ({
@@ -956,14 +1017,6 @@ export function createWorkflowAnswers(options: {
               'SELECT platform.workflow_may_stop() AS may',
             )
           ).rows[0]!.may,
-          nobody: new Set(
-            (
-              await client.query<{ proposal_id: string }>(
-                'SELECT proposal_id FROM platform.workflow_unanswerable($1)',
-                [only.company ?? null],
-              )
-            ).rows.map((row) => row.proposal_id),
-          ),
         }),
       );
       const known = new Map<string, Promise<boolean>>();

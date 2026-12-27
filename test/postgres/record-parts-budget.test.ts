@@ -1,0 +1,132 @@
+// postgres-suite: postgres-631 (estimate 120 s)
+/**
+ * RECORD-PARTS-1: a page with everything the system knows placed on it by its
+ * company makes no more work in the database than the page did before anybody
+ * arranged it. What only the page itself offers (its own facts, its lines) is
+ * read already and costs nothing; rows of another type are one list more, in
+ * the page's own snapshot. Nothing of the design is walked for a part.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  customizationTargets,
+  layoutCommand,
+  type LayoutTarget,
+} from '../../packages/customization/src/index.js';
+import { parseServerTiming } from '../../packages/postgres-provider/src/request-work-meter.js';
+import {
+  changed,
+  JOB,
+  ns,
+  withOrderingFor,
+} from '../helpers/part-for-record-designs.js';
+import { partForRecordService } from '../helpers/part-for-record-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+const PAGE = `${ns}surface.${JOB}_detail`;
+
+test(
+  'a page with every part placed causes no more database work than before',
+  { timeout: 600_000 },
+  async () => {
+    const design = changed(withOrderingFor(), {
+      kind: 'declareChangeHistory',
+      entity: `${ns}entity.${JOB}`,
+      show: true,
+    });
+    await withEphemeralPostgres(
+      'record-parts-budget',
+      async ({ connection, pool }) => {
+        const w = await partForRecordService(
+          design,
+          undefined,
+          'record-parts-budget',
+          connection,
+          pool,
+        );
+        try {
+          const hose = await w.item('HOSE');
+          const job = await w.job('Job 21', [[hose, '5']]);
+          await w.order('Order 77', [
+            { item: hose, quantity: '4', for: job.lines[0]! },
+          ]);
+          const target = `${w.origin}/?${new URLSearchParams({
+            surface: PAGE,
+            record: job.recordId,
+            [`${ns}parameter.${JOB}_get_legal_entity_scope`]: w.scope[2]!,
+          }).toString()}`;
+          /** The third load, warm. */
+          const loaded = async () => {
+            let response: Response | undefined;
+            let html = '';
+            for (let load = 0; load < 3; load += 1) {
+              response = await fetch(target, {
+                headers: { cookie: 'northstar-demo-actor=manager' },
+              });
+              html = await response.text();
+              assert.equal(response.status, 200);
+            }
+            const counts = parseServerTiming(
+              response!.headers.get('server-timing'),
+            );
+            assert.ok(counts);
+            return { html, counts };
+          };
+          const sourcesOn = (html: string) =>
+            [...html.matchAll(/data-known="([^"]+)"/gu)].map(([, id]) => id!);
+
+          const before = await loaded();
+          assert.ok(sourcesOn(before.html).length >= 2);
+
+          const page = customizationTargets(design as never).layouts!.find(
+            ({ body }) => body.surfaceId === PAGE && body.mode === 'detail',
+          )! as LayoutTarget;
+          const placed = (sources: LayoutTarget['known']) =>
+            sources!.sources.map(({ sourceId, columns }) => ({
+              source: sourceId,
+              show: 'table' as const,
+              columns: columns
+                .slice(0, 16)
+                .map(({ columnId }) => ({ columnId })),
+            }));
+          const engines = {
+            ...page.known!,
+            sources: page.known!.sources.filter(
+              ({ sourceId }) => !sourceId.startsWith('page:linked/'),
+            ),
+          };
+          assert.ok(engines.sources.length >= 5, 'too few to be a proof');
+          await w.publish(
+            layoutCommand(page, {
+              action: 'addPart',
+              part: { label: 'Everything', entries: placed(engines) },
+            }),
+          );
+          const after = await loaded();
+          assert.match(after.html, /<h2>Everything<\/h2>/u);
+          assert.ok(
+            sourcesOn(after.html).includes('page:facts') &&
+              sourcesOn(after.html).some((id) => id.startsWith('page:lines/')),
+          );
+          for (const count of [
+            'transactions',
+            'statements',
+            'authorization',
+            'repeats',
+          ] as const)
+            assert.ok(
+              after.counts[count] <= before.counts[count],
+              `${count}: ${String(after.counts[count])} with every part placed, ${String(before.counts[count])} before`,
+            );
+        } finally {
+          await w.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
