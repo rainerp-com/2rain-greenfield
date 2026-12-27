@@ -286,8 +286,8 @@
       "name": "link-later-asks-by-its-own-uses",
       "claim": "Signing and money (C3): a link to somebody the company deals with asks for everything, whatever uses it has itself.",
       "file": "packages/canonical-model/src/link-later.ts",
-      "original": "    for (const one of parties.has(targetOf.get(id) ?? '') ? ALL : own(id))\n",
-      "replacement": "    for (const one of own(id))\n",
+      "original": "    for (const one of parties.has(targetOf.get(id) ?? '') && !persons.has(id)\n      ? ALL\n      : own(id))",
+      "replacement": "    for (const one of own(id))",
       "test": {
         "files": ["test/postgres/link-later.test.ts"]
       },
