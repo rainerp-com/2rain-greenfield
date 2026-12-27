@@ -132,8 +132,8 @@
       "name": "a-removal-without-effect-is-refused",
       "file": "packages/customization/src/apply.ts",
       "claim": "A removal that takes nothing off is refused: said to be done, it would leave a rule or a right standing that the owner believes gone.",
-      "original": "          JSON.stringify(authored) === standing\n            ? removalSentence\n",
-      "replacement": "          JSON.stringify(authored) === standing\n            ? null\n",
+      "original": "              ? removalSentence\n",
+      "replacement": "              ? null\n",
       "test": {
         "files": ["test/unit/stored-start-removals.test.ts"],
         "namePattern": "a removal that takes nothing off"
