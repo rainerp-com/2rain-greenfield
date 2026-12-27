@@ -99,7 +99,7 @@ export async function fourPeople(shop: Shop) {
   // The office writes bills; the desk writes invoices and reads no bill.
   await theo.visit(invoice);
   assert.match(await theo.text(), /Invoice of J-1/u);
-  await denied(theo, () => theo.sidebar('Office bill'));
+  assert.ok(!(await theo.hasSidebarEntry('Office bill')));
   await omar.sidebar('Stock counts');
   assert.match(await omar.text(), /New/u);
   await priya.sidebar('Office bill');
