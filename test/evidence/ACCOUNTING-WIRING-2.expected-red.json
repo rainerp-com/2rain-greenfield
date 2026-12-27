@@ -52,7 +52,7 @@
     {
       "name": "bank-voided-deposit-on-statement-matched",
       "claim": "1d, a month that cannot complete: a deposit on the statement that is voided after the statement's end is matched (the pair nets only as of the void); refused regardless of the void's date, that month can never complete.",
-      "file": "db/migrations/0204_bank_completion_review.sql",
+      "file": "db/migrations/0353_role_shared.sql",
       "original": "       AND north_star_internal.bank_entry_netted_as_of(r.company_id, (m->>'entryId')::uuid, r.period_end)\n       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'match', '[]')) y\n",
       "replacement": "       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'match', '[]')) y\n",
       "test": {
@@ -113,9 +113,9 @@
     {
       "name": "bank-match-review-read-check",
       "claim": "Crossed permission (review M3): the Match review read lists statement lines and journal lines only to a principal holding the reconcile permission in that company; without the check a deposit-only principal reads them.",
-      "file": "db/migrations/0204_bank_completion_review.sql",
-      "original": "  IF NOT north_star_internal.bank_may_read(company, released, pinned_fence,\n      'northstar.ledger:permission.bank_reconcile') THEN RETURN NULL; END IF;",
-      "replacement": "  IF false AND NOT north_star_internal.bank_may_read(company, released, pinned_fence,\n      'northstar.ledger:permission.bank_reconcile') THEN RETURN NULL; END IF;",
+      "file": "db/migrations/0353_role_shared.sql",
+      "original": "  IF NOT north_star_internal.bank_may_read(company, released, pinned_fence,\n      'northstar.ledger:permission.bank_reconcile')\n",
+      "replacement": "  IF false AND NOT north_star_internal.bank_may_read(company, released, pinned_fence,\n      'northstar.ledger:permission.bank_reconcile')\n",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]
       },
@@ -130,7 +130,7 @@
     {
       "name": "bank-returned-deposit-matched-alone",
       "claim": "Wrong match (ruling B i): a voided deposit that nets with its void as of the statement end is matched only together with its void in one step; without the pair condition the deposit alone is matched to a bank line although the bank also returned it.",
-      "file": "db/migrations/0204_bank_completion_review.sql",
+      "file": "db/migrations/0353_role_shared.sql",
       "original": "         WHERE y->>'entryId' = pair_entry::text) THEN",
       "replacement": "         WHERE true) THEN",
       "test": {
@@ -152,7 +152,7 @@
     {
       "name": "bank-returned-deposit-same-statement",
       "claim": "A month that cannot complete (review M2, ruling B i): a deposit and its return on the same statement are matched together and the month completes to the cent; refused whenever they net, that month can never complete.",
-      "file": "db/migrations/0204_bank_completion_review.sql",
+      "file": "db/migrations/0353_role_shared.sql",
       "original": "       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'match', '[]')) y\n         WHERE y->>'entryId' = pair_entry::text) THEN",
       "replacement": "       THEN",
       "test": {

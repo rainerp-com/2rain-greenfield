@@ -31,7 +31,9 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { worldOver } from '../agent/agent-world.js';
 import { migrationsDirectory } from './customization-fixture.js';
 import { openItemApplication } from './open-item-fixture.js';
+import { formWith } from './page-form.js';
 import { withEphemeralPostgres } from './postgres.js';
+import { pageText } from './visible-text.js';
 
 export const NS = 'northstar.app:';
 export const NORA = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -278,7 +280,39 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
         ? submitSurfaceRuntimeIntent(view, url, form, gateways)
         : renderSurfaceRuntimeWithData(view, url, gateways);
     });
+  /** A Task of the company's own page, typed, reviewed and confirmed by the
+   * forms the page sends; what stood before the yes, and after it. */
+  const task = async (
+    who: Who,
+    companyId: string,
+    name: string,
+    inputs: Readonly<Record<string, string>>,
+  ): Promise<{ readonly review: string; readonly done: string }> => {
+    const at = {
+      surface: `${NS}surface.legal_entity_detail`,
+      record: companyId,
+    };
+    const action = `${NS}action.bookkeeping_${name}`;
+    const opened = await page(who, at);
+    const started = await page(
+      who,
+      at,
+      formWith(opened.html, `name="compositionAction" value="${action}"`),
+    );
+    const typed = formWith(started.html, 'name="taskToken"');
+    for (const [key, given] of Object.entries(inputs))
+      typed[`${NS}input.bookkeeping_${name}_${key}`] = given;
+    const review = await page(who, at, { ...typed, taskStage: 'prepare' });
+    if (!review.html.includes('name="preparedId"'))
+      return { review: pageText(review.html), done: '' };
+    const done = await page(who, at, {
+      ...formWith(review.html, 'name="preparedId"'),
+      taskStage: 'confirm',
+    });
+    return { review: pageText(review.html), done: pageText(done.html) };
+  };
   return {
+    task,
     app,
     pool,
     scope,

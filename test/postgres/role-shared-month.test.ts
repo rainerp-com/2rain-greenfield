@@ -20,6 +20,7 @@ import {
   withRoleSharedWorld,
   type Who,
 } from '../helpers/role-shared-world.js';
+import { formWith } from '../helpers/page-form.js';
 import { pageText } from '../helpers/visible-text.js';
 
 const DENIED = 'SEMANTIC_OPERATION_POLICY_DENIED';
@@ -180,6 +181,39 @@ test('a role books the due costs and prepares the bank of its own company', asyn
         ),
       );
 
+    /** The head every bank apply shares, asked as Priya, with the grant's own
+     * check out of the way: only the right decides. */
+    const headOnly = async (capability: string) => {
+      const permissionOf =
+        capability === 'bank_reopen'
+          ? 'bank_unreconcile'
+          : capability === 'bank_deposit'
+            ? 'bank_deposit'
+            : 'bank_reconcile';
+      return w
+        .trusted(async (client) => {
+          await client.query(
+            `CREATE OR REPLACE FUNCTION pg_temp.probe(c text,p text,company uuid) RETURNS text LANGUAGE plpgsql AS $$
+               BEGIN PERFORM north_star_internal.bank_apply_head(gen_random_uuid(),'northstar.ledger:capability.'||c,
+                 'northstar.ledger:permission.'||p,a.release_id,a.fence,'probe',gen_random_uuid(),'UI','none',
+                 jsonb_build_object('recordId',company,'expectedRevision',1,'arguments','{}'::jsonb),ARRAY[]::text[])
+                 FROM platform.active_release_pointers a WHERE a.tenant_id=north_star_internal.trusted_tenant_id();
+               RETURN 'done'; END $$`,
+          );
+          await client.query(
+            `CREATE OR REPLACE FUNCTION north_star_internal.ledger_consume_grant(grant_key uuid, capability text, released uuid,
+               expected_fence bigint, operation text, request_key uuid, input jsonb, channel text) RETURNS uuid
+             LANGUAGE sql AS 'SELECT gen_random_uuid()'`,
+          );
+          const { rows } = await client.query<{ r: string }>(
+            'SELECT pg_temp.probe($1,$2,$3) AS r',
+            [capability, permissionOf, north],
+          );
+          throw new Error(rows[0]!.r);
+        }, w.priyaId)
+        .catch((error: Error) => error.message);
+    };
+
     await t.test(
       'without the tick the rights by name open nothing',
       async () => {
@@ -226,9 +260,24 @@ test('a role books the due costs and prepares the bank of its own company', asyn
       },
     );
 
-    await t.test('January’s 120.00 of insurance', async () => {
-      const summary = await run(PRIYA, north);
-      assert.match(summary, /2026-01 \(1 of 12\): 120\.00\./u);
+    await t.test('January’s 120.00 of insurance, on her page', async () => {
+      const at = { surface: `${NS}surface.legal_entity_detail`, record: north };
+      const shown = await w.page(PRIYA, at, {
+        operationId: `${NS}operation.${RUN}`,
+        recordId: north,
+        idempotencyKey: randomUUID(),
+      });
+      assert.match(pageText(shown.html), /2026-01 \(1 of 12\): 120\.00\./u);
+      assert.equal(await balance(north, '6000'), '0.00');
+      const done = await w.page(
+        PRIYA,
+        at,
+        formWith(shown.html, 'name="confirmationGrant"'),
+      );
+      assert.ok(
+        [200, 303].includes(done.statusCode),
+        pageText(done.html).slice(0, 800),
+      );
       assert.equal(await balance(north, '6000'), '120.00');
       assert.equal(await balance(north, '1400'), '1320.00');
       // Not in the other company.
@@ -332,7 +381,20 @@ test('a role books the due costs and prepares the bank of its own company', asyn
       'the statement, its proposals and ten matched lines',
       async () => {
         assert.equal(await bank(PRIYA, 'statement', statement, south), DENIED);
-        assert.equal(await bank(PRIYA, 'statement', statement), 'done');
+        const started = await w.task(PRIYA, north, 'bank_statement', {
+          bank: statement.bankAccountId,
+          currency: statement.currency,
+          start: statement.periodStart,
+          end: statement.periodEnd,
+          opening: statement.openingBalance,
+          closing: statement.closingBalance,
+          csv: statement.statementCsv,
+        });
+        assert.match(
+          started.done,
+          /COMPOSITION_COMPLETE/u,
+          started.done || started.review,
+        );
         // What she is shown to choose from, and by nobody of the other company.
         const review = (company: string) =>
           w.trusted(async (client) => {
@@ -345,16 +407,30 @@ test('a role books the due costs and prepares the bank of its own company', asyn
           }, w.priyaId);
         assert.equal((await review(north)).lines.length, 11);
         assert.equal(await review(south), null);
-        assert.equal(
-          await bank(PRIYA, 'match', {
-            bankAccountId: '1010',
-            pairs: numbers
-              .slice(0, 9)
-              .map((entry, n) => `${String(n + 1)}=${entry}`)
-              .join(', '),
-          }),
-          'done',
+        // Nothing typed yet: the page proposes what fits.
+        const proposed = await w.task(PRIYA, north, 'bank_match', {
+          bank: '1010',
+        });
+        assert.match(
+          proposed.review,
+          new RegExp(
+            `Lines with one candidate: 1=${numbers[0]!}, 2=${numbers[1]!},`,
+            'u',
+          ),
         );
+        const matched = await w.task(PRIYA, north, 'bank_match', {
+          bank: '1010',
+          pairs: numbers
+            .slice(0, 9)
+            .map((entry, n) => `${String(n + 1)}=${entry}`)
+            .join(', '),
+        });
+        assert.match(
+          matched.done,
+          /COMPOSITION_COMPLETE/u,
+          matched.done || matched.review,
+        );
+        assert.equal(await matches(), 9);
         assert.equal(
           await bank(PRIYA, 'match', { bankAccountId: '1010', unmatch: '3' }),
           'done',
@@ -375,10 +451,13 @@ test('a role books the due costs and prepares the bank of its own company', asyn
           'done',
         );
         assert.equal(await matches(), 10);
-        assert.match(
-          await bank(PRIYA, 'match', { bankAccountId: '1010', unmatch: '10' }),
-          /matched by somebody else/u,
-        );
+        // Somebody else's, also beside one of her own: nothing changes.
+        for (const unmatch of ['10', '3, 10'])
+          assert.match(
+            await bank(PRIYA, 'match', { bankAccountId: '1010', unmatch }),
+            /Statement line 10 was matched by somebody else/u,
+          );
+        assert.equal(await matches(), 10);
       },
     );
 
@@ -481,6 +560,81 @@ test('a role books the due costs and prepares the bank of its own company', asyn
         /rolePress\.revenue/u,
       );
     });
+
+    await t.test(
+      'the database refuses the rest to the tick, without the gateway',
+      async () => {
+        // Neither tick brings a right of the ledger or the bank itself.
+        const only = await w.giveRole(
+          north,
+          ['legal_entity_read'],
+          ['prepareMonth'],
+        );
+        const { rows } = await w.pool.query<{ p: string }>(
+          "SELECT permission_id AS p FROM platform.current_policy_permission_grants WHERE role_id=$1 AND permission_id NOT LIKE 'northstar.runtime:%' ORDER BY 1",
+          [only],
+        );
+        assert.deepEqual(
+          rows.map((one) => one.p),
+          [
+            'northstar.app:permission.legal_entity_read',
+            'northstar.roles:permission.prepares_month',
+          ],
+        );
+        const probe = (call: string, args: readonly unknown[] = []) =>
+          w
+            .trusted(
+              (client) =>
+                client.query<{ r: unknown }>(
+                  `SELECT ${call} AS r FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+                  [...w.scope, ...args],
+                ),
+              w.priyaId,
+            )
+            .then(
+              ({ rows: got }) => got[0]!.r,
+              (error: Error) => error.message,
+            );
+        const open = '{"bankAccountId":"1010"}';
+        assert.equal(
+          await probe(
+            `platform.bank_completion_review($3,p.release_id,p.fence,'${open}')`,
+            [north],
+          ),
+          null,
+        );
+        assert.equal(
+          await probe(
+            'platform.bank_deposit_candidates($3,p.release_id,p.fence)',
+            [north],
+          ),
+          null,
+        );
+        assert.equal(
+          await probe(
+            `north_star_internal.ledger_boundary_access($3,p.release_id,p.fence,'northstar.ledger:permission.books_close')::text`,
+            [north],
+          ),
+          'ledger.unavailable',
+        );
+        for (const [capability, refusal] of [
+          ['bank_complete', 'ledger.unavailable'],
+          ['bank_reopen', 'ledger.unavailable'],
+          ['bank_discard', 'ledger.unavailable'],
+          ['bank_line_post', 'ledger.unavailable'],
+          ['bank_deposit', 'ledger.unavailable'],
+          // The door itself: past the right, and stopped by the older policy
+          // this probe names.
+          ['bank_match', 'ledger.stalePolicy'],
+        ] as const)
+          assert.equal(
+            await headOnly(capability),
+            refusal,
+            `${capability}: the head of the apply`,
+          );
+        role = await w.giveRole(north, RIGHTS, ['prepareMonth']);
+      },
+    );
 
     await t.test(
       'taken off: refused between the review and the yes, and after',

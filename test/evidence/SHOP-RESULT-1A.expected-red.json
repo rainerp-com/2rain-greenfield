@@ -62,7 +62,7 @@
     {
       "name": "mark-month-keeps-its-shop",
       "claim": "A month of a dated line is booked for the shop its schedule holds. Without it the month is booked for none.",
-      "file": "db/migrations/0326_result_marks.sql",
+      "file": "db/migrations/0353_role_shared.sql",
       "original": "       ELSE '{}'::jsonb END || CASE WHEN l ? 'dimensions' THEN jsonb_build_object('dimensions', l->'dimensions') ELSE '{}'::jsonb END ORDER BY n)",
       "replacement": "       ELSE '{}'::jsonb END ORDER BY n)",
       "test": {
