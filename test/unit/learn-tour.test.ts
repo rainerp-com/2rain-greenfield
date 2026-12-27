@@ -191,9 +191,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/component-registry.ts': {
     '<button class="secondary-action bulk-ready" type="reset">': 1,
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
-    // BUDGET-CHARTS-1: reading pasted rows, and the yes that adds them.
-    '<button type="submit" class="primary-action" name="budgetStep" value="ad': 1,
-    '<button type="submit" name="budgetStep" value="check"${state.kind === \'r': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
@@ -237,7 +234,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBER-OWN-1: + Give numbers, on its own page from a type's list; no
     // step of a declared Task.
     // PARTS-BY-SECTION-1: + Move the line, the yes on its own page.
-    '<button type="submit" class="primary-action">': 3,
+    '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     // FILE-OFF-1: a file of the record, and the question for the reason
     // (its yes is one of the plain submits below).
