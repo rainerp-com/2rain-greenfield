@@ -17,10 +17,14 @@ Customize, "Take back", the review text, Decisions, the staff worker's notice. N
 4. **Old values.** The money case holds after other changes went live: a field, a line field, a whole record type. The rest, below.
 5. **A busy table (N2)** was not cured here: it still counted as a failure and five passes gave the change up. It is waiting now (`CUSTOMIZE_ACTIVATION_DATABASE_BUSY`), never counted; the owner reads "Waiting for the database, tried again by itself" after the usual five passes. The approval's own end date still ends it.
 
+6. **Lines (code review, points 1 and 2).** A type's first lines had the ID `<type>_lines` whatever their name. `addLineTable` has a stored `key` now, as `addRecordType` has: when `<type>_lines` was there under another name in this company, or stands on the database in another shape, the new lines get an ID of their own name (`labour`, else `labour_2`). It is chosen once, at the draft; replay and upgrade read it. The same lines return as they were typed. Without a key a change keeps its bytes and its ID.
+   *Another part of the same change names those lines:* refused in words, "Make the change in two steps". A change saved before the other lines were live is refused at approval: "Make this change again".
+   *Who made the ID from the type* asks the design now (`mainLinesOf`; the counted lines' own parent link in `item-flow.ts`): receipts, charges, progress, stock settlement, "order for this record".
+
 ## What an old value means when something returns
 - Refused already: another currency, unit or plain number; a link to another record type (stored rule, "another label"); a date-time with another zone rule; a stored calculation on a type with records.
 - A fresh identity already: another column type (text, number, date, date-time).
-- **Silent, cured:** a name that shares its ID with another one ("A+" and "A-"; names without Latin letters), for a field, a choice and a stage. Refused in a sentence at draft, approval and review (`returnedNameProblem`). A word of ours that we reworded is no other name.
+- **Silent, cured:** a name that shares its ID with another one ("A+" and "A-"; names without Latin letters), for a field, a choice, a stage, a record type and lines. Refused in a sentence at draft, approval and review (`returnedNameProblem`); lines get their own ID instead (6). A word of ours that we reworded is no other name.
 - The same meaning returns, and the review says so in one sentence, naming it. Found once at the draft and stored beside the change as `returning`; no parser takes it from a caller. The very same change drafted again is the first stored one, byte for byte; it brings back all it adds because it was live itself.
 
 ## Decisions
@@ -32,7 +36,7 @@ Customize, "Take back", the review text, Decisions, the staff worker's notice. N
 `customization-service.ts`: the draft (payload digest and the search for an earlier draft), `reviewChange`, the staff review (its digest check includes `returning`), `approve`, `#returnedAmounts`/`#returned`/`#returningOf`. `parseCustomizationPatch` leaves `returning` out, so its `stored-release-proof.ts` and `change-kinds.json` need nothing; a digest there must be taken of the stored bytes.
 
 ## Controls (`ROLLBACK-DRIFT-2.expected-red.json`)
-leftover-choice-nobody-declared-refused, once-live-choices-only-of-a-live-list, returned-name-of-another-choice. The seven of ROLLBACK-DRIFT-1 and the was-live ones of STORAGE-RETIRE-1 and -2 again. Each red for its declared reason and restored here.
+leftover-choice-nobody-declared-refused, once-live-choices-only-of-a-live-list, returned-name-of-another-choice (kills the record type case too), returned-lines-of-another-name, returned-lines-asked-at-approval. SHARED-RECORD-TYPE-1 h1-line-table-position points at the new text. The seven of ROLLBACK-DRIFT-1 and the was-live ones of STORAGE-RETIRE-1 and -2 again. Each red for its declared reason and restored here.
 
 ## Gates (sandbox, PostgreSQL 16 en_US.UTF-8, Node 22.22.2, 4 cores; final code)
 - PostgreSQL, tests passed. New: customize-choice-taken-back 1, -stage-taken-back 1, -amount-taken-back 1, -busy-table 1. Touched: module-storage-after-roll-back 15, -revise-after-refusal 8, returned-amounts 1. Brought in: -go-live-lock-wait 3, customize-after-roll-back 1; -past-go-lives-cost 1 (on the slice 1 merge only).
@@ -45,10 +49,13 @@ leftover-choice-nobody-declared-refused, once-live-choices-only-of-a-live-list, 
 ## Test it yourself
 `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test <file>`:
 - `test/postgres/module-storage-after-roll-back.test.ts` (2 min): every rule on two companies.
+- `test/postgres/customize-lines-taken-back`, `-lines-other-fields`, `-lines-upgrade` (6 to 10 min each): lines after lines, two companies.
 - `test/postgres/customize-choice-taken-back`, `-stage-taken-back`, `-amount-taken-back`, `-busy-table` (4 to 7 min each): through Customize, two companies.
-By hand (without staff sign-in): add a choice, make it live, use it on a record, take the change back, add a text field: it goes live.
+By hand (without staff sign-in): add a choice, make it live, use it on a record, take the change back, add a text field: it goes live. Add lines "Parts", type one, take them back, add lines "Labour": they are empty; take them back, add "Parts" again: the line is there.
 
 ## Filed
+- From the review, not ordered here: rights of a returning field are the new change's; `size_2` against "Size 2"; the cost of reading past designs.
+- Catalog-priced lines (`pricedLines`) have no key: under another name they are refused, "Give the record type another name".
 - **Two companies cannot add different choices to a list of the same name on a record type of the same name** (`ENUM_DOMAIN_NARROWING_REJECTED`), also without taking anything back: a choice live in one company refuses the other's next one. Older than this lane; loud; it stops only that change. Next in line.
 - A change saved but never live, whose field another change then brought and took back, is found again without the sentence.
 - Two link names without Latin letters share an ID; same target, so only the name differs.
