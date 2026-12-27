@@ -1515,22 +1515,40 @@ test('a row is named by its source, and may stand for no record', async () => {
   assert.equal(seen[0]!.rowId, '2026-05:line/7');
   for (const rowId of [null, '', 'a b', 'x'.repeat(201)])
     assert.equal(await at(rowId), null, String(rowId));
+  // RECORD-PARTS-1: the same act on the same row where it stands in a part.
+  const inPart = {
+    ...made,
+    place: 'part' as const,
+    part: 'part/11111111-1111-4111-8111-111111111111',
+  };
+  const partView = viewOf(applied(authored, inPart));
+  const pressed = (rowId: string | null) =>
+    gateway.read(partView, { ...press, rowId }, null);
+  assert.equal((await pressed('2026-05:line/7'))?.kind, 'ask');
+  assert.equal(await pressed(null), null);
 });
 
 test('a button stands where its act can, and nowhere else', () => {
   const { authored, option } = placeOf(buttonEntry('removeTime')!);
   const made = popupCommand([option], command(option));
-  for (const place of ['record', 'line', 'list', 'tickedRows', 'part']) {
-    const change = CustomizationPatchSchema.parse({
-      ...made,
-      place,
-      ...(place === 'part' && { part: `${N}part.time` }),
-    });
+  for (const place of ['record', 'line', 'list', 'tickedRows']) {
+    const change = CustomizationPatchSchema.parse({ ...made, place });
     assert.match(
       engineButtonsProblem(change, applied(authored, change))!,
       /does not stand in that place/u,
     );
   }
+  // RECORD-PARTS-1: a part is a place, once it stands on this page and shows
+  // what the button acts on; a button cannot be drafted into any other.
+  const inPart = CustomizationPatchSchema.parse({
+    ...made,
+    place: 'part',
+    part: 'part/11111111-1111-4111-8111-111111111111',
+  });
+  assert.match(
+    engineButtonsProblem(inPart, applied(authored, inPart)) ?? '',
+    /The part this button stands in is not on the page/u,
+  );
 });
 
 test('100 record types and 100 buttons: the design is walked once for all entries', () => {

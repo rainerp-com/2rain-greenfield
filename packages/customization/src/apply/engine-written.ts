@@ -12,6 +12,7 @@ import {
   conditionReads,
   conditionValuesOf,
   engineCatalogue,
+  listable,
   figureAdds,
   figureAsColumn,
   hasSource,
@@ -191,8 +192,13 @@ function settledView(
   // Once for the change: an engine walks the whole design to answer.
   const catalogue = engineCatalogue(authored);
   const sourceId = made ? patch.surface : at!.sourceId;
-  const source =
+  const found =
     sourceId === undefined ? undefined : catalogue.sources.get(sourceId);
+  // A new list is only over what a list can ask for (`listable`).
+  const source =
+    made && found && !listable(catalogue.sources).includes(found)
+      ? undefined
+      : found;
   if (sourceId !== undefined && !source)
     return made
       ? {

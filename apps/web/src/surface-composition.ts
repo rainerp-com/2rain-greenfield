@@ -1,3 +1,7 @@
+import {
+  PAGE_ROWS,
+  type PageRows,
+} from '../../../packages/canonical-model/src/page-entries.js';
 import type { PressToldGateway } from './press-told.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import {
@@ -35,9 +39,7 @@ import type { ClockStageRule } from '../../../packages/canonical-model/src/time-
 import {
   correctedRecordWords,
   correctionNotes,
-  TIME_VERSION_WORDS,
   timeEntriesQuery,
-  timeSpanWords,
   correctTimeOperation,
   type CorrectedEntryView,
 } from '../../../packages/runtime/src/time-words.js';
@@ -48,7 +50,6 @@ import {
   type StepButtonGateway,
   type StepButtonShown,
 } from './step-button.js';
-import { TIME_ENTRIES_SOURCE } from '../../../packages/canonical-model/src/step-catalog.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import {
   popupOperationId,
@@ -422,7 +423,11 @@ export const reviewPairs = (
 ): string =>
   `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${h(columns[at] ?? '')}">${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
-export { displayFieldValue, logicalSuffix } from './field-value-format.js';
+export {
+  displayFieldValue,
+  logicalSuffix,
+  presentedField,
+} from './field-value-format.js';
 /** TICK-ACT-1: how the pages of ticked rows write a value, a number, a table. */
 export const tickDraw = (view: RequestRuntimeView): TickDraw => ({
   value: (record, fieldId, value) =>
@@ -485,12 +490,6 @@ type Row = {
   record: SemanticRecordDto;
   cells: Readonly<Record<string, string>>;
 };
-/** Buttons that stand beside each time entry, and the page they post to. */
-interface EntryButtons {
-  readonly url: string;
-  readonly buttons: readonly StepButtonShown[];
-}
-
 export interface CompositionData {
   /** BUTTON-ACTS-1: the buttons beside each line, by the type of the line. */
   lineButtons?: ReadonlyMap<string, readonly StepButtonShown[]>;
@@ -595,12 +594,12 @@ export interface CompositionData {
     readonly rows: readonly TimeEntryRowView[] | null;
     /** What the same read answered of the record itself. */
     readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
-    /** BUTTON-ACTS-1: the company's buttons beside each entry, for who may. */
-    readonly buttons?: EntryButtons;
     readonly corrected?: readonly CorrectedEntryView[];
     /** The zone in which added time is read now. */
     readonly zone?: string;
   };
+  /** Its type records time, and this person may not read it. */
+  timeWithheld?: true;
   /**
    * LABOUR-COST-2: the pay rates of the record's company. Present only for a
    * viewer the server lets read them; `null` rows when the read failed.
@@ -791,6 +790,79 @@ async function query(
     },
     ...(names ? [names] : []),
   );
+}
+
+/** RECORD-PARTS-1: fields of a record as its page and its lists write them. */
+export const presentCells = async (
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  scope: string | null,
+  record: SemanticRecordDto,
+  fieldIds: readonly string[],
+  /** The record of a line, which may store the currency of its amounts. */
+  header?: SemanticRecordDto,
+): Promise<Readonly<Record<string, string>>> =>
+  (
+    await present(
+      view,
+      gateways,
+      scope,
+      record,
+      fieldIds.map((field, orderKey) => ({
+        columnId: field as Column['columnId'],
+        field,
+        label: '',
+        orderKey,
+      })),
+      undefined,
+      undefined,
+      header,
+    )
+  ).cells;
+
+/** The lines of a record, or the records that link to it, one page of their own
+ * list, narrowed by the database. Null: that list is no more; `company`: one
+ * has to be chosen first. */
+export async function readRowsOf(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  record: SemanticRecordDto,
+  { kind, relationId, queryId }: Omit<PageRows, 'source'>,
+  scope: string | null,
+): Promise<
+  | { readonly records: readonly SemanticRecordDto[]; readonly more: boolean }
+  | 'company'
+  | null
+> {
+  const list = registeredSemanticQueryFromPinnedView(view, queryId);
+  if (list?.queryType !== 'list') return null;
+  if (list.legalEntityScope && !scope) return 'company';
+  const key = kind === 'lines' ? 'parentScope' : 'referenceScope';
+  const result = requireSharedListResult(
+    await query(view, gateways, queryId, scope, {
+      includeArchived: false,
+      list: {
+        schemaVersion: SHARED_LIST_QUERY_VERSION,
+        cursor: null,
+        matchMode: 'substring',
+        pageSize: Math.min(PAGE_ROWS, list.maximumResultCount),
+        search: '',
+        sort: [],
+        relationLabels: [],
+        [key]: { recordId: record.recordId, relationId },
+      },
+    }),
+  );
+  const applied = result.listCoverage[key];
+  if (
+    applied?.recordId !== record.recordId ||
+    applied.relationId !== relationId
+  )
+    throw new Error('The query did not apply its exact record scope.');
+  return {
+    records: result.records as readonly SemanticRecordDto[],
+    more: result.listCoverage.hasMore,
+  };
 }
 
 /** A dataset column naming its rows' to-one link, read through the target's List. */
@@ -1816,11 +1888,11 @@ export async function loadSurfaceComposition(
     data.clockAsk = ask;
   data.clockNamed = await clockNamed(view, record, scope, gateways);
   const timeEntries = await loadTimeEntries(view, record, scope, gateways);
-  if (timeEntries)
+  if (timeEntries === 'withheld') data.timeWithheld = true;
+  else if (timeEntries)
     data.timeEntries = {
       ...timeEntries,
       ...(await loadCorrections(view, record, scope, gateways)),
-      ...(await entryButtons(view, surface, data.url, record, scope, gateways)),
     };
   const lineButtons = await buttonsOfLines(view, composition, scope, gateways);
   if (lineButtons.size) data.lineButtons = lineButtons;
@@ -2463,7 +2535,7 @@ export async function loadTimeEntries(
   record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
   scope: string | null,
   gateways: Pick<CompositionGateways, 'queryGateway'>,
-): Promise<CompositionData['timeEntries']> {
+): Promise<CompositionData['timeEntries'] | 'withheld'> {
   const query = timeEntriesQuery(view, record.entityId);
   if (!query) return undefined;
   const label = 'Time';
@@ -2493,8 +2565,9 @@ export async function loadTimeEntries(
       values: read.records[0]?.values ?? {},
     };
   } catch (error) {
-    // A viewer without the Time read sees no list (§6.3).
-    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    // A viewer without the Time read sees no list (§6.3); a part its company
+    // placed says so.
+    if (error instanceof SemanticQueryPolicyDeniedError) return 'withheld';
     return { label, rows: null };
   }
 }
@@ -2534,32 +2607,10 @@ async function loadCorrections(
   };
 }
 /** Whether a page has a button that starts an engine's action. */
-const hasEngineButtons = (surface: CompiledSurfaceDefinition) =>
+export const hasEngineButtons = (surface: CompiledSurfaceDefinition) =>
   surface.popupActions?.some(
     ({ revision }) => revision.target.kind === 'engineAction',
   ) === true;
-/** BUTTON-ACTS-1: the page's buttons that stand beside each time entry. */
-async function entryButtons(
-  view: RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
-  url: string,
-  record: SemanticRecordDto,
-  company: string | null,
-  gateways: CompositionGateways,
-): Promise<{ readonly buttons?: EntryButtons }> {
-  if (!gateways.stepButtons || !hasEngineButtons(surface)) return {};
-  const buttons = await gateways.stepButtons
-    .offered(view, {
-      surfaceId: surface.surfaceId,
-      company,
-      recordId: record.recordId,
-    })
-    .catch(() => []);
-  const beside = buttons.filter(
-    ({ place, source }) => place === 'row' && source === TIME_ENTRIES_SOURCE,
-  );
-  return beside.length ? { buttons: { url, buttons: beside } } : {};
-}
 /** The buttons of a line's own page that act on it, for every kind of line of
  * this page: they stand beside each line too. */
 async function buttonsOfLines(
@@ -2569,10 +2620,11 @@ async function buttonsOfLines(
   gateways: CompositionGateways,
 ): Promise<ReadonlyMap<string, readonly StepButtonShown[]>> {
   const found = new Map<string, readonly StepButtonShown[]>();
-  if (!gateways.stepButtons) return found;
-  // Finding the page of a line reads the binding of many pages; an application
-  // without such a button anywhere has nothing to find.
-  if (!readCompiledSurfaceManifest(view).surfaces.some(hasEngineButtons))
+  // Without any such button no page of a line is looked for (page budget).
+  if (
+    !gateways.stepButtons ||
+    !readCompiledSurfaceManifest(view).surfaces.some(hasEngineButtons)
+  )
     return found;
   for (const child of composition.children) {
     const entityId =
@@ -2734,16 +2786,6 @@ async function loadWorkLog(
 /** The Work log section of a record page (empty when the type has none). */
 export function renderCompositionWorkLog(data: CompositionData): string {
   return data.workLog ? renderWorkLog(data.workLog) : '';
-}
-/** The Time list section of a record page (empty when the type records no time). */
-export function renderCompositionTimeEntries(data: CompositionData): string {
-  return data.timeEntries
-    ? renderTimeEntries(
-        data.timeEntries.label,
-        data.timeEntries.rows,
-        data.timeEntries,
-      )
-    : '';
 }
 /** The Pay rates list of a record page (empty for everyone but a holder). */
 export function renderCompositionPayRates(data: CompositionData): string {
@@ -4055,6 +4097,8 @@ export function renderCompositionChildren(
   surface?: CompiledSurfaceDefinition,
   view?: RequestRuntimeView,
   region: 'all' | 'rail' | 'body' = 'all',
+  /** Parts of the page that stand after its lists. */
+  after = '',
 ): string {
   const rail: string[] = [];
   if (region !== 'body' && data.taskJournals?.length)
@@ -4154,12 +4198,12 @@ export function renderCompositionChildren(
       }${renderTotalsUnderRows(surface, data, child)}</section>`;
     })
     .join('');
-  // TIME-CLOCK §6.3: the record's Time list, after its other lists.
+  // RECORD-PARTS-1: what the engines know that stands after its lists.
   const children =
     datasets +
     (region === 'rail'
       ? ''
-      : renderCompositionTimeEntries(data) +
+      : after +
         renderCompositionPayRates(data) +
         renderCompositionWorkLog(data));
   return rail.length > 0
@@ -9793,7 +9837,7 @@ interface NumbersOf {
   readonly onHand: StockNumbersAtPlace | 'withheld' | null;
 }
 
-interface CompositionGateways {
+export interface CompositionGateways {
   /** EXCHANGE-ASKS-1: whether a record is signed, before its hand-over. */
   readonly documents?: Pick<DocumentGateway, 'signatures'> | null;
   readonly receiptRootKids?: readonly string[];
@@ -10293,51 +10337,6 @@ export const renderDailyStockPage = (
   page: LotExpiryShown | PickChoiceShown,
 ): string =>
   page.kind === 'expiry' ? renderLotExpiry(page) : renderPickChoice(page);
-
-/** What was put right on a record: every version stays readable. */
-export function renderCorrections(
-  corrected: readonly CorrectedEntryView[],
-): string {
-  if (!corrected.length) return '';
-  const rows = corrected
-    .flatMap((entry) =>
-      entry.revisions.map((one, index) => {
-        const what =
-          one.cause === 'void'
-            ? 'Removed; it counts nowhere any more'
-            : timeSpanWords(one.startedAt, one.endedAt, one.zone, one.seconds);
-        return `<tr data-time-version="${h(entry.entryId)}:${String(one.revision)}"><td>${index ? '' : h(entry.personName)}</td><td>${h(TIME_VERSION_WORDS[one.cause])}</td><td>${h(what)}</td><td>${h(one.by)}</td><td>${h(`${wallDay(one.at, one.zone)} ${wallTime(one.at, one.zone)}`)}</td><td>${h(one.reason ?? '')}</td></tr>`;
-      }),
-    )
-    .join('');
-  return `<details data-time-corrections><summary>${corrected.length === 1 ? '1 entry was corrected, added or removed' : `${String(corrected.length)} entries were corrected, added or removed`}</summary><table><thead><tr><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Time</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead><tbody>${rows}</tbody></table></details>`;
-}
-
-/** The record page's Time list (§6.3), rendered from the read's rows. */
-export function renderTimeEntries(
-  label: string,
-  rows: readonly TimeEntryRowView[] | null,
-  /** The company's buttons beside an entry, and what was put right. */
-  put: {
-    readonly buttons?: EntryButtons;
-    readonly corrected?: readonly CorrectedEntryView[];
-  } = {},
-): string {
-  if (rows === null)
-    return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
-  const beside = put.buttons?.buttons ?? [];
-  const body = rows
-    .map(
-      (row) =>
-        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${beside.map((button) => `<td>${stepButton(put.buttons!.url, button, { rowId: row.entryId, described: `${row.personName}, ${row.workDay}` })}</td>`).join('')}</tr>`,
-    )
-    .join('');
-  return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
-    rows.length === 0
-      ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}${beside.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`
-  }${renderCorrections(put.corrected ?? [])}</section>`;
-}
 
 /**
  * TIME-CLOCK §6.4: one read per page load of the viewer's own open clocks,
@@ -11133,46 +11132,6 @@ export function stepFiguresHtml(
         : [],
     )
     .join('');
-}
-
-/**
- * STEPS-2: a finished record says how what its action posted is undone: each
- * step by its own button, the last one first, which is the order the engines
- * allow. Only an action of the owner’s own takes a whole list back at once
- * (LOST-UNIT-1B), and it is named first. It goes by what the press really
- * posted and what of it still stands (`readStepPostings`), never by the stage.
- */
-export function stepUndoHtml(
-  postings: readonly {
-    readonly action: string;
-    /** The action that takes all of it back. */
-    readonly takenBackBy?: string | undefined;
-    /** In the order they were posted, each named as this person may see it. */
-    readonly posted: readonly {
-      readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
-      readonly type: string;
-      readonly name: string | null;
-    }[];
-  }[],
-): string {
-  if (!postings.length) return '';
-  const told = postings.map(({ action, posted, takenBackBy }) => {
-    const undo = posted.toReversed().map(({ kind, type, name }) => {
-      const what = name
-        ? `${type} ${name}`
-        : `${type.toLowerCase()} you cannot see`;
-      // DELIVER-UNIT-1: a booking is undone on the booking, and its stock with it.
-      if (kind === 'handedOver')
-        return `Press Return on the ${what}: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record. This record stays as it is.`;
-      if (kind === 'returned')
-        return `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`;
-      return kind === 'issued'
-        ? `Void the ${what}, on its own page, or credit it.`
-        : `Put the parts back that are still out, from the ${what}.`;
-    });
-    return `<p>${h(`“${action}” also posted. ${takenBackBy ? `“${takenBackBy}” takes all of it back at once. By hand it goes` : 'No button undoes all of it at once. Undo it'} step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
-  });
-  return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
 }
 
 /** How many records and lines of a draft the review shows. */

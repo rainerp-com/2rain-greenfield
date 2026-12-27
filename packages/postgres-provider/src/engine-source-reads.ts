@@ -22,8 +22,15 @@ import type {
 } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type { RecordPartAnswer } from '../../canonical-model/src/record-parts.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import type {
+  SemanticQueryGateway,
+  SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
 import type { CompanyDay } from './condition-sql.js';
 
 export interface EngineReadAt {
@@ -121,8 +128,86 @@ export type EngineRelation =
    * or its own gate says no; with `why`, in the engine's own words. */
   | { readonly kind: 'refused'; readonly why?: string };
 
+/**
+ * RECORD-PARTS-1: one record, as the page of a signed-in person asks for it.
+ * Here the ENGINE decides what this person is told (`judged`), with its own
+ * reads, and says it when something is not theirs to see.
+ */
+export interface EngineRecordAt {
+  readonly view: RequestRuntimeView;
+  readonly record: SemanticRecordDto;
+  /** The one company the record belongs to; null when no company is named. */
+  readonly company: string | null;
+  /** The companies the page is open for, and the one the person works in. */
+  readonly companies: readonly string[];
+  readonly working: string | null;
+  /** What the address of the page asks for beside the record. */
+  readonly query: URLSearchParams;
+  /** The reads the serving process composed. An engine takes its own out of
+   * them, and answers nothing where this process has none. */
+  readonly engines: unknown;
+  /** The sources the company placed on this page. Of one that stands there
+   * only because nobody arranged the page, a missing right is not told, so an
+   * engine need not ask for it. */
+  readonly placed: ReadonlySet<string>;
+  /** What the page read together with the record, by name. */
+  readonly beside: Readonly<Record<string, unknown>>;
+  readonly names: {
+    readonly own: string;
+    readonly type: (entityId: string) => string | undefined;
+    readonly link: (relationId: string) => string | undefined;
+    /** What a record this person may open is called. */
+    readonly title: (record: SemanticRecordDto) => string;
+  };
+  /** What only the page knows, handed to the engines: none imports a page. Each
+   * reads as this person, and answers null for what they may not open. */
+  readonly page: {
+    /** A type as the sentences of the page call it. */
+    readonly typeLabel: (entityId: string) => string;
+    /** A value as its own page writes it. */
+    readonly value: (
+      view: RequestRuntimeView,
+      record: SemanticRecordDto,
+      fieldId: string,
+      value: ImmutableJsonValue,
+      header?: SemanticRecordDto,
+    ) => string;
+    readonly nameOf: (
+      entityId: string,
+      recordId: string,
+      company: string,
+    ) => Promise<string | null>;
+    readonly issuedNumber: (
+      entityId: string,
+      recordId: string,
+      company: string,
+    ) => Promise<string | null>;
+    /** The drafted credits among these that this person may open. */
+    readonly openDrafts: (
+      drafts:
+        | readonly { readonly entityId: string; readonly recordId: string }[]
+        | undefined,
+      company: string,
+    ) => Promise<
+      readonly { readonly entityId: string; readonly recordId: string }[]
+    >;
+  };
+}
+
 export interface EngineSourceReader {
   readonly provider: string;
+  /** The sources `record` answers for. */
+  readonly recordSources?: readonly string[];
+  /**
+   * What the engine knows of ONE record, one answer for each source that has
+   * something to say. `wants` says which of its sources anybody looks at, so
+   * that a read nobody needs is not made. A rejection is told as "could not be
+   * read", never as nothing.
+   */
+  record?(
+    at: EngineRecordAt,
+    wants: (...sources: readonly string[]) => boolean,
+  ): Promise<readonly RecordPartAnswer[]>;
   /** Each `rowId` is a record of the type; one without a row has no value.
    * `recordIds`: these alone, the same answer the whole read gives for them. */
   figure?(
@@ -177,6 +262,7 @@ const HALVES = [
   'source',
   'prepare',
   'shown',
+  'record',
 ] as const;
 
 /** One registration for each provider and half; the halves may be registered
@@ -204,4 +290,40 @@ export function engineSourceReader(provider: string): EngineSourceReader {
   if (!reader)
     throw new Error(`Engine source provider ${provider} has no reader`);
   return reader;
+}
+
+/** Whether an engine registered an answer of its own about one record; any other
+ * source is read like a list, narrowed to the record. */
+export const tellsOfOneRecord = (sourceId: string): boolean =>
+  [...readers.values()].some(
+    ({ record, recordSources }) => record && recordSources?.includes(sourceId),
+  );
+
+/**
+ * What every engine that is wanted knows of one record. Nothing here knows an
+ * engine: a source ID leads to whoever registered it. One that cannot be read
+ * says so for each of its sources that somebody looks at.
+ */
+export async function answersOfRecord(
+  at: EngineRecordAt,
+  wanted: ReadonlySet<string>,
+): Promise<readonly RecordPartAnswer[]> {
+  const wants = (...sources: readonly string[]) =>
+    sources.some((source) => wanted.has(source));
+  const answers = await Promise.all(
+    [...readers.values()].map(async ({ record, recordSources = [] }) => {
+      if (!record || !wants(...recordSources)) return [];
+      const found = await record(at, wants).catch(() =>
+        recordSources.map((source) => ({
+          source,
+          state: 'unread' as const,
+          columns: [],
+          rows: [],
+          say: [],
+        })),
+      );
+      return found.filter(({ source }) => wanted.has(source));
+    }),
+  );
+  return answers.flat();
 }

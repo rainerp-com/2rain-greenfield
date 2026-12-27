@@ -1,7 +1,7 @@
--- BATCH-283: the parts of a change that stay closed for a signed-in owner, stated once more and last: the text
--- of batch 282 and the rows of every lane of this batch. Each lane stated the whole function by itself and knew
--- only its own rows, so the last of those texts would have opened the parts of the others without a word.
--- closed-parts-kept.test.ts names each lane's rows. CREATE OR REPLACE keeps the grants.
+-- RECORD-PARTS-1: a part of a record page that an engine fills stays closed to a member of
+-- staff who signs in, until its own review. staff_member_closed_part is 0379's text, three
+-- lines more. STAFF_PARTS_CLOSED in staff-review-kinds.ts holds the same. No table, no grant
+-- and no other function changes.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -122,18 +122,11 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('extendLifecycle','$.**.itemLater'),
       -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
       ('declareDocumentGeneration','$.**.kind ? (@ == "rules")'),
-      -- SMART-LIST-1: a view that compares days, numbers and amounts, a list of its own over an
-      -- engine's rows, a changed or taken off view, what is added up, and what a change takes over.
+      -- SMART-LIST-1: a view that compares days, numbers and amounts.
       ('saveListView','$.**.conditions'),
-      ('saveListView','$.**.listLabel'),
-      ('saveListView','$.**.view'),
-      ('saveListView','$.**.off'),
-      ('saveListView','$.**.totals'),
-      ('saveListView','$.**.written'),
-      ('arrangeLayout','$.**.written'),
-      -- BOOKS-REPORT-1: a report on what an engine lists.
-      ('addReportRevision','$.**.sourceId'),
-      -- TICK-ACT-1: a button over the ticked rows of a list.
-      ('addPopupActionRevision','$.**.kind ? (@ == "tickedRows")')
+      -- RECORD-PARTS-1: what an engine knows of a record, placed on its page.
+      ('addLayoutRevision','$.**.kind ? (@ == "arrangeParts")'),
+      ('addLayoutRevision','$.**.kind ? (@ == "placePart")'),
+      ('addLayoutRevision','$.**.kind ? (@ == "removePart")')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

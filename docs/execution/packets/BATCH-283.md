@@ -7,14 +7,15 @@ Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7. Integrator lane: no
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The list, the report, the button, the part of a record page and the file import, each over the shared catalogues; yes, on any record type.
 
 ## Where this stands
-Joined: SMART-LIST-1 with its cure of page 2, BOOKS-REPORT-1, TICK-ACT-1.
-Next: RECORD-PARTS-1 `51b597b45` and WRITTEN-AT-APPLY-1 (accepted; notes 56, 60). Waiting for a review: IMPORT-BOOKS-1, ROLLBACK-DRIFT-2. Not all pieces are joined.
+Joined: SMART-LIST-1, BOOKS-REPORT-1, TICK-ACT-1, RECORD-PARTS-1.
+Next, all accepted: WRITTEN-AT-APPLY-1, IMPORT-BOOKS-1 `5b6a4ff0d` (note 66), ROLLBACK-DRIFT-2 `48c0e17d9` with its one point cured here (note 67), then BATCH-282 `4740b4b0b`. Not all pieces are joined.
 
 ## Pieces
 | Piece | Joined at | Migration, reader |
 |---|---|---|
 | SMART-LIST-1 | `096b5d556`, then `c1122b140` (accepted at `7573d72eb`, after it records only) | 0386, pages 273 and 274 |
 | BOOKS-REPORT-1 | `27ccbdd11` | 0387, page 275 |
+| RECORD-PARTS-1 | `5d6722e5e` (accepted at `51b597b45`; after it its record) | 0389, page 276 |
 | TICK-ACT-1 | `0ba8a9e52` (accepted at `f39663eb3`; after it SMART-LIST-1's cure, one test, records) | 0388, operation 275 |
 
 ## Closed parts
@@ -28,3 +29,8 @@ Next: RECORD-PARTS-1 `51b597b45` and WRITTEN-AT-APPLY-1 (accepted; notes 56, 60)
 - **A role's tick and the ticked reminder** (READ THIS FIRST in the join review). ROLE-SEND-1 of 282 lets a role send papers without seeing the address; TICK-ACT-1 took away the page where it sent reminders and knew the older right alone. The engine now asks both, as the email's page does: the address of the record only, a typed one refused, never shown. Test: `role-sends-email`.
 - **A leak that only the join had, closed**: the list "Reminders that are due" told a customer's address to a role that opens customers by a tick alone. `engine-rests.ts` asks what such a tick keeps back, once for lists, reports and figures. A name or address that is kept says "not shown to you", not a dash.
 - Note 59: a move that lets a record through at the credit limit, and one that a company rule gives steps, are not offered on ticked rows (`ticked-button-customize`).
+- **What an engine declares never stands in a release, also for a part** (ruling 32): RECORD-PARTS-1 still pinned it; `engines-in-use.ts` adds what the parts name when a release is loaded.
+- Two pairs of engines had one name (`northstar.reminders`, `northstar.stock`): what is due on one record is `northstar.service`, what stock a record still has out is `northstar.outstanding`. A test holds every default part to an engine there is.
+- **A list is offered only over what is known now, and never over what answers for one record** (`listable`): the books' lines and the movements of stock speak of a period no list asks for, so such a list would have failed when opened. Reports keep them.
+- `askRests` is asked of the release a page is on. The stock engine's lists are read without one list, each in turn (`source-rights-everywhere`), the list's half of note 54.
+- Note 56: the second question of "credit expected" is asked only where the part was placed.

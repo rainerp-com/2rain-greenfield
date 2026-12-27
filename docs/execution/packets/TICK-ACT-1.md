@@ -1,6 +1,6 @@
 # TICK-ACT-1 — Tick several rows, read once, one yes
 
-Status: CODE FINAL (nothing left to run; the short read of the two cured points is next)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/TICK-ACT-1` from `packet/BATCH-281` 8ff7509bb. Critical by content: money, stock, rights.
 **RULE ZERO, the test:** the block "Action on ticked rows" (Customize, "Add a button", on any list) makes this; a company puts the same button on its own list, for its own record type, without us.

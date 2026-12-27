@@ -76,6 +76,7 @@ import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './repeat-months-read.js';
+import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
@@ -879,14 +880,20 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   // SMART-LIST-1: lists whose rows an engine gives.
-  queryGateway.listSourcesWith(
-    createSourceListReader({
-      pool: runtimePool,
-      queryGateway,
-      policy: async (view) => (await servingFor(view.release.releaseId)).policy,
-      storage: async (releaseId) => (await servingFor(releaseId)).storage,
-    }),
-  );
+  const sourceLists = createSourceListReader({
+    pool: runtimePool,
+    queryGateway,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
+  queryGateway.listSourcesWith(sourceLists);
+  // RECORD-PARTS-1: what engines work out about one record, for its page.
+  const figuresRead = figuresOfRecord({
+    pool: runtimePool,
+    queryGateway,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   // FIRST-PAGE-1: which roles a person holds.
   const heldRoles = createHeldRolesGateway(runtimePool);
   const ownResult = createOwnResultGateway(runtimePool, queryGateway);
@@ -1039,6 +1046,8 @@ export function composeServingGateways(
     ownCompanyBills,
     engines,
     stepButtons,
+    figuresOfRecord: figuresRead,
+    rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -1317,6 +1326,21 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['invokeAggregate']>
   ): ReturnType<SemanticQueryGateway['invokeAggregate']> {
     return (await this.#gateway(args[0])).invokeAggregate(...args);
+  }
+
+  /** What an engine's rows rest on is asked of the release the view names. */
+  override askRests(
+    ...args: Parameters<SemanticQueryGateway['askRests']>
+  ): ReturnType<SemanticQueryGateway['askRests']> {
+    let asked:
+      Promise<ReturnType<SemanticQueryGateway['askRests']>> | undefined;
+    // One asker for all of a request's questions: the same list is asked once.
+    return async (rests) =>
+      (
+        await (asked ??= this.#gateway(args[0]).then((gateway) =>
+          gateway.askRests(...args),
+        ))
+      )(rests);
   }
 
   // SHARED-NAMES-1: asked of the release the view names, like the read itself.

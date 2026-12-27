@@ -350,7 +350,6 @@
     "'voidPapers'",
     "'without'",
     "'workPlan'",
-    "CHANGES_PARAMETER",
     "FIRST_PAGE_PARAMETER",
     "GUIDE_TOUR_PARAMETER",
     "REST",
@@ -416,5 +415,9 @@
     "resource-rows-view.ts": "stood on 27 December 2026",
     "timeline-view.ts": "stood on 27 December 2026"
   },
-  "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
+  "monthlyBookParts": [
+    "repeatingJournal",
+    "paymentRun",
+    "cashFlow"
+  ]
 }

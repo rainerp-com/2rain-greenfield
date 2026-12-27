@@ -7,6 +7,7 @@
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
 import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
 import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
+import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TICK_ACTIONS_OPERATION_READER } from '../../packages/canonical-model/src/tick-actions.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -54,6 +55,7 @@ import {
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
+import { LAYOUT_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
   GOODS_MARK_OPERATION_READER,
@@ -431,6 +433,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SOURCE_LIST_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
+    // RECORD-PARTS-1, in the family of pages.
+    LAYOUT_PARTS_SURFACE_READER,
     // LINES-FOLLOW-1.
     LINES_FOLLOW_OPERATION_READER,
     // STAGE-BILLS-1, in the family of operations.
@@ -451,10 +455,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     ROLE_SENDS_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.
     OWN_COMPANY_BILLS_OPERATION_READER,
-    // SMART-LIST-1, both in the family of pages.
-    VIEW_CONDITION_SURFACE_READER,
-    SOURCE_LIST_SURFACE_READER,
     TICK_ACTIONS_OPERATION_READER,
+    // BOOKS-REPORT-1, in the family of pages.
+    SOURCE_REPORT_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

@@ -6,7 +6,6 @@ import type {
   FileImportState,
   FileImportSummary,
   FileImportTarget,
-  RecordFileOrigin,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml as h } from './html.js';
@@ -63,17 +62,6 @@ const NEW_FIELD_WORDS: Readonly<Record<string, string>> = {
 const CURRENCIES = [...ISO_4217_CODES].sort();
 const count = (n: number) => `${String(n)} ${n === 1 ? 'record' : 'records'}`;
 const nobody = 'somebody whose name you may not see';
-
-/** On a record's page: the file it came from, who brought it in, and when. */
-export function fileOriginPanel(origin: RecordFileOrigin | undefined): string {
-  if (!origin) return '';
-  const { fileName, row, at, by, returned, zone } = origin;
-  return `<section class="panel" data-file-origin><h2>Brought in from a file</h2><p>From “${h(fileName)}”, row ${String(row)}, by ${h(by ?? nobody)}, ${h(displayInstant(at, zone))}.</p>${
-    returned
-      ? `<p>Taken back by ${h(returned.by ?? nobody)}, ${h(displayInstant(returned.at, zone))}.</p>`
-      : ''
-  }</section>`;
-}
 
 const refusedTable = (refused: readonly FileImportRefusedRow[]) =>
   `<table data-import-refused><caption>Rows that are not saved</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Reason</th></tr></thead><tbody>${refused.map((r) => `<tr><th scope="row">${String(r.row)}</th><td>${h(r.header ?? '')}</td><td>${h(r.reason)}</td></tr>`).join('')}</tbody></table><p>Rows are counted as a spreadsheet counts them: the headings are row 1.</p>`;

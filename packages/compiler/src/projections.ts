@@ -362,6 +362,8 @@ import {
   LAYOUT_SURFACE_READER,
   hidesFillFromFile,
   LAYOUT_FILL_SURFACE_READER,
+  LAYOUT_PARTS_SURFACE_READER,
+  holdsParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -2723,6 +2725,7 @@ function surfaceManifestPayload(
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
+    holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader

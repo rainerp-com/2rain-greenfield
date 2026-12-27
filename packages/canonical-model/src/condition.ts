@@ -302,10 +302,12 @@ const REQUEST: CanonicalValidationScalars = {
 };
 /** The same shapes, for a design kept apart from `schemas.ts`. */
 export const PLAIN_CONDITION_SCALARS = REQUEST;
-let requested: z.ZodType<BoundCondition> | undefined;
+/** A condition where no canonical schema is at hand: in a request, or in a
+ * member that the canonical schemas themselves are made of. */
+export const PlainBoundConditionSchema = boundConditionSchema(REQUEST);
 /** The condition a request carries, or null when it is no such thing. */
 export function parseBoundCondition(value: unknown): BoundCondition | null {
-  const parsed = (requested ??= boundConditionSchema(REQUEST)).safeParse(value);
+  const parsed = PlainBoundConditionSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 

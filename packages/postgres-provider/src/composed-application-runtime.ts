@@ -1,3 +1,5 @@
+import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type { FiguresOfRecord } from './engine-figure-read.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -366,6 +368,9 @@ export interface ComposedApplicationRuntime {
   readonly linkChanges: LinkChangeGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
+  /** RECORD-PARTS-1: what engines work out about one record. */
+  readonly figuresOfRecord: FiguresOfRecord;
+  readonly rowsOfRecord: SourceRowsOfRecord;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -699,6 +704,8 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       engines,
       stepButtons,
+      figuresOfRecord,
+      rowsOfRecord,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -769,6 +776,8 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       engines,
       stepButtons,
+      figuresOfRecord,
+      rowsOfRecord,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

@@ -296,12 +296,14 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // PICK-LIST-1: Show for the days and place of the list.
     // CLOCKS-1 adds two: Clock in on work a person names, and End the day with
     // the clock on a job, once it was asked.
-    '<button type="submit">': 13,
+    // BOOKS-REPORT-1: the buttons of the pick list and of the list of lots left
+    // with those pages.
+    '<button type="submit">': 9,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
     // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
-    '<button type="submit" class="primary-action">': 2,
-    '<button type="submit" class="secondary-action">': 3,
+    '<button type="submit" class="primary-action">': 1,
+    '<button type="submit" class="secondary-action">': 2,
   },
   'apps/web/src/surface-runtime.ts': {
     // MOVE-IN-1: Read, Confirm and Change of "Open bills at the start day", its
@@ -318,7 +320,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
     // BOOKS-MONTH-1: + Show, for another period of the cash flow.
     // BILLED-STANDS-1: + Go on, with the reason why the rest is never billed.
-    '<button type="submit">': 8,
+    '<button type="submit">': 7,
     // BOOKS-MONTH-1: a journal set up to repeat, its drafts, its change and its
     // end. No step of a declared Task.
     '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
@@ -363,8 +365,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    // NUMBERS-MANY-1 and LINES-FOLLOW-1 have one each: list the numbers, the rest of an order.
-    // PART-FOR-JOB-1: and the second way to save an order.
     '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,

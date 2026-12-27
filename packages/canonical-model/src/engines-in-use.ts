@@ -1,6 +1,7 @@
 /**
  * SMART-LIST-1: what the engines of ONE release declare, as far as its lists use
- * it, the words of the conditions its views go by, and (TICK-ACT-1) the buttons
+ * it and the parts of its record pages (RECORD-PARTS-1), the words of the
+ * conditions its views go by, and (TICK-ACT-1) the buttons
  * over ticked rows with what each does. It is worked out by the
  * code of today from the release's own design whenever a release is loaded, and
  * stands in neither: a design or a compiled release that held a label of ours
@@ -15,6 +16,8 @@ import {
 } from './engine-sources.js';
 import { figuresInList } from './figure-columns.js';
 import { hasCondition } from './list-conditions.js';
+import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
+import type { RecordPart } from './record-parts.js';
 import type { SurfaceList } from './schemas.js';
 import { conditionValuesOf } from './source-list.js';
 import {
@@ -52,6 +55,9 @@ interface Design {
     readonly lifecycle?: string;
     readonly dataSource?: { readonly targetId?: string };
     readonly list?: SurfaceList;
+    readonly layouts?: readonly {
+      readonly body: { readonly parts?: readonly RecordPart[] };
+    }[];
   }[];
   readonly queries?: readonly {
     readonly queryId: string;
@@ -60,7 +66,7 @@ interface Design {
 }
 
 /** Null for a release none of whose lists uses an engine, a condition or a button
- * over ticked rows. */
+ * over ticked rows, and none of whose record pages shows a part. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
   const { surfaces = [], queries = [] } = (definition ?? {}) as Design;
   const lists = surfaces.flatMap(
@@ -81,6 +87,18 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
   const figures = new Set<string>(
     lists.flatMap(({ list }): string[] => [...figuresInList(list)]),
   );
+  // A part of a record page shows an engine's rows, or figures of its record.
+  for (const { source, columns } of surfaces.flatMap(
+    ({ lifecycle, layouts }) =>
+      lifecycle === 'retired'
+        ? []
+        : (layouts ?? []).flatMap(({ body }) =>
+            (body.parts ?? []).flatMap(({ entries }) => entries),
+          ),
+  ))
+    if (source === PAGE_FIGURES)
+      for (const { columnId } of columns) figures.add(columnId);
+    else if (!isPageEntry(source)) sources.add(source);
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)

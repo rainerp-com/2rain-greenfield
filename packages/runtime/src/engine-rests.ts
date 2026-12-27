@@ -55,7 +55,6 @@ export function restsAsker(
     if (known) return known;
     const asked = (async () => {
       const list = registeredQueryFromPinnedView(view as never, queryId);
-      const entityId = list?.sourceEntityId;
       // BOOKS-REPORT-1: a list that every company shares, or one whose figures
       // an engine works out, has no rows of one person to be kept to: it is
       // asked whole, as whoever opens it is.
@@ -72,11 +71,12 @@ export function restsAsker(
           : null;
       // Asked first without recording a denial.
       if (
-        entityId === undefined ||
         (await gateway.previewEligibility(view as never, queryId, company)) !==
-          'eligible'
+        'eligible'
       )
         return null;
+      const entityId = list?.sourceEntityId;
+      if (entityId === undefined) return null;
       const allowed = await gateway.authorizeOwnOrWholeType(
         view as never,
         { queryId, entityId },

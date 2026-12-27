@@ -1,6 +1,13 @@
 import { engineSourceIndex } from '../../canonical-model/src/engine-sources.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { sourceReportWords } from '../../canonical-model/src/source-report-words.js';
+import {
+  PAGE_MEMBER,
+  pageMemberLabel,
+  sourcesOf,
+} from '../../canonical-model/src/record-parts.js';
+import { knownForPages } from './known-for-page.js';
+import { isPageEntry } from '../../canonical-model/src/page-entries.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { ownLinesSentence } from './own-lines-words.js';
 import { resultMarkSentences } from './result-mark-words.js';
@@ -191,7 +198,7 @@ import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
-  baseLayout,
+  pageLayout,
   type LayoutBody,
   type LayoutDefinition,
   type SurfaceLayout,
@@ -201,7 +208,7 @@ import {
   boardPresentation,
   type BoardSource,
 } from '@north-star/canonical-model';
-import { arrangeableLayoutFields } from './layout-revision.js';
+import { arrangeableLayoutFields, partInWords } from './layout-revision.js';
 import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import {
@@ -591,6 +598,42 @@ function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
       entityId,
     ).map((one) => ({ ...one, type: entityId })),
   );
+}
+
+/**
+ * RECORD-PARTS-1: a page its company arranged never changes by itself, so
+ * whoever approves an engine reads on which pages it is not going to be seen.
+ * Each design is asked once for what its engines know, and only when such a
+ * page stands in it.
+ */
+function unseenOnArrangedPages(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const arranged = (surface: unknown) =>
+    (
+      (surface as Json | undefined)?.layouts as SurfaceLayout[] | undefined
+    )?.find(({ body }) => body.parts)?.body.parts;
+  const pages = to.surfaces.filter(arranged);
+  if (!pages.length) return [];
+  const [before, after] = [knownForPages(from), knownForPages(to)];
+  return pages.flatMap((page) => {
+    const was = from.surfaces.find((one) => one.surfaceId === page.surfaceId);
+    // A page arranged in this very change is described with its parts.
+    if (!was || !arranged(was)) return [];
+    const knew = new Set(before(was).sources.map(({ sourceId }) => sourceId));
+    const shown = sourcesOf(arranged(page)!);
+    const fresh = after(page).sources.filter(
+      ({ sourceId }) =>
+        !knew.has(sourceId) && !shown.has(sourceId) && !isPageEntry(sourceId),
+    );
+    const one = fresh.length === 1;
+    return fresh.length
+      ? [
+          `${String(page.label)} is arranged by your company and does not change by itself: ${fresh.map(({ label }) => `“${label}”`).join(', ')} can be shown there now, and ${one ? 'is' : 'are'} not on it until somebody adds ${one ? 'it' : 'them'} in Customize.`,
+        ]
+      : [];
+  });
 }
 
 const paperStages = (definition: DiffDefinition, entityId: string) =>
@@ -2752,6 +2795,7 @@ export function renderReleaseDiff(input: {
   // Line references live on the child dataset. Name each owning record
   // for links between lines, or the target record itself for a direct link.
   const lineReferences = new Map<unknown, string>();
+  lines.push(...unseenOnArrangedPages(from, to));
   for (const surface of to.surfaces) {
     const composition = surface.composition as Json | undefined;
     for (const child of (composition?.children ?? []) as Json[]) {
@@ -2981,11 +3025,17 @@ export function renderReleaseDiff(input: {
     }
     const oldLayouts = (before.layouts ?? []) as SurfaceLayout[];
     const newLayouts = (after.layouts ?? []) as SurfaceLayout[];
-    const describeBody = (body: LayoutBody) =>
+    const describeBody = (body: LayoutBody, definition: DiffDefinition) =>
       body.order
         .map((id) => {
+          const part = body.parts?.find((one) => one.id === id);
+          if (part) return partInWords(part, definition);
           const section = body.sections.find((s) => s.id === id);
-          if (!section) return body.blocks.find((b) => b.id === id)!.label.text;
+          if (!section)
+            return (
+              body.blocks.find((b) => b.id === id)?.label.text ??
+              (PAGE_MEMBER.test(id) ? pageMemberLabel(id) : id)
+            );
           const fields = arrangeableLayoutFields(body, section).map(
             (f) => f.label.text,
           );
@@ -3003,15 +3053,24 @@ export function renderReleaseDiff(input: {
       const previous = oldLayouts.find((l) => l.body.mode === mode);
       const next = newLayouts.find((l) => l.body.mode === mode);
       if (previous?.resultLayoutDigest === next?.resultLayoutDigest) continue;
-      const oldBody = previous?.body ?? baseLayout(from, before, mode);
-      const newBody = next?.body ?? baseLayout(to, after, mode);
+      const oldBody = previous?.body ?? pageLayout(from, before, mode)?.body;
+      const newBody = next?.body ?? pageLayout(to, after, mode)?.body;
       if (!oldBody || !newBody)
         throw new Error('Cannot describe the original and revised layout.');
       lines.push(
         String(after.label) + ' · ' + mode + ' layout',
-        'Previously ' + describeBody(oldBody),
-        'Now ' + describeBody(newBody),
+        'Previously ' + describeBody(oldBody, from),
+        'Now ' + describeBody(newBody, to),
       );
+      // A button goes with its part; whoever approves is told so.
+      for (const part of oldBody.parts ?? []) {
+        if (newBody.parts?.some(({ id }) => id === part.id)) continue;
+        for (const button of (after.popupActions ?? []) as PopupRevision[])
+          if (button.status === 'active' && button.part === part.id)
+            lines.push(
+              `The button "${button.label.text}" stands in "${part.label.text}", which is taken off: nobody is shown it any more until it is given another place.`,
+            );
+      }
       layoutChanged = true;
     }
     if (layoutChanged) continue;

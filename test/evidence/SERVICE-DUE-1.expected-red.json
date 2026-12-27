@@ -449,7 +449,7 @@
     {
       "name": "due-booking-unknown-use",
       "claim": "Beside a booking a due day inside it is said also when the use is not known.",
-      "file": "apps/web/src/surface-runtime.ts",
+      "file": "apps/web/src/engine-answers/due.ts",
       "original": "      show: ['overdue', 'soon', 'later', 'unknown'],",
       "replacement": "      show: ['overdue', 'soon', 'later'],",
       "test": {
@@ -466,9 +466,9 @@
     {
       "name": "due-booking-withheld-said",
       "claim": "Beside a booking an answer that is withheld or failed is said.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "    if (answer.kind !== 'due' || answer.rows.length || answer.withheld)",
-      "replacement": "    if (answer.kind === 'due' && answer.rows.length)",
+      "file": "apps/web/src/engine-answers/due.ts",
+      "original": "    if (due.kind === 'due' && !due.rows.length && !due.withheld) continue;",
+      "replacement": "    if (due.kind !== 'due' || !due.rows.length) continue;",
       "test": {
         "files": ["test/postgres/due-again-pages.test.ts"]
       },

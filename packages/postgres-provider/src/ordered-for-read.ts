@@ -508,7 +508,7 @@ export function orderedForRead(
       view: RequestRuntimeView,
       company: string,
       record: RecordKey,
-    ): Promise<readonly HeldInPart[]> =>
+    ): Promise<readonly HeldInPart[] | 'withheld'> =>
       heldInPart(
         pool,
         () => storageOf(pool, view),
@@ -523,7 +523,7 @@ export function orderedForRead(
       view: RequestRuntimeView,
       company: string,
       record: RecordKey,
-    ): Promise<readonly string[]> =>
+    ): Promise<readonly string[] | 'withheld'> =>
       namesWithoutItem(
         pool,
         () => storageOf(pool, view),

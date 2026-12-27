@@ -12,6 +12,8 @@ import test from 'node:test';
 
 import { BOOKS_COLUMNS } from '../../packages/canonical-model/src/books-sources.js';
 import { STOCK_COLUMNS } from '../../packages/canonical-model/src/stock-sources.js';
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import { offeredSourceColumns } from '../../packages/canonical-model/src/source-list.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   baseAuthored,
@@ -21,7 +23,9 @@ import {
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { installableRelease } from '../helpers/combined-business.js';
 import { everyColumnToldTruly } from '../helpers/source-rights.js';
 import { trackedStockWorld } from '../helpers/tracked-stock-world.js';
 
@@ -111,34 +115,73 @@ test(
   },
 );
 
+/** A list over what the stock engine knows now, with every column it offers. */
+const listOver = (sourceId: string, label: string) => {
+  const source = engineCatalogue(baseAuthored()).sources.get(sourceId)!;
+  return {
+    kind: 'saveListView',
+    surface: sourceId,
+    listLabel: label,
+    label: 'All',
+    columns: offeredSourceColumns(source).map(({ columnId }) => columnId),
+    sort: [],
+    filters: [],
+  };
+};
+const STOCK_LISTS = [
+  listOver('northstar.stock:source.lots_now', 'Lots there now'),
+  listOver('northstar.stock:source.free_now', 'Free at each place'),
+];
+
 test(
   'no right that goes changes a figure of stock without a word',
   { timeout: 1_200_000 },
   async () => {
-    await withOrderEntryFixture(async (f) => {
-      const w = await trackedStockWorld(f);
-      const filter = await w.item('batch', 'Filter');
-      const order = await w.buy([[filter, '12', '4.9']]);
-      const line = order.lines[0]!;
-      await (
-        await w.task(w.purchasePage(order.orderId), 'receive_lines_known', {
-          receive_lines_location: f.location,
-          receive_lines_currency: 'CAD',
-          [`receive_lines_quantity@${line}`]: '12',
-          [`receive_lines_cost@${line}`]: '4.9',
-          [`receive_lines_numbers@${line}`]: 'F-1',
-        })
-      ).confirm();
-      const { wrong, taken, seen } = await everyColumnToldTruly({
-        runtime: f.app.runtime,
-        pool: f.pool,
-        authored: baseAuthored(),
-        company: f.scope,
-      });
-      assert.deepEqual(wrong, [], 'a figure changed without a word');
-      const lots = seen.get('northstar.stock:source.lots_now') ?? [];
-      assert.ok(lots.includes(STOCK_COLUMNS.number));
-      assert.ok(taken > 20, String(taken));
-    });
+    await withOrderEntryFixture(
+      async (f) => {
+        const w = await trackedStockWorld(f);
+        const filter = await w.item('batch', 'Filter');
+        const order = await w.buy([[filter, '12', '4.9']]);
+        const line = order.lines[0]!;
+        await (
+          await w.task(w.purchasePage(order.orderId), 'receive_lines_known', {
+            receive_lines_location: f.location,
+            receive_lines_currency: 'CAD',
+            [`receive_lines_quantity@${line}`]: '12',
+            [`receive_lines_cost@${line}`]: '4.9',
+            [`receive_lines_numbers@${line}`]: 'F-1',
+          })
+        ).confirm();
+        const { wrong, taken, seen } = await everyColumnToldTruly({
+          runtime: f.app.runtime,
+          pool: f.pool,
+          authored: booksAuthored(STOCK_LISTS),
+          company: f.scope,
+        });
+        assert.deepEqual(wrong, [], 'a figure changed without a word');
+        const lots = seen.get('northstar.stock:source.lots_now') ?? [];
+        assert.ok(lots.includes(STOCK_COLUMNS.number));
+        assert.ok(taken > 20, String(taken));
+        // The same of a list, which reads one row for each lot or place.
+        const { asked } = await oneListAway({
+          admin: f.pool,
+          gateway: f.app.runtime.queryGateway,
+          run: (work) =>
+            f.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) => work(view as never),
+            ),
+          company: f.scope,
+        });
+        assert.deepEqual(
+          [...asked].sort(),
+          STOCK_LISTS.map(({ surface }) => surface).sort(),
+        );
+      },
+      'demo',
+      0,
+      0,
+      installableRelease(STOCK_LISTS as never),
+    );
   },
 );
