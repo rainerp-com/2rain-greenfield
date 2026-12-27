@@ -3095,7 +3095,8 @@ export class PostgresCustomizationService {
     const receiptsGone =
       workflows.some(
         ({ eventType }) => eventType === RECEIPT_POSTED_EVENT.eventType,
-      ) && (await this.targets(actor)).workflowGoodsReceipts !== true;
+      ) &&
+      !postsGoodsReceipts((await this.#targetsAndDefinition(actor)).definition);
     return workflows.map(
       ({
         eventType,
