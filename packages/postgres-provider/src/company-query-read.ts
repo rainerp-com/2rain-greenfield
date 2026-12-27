@@ -16,15 +16,31 @@
  * Asked by preview, so that a card on a page fills no list of denials. The
  * gateway decides again at each read.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import {
   companyQueries,
   plannedCompanyQuery,
   type CompanyQueries,
   type CompanyQueryPlan,
+  type PlannedColumn,
   type PlannedRead,
 } from '../../canonical-model/src/company-query.js';
+import type {
+  EngineColumnDeclaration,
+  EngineRests,
+  ProvidedSource,
+} from '../../canonical-model/src/engine-sources.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import type { AllowedRests } from '../../runtime/src/engine-rests.js';
+import {
+  everyRight,
+  figureColumns,
+  readEngineFigure,
+  readEngineSource,
+  type EngineRowText,
+} from './company-query-engines.js';
+import { MODULE_RUNTIME_READ_ROLE } from './module-runtime-interpreter.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import { NOT_VISIBLE_TO_YOU } from '../../canonical-model/src/role-reads.js';
 import {
@@ -196,11 +212,74 @@ class TimedOut extends Error {}
 
 type Calendar = { readonly zone: string; readonly boundary: string };
 
+/** A value an engine declares, as the column says it. */
+function engineSaid(
+  { said, of }: PlannedColumn & { readonly of: { readonly kind: 'engine' } },
+  columns: readonly EngineColumnDeclaration[],
+  row: EngineRowText | undefined,
+  calendar: Calendar,
+): string | boolean | null {
+  const declared = columns.find(({ columnId }) => columnId === of.valueId);
+  const value = declared?.value;
+  const text = row?.[of.valueId] ?? null;
+  if (!value) throw new NotShown();
+  if (said === 'currency' || said === 'unit') {
+    const beside =
+      value.kind === 'money'
+        ? value.currency
+        : value.kind === 'quantity'
+          ? value.unit
+          : null;
+    return typeof beside === 'object' && beside
+      ? (row?.[beside.columnId] ?? null)
+      : beside;
+  }
+  if (text === null || text === '') return null;
+  if (said === 'label')
+    return value.kind === 'choice'
+      ? (value.options.find(({ optionId }) => optionId === text)?.label ?? null)
+      : null;
+  if (said === 'moment') return companyMoment(new Date(text), calendar.zone);
+  return value.kind === 'yesNo' ? text === 'true' : text;
+}
+/** One row of an engine's source, as the program is handed it. */
+function sourceRow(
+  read: PlannedRead,
+  source: ProvidedSource,
+  rowId: string,
+  row: EngineRowText,
+  calendar: Calendar,
+): ReadRow {
+  const values: Record<string, string | boolean | null> = {};
+  const links: Record<string, ReadHandle | null> = {};
+  for (const column of read.columns) {
+    const { key, of } = column;
+    if (of.kind === 'link') {
+      const stands = row[of.relationId] ?? null;
+      const recordId = stands?.split(' ').at(-1);
+      // Another kind of record than the design was told of.
+      if (stands && stands !== `${of.typeId} ${recordId!}`)
+        throw new NotShown();
+      links[key] = recordId
+        ? { recordId, title: row[of.titleFieldId] ?? null }
+        : null;
+    } else if (of.kind === 'engine')
+      values[key] = engineSaid(
+        { ...column, of },
+        source.columns,
+        row,
+        calendar,
+      );
+  }
+  return { itself: { recordId: rowId, title: null }, values, links };
+}
+
 function rowOf(
   read: PlannedRead,
   record: SemanticRecordDto,
   words: CompanyQueryDesign['words'],
   calendar: Calendar,
+  figures: ReadonlyMap<string, ReadonlyMap<string, EngineRowText>>,
 ): ReadRow {
   // A single record can keep a field that the list as a whole shows.
   const kept = new Set(record.withheldFieldIds ?? []);
@@ -221,6 +300,18 @@ function rowOf(
         linked.recordId === null
           ? null
           : { recordId: linked.recordId, title: linked.label };
+      continue;
+    }
+    if (of.kind === 'engine') {
+      const figure = read.figures.find(
+        ({ figureId }) => figureId === of.valueId,
+      )!;
+      values[key] = engineSaid(
+        { key, said, of },
+        figureColumns(figure),
+        figures.get(of.valueId)?.get(record.recordId),
+        calendar,
+      );
       continue;
     }
     const field = words(of.fieldId);
@@ -287,6 +378,11 @@ export interface CompanyReadingRequest {
   readonly view: Parameters<SemanticQueryGateway['invoke']>[0];
   readonly gateway: Gateway;
   readonly words: CompanyQueryDesign['words'];
+  /** The rights to what engines declare, asked as lists ask them. */
+  readonly ask: (
+    company: string,
+  ) => (rests: EngineRests) => Promise<AllowedRests | null>;
+  readonly storage: () => StorageTargetPayloadV1;
 }
 
 /**
@@ -309,6 +405,8 @@ export function companyReadingDoor({
   view,
   gateway,
   words,
+  ask,
+  storage,
 }: CompanyReadingRequest): CompanyReadingDoor {
   const context = trustedContextForRequestRuntimeView(view);
 
@@ -349,6 +447,64 @@ export function companyReadingDoor({
       }
     }
     return { own };
+  };
+
+  const onSnapshot = <T>(work: (client: PoolClient) => Promise<T>) =>
+    withTrustedRequestRead(
+      pool,
+      context,
+      (client) => work(client),
+      MODULE_RUNTIME_READ_ROLE,
+    );
+  /** Every right an engine's rows rest on, whole; what keeps the person to
+   * their own is taken only by a read that says so. */
+  const engineRights = async (
+    company: string,
+    read: PlannedRead,
+    rests: readonly EngineRests[],
+  ) => {
+    const own = await everyRight(ask(company), rests);
+    if (!own || (own.size > 0 && !read.onlyOwn)) throw new NotShown();
+    return own;
+  };
+  const engineRests = ({ source, figures, columns }: PlannedRead) =>
+    source
+      ? [
+          ...source.parts.map(({ rests }) => rests),
+          ...source.columns.flatMap(({ columnId, rests }) =>
+            rests &&
+            columns.some(
+              ({ of }) =>
+                (of.kind === 'engine' && of.valueId === columnId) ||
+                (of.kind === 'link' && of.relationId === columnId),
+            )
+              ? [rests]
+              : [],
+          ),
+        ]
+      : figures.map(({ rests }) => rests);
+  const engineRows = async (
+    company: string,
+    { read }: AskedRead,
+    source: ProvidedSource,
+    calendar: Calendar,
+    remaining: () => number,
+  ): Promise<readonly ReadRow[]> => {
+    if (remaining() <= 0) throw new TimedOut();
+    const own = await engineRights(company, read, engineRests(read));
+    const rows = await onSnapshot((client) =>
+      readEngineSource(
+        { client, view, storage: storage(), company, own, remaining },
+        source,
+        // Only what is known for every row can be read here at all.
+        source.columns.filter(({ known }) => known !== 'shown'),
+        read.most,
+      ),
+    );
+    if (rows === 'tooMany') throw new TooMany();
+    return [...rows].map(([rowId, row]) =>
+      sourceRow(read, source, rowId, row, calendar),
+    );
   };
 
   const list = async (
@@ -424,8 +580,21 @@ export function companyReadingDoor({
       )
         throw new TooMany();
     } while (cursor !== null);
+    const figures = new Map<string, ReadonlyMap<string, EngineRowText>>();
+    for (const figure of read.figures) {
+      const own = await engineRights(company, read, [figure.rests]);
+      const rows = await onSnapshot((client) =>
+        readEngineFigure(
+          { client, view, storage: storage(), company, own, remaining },
+          figure,
+          found.map(({ recordId }) => recordId),
+        ),
+      );
+      if (rows === 'tooMany') throw new TooMany();
+      figures.set(figure.figureId, rows);
+    }
     return found
-      .map((record) => rowOf(read, record, words, calendar))
+      .map((record) => rowOf(read, record, words, calendar, figures))
       .sort((a, b) => (a.itself.recordId < b.itself.recordId ? -1 : 1));
   };
 
@@ -451,8 +620,13 @@ export function companyReadingDoor({
       try {
         return await withReadSnapshot(pool, async () => {
           let onlyOwn = false;
-          for (const { read } of asked)
-            onlyOwn = (await shown(company, read)).own || onlyOwn;
+          for (const { read } of asked) {
+            onlyOwn =
+              (await engineRights(company, read, engineRests(read))).size > 0 ||
+              onlyOwn;
+            if (!read.source)
+              onlyOwn = (await shown(company, read)).own || onlyOwn;
+          }
           const calendar = await withTrustedRequestRead(
             pool,
             context,
@@ -460,7 +634,17 @@ export function companyReadingDoor({
           );
           const reads: (readonly ReadRow[])[] = [];
           for (const one of asked)
-            reads.push(await list(company, one, calendar, remaining));
+            reads.push(
+              one.read.source
+                ? await engineRows(
+                    company,
+                    one,
+                    one.read.source,
+                    calendar,
+                    remaining,
+                  )
+                : await list(company, one, calendar, remaining),
+            );
           return {
             kind: 'read',
             asAt: calendar.readInstant,

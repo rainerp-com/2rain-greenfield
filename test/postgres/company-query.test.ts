@@ -30,6 +30,7 @@ import {
   SKIFF,
   tradesRelease,
 } from '../helpers/company-query-fixture.js';
+import { firings, woodByKiln } from '../helpers/company-query-engine.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import type { Person } from '../helpers/time-clock-world.js';
 
@@ -79,7 +80,15 @@ const rowsOf = (answer: CompanyAnswer, record: string, value: string) => {
 };
 
 test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', async (t) => {
-  const w = await world('company-query', ...QUERIES(), hideWorth);
+  const w = await world(
+    'company-query',
+    ...QUERIES(),
+    ...[woodByKiln(), woodByKiln(true)].map((block) => ({
+      kind: 'saveLogicBlock',
+      block,
+    })),
+    hideWorth,
+  );
   await w.benInOneCompany();
   // The company's own day, as the platform hands it in.
   const none = await w.ask(w.ana, 'cold-kilns');
@@ -185,6 +194,70 @@ test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', as
       );
       assert.equal(answer.outcome, 'done');
       assert.deepEqual(seen, [[], []]);
+    },
+  );
+
+  await t.test(
+    'an ordinary list shows, sorts, counts and adds up its rows, and a person without the right is told nothing',
+    async () => {
+      const list = (
+        who: Person,
+        id: string,
+        more: Record<string, unknown> = {},
+      ) =>
+        w.list(who, KILN, {
+          source: companyQuerySourceId(id),
+          pageSize: 25,
+          ...more,
+        });
+      const days = companyQueryColumnId('cold-kilns', 'days');
+      const shown = await list(w.ben, 'cold-kilns', {
+        sort: [{ fieldId: days, direction: 'descending' }],
+        totals: [days],
+      });
+      assert.deepEqual(
+        shown.records.map(({ recordId, values }) => [
+          recordId,
+          values[companyQueryTitleId('cold-kilns', 'kiln')],
+          values[days],
+        ]),
+        [[tall, 'Tall kiln', '25']],
+      );
+      assert.equal(shown.listCoverage!.totalCount, 1);
+      assert.match(JSON.stringify(shown.listCoverage), /"value":"25"/u);
+      // A field he may not see is in the query: the list itself is refused.
+      assert.equal(
+        await list(w.ben, 'dear-skiffs').then(
+          () => 'shown',
+          (error: Error) => error.name,
+        ),
+        'SemanticQueryPolicyDeniedError',
+      );
+      assert.equal((await list(w.ana, 'dear-skiffs')).records.length, 0);
+    },
+  );
+
+  await t.test(
+    'rows and figures of an engine are read beside records, and only whole',
+    async () => {
+      firings.push(
+        { kiln: tall, name: 'Tall kiln', wood: '1.25', heat: '900' },
+        { kiln: tall, name: 'Tall kiln', wood: '0.5', heat: '900' },
+      );
+      const his = await w.ask(w.ben, 'wood-by-kiln');
+      assert.ok(his.outcome === 'done', JSON.stringify(his));
+      assert.deepEqual(
+        his.rows.map(({ titles, values }) => [
+          titles.kiln,
+          values.wood,
+          values.unit,
+          values.heat,
+        ]),
+        [['Tall kiln', '1.75', 'cord', '900']],
+      );
+      // The cost rests on what is kept from him: no part of it is worked out.
+      assert.deepEqual(await w.ask(w.ben, 'wood-and-cost'), NOT_SHOWN);
+      assert.equal((await w.ask(w.ana, 'wood-and-cost')).outcome, 'done');
     },
   );
 

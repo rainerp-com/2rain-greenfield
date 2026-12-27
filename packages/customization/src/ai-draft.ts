@@ -988,6 +988,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.queryLists.map((one) => JSON.stringify(one)),
         ]
       : []),
+    ...(targets.querySources?.length
+      ? [
+          "Rows of the platform's own a query can read (from {kind: 'source', sourceId: source}; never narrowed by only):",
+          ...targets.querySources.map((one) => JSON.stringify(one)),
+        ]
+      : []),
     ...(targets.programs?.length
       ? [
           'Calculations and queries of this company (saving the same logicBlockId again is the next version of one):',
@@ -2044,7 +2050,7 @@ function draftContext(
       // CODE-READ-1: long, and only a query needs it.
       ...(selected.has('saveLogicBlock')
         ? {}
-        : { queryLists: [], programs: [] }),
+        : { queryLists: [], querySources: [], programs: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
         : targets.lists.map(({ surfaceId, label, columns }) => ({

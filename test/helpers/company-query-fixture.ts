@@ -65,7 +65,7 @@ export const TRADES: readonly unknown[] = [
   ]),
 ];
 
-const compiled = (block: unknown): LogicBlockDefinition => {
+export const compiledQuery = (block: unknown): LogicBlockDefinition => {
   const parsed = LogicBlockDefinitionSchema.parse(block);
   return { ...parsed, compiled: compileLogicBlock(parsed) };
 };
@@ -79,7 +79,7 @@ const number = (key: string, label: string) => ({
 /** "Which kilns stood cold for more than so many days while we refused a
  * request for that kind?" */
 export const coldKilns = (most = 500): LogicBlockDefinition =>
-  compiled({
+  compiledQuery({
     logicBlockId: 'cold-kilns',
     label: 'Cold kilns while we refused a firing',
     description: 'Kilns not fired for longer than the days asked for.',
@@ -191,7 +191,7 @@ export const coldKilns = (most = 500): LogicBlockDefinition =>
 
 /** "Which skiffs cost more to repair than they are worth?" */
 export const dearSkiffs = (onlyOwn = false): LogicBlockDefinition =>
-  compiled({
+  compiledQuery({
     logicBlockId: onlyOwn ? 'my-dear-skiffs' : 'dear-skiffs',
     label: 'Skiffs repaired for more than they are worth',
     description: 'Adds up the repairs of each skiff.',

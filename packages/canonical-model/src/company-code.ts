@@ -121,7 +121,7 @@ const from = z.discriminatedUnion('kind', [
 ]);
 /** The kinds that are built; another is refused in words. Counting queries
  * (`aggregate`) are none of them: they join no snapshot. */
-export const OPEN_READS: ReadonlySet<string> = new Set(['records']);
+export const OPEN_READS: ReadonlySet<string> = new Set(['records', 'source']);
 export type LooksUpFrom = z.infer<typeof from>;
 
 /**
@@ -133,7 +133,8 @@ const column = z.union([
   z.strictObject({
     /** The column's key in the list the program is handed. */
     key,
-    /** A field of the record, a link of it, or a column of the source. */
+    /** A field of the record, a link of it, a figure an engine declares of it, or
+     * a column of the source. */
     of: canonicalId,
     /** A whole number of this many places: 12.50 with 2 is 1250. */
     decimals: decimals.optional(),

@@ -618,7 +618,10 @@ async function listRows(
 type Bind = (value: unknown) => string;
 
 /** Who asks, from the session of this very transaction. */
-async function personOf(client: PoolClient): Promise<EngineReadAt['person']> {
+/** CODE-READ-1 reads sources on a snapshot of its own. */
+export async function personOf(
+  client: PoolClient,
+): Promise<EngineReadAt['person']> {
   const { rows } = await client.query<{
     principal: string | null;
     record: string | null;

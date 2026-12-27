@@ -22,10 +22,15 @@ import {
 } from './company-code.js';
 import { sourceTitleFieldId } from './due-again-title.js';
 import {
+  engineCatalogue,
   registerEngineSourceProvider,
+  type EngineCatalogue,
   type EngineColumnDeclaration,
+  type EngineRests,
   type EngineSourceDeclaration,
   type EngineValue,
+  type ProvidedFigure,
+  type ProvidedSource,
 } from './engine-sources.js';
 import type { LogicBlockDefinition, LogicBlockPort } from './logic-block.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
@@ -60,7 +65,9 @@ export interface PlannedColumn {
   readonly of:
     | { readonly kind: 'itself' }
     | { readonly kind: 'field'; readonly fieldId: string }
-    | ({ readonly kind: 'link' } & PlannedLink);
+    | ({ readonly kind: 'link' } & PlannedLink)
+    /** What an engine declares: a figure, or a column of the source. */
+    | { readonly kind: 'engine'; readonly valueId: string };
 }
 export interface PlannedRead {
   readonly port: string;
@@ -76,6 +83,10 @@ export interface PlannedRead {
   readonly only: NonNullable<LooksUpRead['only']>;
   readonly most: number;
   readonly onlyOwn: boolean;
+  /** An engine's rows, in place of the records of a list. */
+  readonly source?: ProvidedSource;
+  /** Figures engines declare of the records of the list. */
+  readonly figures: readonly ProvidedFigure[];
 }
 export interface CompanyQueryPlan {
   readonly block: LookingBlock;
@@ -83,6 +94,7 @@ export interface CompanyQueryPlan {
   readonly rests: {
     readonly queryIds: readonly string[];
     readonly fieldIds: readonly string[];
+    readonly operationIds?: readonly string[];
     /** Lists whose every record counts: whoever is kept to their own is given
      * no answer. All but those of a read that says `onlyOwn`. */
     readonly wholeQueryIds: readonly string[];
@@ -98,6 +110,8 @@ interface Design {
   readonly queries: ReadonlyMap<string, Json>;
   readonly listOf: ReadonlyMap<string, Json>;
   readonly fieldsOf: ReadonlyMap<string, readonly Json[]>;
+  /** What the engines of the design declare, asked once and only if needed. */
+  readonly engines: () => EngineCatalogue;
 }
 const byId = (definition: unknown, section: string, id: string) =>
   new Map(
@@ -156,7 +170,9 @@ function design(definition: unknown): Design {
     if (ordinary(query) && unfiltered(query) && !listOf.has(typeId))
       listOf.set(typeId, query);
   }
+  let engines: EngineCatalogue | undefined;
   return {
+    engines: () => (engines ??= enginesOf(definition)),
     entities: byId(definition, 'entities', 'entityId'),
     fields,
     relations: byId(definition, 'relations', 'relationId'),
@@ -187,13 +203,167 @@ const amountOf = (types: Design, field: Json) =>
       ?.amounts as Json[] | undefined
   )?.find(({ fieldId }) => fieldId === field.fieldId);
 
+/** The engines' own entries. A query is one of the catalogue too, and rests on
+ * no query: while a query is planned, none is declared. */
+let planning = false;
+function enginesOf(definition: unknown): EngineCatalogue {
+  planning = true;
+  try {
+    return engineCatalogue(definition);
+  } finally {
+    planning = false;
+  }
+}
+
+/** Which input a declared value may fill. */
+const ENGINE_FILLS: Readonly<
+  Record<EngineValue['kind'], LogicBlockPort['type']>
+> = {
+  text: 'text',
+  choice: 'text',
+  record: 'text',
+  instant: 'text',
+  date: 'date',
+  yesNo: 'boolean',
+  count: 'integer',
+  quantity: 'integer',
+  money: 'integer',
+};
+interface EngineValueOf {
+  readonly label: string;
+  readonly value: EngineValue;
+  readonly known?: 'every' | 'shown';
+}
+/** One declared value as a column of a read, or why not. `all` is what stands
+ * beside it, by the columns the read names. */
+function engineColumn(
+  column: Extract<LooksUpColumn, { of: string }>,
+  type: LogicBlockPort['type'],
+  { label, value, known }: EngineValueOf,
+  all: readonly LooksUpColumn[],
+): PlannedColumn | string {
+  const { key, of } = column;
+  const said = column.as ?? 'value';
+  if (known === 'shown')
+    return `${key} reads “${label}”, which is known for the rows of one page only`;
+  const beside =
+    value.kind === 'money'
+      ? value.currency
+      : value.kind === 'quantity'
+        ? value.unit
+        : undefined;
+  const engine = { kind: 'engine' as const, valueId: of };
+  if (said === 'currency' || said === 'unit')
+    return (said === 'currency') === (value.kind === 'money') &&
+      beside !== undefined &&
+      type === 'text'
+      ? { key, said, of: engine }
+      : `${key} cannot be read from “${label}” that way`;
+  if (
+    said === 'label'
+      ? value.kind !== 'choice'
+      : said === 'moment'
+        ? value.kind !== 'instant'
+        : said === 'title'
+          ? value.kind !== 'record' || !value.title
+          : value.kind === 'instant' || ENGINE_FILLS[value.kind] !== type
+  )
+    return `${key} cannot be read from “${label}” that way`;
+  if (
+    said === 'value' &&
+    typeof beside === 'object' &&
+    !all.some(
+      (one) =>
+        'of' in one &&
+        one.of === of &&
+        one.as === (value.kind === 'money' ? 'currency' : 'unit'),
+    )
+  )
+    return `${key} reads “${label}”, whose ${value.kind === 'money' ? 'currency' : 'unit'} can differ from row to row; read it beside it`;
+  if (value.kind === 'record') {
+    const [typeId, ...others] = value.typeIds;
+    if (!typeId || others.length)
+      return `${key} reads “${label}”, which may be a record of several kinds`;
+    return {
+      key,
+      said,
+      of: {
+        kind: 'link',
+        relationId: of,
+        typeId,
+        queryId: '',
+        titleFieldId: value.title?.columnId ?? '',
+      },
+    };
+  }
+  return { key, said, of: engine };
+}
+
+type Planned = {
+  readonly plan: PlannedRead;
+  readonly rests: readonly EngineRests[];
+};
+/** The rows of an engine as a read. */
+function planSource(
+  types: Design,
+  block: LookingBlock,
+  read: LooksUpRead,
+  sourceId: string,
+): Planned | string {
+  const { port } = read;
+  const source = types.engines().sources.get(sourceId);
+  if (!source) return `${port} reads rows that no engine gives`;
+  if (source.speaksOf !== 'now' || source.rows === 'mine' || source.judged)
+    return `${port} reads “${source.label}”, which asks for a day, or whose rows depend on who asks; a query cannot read it yet`;
+  if (read.only)
+    return `${port} is read from an engine; let the program choose its rows`;
+  const declared = block.inputs.find(({ key }) => key === port);
+  const ports = declared?.type === 'rows' ? declared.columns : [];
+  const columns: PlannedColumn[] = [];
+  const rests: EngineRests[] = source.parts.map((part) => part.rests);
+  for (const column of read.columns) {
+    if ('itself' in column)
+      return `${column.key} is a record itself; name the column of “${source.label}” that holds one`;
+    const of = source.columns.find(({ columnId }) => columnId === column.of);
+    if (!of) return `${column.key} reads what “${source.label}” does not have`;
+    if (of.rests) rests.push(of.rests);
+    const planned = engineColumn(
+      column,
+      ports.find(({ key }) => key === column.key)!.type,
+      of,
+      read.columns,
+    );
+    if (typeof planned === 'string') return planned;
+    columns.push(planned);
+  }
+  return {
+    plan: {
+      port,
+      queryId: '',
+      typeId: '',
+      titleFieldId: undefined,
+      columns,
+      links: [],
+      named: [],
+      only: [],
+      most: read.most,
+      onlyOwn: read.onlyOwn === true,
+      source,
+      figures: [],
+    },
+    rests,
+  };
+}
+
 /** The read against the design, or why it cannot stand, in words. */
 function planRead(
   types: Design,
   block: LookingBlock,
   read: LooksUpRead,
-): { readonly plan: PlannedRead; readonly rests: Set<string>[] } | string {
+): Planned | string {
   const { port, from } = read;
+  if (from.kind === 'source')
+    return planSource(types, block, read, from.sourceId);
   if (from.kind !== 'records') return `${port} is read from no list`;
   const query = types.queries.get(from.queryId);
   if (!query || !ordinary(query))
@@ -207,6 +377,7 @@ function planRead(
   const fields = new Set<string>();
   const own = new Set<string>();
   const links = new Map<string, PlannedLink>();
+  const figures = new Map<string, ProvidedFigure>();
   const link = (relationId: string) => {
     const relation = types.relations.get(relationId);
     if (
@@ -296,6 +467,16 @@ function planRead(
       }
       continue;
     }
+    const figure = types.engines().figures.get(column.of);
+    if (figure?.ofTypeId === typeId) {
+      if (figure.speaksOf !== 'now')
+        return `${key} reads “${figure.label}”, which asks for a day; a query cannot read it yet`;
+      const planned = engineColumn(column, type, figure, read.columns);
+      if (typeof planned === 'string') return planned;
+      figures.set(figure.figureId, figure);
+      columns.push(planned);
+      continue;
+    }
     const to = link(column.of);
     if (!to)
       return `${key} reads a field or link that “${label}” does not show`;
@@ -351,8 +532,12 @@ function planRead(
       only: read.only ?? [],
       most: read.most,
       onlyOwn: read.onlyOwn === true,
+      figures: [...figures.values()],
     },
-    rests: [queries, fields],
+    rests: [
+      { queryIds: [...queries], fieldIds: [...fields] },
+      ...[...figures.values()].map(({ rests }) => rests),
+    ],
   };
 }
 
@@ -360,18 +545,29 @@ function planOf(types: Design, block: LookingBlock): CompanyQueryPlan | string {
   const reads: PlannedRead[] = [];
   const queries = new Set<string>();
   const fields = new Set<string>();
+  const operations = new Set<string>();
+  const whole = new Set<string>();
   for (const read of block.looksUp.reads) {
     const planned = planRead(types, block, read);
     if (typeof planned === 'string') return planned;
     reads.push(planned.plan);
-    planned.rests[0]!.forEach((id) => queries.add(id));
-    planned.rests[1]!.forEach((id) => fields.add(id));
+    for (const rests of planned.rests) {
+      rests.queryIds.forEach((id) => queries.add(id));
+      [...rests.fieldIds, ...(rests.nameFieldIds ?? [])].forEach((id) =>
+        fields.add(id),
+      );
+      rests.operationIds?.forEach((id) => operations.add(id));
+      (planned.plan.onlyOwn
+        ? (rests.wholeQueryIds ?? [])
+        : rests.queryIds
+      ).forEach((id) => whole.add(id));
+    }
   }
   // A handle can only be one that was handed in.
   const handed = new Set(
     reads.flatMap(({ typeId, columns }) =>
       columns.flatMap(({ said, of }) =>
-        said !== 'value' || of.kind === 'field'
+        said !== 'value' || of.kind === 'field' || of.kind === 'engine'
           ? []
           : [of.kind === 'link' ? of.typeId : typeId],
       ),
@@ -395,16 +591,8 @@ function planOf(types: Design, block: LookingBlock): CompanyQueryPlan | string {
     rests: {
       queryIds: [...queries].sort(),
       fieldIds: [...fields].sort(),
-      wholeQueryIds: [
-        ...new Set(
-          reads
-            .filter(({ onlyOwn }) => !onlyOwn)
-            .flatMap(({ queryId, links }) => [
-              queryId,
-              ...links.map((link) => link.queryId),
-            ]),
-        ),
-      ].sort(),
+      wholeQueryIds: [...whole].sort(),
+      ...(operations.size && { operationIds: [...operations].sort() }),
     },
     options: new Map(
       block.looksUp.gives.columns.flatMap(({ value }) =>
@@ -458,6 +646,7 @@ export interface CompanyQueryOffer {
     readonly decimals?: number;
     /** An amount: always this currency, or read its own beside it. */
     readonly currency?: string;
+    readonly unit?: string;
     readonly choices?: readonly {
       readonly value: string;
       readonly label: string;
@@ -469,6 +658,62 @@ export interface CompanyQueryOffer {
     readonly to: string;
   }[];
 }
+/** Rows an engine gives, as the assistant is told of them. */
+export interface CompanyQuerySourceOffer {
+  readonly source: string;
+  readonly label: string;
+  readonly row: string;
+  readonly columns: CompanyQueryOffer['fields'];
+}
+/** One declared value as an offer; null when a query cannot read it. */
+function engineOffer(
+  of: string,
+  label: string,
+  value: EngineValue,
+): CompanyQueryOffer['fields'][number] {
+  const beside =
+    value.kind === 'money'
+      ? value.currency
+      : value.kind === 'quantity'
+        ? value.unit
+        : undefined;
+  return {
+    of,
+    label,
+    fills: ENGINE_FILLS[value.kind],
+    ...(beside !== undefined && {
+      [value.kind === 'money' ? 'currency' : 'unit']:
+        typeof beside === 'string'
+          ? beside
+          : `read it beside it with as "${value.kind === 'money' ? 'currency' : 'unit'}"`,
+    }),
+    ...(value.kind === 'choice' && {
+      choices: value.options.map(({ optionId, label: words }) => ({
+        value: optionId,
+        label: words,
+      })),
+    }),
+  };
+}
+export const companyQuerySourceOffers = (
+  definition: unknown,
+): readonly CompanyQuerySourceOffer[] =>
+  [...enginesOf(definition).sources.values()].flatMap((source) =>
+    source.speaksOf !== 'now' || source.rows === 'mine' || source.judged
+      ? []
+      : [
+          {
+            source: source.sourceId,
+            label: source.label,
+            row: source.row,
+            columns: source.columns
+              .filter(({ known }) => known !== 'shown')
+              .map(({ columnId, label, value }) =>
+                engineOffer(columnId, label, value),
+              ),
+          },
+        ],
+  );
 export function companyQueryOffers(
   definition: unknown,
   /** A link's name stands on the pages that show it. */
@@ -483,7 +728,9 @@ export function companyQueryOffers(
   return [...types.listOf].flatMap(([typeId, list]) => {
     const entity = types.entities.get(typeId);
     if (!entity) return [];
-    const fields = selectedFieldIds(list).flatMap((fieldId) => {
+    const fields: CompanyQueryOffer['fields'][number][] = selectedFieldIds(
+      list,
+    ).flatMap((fieldId) => {
       const field = types.fields.get(fieldId);
       const fills = field && FILLS[kindOf(field)]?.[0];
       if (!field || !fills) return [];
@@ -510,6 +757,9 @@ export function companyQueryOffers(
         },
       ];
     });
+    for (const figure of types.engines().figuresOf.get(typeId) ?? [])
+      if (figure.speaksOf === 'now' && figure.known === 'every')
+        fields.push(engineOffer(figure.figureId, figure.label, figure.value));
     return fields.length
       ? [
           {
@@ -534,30 +784,41 @@ export function companyQueryOffers(
   });
 }
 
-/** What a list, link, choice or stage that a query names is called. */
-export function companyQueryLabel(
+/**
+ * What each thing a query names is called: a list, link, choice, stage, or what
+ * an engine declares. The design is walked once, when the first name is asked.
+ */
+export function companyQueryLabels(
   definition: unknown,
-  id: string,
-  linkLabel?: (relationId: string) => string,
-): string | undefined {
-  const found = (section: string, key: string, one = id) =>
-    rows(definition, section).find((row) => row[key] === one);
-  const list = found('queries', 'queryId');
-  const label =
-    (list
-      ? found('entities', 'entityId', target(list.sourceEntity))
-      : undefined
-    )?.label ??
-    (found('relations', 'relationId') ? linkLabel?.(id) : undefined) ??
-    [...allFields(definition).values()]
-      .flatMap((field) =>
-        field.fieldId === id
-          ? [field]
-          : (((field.fieldType as Json).options as Json[] | undefined) ?? []),
-      )
-      .find((one) => one.fieldId === id || one.optionId === id)?.label;
-  return typeof label === 'string' ? label : undefined;
+  linkLabel: (relationId: string) => string,
+): (id: string) => string | undefined {
+  let names: ReadonlyMap<string, string> | undefined;
+  const walk = () => {
+    const types = design(definition);
+    const found = new Map<string, string>();
+    const put = (id: unknown, label: unknown) => {
+      if (typeof label === 'string') found.set(String(id), label);
+    };
+    const { sources, figures } = types.engines();
+    for (const source of sources.values()) {
+      put(source.sourceId, source.label);
+      source.columns.forEach(({ columnId, label }) => put(columnId, label));
+    }
+    for (const { figureId, label } of figures.values()) put(figureId, label);
+    for (const query of types.queries.values())
+      put(query.queryId, types.entities.get(target(query.sourceEntity))?.label);
+    for (const id of types.relations.keys()) put(id, linkLabel(id));
+    for (const field of types.fields.values()) {
+      put(field.fieldId, field.label);
+      for (const one of ((field.fieldType as Json).options as
+        Json[] | undefined) ?? [])
+        put(one.optionId, one.label);
+    }
+    return found;
+  };
+  return (id) => (names ??= walk()).get(id);
 }
+
 /** One query that does not stand in the design yet, against it: what a form
  * shows real rows of before anything is drafted. */
 export const plannedCompanyQuery = (
@@ -678,6 +939,7 @@ export function companyQuerySource(
 registerEngineSourceProvider({
   provider: COMPANY_QUERY_PROVIDER,
   sources(definition) {
+    if (planning) return [];
     const queries = companyQueries(definition);
     if (!queries.ids.length) return [];
     const fields = allFields(definition);

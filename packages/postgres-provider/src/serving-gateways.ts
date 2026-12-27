@@ -1,4 +1,5 @@
 import type { LogicBlockOptions } from './logic-block-runtime.js';
+import { restsAsker } from '../../runtime/src/engine-rests.js';
 import { answerCompanyQueriesOf } from './company-query-source.js';
 import {
   companyQueriesOf,
@@ -854,12 +855,20 @@ export function composeServingGateways(
   ) => {
     const known = options.execute ? undefined : queryPages.get(view);
     if (known) return known;
+    const serving = await servingFor(view.release.releaseId);
     const page = companyQueriesOf({
       ...options,
       pool: runtimePool,
       view,
       gateway: queryGateway,
-      design: (await servingFor(view.release.releaseId)).companyQueries(),
+      design: serving.companyQueries(),
+      ask: (company) =>
+        restsAsker(
+          { gateway: queryGateway, policy: serving.policy },
+          view,
+          company,
+        ),
+      storage: () => serving.storageTarget,
     });
     if (!options.execute) queryPages.set(view, page);
     return page;

@@ -225,7 +225,7 @@ function handedIn(
             : of.kind === 'link'
               ? (row.links[key] ?? null)
               : undefined;
-        if (handle && of.kind !== 'field')
+        if (handle && (of.kind === 'link' || of.kind === 'itself'))
           handles.set(
             handleKey(
               of.kind === 'link' ? of.typeId : read.typeId,
@@ -451,7 +451,7 @@ export async function answerCompanyQuery(
         restsOn: {
           queryIds: plan.rests.queryIds,
           fieldIds: plan.rests.fieldIds,
-          operationIds: [],
+          operationIds: plan.rests.operationIds ?? [],
           companyIds: [company],
         },
         onlyOwn: reading.onlyOwn,

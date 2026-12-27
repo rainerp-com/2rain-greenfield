@@ -4,7 +4,9 @@ import {
 } from '../../canonical-model/src/logic-block.js';
 import {
   companyQueryOffers,
+  companyQuerySourceOffers,
   type CompanyQueryOffer,
+  type CompanyQuerySourceOffer,
 } from '../../canonical-model/src/company-query.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
@@ -384,6 +386,8 @@ export interface CustomizationTargets {
   readonly programs?: readonly LogicBlockDefinition[];
   /** CODE-READ-1: the lists a company's own query can read. */
   readonly queryLists?: readonly CompanyQueryOffer[];
+  /** And the rows engines give. */
+  readonly querySources?: readonly CompanyQuerySourceOffer[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
@@ -2585,6 +2589,7 @@ function formOffers(definition: unknown): {
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
   queryLists?: readonly CompanyQueryOffer[];
+  querySources?: readonly CompanyQuerySourceOffer[];
   programs?: readonly LogicBlockDefinition[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
@@ -2675,6 +2680,11 @@ function formOffers(definition: unknown): {
   const queryLists = safe(
     'query lists',
     () => companyQueryOffers(definition, relationLabels(definition)),
+    [],
+  );
+  const querySources = safe(
+    'query sources',
+    () => companyQuerySourceOffers(definition),
     [],
   );
   const programs = safe(
@@ -2855,6 +2865,7 @@ function formOffers(definition: unknown): {
       ? { ratePlanBindings }
       : {}),
     ...(queryLists.length ? { queryLists } : {}),
+    ...(querySources.length ? { querySources } : {}),
     ...(programs.length ? { programs } : {}),
   };
 }

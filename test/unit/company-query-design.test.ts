@@ -7,10 +7,12 @@ import {
   AuthoredLogicBlockSchema,
   companyQueries,
   companyQueryOffers,
+  companyQueryProblem,
+  engineCatalogue,
   parseNormalizedApplicationPackageJson,
   type LogicBlockDefinition,
 } from '../../packages/canonical-model/src/index.js';
-import { companyQueryLabel } from '../../packages/canonical-model/src/company-query.js';
+import { companyQueryLabels } from '../../packages/canonical-model/src/company-query.js';
 import {
   customizationTargets,
   DRAFT_CUSTOMIZATION_TOOL,
@@ -20,6 +22,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { companyQuerySummary } from '../../packages/customization/src/logic-block-review.js';
 import { relationLabels } from '../../packages/customization/src/relation-labels.js';
+import { woodByKiln } from '../helpers/company-query-engine.js';
 import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import {
   coldKilns,
@@ -67,8 +70,7 @@ test('a query does not stop a role from being kept to less, nor the other way ro
 
 test('the approver reads every list, field, question and limit by its name', () => {
   const { authored } = trades(...QUERIES());
-  const names = (id: string) =>
-    companyQueryLabel(authored, id, relationLabels(authored));
+  const names = companyQueryLabels(authored, relationLabels(authored));
   const words = (block: LogicBlockDefinition) =>
     companyQuerySummary(block as never, names).join('\n');
   const kilns = words(coldKilns());
@@ -172,6 +174,8 @@ test('the assistant is told lists, fields, choices and links by name, and no val
       ['Name', 'text', undefined],
       ['Kind', 'text', ['Gas', 'Wood']],
       ['Last fired', 'date', undefined],
+      // What an engine declares of a kiln stands among its fields.
+      ['Heat now', 'integer', undefined],
     ],
   );
   const skiffs = offers.find(({ label }) => label === 'Skiffs')!;
@@ -195,4 +199,58 @@ test('a company rule is written by neither the form nor the assistant', () => {
     ],
   };
   assert.equal(AuthoredLogicBlockSchema.safeParse(block).success, false);
+});
+
+test('a query reads an engine’s rows and figures as declared, and never another query', () => {
+  const save = (block: LogicBlockDefinition) => ({
+    kind: 'saveLogicBlock',
+    block,
+  });
+  const { authored } = trades(...QUERIES(), save(woodByKiln(true)));
+  const queries = companyQueries(authored);
+  const plan = queries.of('wood-and-cost');
+  assert.ok(typeof plan === 'object', String(plan));
+  // What it rests on holds what the engine's rows, column and figure rest on.
+  assert.deepEqual(plan.rests.queryIds, [
+    'northstar.app:query.custom_kilns_list',
+  ]);
+  assert.ok(
+    plan.rests.fieldIds.includes('northstar.app:field.custom_skiffs_worth'),
+  );
+  const change = (at: number, column: unknown) => {
+    const block = structuredClone(woodByKiln()) as unknown as {
+      looksUp: { reads: { columns: unknown[] }[] };
+    };
+    block.looksUp.reads[0]!.columns[at] = column;
+    return companyQueryProblem(authored, block as never);
+  };
+  assert.match(
+    String(change(2, { key: 'unit', of: 'acme.pottery:column.unit' })),
+    /whose unit can differ from row to row; read it beside it/u,
+  );
+  assert.match(
+    String(change(1, { key: 'wood', of: 'acme.pottery:column.gone' })),
+    /does not have/u,
+  );
+  const read = companyQuerySummary(
+    woodByKiln() as never,
+    companyQueryLabels(authored, relationLabels(authored)),
+  ).join('\n');
+  assert.match(
+    read,
+    /the rows of Firings \(acme\.pottery:source\.firings\): Kiln .*; Wood .*; Wood [^;]*, its unit/u,
+  );
+  // The catalogue holds the queries and the engine's rows, each once.
+  const { sources, problems } = engineCatalogue(authored);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(
+    [...sources.keys()].filter((id) => /^(?:company|acme)/u.test(id)),
+    [
+      'acme.pottery:source.firings',
+      'company.query:source.cold-kilns',
+      'company.query:source.dear-skiffs',
+      'company.query:source.my-dear-skiffs',
+      'company.query:source.wood-and-cost',
+    ],
+  );
 });
