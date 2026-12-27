@@ -370,7 +370,7 @@ test('RETURN-PART-2: part of a slip comes back, is sent again or not, and may be
               .trim();
           const panel = (html: string) =>
             words(
-              /<section class="panel" data-record-part="[^"]*northstar\.stock:source\.(?:taken_and_owed|slip_still_out)">.*?<\/section>/su.exec(
+              /<section class="panel"[^>]* data-record-part="[^"]*northstar\.stock:source\.(?:taken_and_owed|slip_still_out)"[^>]*>.*?<\/section>/su.exec(
                 html,
               )?.[0] ?? '',
             );
