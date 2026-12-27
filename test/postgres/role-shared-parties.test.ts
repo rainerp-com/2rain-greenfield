@@ -71,10 +71,9 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         recordId,
         legalEntityId: company,
         values: {
-          [field('sales_order_number')]: `SO-${recordId.slice(0, 8)}`,
           [field('sales_order_customer_party_id')]: customer,
           [field('sales_order_currency')]: 'CAD',
-          [field('sales_order_state')]: `${NS}option.sales_order_state_draft`,
+          [field('sales_order_order_date')]: '2026-01-15T12:00:00.000Z',
         },
         relations: {},
       });
