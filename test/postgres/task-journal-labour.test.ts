@@ -11,6 +11,7 @@
  * reads, and the journal's stored rows are read after a counter sale that its
  * reservation refused (the journal of a finished Task is erased).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

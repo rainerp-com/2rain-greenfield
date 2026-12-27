@@ -21,6 +21,7 @@
  *
  * Inspections and repair orders are a test case only (rule 17).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

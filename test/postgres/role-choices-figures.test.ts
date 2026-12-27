@@ -6,6 +6,7 @@
  * tick, without the read of the invoices or without the customers' tick it is
  * withheld or its customers are, and no tick exports it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

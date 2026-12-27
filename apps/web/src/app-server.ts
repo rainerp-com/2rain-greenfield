@@ -167,8 +167,6 @@ import {
   type SurfaceRuntimeResponse,
 } from './surface-runtime.js';
 
-export type { SurfaceRuntimeApplicationExtension } from './surface-runtime.js';
-
 /**
  * Dev and test only (SPEED-1): each request handled inside a fresh work meter,
  * whose counts the response carries as `Server-Timing`. Composed by the local

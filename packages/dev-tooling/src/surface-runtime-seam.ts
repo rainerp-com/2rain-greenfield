@@ -648,9 +648,6 @@ function scanForBypass(
     // and the composition interpreter's Task inputs, so neither re-implements them.
     paths.controlSemantics,
     paths.surfaceRuntime,
-    // Owner-ratified RECEIPT §5.11 exception: this focused renderer is consumed
-    // only by the closed registry; it is not an alternate surface authority.
-    'apps/web/src/receiving-section.ts',
     // FILES-DROPZONE-1: the generic files-field block, rendered only through
     // the component registry's record page and form; no surface authority.
     'apps/web/src/files-fields.ts',

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Pool, PoolClient } from 'pg';
 
-import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
+import { RECEIPT_POSTED_EVENT } from './retired-order-bindings.js';
 import {
   ScheduledOnFieldTriggerSchema,
   type WorkflowTrigger,

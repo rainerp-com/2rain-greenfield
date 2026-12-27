@@ -460,9 +460,7 @@ export function composedApplicationDefinition(): Record<string, unknown> {
               // document that never declared one gains it here.
               ...(slots.some((value) => value.slot === 'sections')
                 ? []
-                : [
-                    slot('sections', 'sections', 50),
-                  ]),
+                : [slot('sections', 'sections', 50)]),
               // ... and its record commands in the command bar, which a
               // read-only record never declared (the period lock's).
               ...(slots.some((value) => value.slot === 'commandBar') ||
@@ -660,10 +658,7 @@ function withDeclaredLists<
             }
           : surface;
       }),
-      composedListSpecs(
-        APPLICATION_NAMESPACE,
-        new Set(application.queries.map((query) => String(query.queryId))),
-      ),
+      composedListSpecs(APPLICATION_NAMESPACE),
     ),
   };
 }

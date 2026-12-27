@@ -14,6 +14,7 @@
  *   the same rule; it compiles bound to create AND update (the witness model
  *   may give each example its own linked record, or none).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

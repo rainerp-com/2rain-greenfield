@@ -14,16 +14,12 @@ import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/req
 import { COMPANY } from '../agent/agent-world.js';
 import type { PartForRecordWorld } from './part-for-record-world.js';
 import { entity, field, ns } from './part-for-record-designs.js';
-import { withoutBuiltInOrders } from './without-built-in-orders.js';
 
-/** The shipped application without its sales module, the holds kept. */
+/** The shipped application: it has no built-in orders, and keeps the holds. */
 export const withoutSales = () =>
-  withoutBuiltInOrders(
-    JSON.parse(
-      readFileSync('apps/web/release/app.authored.json', 'utf8'),
-    ) as Record<string, unknown>,
-    ['sales'],
-  ).authored;
+  JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
 
 export interface Finding {
   readonly armId: string;

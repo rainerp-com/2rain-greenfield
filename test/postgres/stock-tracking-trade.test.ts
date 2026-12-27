@@ -4,6 +4,7 @@
  * the application's own pages: received (several numbers on one order line),
  * sent back to the supplier, reserved, shipped and corrected.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

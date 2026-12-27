@@ -422,10 +422,6 @@ import {
   type AppliedTone,
 } from '../../../packages/canonical-model/src/surface-presentation.js';
 import type { CompiledPresentation } from '../../../packages/canonical-model/src/schemas.js';
-import {
-  renderReceivingNavigation,
-  type ReceivingNavigation,
-} from './receiving-section.js';
 import { sharedListView } from './list-runtime.js';
 import {
   renderLauncherAction,
@@ -997,7 +993,6 @@ export type SurfaceDataRenderState =
       /** HOLD-EDIT-1: why a customer's decision is refused now. */
       readonly contactNotices?: readonly string[];
       readonly inquirySection?: RecordInquirySection;
-      readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
       readonly popupButtons?: string;
       readonly compositionTask?: string;
@@ -8083,7 +8078,7 @@ function renderSections(context: SurfaceComponentContext): string {
       slotPanel(
         context,
         record
-          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`}`
+          ? `${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`}`
           : dataDiagnostic('QUERY_NOT_FOUND'),
         'sections-slot',
       ) + documents

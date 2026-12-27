@@ -1,19 +1,16 @@
 /**
- * COST-HOME-1: the application without the built-in purchase and sales orders,
+ * COST-HOME-1: the shipped application, which has no built-in orders,
  * and two of an owner's own record types that bring goods in at a cost.
  */
 import { readFileSync } from 'node:fs';
 import { draftLinkedDocument } from '../../packages/customization/src/index.js';
 import { changed, entity, type Json } from './part-for-record-designs.js';
-import { withoutBuiltInOrders } from './without-built-in-orders.js';
 
 export const DELIVERY = 'custom_deliveries';
 export const withoutOrders = () =>
-  withoutBuiltInOrders(
-    JSON.parse(
-      readFileSync('apps/web/release/app.authored.json', 'utf8'),
-    ) as Json,
-  ).authored;
+  JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Json;
 
 export const PURCHASE = 'custom_purchases';
 /** A second kind of order, whose goods come by a type of arrival of its own. */

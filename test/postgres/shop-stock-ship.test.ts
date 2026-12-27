@@ -5,6 +5,7 @@
  * until the person who ships it has said yes. Scrapping it needs no yes: that
  * is how an expired lot leaves the books.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

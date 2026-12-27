@@ -10,7 +10,7 @@ import test from 'node:test';
 import type pg from 'pg';
 
 import { fieldComparisonValidationDraft } from '../../packages/customization/src/validation-draft.js';
-import { RECEIPT_POSTED_EVENT } from '../../packages/domain/src/purchasing/receipt-posted-event.js';
+import { RECEIPT_POSTED_EVENT } from '../../packages/postgres-provider/src/retired-order-bindings.js';
 
 import {
   openComposedApplicationRuntime,

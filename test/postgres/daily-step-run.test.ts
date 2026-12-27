@@ -5,6 +5,7 @@
  * gateway, as the schedule's robot. The due reader and the step are this test's;
  * no real kind of work exists.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

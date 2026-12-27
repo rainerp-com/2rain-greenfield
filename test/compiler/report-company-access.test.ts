@@ -1,7 +1,7 @@
+import { ordersDesign } from '../helpers/use-orders-design.js';
 import { randomUUID } from 'node:crypto';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import {
   reportTargets,
   draftReport,
@@ -16,10 +16,6 @@ import {
   CURRENCY_MINOR_UNITS_V0,
 } from '../../packages/canonical-model/src/constants.js';
 import { evaluateGroupedFacts } from '../../packages/canonical-model/src/grouped-aggregate.js';
-import {
-  salesModuleDefinition,
-  SALES_IDS,
-} from '../../packages/domain/src/sales/index.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -250,18 +246,18 @@ test('a pre-key company-owned type compiles today without a company index, an in
 
 test('Invoice source declares its two civil dates and partitions fractional balances by the stored sales currency', () => {
   const authored = parseAuthoredApplicationPackageJson(
-    JSON.stringify(salesModuleDefinition()),
+    JSON.stringify(ordersDesign()),
   );
   assert.ok(authored.languageVersion === 'v6');
   const revision = normalizeApplicationPackage(authored);
   const invoice = revision.entities.find(
-    (entity) => entity.entityId === SALES_IDS.entityIds.customerInvoice,
+    (entity) => entity.entityId === 'northstar.app:entity.customer_invoice',
   )!;
   const source = invoice.reportSource!;
   assert.deepEqual(
     source.dates?.map(({ fieldId, basis }) => [fieldId, basis]),
     ['invoice_date', 'due_date'].map((name) => [
-      `${SALES_IDS.namespace}:field.customer_invoice_${name}`,
+      `northstar.app:field.customer_invoice_${name}`,
       'civilDate',
     ]),
   );
@@ -314,7 +310,7 @@ test('Invoice source declares its two civil dates and partitions fractional bala
 
 test('amount operands must resolve locally and fixed currencies require the stored scale to equal the minor unit', () => {
   const make = (currency: unknown) => {
-    const def = salesModuleDefinition();
+    const def = ordersDesign();
     const entities = def.entities as {
       reportSource?: { amounts: { currency: unknown }[] };
     }[];
@@ -327,14 +323,18 @@ test('amount operands must resolve locally and fixed currencies require the stor
     /CANON_REPORT_SOURCE_INVALID/u,
   );
   assert.throws(
-    make({ kind: 'stored', fieldId: SALES_IDS.stateFieldId, codes: ['EUR'] }),
+    make({
+      kind: 'stored',
+      fieldId: 'northstar.app:field.customer_invoice_state',
+      codes: ['EUR'],
+    }),
     /CANON_REPORT_SOURCE_INVALID/u,
   );
 });
 
 test('report discovery requires the canonical literal-true filter contract', () => {
   const catalog = structuredClone(
-    composedApplicationDefinition(),
+    ordersDesign(),
   ) as unknown as ReportCatalogSource;
   const target = reportTargets(catalog).find((t) =>
     t.source.queryId.endsWith(':query.customer_invoice_list'),
@@ -365,7 +365,7 @@ test('report discovery requires the canonical literal-true filter contract', () 
 });
 
 test('a report keeps selected contracts across list edits, renames and retirement, and refuses a removed operand or stale predecessor', () => {
-  const def = composedApplicationDefinition();
+  const def = ordersDesign();
   const catalog = def as unknown as ReportCatalogSource;
   const target = reportTargets(catalog).find((t) =>
     t.source.queryId.endsWith(':query.customer_invoice_list'),
@@ -446,7 +446,7 @@ test('a report keeps selected contracts across list edits, renames and retiremen
 });
 
 test('report publish alone plans the Invoice date index in the approved attempt and registers a grouped query with the same physical key', async () => {
-  const def = composedApplicationDefinition();
+  const def = ordersDesign();
   const target = reportTargets(def as unknown as ReportCatalogSource).find(
     (t) => t.source.queryId.endsWith(':query.customer_invoice_list'),
   )!;

@@ -5,6 +5,7 @@
  * invoice. The unit's transfer writes no journal entry and no value; the parts
  * and the invoice write exactly what they write without it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

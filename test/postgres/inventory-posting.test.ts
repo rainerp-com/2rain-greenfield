@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory-posting
+import '../helpers/use-orders-design.js';
 import { liveAdmission } from '../helpers/posting-admission.js';
 import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
@@ -54,7 +55,7 @@ import {
   type InventoryTransferLineV1,
   type InventoryTransferPostingCommandV1,
 } from '../../packages/postgres-provider/src/inventory-posting-service.js';
-import { COMMERCIAL_CAPABILITY_ID } from '../../packages/domain/src/sales/definition.js';
+import { COMMERCIAL_CAPABILITY_ID } from '../../packages/postgres-provider/src/retired-order-bindings.js';
 import { commercialReadModel } from '../../packages/postgres-provider/src/commercial-read-model.js';
 import { currentPolicyVersionOf } from '../../packages/postgres-provider/src/current-policy.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
@@ -112,7 +113,6 @@ import type { RegisteredCapabilityOperationExecutionRequest } from '../../packag
 import { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { PostgresInventoryReconciliationService } from '../../packages/postgres-provider/src/inventory-reconciliation-service.js';
 import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
-import { RECEIVING_SURFACE_RUNTIME_EXTENSION } from '../../apps/web/src/receiving-section.js';
 import {
   RECEIVING_CAPABILITY_ID,
   receiptBinding,
@@ -3514,7 +3514,6 @@ test('RECEIPT posts atomically, refuses over-receipt across locations, and prese
         view,
         `/?${new URLSearchParams({ surface: 'northstar.app:surface.purchase_order_detail', record: orderId, 'northstar.app:parameter.commercial_purchase_order_get_legal_entity_scope': legalReject, dataset: 'northstar.app:dataset.purchasing_lines', selected: orderLineId, 'select:northstar.app:dataset.purchasing_lines': orderLineId })}`,
         {
-          applicationExtension: RECEIVING_SURFACE_RUNTIME_EXTENSION,
           queryGateway,
           operationGateway: gateway,
           operationMediation: mediation,

@@ -17,6 +17,7 @@
  * Each claim is its own subtest on its own item, so each expected-red control
  * kills exactly one subtest and names its refusal code.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

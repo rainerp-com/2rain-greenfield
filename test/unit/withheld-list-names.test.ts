@@ -1,10 +1,10 @@
 /**
  * SHARED-LISTS-2: a List opens without the linked names a person may not read.
  */
+import { ordersDesign as composedApplicationDefinition } from '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SurfaceListSchema } from '../../packages/canonical-model/src/schemas.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/index.js';
 import { renderDeclaredList } from '../../apps/web/src/component-registry.js';
 import {
   declaredCellText,

@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -5,7 +6,6 @@ import {
   CanonicalModelError,
   normalizeApplicationPackage,
 } from '../../../packages/canonical-model/src/index.js';
-import { composedApplicationDefinition } from '../../../packages/domain/src/app/builder.js';
 
 type Json = Record<string, unknown>;
 type Application = Json & {

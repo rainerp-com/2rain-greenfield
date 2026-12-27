@@ -9,6 +9,7 @@
  * The orders, the customer's return (it has no page of its own) and the count
  * are saved as records, the way the editor and the assistant save them.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';

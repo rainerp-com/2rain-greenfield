@@ -1,6 +1,7 @@
 // DRAFTER-COVERAGE slice 1: the drafter edits a document template as a
 // structured change over listed targets, turned into the member by the screen
 // form's own builder (docs/design-notes/DRAFTER-COVERAGE.md section 2).
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

@@ -6,6 +6,7 @@
  * guards around writes -- a declined plan cannot run, planning writes nothing,
  * and the model cannot supply what the host owns.
  */
+import '../helpers/use-orders-design.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

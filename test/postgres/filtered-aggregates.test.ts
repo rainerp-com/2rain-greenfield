@@ -11,6 +11,7 @@
  * rule. Each assertion names the check whose removal reds it
  * (test/evidence/G13-FILTERED-AGGREGATES.expected-red.json).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

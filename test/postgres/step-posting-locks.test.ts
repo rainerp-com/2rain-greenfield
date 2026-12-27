@@ -7,6 +7,7 @@
  * without stopping them. And opening its review never stops Issue by hand
  * (STEPS-2, S2): both take the number series before the books.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

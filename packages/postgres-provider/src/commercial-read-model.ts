@@ -7,7 +7,7 @@ import {
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import type { SettlementSpec } from './settlement-capability-executor.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
-import { COMMERCIAL_READ_MODEL_BINDINGS } from '../../domain/src/sales/workspace.js';
+import { COMMERCIAL_READ_MODEL_BINDINGS } from './retired-order-bindings.js';
 import {
   chargeAmounts,
   formatCents,

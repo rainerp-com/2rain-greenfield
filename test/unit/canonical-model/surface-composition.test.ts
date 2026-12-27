@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -7,7 +8,6 @@ import {
   SurfaceCompositionSchema,
 } from '../../../packages/canonical-model/src/index.js';
 import { validateSurfaceCompositions } from '../../../packages/canonical-model/src/surface-composition.js';
-import { composedApplicationDefinition } from '../../../packages/domain/src/app/builder.js';
 
 // ORDER-PARITY increment B: record alerts and progression, multi-row Tasks
 // (`rows`, `perRow`, `each`) and record columns and links naming a relation of

@@ -4,6 +4,7 @@
  * and display typing, the drafter and the web controls. Each refusal below
  * names the one check whose removal reds it (rule 8; the record lists them).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

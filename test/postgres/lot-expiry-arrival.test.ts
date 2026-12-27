@@ -5,6 +5,7 @@
  * may refuse an expired lot, a wrong day is corrected with a reason, and the
  * list says what runs out soon, by place, with what it is worth.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

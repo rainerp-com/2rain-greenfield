@@ -6,6 +6,7 @@
  * 0.833333333333333333 and posts 12 each valued 10.00; a shipment line in
  * cases is taken by its slip in each.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

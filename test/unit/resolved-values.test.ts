@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import { pricedValues } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { pricingCivilDay } from '../../packages/runtime/src/civil-date.js';
 import assert from 'node:assert/strict';

@@ -14,15 +14,15 @@ import {
 import { refuseStaleNodeZoneData } from '../../../packages/postgres-provider/src/zone-data-guard.js';
 
 /**
- * SPEED-1 slice 6: the purchase order detail page's wall and CPU time, the
+ * SPEED-1 slice 6: the stock document detail page's wall and CPU time, the
  * same way under tsx and compiled, on one machine:
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:PORT/postgres \
  *     node --import tsx apps/api/src/measure-page.ts
  *   DATABASE_URL=... node scripts/start-production.mjs dist/apps/api/src/measure-page.js
  *
- * It installs the demo seed into a fresh database, creates one released
- * purchase order with two lines through the governed operations, loads its
+ * It installs the demo seed into a fresh database, creates one draft
+ * stock document with two lines through the governed operations, loads its
  * detail page `MEASURE_WARMUP` times (default 5), then `MEASURE_RUNS` times
  * (default 20), and prints one JSON line: median and p95 wall per request at
  * the client, the server's own `app` duration, and this process's CPU per
@@ -40,7 +40,6 @@ const warmup = Number(process.env.MEASURE_WARMUP ?? 5);
 const runs = Number(process.env.MEASURE_RUNS ?? 20);
 const ns = 'northstar.app';
 const scope = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
-const supplier = '71000000-0000-4000-8000-000000000001';
 const item = '71000000-0000-4000-8000-000000000011';
 const location = '71000000-0000-4000-8000-000000000021';
 
@@ -104,50 +103,49 @@ try {
     if (!result.readBack) throw new Error(`${local} create withheld`);
     return result.readBack;
   };
-  await create(
-    'party_role',
-    { kind: `${ns}:option.supplier`, status: `${ns}:option.active` },
-    { party: supplier },
-    false,
-  );
-  const order = await create('purchase_order', {
-    supplier_party_id: supplier,
-    order_date: new Date().toISOString(),
-    expected_date: null,
-    currency: 'CAD',
-    notes: null,
-    receiving_location_id: location,
+  const now = new Date().toISOString();
+  const document = await create('inventory_transaction', {
+    number: 'STK-MEASURE',
+    type: `${ns}:option.inventory_transaction_type_adjustment`,
+    state: `${ns}:option.inventory_transaction_state_draft`,
+    reason_code: 'COUNT',
+    reason_narrative: null,
+    source_type: 'measure-page',
+    source_id: randomUUID(),
+    effective_at: now,
+    recorded_at: now,
+    actor_id: 'measure-page',
   });
-  for (const [index, ordered] of ['6', '3'].entries())
+  for (const [index, quantity] of ['6', '3'].entries())
     await create(
-      'purchase_order_line',
+      'inventory_transaction_line',
       {
         line_number: String(index + 1),
         item_id: item,
-        ordered_quantity: ordered,
-        unit_price: '2.5',
+        from_location_id: null,
+        to_location_id: location,
+        quantity,
+        unit_id: 'each',
       },
-      { order: order.recordId },
+      { transaction: document.recordId },
     );
-  const released = await invoke('purchase_order_release', {
-    recordId: order.recordId,
-    expectedRevision: order.revision,
-  });
-  if (released.outcome !== 'succeeded') throw new Error('release refused');
 
   const page = new URL(app.baseUrl);
-  page.searchParams.set('surface', `${ns}:surface.purchase_order_detail`);
   page.searchParams.set(
-    `${ns}:parameter.commercial_purchase_order_get_legal_entity_scope`,
+    'surface',
+    `${ns}:surface.inventory_transaction_detail`,
+  );
+  page.searchParams.set(
+    `${ns}:parameter.inventory_transaction_get_legal_entity_scope`,
     scope,
   );
-  page.searchParams.set('record', order.recordId);
+  page.searchParams.set('record', document.recordId);
   const load = async () => {
     const started = performance.now();
     const response = await fetch(page, { redirect: 'manual' });
     const html = await response.text();
     const wall = performance.now() - started;
-    if (response.status !== 200 || !html.includes(order.recordId))
+    if (response.status !== 200 || !html.includes(document.recordId))
       throw new Error(`the detail page did not render (${response.status})`);
     const server = /(?:^|,\s*)app;dur=([\d.]+)/u.exec(
       response.headers.get('server-timing') ?? '',

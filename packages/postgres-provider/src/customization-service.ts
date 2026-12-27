@@ -55,7 +55,7 @@ import {
 } from './staff-review-kinds.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
 
-import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
+import { RECEIPT_POSTED_EVENT } from './retired-order-bindings.js';
 import {
   CanonicalModelError,
   canonicalAuthoredProjection,

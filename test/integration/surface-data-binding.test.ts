@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../helpers/use-orders-design.js';
 import {
   APPLY,
   type Authored,
@@ -38,7 +39,6 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { Server } from 'node:http';
 import test from 'node:test';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import {
   InventoryPostingError,
   STOCK_ACTION_NOT_ENABLED_SENTENCE,

@@ -6,6 +6,7 @@
  * in circles, and restoring takes the merge back. No stock is moved here
  * (merge-stock.test.ts).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';

@@ -1,7 +1,7 @@
 import {
   FULFILLMENT_READ_MODEL_BINDINGS,
   SALES_SHORTAGE_STATES,
-} from '../../domain/src/sales/workspace.js';
+} from './retired-order-bindings.js';
 import {
   fulfillmentDecimal,
   fulfillmentProjectionIdentity,

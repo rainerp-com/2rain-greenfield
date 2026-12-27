@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import test from 'node:test';

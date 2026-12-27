@@ -5,6 +5,7 @@
  * receipt that is sent back, before the merge (nobody owes a bill for that)
  * and after it (refused, and what the refusal says to do really works).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';

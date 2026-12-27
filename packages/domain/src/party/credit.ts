@@ -36,22 +36,7 @@ export function customerCreditQueries(
     schemaVersion: 'v6',
     targetId,
   });
-  // Three reads of one built-in document chain: all of them, or none.
-  const sold = [
-    'customer_invoice_list',
-    'sales_order_list',
-    'sales_order_line_list',
-  ].every(find);
-  const reads = {
-    companies: 'legal_entity_list',
-    ...(sold
-      ? {
-          invoices: 'customer_invoice_list',
-          orders: 'sales_order_list',
-          lines: 'commercial_lines',
-        }
-      : {}),
-  };
+  const reads = { companies: 'legal_entity_list' };
   const name = 'party_credit_get';
   return [
     {

@@ -1,4 +1,5 @@
 // postgres-suite: postgres-commercial-2
+import '../helpers/use-orders-design.js';
 import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import {
   loadMigrations,

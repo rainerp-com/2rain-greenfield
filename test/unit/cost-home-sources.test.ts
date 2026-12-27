@@ -3,6 +3,7 @@
  * receipts, bills and orders where they are there, all of them, exactly as
  * before; otherwise every record type an owner built that does.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import {
   BUDGET,

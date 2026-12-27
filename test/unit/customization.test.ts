@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import { pricedValues } from '../../packages/canonical-model/src/starting-value-schema.js';
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
 import {

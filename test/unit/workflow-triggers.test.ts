@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { workflowServingBindingsMatch } from '../../packages/postgres-provider/src/request-runtime-view-service.js';

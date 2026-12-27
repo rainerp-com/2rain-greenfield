@@ -4,6 +4,7 @@
  * done, the person and the time, from the change document it left. It is never
  * told as a stage the record does not have, nor as something nobody recorded.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

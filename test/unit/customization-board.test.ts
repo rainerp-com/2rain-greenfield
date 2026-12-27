@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { acknowledgementForBase } from '../helpers/reports-preceding-release.js';
 import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';

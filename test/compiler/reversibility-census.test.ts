@@ -6,6 +6,7 @@
  * it, and a release without it asks. This census
  * is what the act-at-once set is reviewed from.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

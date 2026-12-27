@@ -1,5 +1,5 @@
 import { orderReceiptOrigins } from '../../canonical-model/src/order-action.js';
-import { RECEIVING_READ_MODEL_BINDINGS } from '../../domain/src/purchasing/workspace.js';
+import { RECEIVING_READ_MODEL_BINDINGS } from './retired-order-bindings.js';
 import { fulfillmentDecimal, fulfillmentQuantity } from './fulfillment.js';
 import {
   registeredSemanticQueryFromPinnedView,

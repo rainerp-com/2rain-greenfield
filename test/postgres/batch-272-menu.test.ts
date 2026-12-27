@@ -5,6 +5,7 @@
  * still come and go with the owner's switch on the very next page, and only
  * for a person who works in the company that added the part.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -6,7 +7,6 @@ import {
   platformContract,
 } from '../../packages/canonical-model/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import {
   SurfaceDocumentEditorSchema,
   SurfaceWorkspaceSchema,
@@ -15,7 +15,7 @@ import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.j
 import { legalEntityReadScopeRequirement } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { moneyText } from '../../apps/web/src/list-declaration.js';
 import { declaredDefault } from '../../apps/web/src/control-semantics.js';
-import { FULFILLMENT_READ_MODEL_BINDINGS } from '../../packages/domain/src/sales/workspace.js';
+import { ITEM_STOCK_BINDING } from '../../packages/domain/src/inventory/holds.js';
 
 test('the scaffold exposes a canonical workspace contract', () => {
   assert.deepEqual(platformContract, {
@@ -1292,10 +1292,7 @@ test('INVENTORY-PARITY: the item page lists its stock and movements by a field o
   const positions = query(source, 'item_stock_positions');
   const posted = query(source, 'posted_stock_balance_list');
   assert.equal(posted.readModel, undefined);
-  assert.equal(
-    positions.readModel!.binding,
-    FULFILLMENT_READ_MODEL_BINDINGS.stock,
-  );
+  assert.equal(positions.readModel!.binding, ITEM_STOCK_BINDING);
   assert.deepEqual(positions.readModel!.resultFields, {
     reserved: `${ns}:metric.reserved`,
     available: `${ns}:metric.available`,

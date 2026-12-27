@@ -60,7 +60,6 @@ import {
   mapDisplayOrigins,
 } from '@north-star/web/app-server';
 import { GOOGLE_MAP_FRAME } from '@north-star/web/google-basemap';
-import { COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION } from '@north-star/web/sales-section';
 
 import {
   createAssistantEndpoint,
@@ -112,8 +111,6 @@ export interface ComposedApplicationServerOptions {
    */
   readonly seedProfile?: ComposedApplicationSeedProfile;
   readonly tenantSlug?: string;
-  /** The approval demo fixture opts in; tenant absence/default remains off. */
-  readonly purchaseOrdersRequireApproval?: true;
   /**
    * The assistant panel's model (AGENT-3). Tests pass a scripted model; by
    * default the panel reads the key file named by NORTH_STAR_AGENT_KEY_FILE
@@ -227,44 +224,6 @@ export async function startComposedApplication(
       runtime,
       options.seedProfile ?? 'demo',
     );
-    if (options.purchaseOrdersRequireApproval) {
-      const declared = await runtime.entry.run(
-        {},
-        (view) =>
-          parsePinnedOperationCatalog(view.projections.operation.payload).find(
-            (operation) =>
-              operation.operationId ===
-              'northstar.app:operation.purchase_order_release',
-          )?.effect,
-      );
-      if (declared?.kind === 'transitionStateEffect' && !declared.approval) {
-        const service = await customize();
-        const draft = await service.draft(
-          {
-            kind: 'changeSet',
-            patches: [
-              {
-                kind: 'requireApproval',
-                entity: 'northstar.app:entity.purchase_order',
-                action: 'Release order',
-                requesterMayDecide: true,
-              },
-              {
-                kind: 'requireApproval',
-                entity: 'northstar.app:entity.purchase_order_line',
-                changes: true,
-                whileIn: ['Released'],
-                requesterMayDecide: true,
-              },
-            ],
-          },
-          'declarativeEditor',
-        );
-        if (draft.status !== 'drafted') throw new Error(JSON.stringify(draft));
-        await service.approve(draft.patchId);
-        await service.activate(draft.patchId);
-      }
-    }
     assistant =
       runtime.identityMode === 'LOCAL_DEMO'
         ? createAssistantEndpoint({
@@ -363,7 +322,6 @@ export async function startComposedApplication(
     server = createSurfaceRuntimeServer(
       runtime.entry,
       {
-        applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
         companyCivilDays: runtime.companyCivilDays,
         addresses: runtime.addresses,
         recordTemplates: runtime.recordTemplates,

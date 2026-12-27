@@ -5,6 +5,7 @@
  * in a ring. Each round is pressed at the same moment on connections of its
  * own; the database's own count of deadlocks says whether there was one.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -5,6 +5,7 @@
  * the price, read the linked record, the total, the unit -- is decided on the
  * connection that holds the row, so the page never waits for itself.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

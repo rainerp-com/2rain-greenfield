@@ -5,6 +5,7 @@
  * cents; nothing the person is sent holds an amount, a coverage or a digest an
  * amount could be tried against.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';

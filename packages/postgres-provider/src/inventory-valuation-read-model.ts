@@ -14,7 +14,7 @@ import {
   VALUATION_SHIPMENT_LINE_BINDING,
   VALUATION_INVOICE_BINDING,
 } from '../../domain/src/inventory/valuation.js';
-import { COMMERCIAL_READ_MODEL_BINDINGS } from '../../domain/src/sales/workspace.js';
+import { COMMERCIAL_READ_MODEL_BINDINGS } from './retired-order-bindings.js';
 import { NO_COST_SOURCE } from '../../canonical-model/src/item-costs.js';
 import { commercialReadModel } from './commercial-read-model.js';
 import {

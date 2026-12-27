@@ -10,6 +10,7 @@
  * as a named gap (test/helpers/combined-business-gaps.ts), never worked
  * around.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

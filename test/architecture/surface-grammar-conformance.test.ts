@@ -61,9 +61,6 @@ import {
 } from '../../packages/domain/src/integrations/index.js';
 import { withoutStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import { withoutStatedTotal } from '../helpers/without-stated-total.js';
-import { purchasingModuleDefinition } from '../../packages/domain/src/purchasing/index.js';
-import { withPurchaseOrderApprovals } from '../../packages/domain/src/purchasing/approvals.js';
-import { salesModuleDefinition } from '../../packages/domain/src/sales/index.js';
 import { PRODUCT_SURFACE_GRAMMAR_BASELINE } from './surface-grammar-conformance.baseline.js';
 import {
   compiledSurfaceGrammarSurfaces,
@@ -99,8 +96,6 @@ const productModuleDefinitions = [
   { create: locationModuleDefinition, sourceDirectory: 'location' },
   { create: partyModuleDefinition, sourceDirectory: 'party' },
   { create: platformModuleDefinition, sourceDirectory: 'platform' },
-  { create: purchasingModuleDefinition, sourceDirectory: 'purchasing' },
-  { create: salesModuleDefinition, sourceDirectory: 'sales' },
   { create: bookkeepingStandaloneIdentity, sourceDirectory: 'bookkeeping' },
   {
     create: () => integrationHubModuleDefinition(INTEGRATION_HUB_NAMESPACE),
@@ -1165,24 +1160,6 @@ function composedApplicationBelowNavigationBudget(): Record<string, unknown> {
       documentEntry: true,
     }),
     'inventory',
-  );
-  composed = withoutModule(
-    composed,
-    // As the product composes it: with its commercial terms (PURCHASING-PARITY)
-    // and its payables (PAYABLES).
-    withPurchaseOrderApprovals(
-      purchasingModuleDefinition('northstar.app', {
-        commercialTerms: true,
-        payables: true,
-      }),
-      'northstar.app',
-    ),
-    'purchasing',
-  );
-  composed = withoutModule(
-    composed,
-    salesModuleDefinition('northstar.app', 'northstar.app:entity.party'),
-    'sales',
   );
   // SALES-EXTRAS' price lists are Catalog's third setup List, so Party,
   // Catalog and Location together reach six entries -- past the flat budget,

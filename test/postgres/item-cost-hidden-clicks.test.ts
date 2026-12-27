@@ -5,6 +5,7 @@
  * standard cost; a purchase line they add still starts from it. A person who
  * holds every read sees it on the same pages.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';

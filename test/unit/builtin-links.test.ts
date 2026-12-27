@@ -13,6 +13,7 @@
  *   guard); ungated or initial-state buttons are refused at apply and
  *   compile in one plain sentence.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

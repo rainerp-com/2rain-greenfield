@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -8,7 +9,6 @@ import {
   SurfaceWorkspaceSchema,
   normalizeApplicationPackage,
 } from '../../../packages/canonical-model/src/index.js';
-import { composedApplicationDefinition } from '../../../packages/domain/src/app/builder.js';
 import type { SurfaceDocumentEditor } from '../../../packages/canonical-model/src/schemas.js';
 
 type Json = Record<string, unknown>;

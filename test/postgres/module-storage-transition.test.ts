@@ -17,9 +17,6 @@ import {
 import { bookkeepingModuleDefinition } from '../../packages/domain/src/bookkeeping/definition.js';
 import { catalogModuleDefinition } from '../../packages/domain/src/catalog/definition.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/definition.js';
-import { purchasingModuleDefinition } from '../../packages/domain/src/purchasing/definition.js';
-import { withPurchaseOrderApprovals } from '../../packages/domain/src/purchasing/approvals.js';
-import { salesModuleDefinition } from '../../packages/domain/src/sales/definition.js';
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
@@ -6273,49 +6270,22 @@ function withoutModuleForTransition(
 /**
  * The composed application with neither Inventory nor a module whose retained
  * families require Inventory's legal-entity master.
- *
- * Purchasing and Sales are stripped too, and the reason is structural rather
- * than cosmetic: their families are `entityOwned`, and `createManagedTable`
- * requires exactly one compiled legal-entity master for any entity-owned table
- * -- but `legal_entity` is declared by the Inventory module. A composition
- * retaining either dependent module without Inventory therefore fails closed
- * with `LEGAL_ENTITY_MASTER_TARGET_INVALID: expected one compiled legal-entity
- * master, received 0`, which is the gate working.
  */
 function composedApplicationWithoutInventoryForTransition(): Record<
   string,
   unknown
 > {
-  const application = withoutModuleForTransition(
+  const application =
+    // Books (ACCOUNTING-1 1a-ii) acts on Inventory's legal-entity record,
+    // so it goes with Inventory.
     withoutModuleForTransition(
-      // Books (ACCOUNTING-1 1a-ii) acts on Inventory's legal-entity record,
-      // so it goes with Inventory.
-      withoutModuleForTransition(
-        structuredClone(inventoryOwnedModuleDefinition()),
-        bookkeepingModuleDefinition(APPLICATION_NAMESPACE, {
-          entityId: `${APPLICATION_NAMESPACE}:entity.legal_entity`,
-          getQueryId: `${APPLICATION_NAMESPACE}:query.legal_entity_get`,
-        }),
-        'bookkeeping_books',
-      ),
-      // As the product application composes it, commercial terms and
-      // payables included, so none of its purchase order fields or bill
-      // documents outlives the removal.
-      withPurchaseOrderApprovals(
-        purchasingModuleDefinition(APPLICATION_NAMESPACE, {
-          commercialTerms: true,
-          payables: true,
-        }),
-        APPLICATION_NAMESPACE,
-      ),
-      'purchasing',
-    ),
-    salesModuleDefinition(
-      APPLICATION_NAMESPACE,
-      `${APPLICATION_NAMESPACE}:entity.party`,
-    ),
-    'sales',
-  );
+      structuredClone(inventoryOwnedModuleDefinition()),
+      bookkeepingModuleDefinition(APPLICATION_NAMESPACE, {
+        entityId: `${APPLICATION_NAMESPACE}:entity.legal_entity`,
+        getQueryId: `${APPLICATION_NAMESPACE}:query.legal_entity_get`,
+      }),
+      'bookkeeping_books',
+    );
   // SALES-EXTRAS: a read model over a query Inventory took goes with it
   // (dropDanglingReadModels).
   const withoutInventory = withoutInventoryValuation(

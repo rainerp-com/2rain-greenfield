@@ -1,4 +1,5 @@
 // postgres-suite: postgres-403 (estimate 307 s)
+import '../helpers/use-orders-design.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
