@@ -616,7 +616,9 @@ export function createStepButtonGateway(options: {
       ({ revision }) => revision.actionId === press.actionId,
     );
     if (!button) return null;
-    const place = shown(button).place;
+    const { place, rowsOf } = shown(button);
+    // A button of a row acts on that row wherever it stands, in a part too.
+    const onRow = rowsOf !== undefined;
     const named = (value: string | null) => value !== null && UUID.test(value);
     const rowNamed = (value: string | null) =>
       value !== null && /^[\x21-\x7e]{1,200}$/u.test(value);
@@ -624,10 +626,10 @@ export function createStepButtonGateway(options: {
       (press.company !== null && !UUID.test(press.company)) ||
       (place === 'list'
         ? press.recordId !== null
-        : place === 'row'
+        : onRow
           ? press.recordId !== null && !named(press.recordId)
           : !named(press.recordId)) ||
-      (place === 'row' ? !rowNamed(press.rowId) : press.rowId !== null)
+      (onRow ? !rowNamed(press.rowId) : press.rowId !== null)
     )
       return null;
     const thing: StepThing = {

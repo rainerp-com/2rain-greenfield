@@ -127,7 +127,7 @@ test(
           // Its own title, and the order first: three columns, one renamed.
           await arrange();
           const ordered = editor('Ordered for this record');
-          await ordered.locator('summary').click();
+          await ordered.locator('summary').first().click();
           const column = (local: string) => `northstar.supply:column.${local}`;
           await ordered.locator('input[name="label"]').fill('Parts on the way');
           for (const off of ['expected', 'received', 'open'])
