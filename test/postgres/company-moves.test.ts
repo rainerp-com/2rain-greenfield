@@ -38,7 +38,27 @@ test(
           assert.equal(await m.stock(RENTAL), 0);
         });
 
-        const five = m.goods(SHOP, RENTAL, [{ item: filter, quantity: '5' }]);
+        /** What each of the two documents says about the other. */
+        const halves = (moved: {
+          readonly documentEntity: string;
+          readonly fromDocument: string;
+          readonly toDocument: string;
+        }) =>
+          w.runtime.entry.run(w.manager, async (view) => {
+            const said: (string | undefined)[] = [];
+            for (const id of [moved.fromDocument, moved.toDocument])
+              said.push(
+                (
+                  await w.runtime.companyMoves.ofDocument(
+                    view,
+                    moved.documentEntity,
+                    id,
+                  )
+                )?.sentence,
+              );
+            return said;
+          });
+        const five = m.goods(SHOP, RENTAL, [{ item: filter, quantity: '5.0' }]);
         let first = '';
         await t.test(
           '5 of them: 34.30 left, 24.50 owed on both sides, 0.00 together',
@@ -46,6 +66,13 @@ test(
             const { shown, moved } = await m.move(five);
             first = moved.moveId;
             assert.equal(shown.total, 'CAD 24.50');
+            assert.equal(shown.lines[0]!.quantity, '5');
+            // What any review can show before the yes, in words.
+            assert.deepEqual(shown.told, [
+              'These goods leave DEFAULT and come to RENTAL.',
+              'Cost: CAD 24.50, the same in both companies.',
+              "If a supplier's bill or freight for these goods comes in later at another cost, the difference stays in DEFAULT and is a cost there.",
+            ]);
             assert.deepEqual(
               [shown.lines[0]!.cost, shown.books, shown.withheld],
               ['24.50', true, false],
@@ -71,6 +98,10 @@ test(
             await m.agrees(SHOP, 'after the move');
             await m.agrees(RENTAL, 'after the move');
             assert.ok(moved.entryNumbers.from && moved.entryNumbers.to);
+            assert.deepEqual(await halves(moved), [
+              'These goods left in a move to RENTAL.',
+              'These goods came in a move from DEFAULT.',
+            ]);
           },
         );
 
@@ -95,6 +126,26 @@ test(
           const { shown, moved } = await m.move({ undoes: first });
           assert.equal(shown.undo, true);
           assert.equal(moved.undoes, first);
+          assert.deepEqual(shown.told, [
+            'This takes a move back: the goods leave RENTAL and are in DEFAULT again.',
+            'Cost: CAD 24.50, the same in both companies.',
+          ]);
+          assert.deepEqual(await halves(moved), [
+            'With this move to DEFAULT an earlier one was taken back.',
+            'With this move from RENTAL an earlier one was taken back.',
+          ]);
+          const recent = await w.runtime.entry.run(w.manager, (view) =>
+            w.runtime.companyMoves.recent(view),
+          );
+          assert.deepEqual(
+            recent
+              .filter((r) => [first, moved.moveId].includes(r.moveId))
+              .map((r) => [r.from, r.to, r.undo, r.undone]),
+            [
+              ['RENTAL', 'DEFAULT', true, false],
+              ['DEFAULT', 'RENTAL', false, true],
+            ],
+          );
           assert.equal(await m.stock(SHOP), 5880);
           assert.equal(await m.stock(RENTAL), 0);
           assert.equal(await m.owed(SHOP, RENTAL), 0);

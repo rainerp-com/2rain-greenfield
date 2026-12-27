@@ -15,6 +15,44 @@ export const NOTHING_MOVED = 'Nothing was moved in either company.';
 export const COMPANY_MOVE_UNAVAILABLE =
   'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.';
 
+/** What follows from the yes, for whatever shows it before the yes. */
+export function companyMoveTold(shown: {
+  readonly from: string;
+  readonly to: string;
+  readonly books: boolean;
+  readonly undo: boolean;
+  /** Null where nothing is booked, or the person sees no costs. */
+  readonly total: string | null;
+}): readonly string[] {
+  const { from, to, books, undo, total } = shown;
+  return [
+    undo
+      ? `This takes a move back: the goods leave ${from} and are in ${to} again.`
+      : `These goods leave ${from} and come to ${to}.`,
+    !books
+      ? `Neither company keeps its stock in the books, so only the pieces move and nothing is booked. The goods come to ${to} without a known cost.`
+      : total === null
+        ? 'It is booked in both companies at what the goods cost. The amounts are not shown to you.'
+        : `Cost: ${total}, the same in both companies.`,
+    ...(books && !undo
+      ? [
+          `If a supplier's bill or freight for these goods comes in later at another cost, the difference stays in ${from} and is a cost there.`,
+        ]
+      : []),
+  ];
+}
+/** What a stock document is half of; the other company only for who holds it. */
+export const companyMoveHalfSaid = (
+  side: 'from' | 'to',
+  undo: boolean,
+  other: string | null,
+): string => {
+  const move = `move ${other === null ? 'between companies' : `${side === 'from' ? 'to' : 'from'} ${other}`}`;
+  return undo
+    ? `With this ${move} an earlier one was taken back.`
+    : `These goods ${side === 'from' ? 'left' : 'came'} in a ${move}.`;
+};
+
 const day = (date: string) =>
   new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'long',
@@ -39,7 +77,7 @@ export function companyMoveSentence(
       case 'notOpen':
         return 'Moving goods between your own companies is not open here yet. The owner can ask whoever set this system up to open it.';
       case 'reviewed':
-        return 'In this design stock posted by hand has a review of its own, which this page cannot show.';
+        return 'In this design stock posted by hand has a review of its own, which goods between companies cannot pass.';
       case 'sameCompany':
         return 'Choose two different companies. Inside one company, use a stock transfer.';
       case 'invalid':
@@ -51,7 +89,7 @@ export function companyMoveSentence(
       case 'booksSince':
         return 'One of these companies has started to keep its stock in the books since the goods were moved, so the move cannot be taken back. Move the goods back as a new move.';
       case 'noAccounts':
-        return `The accounts for what ${both} owe each other are not set, or one of them is switched off. On the page of each company, use Set intercompany accounts first.`;
+        return `The accounts for what ${both} owe each other are not set, or one of them is switched off. Set the intercompany accounts in each of the two first.`;
       case 'beforeBooks':
         return `The books of ${at} have not started yet.`;
       case 'closed':
@@ -122,7 +160,7 @@ export function companyMoveStockSentence(
       case 'INVENTORY_PERIOD_CLOSED':
         return `Stock is closed for today in ${company}. Reopen the stock period there first.`;
       case 'INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED':
-        return `${company} wants an approval for this much stock, which this page cannot ask for. Move less at once.`;
+        return `${company} wants an approval for this much stock, which cannot be asked for from here. Move less at once.`;
       case 'INVENTORY_POSTING_LOCK_TIMEOUT':
         return 'Somebody else is moving the same goods right now. Try again.';
       default:

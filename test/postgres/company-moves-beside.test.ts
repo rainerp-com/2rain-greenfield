@@ -272,6 +272,7 @@ test(
             try {
               const shown = m.said(await m.preview(one));
               assert.equal(shown.withheld, true);
+              assert.match(shown.told.join(' '), /amounts are not shown/u);
               const told = JSON.stringify({ ...shown, token: '' });
               assert.doesNotMatch(told, /4\.90|24\.50|34\.30|minor/u);
               assert.notEqual(shown.digest, seen.digest);

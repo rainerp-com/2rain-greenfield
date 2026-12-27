@@ -142,7 +142,11 @@ test(
                     moved.documentEntity,
                     moved.fromDocument,
                   ),
-                  { side: 'from', undo: false },
+                  {
+                    side: 'from',
+                    undo: false,
+                    sentence: 'These goods left in a move between companies.',
+                  },
                 );
                 // The other company's document is not even that.
                 assert.equal(
@@ -167,6 +171,7 @@ test(
               other: 'RENTAL',
               side: 'from',
               undo: false,
+              sentence: 'These goods left in a move to RENTAL.',
             });
             await m.move({ undoes: moved.moveId });
           },

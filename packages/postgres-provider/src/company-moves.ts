@@ -25,6 +25,8 @@ import {
   COMPANY_MOVE_UNAVAILABLE,
   companyMoveSentence,
   companyMoveStockSentence,
+  companyMoveHalfSaid,
+  companyMoveTold,
   NOTHING_MOVED,
   type CompanyMoveNames,
 } from './company-move-words.js';
@@ -110,6 +112,8 @@ export type CompanyMoveAnswer =
         readonly from: readonly CompanyMoveEntryLine[];
         readonly to: readonly CompanyMoveEntryLine[];
       } | null;
+      /** What follows from the yes, sentence by sentence, before it is said. */
+      readonly told: readonly string[];
       /** What the yes carries back. */
       readonly digest: string;
       readonly token: string;
@@ -144,12 +148,6 @@ export type CompanyMoveSubject =
 export interface CompanyMoveGateway {
   /** The person's companies, when there are two or more and it is open here. */
   companies(view: RequestRuntimeView): Promise<readonly CompanyMoveNamed[]>;
-  /** One product or place, as this person's own reads name it. */
-  nameOf(
-    view: RequestRuntimeView,
-    what: 'product' | 'place',
-    id: string,
-  ): Promise<string>;
   recent(view: RequestRuntimeView): Promise<readonly CompanyMoveRecent[]>;
   read(view: RequestRuntimeView, moveId: string): Promise<CompanyMoveAnswer>;
   preview(
@@ -166,19 +164,24 @@ export interface CompanyMoveGateway {
       readonly token: string;
     },
   ): Promise<CompanyMoveAnswer>;
-  /** What the page of a stock document says when it is half of a move. */
+  /** What a stock document is half of, if anything, and that in words. */
   ofDocument(
     view: RequestRuntimeView,
     entityId: string,
     recordId: string,
   ): Promise<
     | null
-    | { readonly side: 'from' | 'to'; readonly undo: boolean }
+    | {
+        readonly side: 'from' | 'to';
+        readonly undo: boolean;
+        readonly sentence: string;
+      }
     | {
         readonly moveId: string;
         readonly other: string;
         readonly side: 'from' | 'to';
         readonly undo: boolean;
+        readonly sentence: string;
       }
   >;
 }
@@ -461,7 +464,8 @@ export function createCompanyMoveGateway(options: {
         line,
         item: l.item,
         unit: units.get(l.item)!,
-        quantity: l.quantity,
+        // "5.0" and "5" are one quantity, and one yes.
+        quantity: l.quantity.replace(/\.0+$|(\.\d*?)0+$/u, '$1'),
         number: number || null,
         from: a.fromPlace,
         to: a.toPlace,
@@ -912,16 +916,6 @@ export function createCompanyMoveGateway(options: {
         .map(company)
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     },
-    async nameOf(view, what, id) {
-      const docs = documents(view);
-      return docs
-        ? (what === 'product' ? productNames : placeNames)(
-            { queryGateway },
-            view,
-            docs.entity,
-          )(id)
-        : id;
-    },
     async recent(view) {
       const docs = documents(view);
       if (!docs) return [];
@@ -981,6 +975,8 @@ export function createCompanyMoveGateway(options: {
           plan.amount !== undefined && plan.scale !== undefined
             ? money(plan.amount, plan.scale)
             : null;
+        const total =
+          amount === null ? null : `${plan.currency ?? ''} ${amount}`;
         const undo = 'undoes' in prepared.asked;
         const stock = (a: PlanAccounts) => `${a.stockCode} ${a.stockName}`;
         const pair = (a: PlanAccounts) => `${a.pairCode} ${a.pairName}`;
@@ -992,7 +988,14 @@ export function createCompanyMoveGateway(options: {
           books: plan.books,
           withheld: plan.withheld,
           undo,
-          total: amount === null ? null : `${plan.currency ?? ''} ${amount}`,
+          total,
+          told: companyMoveTold({
+            from: company(plan.from).name,
+            to: company(plan.to).name,
+            books: plan.books,
+            undo,
+            total,
+          }),
           entries: plan.accounts
             ? {
                 from: [
@@ -1063,14 +1066,22 @@ export function createCompanyMoveGateway(options: {
         [...pinned(view, docs), recordId],
       );
       if (!stored) return null;
-      if ('own' in stored) return { side: stored.own, undo: stored.undo };
+      if ('own' in stored)
+        return {
+          side: stored.own,
+          undo: stored.undo,
+          sentence: companyMoveHalfSaid(stored.own, stored.undo, null),
+        };
       const side = stored.fromDocument === recordId ? 'from' : 'to';
       const other = side === 'from' ? stored.to : stored.from;
+      const { name } = (await companyNames(view, docs.ns, [other]))(other);
+      const undo = stored.undoes !== null;
       return {
         moveId: stored.move,
-        other: (await companyNames(view, docs.ns, [other]))(other).name,
+        other: name,
         side,
-        undo: stored.undoes !== null,
+        undo,
+        sentence: companyMoveHalfSaid(side, undo, name),
       };
     },
   } satisfies CompanyMoveGateway);

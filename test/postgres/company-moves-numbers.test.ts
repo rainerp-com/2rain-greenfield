@@ -160,6 +160,7 @@ test(
               [shown.books, shown.entries, shown.total, shown.lines[0]!.cost],
               [false, null, null, null],
             );
+            assert.match(shown.told.join(' '), /without a known cost/u);
             assert.equal(await m.onHand(VAN, bolt), 7);
             assert.equal(await m.onHand(HUT, bolt), 3);
             const after = await m.everything();
