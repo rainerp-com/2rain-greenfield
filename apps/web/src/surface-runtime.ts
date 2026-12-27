@@ -2054,8 +2054,7 @@ async function supplyForPerson(
   company: string,
 ): Promise<RecordSupply> {
   const offered =
-    supply.offered &&
-    (await mayMakeOrder(view, gateways, supply, company));
+    supply.offered && (await mayMakeOrder(view, gateways, supply, company));
   if (supply.status === 'withheld') return { ...supply, offered };
   const lets =
     supply.lines.some((line) => line.letGo.length) &&

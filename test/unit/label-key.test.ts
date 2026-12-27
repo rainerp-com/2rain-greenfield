@@ -11,6 +11,7 @@ import {
   canonicalize,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import { mainLinesOf } from '../../packages/canonical-model/src/main-lines.js';
 import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import {
   addedFieldId,
@@ -778,5 +779,294 @@ test('a field, a choice or a stage never comes back under another name', () => {
   assert.equal(
     asked(grade('A+', 'B'), grade('A+', 'B'), grade('A-', 'B')),
     null,
+  );
+});
+
+// ROLLBACK-DRIFT-2 (code review): the first lines of a record type have the ID
+// <type>_lines whatever their name. Lines taken back never return as others,
+// and never keep others from going live.
+const part = { label: 'Description', type: 'text' };
+const linesOf = (label: string, fields: object[] = [part]) => ({
+  kind: 'addLineTable',
+  entity: assetId,
+  label,
+  fields,
+});
+const lineIds = (authored: Json) =>
+  list(authored, 'relations')
+    .filter((r) => r.ownership === 'parentScopedChild')
+    .map((r) => String((r.sourceEntity as Json).targetId))
+    .filter((id) => id.startsWith(`${assetId}_`));
+
+test('lines without a key keep their ID; a stored key is their ID, on every base', () => {
+  const plain = linesOf('Parts');
+  assert.equal(canonicalize(parsed(plain) as never), canonicalize(plain));
+  assert.deepEqual(lineIds(applied(asset, plain)), [`${assetId}_lines`]);
+  assert.deepEqual(lineIds(applied(asset, plain, linesOf('Labour'))), [
+    `${assetId}_lines`,
+    `${assetId}_labour`,
+  ]);
+  const keyed = { ...linesOf('Labour'), key: 'labour' };
+  const authored = applied(asset, keyed);
+  assert.deepEqual(lineIds(authored), [`${assetId}_labour`]);
+  assert.equal(mainLinesOf(authored, assetId), `${assetId}_labour`);
+  const text = JSON.stringify(authored);
+  assert.match(text, /field\.custom_asset_labour_description"/u);
+  assert.match(text, /operation\.custom_asset_labour_create"/u);
+  assert.doesNotMatch(text, /custom_asset_lines/u);
+  // Lines added after them are further lines, and a link can start at a line.
+  const more = applied(asset, keyed, linesOf('Parts'), {
+    kind: 'addLink',
+    entity: `${assetId}_labour`,
+    label: 'Item',
+    target: `${ns}:entity.item`,
+  });
+  assert.deepEqual(lineIds(more), [`${assetId}_labour`, `${assetId}_parts`]);
+  assert.equal(mainLinesOf(more, assetId), `${assetId}_labour`);
+  assert.equal(
+    mainLinesOf(applied(asset, plain, linesOf('Labour')), assetId),
+    `${assetId}_lines`,
+  );
+  for (const key of ['parts', 'labour_1', 'labour_100', 'lines', 'Labour'])
+    assert.equal(
+      parseCustomizationPatch({ ...linesOf('Labour'), key }).status,
+      'invalid',
+      key,
+    );
+  assert.equal(
+    parseCustomizationPatch({ ...linesOf('Labour'), key: 'labour_2' }).status,
+    'parsed',
+  );
+});
+
+test('new lines get an ID of their own name when other lines had <type>_lines', () => {
+  const usual = `${assetId}_lines`;
+  const own = (key: string) => `${assetId}_${key}`;
+  const tableOf = (id: string) => physicalNameFor('table', id);
+  const columns = (...names: string[]) =>
+    names.map((name) => ({
+      name,
+      postgresqlType: 'text',
+      nullable: name !== 'id',
+    }));
+  const wanted = columns('id', 'description');
+  const compiled = (id: string) => ({
+    entityId: id,
+    physicalTableName: tableOf(id),
+    columns: [],
+  });
+  const ask = (
+    change: unknown,
+    tables: Record<string, string[]>,
+    facts: {
+      earlier?: Record<string, string[]>;
+      used?: string[];
+      required?: Record<string, string[]>;
+      expected?: string[];
+      headers?: string[];
+    } = {},
+    candidates = [usual],
+  ) =>
+    chooseLabelKeys(
+      input(
+        change,
+        Object.fromEntries(
+          Object.entries(tables).map(([id, names]) => [
+            tableOf(id),
+            Object.fromEntries(names.map((name) => [name, 'text'])),
+          ]),
+        ),
+        {
+          candidate: candidates.map(compiled) as never,
+          live: [liveAsset] as never,
+          lines: {
+            headers: new Set(facts.headers),
+            expected: new Map(
+              [usual, ...(facts.expected ?? [])].map((id) => [id, wanted]),
+            ),
+            required: new Map(
+              Object.entries(facts.required ?? {}).map(([id, names]) => [
+                tableOf(id),
+                new Set(names),
+              ]),
+            ),
+            used: new Set((facts.used ?? []).map(tableOf)),
+            earlier: new Map(Object.entries(facts.earlier ?? {})),
+          },
+        },
+      ),
+    );
+  const keyOf = (outcome: unknown) =>
+    (outcome as { change?: { key?: string } }).change?.key;
+  const same = { [usual]: ['id', 'description'] };
+  const labour = linesOf('Labour');
+
+  assert.deepEqual(ask(labour, {}), { status: 'unchanged' });
+  assert.deepEqual(
+    ask(labour, same),
+    { status: 'unchanged' },
+    'lines of the same shape in another company are the same table',
+  );
+  assert.deepEqual(
+    ask(labour, same, { earlier: { [usual]: ['labour'] } }),
+    { status: 'unchanged' },
+    'the same lines return',
+  );
+  assert.equal(
+    keyOf(ask(labour, same, { earlier: { [usual]: ['Parts'] } })),
+    'labour',
+    'lines typed as Parts come back as Labour',
+  );
+  assert.equal(
+    keyOf(ask(labour, { [usual]: ['id', 'price'] })),
+    'labour',
+    'lines of another shape can never go live',
+  );
+  const taller = { [usual]: ['id', 'description', 'price'] };
+  assert.deepEqual(ask(labour, taller, { required: { [usual]: ['id'] } }), {
+    status: 'unchanged',
+  });
+  assert.equal(
+    keyOf(ask(labour, taller, { required: { [usual]: ['id', 'price'] } })),
+    'labour',
+    'a column that may not be empty would refuse every new line',
+  );
+
+  // Its own name was taken too: by others, or by lines of another shape.
+  const parts = {
+    earlier: { [usual]: ['Parts'], [own('labour')]: ['Labour'] },
+  };
+  const twice = { ...same, [own('labour')]: ['id', 'task'] };
+  const compile = ask(labour, twice, parts);
+  assert.equal(compile.status, 'compile');
+  assert.equal((compile as { entityId: string }).entityId, own('labour'));
+  assert.equal(
+    keyOf(ask(labour, twice, { ...parts, expected: [own('labour')] })),
+    'labour_2',
+  );
+  assert.equal(
+    keyOf(
+      ask(
+        labour,
+        { ...same, [own('labour')]: ['id', 'description'] },
+        { ...parts, expected: [own('labour')] },
+      ),
+    ),
+    'labour',
+    'the same lines return under the ID they got',
+  );
+  // The name "Lines" gives the taken ID again; a script without Latin letters
+  // gives one ID to every name.
+  assert.equal(
+    keyOf(ask(linesOf('Lines'), same, { earlier: { [usual]: ['Parts'] } })),
+    'lines_2',
+  );
+  assert.equal(
+    keyOf(
+      ask(
+        linesOf('\u0420\u0430\u0431\u043e\u0442\u0430'),
+        { ...same, [own('field')]: ['id', 'description'] },
+        {
+          earlier: {
+            [usual]: ['Parts'],
+            [own('field')]: ['\u0414\u0435\u0442\u0430\u043b\u0438'],
+          },
+        },
+      ),
+    ),
+    'field_2',
+  );
+
+  // Only the first lines of a type have that ID.
+  assert.deepEqual(
+    ask(labour, same, { headers: [assetId], earlier: { [usual]: ['Parts'] } }, [
+      own('labour'),
+    ]),
+    { status: 'unchanged' },
+  );
+  const both = {
+    kind: 'changeSet',
+    patches: [labour, linesOf('Parts')],
+  };
+  assert.deepEqual(
+    (
+      ask(both, same, { earlier: { [usual]: ['Old'] } }) as {
+        change: { patches: { key?: string }[] };
+      }
+    ).change.patches.map((one) => one.key),
+    ['labour', undefined],
+  );
+
+  // Another part of the change names the lines: refused in words that help.
+  const named = {
+    kind: 'changeSet',
+    patches: [
+      labour,
+      {
+        kind: 'addLink',
+        entity: usual,
+        label: 'Item',
+        target: `${ns}:entity.item`,
+      },
+    ],
+  };
+  const refused = { status: 'linesTwoSteps', label: 'Labour' };
+  assert.deepEqual(
+    ask(named, same, { earlier: { [usual]: ['Parts'] } }),
+    refused,
+  );
+  assert.deepEqual(ask(named, { [usual]: ['id'] }, { used: [usual] }), refused);
+  assert.deepEqual(
+    ask(named, { [usual]: ['id'] }),
+    { status: 'unchanged' },
+    'empty lines that were never live are brought up to date, as before',
+  );
+});
+
+test('a record type or its lines never come back under another name', () => {
+  const release = (...changes: unknown[]) =>
+    normalizeApplicationPackage(applied(...changes));
+  const type = (label: string) => ({ ...asset, label });
+  assert.equal(
+    returnedNameProblem(release(), release(type('Grade A+')), [
+      release(type('Grade A-')),
+    ]),
+    '"Grade A+" would show the records of "Grade A-" from before that was taken away. Choose another name.',
+    'records of one type are listed in another',
+  );
+  assert.equal(
+    returnedNameProblem(release(), release(type('Grade A+')), [
+      release(type('grade a+')),
+    ]),
+    null,
+  );
+  const live = release(asset);
+  const lines = (...changes: object[]) => release(asset, ...changes);
+  // A change saved before the other lines were live carries no key.
+  assert.equal(
+    returnedNameProblem(live, lines(linesOf('Labour')), [
+      lines(linesOf('Parts')),
+    ]),
+    '"Labour" would show the lines of "Parts" from before those were taken away. Make this change again: the new lines are then kept apart.',
+    'lines typed as Parts read Labour',
+  );
+  assert.equal(
+    returnedNameProblem(live, lines({ ...linesOf('Labour'), key: 'labour' }), [
+      lines(linesOf('Parts')),
+    ]),
+    null,
+  );
+  assert.equal(
+    returnedNameProblem(release(), release(asset, linesOf('Labour')), [
+      release(asset, linesOf('Parts')),
+    ]),
+    '"Labour" would show the lines of "Parts" from before those were taken away. Give "Asset" another name.',
+  );
+  const further = lines(linesOf('Parts'));
+  assert.equal(
+    returnedNameProblem(further, lines(linesOf('Parts'), linesOf('Class A+')), [
+      lines(linesOf('Parts'), linesOf('Class A-')),
+    ]),
+    '"Class A+" would show the lines of "Class A-" from before those were taken away. Choose another name.',
   );
 });

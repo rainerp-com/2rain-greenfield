@@ -14,7 +14,7 @@ import {
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { act, entity, id, type Json, life } from './record-follows-fixture.js';
 
@@ -78,12 +78,21 @@ export async function twoCompanies(
   );
 }
 
+/** The same company opened by another version of the product. */
+export const openedBy = (company: Company, newer: unknown) =>
+  companyOf(...company.at, newer);
+
 async function companyOf(
   databaseUrl: string,
   database: string,
   tenantSlug: string,
+  compiledApplication?: unknown,
 ) {
-  const options = { databaseUrl, tenantSlug };
+  const options = {
+    databaseUrl,
+    tenantSlug,
+    ...(compiledApplication !== undefined && { compiledApplication }),
+  };
   const runtime = await openComposedApplicationRuntime(options);
   const world = worldOver(runtime, database, databaseUrl, tenantSlug);
   const { service, close } = await openCustomizeService(options);
@@ -129,6 +138,38 @@ async function companyOf(
         value,
       ]),
     );
+  /** One line of a Zorble, in the lines called `lines` (their own ID). */
+  const addLine = async (
+    recordId: string,
+    lines: string,
+    at: number,
+    values: Values,
+  ) => {
+    const said = await invoke(`custom_zorble_${lines}_create`, {
+      recordId: randomUUID(),
+      legalEntityId: COMPANY,
+      values: named(`zorble_${lines}`, {
+        line_number: String(at),
+        ...values,
+      }),
+      relations: {
+        [id('relation', `zorble_${lines}_parent`)]: recordId,
+      },
+    });
+    assert.equal(said, 'saved', lines);
+  };
+  /** What stands in those lines, as a person reads them. */
+  const linesOf = async (recordId: string, lines: string, value: string) =>
+    (
+      await world.list(`${NS}:query.custom_zorble_${lines}_list`, {
+        parentScope: {
+          recordId,
+          relationId: id('relation', `zorble_${lines}_parent`),
+        },
+      })
+    )
+      .map((row) => String(row.values[id('field', `zorble_${lines}_${value}`)]))
+      .toSorted();
   const read = (recordId: string, type = 'zorble') =>
     world.read(`custom_${type}`, recordId);
   return {
@@ -139,6 +180,11 @@ async function companyOf(
     ship,
     takeBack,
     read,
+    addLine,
+    linesOf,
+    /** The upgrade this start prepared, when it runs a newer product. */
+    upgrade: runtime.customizationUpgrade,
+    at: [databaseUrl, database, tenantSlug] as const,
     makeZorbles: () => ship(zorble, 'the record type'),
     add: async (values: Values, type = 'zorble') => {
       const recordId = randomUUID();
