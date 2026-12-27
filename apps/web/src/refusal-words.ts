@@ -11,6 +11,7 @@
  * picture and from the services' source: a new one without a sentence turns it
  * red. No value of a refusal is ever shown, but the last closed day.
  */
+import { lineAccountSentence } from '../../../packages/canonical-model/src/said-account.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import {
   billPriceSentence,
@@ -120,7 +121,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     costPlan: 'unavailable',
     custody: 'unavailable',
     fixedAsset: 'permissionDenied runUnavailable unavailable',
-    import: 'grantAttemptMismatch jobRefused notFound',
+    import: 'grantAttemptMismatch jobRefused notFound targetUnavailable',
     inbox: 'channelUnavailable unavailable',
     ledger:
       'accountUnavailable approvalDelegation companyUnavailable readUnavailable unavailable',
@@ -221,13 +222,14 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     email: 'answer answerSeconds',
     fixedAsset:
       'belowResidual calendarRefused immutable invalidAmounts invalidLife invalidMode periodOutOfLife totalMismatch',
-    import: 'rehearsalCannotCommit reservationIsolation',
+    import: 'kept rehearsalCannotCommit reservationIsolation',
     inbox: 'requiresReadCommitted',
     inventory: 'documentImmutable documentIncomplete returnIsolation',
     item: 'claimLost notAttention settleRefused',
     ledger:
       'appendOnly closeProjectionMismatch closeUnaudited grantImmutable intercompanyImmutable invalidEntry invalidPlan invalidQualifier projectionMismatch receiptUnverified repeatImmutable requiresReadCommitted reversalOriginalRefused reversalUnscheduled',
     lineCost: 'unbound',
+    linesMove: 'unbound',
     linkRests: 'unbound',
     listDiaries: 'unbound',
     lineFill: 'requiresReadCommitted',
@@ -654,6 +656,24 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
 
   // ---- The bank -------------------------------------------------------------
   'bank.accountNotBank': 'That account is no bank account. Choose one that is.',
+  // ---- The account a line says (BILL-ACCOUNT-1), without the line at hand ----
+  'openItemPost.lineAccountGoods': lineAccountSentence(
+    'openItemPost.lineAccountGoods',
+  )!,
+  'openItemPost.lineAccountKind':
+    'A line says an account of another kind than the line posts to. Choose another one on that line, then issue it again.',
+  'openItemPost.lineAccountReserved':
+    'A line says an account that is set aside for dealings with another company. Choose another one on that line, then issue it again.',
+  'openItemPost.lineAccountRetired':
+    'A line says an account that is switched off. Choose another one on that line, then issue it again.',
+  'openItemPost.lineAccountUnknown':
+    'A line says an account number that this company does not have. Choose another one on that line, then issue it again.',
+  'recognition.accountRetired':
+    'A month that is due goes to an account that is switched off. Switch it on again, then book the months.',
+  'recognition.creditAccount':
+    'A line of the credit note goes to another account than the months of its invoice. Choose the account of the months on that line.',
+  'recognition.creditAccounts':
+    'The lines of this invoice go to more than one account, so a credit note that names it cannot say whose income it takes back. Make the credit note without naming the invoice, or void the invoice and issue it again.',
   'bank.accountRetired': `One of the accounts of this deposit is switched off. ${BOOKKEEPER} to switch it on.`,
   'bank.accountUnknown':
     'There is no account with that code in this company. Check the code.',
@@ -1097,6 +1117,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company is not active, so nothing new can be entered in it. Choose another company.',
   MODULE_LINE_MAXIMUM_EXCEEDED:
     'The record has more lines than it can hold. Put the rest on another record.',
+  DOCGEN_SECOND_TOTAL:
+    'This record has an agreed total already, and a bill can follow one only. Take the other one off first, or mark this line as an extra.',
   MODULE_LINK_SET_DOOR:
     'A link of a saved record is changed only on the page of the record, where you read what changes with it. Open the record and change it there.',
   MODULE_LINK_SET_PLACE_LOST:

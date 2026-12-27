@@ -2,7 +2,8 @@
 /**
  * BATCH-281: FEE-AT-28-1 where it meets RENT-STOPS-1. A delivery of 30.00,
  * charged once, goes with the first bill of the time it belongs to. When the
- * customer ends the charge on day 18, that bill is made for eighteen days, the
+ * customer ends the charge on day 18, that bill is made for eighteen days, at
+ * once where the 28-day price was reached and else when it is collected; the
  * fee is on it once, and neither the return nor the next run bills it again.
  * Day n is n days after the hand-over.
  *
@@ -66,6 +67,7 @@ test(
         ]);
         const scene = async (
           type: typeof HIRES | typeof VANS,
+          at: 'stop' | 'collection',
           total: RegExp,
           bills: readonly (readonly string[])[],
         ) => {
@@ -76,15 +78,23 @@ test(
           assert.deepEqual(await f.press(on), [], 'billed before it was due');
           await on.elapsed(18 * DAY);
           await stop(on);
-          assert.match(await on.generate(), total);
+          if (at === 'stop') assert.match(await on.generate(), total);
+          // Until it is on its way back the charge may go on and cost another price.
+          else
+            assert.deepEqual(
+              await f.press(on),
+              [],
+              'billed before it was sure',
+            );
+          await on.elapsed(19 * DAY);
+          await collect(on);
+          if (at === 'collection') assert.match(await on.generate(), total);
           assert.deepEqual(await f.bills(on), bills);
           assert.deepEqual(
             await f.press(on),
             bills,
             'the next run bills again',
           );
-          await on.elapsed(19 * DAY);
-          await collect(on);
           await on.elapsed(20 * DAY);
           await step(on, 'return');
           await on.elapsed(40 * DAY);
@@ -95,12 +105,12 @@ test(
           );
         };
         await t.test('the 28-day price was reached: 1,230.00', () =>
-          scene(HIRES, /Total CAD 1230\.00/u, [
+          scene(HIRES, 'stop', /Total CAD 1230\.00/u, [
             ['delivery 3000', 'time_rates 120000'],
           ]),
         );
         await t.test('it was not: three weeks, 930.00', () =>
-          scene(VANS, /Total CAD 930\.00/u, [
+          scene(VANS, 'collection', /Total CAD 930\.00/u, [
             ['van_delivery 3000', 'van_rates 90000'],
           ]),
         );
