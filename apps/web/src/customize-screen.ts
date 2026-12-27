@@ -4635,9 +4635,21 @@ function readyLists(list: SavedList): string {
     .map(
       ({ label, patches }) =>
         `<form class="panel" method="post" data-customize-form="readyList"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="ready" value="${escapeHtml(JSON.stringify(patches))}"><p>There is a list ready for this: “${escapeHtml(label)}”, with ${escapeHtml(
-          (patches as readonly { readonly label: string }[])
-            .map((patch) => `“${patch.label}”`)
+          (patches as readonly { readonly label: unknown }[])
+            .flatMap(({ label: view }) =>
+              typeof view === 'string' ? [`“${view}”`] : [],
+            )
             .join(', '),
+        )}${escapeHtml(
+          // TICK-ACT-1: the buttons over its ticked rows.
+          (patches as readonly { readonly label: unknown }[])
+            .flatMap(({ label: button }) =>
+              typeof button === 'object' && button !== null
+                ? [`“${String((button as { text?: unknown }).text)}”`]
+                : [],
+            )
+            .join(', ')
+            .replace(/^(?=.)/u, ', and with the buttons '),
         )}. You can change everything about it afterwards.</p><p><button class="primary-action">Draft “${escapeHtml(label)}”</button></p></form>`,
     )
     .join('');

@@ -1,6 +1,10 @@
 // postgres-suite: postgres-344 (estimate 144 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  PREPARED_DRAFTS_SOURCE,
+  PREPARED_RUNS_SOURCE,
+} from '../../packages/canonical-model/src/prepared-source.js';
 import { reading } from '../../packages/canonical-model/src/billing-refusals.js';
 import {
   draftBookedRecord,
@@ -19,6 +23,7 @@ import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
 import { notOffered, withInstalled } from '../helpers/installed-design.js';
 import { TIME_RATES_DESIGN } from '../helpers/owner-clicks-rental-designs.js';
 import { chargesOf } from '../helpers/owner-clicks-rental-reads.js';
+import { readyList } from '../helpers/source-lists.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   launchStaffBrowser,
@@ -32,9 +37,10 @@ import { dayOfCompany } from '../helpers/one-day.js';
 
 // REPEAT-BILL-1, clicked by the owner alone through the deployed staff ERP,
 // identity and worker processes, in a company whose price rule has its drafts
-// prepared when they are due; a machine out for sixteen days and still out. On the invoice list,
-// "Ready to check": "Prepare what is due" makes the draft of the whole 28 days,
-// the owner ticks it, reads the figures and issues it. No daily run exists here.
+// prepared when they are due; a machine out for sixteen days and still out.
+// "Prepare what is due" above the invoice list makes the draft of the whole 28
+// days; in the list "Ready to check" the owner ticks it, reads the figures and
+// issues it. No daily run exists here.
 // Only the booking engine's clock is set back, while the machine is held and
 // handed over. Machines and orders are a test case only (rule 17).
 const LONG = 'per 4 weeks (28 days)';
@@ -83,7 +89,12 @@ const INSTALLED = [
         invoice: { newLabel: 'Rental invoice', prefix: 'RI' },
       }),
   },
-];
+  // TICK-ACT-1: the ready-made lists over what was prepared, with their buttons.
+  ...[PREPARED_DRAFTS_SOURCE, PREPARED_RUNS_SOURCE].map((source) => ({
+    name: `A list over ${source}`,
+    draft: readyList(source) as (authored: unknown) => unknown,
+  })),
+] as Parameters<typeof withInstalled>[0];
 
 test('REPEAT-BILL-1: an owner prepares what is due, checks it and issues it, by clicking', async (t) => {
   const clock = phaseClock();
@@ -199,52 +210,47 @@ test('REPEAT-BILL-1: an owner prepares what is due, checks it and issues it, by 
           }
           clock.mark('booked and still out');
 
-          await o.sidebar('Rental invoice');
-          await o.press('Ready to check');
-          assert.match(await o.text(), /No prepared draft is waiting\./u);
+          await o.sidebar('Daily run');
           assert.match(await o.text(), /No owner has switched it on yet/u);
+          await o.sidebar('Ready to check');
+          assert.match(await o.text(), /0 matching/u);
+          await o.sidebar('Rental invoice');
+          await o.press('Prepare what is due');
+          assert.match(await o.text(), /Nothing is issued or sent/u);
           await o.press('Prepare what is due');
           const prepared = companyToday();
-          assert.match(
-            await o.text(),
-            /Drafts were prepared for 1 record\. Check them below\./u,
-          );
+          assert.match(await o.text(), /Drafts were prepared for 1 record\./u);
           const drafted = await chargesOf(f, order);
           assert.deepEqual(
             drafted.map(({ plan, cents }) => [plan, cents]),
             [['Time rates', '100000']],
           );
-          const waiting = await o.table('Draft invoices to check');
-          assert.deepEqual(
-            waiting.rows.map((row) => row.slice(1, 7)),
-            [
-              [
-                'Customer A',
-                'Order 1',
-                `${on(16)} to ${on(-12)}`,
-                'CAD 1,000.00',
-                `The price of its whole period was reached on ${reading('UTC')(prepared)}.`,
-                prepared,
-              ],
-            ],
-          );
+          await o.sidebar('Ready to check');
+          const listed = await o.text();
+          for (const said of [
+            'Customer A',
+            'Order 1',
+            `${on(16)} to ${on(-12)}`,
+            '1,000.00 CAD',
+            `The price of its whole period was reached on ${reading('UTC')(prepared)}.`,
+          ])
+            assert.ok(listed.includes(said), `${said} is not in: ${listed}`);
           assert.match(
-            waiting.rows[0]![7]!,
-            /^Prepared by the system on .* for price rule “Time rates”, when .* pressed “Prepare what is due”\.$/u,
+            listed,
+            /Prepared by the system on .* for price rule “Time rates”, when .* pressed “Prepare what is due”\./u,
           );
           assert.deepEqual(await netByRole(f), {}, 'a draft is in the books');
           clock.mark('prepared');
 
-          await o.tick('Issue');
-          await o.press('Check the ticked invoices');
+          await o.tick('Select Ready to check Customer A (C-01)');
+          await o.press('Issue');
           assert.match(await o.text(), /Customer A: CAD 1,000\.00/u);
           assert.deepEqual(await netByRole(f), {}, 'issued before the yes');
-          await o.press('Issue this invoice');
-          assert.match(
-            await o.text(),
-            /Customer A: issued as RI-000001\. It was not sent\./u,
-          );
-          assert.match(await o.text(), /No prepared draft is waiting\./u);
+          await o.press('Confirm: Issue, CAD 1,000.00');
+          assert.match(await o.text(), /Done: 1 row, CAD 1,000\.00/u);
+          assert.match(await o.text(), /RI-000001/u);
+          await o.sidebar('Ready to check');
+          assert.match(await o.text(), /0 matching/u);
           assert.deepEqual(await netByRole(f), {
             receivable: '100000',
             revenue: '-100000',

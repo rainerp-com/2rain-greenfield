@@ -13,6 +13,7 @@ import {
   monthlyBooksProblem,
 } from '../../packages/canonical-model/src/monthly-books.js';
 import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
+import { withoutEngine } from '../../packages/postgres-provider/src/step-engines.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
   monthlyBooksKind,
@@ -145,8 +146,18 @@ test('it is closed where people sign in, by its kind and by its pages', () => {
     'the kind is open in the real sign-in',
   );
   const pilot = readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8');
-  for (const page of ['repeatingJournals', 'tickRun', 'cashFlow'])
+  for (const page of ['repeatingJournals', 'cashFlow'])
     assert.ok(!pilot.includes(page), `${page} is composed for the sign-in`);
+  // TICK-ACT-1: ticked rows are there, the engine that pays is not.
+  assert.match(
+    pilot,
+    /tickRun: tickRun\(\s*pool,\s*operationGateway,\s*operationMediation,\s*withoutEngine\(engines, 'settle'\),\s*\)/u,
+    'paying several bills is composed for the sign-in',
+  );
+  assert.equal(pilot.match(/tickRun\(/gu)?.length, 1);
+  const engines = { of: (kind: string) => ({ kind }) as never };
+  assert.equal(withoutEngine(engines, 'settle').of('settle'), null);
+  assert.ok(withoutEngine(engines, 'settle').of('prepareDue'));
 });
 
 test('the form and the assistant propose the same change', async () => {

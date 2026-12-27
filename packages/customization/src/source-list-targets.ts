@@ -15,6 +15,12 @@ import {
   offeredSourceColumns,
   sourceTitleColumn,
 } from '../../canonical-model/src/source-list.js';
+import {
+  tickedTypeOf,
+  tickedTypes,
+  type TickedType,
+} from '../../canonical-model/src/tick-actions.js';
+import { tickedButtonMember } from './ticked-button.js';
 import { sourceListSurfaceId } from './apply/source-list-id.js';
 import type { CustomizationTargets, SavedViewTarget } from './targets.js';
 
@@ -111,6 +117,46 @@ export function sourceListTargets(
       },
     ];
   });
+  let types: ReadonlyMap<string, TickedType> | undefined;
+  /** TICK-ACT-1: the buttons a ready list comes with, on the page it will be. */
+  const buttonsOf = (
+    source: ProvidedSource,
+    { label, buttons = [] }: NonNullable<ProvidedSource['ready']>[number],
+  ) => {
+    const stands = source.columns.find(
+      ({ columnId }) => columnId === source.standsFor?.columnId,
+    )?.value;
+    if (!buttons.length || stands?.kind !== 'record') return [];
+    const type = tickedTypeOf((types ??= tickedTypes(definition)), {
+      entityIds: stands.typeIds,
+    });
+    const surface = sourceListSurfaceId(definition.package.namespace, label);
+    return buttons.flatMap((button) => {
+      const entry = type?.entries.find(({ kind }) => kind === button.does);
+      return type && entry?.ticked.together.includes(button.together)
+        ? [
+            tickedButtonMember(
+              {
+                surface,
+                page: label,
+                slot: `${surface.replace(':surface.', ':slot.')}_bulk_actions`,
+                type,
+                existing: [],
+              },
+              {
+                label: button.label,
+                ticked: {
+                  action: entry.operationId,
+                  together: button.together,
+                  askOnce: [...(button.asksOnce ?? [])],
+                  askInRow: [...(button.asksInRow ?? [])],
+                },
+              },
+            ),
+          ]
+        : [];
+    });
+  };
   const made = [...sources.values()].map((source): ListTarget => {
     const title = sourceTitleColumn(source);
     const columns = offeredSourceColumns(source);
@@ -123,22 +169,29 @@ export function sourceListTargets(
         row: source.row,
         isNew: true,
         ...(source.ready && {
-          ready: source.ready.map(({ label, views }) => ({
+          ready: source.ready.map(({ label, views, buttons }) => ({
             label,
-            patches: views.map((view, index) => ({
-              kind: 'saveListView',
-              surface:
-                index === 0
-                  ? source.sourceId
-                  : sourceListSurfaceId(definition.package.namespace, label),
-              ...(index === 0 && { listLabel: label }),
-              label: view.label,
-              columns: view.columns,
-              sort: view.sort ?? [],
-              filters: [],
-              ...(view.conditions && { conditions: view.conditions }),
-              ...(view.totals && { totals: view.totals }),
-            })),
+            patches: [
+              ...views.map((view, index) => ({
+                kind: 'saveListView',
+                surface:
+                  index === 0
+                    ? source.sourceId
+                    : sourceListSurfaceId(definition.package.namespace, label),
+                ...(index === 0 && { listLabel: label }),
+                label: view.label,
+                columns: view.columns,
+                sort: view.sort ?? [],
+                filters: [],
+                ...(view.conditions && { conditions: view.conditions }),
+                ...(view.totals && { totals: view.totals }),
+              })),
+              ...buttonsOf(source, {
+                label,
+                views,
+                ...(buttons && { buttons }),
+              }),
+            ],
           })),
         }),
       },

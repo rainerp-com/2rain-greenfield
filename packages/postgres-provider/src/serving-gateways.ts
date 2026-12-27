@@ -66,6 +66,7 @@ import './step-due-read.js';
 import './links-again-read.js';
 import './ready-to-bill-read.js';
 import './open-documents-read.js';
+import './prepared-source-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
@@ -75,6 +76,7 @@ import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
+import { prepareDueEngine } from './prepare-due-action.js';
 import { settleRows } from './settle-rows.js';
 import {
   createStepButtonGateway,
@@ -937,6 +939,12 @@ export function composeServingGateways(
       policy,
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
+    prepareDueEngine(
+      runtimePool,
+      queryGateway,
+      operationGateway,
+      operationMediation,
+    ),
     settleRows(
       runtimePool,
       policy,

@@ -31,9 +31,10 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { withoutEngine } from '../../../packages/postgres-provider/src/step-engines.js';
+import { tickRun } from '../../../packages/postgres-provider/src/tick-run.js';
 import { stockDifferenceRead } from '../../../packages/postgres-provider/src/stock-difference.js';
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
-import { preparedBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
@@ -261,6 +262,7 @@ export async function createPilotApplication(options: {
       pressTold,
       recordMerges,
       linkChanges,
+      engines,
       stepButtons,
     } = composeServingGateways(
       pool,
@@ -390,9 +392,6 @@ export async function createPilotApplication(options: {
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.
         chargesSoFar: chargesSoFar(pool, queryGateway),
-        // REPEAT-BILL-1: "Ready to check" and "Prepare what is due", pressed by
-        // a person. No daily run exists here.
-        preparedBills: preparedBills(pool, queryGateway),
         // MARK-SENT-1: who sent an issued document, how, to whom and when.
         documentSends: documentSendReader(pool, queryGateway),
         // MONEY-ASKS-1: what a void said, and what it makes due again.
@@ -534,6 +533,15 @@ export async function createPilotApplication(options: {
         recordMerges: recordMerges as never,
         linkChanges: linkChanges as never,
         stepButtons,
+        // TICK-ACT-1: only a design that was installed has such a button here: a
+        // signed-in owner may not draft one yet (STAFF_PARTS_CLOSED).
+        // Paying several bills has not had its own review for the sign-in.
+        tickRun: tickRun(
+          pool,
+          operationGateway,
+          operationMediation,
+          withoutEngine(engines, 'settle'),
+        ),
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

@@ -1,4 +1,5 @@
 import type { SingleCustomizationPatch } from '../patch.js';
+import { placeEngineButtons, removeEngineButtons } from './engine-buttons.js';
 import {
   type Json,
   type Outcome,
@@ -51,6 +52,7 @@ export function preparedBillsHosts(definition: Readonly<Json>) {
             {
               entityId: String(entity.entityId),
               label: String(entity.label),
+              documentEntityId: String(document),
               invoice: String(
                 rows('entities').find((e) => e.entityId === document)?.label,
               ),
@@ -82,6 +84,7 @@ export function applyPreparedBills(
         : `The invoices of ${host.label} are not prepared by themselves, so there is nothing to take off.`,
     );
   const ours = new Set(host.plans);
+  const { documentEntityId } = host;
   authored.billingPlans = list(authored, 'billingPlans').map((plan) => {
     if (!ours.has(plan)) return plan;
     const drafts = { ...draftsOf(plan) };
@@ -97,6 +100,15 @@ export function applyPreparedBills(
       },
     };
   });
+  if (patch.prepare === 'whenDue')
+    placeEngineButtons(authored, documentEntityId, [{ action: 'prepareDue' }]);
+  // Another record type may still be prepared onto the same invoices.
+  else if (
+    !preparedBillsHosts(authored).some(
+      (other) => other.prepared && other.documentEntityId === documentEntityId,
+    )
+  )
+    removeEngineButtons(authored, documentEntityId, ['prepareDue']);
   return null;
 }
 
@@ -111,9 +123,9 @@ export function preparedBillsSentences(from: Json, to: Json): string[] {
         ? []
         : prepared
           ? [
-              `Prepares the draft “${invoice}” of each “${label}” when a price rule says it is due, one for each period, also for periods that were missed. A person does this with “Prepare what is due”. A daily run can do it at one hour of the day, in the name of an owner who has given it their own permission, with that owner’s rights and in that company only; until an owner does, nothing is prepared by itself. What is due after that hour is prepared the next day.`,
+              `Prepares the draft “${invoice}” of each “${label}” when a price rule says it is due, one for each period, also for periods that were missed. A person does this with the button “Prepare what is due” above the list of “${invoice}”. A daily run can do it at one hour of the day, in the name of an owner who has given it their own permission, with that owner’s rights and in that company only; until an owner does, nothing is prepared by itself. What is due after that hour is prepared the next day.`,
               `What was invoiced never changes. A new price list reaches a running “${label}” only when a person generates its charges on that record.`,
-              `The list of “${invoice}” gets “Ready to check”. A person checks every draft there and issues it. Nothing is issued, sent or posted without that.`,
+              `Under “Save a list view” stand the lists “Ready to check”, “Not prepared” and “Daily run”, to be added and changed like any other list. A person checks every draft there, ticks some and issues them. Nothing is issued, sent or posted without that.`,
             ]
           : [
               `No longer prepares the draft “${invoice}” of “${label}” by itself. Drafts that stand already stay. A person generates the charges from now on.`,

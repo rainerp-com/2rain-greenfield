@@ -16,6 +16,9 @@ export interface TickedRow {
   readonly entityId: string;
   readonly recordId: string;
   readonly revision: number;
+  /** Rows with the same turn go in the order they are given; once one of them is
+   * not done, those after it wait. */
+  readonly turn?: string;
   /** What was typed in this row, by field. */
   readonly answers: Readonly<Record<string, ImmutableJsonValue>>;
 }

@@ -126,6 +126,7 @@ import { DeclareStructureSchema } from './structure.js';
 import { DeclareItemFlowSchema } from './item-flow.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
+import { TickedRowsTarget } from '../../canonical-model/src/tick-actions.js';
 import { GuardMovePatch, SignedMoveMember } from './guard-move.js';
 import {
   asksFactElsewhere,
@@ -1248,9 +1249,16 @@ export type SingleCustomizationPatch =
  * payload stays under the 64 KiB record limit (refused plainly before it).
  */
 export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
+/** TICK-ACT-1: the button a set may hold: over the ticked rows of a list, so that
+ * a ready-made list comes with its buttons. */
+const TickedButtonMember = PopupRevisionSchema.extend({
+  kind: z.literal('addPopupActionRevision'),
+  target: TickedRowsTarget,
+});
 const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
   ...ChangeMemberSchema.options,
   SignedMoveMember,
+  TickedButtonMember,
 ]);
 const changeSet = z
   .strictObject({

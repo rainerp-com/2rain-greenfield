@@ -22,6 +22,22 @@ const fixedUuid = (of: unknown): string => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 };
 
+/** Every page in use that shows records of the type. */
+const listsAndPagesOf = (authored: Json, entityId: string) => {
+  const queries = new Set(
+    list(authored, 'queries').flatMap((query) =>
+      (query.sourceEntity as Json | undefined)?.targetId === entityId
+        ? [query.queryId]
+        : [],
+    ),
+  );
+  return list(authored, 'surfaces').filter(
+    (surface) =>
+      surface.lifecycle !== 'retired' &&
+      queries.has((surface.dataSource as Json | undefined)?.targetId),
+  );
+};
+
 /**
  * BUTTON-ACTS-1: the change that turns an engine on puts the buttons of its
  * actions into the design, as the member Customize writes for a company's own
@@ -38,14 +54,7 @@ export function placeEngineButtons(
 ): void {
   const definition = authored as unknown as LayoutDefinition;
   const offers = buttonOffers(definition);
-  for (const surface of list(authored, 'surfaces')) {
-    if (surface.lifecycle === 'retired') continue;
-    const source = list(authored, 'queries').find(
-      (query) =>
-        query.queryId === (surface.dataSource as Json | undefined)?.targetId,
-    );
-    if ((source?.sourceEntity as Json | undefined)?.targetId !== entityId)
-      continue;
+  for (const surface of listsAndPagesOf(authored, entityId)) {
     for (const { action, label } of buttons) {
       const option = stepOptions(definition, surface, offers, false).find(
         ({ engine }) => engine?.kind === action,
@@ -76,5 +85,31 @@ export function placeEngineButtons(
         } satisfies PopupRevision,
       ];
     }
+  }
+}
+
+/**
+ * TICK-ACT-1: the change that turns the engine off again takes off the buttons
+ * it wrote, where nobody changed them. One a company made its own stays, idle.
+ */
+export function removeEngineButtons(
+  authored: Json,
+  entityId: string,
+  actions: readonly StepEngineKind[],
+): void {
+  for (const surface of listsAndPagesOf(authored, entityId)) {
+    const own = surface.popupActions as readonly PopupRevision[] | undefined;
+    if (!own) continue;
+    const kept = own.filter(
+      ({ target, revisionId }) =>
+        target.kind !== 'engineAction' ||
+        !actions.some(
+          (action) =>
+            action === target.action &&
+            revisionId === fixedUuid([String(surface.surfaceId), action]),
+        ),
+    );
+    if (kept.length) surface.popupActions = kept;
+    else delete surface.popupActions;
   }
 }

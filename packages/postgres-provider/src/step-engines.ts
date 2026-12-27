@@ -34,6 +34,7 @@ import {
   type StepAskLines,
   type StepAskType,
   type StepButtonEntry,
+  type StepEngineKind,
 } from '../../canonical-model/src/step-catalog.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
@@ -270,6 +271,11 @@ export const tickedOnly = (kind: string, ticked: TickedHalf): StepEngine => ({
 export interface StepEngines {
   readonly of: (kind: string) => StepEngine | null;
 }
+/** TICK-ACT-1: the same engines but this one, whose acts are then nowhere. */
+export const withoutEngine = (
+  { of }: StepEngines,
+  kind: StepEngineKind,
+): StepEngines => ({ of: (one) => (one === kind ? null : of(one)) });
 export function stepEngines(engines: readonly StepEngine[]): StepEngines {
   const byKind = new Map(engines.map((one) => [one.kind, one]));
   if (byKind.size !== engines.length) throw new Error('A step has two engines');

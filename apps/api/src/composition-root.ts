@@ -386,7 +386,8 @@ export async function startComposedApplication(
         returnCredit: runtime.returnCredit,
         stockDifferences: runtime.stockDifferences,
         chargesSoFar: runtime.chargesSoFar,
-        preparedBills: runtime.preparedBills,
+        // TICK-ACT-1: only a design an installer put there has such a button.
+        tickRun: runtime.tickRun,
         documentSends: runtime.documentSends,
         itemVoids: runtime.itemVoids,
         documentEmails: {
@@ -406,7 +407,6 @@ export async function startComposedApplication(
         // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
-          tickRun: runtime.tickRun,
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
           cashFlow: runtime.cashFlow,

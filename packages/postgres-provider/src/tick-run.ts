@@ -37,6 +37,7 @@ import {
 import { figuresDigest } from '../../runtime/src/step-actions.js';
 import {
   operationOf,
+  TickRefusal,
   TickRowsLeft,
   TickStopped,
   type TickAnswers,
@@ -172,6 +173,22 @@ const digestOf = (
     .digest('hex');
 const sorted = (values: Readonly<Record<string, unknown>>) =>
   Object.entries(values).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+const WAITS =
+  'An earlier row of the same record was not done, so this one waits for it.';
+/** The rows whose turn has not come: one before them was not done. */
+function turns() {
+  const stopped = new Set<string>();
+  return {
+    stop: ({ turn }: TickedRow) => {
+      if (turn !== undefined) stopped.add(turn);
+    },
+    waits: ({ recordId, turn }: TickedRow): TickRefused | null =>
+      turn !== undefined && stopped.has(turn)
+        ? { at: { recordId }, error: new TickRefusal(WAITS) }
+        : null,
+  };
+}
 
 const refusedAt = (error: unknown): TickRefused => {
   return error instanceof TickStopped
@@ -343,7 +360,14 @@ export function tickRun(
                     ...notesOf(done.capabilityResult),
                     ...(follows.get(row.recordId)?.sentences ?? []),
                   ],
-                  ...(done.opened && { made: done.opened }),
+                  // An issued document is what it was made into: it has a
+                  // number now.
+                  ...((done.opened ?? review) && {
+                    made: done.opened ?? {
+                      entityId: row.entityId,
+                      recordId: row.recordId,
+                    },
+                  }),
                   ...(review?.money && {
                     money: {
                       currency: review.money.currency,
@@ -555,10 +579,17 @@ export function tickRun(
     const results: (TickResult & { digest: string })[] = [];
     const refused: TickRefused[] = [];
     const left: string[] = [];
-    for (const row of rows)
+    const { stop, waits } = turns();
+    for (const row of rows) {
+      const wait = waits(row);
+      if (wait) {
+        refused.push(wait);
+        continue;
+      }
       try {
         results.push(...(await rehearsed(request, [row], follows)).results);
       } catch (error) {
+        stop(row);
         if (error instanceof TickRowsLeft) left.push(row.recordId);
         else
           refused.push({
@@ -566,6 +597,7 @@ export function tickRun(
             error: refusedAt(error).error,
           });
       }
+    }
     return {
       status: 'ready',
       results,
@@ -669,10 +701,16 @@ export function tickRun(
     const before: string[] = [];
     const stands = async (recordId: string) =>
       (await standing(view, [rowKey(key, recordId)])).size > 0;
+    const { stop, waits } = turns();
     for (const row of rows) {
       const { recordId } = row;
       if (await stands(recordId)) {
         before.push(recordId);
+        continue;
+      }
+      const wait = waits(row);
+      if (wait) {
+        refused.push(wait);
         continue;
       }
       try {
@@ -681,8 +719,12 @@ export function tickRun(
           ...(await commit(rowKey(key, recordId), [row], follows, row.digest)),
         );
       } catch (error) {
-        if (await stands(recordId)) before.push(recordId);
-        else if (error instanceof TickRowsLeft) left.push(recordId);
+        if (await stands(recordId)) {
+          before.push(recordId);
+          continue;
+        }
+        stop(row);
+        if (error instanceof TickRowsLeft) left.push(recordId);
         else if (error instanceof FiguresChanged) changed.push(recordId);
         else refused.push({ at: { recordId }, error: refusedAt(error).error });
       }
@@ -693,6 +735,14 @@ export function tickRun(
   return {
     may,
     own,
+    /** The record type a link names, for a row that is known by it. */
+    linkTarget: async (
+      view: RequestRuntimeView,
+      relationId: string,
+    ): Promise<string | null> =>
+      (await storageOf(pool, view)).relations.find(
+        (relation) => relation.relationId === relationId,
+      )?.targetEntityId ?? null,
     questions: (action: CompiledTickAction): readonly TickQuestion[] =>
       engineOf(action)?.questions?.(action) ?? [],
     review,

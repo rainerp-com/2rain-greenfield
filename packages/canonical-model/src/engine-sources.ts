@@ -177,6 +177,16 @@ export interface ReadySourceList {
     readonly conditions?: Condition;
     readonly totals?: readonly string[];
   }[];
+  /** TICK-ACT-1: buttons over its ticked rows, by the kind of act in
+   * `step-catalog.ts`. One whose act the design does not have is left out. */
+  readonly buttons?: readonly {
+    readonly label: string;
+    readonly does: string;
+    readonly together: 'all' | 'each';
+    /** Fields the person fills in once for all rows, or in each. */
+    readonly asksOnce?: readonly string[];
+    readonly asksInRow?: readonly string[];
+  }[];
 }
 
 /** Rows of an engine's own. */
@@ -192,6 +202,12 @@ export interface EngineSourceDeclaration {
    * row is only read.
    */
   readonly standsFor?: EngineColumnRef;
+  /** TICK-ACT-1: a yes-or-no column. No act over ticked rows takes a row that
+   * says no here: it has no box, and another column says why. */
+  readonly actsWhen?: EngineColumnRef;
+  /** TICK-ACT-1: acts take the rows with one value here in the source's own
+   * order, and once one of them is not done, those after it wait. */
+  readonly inTurn?: EngineColumnRef;
   /**
    * The parts its rows come from, each with rights of its own. A part the
    * person may not read is left out whole, and only that something is left out
@@ -357,6 +373,10 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     columns.find((column) => column.columnId === columnId)?.value.kind;
   if (standsFor && kindOf(standsFor.columnId) !== 'record')
     return 'stands for a record that no column names';
+  if (source.actsWhen && kindOf(source.actsWhen.columnId) !== 'yesNo')
+    return 'keeps acts from rows by a column that says neither yes nor no';
+  if (source.inTurn && kindOf(source.inTurn.columnId) === undefined)
+    return 'has turns by a column it does not have';
   if (order.some(({ columnId }) => kindOf(columnId) === undefined))
     return 'is ordered by a column it does not have';
   if (

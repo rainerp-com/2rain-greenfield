@@ -123,6 +123,7 @@ interface ShownRow {
   readonly revision: number;
   readonly title: string;
   readonly record: SemanticRecordDto;
+  readonly turn?: { readonly of: string; readonly at: number };
 }
 
 const hidden = (name: string, value: string) =>
@@ -296,17 +297,30 @@ export const tickBox = (one: {
   readonly entityId: string;
   readonly recordId: string;
   readonly revision: number;
+  /** Rows that go one after the other: which ones, and its place among all. */
+  readonly turn?: { readonly of: string; readonly at: number } | undefined;
 }) => ({
   name: `${TICK_ROW}${one.recordId}`,
-  value: `${String(one.revision)} ${one.entityId}`,
+  value: `${String(one.revision)} ${one.entityId}${one.turn ? ` ${one.turn.of} ${String(one.turn.at)}` : ''}`,
 });
 const ticksOf = (submission: Submission, action: CompiledTickAction) =>
-  Object.entries(submission).flatMap(([name, value]) => {
-    const match = new RegExp(`^${TICK_ROW}(${UUID})$`, 'u').exec(name);
-    if (!match) return [];
-    const [revision, entityId = action.on[0]!.entityId] = value.split(' ');
-    return [{ recordId: match[1]!, entityId, revision: Number(revision) }];
-  });
+  Object.entries(submission)
+    .flatMap(([name, value]) => {
+      const match = new RegExp(`^${TICK_ROW}(${UUID})$`, 'u').exec(name);
+      if (!match) return [];
+      const [revision, entityId = action.on[0]!.entityId, of, at] =
+        value.split(' ');
+      return [
+        {
+          recordId: match[1]!,
+          entityId,
+          revision: Number(revision),
+          ...(of !== undefined && { turn: { of, at: Number(at) } }),
+        },
+      ];
+    })
+    // As the engine orders them, wherever they stood on the page.
+    .sort((a, b) => (a.turn?.at ?? 0) - (b.turn?.at ?? 0));
 
 export async function tickPages(
   host: TickPageHost,
@@ -341,7 +355,7 @@ export async function tickPages(
   const own = await gateway.own({ view, company, action }, ids);
   const rows: ShownRow[] = [];
   let unread = 0;
-  for (const { entityId, recordId } of ids) {
+  for (const { entityId, recordId, turn } of ids) {
     const record = own.has(recordId)
       ? await host.read(entityId, recordId)
       : null;
@@ -352,6 +366,7 @@ export async function tickPages(
         revision: record.revision,
         title: await host.titleOf(record),
         record,
+        ...(turn && { turn }),
       });
     else unread += 1;
   }
@@ -388,8 +403,9 @@ export async function tickPages(
       ? linked(row.entityId, recordId, row.title)
       : h('A row you ticked');
   };
-  const box = (row: Parameters<typeof tickBox>[0]) => {
-    const { name, value } = tickBox(row);
+  const box = ({ entityId, recordId, revision }: ShownRow | TickPressed) => {
+    const turn = rowOf(recordId)?.turn;
+    const { name, value } = tickBox({ entityId, recordId, revision, turn });
     return hidden(name, value);
   };
 
@@ -499,6 +515,7 @@ export async function tickPages(
         step === 'open' || !Number.isSafeInteger(revision) || revision < 1
           ? row.revision
           : revision,
+      ...(row.turn && { turn: row.turn.of }),
       answers,
       ...(digest !== undefined && /^[0-9a-f]{64}$/u.test(digest) && { digest }),
     });
@@ -749,7 +766,12 @@ export async function tickPages(
       const total = totalWords(results.flatMap(moneyOf));
       const lines: string[] = [];
       for (const result of results) {
-        const made = result.made ? await madeLinks([result.made]) : [];
+        const { made: is } = result;
+        const now = is && (await host.nameOf(is.entityId, is.recordId));
+        const made =
+          is && !(now && now === rowOf(is.recordId)?.title)
+            ? await madeLinks([is])
+            : [];
         lines.push(
           `<strong>${result.of ? h(await nameOfResult(result)) : rowLink(result.recordIds[0]!)}</strong>${result.money ? ` ${h(totalWords(moneyOf(result)))}` : ''}${made.length ? ` ${made.join(' ')}` : ''}${result.of ? ` for ${result.recordIds.map(rowLink).join(', ')}` : ''}${result.said.length ? ` ${h(result.said.join(' '))}` : ''}`,
         );

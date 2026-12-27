@@ -997,8 +997,6 @@ export type SurfaceDataRenderState =
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
-      /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
-      readonly readyToCheck?: string;
       /** TICK-ACT-1: the buttons for ticked rows this person may press here,
        * and the rows of this page they may press them on. */
       readonly ticks?: {

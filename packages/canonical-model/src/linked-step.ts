@@ -1,3 +1,4 @@
+import { ratePlansOf } from './rate-plans-of.js';
 import { z } from 'zod';
 
 import {
@@ -891,6 +892,7 @@ const SETTABLE: Readonly<Record<string, 'date' | 'yesNo' | 'choice' | 'text'>> =
     textFieldType: 'text',
   };
 
+export { ratePlansOf };
 export interface SettableField {
   readonly fieldId: string;
   readonly label: string;
@@ -1268,50 +1270,6 @@ export function linkableAction(
         ? { kind: 'takeStock', problem: null }
         : null;
   }
-}
-
-/** LOST-UNIT-1B: of each bound rate plan: what drafts its charges, of which
- * record type, onto which type of invoice. */
-export function ratePlansOf(revision: unknown): readonly {
-  readonly generateOperationId: string;
-  /** Whose Generate drafts it: the billed record, or the one a billed line
-   * belongs to (SEVERAL-UNITS-1). */
-  readonly billedEntityId: string;
-  readonly documentEntityId: string;
-}[] {
-  const source = revision as {
-    readonly billingPlans?: readonly {
-      readonly bindings?: {
-        readonly evidenceQueryId?: string;
-        readonly drafts?: {
-          readonly generateOperationId?: string;
-          readonly documentEntityId?: string;
-          readonly within?: { readonly relationId?: string };
-        };
-      };
-    }[];
-    readonly relations?: StepSource['relations'];
-    readonly queries?: readonly {
-      readonly queryId: string;
-      readonly sourceEntity?: Ref;
-      readonly sourceEntityId?: string;
-    }[];
-  } | null;
-  return (source?.billingPlans ?? []).flatMap(({ bindings }) => {
-    const query = source?.queries?.find(
-      ({ queryId }) => queryId === bindings?.evidenceQueryId,
-    );
-    const { generateOperationId, documentEntityId, within } =
-      bindings?.drafts ?? {};
-    const billedEntityId = within
-      ? source?.relations?.find(
-          ({ relationId }) => relationId === within.relationId,
-        )?.targetEntity.targetId
-      : (query?.sourceEntity?.targetId ?? query?.sourceEntityId);
-    return generateOperationId && documentEntityId && billedEntityId
-      ? [{ generateOperationId, billedEntityId, documentEntityId }]
-      : [];
-  });
 }
 
 interface MadeType {

@@ -22,6 +22,7 @@
  * or of an import; never by a company rule, and never with nobody there.
  */
 import type { LinkedStepRefusal } from './linked-step.js';
+import { preparedPresses } from './rate-plans-of.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -33,7 +34,12 @@ export type StepKind =
   'handOver' | 'return' | 'move' | StepActionKind | StepEngineKind;
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
-  'moveLine' | 'correctTime' | 'removeTime' | 'giveNumbers' | 'settle';
+  | 'moveLine'
+  | 'correctTime'
+  | 'removeTime'
+  | 'giveNumbers'
+  | 'prepareDue'
+  | 'settle';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -582,6 +588,52 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: {
         before:
           'The release and the button are compared. How many wait and the first number are only told: other people’s new records move them, and each record gets the number that is next when its turn comes.',
+      },
+      inParts: true,
+      keys: 'derived',
+    },
+  }),
+  // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
+  prepareDue: engine('prepareDue', ['record', 'draft'], {
+    notAStep: 'it goes over all records something is due on, a part at a time',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Prepare what is due',
+      does: 'It makes the draft invoice of every period that is due and not billed yet, one for each period. Nothing is issued or sent.',
+      asks: [],
+      offered: {
+        byDesign: ({ part }) => {
+          const design = Object.fromEntries(
+            ['billingPlans', 'relations', 'queries'].map((key) => [
+              key,
+              part(key),
+            ]),
+          );
+          const presses = preparedPresses(design);
+          return [...Map.groupBy(presses, (one) => one.documentEntityId)].map(
+            ([entityId, own]) => ({
+              entityId,
+              operationIds: own.map((one) => one.generateOperationId),
+            }),
+          );
+        },
+      },
+      reads: ['of which records it looks for something that is due'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        unavailable: 'No invoices of this kind are prepared here.',
+        notAllowed:
+          'You may not generate these charges, so you cannot prepare them. Ask somebody who may.',
+        changed:
+          'Something changed since you looked, so nothing more was prepared. Press again if you want it.',
+      },
+      again:
+        'What is drafted or invoiced already is not drafted again: each record looks at its own charges under its lock.',
+      undo: 'A draft that is not wanted is removed as any other draft.',
+      compared: {
+        before:
+          'The release and the button are compared. What is due is worked out for each record when its turn comes.',
       },
       inParts: true,
       keys: 'derived',

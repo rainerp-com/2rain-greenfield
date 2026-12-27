@@ -189,7 +189,7 @@ function openingTag(source: string, at: number): string {
  */
 const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/component-registry.ts': {
-    '<button class="secondary-action bulk-ready" type="reset">': 1,
+    '<button class="secondary-action bulk-ready" type="reset">': 2,
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     // BUDGET-CHARTS-1: reading pasted rows, and the yes that adds them.
     '<button type="submit" class="primary-action" name="budgetStep" value="ad': 1,
@@ -218,7 +218,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
     // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
     // ONE-SHOP-ROLE-1: Show, on the result of one's own shop.
-    '<button type="submit">': 46,
+    '<button type="submit">': 44,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -237,7 +237,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBER-OWN-1: + Give numbers, on its own page from a type's list; no
     // step of a declared Task.
     // PARTS-BY-SECTION-1: + Move the line, the yes on its own page.
-    '<button type="submit" class="primary-action">': 3,
+    '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     // FILE-OFF-1: a file of the record, and the question for the reason
     // (its yes is one of the plain submits below).
@@ -279,12 +279,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="decision" value="APPROVED">': 1,
     '<button name="decision" value="DECLINED">': 1,
     '<button name="taskStage" value="${stage}">': 1,
-    // CLOCK-FIX-1: the page that corrects one time entry: review a correction
-    // or a removal, then confirm it or go back and edit.
-    '<button name="act" value="correct">': 1,
-    '<button class="secondary-action" name="act" value="remove">': 1,
-    '<button>': 1,
-    '<button class="secondary-action">': 1,
     // LOT-SERIAL-2: and Find on "Where did this number go".
     // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
     // and its ticked records, Save the date, and the yes to an expired lot.
@@ -317,13 +311,11 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // BILLED-STANDS-1: + Go on, with the reason why the rest is never billed.
     '<button type="submit">': 10,
     // BOOKS-MONTH-1: a journal set up to repeat, its drafts, its change and its
-    // end; several bills picked, read and paid. No step of a declared Task.
-    '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,
+    // end. No step of a declared Task.
     '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="byRun">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="change">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="make">': 1,
-    '<button type="submit" name="${BOOKS_STEP}" value="review">': 2,
     '<button type="submit" name="${BOOKS_STEP}" value="stop">': 1,
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
@@ -340,18 +332,12 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TASKS-SURVIVE-1: Review again on an expired review.
     // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
     // MONEY-TO-BANK-1: + Review, after picking the cash account.
-    // REPEAT-BILL-1: + Issue, on the review of the ticked invoices.
     // PREPAID-SPREAD-1: + Review the rest, after picking a cost to end early.
     // MONEY-ASKS-1: + Bill it again, on that review.
     // RECORD-FOLLOWS-1: + Confirm, on a save that changes records that follow.
     // LOST-UNIT-1B adds one: the review of an action that asks for fields,
     // which is no step of a declared Task.
-    '<button class="primary-action" type="submit">': 10,
-    // REPEAT-BILL-1: the presses of "Ready to check"; no step of a declared
-    // Task, so no tour names them.
-    '<button type="submit" class="secondary-action" name="checkPress" value="': 1,
-    '<button type="submit" name="checkPress" value="prepare">': 1,
-    '<button type="submit" name="checkPress" value="review">': 1,
+    '<button class="primary-action" type="submit">': 9,
     // BUY-FROM-LIST-1: the two presses under the orders; no step of a declared
     // Task either.
     '<button type="submit" name="${BUY_STEP}" value="make">': 1,
@@ -372,7 +358,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 4,
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,
@@ -401,6 +387,13 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   },
   'apps/web/src/surface-launcher.ts': {
     '<button type="submit" form="${h(launcherScanFormId(surface))}">': 1,
+  },
+  // TICK-ACT-1: the buttons over ticked rows, reading what will happen and the
+  // yes. They are a company's own, so no tour names them.
+  'apps/web/src/tick-actions.ts': {
+    '<button class="primary-action bulk-ready" type="submit" name="${TICK_BUT': 1,
+    '<button class="primary-action" type="submit" name="${STEP}" value="press': 1,
+    '<button class="primary-action" type="submit" name="${STEP}" value="revie': 1,
   },
   'apps/web/src/map-view.ts': {
     '<button type="submit">': 1,

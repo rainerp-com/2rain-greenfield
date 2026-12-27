@@ -4328,22 +4328,40 @@ export class PostgresCustomizationService {
         message: generationIds,
         ...memberWhere(change, (m) => authoredGenerationIdsProblem(m) !== null),
       };
-    if (
-      change.kind === 'addPopupActionRevision' &&
-      change.target.kind !== 'workflowStart' &&
-      !(change.target.kind === 'tickedRows' && change.status === 'retired') &&
-      change.target.kind !== 'engineAction' &&
-      !(
-        await this.#popupGrants(context, active.releaseId, [
-          change.target.operationId,
-        ])
-      ).has(change.target.operationId)
-    )
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_POPUP_OPERATION_DENIED',
-        message: 'Your role cannot bind this operation.',
-      };
+    const bound = (
+      change.kind === 'changeSet' ? change.patches : [change]
+    ).flatMap((member) =>
+      member.kind === 'addPopupActionRevision' &&
+      member.target.kind !== 'workflowStart' &&
+      !(member.target.kind === 'tickedRows' && member.status === 'retired') &&
+      member.target.kind !== 'engineAction'
+        ? [member.target.operationId]
+        : [],
+    );
+    if (bound.length) {
+      const granted = await this.#popupGrants(context, active.releaseId, bound);
+      // An action that comes with this very set has no right to hold yet.
+      const made =
+        change.kind === 'changeSet'
+          ? new Set(
+              (
+                (await this.#liveOffers(context, active.revisionId)).definition
+                  .operations ?? []
+              ).map((one) => String(one.operationId)),
+            )
+          : null;
+      if (
+        bound.some(
+          (operationId) =>
+            !granted.has(operationId) && (made?.has(operationId) ?? true),
+        )
+      )
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_POPUP_OPERATION_DENIED',
+          message: 'Your role cannot bind this operation.',
+        };
+    }
     // BUTTON-ACTS-1: applying a stored button never fails for what it does, so
     // that an upgrade goes on; a new one is refused here.
     const engineButton = (member: typeof change) =>
