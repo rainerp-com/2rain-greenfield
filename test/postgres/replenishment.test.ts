@@ -658,7 +658,7 @@ test(
       );
 
       // Current authority: without the posted stock read the List is refused
-      // by that query's name -- never shown as no stock.
+      // in plain words (CLOSED-WORDS-1) -- never shown as no stock.
       await fixture.measure(
         'deny',
         undefined,
@@ -667,7 +667,10 @@ test(
       );
       const denied = await listPage(listUrl(fixture, STOCK, company));
       assert.equal(denied.rows.length, 0);
-      assert.match(denied.html, /data-diagnostic-code="/u);
+      assert.match(
+        denied.html,
+        /role="alert" data-not-yours>.*You may not open Stock by item\. Ask who gives out roles here\./u,
+      );
       const refused = await fixture.app.runtime.entry.run(
         { headers: {} },
         (issued) =>
