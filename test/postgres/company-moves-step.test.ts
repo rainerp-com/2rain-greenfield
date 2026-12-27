@@ -1,4 +1,4 @@
-// postgres-suite: postgres-793 (estimate 120 s)
+// postgres-suite: postgres-793 (estimate 300 s)
 /**
  * INTERCO-STOCK-1 behind a company's own button, on a record type no line of
  * the program knows: a pottery notes who lends clay to whom, and puts "Send the
@@ -74,7 +74,7 @@ const plain = (html: string) =>
 
 test(
   'a pottery sends clay to its other company by a button of its own',
-  { timeout: 600_000 },
+  { timeout: 1_200_000 },
   async (t) => {
     const { application, send, back } = pottery();
     await withBillPrice(

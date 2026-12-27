@@ -1,4 +1,4 @@
-// postgres-suite: postgres-793 (estimate 110 s)
+// postgres-suite: postgres-623 (estimate 110 s)
 /**
  * INTERCO-STOCK-1, the cases the code review asked for: stock closed in the
  * receiver only, an answer that was lost, a movement dated ahead, costs that
