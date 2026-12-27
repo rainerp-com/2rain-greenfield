@@ -6170,9 +6170,19 @@ function popupEditor(
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const choice = (val: string, label: string, selected: boolean) =>
     `<option value="${escapeHtml(val)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-  const fields = o.fields.map((f) => {
-    const source = prior?.inputs.find((i) => i.binding === f.id)?.source;
-    return `<fieldset class="panel"><legend>${escapeHtml(f.label)}</legend><label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
+  const placed = (id: string, at: number) => {
+    const found = prior?.inputs.findIndex((i) => i.binding === id) ?? -1;
+    return found < 0 ? at + 1 : found + 1;
+  };
+  const fields = o.fields.map((f, at) => {
+    const input = prior?.inputs.find((i) => i.binding === f.id);
+    const source = input?.source;
+    // BUTTON-ACTS-1: what an engine's action asks for, in the company's words
+    // and order.
+    const own = o.engine
+      ? `<label>What it is called <input name="words:${escapeHtml(f.id)}" maxlength="80" value="${escapeHtml(input?.label?.text ?? f.label)}"></label><label>Place on the form <input type="number" min="1" max="${String(o.fields.length)}" name="place:${escapeHtml(f.id)}" value="${String(placed(f.id, at))}"></label>`
+      : '';
+    return `<fieldset class="panel"><legend>${escapeHtml(f.label)}</legend>${own}<label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
       f.automatic
         ? choice('constant', 'Fixed text', source?.kind === 'constant') +
           o.sources
@@ -6193,7 +6203,7 @@ function popupEditor(
         : ''
     }</select></label>${f.automatic ? `<label>Fixed text <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}</fieldset>`;
   });
-  return `${pageHeading(o.page + ' · ' + o.label)}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${fields.join('')}<button class="primary-action">Draft button</button>${prior ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
+  return `${pageHeading(o.page + ' · ' + o.label)}${o.engine ? `<p data-engine-action>${escapeHtml(o.engine.does)}</p>` : ''}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${fields.join('')}<button class="primary-action">Draft button</button>${prior ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
 }
 
 function popupSubmission(
@@ -6207,13 +6217,25 @@ function popupSubmission(
   );
   if (!o)
     throw new Error('The action contract changed. Reopen the button editor.');
-  const inputs = o.fields.flatMap(({ id }) => {
+  const place = (id: string, at: number) =>
+    Number(form['place:' + id] ?? at + 1) || at + 1;
+  const ordered = o.fields
+    .map((field, at) => ({ id: field.id, place: place(field.id, at), at }))
+    .sort((a, b) => a.place - b.place || a.at - b.at);
+  const inputs = ordered.flatMap(({ id }) => {
     const source = form['source:' + id];
     if (!source) return [];
-    if (source === 'entry') return [{ binding: id, source }];
+    const label = form['words:' + id]?.trim();
+    if (source === 'entry')
+      return [{ binding: id, source, ...(label && { label }) }];
     return [
       source === 'constant'
-        ? { binding: id, source, value: form['constant:' + id] ?? '' }
+        ? {
+            binding: id,
+            source,
+            value: form['constant:' + id] ?? '',
+            ...(label && { label }),
+          }
         : { binding: id, source: 'record', fieldId: source },
     ];
   });

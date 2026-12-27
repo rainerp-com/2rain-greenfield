@@ -10,7 +10,6 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
-import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -21,6 +20,14 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  StepAsking,
+  StepEngine,
+  StepReading,
+  StepRecord,
+  StepRefused,
+  StepThing,
+} from './step-engines.js';
 import { LINE_COST_OTHER_RECORD, runLineCostMove } from './line-cost-for.js';
 import {
   frozenLineStockBindings,
@@ -58,19 +65,7 @@ interface Standing {
   readonly waiting: number | null;
 }
 
-interface Side {
-  readonly recordId: string;
-  readonly label: string;
-}
-interface LineOf {
-  readonly line: string | null;
-  readonly company: string;
-  readonly record: Side & { readonly entityId: string };
-  readonly partEntity: string;
-  /** Null: the line names none yet. */
-  readonly from: Side | null;
-}
-export type LineCostMoveRefusal =
+type Refusal =
   | 'unavailable'
   | 'notFound'
   | 'notAllowed'
@@ -79,57 +74,63 @@ export type LineCostMoveRefusal =
   | 'already'
   | 'state'
   | 'changed';
-export type LineCostMoveAnswer =
-  | {
-      readonly kind: 'refused';
-      readonly reason: LineCostMoveRefusal;
-      /** The write's own sentence, where it has one. */
-      readonly sentence?: string;
-    }
-  | (LineOf & { readonly kind: 'choose'; readonly choices: readonly Side[] })
-  | (LineOf & {
-      readonly kind: 'preview';
-      readonly to: Side;
-      readonly day: string;
-      readonly cost: readonly Money[] | null;
-      readonly waiting: number;
-      readonly confirmation: {
-        readonly token: string;
-        readonly digest: string;
-      };
-    })
-  | (LineOf & { readonly kind: 'moved'; readonly to: Side });
+const refused = (reason: Refusal, sentence?: string): StepRefused => ({
+  kind: 'refused',
+  reason,
+  ...(sentence !== undefined && { sentence }),
+});
 
 interface Ask {
   readonly entityId: string;
   readonly lineId: string;
-  readonly to: string | null;
-}
-export interface LineCostMoveGateway {
-  preview(view: never, ask: Ask): Promise<LineCostMoveAnswer>;
-  confirm(
-    view: never,
-    ask: Ask & {
-      readonly token: string;
-      readonly digest: string;
-      readonly requestKey: string;
-    },
-  ): Promise<LineCostMoveAnswer>;
 }
 
 /** Everything a yes is given to; names are only how it is told. */
-const agreedDigest = (standing: Standing, ask: Ask) =>
-  canonicalizeAndHash({
-    schema: 'northstar.line-cost-move/v1',
-    entityId: ask.entityId,
-    line: [ask.lineId, standing.revision],
-    record: [standing.host, standing.hostRevision],
-    from: standing.from,
-    to: ask.to,
-    day: standing.day,
-    cost: standing.cost && standing.cost.map((c) => [c.currency, c.amount]),
-    waiting: standing.waiting,
-  }).contentHash;
+const agreedTo = (standing: Standing, ask: Ask) => ({
+  entityId: ask.entityId,
+  line: [ask.lineId, standing.revision],
+  record: [standing.host, standing.hostRevision],
+  from: standing.from,
+  day: standing.day,
+  cost: standing.cost && standing.cost.map((c) => [c.currency, c.amount]),
+  waiting: standing.waiting,
+});
+
+const longDay = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`));
+
+/** What a yes does, every effect in one sentence. */
+export function lineMoveEffects(of: {
+  readonly record: string;
+  readonly from: string | null;
+  readonly to: string;
+  readonly day: string;
+  readonly cost: readonly Money[] | null;
+  readonly waiting: number;
+}): readonly string[] {
+  const { record, from, to, cost, waiting } = of;
+  const money = cost?.map((c) => `${c.currency} ${c.amount}`).join(' and ');
+  const goes =
+    from !== null ? `leaves ${from} and comes to ${to}` : `comes to ${to}`;
+  return [
+    cost === null
+      ? `What its parts have cost ${goes}. The amount is not shown to you.`
+      : money
+        ? `${money}, what its parts have cost so far, ${goes}.`
+        : `Its parts have cost nothing yet. What they cost from now on counts for ${to}.`,
+    ...(waiting
+      ? [
+          `${waiting === 1 ? '1 movement of it is' : `${String(waiting)} movements of it are`} not posted yet. ${waiting === 1 ? 'Its' : 'Their'} cost follows the line.`,
+        ]
+      : []),
+    `It counts from ${longDay(of.day)}. The months before stay as they are.`,
+    `What comes back or costs more later counts for ${to}.`,
+    `Nothing is posted: the cost stays on ${record} in the books. Bills that were made do not change.`,
+  ];
+}
 
 /** Refusals of the write whose own words a person can act on. */
 const SAID: ReadonlySet<string> = new Set([
@@ -144,26 +145,24 @@ const SAID: ReadonlySet<string> = new Set([
 ]);
 
 /** A refusal of the write in this page's words; null raises it. */
-function refusalOf(error: unknown): LineCostMoveAnswer | null {
+function refusalOf(error: unknown): StepRefused | null {
   for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
     if (e instanceof ModuleRuntimeInterpreterError) {
       if (
         e.code === 'MODULE_LINK_SET_CHANGED' ||
         e.code === 'MODULE_REVISION_CONFLICT'
       )
-        return { kind: 'refused', reason: 'changed' };
+        return refused('changed');
       if (e.code === 'MODULE_OPERATION_PRECONDITION_REFUSED')
-        return { kind: 'refused', reason: 'state' };
-      return SAID.has(e.code)
-        ? { kind: 'refused', reason: 'state', sentence: e.message }
-        : null;
+        return refused('state');
+      return SAID.has(e.code) ? refused('state', e.message) : null;
     }
     e = (e as { cause?: unknown }).cause;
   }
   return null;
 }
 
-export function createLineCostMoveGateway(options: {
+export function lineCostMoveEngine(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
@@ -171,7 +170,7 @@ export function createLineCostMoveGateway(options: {
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
-}): LineCostMoveGateway {
+}): StepEngine {
   const { operationGateway, mediation, queryGateway } = options;
 
   /** The action of these lines, and the edit whose right it asks for. */
@@ -215,17 +214,14 @@ export function createLineCostMoveGateway(options: {
       )
     ).rows[0]?.standing ?? null;
 
-  const look = async (view: RequestRuntimeView, ask: Ask) => {
-    const refused = (reason: LineCostMoveRefusal) => ({
-      answer: { kind: 'refused', reason } as LineCostMoveAnswer,
-    });
+  const read = async (
+    view: RequestRuntimeView,
+    ask: Ask,
+    to: string,
+    filled: boolean,
+  ): Promise<StepRefused | StepAsking | StepReading> => {
     const action = actionOf(view, ask.entityId);
-    if (
-      !action ||
-      !UUID.test(ask.lineId) ||
-      (ask.to !== null && !UUID.test(ask.to))
-    )
-      return refused('unavailable');
+    if (!action || (to !== '' && !UUID.test(to))) return refused('unavailable');
     const standing = await withTrustedRequestTransaction(
       options.pool,
       trustedContextForRequestRuntimeView(view),
@@ -244,7 +240,7 @@ export function createLineCostMoveGateway(options: {
       )) !== 'eligible'
     )
       return refused('notAllowed');
-    const record = (
+    const host = (
       await readRecordLabels(
         queryGateway,
         view,
@@ -253,117 +249,167 @@ export function createLineCostMoveGateway(options: {
         standing.company,
       )
     ).get(standing.host)!;
-    if (record === UNOPENABLE_RECORD) return refused('notFound');
+    if (host === UNOPENABLE_RECORD) return refused('notFound');
     if (standing.archived) return refused('archived');
-    const side = (recordId: string): Side => ({
+    const side = (recordId: string): StepRecord => ({
+      entityId: standing.partEntity,
       recordId,
       label: standing.names[recordId] ?? UNOPENABLE_RECORD,
     });
-    const line: LineOf = {
-      line: standing.number,
-      company: standing.company,
-      record: {
-        entityId: standing.hostEntity,
-        recordId: standing.host,
-        label: record,
+    const { from } = standing;
+    const now = from === null ? 'none yet' : side(from);
+    const about = [
+      { label: 'Line', value: standing.number ?? 'without a number' },
+      {
+        label: 'Of',
+        value: {
+          entityId: standing.hostEntity,
+          recordId: standing.host,
+          label: host,
+        },
       },
-      partEntity: standing.partEntity,
-      from: standing.from === null ? null : side(standing.from),
-    };
-    return { action, standing, line, side };
-  };
-
-  const preview = async (
-    view: RequestRuntimeView,
-    ask: Ask,
-  ): Promise<LineCostMoveAnswer> => {
-    const seen = await look(view, ask);
-    if ('answer' in seen) return seen.answer;
-    const { action, standing, line, side } = seen;
+    ];
     // Only the ones of the same job that this person may read by name.
     const may = standing.near.filter((id) => standing.names[id] !== undefined);
-    if (ask.to === null)
+    if (to === '' || !filled) {
+      const choices = may
+        .filter((id) => id !== from)
+        .map((id) => ({ id, label: side(id).label }))
+        .sort((a, b) => a.label.localeCompare(b.label, 'en'));
       return {
-        kind: 'choose',
-        ...line,
-        choices: may
-          .filter((id) => id !== standing.from)
-          .map(side)
-          .sort((a, b) => a.label.localeCompare(b.label, 'en')),
+        kind: 'ask',
+        parts: [
+          {
+            kind: 'facts',
+            rows: [...about, { label: 'Counts for', value: now }],
+          },
+        ],
+        starts: {},
+        choices: { to: choices },
+        hints: choices.length
+          ? []
+          : [
+              'There is no other one that belongs to the same record and that you can open.',
+            ],
+        problem: null,
       };
-    if (ask.to === standing.from) return { kind: 'refused', reason: 'already' };
-    if (!may.includes(ask.to))
-      return { kind: 'refused', reason: 'otherRecord' };
+    }
+    if (to === from) return refused('already');
+    if (!may.includes(to)) return refused('otherRecord');
+    const input = {
+      recordId: ask.lineId,
+      expectedRevision: Number(standing.revision),
+      target: to,
+    };
     return {
-      kind: 'preview',
-      ...line,
-      to: side(ask.to),
-      day: standing.day,
-      cost: standing.cost,
-      waiting: standing.waiting ?? 0,
-      confirmation: {
-        token: mediation.issueOrdinaryGrant(view, action.setBy, {
-          recordId: ask.lineId,
-          expectedRevision: Number(standing.revision),
-          target: ask.to,
-        }),
-        digest: agreedDigest(standing, ask),
+      kind: 'review',
+      parts: [
+        { kind: 'facts', rows: about },
+        {
+          kind: 'changes',
+          rows: [{ label: 'Counts for', now, becomes: side(to) }],
+        },
+        {
+          kind: 'follows',
+          sentences: lineMoveEffects({
+            record: host,
+            from: from === null ? null : side(from).label,
+            to: side(to).label,
+            day: standing.day,
+            cost: standing.cost,
+            waiting: standing.waiting ?? 0,
+          }),
+        },
+      ],
+      // The line, then its record (ADR-0094 point 9).
+      locks: [
+        { entityId: ask.entityId, recordId: ask.lineId },
+        { entityId: standing.hostEntity, recordId: standing.host },
+      ],
+      agreed: agreedTo(standing, ask),
+      proof: () => mediation.issueOrdinaryGrant(view, action.setBy, input),
+      run: async ({ proof, requestKey, stillAgreed }) => {
+        if (proof === null) return refused('unavailable');
+        await mediation.resolveConfirmationGrant(view, proof);
+        try {
+          await runLineCostMove(
+            {
+              entityId: ask.entityId,
+              recordId: ask.lineId,
+              operationId: action.setBy,
+              target: to,
+              agreed: async (client) => {
+                const again = await standingIn(client, view, ask);
+                return again !== null && stillAgreed(agreedTo(again, ask));
+              },
+            },
+            () =>
+              operationGateway.invoke(
+                view,
+                {
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                  operationId: action.setBy,
+                  input,
+                  confirmationGrant: proof,
+                  idempotencyKey: requestKey,
+                },
+                mediation.issueInvocation(view, 'UI', standing.company),
+              ),
+          );
+        } catch (error) {
+          const why = refusalOf(error);
+          if (why) return why;
+          throw error;
+        }
+        return {
+          kind: 'done',
+          says: [
+            `${standing.number === null ? 'The line' : `Line ${standing.number}`} of ${host} counts for ${side(to).label} now.`,
+          ],
+        };
       },
     };
   };
 
   return Object.freeze({
-    preview,
-    async confirm(
+    kind: 'moveLine',
+    /** The action and the edit whose right it asks for; `read` asks the same
+     * again in the company of the line itself. */
+    may: async (view: RequestRuntimeView, thing: StepThing) => {
+      const action = actionOf(view, thing.entityId);
+      return (
+        action !== null &&
+        (await operationGateway.previewTaskEligibility(
+          view,
+          [action.setBy, ...action.edits],
+          thing.company,
+        )) === 'eligible'
+      );
+    },
+    read: (
       view: RequestRuntimeView,
-      ask: Parameters<LineCostMoveGateway['confirm']>[1],
-    ): Promise<LineCostMoveAnswer> {
-      const seen = await look(view, ask);
-      if ('answer' in seen) return seen.answer;
-      const { action, standing, line, side } = seen;
-      const { to } = ask;
-      if (to === null || !UUID.test(ask.requestKey))
-        return { kind: 'refused', reason: 'unavailable' };
-      // A second press finds it done.
-      if (to === standing.from) return { kind: 'refused', reason: 'already' };
-      if (agreedDigest(standing, ask) !== ask.digest)
-        return { kind: 'refused', reason: 'changed' };
-      await mediation.resolveConfirmationGrant(view, ask.token);
-      try {
-        await runLineCostMove(
-          {
-            entityId: ask.entityId,
-            recordId: ask.lineId,
-            operationId: action.setBy,
-            target: to,
-            agreed: async (client) => {
-              const now = await standingIn(client, view, ask);
-              return now !== null && agreedDigest(now, ask) === ask.digest;
-            },
-          },
-          () =>
-            operationGateway.invoke(
-              view,
-              {
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                operationId: action.setBy,
-                input: {
-                  recordId: ask.lineId,
-                  expectedRevision: Number(standing.revision),
-                  target: to,
-                },
-                confirmationGrant: ask.token,
-                idempotencyKey: ask.requestKey,
-              },
-              mediation.issueInvocation(view, 'UI', standing.company),
-            ),
-        );
-      } catch (error) {
-        const refused = refusalOf(error);
-        if (refused) return refused;
-        throw error;
-      }
-      return { kind: 'moved', ...line, to: side(to) };
+      thing: StepThing,
+      answers: Readonly<Record<string, string>>,
+      { filled }: { readonly filled: boolean },
+    ) =>
+      read(
+        view,
+        { entityId: thing.entityId, lineId: thing.recordId! },
+        answers.to ?? '',
+        filled,
+      ),
+    did: async (view: RequestRuntimeView, thing: StepThing) => {
+      const now = await read(
+        view,
+        { entityId: thing.entityId, lineId: thing.recordId! },
+        '',
+        false,
+      );
+      const facts = now.kind === 'ask' ? now.parts[0] : undefined;
+      const counts = facts?.kind === 'facts' ? facts.rows.at(-1)!.value : null;
+      return counts && typeof counts !== 'string'
+        ? [`The line counts for ${counts.label} now.`]
+        : [];
     },
   });
 }

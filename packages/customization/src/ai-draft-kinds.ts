@@ -584,7 +584,7 @@ export const DRAFTER_KINDS = {
       button: PopupCommandSchema,
     }),
     guidance:
-      'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task.',
+      'Add a secondary record button using an offered Task and its input bindings. Use entry to ask the person, constant to supply a fixed value, or record to supply a field ID. Keep all inputs of an existing Task. An option with "does" is an action of an engine: keep all its inputs, in the order the person wants them asked; an input may carry label, the company\'s own words for it; title and yes word its page and its yes; a constant for a choice, a record or a company is what it is called, and asked lets the person still change it. Such a button gives nobody a right.',
   },
   // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
   ...drafterKindEntries(

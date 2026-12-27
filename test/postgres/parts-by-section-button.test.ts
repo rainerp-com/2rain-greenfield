@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { SECTION_STEPS, sectionWorld } from '../helpers/parts-by-section.js';
 import { JOB, PART, SECTION } from '../helpers/proof2-make-build.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
@@ -145,6 +146,12 @@ test('a saved line goes to another section by one button and one yes', (t) =>
         );
         assert.deepEqual(await s.agree(first, rail, await preview(gate)), {
           kind: 'refused',
+          reason: 'otherRecord',
+        });
+        // The yes to one section is no yes to another one.
+        const other = await s.section('Post', p);
+        assert.deepEqual(await s.agree(first, other, await preview(gate)), {
+          kind: 'refused',
           reason: 'changed',
         });
         await stands(frame);
@@ -171,50 +178,42 @@ test('a saved line goes to another section by one button and one yes', (t) =>
     await t.test(
       'the button, the page and the yes, as a person presses them',
       async () => {
-        const html = async (path: string) =>
-          (await fetch(new URL(path, baseUrl), { headers: MANAGER })).text();
+        const { open, post, review: reviewed } = engineHttp(baseUrl, MANAGER);
         const record = await (
           await fetch(w.urlOf(JOB, job.id), { headers: MANAGER })
         ).text();
-        const href = [
-          ...record.matchAll(/data-line-move href="([^"]+)"[^>]*>([^<]+)</gu),
-        ].find((m) => m[1]!.includes(first))!;
-        assert.equal(href[2], 'Change “For section”');
-        const plain = (path: string) => path.replaceAll('&amp;', '&');
-        const choose = await html(plain(href[1]!));
-        assert.match(words(choose), /Line 1 of .*counts for: Sections Frame/u);
-        const to = /data-line-move-choices><li><a href="([^"]+)"/u.exec(
-          choose,
-        )![1]!;
-        const review = await html(plain(to));
-        assert.match(
-          words(review),
-          /CAD 22\.05, what its parts have cost so far, leaves Sections Frame and comes to Sections Gate\. It counts from \d+ \w+ \d{4}\. The months before stay/u,
-        );
-        const form = new URLSearchParams(
-          [...review.matchAll(/name="(lineMove\w+)" value="([^"]+)"/gu)].map(
-            (m) => [m[1]!, m[2]!],
+        // The button stands beside the line, under the name the design has.
+        const [, path, actionId, label] = [
+          ...record.matchAll(
+            /<form method="post" class="step-button" action="([^"]+)"><input type="hidden" name="stepButton" value="([^"]+)"><button[^>]*>([^<]+)</gu,
           ),
+        ].find((m) => m[1]!.includes(first))!;
+        assert.equal(label, 'Change “For section”');
+        const line = path!.replaceAll('&amp;', '&');
+        const choose = await open(line, actionId!);
+        assert.match(words(choose.html), /Counts for Sections Frame/u);
+        assert.match(choose.html, />Sections Gate<\/option>/u);
+        const review = await reviewed(line, actionId!, { to: gate });
+        assert.match(
+          words(review.html),
+          /Counts for Sections Frame Sections Gate.*CAD 22\.05, what its parts have cost so far, leaves Sections Frame and comes to Sections Gate\. It counts from \d+ \w+ \d{4}\. The months before stay/u,
         );
-        const post = (origin: string) =>
-          fetch(new URL(plain(to), baseUrl), {
-            method: 'POST',
-            headers: {
-              ...MANAGER,
-              origin,
-              'content-type': 'application/x-www-form-urlencoded',
-            },
-            body: form.toString(),
-          });
-        assert.equal((await post('https://elsewhere.example')).status, 400);
+        const form = engineForm(review.html, 'review');
+        assert.equal(
+          (await post(line, form, 'https://elsewhere.example')).status,
+          400,
+        );
         await stands(frame);
-        const done = await (await post(new URL(baseUrl).origin)).text();
-        assert.match(words(done), /Line 1 of .* counts for Sections Gate now/u);
+        const done = await post(line, form);
+        assert.match(
+          words(done.html),
+          /Line 1 of .* counts for Sections Gate now/u,
+        );
         await stands(gate);
         assert.deepEqual(await s.parts(SECTION, gate), ['29.40']);
         // Pressed twice: nothing moves again.
         assert.match(
-          words(await (await post(new URL(baseUrl).origin)).text()),
+          words((await post(line, form)).html),
           /stands there already/u,
         );
       },

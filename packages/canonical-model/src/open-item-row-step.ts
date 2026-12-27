@@ -1,5 +1,6 @@
 import { active, rows, target } from './record-fact.js';
-import type { RowStep } from './row-step.js';
+import { askedColumn, type RowStep } from './row-step.js';
+import { STEP_CATALOG } from './step-catalog.js';
 
 /**
  * IMPORT-BOOKS-1: what the open-item engine offers for a new document of its
@@ -71,31 +72,31 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
       (f.fieldType as { readonly kind?: string }).kind === 'textFieldType',
   );
   const steps: RowStep[] = [];
+  const CARRY = STEP_CATALOG.carryIn.onRow!;
   if (item.carryIn && item.side === 'debit')
     steps.push({
       kind: 'carryIn',
       operationId: item.carryIn.operationId,
-      label: 'Bring in as open when the books start',
+      label: CARRY.label,
       posts: true,
-      asks: [
-        {
-          name: 'number',
-          column: 'asked.number',
-          label: 'Number',
-          kind: 'textFieldType',
-          maximumLength: 120,
-          fills: named ? [nameId] : [],
-          keptIn: item.numberFieldId,
-        },
-        {
-          name: 'outstanding',
-          column: 'asked.outstanding',
-          label: 'Amount left',
-          kind: 'moneyFieldType',
-          currencyFieldId: item.currencyFieldId,
-          fills: item.amountFieldId ? [item.amountFieldId] : [],
-        },
-      ],
+      asks: CARRY.asks.map((ask) => ({
+        name: ask.id,
+        column: askedColumn(ask.id),
+        label: ask.label,
+        kind:
+          ask.type === 'amount'
+            ? ('moneyFieldType' as const)
+            : ('textFieldType' as const),
+        ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
+        // The old number is its name too, and what is left its whole amount.
+        ...(ask.type === 'amount'
+          ? {
+              currencyFieldId: item.currencyFieldId,
+              fills: item.amountFieldId ? [item.amountFieldId] : [],
+              keptIn: item.totalFieldId,
+            }
+          : { fills: named ? [nameId] : [], keptIn: item.numberFieldId }),
+      })),
       constants: { mode: 'create' },
       needs,
       writes: [
@@ -115,7 +116,7 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
     steps.push({
       kind: 'issueBill',
       operationId: item.issue.operationId,
-      label: 'Issue it',
+      label: STEP_CATALOG.issueBill.onRow!.label,
       posts: true,
       reviewed: true,
       asks: [],

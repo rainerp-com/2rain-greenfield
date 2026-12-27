@@ -17,7 +17,7 @@ import {
   costPlanHosts,
   costPlanSentences,
 } from '../../packages/customization/src/apply/declare-cost-plan.js';
-import { lineMoveEffects } from '../../apps/web/src/line-cost-move.js';
+import { lineMoveEffects } from '../../packages/postgres-provider/src/line-cost-move.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   applyCustomizationPatches,
@@ -71,7 +71,28 @@ test('what a line names collects costs from then on; nothing else changes', () =
     void [_costs, _operations];
     return others;
   };
-  assert.deepEqual(rest(withIt), rest(without));
+  // The button of its act is written into the design of the line's page.
+  const { surfaces, ...others } = rest(withIt) as { surfaces: Row[] };
+  const { surfaces: before, ...same } = rest(without) as { surfaces: Row[] };
+  assert.deepEqual(others, same);
+  const button = surfaces.find((one) => one.popupActions)!;
+  assert.equal(
+    button.surfaceId,
+    'northstar.app:surface.custom_jobs_lines_detail',
+  );
+  assert.deepEqual(
+    surfaces.map(({ popupActions, ...page }) => {
+      if (popupActions)
+        assert.deepEqual(
+          (popupActions as { label: { text: string }; target: Row }[]).map(
+            ({ label, target }) => [label.text, target.action, target.place],
+          ),
+          [['Change “For section”', 'moveLine', 'line']],
+        );
+      return page;
+    }),
+    before,
+  );
 });
 
 test('the approver reads that nothing is posted, and nothing more later', () => {
@@ -329,20 +350,14 @@ test('the assistant is never offered it', () => {
 });
 
 test('the yes names both sections, the day and what moves', () => {
-  const side = (label: string) => ({ recordId: label, label });
   const told = (more: object) =>
     lineMoveEffects({
-      kind: 'preview',
-      line: '1',
-      company: 'c',
-      record: { entityId: 'e', ...side('W-1') },
-      partEntity: 'p',
-      from: side('Frame'),
-      to: side('Gate'),
+      record: 'W-1',
+      from: 'Frame',
+      to: 'Gate',
       day: '2026-06-03',
       cost: [{ currency: 'CAD', amount: '21.75' }],
       waiting: 0,
-      confirmation: { token: 't', digest: 'd' },
       ...more,
     });
   assert.deepEqual(told({}).slice(0, 2), [

@@ -1,0 +1,81 @@
+/**
+ * BUTTON-ACTS-1: what the approver reads of a button that starts an engine's
+ * action. All of it comes from the entry of the catalogue and from the button;
+ * nothing here knows an engine.
+ */
+import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
+import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import {
+  flatAsks,
+  stepAskId,
+} from '../../canonical-model/src/popup-actions.js';
+import { buttonEntry } from '../../canonical-model/src/step-catalog.js';
+
+type Row = Readonly<Record<string, unknown>>;
+
+const PLACES: Readonly<Record<string, string>> = {
+  record: 'It stands on the page and acts on the record shown.',
+  line: 'It stands on the page of a line and beside each line of its record, and acts on that line.',
+  row: 'It stands beside each row and acts on that row.',
+  list: 'It stands above the list and acts on its records.',
+};
+
+export function engineButtonSentences(
+  definition: LayoutDefinition,
+  revision: PopupRevision,
+): string[] {
+  const { target, words } = revision;
+  if (target.kind !== 'engineAction') return [];
+  const entry = buttonEntry(target.action);
+  if (!entry) return [];
+  const { button } = entry;
+  const asked = new Map(
+    flatAsks(button.asks).map(({ path, ask }) => [
+      stepAskId(revision.surface, ...path),
+      ask.label,
+    ]),
+  );
+  const rights = target.operationIds.map((operationId) => {
+    const permissionId = (
+      definition.operations?.find((one) => one.operationId === operationId)
+        ?.permission as Row | undefined
+    )?.targetId;
+    const permission = (
+      (definition as { permissions?: readonly Row[] }).permissions ?? []
+    ).find((one) => one.permissionId === permissionId);
+    return `“${String(permission?.label ?? permissionId ?? operationId)}”`;
+  });
+  const asks = revision.inputs.map(({ binding, source, label, asked: may }) => {
+    const name = `“${label?.text ?? asked.get(binding) ?? binding}”`;
+    const value =
+      source.kind === 'constant'
+        ? `“${source.value}”`
+        : source.kind === 'recordField'
+          ? `“${String(
+              definition.fields.find((f) => f.fieldId === source.fieldId)
+                ?.label ?? source.fieldId,
+            )}” of the record`
+          : null;
+    return value === null
+      ? name
+      : may
+        ? `${name}, starting with ${value}`
+        : `${name} is always ${value}`;
+  });
+  const undo =
+    typeof button.undo === 'string'
+      ? button.undo
+      : button.undo.entry === entry.kind
+        ? 'It is put right by the same button.'
+        : `It is undone by “${buttonEntry(button.undo.entry)?.button.label ?? button.undo.entry}”.`;
+  return [
+    `${button.does} ${PLACES[target.place] ?? ''}`.trim(),
+    ...(words?.title ? [`Its page is headed “${words.title.text}”.`] : []),
+    ...(words?.yes ? [`The yes reads “${words.yes.text}”.`] : []),
+    asks.length
+      ? `It asks for: ${asks.join('; ')}.`
+      : 'It asks for nothing more.',
+    `Before the yes the person reads ${button.reads.join(', ')}. ${button.again} ${undo}`,
+    `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
+  ];
+}

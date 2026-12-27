@@ -10,6 +10,7 @@ import {
 import type { SingleCustomizationPatch } from '../patch.js';
 import { collectCosts } from './ledger-cost-object.js';
 import { relationLabels } from '../relation-labels.js';
+import { placeEngineButtons } from './engine-buttons.js';
 import {
   type Json,
   type Outcome,
@@ -302,6 +303,10 @@ export function applyCostPlan(
     };
   });
   authored.operations = mover ? [...next, mover] : next;
+  if (mover)
+    placeEngineButtons(authored, lines, [
+      { action: 'moveLine', label: String(mover.label) },
+    ]);
   return null;
 }
 
