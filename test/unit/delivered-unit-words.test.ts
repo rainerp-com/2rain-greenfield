@@ -12,7 +12,8 @@ import {
   STOCK_UNSEEN,
   type LinkedStepNames,
 } from '../../apps/web/src/linked-step-review.js';
-import { stepUndoHtml } from '../../apps/web/src/surface-composition.js';
+import { undoAnswer } from '../../apps/web/src/engine-answers/presses.js';
+import { drawnByDefault } from '../helpers/record-part-pages.js';
 import type { LinkedStepReviewLine } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 const id = (n: number) =>
@@ -137,11 +138,13 @@ test('why it cannot leave: its state and who has it there, or the right that is 
 });
 
 test('how to undo it names the record, what Return does there, and that this one stays', () => {
-  const html = stepUndoHtml([
-    {
-      action: 'Delivered',
-      posted: [{ kind: 'handedOver', type: 'Visit', name: 'Order A' }],
-    },
+  const html = drawnByDefault([
+    undoAnswer([
+      {
+        action: 'Delivered',
+        posted: [{ kind: 'handedOver', type: 'Visit', name: 'Order A' }],
+      },
+    ])!,
   ]);
   assert.match(
     html,

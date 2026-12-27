@@ -11210,46 +11210,6 @@ export function stepFiguresHtml(
     .join('');
 }
 
-/**
- * STEPS-2: a finished record says how what its action posted is undone: each
- * step by its own button, the last one first, which is the order the engines
- * allow. Only an action of the owner’s own takes a whole list back at once
- * (LOST-UNIT-1B), and it is named first. It goes by what the press really
- * posted and what of it still stands (`readStepPostings`), never by the stage.
- */
-export function stepUndoHtml(
-  postings: readonly {
-    readonly action: string;
-    /** The action that takes all of it back. */
-    readonly takenBackBy?: string | undefined;
-    /** In the order they were posted, each named as this person may see it. */
-    readonly posted: readonly {
-      readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
-      readonly type: string;
-      readonly name: string | null;
-    }[];
-  }[],
-): string {
-  if (!postings.length) return '';
-  const told = postings.map(({ action, posted, takenBackBy }) => {
-    const undo = posted.toReversed().map(({ kind, type, name }) => {
-      const what = name
-        ? `${type} ${name}`
-        : `${type.toLowerCase()} you cannot see`;
-      // DELIVER-UNIT-1: a booking is undone on the booking, and its stock with it.
-      if (kind === 'handedOver')
-        return `Press Return on the ${what}: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record. This record stays as it is.`;
-      if (kind === 'returned')
-        return `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`;
-      return kind === 'issued'
-        ? `Void the ${what}, on its own page, or credit it.`
-        : `Put the parts back that are still out, from the ${what}.`;
-    });
-    return `<p>${h(`“${action}” also posted. ${takenBackBy ? `“${takenBackBy}” takes all of it back at once. By hand it goes` : 'No button undoes all of it at once. Undo it'} step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
-  });
-  return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
-}
-
 /** How many records and lines of a draft the review shows. */
 const DRAFT_RECORDS = 5;
 const DRAFT_LINES = 60;

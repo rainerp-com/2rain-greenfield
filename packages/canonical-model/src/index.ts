@@ -233,6 +233,7 @@ export * from './charge-source.js';
 export * from './time-entries-source.js';
 export * from './stock-facts-source.js';
 export * from './paper-facts-source.js';
+export * from './pressed-facts-source.js';
 export * from './booking-facts-source.js';
 export * from './workflow-schedule.js';
 export * from './calendar-recurrence.js';

@@ -2,11 +2,12 @@
  * MONEY-ASKS-1: which releases say what a record is worth, and what a void may
  * say. The figures themselves are proved on PostgreSQL (`money-asks`).
  */
+import { notBilledAnswer } from '../../apps/web/src/engine-answers/voids.js';
+import { drawnByDefault } from '../helpers/record-part-pages.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  letGoPanel,
   voidDueHtml,
   voidQuestionHtml,
   voidSaidPanel,
@@ -303,15 +304,12 @@ test('the page: each line, their sum, and whoever may not read them is told so',
     said,
   };
   assert.match(
-    visibleText(letGoPanel([one], () => null)),
+    visibleText(drawnByDefault([notBilledAnswer([one])!])),
     /CAD 182\.00 on B-1\s*\. Voided by Anna on 2026-03-03: A favour/u,
   );
-  assert.equal(
-    letGoPanel([], () => null),
-    '',
-  );
+  assert.equal(notBilledAnswer([]), null);
   assert.match(
-    visibleText(letGoPanel(null, () => null)),
+    visibleText(drawnByDefault([notBilledAnswer(null)!])),
     /cannot be shown to you/u,
   );
 });

@@ -4,6 +4,10 @@
  */
 import { renderKnownPart } from '../../apps/web/src/component-registry.js';
 import '../../apps/web/src/engine-answers/index.js';
+import { linkedStepsAnswer } from '../../apps/web/src/engine-answers/presses.js';
+import { recordTypeLabel } from '../../apps/web/src/surface-composition.js';
+import type { SurfaceRuntimeGateways } from '../../apps/web/src/surface-runtime.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   answersOfRecord,
   type EngineRecordAt,
@@ -100,3 +104,26 @@ export const drawnFrom = async (
       new Set([source]),
     ),
   );
+
+/** What presses of other records did on this one, as its page says it. */
+export async function linkedStepsHtml(
+  view: RequestRuntimeView,
+  entityId: string,
+  recordId: string,
+  company: string,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'operationGateway'>,
+): Promise<string> {
+  const answer = await linkedStepsAnswer({
+    view,
+    record: { entityId, recordId },
+    company,
+    gateways,
+    names: {
+      own: 'Record',
+      type: (id) => recordTypeLabel(view, id),
+      link: () => undefined,
+      title: () => 'Record',
+    },
+  });
+  return answer ? drawnByDefault([answer]) : '';
+}

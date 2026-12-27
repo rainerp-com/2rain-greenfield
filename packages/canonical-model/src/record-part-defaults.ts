@@ -72,6 +72,34 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     ['said'],
   ),
   part(
+    'top, every page',
+    'Held above the price',
+    'voids/held_above',
+    'sentence',
+    ['said'],
+  ),
+  part('top, every page', 'Billed again', 'voids/billed_again', 'sentence', [
+    'said',
+  ]),
+  part('top, every page', 'Not to be billed', 'voids/not_billed', 'sentence', [
+    'amount',
+    'document',
+    'said',
+  ]),
+  part('top, every page', 'Linked steps', 'presses/linked_steps', 'sentence', [
+    'said',
+  ]),
+  part('top, every page', 'How to undo it', 'presses/how_to_undo', 'sentence', [
+    'said',
+  ]),
+  part(
+    'top, every page',
+    'Journals still to be reversed',
+    'journals/to_reverse',
+    'sentence',
+    ['journal', 'said'],
+  ),
+  part(
     'body',
     'Due before this booking ends',
     'due/before_booking_ends',
