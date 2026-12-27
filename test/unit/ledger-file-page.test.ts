@@ -3,6 +3,7 @@
  * one file, and what is said where there is none. Everything is invented.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -151,5 +152,14 @@ test('why there is no file, and the way out', () => {
   assert.equal(
     said.sentence,
     'This period has 61,204 lines, and one file holds at most 50,000. Nothing was left out: no file was made. Choose a shorter period: 2026-01-01 to 2026-03-14 fits.',
+  );
+});
+
+test('files are offered in the local demo and not in the real sign-in', () => {
+  const source = (name: string) => readFileSync(`apps/api/src/${name}`, 'utf8');
+  assert.doesNotMatch(source('pilot-composition-root.ts'), /ledgerFiles/u);
+  assert.match(
+    source('composition-root.ts'),
+    /identityMode === 'LOCAL_DEMO' && \{\s*ledgerFiles: runtime\.ledgerFiles,\s*\}/u,
   );
 });

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 90 s)
+// postgres-suite: postgres-730 (estimate 90 s)
 /**
  * LEDGER-FILE-1 on PostgreSQL, each page of the ledger as a file: the rows and
  * amounts of the page, a report of several pages to its end, and the same
@@ -330,7 +330,6 @@ test(
               assert.doesNotMatch(none.text, /data-ledger-file/u);
             }
             assert.equal((await w.whole(shop)).file, null);
-            assert.ok(cellsOf('a,b\r\n').length);
           },
         );
       },

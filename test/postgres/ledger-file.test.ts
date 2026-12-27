@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 90 s)
+// postgres-suite: postgres-730 (estimate 90 s)
 /**
  * LEDGER-FILE-1 on PostgreSQL, the whole ledger as one file. The rental
  * company's cash: 105.00 at the start, 7.00 in, 112.00 at the end. A month of
@@ -436,11 +436,11 @@ test(
             Object.assign(plain, { whole: real });
           }
           // The same found by the reader itself: a line is lost on its way.
-          const {
-            rows: [{ text }],
-          } = (await w.pool.query<{ text: string }>(
-            "SELECT pg_get_functiondef('platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,jsonb,integer)'::regprocedure) AS text",
-          )) as { rows: [{ text: string }] };
+          const text = (
+            await w.pool.query<{ text: string }>(
+              "SELECT pg_get_functiondef('platform.ledger_file_lines(uuid,uuid,bigint,text,date,date,text,jsonb,integer)'::regprocedure) AS text",
+            )
+          ).rows[0]!.text;
           const planted = text.replace(
             'AND (seek IS NULL OR',
             'AND x.entry_number <> 9 AND (seek IS NULL OR',

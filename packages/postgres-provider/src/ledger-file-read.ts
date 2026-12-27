@@ -305,8 +305,7 @@ function documentNames(
         });
         if (answer.outcome === 'exact')
           for (const row of answer.records)
-            if (!row.archived)
-              known.set(`${type} ${row.recordId}`, named(type, row));
+            known.set(`${type} ${row.recordId}`, named(type, row));
       };
       const ids = [...records];
       if (query.queryType === 'get')

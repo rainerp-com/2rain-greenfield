@@ -276,6 +276,7 @@ const suiteDefinitions = [
       'test/unit/learn-guide.test.ts',
       'test/unit/learn-tour.test.ts',
       'test/unit/ledger-dimensions.test.ts',
+      'test/unit/ledger-file-page.test.ts',
       'test/unit/ledger-posting-coverage.test.ts',
       'test/unit/ledger-report.test.ts',
       'test/unit/ledger-result-read.test.ts',
