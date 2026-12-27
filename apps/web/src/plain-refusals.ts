@@ -245,7 +245,13 @@ export function plainRefusalSentence(error: unknown): string | null {
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'LINE_STOCK_PARTS_OUT' ||
       // PARTS-BY-SECTION-1: names the line and two kinds of record, no figure.
-      code === 'LINE_COST_OTHER_RECORD')
+      code === 'LINE_COST_OTHER_RECORD' ||
+      // LINES-FOLLOW-1: fixed sentences of an item that is chosen later, and
+      // of a line another person made.
+      code === 'MODULE_LINK_SET_LINE' ||
+      code === 'MODULE_LINK_SET_STATE' ||
+      code === 'MODULE_LINK_SET_TARGET_UNAVAILABLE' ||
+      code === 'MODULE_NOT_OWN_LINE')
   )
     return message;
   // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.

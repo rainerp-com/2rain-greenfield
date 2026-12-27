@@ -536,6 +536,9 @@ export interface HeldInPart {
   /** What of it nobody holds for the line. */
   readonly open: string;
 }
+/** LINES-FOLLOW-1: a line in words alone, by its name (`Line 2 'a seal'`). */
+export const withoutItemSentence = (line: string): string =>
+  `${line}: choose its item first. Until then nothing is held or taken for it, and no bill takes it.`;
 export const heldInPartSentence = (line: HeldInPart): string => {
   const count = (quantity: string) =>
     `${quantity}${line.unit ? ` ${line.unit}` : ''}`;

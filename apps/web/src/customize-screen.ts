@@ -490,9 +490,15 @@ interface CustomizationTargets {
   }[];
   readonly permissionRoleKeys?: readonly string[];
   readonly permissionRoleLabels?: Readonly<Record<string, string>>;
+  /** LINES-FOLLOW-1: line tables, by the action that edits them. */
+  readonly ownLineActions?: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
   readonly permissionRestrictions?: readonly {
     operationId: string;
     roleKey: string;
+    readonly own?: true | undefined;
   }[];
   readonly permissionActions?: readonly {
     readonly id: string;
@@ -4423,10 +4429,13 @@ function permissionForm(targets: CustomizationTargets): string {
     )
     .join('');
   const existing = (targets.permissionRestrictions ?? [])
-    .map(({ operationId, roleKey }) => {
-      const action =
-        targets.permissionActions?.find(({ id }) => id === operationId)
-          ?.label ?? operationId;
+    .map(({ operationId, roleKey, own }) => {
+      const lines =
+        own && targets.ownLineActions?.find(({ id }) => id === operationId);
+      const action = lines
+        ? `Only its own lines of ${lines.label}`
+        : (targets.permissionActions?.find(({ id }) => id === operationId)
+            ?.label ?? operationId);
       const role = roleLabel(roleKey);
       return `<li>${escapeHtml(action)} for ${escapeHtml(role)} ${button(
         'draft',
@@ -4439,7 +4448,12 @@ function permissionForm(targets: CustomizationTargets): string {
       )}</li>`;
     })
     .join('');
-  return `<form method="post" data-customize-form="narrowPermission"><fieldset class="panel"><legend>Restrict an action for a role</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="narrowPermission"><label for="restriction-role">Role</label> <select id="restriction-role" name="roleKey" required><option value="">Choose a role</option>${roles}</select><label for="restriction-operation">Action</label> <select id="restriction-operation" name="operation" required><option value="">Choose an action</option>${actions}</select><p>A person can still use the action if one of their other roles grants it.</p><p><button class="primary-action">Draft permission restriction</button></p></fieldset></form>${existing ? `<h4>Current action restrictions</h4><ul>${existing}</ul>` : ''}`;
+  // LINES-FOLLOW-1: one choice for every way to touch a line.
+  const tables = targets.ownLineActions ?? [];
+  const ownLines = tables.length
+    ? `<form method="post" data-customize-form="ownLines"><fieldset class="panel"><legend>Let a role change only the lines it made itself</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="narrowPermission"><input type="hidden" name="own" value="1"><label for="own-lines-role">Role</label> <select id="own-lines-role" name="roleKey" required><option value="">Choose a role</option>${roles}</select><label for="own-lines-operation">Lines</label> <select id="own-lines-operation" name="operation" required><option value="">Choose lines</option>${tables.map(({ id, label }) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select><p>The role adds lines as before. It changes, removes, brings back and moves only a line it made itself, and chooses the item only on such a line. This gives the role no right it does not have.</p><p>Another role lifts it: a person who has a second role with these rights, in the company of the record, may change every line there.</p><p><button class="primary-action">Draft this limit</button></p></fieldset></form>`
+    : '';
+  return `<form method="post" data-customize-form="narrowPermission"><fieldset class="panel"><legend>Restrict an action for a role</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="narrowPermission"><label for="restriction-role">Role</label> <select id="restriction-role" name="roleKey" required><option value="">Choose a role</option>${roles}</select><label for="restriction-operation">Action</label> <select id="restriction-operation" name="operation" required><option value="">Choose an action</option>${actions}</select><p>A person can still use the action if one of their other roles grants it.</p><p><button class="primary-action">Draft permission restriction</button></p></fieldset></form>${ownLines}${existing ? `<h4>Current action restrictions</h4><ul>${existing}</ul>` : ''}`;
 }
 
 function metricPicker(targets: CustomizationTargets): string {
@@ -4850,6 +4864,8 @@ export function patchFromForm(
         kind: form.kind,
         roleKey: form.roleKey,
         target: { kind: 'operation', id: form.operation },
+        ...(form.kind === 'narrowPermission' &&
+          form.own === '1' && { own: true }),
       };
     case 'addMetricCard':
       return {
@@ -8413,7 +8429,37 @@ export function lineStockEditForms(
       const waits = t.waits
         ? `<input type="hidden" name="shown_waits_from" value="${escapeHtml(t.waits.from ?? '')}"><label>Its lines wait for stock from this step on <select name="waits_from"><option value="">Only where a move holds stock</option>${t.waits.steps.map((step) => `<option value="${escapeHtml(step)}"${step === t.waits!.from ? ' selected' : ''}>${escapeHtml(step)}</option>`).join('')}</select></label><p>Goods that come in for nobody are then held for the line that was made first. Leave it as it is where a first step is an offer: an offer takes no stock.</p>`
         : '';
-      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
+      // LINES-FOLLOW-1: three answers about a line that changes later.
+      const follow = Object.values(t.mayFollow).includes(true)
+        ? `<fieldset><legend>When a line is changed later</legend><input type="hidden" name="follow_shown" value="1">${(
+            [
+              [
+                'held',
+                'Its held stock follows it: lowered, the rest is free; raised, more is held as far as it is free',
+              ],
+              [
+                'putBack',
+                'Lowered below what was taken, the page asks what goes back and where, and one yes does both',
+              ],
+              [
+                'help',
+                'Lines of the same record help each other before anybody else gets the stock',
+              ],
+            ] as const
+          )
+            .map(([key, words]) =>
+              t.mayFollow[key] || t.follow[key]
+                ? `${t.follow[key] ? `<input type="hidden" name="shown_follow:${key}" value="1">` : ''}<label><input type="checkbox" name="follow:${key}" value="1"${t.follow[key] ? ' checked' : ''}> ${escapeHtml(words)}</label>`
+                : '',
+            )
+            .join('')}</fieldset>`
+        : '';
+      const later = `<fieldset><legend>Lines without an item</legend>${
+        t.itemLater === null
+          ? '<label><input type="checkbox" name="item_later" value="1"> A line may be written in words alone, and its item chosen later. This is not taken back.</label>'
+          : `<p>A line may be written in words alone (“${escapeHtml(t.itemLater)}”), and its item chosen later.</p>`
+      }</fieldset>`;
+      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}${follow}${later}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
     })
     .join('');
 }
@@ -8442,6 +8488,14 @@ export function lineStockEditSubmission(
           key.startsWith(prefix) && ['1', 'on'].includes(String(form[key])),
       )
       .map((key) => key.slice(prefix.length));
+  const followTicks = (prefix: string) => {
+    const keys = ticked(prefix);
+    return {
+      held: keys.includes('held'),
+      putBack: keys.includes('putBack'),
+      help: keys.includes('help'),
+    };
+  };
   const takeIn = ticked('take_in:');
   const takeShown = form.take_shown === '1';
   return {
@@ -8454,6 +8508,11 @@ export function lineStockEditSubmission(
       waitsFrom: form.waits_from || null,
       shownWaitsFrom: String(form.shown_waits_from ?? '') || null,
     }),
+    ...(form.follow_shown === '1' && {
+      linesFollow: followTicks('follow:'),
+      shownLinesFollow: followTicks('shown_follow:'),
+    }),
+    ...(form.item_later === '1' && { itemLater: true }),
     ...(form.before_shown === '1' && {
       beforeApproval: {
         take: ticked('take_early:'),

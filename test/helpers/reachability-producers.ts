@@ -439,6 +439,7 @@ export const reachabilityProducers = [
     'test/unit/kind-count.test.ts',
     'test/unit/passing-cause.test.ts',
     'test/unit/declare-clock-start-customize.test.ts',
+    'test/unit/lines-follow.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

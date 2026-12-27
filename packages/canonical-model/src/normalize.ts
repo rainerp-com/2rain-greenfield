@@ -1,3 +1,4 @@
+import { linesEditedBy } from './own-lines.js';
 import {
   bindOpenItemDetail,
   openItemDetailQueryId,
@@ -1124,8 +1125,22 @@ function normalizeParsed(
         .map((operation) => operation.operationId),
     );
     const seen = new Set<string>();
-    for (const { operationId, roleKey } of normalized.operationRoleNarrowings) {
+    for (const {
+      operationId,
+      roleKey,
+      own,
+    } of normalized.operationRoleNarrowings) {
       const key = `${operationId}/${roleKey}`;
+      if (own && linesEditedBy(normalized, operationId) === null)
+        throw new CanonicalModelError([
+          diagnostic(
+            'CANON_SCHEMA_INVALID',
+            '$.operationRoleNarrowings',
+            'a role is held to its own lines on the action that edits them',
+            'name the action that edits the lines of a table',
+            operationId,
+          ),
+        ]);
       if (!active.has(operationId) || seen.has(key)) {
         throw new CanonicalModelError([
           diagnostic(

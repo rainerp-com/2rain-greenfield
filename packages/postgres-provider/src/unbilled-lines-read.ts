@@ -73,6 +73,11 @@ import {
   readRecord,
 } from './record-invoiced-read.js';
 import { withTrustedRequestCheck } from './request-context.js';
+import {
+  itemLaterOf,
+  linesWithoutItem,
+  lineWithoutItemName,
+} from './line-item-later.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 
 interface RecordKey {
@@ -435,7 +440,10 @@ export interface ReadyLine {
   readonly customer: string | null;
   /** The instant it came into the stages that mean done, where it is known. */
   readonly since: string | null;
-  readonly amount: string;
+  /** Null: only lines whose item is not chosen are left. */
+  readonly amount: string | null;
+  /** LINES-FOLLOW-1: the lines no bill takes before their item is chosen. */
+  readonly unchosen?: readonly string[];
 }
 export type ReadyLines =
   | { readonly status: 'withheld' }
@@ -546,6 +554,25 @@ async function unbilledTaken(
     (unit) => !held.has(unit.id) && decimalUnits(unit.out) > 0n,
   );
 }
+
+const withoutItem = (
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  company: string,
+  lineEntityId: string,
+  recordId: string,
+) =>
+  withModuleRuntimeRole(client, () =>
+    linesWithoutItem(
+      client,
+      storage,
+      view.projections.operation.payload,
+      lineEntityId,
+      company,
+      recordId,
+    ),
+  );
 
 /** Their amount at the prices this person may read. */
 function openTaken(
@@ -762,6 +789,52 @@ export function unbilledLinesRead(
       button: DocumentGenerationDeclaration,
       recordId: string,
     ): Promise<UnbilledLines> {
+      const left = await this.billable(view, company, button, recordId);
+      const { target, sourceEntityId } = button;
+      if (
+        left.status === 'withheld' ||
+        target.kind !== 'bill' ||
+        target.lines.kind === 'time'
+      )
+        return left;
+      // LINES-FOLLOW-1: a line without its item is in no amount, and is named.
+      const lineEntityId = target.lines.relationId
+        .replace(':relation.', ':entity.')
+        .replace(/_parent$/u, '');
+      try {
+        if (!itemLaterOf(view.projections.operation.payload, lineEntityId))
+          return left;
+        if (
+          !(await mayRead(view, company, [
+            getOf(sourceEntityId),
+            listOf(lineEntityId),
+          ]))
+        )
+          return { status: 'withheld' };
+        const unchosen = (
+          await reading(view, (client, storage) =>
+            withoutItem(client, view, storage, company, lineEntityId, recordId),
+          )
+        ).map(lineWithoutItemName);
+        return unchosen.length
+          ? {
+              status: 'open',
+              amount: left.status === 'open' ? left.amount : null,
+              unchosen,
+            }
+          : left;
+      } catch {
+        return { status: 'withheld' };
+      }
+    },
+
+    /** The amount alone; `lines` says what it leaves out. */
+    async billable(
+      view: RequestRuntimeView,
+      company: string,
+      button: DocumentGenerationDeclaration,
+      recordId: string,
+    ): Promise<UnbilledLines> {
       try {
         const { target, sourceEntityId } = button;
         if (target.kind !== 'bill') return { status: 'withheld' };
@@ -867,8 +940,26 @@ export function unbilledLinesRead(
             .map((row) => row.sources[0]!.recordId),
         );
         // The press skips a blank or zero line and refuses a negative one.
+        const unchosen = new Set(
+          (itemLaterOf(view.projections.operation.payload, lineEntityId)
+            ? await reading(view, (client, storage) =>
+                withoutItem(
+                  client,
+                  view,
+                  storage,
+                  company,
+                  lineEntityId,
+                  recordId,
+                ),
+              )
+            : []
+          ).map(({ id }) => id),
+        );
         const open = lines
-          .filter((line) => !billed.has(line.recordId))
+          .filter(
+            (line) =>
+              !billed.has(line.recordId) && !unchosen.has(line.recordId),
+          )
           .map((line) => decimalUnits(cell(line, amountFieldId) ?? '0'))
           .filter((units) => units > 0n);
         if (!open.length) return { status: 'none' };
@@ -956,7 +1047,12 @@ export function unbilledLinesRead(
         const left = await this.lines(view, company, button, one.recordId);
         if (left.status === 'withheld') unread += 1;
         return left.status === 'open'
-          ? { record, amount: left.amount, ...one }
+          ? {
+              record,
+              amount: left.amount,
+              ...(left.unchosen && { unchosen: left.unchosen }),
+              ...one,
+            }
           : null;
       });
       const names = await readRecordLabels(
@@ -968,11 +1064,12 @@ export function unbilledLinesRead(
       );
       return {
         status: 'read',
-        rows: rows.map(({ record, amount, since, customer }) => ({
+        rows: rows.map(({ record, amount, unchosen, since, customer }) => ({
           record,
           customer: (customer && names.get(customer)) || null,
           since,
           amount,
+          ...(unchosen && { unchosen }),
         })),
         zone,
         unread,

@@ -287,6 +287,12 @@ import {
   type PairedPress,
 } from './paired-press.js';
 import {
+  putBackOperations,
+  type LinePutBackAsk,
+  type LinePutBackChoice,
+  type LinePutBackPlan,
+} from './line-put-back.js';
+import {
   CompanyRuleStop,
   entriesOfList,
   ruledSteps,
@@ -339,6 +345,8 @@ interface RegisteredOperationDefinitionBase {
   readonly importProvisional?: readonly (readonly string[])[];
   readonly confirmation: 'humanRequired' | 'none';
   readonly excludedRoleKeys?: readonly string[];
+  /** LINES-FOLLOW-1: the roles that act only on a line they made. */
+  readonly ownRoleKeys?: readonly string[];
   readonly infrastructure?: {
     readonly archiveRepresentation: 'nullableArchivedAt';
     readonly optimisticRevision: 'compareAndIncrement';
@@ -971,6 +979,21 @@ export interface SemanticOperationExecutor {
     readonly named: boolean;
     readonly open?: { readonly idempotencyKey: string };
   }): Promise<PairedPress | 'done' | null>;
+  /** LINES-FOLLOW-1: what goes back when this write lowers a line below what
+   * is out, or null. `open`: inside the press's own unit of work, everything
+   * the returns and the line touch is locked first. */
+  readLinePutBack?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredOperationDefinition;
+    readonly input: Readonly<Record<string, unknown>>;
+    /** The company the page is about, or null; the line's own one decides. */
+    readonly company: string | null;
+    /** Whether the person may prepare and confirm a return there, too. */
+    readonly mayPutBack: (company: string) => Promise<boolean>;
+    readonly chosen?: LinePutBackChoice;
+    readonly open?: { readonly idempotencyKey: string };
+  }): Promise<LinePutBackPlan | 'done' | null>;
   /** STEPS-1 (c): what the engine action pressed under this key just drafted. */
   readStepDraft?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1947,6 +1970,9 @@ export interface TrustedSemanticOperationInvocation {
   /** RECORD-FOLLOWS-1: a digest of what the person read this press does to
    * the records that follow. It opens nothing: the press compares it. */
   readonly follows?: string;
+  /** LINES-FOLLOW-1: what the person chose to put back with this change of a
+   * line. It opens nothing: each return runs with its own right. */
+  readonly putBack?: LinePutBackChoice;
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -2171,6 +2197,7 @@ export class SemanticOperationMediationAuthority {
     recordCompanyId?: string | null,
     opening?: ConfirmedOpening,
     follows?: string,
+    putBack?: LinePutBackChoice,
   ): TrustedSemanticOperationInvocation {
     assertRequestRuntimeView(view);
     if (!isInvocationChannel(channel)) {
@@ -2183,6 +2210,7 @@ export class SemanticOperationMediationAuthority {
       ...(recordCompanyId ? { recordCompanyId } : {}),
       ...(opening ? { opening } : {}),
       ...(follows ? { follows } : {}),
+      ...(putBack ? { putBack } : {}),
     });
     this.#issuedInvocations.set(invocation, view);
     return invocation;
@@ -5016,6 +5044,15 @@ export class SemanticOperationGateway {
       if (paired)
         return this.#invokePaired(view, definition, paired, invocation);
     }
+    // LINES-FOLLOW-1: a line that is lowered with what goes back for it.
+    if (definition?.lifecycle === 'active' && invocation.putBack)
+      return this.#invokeWithPutBack(
+        view,
+        requestInput,
+        invocation,
+        definition,
+        invocation.putBack,
+      );
     // START-UNDO-1: all that a press made, called off in one commit.
     if (
       definition?.lifecycle === 'active' &&
@@ -7416,6 +7453,279 @@ export class SemanticOperationGateway {
     return { result, halves, press, told: now };
   }
 
+  /**
+   * LINES-FOLLOW-1: what a person chooses from when this change of a line leaves
+   * it below what is out: read, then carried out as the page fills it in and
+   * undone, so that what refuses it is said before the yes. Null where it is no
+   * such change, or the person may not put anything back: the refusal that is
+   * there today answers.
+   */
+  async previewLinePutBack(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: Readonly<Record<string, ImmutableJsonValue>>,
+    company: string | null,
+  ): Promise<LinePutBackAsk | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId && op.lifecycle === 'active',
+    );
+    const { executor } = this;
+    if (
+      !definition ||
+      !executor?.readLinePutBack ||
+      !executor.rehearseTogether ||
+      !this.#putsBack(view, definition)
+    )
+      return null;
+    await this.#requireOwn(view, operationId, input.recordId);
+    const plan = await executor.readLinePutBack({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      input,
+      company,
+      mayPutBack: this.#mayPutBack(view, definition),
+    });
+    if (!plan || plan === 'done') return null;
+    const idempotencyKey = randomUUID();
+    const { ask } = plan;
+    await executor.rehearseTogether(
+      trustedContextForRequestRuntimeView(view),
+      attemptIdOf([idempotencyKey]),
+      () =>
+        this.#runLinePutBack(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input,
+            idempotencyKey,
+            confirmationGrant: null,
+          },
+          this.mediation.issueInvocation(view, 'UI', company),
+          definition,
+          {
+            told: ask.told,
+            rows: ask.rows.map((row) => ({
+              slipLineId: row.slipLineId,
+              quantity: row.suggested,
+              place: null,
+            })),
+          },
+        ),
+    );
+    return ask;
+  }
+
+  #putsBack(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+  ) {
+    return 'entity' in definition.effect
+      ? putBackOperations(view.projections.operation.payload, {
+          effect: definition.effect,
+        })
+      : null;
+  }
+  #mayPutBack(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+  ) {
+    const others = this.#putsBack(view, definition);
+    return async (company: string) =>
+      others !== null &&
+      (await this.previewTaskEligibility(
+        view,
+        [others.prepare, others.post, definition.operationId],
+        company,
+      )) === 'eligible';
+  }
+
+  /** LINES-FOLLOW-1: the returns, each through its own two operations, and then
+   * the line's own save, in one unit of work. */
+  async #runLinePutBack(
+    view: IssuedRequestRuntimeView,
+    request: SemanticOperationRequestEnvelope,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+    chosen: LinePutBackChoice,
+  ): Promise<SemanticOperationResultEnvelope> {
+    const { executor } = this;
+    const { operationId, idempotencyKey } = request;
+    if (!executor?.readLinePutBack || !executor.withStepRequest)
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    const input = isRecord(request.input) ? request.input : {};
+    const plan = await executor.readLinePutBack({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      input,
+      company: invocation.recordCompanyId ?? null,
+      mayPutBack: this.#mayPutBack(view, definition),
+      chosen,
+      open: { idempotencyKey },
+    });
+    const invoke = (
+      asker: IssuedRequestRuntimeView,
+      id: string,
+      given: ImmutableJsonValue,
+      key: string,
+      grant: string | null,
+    ) =>
+      this.#invokeOne(
+        asker,
+        Object.freeze({
+          confirmationGrant: grant,
+          idempotencyKey: key,
+          input: given,
+          operationId: id,
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        }),
+        this.mediation.issueInvocation(
+          asker,
+          invocation.channel,
+          invocation.recordCompanyId,
+        ),
+        true,
+      );
+    const succeeded = (one: SemanticOperationResultEnvelope) => {
+      if (one.outcome !== 'succeeded')
+        throw new SemanticOperationExecutionFailedError();
+      return one;
+    };
+    if (plan === null)
+      throw new SemanticOperationConfirmationStaleError(operationId);
+    const { company = null, steps = [] } = plan === 'done' ? {} : plan;
+    for (const [at, step] of steps.entries()) {
+      let made: string | undefined;
+      const under = (name: string) => `put-back-${String(at)}-${name}`;
+      await executor.withStepRequest(
+        view,
+        stepRequestId(idempotencyKey, under('prepare')),
+        async (asker) => {
+          made = succeeded(
+            await invoke(
+              asker,
+              step.prepare,
+              step.input as ImmutableJsonValue,
+              stepRequestKey(idempotencyKey, under('prepare')),
+              null,
+            ),
+          ).readBack?.recordId;
+        },
+      );
+      await executor.withStepRequest(
+        view,
+        stepRequestId(idempotencyKey, under('post')),
+        async (asker) => {
+          if (!made || !company)
+            throw new SemanticOperationExecutionFailedError();
+          const { review } = await this.prepareIssueConfirmation(
+            asker,
+            step.post,
+            made,
+            company,
+            undefined,
+            undefined,
+            // The press's own yes covers it: no token of its own leaves here.
+            false,
+          );
+          succeeded(
+            await invoke(
+              asker,
+              step.post,
+              review.input,
+              stepRequestKey(idempotencyKey, under('post')),
+              this.mediation.issueConfirmationGrant(
+                asker,
+                step.post,
+                review.input,
+                reviewedGrant,
+              ),
+            ),
+          );
+        },
+      );
+    }
+    let result: SemanticOperationResultEnvelope | undefined;
+    await executor.withStepRequest(
+      view,
+      stepRequestId(idempotencyKey, 'put-back-line'),
+      async (asker) => {
+        result = succeeded(
+          await invoke(
+            asker,
+            operationId,
+            request.input,
+            idempotencyKey,
+            definition.confirmation === 'humanRequired'
+              ? this.mediation.issueOrdinaryGrant(
+                  asker,
+                  operationId,
+                  request.input,
+                )
+              : null,
+          ),
+        );
+      },
+    );
+    return result!;
+  }
+
+  /** LINES-FOLLOW-1: the confirmed press: all of it is committed, or nothing. */
+  async #invokeWithPutBack(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+    chosen: LinePutBackChoice,
+  ): Promise<SemanticOperationResultEnvelope> {
+    this.mediation.assertInvocation(view, invocation);
+    const together = this.executor?.runTogether?.bind(this.executor);
+    if (!together)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    try {
+      const request = parseSemanticOperationRequest(requestInput);
+      await this.#requireOwn(
+        view,
+        definition.operationId,
+        isRecord(request.input) ? request.input.recordId : undefined,
+      );
+      if (definition.confirmation === 'humanRequired') {
+        await this.mediation.resolveConfirmationGrant(
+          view,
+          request.confirmationGrant,
+        );
+        this.mediation.assertConfirmationGrant(
+          view,
+          definition,
+          request.input,
+          request.confirmationGrant,
+        );
+      }
+      return await together(
+        trustedContextForRequestRuntimeView(view),
+        attemptIdOf([request.idempotencyKey]),
+        () =>
+          this.#runLinePutBack(view, request, invocation, definition, chosen),
+      );
+    } catch (error) {
+      // What a step recorded went back with the rest: say it again.
+      const denied = error instanceof SemanticOperationPolicyDeniedError;
+      await this.#recordNonAccepted(
+        view,
+        invocation,
+        definition.operationId,
+        denied ? 'DENIED' : 'FAILED',
+        stableFailureCode(error),
+        denied ? 'DENY' : 'ALLOW',
+        view.entryPolicyVersion,
+      );
+      throw typedOperationFailure(error);
+    }
+  }
+
   /** DROP-SHIP-1: both halves carried out and undone, to be read. */
   async #reviewPaired(
     view: IssuedRequestRuntimeView,
@@ -9123,6 +9433,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'opens') ? ['opens'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
+      ...(Object.hasOwn(value, 'ownRoleKeys') ? ['ownRoleKeys'] : []),
     ],
     invalid,
   );
@@ -9221,19 +9532,21 @@ export function assertPinnedOperationDefinition(
       value.label.length > 240)
   )
     throw invalid('pinned operation label must be a bounded non-blank string');
+  const badRoles = (keys: unknown) =>
+    !Array.isArray(keys) ||
+    keys.length === 0 ||
+    keys.length > 128 ||
+    new Set(keys).size !== keys.length ||
+    keys.some(
+      (key) =>
+        typeof key !== 'string' ||
+        key.length === 0 ||
+        key.length > 128 ||
+        key.trim().length === 0,
+    );
   if (
-    hasExcludedRoles &&
-    (!Array.isArray(value.excludedRoleKeys) ||
-      value.excludedRoleKeys.length === 0 ||
-      value.excludedRoleKeys.length > 128 ||
-      new Set(value.excludedRoleKeys).size !== value.excludedRoleKeys.length ||
-      value.excludedRoleKeys.some(
-        (key) =>
-          typeof key !== 'string' ||
-          key.length === 0 ||
-          key.length > 128 ||
-          key.trim().length === 0,
-      ))
+    (hasExcludedRoles && badRoles(value.excludedRoleKeys)) ||
+    (Object.hasOwn(value, 'ownRoleKeys') && badRoles(value.ownRoleKeys))
   )
     throw invalid(
       'pinned operation role restrictions must be distinct role keys',

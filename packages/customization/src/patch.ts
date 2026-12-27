@@ -389,13 +389,32 @@ const extendLifecycle = z
          * only where a move holds.
          */
         waitsFrom: label.nullable().optional(),
+        /**
+         * LINES-FOLLOW-1: what happens when a line changes after its stock was
+         * held or taken. All three answers at once; three times no takes the
+         * choice off.
+         */
+        linesFollow: z
+          .strictObject({
+            held: z.boolean(),
+            putBack: z.boolean(),
+            help: z.boolean(),
+          })
+          .optional(),
+        /**
+         * LINES-FOLLOW-1: a line may be written in words alone, and a person
+         * chooses its item later. Said once; it is not taken back.
+         */
+        itemLater: z.literal(true).optional(),
       })
       .refine(
         (value) =>
           value.moves !== undefined ||
           value.takeIn !== undefined ||
           value.beforeApproval !== undefined ||
-          value.waitsFrom !== undefined,
+          value.waitsFrom !== undefined ||
+          value.linesFollow !== undefined ||
+          value.itemLater !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
@@ -1111,6 +1130,9 @@ const singlePatchKinds = [
       id: canonicalId,
     }),
     roleKey: OperationRoleKeySchema,
+    /** LINES-FOLLOW-1: the action that edits lines; the role keeps it for the
+     * lines it made itself, with everything else that touches such a line. */
+    own: z.literal(true).optional(),
   }),
   // ROLE-PUBLISH-SIGNED-1: compose a company staff role from permissions the
   // definition declares. A new role key adds a role; an existing selectable

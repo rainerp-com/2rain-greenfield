@@ -1,0 +1,415 @@
+{
+  "version": 1,
+  "packet": "LINES-FOLLOW-1",
+  "entries": [
+    {
+      "name": "lf-lowered-frees",
+      "claim": "A lowered line keeps only what it still needs: the rest is free in the same save.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      if (keep > 0n) await lowerHold(client, cols, scope, company, hold, keep);",
+      "replacement": "      if (placedByMove(hold)) continue;\n      if (keep > 0n) await lowerHold(client, cols, scope, company, hold, keep);",
+      "test": {
+        "files": ["test/postgres/lines-follow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_jobs: 6 held, lowered to 4: 2 are free at once; raised, 1 is short; removed, all is free",
+          "expected": "a lowered line keeps what it no longer needs"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_counter_sales: 6 held, lowered to 4: 2 are free at once; raised, 1 is short; removed, all is free",
+          "expected": "a lowered line keeps what it no longer needs"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_jobs: a part taken stays taken; only the hold of the rest follows",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_counter_sales: a part taken stays taken; only the hold of the rest follows",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_jobs: what one line gives up goes to the record's own other line, never beyond its need",
+          "expected": "the record’s own line does not get what the other gave up"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_counter_sales: what one line gives up goes to the record's own other line, never beyond its need",
+          "expected": "the record’s own line does not get what the other gave up"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "two shops: a line follows the shelf of its own shop alone",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "two people at once: one raises, one lowers, and nothing is held twice",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "lf-no-stage-always-holds",
+      "claim": "Where no stage tells that a record holds, a changed line settles its hold as everywhere: nothing stays held for what the line no longer asks.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "  host.linesFollow?.held === true ||\n  host.orderedOn !== undefined ||\n",
+      "replacement": "  host.orderedOn !== undefined ||\n",
+      "test": {
+        "files": ["test/postgres/lines-follow-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_jobs: lowered, removed and raised, the hold follows",
+          "expected": "a lowered line keeps what it no longer needs"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_counter_sales: lowered, removed and raised, the hold follows",
+          "expected": "a lowered line keeps what it no longer needs"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_jobs: another item on the line is held, and the first is free",
+          "expected": "the hold stays with the item the line no longer names"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_counter_sales: another item on the line is held, and the first is free",
+          "expected": "the hold stays with the item the line no longer names"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_jobs: 5 out, lowered to 3 with 2 put back: they are free",
+          "expected": "what came back stays held for a line that needs nothing"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_counter_sales: 5 out, lowered to 3 with 2 put back: they are free",
+          "expected": "what came back stays held for a line that needs nothing"
+        }
+      ]
+    },
+    {
+      "name": "lf-own-line-first",
+      "claim": "What a line gives up is held for its own record's lines before an older record that waits.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "  if (!freed.length) return;\n  const storage",
+      "replacement": "  if (freed.length >= 0) return;\n  const storage",
+      "test": {
+        "files": ["test/postgres/lines-follow-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-edges.test.ts",
+          "name": "an older job waits: the line of the same job is served first, then the older one, and the rest is free",
+          "expected": "the older job got it before the line of the same job"
+        }
+      ]
+    },
+    {
+      "name": "lf-only-spare",
+      "claim": "A line gives another line only what it holds beyond its own need.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "    spare.set(id, keeps - (needs > 0n ? needs : 0n));",
+      "replacement": "    spare.set(id, keeps);",
+      "test": {
+        "files": ["test/postgres/lines-follow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_jobs: only what a line does not need itself helps, also when both lines are on one slip",
+          "expected": "a line gave what it needs itself"
+        },
+        {
+          "file": "test/postgres/lines-follow.test.ts",
+          "name": "custom_counter_sales: only what a line does not need itself helps, also when both lines are on one slip",
+          "expected": "a line gave what it needs itself"
+        }
+      ]
+    },
+    {
+      "name": "lf-held-by-its-hold",
+      "claim": "A record that holds by its own hold and not by its stage goes on holding when its line names another item.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "    binding.host.linesFollow?.held === true &&\n    (\n",
+      "replacement": "    false &&\n    (\n",
+      "test": {
+        "files": ["test/postgres/lines-follow-item.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-item.test.ts",
+          "name": "a sale whose stage holds on one way in only: another item is held as far as it is free, and what comes back stays with it",
+          "expected": "loses its hold with its item"
+        }
+      ]
+    },
+    {
+      "name": "lf-back-as-read",
+      "claim": "The yes is to the goods that were read: when more is out since, nothing is written.",
+      "file": "packages/postgres-provider/src/line-put-back.ts",
+      "original": "  if (chosen && chosen.told !== told)",
+      "replacement": "  if (chosen && chosen.told === '')",
+      "test": {
+        "files": ["test/postgres/lines-follow-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-edges.test.ts",
+          "name": "custom_jobs: closed days, a waiting slip and a stage without Put back refuse, and nothing is written",
+          "expected": "a yes to other figures was carried out"
+        },
+        {
+          "file": "test/postgres/lines-follow-edges.test.ts",
+          "name": "custom_counter_sales: closed days, a waiting slip and a stage without Put back refuse, and nothing is written",
+          "expected": "a yes to other figures was carried out"
+        }
+      ]
+    },
+    {
+      "name": "lf-back-exact",
+      "claim": "Exactly as many go back as the line no longer asks for.",
+      "file": "packages/postgres-provider/src/line-put-back.ts",
+      "original": "  if (parts.reduce((sum, { quantity }) => sum + quantity, 0n) !== back)",
+      "replacement": "  if (parts.length > 99)",
+      "test": {
+        "files": ["test/postgres/lines-follow-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-back.test.ts",
+          "name": "custom_jobs: a line is removed with all it has out; wrong sums are refused whole",
+          "expected": "Put back exactly 5 EA"
+        },
+        {
+          "file": "test/postgres/lines-follow-back.test.ts",
+          "name": "custom_counter_sales: a line is removed with all it has out; wrong sums are refused whole",
+          "expected": "Put back exactly 5 EA"
+        }
+      ]
+    },
+    {
+      "name": "lf-back-left-closed",
+      "claim": "What left on a closed day does not come back this way.",
+      "file": "packages/postgres-provider/src/line-put-back.ts",
+      "original": "    if (open !== null && row.day < open)",
+      "replacement": "    if (open !== null && row.day === '')",
+      "test": {
+        "files": ["test/postgres/lines-follow-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-edges.test.ts",
+          "name": "custom_jobs: closed days, a waiting slip and a stage without Put back refuse, and nothing is written",
+          "expected": "and that day is closed"
+        },
+        {
+          "file": "test/postgres/lines-follow-edges.test.ts",
+          "name": "custom_counter_sales: closed days, a waiting slip and a stage without Put back refuse, and nothing is written",
+          "expected": "and that day is closed"
+        }
+      ]
+    },
+    {
+      "name": "lf-back-billed",
+      "claim": "A line is not lowered below what an issued invoice bills of it, whatever billed it.",
+      "file": "packages/postgres-provider/src/line-put-back.ts",
+      "original": "  if (!issued.length) return null;",
+      "replacement": "  if (issued.length >= 0) return null;",
+      "test": {
+        "files": ["test/postgres/lines-follow-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-back.test.ts",
+          "name": "custom_jobs: a line is not lowered below what is billed, and the invoice is named",
+          "expected": "Credit it first"
+        },
+        {
+          "file": "test/postgres/lines-follow-back.test.ts",
+          "name": "custom_counter_sales: a line is not lowered below what is billed, and the invoice is named",
+          "expected": "Credit it first"
+        }
+      ]
+    },
+    {
+      "name": "lf-item-by-a-person",
+      "claim": "The item of a saved line is chosen by a person on the page of its record, by no other door.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (request.channel !== 'UI' || !editCompany)",
+      "replacement": "    if (!editCompany)",
+      "test": {
+        "files": ["test/postgres/lines-follow-item.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-item.test.ts",
+          "name": "custom_jobs: nobody but a person on the page chooses it, and a billed line keeps its item",
+          "expected": "AGENT chose an item"
+        },
+        {
+          "file": "test/postgres/lines-follow-item.test.ts",
+          "name": "custom_counter_sales: nobody but a person on the page chooses it, and a billed line keeps its item",
+          "expected": "AGENT chose an item"
+        }
+      ]
+    },
+    {
+      "name": "lf-item-slip-waits",
+      "claim": "While a slip of the record waits, its line keeps its item.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    await requireNothingWaiting(client, storage, catalog, asEdit, refuse);\n    await applyLineStockHold(",
+      "replacement": "    await applyLineStockHold(",
+      "test": {
+        "files": ["test/postgres/lines-follow-item.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-item.test.ts",
+          "name": "custom_jobs: the item is chosen, 3 free and 1 asked: 1 held and 2 free, and it can be changed while nothing is out",
+          "expected": "LINE_STOCK_SLIP_WAITING"
+        },
+        {
+          "file": "test/postgres/lines-follow-item.test.ts",
+          "name": "custom_counter_sales: the item is chosen, 3 free and 1 asked: 1 held and 2 free, and it can be changed while nothing is out",
+          "expected": "LINE_STOCK_SLIP_WAITING"
+        }
+      ]
+    },
+    {
+      "name": "lf-words-not-billed",
+      "claim": "A line without its item is on no bill, though a price was typed on it.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            !read.unchosen.has(line.record_id)\n          )\n            pending",
+      "replacement": "            read.unchosen.size >= 0\n          )\n            pending",
+      "test": {
+        "files": ["test/postgres/lines-follow-item.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-item.test.ts",
+          "name": "custom_jobs: a described line holds, takes and bills nothing, and each of them names it",
+          "expected": "a line nobody chose an item for was billed"
+        }
+      ]
+    },
+    {
+      "name": "lf-own-judged",
+      "claim": "A role held to its own lines changes no line of another person, through whichever door.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (ownRoleKeys && !verifying && input.rederived !== true)",
+      "replacement": "  if (ownRoleKeys && !verifying && input.rederived === undefined && false)",
+      "test": {
+        "files": ["test/postgres/lines-follow-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_jobs: Ben adds, changes, removes, brings back and gives an item to his own line, and touches none of Eva's",
+          "expected": "Ben lowers"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_counter_sales: Ben adds, changes, removes, brings back and gives an item to his own line, and touches none of Eva's",
+          "expected": "Ben lowers"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_jobs: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "MODULE_NOT_OWN_LINE"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_counter_sales: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "MODULE_NOT_OWN_LINE"
+        }
+      ]
+    },
+    {
+      "name": "lf-own-company",
+      "claim": "Another role lifts it only in the company of the record.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          !everyHeldRoleKept(groups, company ? [company] : [], (role) =>",
+      "replacement": "          !everyHeldRoleKept(groups.map((roles) => roles.map((one) => ({ ...one, legalEntityId: null }))), company ? [company] : [], (role) =>",
+      "test": {
+        "files": ["test/postgres/lines-follow-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_jobs: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "MODULE_NOT_OWN_LINE"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_counter_sales: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "MODULE_NOT_OWN_LINE"
+        }
+      ]
+    },
+    {
+      "name": "lf-own-maker",
+      "claim": "Who changed a line once is not who made it.",
+      "file": "packages/postgres-provider/src/line-maker.ts",
+      "original": "        AND d.record_type = $3 AND d.record_id = $4 AND d.revision = 1\n",
+      "replacement": "        AND d.record_type = $3 AND d.record_id = $4\n",
+      "test": {
+        "files": ["test/postgres/lines-follow-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_jobs: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "who changed a line is taken for who made it"
+        },
+        {
+          "file": "test/postgres/lines-follow-own.test.ts",
+          "name": "custom_counter_sales: another role lifts it only in the company of the record, and a line nobody is known to have made is not his",
+          "expected": "who changed a line is taken for who made it"
+        }
+      ]
+    },
+    {
+      "name": "lf-own-every-action",
+      "claim": "Held to its own lines, a role is held for every action that touches one, not for the change alone.",
+      "file": "packages/canonical-model/src/own-lines.ts",
+      "original": "effect.kind !== 'createRecordEffect'",
+      "replacement": "effect.kind === 'updateRecordEffect'",
+      "test": {
+        "files": ["test/unit/lines-follow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/lines-follow.test.ts",
+          "name": "LINES-FOLLOW-1: one choice holds a role to its own lines for every action that touches one",
+          "expected": "archiveRecordEffect"
+        }
+      ]
+    },
+    {
+      "name": "lf-closed-for-staff",
+      "claim": "A signed-in owner cannot choose that held and taken stock follow a changed line before that has had its own review; the database closes it as the worker does.",
+      "file": "db/migrations/0361_lines_follow.sql",
+      "original": "      ('extendLifecycle','$.**.linesFollow'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "extendLifecycle"
+        }
+      ]
+    }
+  ]
+}

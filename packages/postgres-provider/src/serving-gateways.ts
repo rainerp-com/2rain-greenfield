@@ -1291,6 +1291,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.invokeAll(...args));
   }
 
+  // LINES-FOLLOW-1: what goes back when a line is lowered, routed the same way.
+  override async previewLinePutBack(
+    ...args: Parameters<SemanticOperationGateway['previewLinePutBack']>
+  ): ReturnType<SemanticOperationGateway['previewLinePutBack']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewLinePutBack(...args));
+  }
+
   // JOB-RIGHT-1: what a move will be refused for, routed the same way.
   override async previewMoveStop(
     ...args: Parameters<SemanticOperationGateway['previewMoveStop']>

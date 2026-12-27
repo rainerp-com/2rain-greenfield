@@ -1,4 +1,5 @@
 import { dayWanted, namedWork } from './clock-starts.js';
+import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
 import {
   madeLinks,
   madeTotal,
@@ -102,6 +103,12 @@ import {
   type WorkRow,
 } from './work-plan-read.js';
 import { standingAuthorityOf } from '@north-star/runtime';
+import { madeByPerson } from './line-maker.js';
+import {
+  companyRoleKey,
+  ROLE_READS_POLICY_INPUT_KIND,
+} from '../../canonical-model/src/role-reads.js';
+import { everyHeldRoleKept } from '../../runtime/src/role-reads.js';
 import {
   bookedDateRefusal,
   givesABookingItsHours,
@@ -159,6 +166,7 @@ import {
   type LetGoStock,
   itemsTaken,
   lineStockHoldIdentities,
+  helpOwnLines,
   holdSavedLine,
   settleArrivedHolds,
 } from './line-stock-hold.js';
@@ -178,6 +186,12 @@ import {
   readPairedPress,
 } from './direct-delivery.js';
 import type { PairedPress } from '../../runtime/src/paired-press.js';
+import type { LinePutBackPlan } from '../../runtime/src/line-put-back.js';
+import {
+  lineBelowBilled,
+  openLinePutBack,
+  readLinePutBack,
+} from './line-put-back.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
 import {
@@ -676,6 +690,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type {
   CurrentPolicyGateway,
+  CurrentPolicyDecision,
   ImmutableJsonValue,
   LegalEntityReadScope,
 } from '../../runtime/src/request-runtime-view.js';
@@ -2391,8 +2406,45 @@ export class PostgresModuleRuntimeInterpreter
         return false;
       }
     };
-    return (client, queryId, company) =>
-      this.#decideOnWrite(client, context, () => decide(queryId, company));
+    const mayTouchLine: QuantityGrant['mayTouchLine'] = (
+      client,
+      operation,
+      line,
+      company,
+    ) =>
+      this.#decideOnWrite(client, context, async () => {
+        // Not known which roles give it: held to its own lines.
+        const groups =
+          this.#validationReadPolicy &&
+          (
+            await authorizeCurrentPolicy(
+              await this.#validationReadPolicy(view.release.releaseId),
+              view,
+              operation.permissionId,
+              Object.freeze({
+                arguments: Object.freeze({}),
+                kind: ROLE_READS_POLICY_INPUT_KIND,
+                operationId: operation.operationId,
+                requestId: view.requestId,
+                schemaVersion: QUERY_POLICY_INPUT_VERSION,
+              }),
+            )
+          ).heldRoleGroups;
+        const own = new Set(operation.ownRoleKeys.map(companyRoleKey));
+        if (
+          groups &&
+          !everyHeldRoleKept(groups, company ? [company] : [], (role) =>
+            own.has(role),
+          )
+        )
+          return true;
+        return madeByPerson(client, context, line);
+      });
+    return Object.assign(
+      (client: PoolClient, queryId: string, company: string) =>
+        this.#decideOnWrite(client, context, () => decide(queryId, company)),
+      { mayTouchLine },
+    );
   }
 
   /** LINK-START-1: read in the places the owner named, by this person's own
@@ -5930,7 +5982,10 @@ export class PostgresModuleRuntimeInterpreter
             effectKind: request.definition.effect.kind,
             entityId: request.definition.effect.entity.targetId,
             recordId,
-            relations,
+            // LINES-FOLLOW-1: the item this write chooses is held after it.
+            relations: link
+              ? { ...relations, [link.relationId]: link.target }
+              : relations,
           },
           ...steps
             .filter(({ reviewed }) => isReviewedLinkedMove(reviewed))
@@ -6371,6 +6426,69 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   /**
+   * LINES-FOLLOW-1: what has to go back when this write lowers a line below what
+   * is out; null for any other write. With `open` everything the returns and the
+   * line touch is locked here first, and read again under those locks.
+   */
+  readLinePutBack(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['readLinePutBack']>
+    >[0],
+  ): Promise<LinePutBackPlan | 'done' | null> {
+    const { view, context, definition, input, chosen, open } = request;
+    return withRecordWrite(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const { effect } = definition;
+      if (!('entity' in effect) || typeof input.recordId !== 'string')
+        return null;
+      const entity = requiredEntity(storage, effect.entity.targetId);
+      const company = await withModuleRuntimeRole(client, () =>
+        readRecordCompany(client, entity, input.recordId as string),
+      );
+      if (request.company !== null && request.company !== company) return null;
+      if (!(await request.mayPutBack(company))) return null;
+      const grant = this.#quantityGrant(context, view, view.entryPolicyVersion);
+      const asked = {
+        context,
+        company,
+        write: {
+          operationId: definition.operationId,
+          effectKind: effect.kind,
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          patch: isRecord(input.patch) ? input.patch : {},
+        },
+        reader: {
+          company: () => Promise.resolve(company),
+          mayOpen: (queryId: string, of: string) => grant(client, queryId, of),
+        },
+        ...(chosen && { chosen }),
+      };
+      // What a person may not change is not asked about either.
+      const { ownRoleKeys } = definition;
+      if (ownRoleKeys)
+        await requireOwnLine(
+          grant,
+          client,
+          { ...definition, ownRoleKeys },
+          { entityId: entity.entityId, recordId: input.recordId },
+          company,
+        );
+      if (!open)
+        return withModuleRuntimeRole(client, () =>
+          readLinePutBack(client, storage, view, asked),
+        );
+      if (!recordWriterAttempt(this.pool, context)?.whole || !chosen)
+        throw new Error('A put-back with its line needs one transaction');
+      return openLinePutBack(client, storage, view, {
+        ...asked,
+        chosen,
+        idempotencyKey: open.idempotencyKey,
+      });
+    });
+  }
+
+  /**
    * LINKED-STEP-MOVE (note §3.4, amendment 1): B's move, run as the by-hand
    * press runs it, inside A's transaction. The derived request is exactly:
    * B's pinned definition and admitted read-back, input `{recordId,
@@ -6650,6 +6768,8 @@ export class PostgresModuleRuntimeInterpreter
     request: Pick<SemanticOperationExecutionRequest, 'view'> & {
       /** Null: as decided now. */
       readonly policyVersion: string | null;
+      /** The write that links it; none where a value is only read there. */
+      readonly definition?: { readonly operationId: string };
     },
     company: string | null,
     targetEntityId: string | null,
@@ -6694,8 +6814,17 @@ export class PostgresModuleRuntimeInterpreter
     // connection propagates under its own name and aborts the write (fail
     // closed); only a decision that says "no" becomes "not readable".
     const policy = await this.#validationReadPolicy(view.release.releaseId);
-    const current = (decision: { decision: string; policyVersion: string }) =>
-      decision.decision === 'ALLOW' &&
+    // LINES-FOLLOW-1: whoever may see an item's name puts it on a new line, so
+    // the name is enough to choose it for a line that is there.
+    const nameIsEnough =
+      request.definition !== undefined &&
+      lineItemSetters(view.projections.operation.payload).has(
+        request.definition.operationId,
+      );
+    const current = (decision: CurrentPolicyDecision) =>
+      (decision.decision === 'ALLOW' ||
+        (nameIsEnough &&
+          (decision.namesOnly === true || decision.sharedRecord === true))) &&
       (request.policyVersion === null ||
         decision.policyVersion === request.policyVersion);
     for (const definition of definitions) {
@@ -12473,6 +12602,19 @@ async function readRecordCompany(
   return owner;
 }
 
+export const NOT_OWN_LINE = 'MODULE_NOT_OWN_LINE';
+async function requireOwnLine(
+  grant: QuantityGrant,
+  ...asked: Parameters<QuantityGrant['mayTouchLine']>
+): Promise<void> {
+  if (!(await grant.mayTouchLine(...asked)))
+    throw failure(
+      NOT_OWN_LINE,
+      'Another person made this line, and your role changes only the lines it made itself. Nothing was changed. Ask somebody who may change every line.',
+      asked[1].operationId,
+    );
+}
+
 /**
  * The shared mutation preparation: every field write of a record prepares
  * here before it is written (the press's create, update, move, set link,
@@ -12498,6 +12640,18 @@ async function prepareMutationOnClient(
   let kept: KeptAfter | null = null;
   let billed: KeptAfter | null = null;
   let dropped: BusinessFieldChangeInput | null = null;
+  // LINES-FOLLOW-1: a role held to its own lines, whichever door the write
+  // came through. What a change of the record works out again is not one.
+  const { ownRoleKeys } = request.definition;
+  if (ownRoleKeys && !verifying && input.rederived !== true)
+    await requireOwnLine(
+      grant,
+      client,
+      { ...request.definition, ownRoleKeys },
+      { entityId: entity.entityId, recordId: input.recordId },
+      input.editCompany ??
+        (await readRecordCompany(client, entity, input.recordId)),
+    );
   let prepared = await prepareMutationBody(
     grant,
     client,
@@ -12589,6 +12743,33 @@ async function prepareMutationOnClient(
       },
       (code, message) => failure(code, message, request.definition.operationId),
     );
+    // LINES-FOLLOW-1: where stock follows its line, no line goes below what is
+    // billed of it, whatever billed it.
+    const belowBilled = await lineBelowBilled(
+      client,
+      storage,
+      request.view,
+      {
+        operationId: request.definition.operationId,
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        patch: prepared.input.patch,
+        link: prepared.input.linkSet?.relationId,
+      },
+      {
+        company: async () =>
+          prepared.input.editCompany ??
+          (await readRecordCompany(client, entity, prepared.input.recordId)),
+        mayOpen: (queryId, company) => grant(client, queryId, company),
+      },
+    );
+    if (belowBilled)
+      throw failure(
+        'DOCGEN_LINE_INVOICED',
+        `${belowBilled} Nothing was changed.`,
+        request.definition.operationId,
+      );
     // BILLED-STANDS-1: nor is work that is billed cancelled, turned back or
     // closed half billed, or what its bill rests on taken away.
     if (
@@ -15381,6 +15562,17 @@ async function settleHeldLines(
         request.context,
         company,
       );
+  // LINES-FOLLOW-1: the record's other lines first, where the company said so.
+  await helpOwnLines(
+    client,
+    storage,
+    lines,
+    entity.entityId,
+    inputs.map(({ recordId }) => recordId),
+    givenUp.flatMap(({ freed }) => freed),
+    request.context,
+    company,
+  );
   for (const freed of givenUp)
     await passOn(
       { client, target: storage, view: request.view, scope: request.context },
@@ -16904,6 +17096,17 @@ export const LINK_SET_REFUSALS = Object.freeze({
     message:
       'A saved line goes to another record only from the page of its record, where a person reads what moves and says yes. Nothing was changed.',
   },
+  // LINES-FOLLOW-1: the item of a saved line.
+  lineItem: {
+    code: 'MODULE_LINK_SET_LINE',
+    message:
+      'A person chooses the item of a saved line on the page of its record. Nothing was changed.',
+  },
+  lineItemEmpty: {
+    code: 'MODULE_LINK_SET_LINE',
+    message:
+      'Choose an item for this line, or leave it as it is. Nothing was changed.',
+  },
   changed: {
     code: 'MODULE_LINK_SET_CHANGED',
     message:
@@ -17352,6 +17555,44 @@ async function requireLineMoveAgreed(
   if (!parent) return;
   const { linkSet, recordId, editCompany } = input;
   const { operationId } = request.definition;
+  const catalog = request.view.projections.operation.payload;
+  const asEdit = {
+    operationId,
+    effectKind: 'updateRecordEffect',
+    entityId: entity.entityId,
+    recordId,
+    relations: {},
+    company: () => Promise.resolve(editCompany!),
+  };
+  const refuse = (code: string, message: string) =>
+    failure(code, message, operationId);
+  // LINES-FOLLOW-1: the item of a line, chosen on the page of its record. It
+  // asks what an edit of the line asks: no slip waits, no hold stands in the
+  // way, and it is on no invoice.
+  if (lineItemSetters(catalog).get(operationId) === linkSet!.relationId) {
+    if (request.channel !== 'UI' || !editCompany)
+      throw linkSetRefusal('lineItem', linkSet!.relationId);
+    if (linkSet!.target === null)
+      throw linkSetRefusal('lineItemEmpty', linkSet!.relationId);
+    await requireNothingWaiting(client, storage, catalog, asEdit, refuse);
+    await applyLineStockHold(
+      client,
+      storage,
+      catalog,
+      asEdit,
+      request.context,
+      refuse,
+    );
+    await requireNotInvoiced(
+      client,
+      storage,
+      request.view.projections.surface.payload,
+      catalog,
+      asEdit,
+      refuse,
+    );
+    return;
+  }
   const move = activeLineCostMove({
     entityId: entity.entityId,
     recordId,
@@ -17373,17 +17614,6 @@ async function requireLineMoveAgreed(
   );
   if (held.rowCount !== 1 || !(await move.agreed(client)))
     throw linkSetRefusal('changed', linkSet!.relationId);
-  const asEdit = {
-    operationId,
-    effectKind: 'updateRecordEffect',
-    entityId: entity.entityId,
-    recordId,
-    relations: {},
-    company: () => Promise.resolve(editCompany),
-  };
-  const refuse = (code: string, message: string) =>
-    failure(code, message, operationId);
-  const catalog = request.view.projections.operation.payload;
   await requireNothingWaiting(client, storage, catalog, asEdit, refuse);
   await requireNotInvoiced(
     client,

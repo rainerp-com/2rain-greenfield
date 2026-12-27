@@ -1,4 +1,5 @@
-import { lineCostSetters } from '../../canonical-model/src/line-stock.js';
+import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
+import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
@@ -2062,10 +2063,11 @@ function operationCatalogPayload(
   const progress = bindProgress(original);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
-      ? (original.operationRoleNarrowings ?? [])
+      ? (original.operationRoleNarrowings ?? []).filter(({ own }) => !own)
       : [],
     (restriction) => restriction.operationId,
   );
+  const ownLines = ownLineRoles(original);
   return {
     kind: 'operationCatalogPayload',
     operations: packageRevision.operations.map((operation) => {
@@ -2175,6 +2177,9 @@ function operationCatalogPayload(
                 .get(operation.operationId)!
                 .map((restriction) => restriction.roleKey),
             }
+          : {}),
+        ...(ownLines.has(operation.operationId)
+          ? { ownRoleKeys: ownLines.get(operation.operationId) }
           : {}),
         permissionId: operation.permission.targetId,
         precondition: operation.precondition,
@@ -3480,7 +3485,8 @@ export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
  * agent discovery, so the assistant is never offered a dead action. The
  * declared carry-in is withheld until OO-2b registers its executor.
  * PARTS-BY-SECTION-1: so does the action that puts a saved line on another
- * record its parts are for: only the page of the line's record runs it.
+ * record its parts are for, or chooses its item (LINES-FOLLOW-1): only the
+ * page of the line's record runs it.
  */
 function notYetExecutable(
   revision: VersionedNormalizedApplicationPackage,
@@ -3490,7 +3496,7 @@ function notYetExecutable(
       ([operationId, binding]) =>
         isOpenItemCarryIn(binding) ? [operationId] : [],
     ),
-    ...lineCostSetters(revision).keys(),
+    ...lineLinkSetters(revision).keys(),
   ]);
 }
 

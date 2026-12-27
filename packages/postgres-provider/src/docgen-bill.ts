@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { chooseItemFirst, linesWithoutItem } from './line-item-later.js';
 import {
   billDeclarationDigest,
   billFenceKeys,
@@ -778,7 +779,23 @@ export async function executeBill(
             ORDER BY ${lineNumber ? `${identifier(lineNumber)}, ` : ''}record_id`,
           [...scope, sourceId],
         );
-        return { header: header.rows[0], lines: lines.rows };
+        return {
+          header: header.rows[0],
+          lines: lines.rows,
+          // LINES-FOLLOW-1: written in words, their item not chosen yet.
+          unchosen: new Map(
+            (
+              await linesWithoutItem(
+                client,
+                storage,
+                r.view.projections.operation.payload,
+                lineEntity.entityId,
+                company,
+                sourceId,
+              )
+            ).map((line) => [line.id, line]),
+          ),
+        };
       });
       const head = read.header;
       if (!head || Number(head.revision) !== expectedRevision) refused(STALE);
@@ -1606,7 +1623,11 @@ export async function executeBill(
                 [...told, ...other.reads],
               ),
             );
-          else if (!covered.has(line.record_id)) pending.push({ line });
+          else if (
+            !covered.has(line.record_id) &&
+            !read.unchosen.has(line.record_id)
+          )
+            pending.push({ line });
         }
       else {
         for (const unit of takenUnits) {
@@ -1649,6 +1670,14 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
+      // LINES-FOLLOW-1: on no bill until a person chose its item.
+      for (const line of read.unchosen.values())
+        notes.push(
+          ofLine(
+            chooseItemFirst(line),
+            'A line of this record has no item yet, so it is not billed.',
+          ),
+        );
       if (shut) refusals.push(shut);
       else if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
@@ -2036,6 +2065,7 @@ export async function executeBill(
         );
         for (const line of read.lines)
           if (
+            !read.unchosen.has(line.record_id) &&
             !stocked.has(line.cells.item ?? '') &&
             !out.has(line.record_id) &&
             (await otherBill(line.record_id)) === undefined
