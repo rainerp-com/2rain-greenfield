@@ -11,7 +11,7 @@ import { withTrustedRequestRead } from './request-context.js';
 /**
  * ONE-SHOP-ROLE-1: the result of the one shop, department or place that names
  * the signed-in person. The database decides which one that is at every
- * question (migration 0353) and never puts anything of another one, of what is
+ * question (migration 0356) and never puts anything of another one, of what is
  * not marked or of the whole company in its answer; there is nothing here to
  * take out of it. The names of papers are read with this person's own rights.
  */

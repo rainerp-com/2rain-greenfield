@@ -19,6 +19,11 @@ import {
   OWN_RESULT_OPERATION_READER,
   personLinkProblem,
 } from '../../packages/canonical-model/src/ledger-dimension.js';
+import {
+  laterLinkOf,
+  laterLinks,
+  LINK_RESTS,
+} from '../../packages/canonical-model/src/link-later.js';
 import { ledgerDimensionCatalogOf } from '../../packages/compiler/src/document-posting-admission.js';
 import {
   applyCustomizationPatches,
@@ -29,6 +34,7 @@ import { resultMarkLists } from '../../packages/customization/src/apply/declare-
 import { resultMarkSentences } from '../../packages/customization/src/result-mark-words.js';
 import { roleChoiceOpens } from '../../packages/customization/src/role-choice-words.js';
 import { partWaits } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { compileOpenItems, NOTE } from '../helpers/open-item-fixture.js';
 import {
   PARTY,
   SHOP_MANAGER,
@@ -149,6 +155,108 @@ test('the box is on the form only where a list names its people, and brings one 
   assert.match(words, /Never another one, what is not marked, the total/u);
   assert.match(roleChoiceOpens(before, 'ownResult', []), /gives it nothing/u);
   assert.ok(String(PARTY).endsWith('party'));
+});
+
+test('the person of a shop may change though the shop is billed; a link a bill goes by still asks', () => {
+  const later = (link: string) => ({
+    kind: 'declareLinkLater',
+    entity: link === SHOP_MANAGER ? SHOP : NOTE,
+    links: [link],
+    change: 'yes',
+  });
+  // Bills are made out to contacts here, and whoever runs a shop is one.
+  const made = markedDesign('bill', false, PARTY);
+  const both = (...changes: Json[]) => {
+    const result = applyCustomizationPatches(
+      made.authored as Json,
+      changes.map((one) => CustomizationPatchSchema.parse(one)),
+    );
+    assert.ok(result.status === 'applied', JSON.stringify(result));
+    return result.authored as Json;
+  };
+  const link = {
+    kind: 'addLink',
+    entity: SHOP,
+    label: 'Manager',
+    target: PARTY,
+  };
+  const person = {
+    kind: 'declareResultMark',
+    entity: SHOP,
+    sources: [],
+    person: SHOP_MANAGER,
+  };
+  // Not chosen as anybody's shop yet, it asks as any link to a contact does.
+  assert.deepEqual(
+    laterLinkOf(both(link, later(SHOP_MANAGER)), SHOP_MANAGER).asks,
+    LINK_RESTS,
+  );
+  // Whichever was chosen first, the release is one that compiles and asks nothing.
+  const [one, two] = [
+    both(link, person, later(SHOP_MANAGER)),
+    both(link, later(SHOP_MANAGER), person),
+  ];
+  for (const design of [one, two]) {
+    assert.deepEqual(laterLinkOf(design, SHOP_MANAGER).asks, []);
+    const release = compileOpenItems(design, made.bindings);
+    assert.equal(
+      release.status,
+      'compiled',
+      JSON.stringify(release).slice(0, 900),
+    );
+    assert.ok(
+      laterLinks(design).some(({ relationId }) => relationId === SHOP_MANAGER),
+    );
+  }
+  // Whoever may make that change could name themselves too.
+  const writers = JSON.stringify(
+    ledgerDimensionCatalogOf(normalizeApplicationPackage(one) as never),
+  );
+  const [set] = laterLinks(one);
+  const operation = (
+    one.operations as {
+      operationId: string;
+      permission: { targetId: string };
+    }[]
+  ).find(({ operationId }) => operationId === set!.operationId)!;
+  assert.ok(writers.includes(`"${operation.permission.targetId}"`));
+  // The owner is told what a saved shop needs, until it is chosen.
+  assert.match(
+    resultMarkSentences(both(link), both(link, person))[0]!,
+    /choose “May be changed later” for this link too/u,
+  );
+  assert.doesNotMatch(
+    resultMarkSentences(both(link), one)[0]!,
+    /May be changed later/u,
+  );
+  // The same link where a design also bills by it, or copies it into one that does.
+  const billedBy = {
+    ...one,
+    documentGenerations: [
+      { target: { counterpartyRelationId: SHOP_MANAGER, header: [] } },
+    ],
+  };
+  assert.deepEqual(
+    laterLinkOf(billedBy, SHOP_MANAGER).asks,
+    LINK_RESTS,
+    'a link that a bill goes by would change under the bill',
+  );
+  const customer = `${NS}relation.custom_bill_customer`;
+  const copied = {
+    ...one,
+    relations: [
+      ...(one.relations as Json[]),
+      {
+        relationId: customer,
+        sourceEntity: { targetId: NOTE },
+        targetEntity: { targetId: PARTY },
+      },
+    ],
+    documentGenerations: [
+      { target: { header: [{ from: SHOP_MANAGER, to: customer }] } },
+    ],
+  };
+  assert.deepEqual(laterLinkOf(copied, SHOP_MANAGER).asks, LINK_RESTS);
 });
 
 test('where people sign in the tick and the link wait for one name of their own', () => {

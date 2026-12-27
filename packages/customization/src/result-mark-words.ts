@@ -1,3 +1,4 @@
+import { laterLinks } from '../../canonical-model/src/link-later.js';
 import { resultMarkSources } from './apply/declare-result-mark.js';
 import { relationLabels } from './relation-labels.js';
 
@@ -66,6 +67,6 @@ function personSentences(from: object, to: object, kind: Row): string[] {
   const label = String(kind.label);
   const link = relationLabels(to as Record<string, unknown>);
   return [
-    `Access change: a ${label} belongs to the person its link “${link(String(kind.personLink))}” names${before === undefined ? '' : `, no longer to the one “${link(String(before))}” names`}. Somebody whose role may read the result of their own one only reads the income, the costs and the entries of the ${label} that names them, from the moment it does, and of no other. So whoever may change ${String(list?.label)} decides who reads which one. A person who may change that list themselves is shown none as their own, nor is a person whom two of them name. The link alone gives nobody a right.`,
+    `Access change: a ${label} belongs to the person its link “${link(String(kind.personLink))}” names${before === undefined ? '' : `, no longer to the one “${link(String(before))}” names`}. Somebody whose role may read the result of their own one only reads the income, the costs and the entries of the ${label} that names them, from the moment it does, and of no other. So whoever may change ${String(list?.label)} decides who reads which one. A person who may change that list themselves is shown none as their own, nor is a person whom two of them name. The link alone gives nobody a right.${laterLinks(to).some(({ relationId }) => relationId === kind.personLink) ? '' : ` Somebody can be named when a ${label} is made. To name or replace them on one that is saved already, choose “May be changed later” for this link too.`}`,
   ];
 }

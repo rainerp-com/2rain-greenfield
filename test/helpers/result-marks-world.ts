@@ -27,8 +27,9 @@ export async function withResultMarks(
   options?: Parameters<typeof withJobMonths>[5],
   /** ONE-SHOP-ROLE-1: what the owner adds to the design. */
   added = (authored: Record<string, unknown>) => authored,
+  counterparty?: string,
 ) {
-  const { authored, bindings } = markedDesign(papers, plain);
+  const { authored, bindings } = markedDesign(papers, plain, counterparty);
   await withJobMonths(
     tenantSlug,
     papers === 'bill' ? 'bill' : 'invoice',

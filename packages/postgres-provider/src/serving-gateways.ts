@@ -882,7 +882,9 @@ export function composeServingGateways(
     operationGateway,
     mediation: operationMediation,
     queryGateway,
-    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // Not `storage`: that is there only where files are set up, and the page
+    // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
   // NUMBER-OWN-1: numbers for records from before their type was numbered.
   const recordNumbers = createRecordNumberingGateway({

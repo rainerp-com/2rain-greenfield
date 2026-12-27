@@ -323,7 +323,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
- * and ONE-SHOP-ROLE-1, rights (migration 0353), beside the two above it stands on:
+ * and ONE-SHOP-ROLE-1, rights (migration 0356), beside the two above it stands on:
  *   ownResult      that tick for the result of one's own shop, and the link of
  *                  the list that says whose it is
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
