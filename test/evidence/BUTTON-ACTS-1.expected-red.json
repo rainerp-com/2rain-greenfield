@@ -323,6 +323,11 @@
           "file": "test/unit/engine-buttons-stored.test.ts",
           "name": "numbers: written into the change once, for whoever reads it",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/engine-buttons-stored.test.ts",
+          "name": "corrections of time: written into the change once, for whoever reads it",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },

@@ -145,8 +145,8 @@
       "name": "own-bill-day",
       "claim": "Money: what is said of linked papers holds no other paper.",
       "file": "packages/canonical-model/src/open-item-history.ts",
-      "original": "if (records.has(item.recordId) && item.currency !== null)",
-      "replacement": "if (item.currency !== null)",
+      "original": "if (records.has(item.recordId)) party.open += open;",
+      "replacement": "party.open += open;",
       "test": {
         "files": ["test/postgres/own-company-bills-again.test.ts"]
       },
