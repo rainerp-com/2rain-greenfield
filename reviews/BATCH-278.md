@@ -1,5 +1,15 @@
 Verdict: ACCEPT
-5201e4258a8f5547635707e1b022d1323d94bda0
+461ffdd886b8cb04a08198c99ed8a7a5c700153a
+## Since the join review at 5201e4258: up to 461ffdd88, ACCEPT
+Read with git only, nothing run: the commits of 278, the two last code commits of 277 (b402880d3, 37eb2cf5e) and all merges. Nothing wrong, no wider right, no weaker test.
+- **`3c1878e46`.** The page that changes a link takes the tables from the release itself, which is there with or without files. It uses them only to find the link and name the records; who may read and change is asked as before. Before, a server without files offered the change and always refused it. Tested on such a server, with the same figures after.
+- **`af86201d1`.** The company's zone is read once, and only when a sentence with a time is written. The same words and the same zone at both places.
+- **`b402880d3`, `37eb2cf5e`.** At 0.125 in a field of two places the refusal says only that the price has more places than the field keeps: no figure, no list. The line's own words stay, under their own right. I also followed the other refusals of starting values: they name a field, a place or a list of records, never an amount. The database test was replaced by one of the sentence itself, because a line of the ready-made orders keeps 18 places; its control breaks that sentence.
+- **Controls.** `54a993545` and `d39ea9e5f` put one exact reason where either of two was allowed: stricter. `1941d334e` gives `lu1b-undo-forgets-the-rent-alone` back exactly the text it had in 277, on the test that reaches the invoice of the rent alone.
+- **Merges.** Every product file 277 changed since the reviewed join carries the same change here. In the save, the refusal uses the new sentence, and the older helper of the same name in `startFromPlaces` is another one and tells only names. The one difference in 277's control file is the followed customer, whose text 278 moved. Shards 1 to 735 stand once each in CI and all in package.json and the matrix; three test files of 278 only changed their number.
+- **Watch the time:** `line-prices` went past its 900 s in 277's lane beside other work, and took 766 s here before the last sentence. A red there may be time only, but read it.
+
+## The join review at 5201e4258
 Join review of BATCH-278: LINK-SET-LATER-S3 (c6d93a6bc) and LOST-SAYS-1 (40f5ae2ff) on top of BATCH-277 (0242b9823). By reading only (git show, diff, grep); no test was run and no case below was reproduced. The gates of the joined tree were still open.
 
 ## In short
