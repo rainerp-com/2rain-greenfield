@@ -1,37 +1,45 @@
-Verdict: ACCEPT
-8f4f8051ffa166d6b26e46903f64c65591c964e1
+Verdict: REVISE
+9b41f2d9fb2158a03e016b85e1f9a9d4707b36f4
 
-This is a read of the DESIGN (there is no code yet). It keeps exactly to the owner's yes: one tick, off, only papers the same role may open, no statement, quote answer, mass mail, automation or mail service, and closed in the real sign-in as `roleSends`. Build on. The points below bind the code; the code review will look for each. Read only; nothing was run.
+The full code review. Base 4e4942a3c. Read only: the migration, every restated function against its last text on the base, the changed code and the packet's tests. Nothing was run. One blocking point; the rest holds.
 
-## Points that bind the code, each with its smallest cure
-1. **Two functions are missing from the list, and without them the email never leaves.** 0284 finds the document by cutting the ending `.send_email` off the operation, at five places: apply (270), authority (384), consume (405), hand-over (448), answer (538). With `<action>.send_paper` the target is empty. In `document_email_consume` the passkey yes can then never be spent; in `document_email_answer` the document is not locked before "sent" is written. `document_email_apply` also demands the old ending. Cure: ONE helper that turns either ending into the action, used at all five; put consume and answer in the list; a test through the signed-in store, not only the local one.
-2. **Which right is asked.** Apply, authority and hand-over ask the Issue right today. For `send_paper` they ask `document_send_<type>` in the document's own company, at all three moments, chosen by the STORED operation, never by what the page says. `send_paper` refuses a target with `statementSurfaceId`.
-3. **Which check of the paper.** Apply asks `document_generated_allowed`, which a tick holder does not pass; hand-over asks about the file only for types without an Issue. For `send_paper` both ask ROLE-PDF-1's whole-paper check, for issued types too, as the person who sent it, and put the principal back afterwards.
-4. **"The release's own `roleReads`" must be the COMPILED list.** The company's design names only the field it hides. What is worked out from it (a line amount, a total, a copied or starting value) is added by `compiledRoleReads` and stands in the query catalog (`projection-family.query-catalog`, key `roleReads`). Reading the design's own list, as 0349 line 56 does for another question, would let a printed total made of a hidden price go out. Cure: read the query catalog of the release; a value is hidden only when every live role that lets the person read that type in that company hides it, as `fieldsHiddenFromRoles` does; whose record it is follows `own` with its `parentRelationId`. What cannot be worked out refuses.
-5. **Links: say which checks the tick replaces and which stay.** Today making and opening a link asks four RIGHTS a tick holder lacks: `northstar.contacts:permission.issue`, the view and download of the type, `document_generated_allowed`, and `customer_disclose_permission` for every printed field. The tick may stand for these, and only for a view or a sign link on this record's paper. The rules of the DESIGN stay for everybody: `disclosedFieldIds`, nothing left out, template and revision, the scan, the company's name.
-6. **Withdrawing.** `contact_staff_terms` with `revoke` asks only the general right. For a tick holder: only links to read or to sign, on a record and paper this person may open now. Not an approve link, a file request, nor the voiding of a signature.
-7. **The limit for emails has no place yet.** `completion` is counted by the identity service when a passkey is used (`staff-identity.ts` 923); the yes of an email in the local store does not pass there. Cure: count the person's own `document_emails` of the last 15 minutes in `document_email_apply`, reminders included, behind a lock on the person, so that two presses at once cannot make six.
-8. **The hidden address.** Who may not see it gets it nowhere: not in `document_emails_of`, the review, the passkey words, a refusal, nor as a digest (a digest of address and words lets a guess be tested). "Mark as sent" already leaves it out (`document-send.ts`, `mayReadAddressee`). The press says "the address on the customer's record"; if the address changed since the page was opened, the press is refused without telling either one.
-9. **An address changed by the same person.** With this tick AND "add customers and suppliers" (ROLE-SHARED-1) one could first correct the customer's contact text and then send there, where the design uses that field as the email address. That walks round "a typed address is refused". The cure stands in ROLE-SHARED-1, point 6; here one test with both ticks.
-10. **Taken off, said in words.** A link is asked under its maker at every opening (`contact_live_grant`), so taking the tick off also stops that person's open links, a contract waiting for a signature included, and a queued email. That is the safe side and is how it works today; the form must say it before the owner takes the tick off.
+## Blocking
+**1. By a customer LINK a role can send a paper that it cannot open itself, when a price on it is withheld as an agreed price or as telling an item's cost.**
 
-## Walking round it: closed
-`document_email_apply` demands the page's channel, a person who is the principal, no AI employee, and a yes spent in the same transaction; links need a staff session with a passkey. A file, the assistant, a linked step or an automation cannot send. Keep that text word for word for `send_paper`.
+- **Scene.** A repair shop keeps an hourly price of 85.00 on its customer. A job copies it: 3 hours, 255.00. "Desk" reads jobs and has the ticks customers, make papers and send papers. It does not read the price lists, so on the job it reads "not shown to you" where 85.00 and 255.00 stand. No role has a hidden field set in Customize. The manager makes the work sheet, which prints both amounts, and the company has a link to read it.
+- **What happens.** Desk presses the paper under Files: "This paper shows something you may not see". The email refuses too, because its page reads the file first. But the same job page offers Desk the link with this paper. Desk confirms with the passkey, and the customer opens 85.00 and 255.00. The same goes for a request to sign, and for a selling price that starts from an item's cost (cost 20.00, sold at 32.00).
+- **Why.** Two guards decide what a person sees. `roleReads` is one; the other withholds agreed prices and costs by the person's own rights (`fieldsWithheldFrom`, `packages/runtime/src/agreed-prices.ts:430`). Opening by the tick asks both (`document-attachments.ts:843`, `mayOpen` with `previewWithheldFields`, 1500). The link asks the database only, and `paper_kept_from_roles` (0354) knows `roleReads` alone: with no such entry it answers "nothing hidden" at once. `document_paper_by_tick` does not ask it either. So `contact_publications`, `contact_staff_terms`, `signature_staff_terms` and `contact_version_allowed` all let it pass. `contactAccess` (`document-attachments.ts:242`) lists what the database gives, and `/contact-review` (`apps/api/src/staff-identity-http.ts:642`) goes straight to the database.
+- **Why it is this packet's.** Until now a sender needed `customer_disclose_<field>` for each printed field, given by name. The tick replaces that right, and nothing took its place for these fields.
+- **What is right.** The owner's yes is for papers the role can already open. Such a paper is not offered, and is refused at the review and at the confirmation. Desk learns no amount from the refusal.
+- **Wider than the line under "Filed".** The record files only a rule that was taken off. The scene above is a live design.
+- **Smallest cure.** For whoever sends by the tick, ask the question that opening asks (`mayOpen`, by the tick) for that version: in `contactAccess`, so it is not offered, and on the server before the terms are given, at the review AND at the confirmation, for `issue`, `reissue` and `request-signature`. I did not check whether the identity service can reach the document gateway. If it cannot: let the compiled release carry the list of these fields where a role has `sendPapers`, and let `contact_version_allowed` and `contact_publications` refuse, by the tick, a paper that prints one, unless the company shows that price to the role. Refusing too much is acceptable there; the other senders keep what they have.
+- **Test and control (permissions).** The scene above by a link to read and by a request to sign: not offered, refused when the version is posted by hand, no grant row. With the price lists readable: sent.
 
-## The two questions
-Both rightly put and rightly closed meanwhile: registering a customer's passkey, and links to approve or decline.
+## Owed with the cure (same area, the code is there)
+- A total made of a field hidden by `roleReads`, sent by LINK: refused. The design read asked for "by email and by link"; only the email has a test and a control (`role-sends-hidden-by-email`). The links file hides no field at all.
 
-## Tests owed
-- The scene of ROLE-PDF-1's review: a role with a hidden price and the ordinary right to send, a manager's paper, a typed address, straight at the database: refused.
-- A printed TOTAL made of a hidden price, by email and by link: refused. Two roles of which one shows the price: allowed.
-- `send_paper` with a typed address, for a statement, in the other company, on another's record (own records only), by an AI employee: each refused in SQL.
-- The tick taken off between the yes and the hand-over: nothing leaves. A double press: one email. The sixth in 15 minutes: refused.
-- The whole email journey in the signed-in store with the row `roleSends` opened by the test, and refused with it closed.
+## The eight questions
+1. **Leaves the company.** Email: closed on the page, at the yes and at the hand-over. Links: point 1. Refusals, history, passkey words and digest tell no hidden value or address.
+2. **Another address.** No. A typed address is refused in the database. A changed address, record or paper, a tick or role taken off: each stops the press or the hand-over. Who may not see the address is held to the customer's record as it stood.
+3. **The right asked.** `document_send_<type>`, by the stored operation, in the document's own company, at yes, passkey and hand-over. The four older rights are replaced only for links to read and to sign, and only on this type; replacing `customer_disclose` is where point 1 comes from.
+4. **`contact_sign` and `signature_parties`.** The old condition stands first and unchanged, so links made before still sign. They stop only where the sender's own roles hide something printed, which claim 4 says. Nobody new signs or reads a receipt.
+5. **Limit.** A lock on the person, then the count; two presses at once cannot make a sixth. The sixth is tested.
+6. **SQL.** Every restated function compared with its last text: only the intended lines differ; `search_path` and grants are kept, also on `contact_record_activity`, which was dropped and made again. The new lock on the person comes before the document's row; I found no reversed order.
+7. **Real sign-in.** Closed under `roleSends` in SQL, in the worker and on the form, also where `rolePapers` is open. Without the tick, sending goes the old way, but claim 4 now asks of every sender.
+8. **Company B.** Only the assistant's words and schema moved.
+
+**My points of the design read** are all in the code and tested, but for the hidden total by link (above) and point 9, which waits for the join with ROLE-SHARED-1.
 
 ## Join notes
-- `contact_version_allowed` and `contact_publications` are stated again by batch 278 (0353_link_rests, `contact_paper_ended`); READ-LINK-90-1 states `contact_version_allowed`, `contact_staff_terms` and `contact_outstanding_grants` again. The last text holds all three.
-- `staff_choice_grants` and `staff_part_waits`: one last text with the rows of ROLE-PDF-1, ONE-SHOP-ROLE-1, ROLE-SHARED-1 and this one.
-- SOLE-GIVER-1: a role with "Correct job time" and this tick stays refused for oneself; one line in its test.
+- **277:** the common base; migration 0354 and reader 262 get their numbers at the join.
+- **278** (`0353_link_rests`): states `contact_version_allowed` and `contact_publications` again. One last text with its `contact_paper_ended`, this packet's `paper_kept_from_roles`, the tick's branch and the cure of point 1.
+- **READ-LINK-90-1:** states `contact_version_allowed`, `contact_staff_terms`, `contact_outstanding_grants` and `staff_part_waits` again; the same rule. A link of 90 days must ask point 1 as well.
+- **ROLE-SHARED-1:** `staff_choice_grants` and `staff_part_waits` with every row. A role with both ticks must not correct the field the email goes to; the test belongs there.
+- **ONE-SHOP-ROLE-1:** the same two functions (`ownResult`); it also carries `0353_link_rests`.
+- **SOLE-GIVER-1:** no shared function. One line in its test: a role with "Correct job time" and this tick stays refused for oneself.
+- `contact_record_activity` returns one column more: whoever calls it or states it again takes the new form.
 
 ## Filed
-- The record says `staff_part_waits` (0353) and its own migration is 0354; numbers are given at the join.
+- Controls and gates still read RUNNING in the record; fill them in before BUILT.
+- The email's page asks about agreed prices and costs, the hand-over does not: a right to them taken away between the yes and the hand-over does not stop that email.
+- "Only somebody who may issue this document can send it" does not name the tick.
