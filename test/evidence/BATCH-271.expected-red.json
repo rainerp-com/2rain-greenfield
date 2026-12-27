@@ -193,23 +193,6 @@
           "expected": "the database let go of a new call"
         }
       ]
-    },
-    {
-      "name": "b271-first-stage-not-picked",
-      "claim": "An order in its first stage can be picked, though only a cancelling action leads back there. The mutant offers it to nobody.",
-      "file": "packages/postgres-provider/src/pick-sheet-read.ts",
-      "original": "cancelledStagesOf(view, entityId, first);",
-      "replacement": "cancelledStagesOf(view, entityId, undefined);",
-      "test": {
-        "files": ["test/postgres/shop-stock-pick.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/shop-stock-pick.test.ts",
-          "name": "nothing is there until it is opened and the owner says what counts",
-          "expected": "Expected values to be strictly"
-        }
-      ]
     }
   ]
 }

@@ -50,6 +50,13 @@ const PARTS: Readonly<
     off: (label) =>
       `“${label}” no longer pays several bills at once. Payments that were made stay.`,
   },
+  cashFlow: {
+    name: 'Cash flow statement, the earlier page',
+    on: (label) =>
+      `Nothing is shown at “${label}” by this any more. The cash flow statement is a report: Customize, Reports, “Cash flow statement”.`,
+    off: (label) =>
+      `“${label}” forgets the earlier cash flow page. Nothing in the books changes.`,
+  },
 };
 
 type Row = Record<string, unknown>;
@@ -57,6 +64,11 @@ export const monthlyBooksOffers = (
   definition: Readonly<Row>,
 ): MonthlyBooksOffer[] =>
   monthlyBookHosts(definition)
+    // Its page is a report now: only who has the part may take it off.
+    .filter(
+      ({ part, entityId }) =>
+        part !== 'cashFlow' || hasMonthlyBook(definition, part, entityId),
+    )
     .map(({ part, entityId, label }) => ({
       part,
       entityId,

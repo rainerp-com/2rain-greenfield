@@ -22,6 +22,7 @@ import {
   resolveSourceReport,
 } from '../../packages/canonical-model/src/source-report-body.js';
 import { sourceReportTargets } from '../../packages/customization/src/index.js';
+import { monthlyBooksOffers } from '../../packages/customization/src/change-kinds/declare-monthly-books.js';
 import { releaseDigests } from '../helpers/company-rule-fixture.js';
 import {
   baseAuthored,
@@ -139,4 +140,25 @@ void test('a source of ours that changes or goes stops nothing and changes no by
   );
   there = [first];
   assert.ok(opened(), 'its figures come back with its source');
+});
+
+void test('a design with the earlier cash flow page keeps it, shows nothing by it, and may take it off', () => {
+  const part = (show: boolean) => ({
+    kind: 'declareMonthlyBooks',
+    part: 'cashFlow',
+    entity: 'northstar.app:entity.legal_entity',
+    show,
+  });
+  const had = booksAuthored([part(true)]);
+  assert.deepEqual(had.monthlyBooks, [
+    { part: 'cashFlow', entityId: 'northstar.app:entity.legal_entity' },
+  ]);
+  servedWith(part(true));
+  const offered = (definition: Parameters<typeof monthlyBooksOffers>[0]) =>
+    monthlyBooksOffers(definition)
+      .filter((one) => one.part === 'cashFlow')
+      .map((one) => one.shown);
+  assert.deepEqual(offered(baseAuthored()), [], 'offered to a new company');
+  assert.deepEqual(offered(had), [true]);
+  assert.deepEqual(offered(booksAuthored([part(true), part(false)])), []);
 });
