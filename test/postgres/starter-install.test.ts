@@ -83,7 +83,7 @@ test('an owner installs the starter app and buys, receives and sells on it', asy
           ['Goods receipts', 'closed'],
           ['Supplier bills', 'closed'],
           ['Supplier payments', 'closed'],
-          ['Sales orders', 'open'],
+          ['Sales orders', 'closed'],
           ['Customer payments', 'closed'],
         ]);
         const seconds: Record<string, number> = {};

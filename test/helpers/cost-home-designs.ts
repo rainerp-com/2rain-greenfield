@@ -11,38 +11,30 @@ export const withoutOrders = () => shippedApplication() as Json;
 
 export const PURCHASE = 'custom_purchases';
 /** A second kind of order, whose goods come by a type of arrival of its own. */
-export const purchasesChange = (authored: Json) =>
-  draftLinkedDocument(
-    authored,
-    entity('location'),
-    'Purchases',
-    'exactDecimal',
-    {
-      linesLabel: 'Entries',
-      valueLabel: 'Requested',
-      columns: [{ label: 'Unit', format: 'shortCode' }],
-      headerReference: { label: 'Supplier', target: entity('party') },
-      reference: { label: 'Product', target: entity('item') },
-      stock: 'supply',
-    },
-  );
+export const purchasesChange = (authored: Json, label = 'Purchases') =>
+  draftLinkedDocument(authored, entity('location'), label, 'exactDecimal', {
+    linesLabel: 'Entries',
+    valueLabel: 'Requested',
+    columns: [{ label: 'Unit', format: 'shortCode' }],
+    headerReference: { label: 'Supplier', target: entity('party') },
+    reference: { label: 'Product', target: entity('item') },
+    stock: 'supply',
+  });
 export const withPurchases = (authored: Json): Json =>
   changed(authored, purchasesChange(authored));
 
 /** A second record type that brings goods in at a cost, as the form drafts it. */
-export const deliveriesChange = (authored: Json) =>
-  draftLinkedDocument(
-    authored,
-    entity('location'),
-    'Deliveries',
-    'exactDecimal',
-    {
-      linesLabel: 'Entries',
-      valueLabel: 'Arrived',
-      headerReference: { label: 'Source', target: entity(PURCHASE) },
-      reference: { label: 'Product', target: entity('item') },
-      stock: 'receiveAgainstSupplyWithCost',
-    },
-  );
+export const deliveriesChange = (
+  authored: Json,
+  label = 'Deliveries',
+  order = PURCHASE,
+) =>
+  draftLinkedDocument(authored, entity('location'), label, 'exactDecimal', {
+    linesLabel: 'Entries',
+    valueLabel: 'Arrived',
+    headerReference: { label: 'Source', target: entity(order) },
+    reference: { label: 'Product', target: entity('item') },
+    stock: 'receiveAgainstSupplyWithCost',
+  });
 export const withDeliveries = (authored: Json): Json =>
   changed(authored, deliveriesChange(authored));

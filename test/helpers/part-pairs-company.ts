@@ -15,11 +15,9 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 
-import {
-  deliveriesChange,
-  purchasesChange,
-  withPurchases,
-} from './cost-home-designs.js';
+import { takesAtCost } from '../../packages/customization/src/line-stock.js';
+import { deliveriesChange, purchasesChange } from './cost-home-designs.js';
+import { changed } from './part-for-record-designs.js';
 
 export type Row = Record<string, unknown>;
 export const NS = 'northstar.app';
@@ -251,7 +249,18 @@ const bills = set([
 /** Goods come in at a cost first; lines can then take stock at that cost. */
 const arrivals: readonly unknown[] = (() => {
   const base = shipped();
-  return [purchasesChange(base), deliveriesChange(withPurchases(base))];
+  // The frozen design has a built-in receipt that does this (use-orders-design).
+  if (takesAtCost(base)) return [];
+  // Names no part uses: some parts make purchases and deliveries of their own.
+  const ordered = purchasesChange(base, 'Restock orders');
+  return [
+    ordered,
+    deliveriesChange(
+      changed(base, ordered),
+      'Restock arrivals',
+      'custom_restock_orders',
+    ),
+  ];
 })();
 
 export const COMPANY_CHANGES: readonly unknown[] = [

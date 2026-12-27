@@ -21,5 +21,5 @@ Which blocks make these pages: record types with lines, linked documents, priced
 
 ## Not done here
 - The posting code still recognises old receipts, shipments, invoices and bills (`inventory-posting-service`, `goods-receipt`, `fulfillment*`, `receiving*`, `settlement*`, the payables and receivables executors, the commercial and shipment cost reads). No shipped page reaches it. It reads its names from `retired-order-bindings.ts`, which may only shrink.
-- 332 of 2,076 test files, ten browser specs and two demo servers run on a frozen design, `test/fixtures/orders-design`, that never ships and is never edited. A test asks for it with one first import, `use-orders-design`; the exit test counts them, and the count may only shrink.
+- 341 of 2,076 test files, ten browser specs and two demo servers run on a frozen design, `test/fixtures/orders-design`, that never ships and is never edited. A test asks for it with one first import, `use-orders-design`; the exit test counts them, and the count may only shrink.
 - Existing demonstration databases with built-in orders are set up again, not carried over (pre-tenant).

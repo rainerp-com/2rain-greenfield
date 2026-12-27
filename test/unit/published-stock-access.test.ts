@@ -29,15 +29,19 @@ import {
   type StockAccessDecision,
   type StockAccessRequirement,
 } from '../../packages/customization/src/published-stock-access.js';
-import { baseWithArrivals } from '../helpers/line-stock-fixture.js';
+import {
+  base as shipped,
+  baseWithArrivals,
+} from '../helpers/line-stock-fixture.js';
 
 // Tests mutate deep model nodes to build refusals.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 type Model = VersionedNormalizedApplicationPackage;
 const ns = 'northstar.app:';
+const base = shipped() as Row;
 /** The company says how goods come in at a cost; then lines can take at it. */
-const base = baseWithArrivals() as Row;
+const costed = baseWithArrivals() as Row;
 const product = { target: ns + 'entity.item', label: 'Product' };
 
 function apply(authored: Row, draft: unknown): Row {
@@ -312,7 +316,7 @@ test('an owner-built incoming stock action lists its receipt access and no retur
 
 test('valued choices add exactly the posting engine cost inputs', () => {
   for (const [model, action, plain] of [
-    [normalized(outgoing(base, 'demandAndTakeWithCost')), TAKE, OUT_READ],
+    [normalized(outgoing(costed, 'demandAndTakeWithCost')), TAKE, OUT_READ],
     [
       normalized(incoming(base, 'receiveAgainstSupplyWithCost')),
       RECEIVE,
@@ -672,10 +676,17 @@ test('a settlement list read under its own permission is listed and decided', ()
 });
 
 test('owner choices without a planning flow list the same access', () => {
-  for (const stock of [true, 'withCost'] as const) {
-    const model = normalized(outgoing(base, stock, 'Work orders'));
+  for (const [stock, on] of [
+    [true, base],
+    ['withCost', costed],
+  ] as const) {
+    const model = normalized(outgoing(on, stock, 'Work orders'));
     const action = ns + 'operation.custom_work_orders_lines_stock_draft_take';
-    assert.deepEqual(settledActions(model), []);
+    // Only the company's own deliveries settle what was asked for.
+    assert.deepEqual(
+      settledActions(model).filter((id) => id.includes('work_orders')),
+      [],
+    );
     const r = listed(publishedStockAccess(model, action, []));
     const swap = (list: string[]) =>
       list.map((id) => id.replace('dispatch_orders', 'work_orders'));

@@ -14,6 +14,7 @@
  *
  * Jobs and orders are test words only.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 

@@ -29,6 +29,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   canonicalAuthoredProjection,
+  normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -124,9 +125,7 @@ const stored = (change: unknown) => {
   ) as unknown as { patches: Row[] };
 };
 const parentOf = () =>
-  canonicalAuthoredProjection(
-    parseNormalizedApplicationPackageJson(tip.normalizedDefinitionBytes),
-  );
+  canonicalAuthoredProjection(normalizeApplicationPackage(base));
 
 test('no box changes nothing; each box adds only its own members', () => {
   const plain = draft({})!;

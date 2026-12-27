@@ -15,10 +15,7 @@ import { withStarterWorld } from '../helpers/starter-world.js';
 
 test('the starter goes on with its fifth round where four are live', async (t) => {
   await withStarterWorld('starter-fourth', async (world) => {
-    const before = await publishRounds(world, [
-      [0, 1],
-      [2, 3],
-    ]);
+    const before = await publishRounds(world, [[0, 1], [2], [3]]);
     assert.equal(before.length, 18);
     const { o, page } = await world.person('manager');
     const { rounds } = await roundsByClicking(

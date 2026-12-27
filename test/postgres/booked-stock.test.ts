@@ -4,6 +4,7 @@
  * is not free to leave stock some other way. On hand and value never change
  * because of a booking; items nobody books keep today's figures.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';

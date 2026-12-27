@@ -30,6 +30,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { takesAtCost } from '../../packages/customization/src/line-stock.js';
 import { deliveriesChange, purchasesChange } from './cost-home-designs.js';
 import { readApp } from './labour-cost-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
@@ -195,7 +196,7 @@ export function timeBillingAuthored(
   const patches: CustomizationPatch[] = [];
   let authored = base;
   for (const [at, step] of [
-    ...ARRIVALS,
+    ...(takesAtCost(base) ? [] : ARRIVALS),
     ...STEPS.slice(0, count),
     ...more,
   ].entries()) {
