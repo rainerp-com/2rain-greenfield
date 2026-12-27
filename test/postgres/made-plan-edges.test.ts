@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { COMPANY } from '../agent/agent-world.js';
 import { finishChange, finishSteps } from '../helpers/finish-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   withBuyingList,
   buyingPages,
@@ -235,7 +237,7 @@ test(
               );
               assert.equal(p.box(page, frame), false);
               const refused = await p.press({ [`tick_${frame}`]: '1' });
-              assert.equal(refused.status, 422);
+              assert.equal(refused.status, 422, refused.text.slice(-600));
               assert.match(refused.text, /more than one parts list/u);
               const lines = await pool.query<{ id: string }>(
                 `SELECT record_id::text AS id FROM ${w.table(entity(`${LIST}_lines`)).name}
@@ -304,16 +306,28 @@ test(
             assert.ok(rowCount, `nobody holds ${local}`);
           };
           await t.test(
+            'without one list, each in turn, no other plan',
+            async () => {
+              const { asked } = await oneListAway({
+                admin: pool,
+                gateway: service.runtime.queryGateway,
+                run: (work) =>
+                  service.runtime.entry.run(service.manager, (view) =>
+                    work(view as never),
+                  ),
+                company: COMPANY,
+              });
+              assert.deepEqual(asked, ['northstar.buying:source.made_plan']);
+            },
+          );
+          await t.test(
             'one kind of record not to be read: no plan, and it says so',
             async () => {
               await right(`${LIST}_read`, false);
               const page = await p.open();
               await right(`${LIST}_read`, true);
-              assert.equal(p.box(page, frame), false);
-              assert.match(
-                page.text,
-                /There is no plan now [— ]*You may not read all/u,
-              );
+              assert.equal(page.status, 422);
+              assert.match(page.text, /You may not open Plan for made parts/u);
               assert.doesNotMatch(page.text, /Sample/u);
             },
           );

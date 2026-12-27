@@ -13,9 +13,11 @@ export interface NeedTypes {
   readonly orders: BuyingOrders;
   readonly orderEntityId: string;
   readonly orderLineEntityId: string;
+  readonly supplierEntityId: string;
   readonly orderCreates: readonly string[];
   readonly plan: MadePlan | null;
   readonly workEntityId: string | null;
+  readonly workLineEntityId: string | null;
   readonly workCreates: readonly string[];
 }
 const createOf = (def: unknown, entityId: string) =>
@@ -55,9 +57,12 @@ export function needTypes(def: unknown): NeedTypes | null {
     orders,
     orderEntityId,
     orderLineEntityId,
+    supplierEntityId: target(relation(orders.supplier)?.targetEntity),
     orderCreates,
     plan: workCreates.length === 2 ? plan : null,
     workEntityId: workCreates.length === 2 ? workEntityId : null,
+    workLineEntityId:
+      work && workCreates.length === 2 ? target(work.sourceEntity) : null,
     workCreates: workCreates.length === 2 ? workCreates : [],
   };
 }

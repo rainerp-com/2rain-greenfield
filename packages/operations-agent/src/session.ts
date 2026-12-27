@@ -19,6 +19,7 @@ import {
 } from '../../runtime/src/opened-record-run.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
+import { comparedFigures } from '../../canonical-model/src/figure-columns.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
   DOCUMENT_SEND_REFUSALS,
@@ -1439,10 +1440,18 @@ export class OperationsAgentSession {
     const selected = preset?.views?.find(
       (entry) => entry.viewId === metric.view,
     );
-    if (!preset || (metric.view && !selected))
+    const compared = preset?.compared?.find(
+      (entry) => entry.viewId === metric.view,
+    );
+    if (!preset || (metric.view && !selected && !compared))
       throw new ToolInputError(
         'The Today metric has no readable list declaration.',
       );
+    // SMART-LIST-1: the rows an engine gives, and the values a view compares,
+    // are asked as the page asks them, never counted as the records beneath.
+    const engine =
+      preset.source === undefined ? comparedFigures(compared?.conditions) : [];
+    const fieldFilters = (selected ?? compared)?.fieldFilters ?? [];
     const progress = isRecord(preset.progress) ? { ...preset.progress } : null;
     if (progress) {
       delete progress.whenDenied;
@@ -1460,48 +1469,67 @@ export class OperationsAgentSession {
     const day = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
-    const result = await this.#options.runtime.queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: withScope(
-        query,
-        {
-          includeArchived: false,
-          list: {
-            cursor: null,
-            matchMode: 'substring',
-            pageSize: 1,
-            relationLabels: [],
-            schemaVersion: SHARED_LIST_QUERY_VERSION,
-            search: '',
-            sort: [],
-            ...(preset.referenceLabels?.length
-              ? { referenceLabels: preset.referenceLabels }
-              : {}),
-            ...(preset.searchChildren
-              ? { searchChildren: preset.searchChildren }
-              : {}),
-            ...(selected?.fieldFilters.length
-              ? { fieldFilters: selected.fieldFilters }
-              : {}),
-            ...(selected?.before
-              ? {
-                  beforeFilters: [
-                    {
-                      fieldId: selected.before.fieldId,
-                      before: day.toISOString(),
-                    },
-                  ],
-                }
-              : {}),
-            ...(progress ? { progress } : {}),
-            ...(figures ? { figures } : {}),
-            ...(metric.sumField ? { sumField: metric.sumField } : {}),
+    const result = await this.#options.runtime.queryGateway
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: withScope(
+          query,
+          {
+            includeArchived: false,
+            list: {
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: 1,
+              relationLabels: [],
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              search: '',
+              sort: [],
+              ...(preset.referenceLabels?.length
+                ? { referenceLabels: preset.referenceLabels }
+                : {}),
+              ...(preset.searchChildren
+                ? { searchChildren: preset.searchChildren }
+                : {}),
+              ...(fieldFilters.length ? { fieldFilters } : {}),
+              ...(preset.source === undefined ? {} : { source: preset.source }),
+              ...(compared?.conditions
+                ? { conditions: compared.conditions }
+                : {}),
+              ...(engine.length ? { engine } : {}),
+              ...(selected?.before
+                ? {
+                    beforeFilters: [
+                      {
+                        fieldId: selected.before.fieldId,
+                        before: day.toISOString(),
+                      },
+                    ],
+                  }
+                : {}),
+              ...(progress ? { progress } : {}),
+              ...(figures ? { figures } : {}),
+              ...(metric.sumField ? { sumField: metric.sumField } : {}),
+            },
           },
-        },
-        this.#options.companyId,
-      ),
-    });
+          this.#options.companyId,
+        ),
+      })
+      .catch((error: unknown) => {
+        const code = (error as { code?: unknown } | null)?.code;
+        if (
+          (preset.source !== undefined || compared) &&
+          code === 'LIST_FIELD_NOT_AUTHORIZED'
+        )
+          throw new ToolInputError(
+            'What this figure goes by is not shown to this person, so it cannot be given.',
+          );
+        throw code === 'SOURCE_LIST_TOO_MANY'
+          ? new ToolInputError(
+              'There is too much to count at once, so no figure can be given. Say so; never give a part as the whole.',
+            )
+          : error;
+      });
     const coverage = result.listCoverage;
     const value = metric.sumField ? coverage?.sum?.value : coverage?.totalCount;
     if (value === undefined)
@@ -1512,6 +1540,9 @@ export class OperationsAgentSession {
       label: metric.label,
       outcome: 'exact',
       value,
+      ...(coverage?.partly && {
+        note: 'Not everything is shown to this person: say so beside the figure.',
+      }),
     };
   }
 
@@ -1545,6 +1576,21 @@ export class OperationsAgentSession {
             ),
         )
       : undefined;
+    if (
+      request.view &&
+      catalog.presets.some(
+        ({ queryId, compared }) =>
+          queryId === query.queryId &&
+          compared?.some(
+            ({ viewId, label }) =>
+              label === request.view ||
+              matchId(request.view!, [viewId]) !== undefined,
+          ),
+      )
+    )
+      throw new ToolInputError(
+        `The rows of the view ${request.view} are worked out when it is opened, so it cannot be listed here. Its records without that view are not the same: say so, and name the list to open.`,
+      );
     if (request.view && !presetView)
       throw new ToolInputError(`no view ${request.view} on ${query.queryId}`);
     const pinnedFields = new Set(

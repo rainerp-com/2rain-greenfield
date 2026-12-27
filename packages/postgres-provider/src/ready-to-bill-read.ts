@@ -3,6 +3,7 @@
  * the button itself would bill it, each record under the person's own rights,
  * so this is a step before the list's snapshot (`prepare`).
  */
+import { NAME_KEPT } from './engine-read-common.js';
 import { chooseItems } from '../../canonical-model/src/bill-stages.js';
 import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation.js';
 import {
@@ -92,7 +93,13 @@ registerEngineSourceReader({
             rowId: `${readyPartId(operationId)} ${one.recordId}${sum ? ` ${sum.currency}` : ''}`,
             values: {
               [READY.record]: one.record && `${sourceEntityId} ${one.recordId}`,
-              [READY.title]: typeof name === 'string' ? name : null,
+              [READY.title]:
+                typeof name === 'string'
+                  ? name
+                  : title !== undefined &&
+                      one.record?.withheldFieldIds?.includes(title)
+                    ? NAME_KEPT
+                    : null,
               [READY.type]: sourceEntityId,
               [READY.customer]: one.customer,
               [READY.button]: readyButtonOption(operationId),

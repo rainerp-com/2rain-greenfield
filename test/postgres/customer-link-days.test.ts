@@ -33,6 +33,7 @@ import {
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { readOpenCustomerLinks } from '../../packages/postgres-provider/src/open-customer-links.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { linksAgain } from '../helpers/links-again.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
@@ -1133,6 +1134,14 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                   .read('All', companyId)
                   .then((links) => links.map((link) => link.record));
               assert.ok((await listed()).includes('Still waiting'));
+              const { asked } = await oneListAway({
+                admin: f.pool,
+                gateway: f.app.runtime.queryGateway,
+                run: (work) =>
+                  f.app.runtime.entry.run({}, (view) => work(view as never)),
+                company: company,
+              });
+              assert.deepEqual(asked, ['northstar.links:source.send_again']);
               await assert.rejects(listed(randomUUID()));
               const right = await f.pool.query(
                 `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,

@@ -12,6 +12,7 @@ import {
   OPEN_DOCUMENTS_SOURCE,
 } from '../../packages/canonical-model/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   booksAuthored,
   freightTypes,
@@ -67,6 +68,23 @@ test(
             ),
         );
       const page = `${w.app.baseUrl}/?${new URLSearchParams({ surface: SURFACE, [`${NS}:parameter.custom_office_bill_list_legal_entity_scope`]: COMPANY }).toString()}`;
+
+      await t.test(
+        'without one list, each in turn, no other bill',
+        async () => {
+          const { asked } = await oneListAway({
+            admin: w.pool,
+            gateway: w.app.runtime.queryGateway,
+            run: (work) =>
+              w.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) => work(view as never),
+              ),
+            company: COMPANY,
+          });
+          assert.deepEqual(asked, ['northstar.documents:source.open']);
+        },
+      );
 
       await t.test('the list holds both types, with their sum', async () => {
         const shown = await read();

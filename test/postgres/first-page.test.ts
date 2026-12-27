@@ -91,7 +91,7 @@ test('Late never says 0 without saying that something is not shown', async () =>
   await w.holdsOnly(w.ben, { key: TECHNICIAN, may: technicianMay });
   assert.match(
     (await page()).part(PART.late),
-    /^Late, Late 0 Not all is shown$/u,
+    /^Late, Late 0 Not everything is shown to you$/u,
   );
   await w.holdsOnly(w.ben, { key: OFFICE, may });
   assert.match((await page()).part(PART.late), /^Late, Late 2$/u);
@@ -235,7 +235,7 @@ test('a name kept from the role is not told by Late either', async () => {
       .sort();
   assert.deepEqual(await calls(w.ana), ['C-1', 'Miller Ltd']);
   await w.holdsOnly(w.ben, { key: HELPER, may });
-  assert.deepEqual(await calls(w.ben), ['', 'C-1']);
+  assert.deepEqual(await calls(w.ben), ['C-1', 'not shown to you']);
   const { html } = await page(
     `/?surface=${LATE_LIST}&${LATE_COMPANY}=${COMPANY}`,
   );

@@ -14,6 +14,7 @@
  * Agreements and fee notes are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
@@ -302,6 +303,25 @@ test(
                 await db.query('ROLLBACK');
                 db.release();
               }
+            },
+          );
+
+          await t.test(
+            'without one list, each in turn, no other charge',
+            async () => {
+              const { asked } = await oneListAway({
+                admin: w.pool,
+                gateway: w.world.runtime.queryGateway,
+                run: (work) =>
+                  w.world.runtime.entry.run(
+                    { headers: { cookie: 'northstar-demo-actor=manager' } },
+                    (view) => work(view as never),
+                  ),
+                company: COMPANY,
+              });
+              assert.deepEqual(asked, [
+                'northstar.charge:figure.so_far_custom_agreement',
+              ]);
             },
           );
 

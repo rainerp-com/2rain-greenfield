@@ -13,6 +13,8 @@ import {
   hireInvoices,
   publishedEarlier,
 } from '../helpers/hire-invoices.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { preparing } from '../helpers/prepared-bills.js';
 import { readyToCheck } from '../helpers/ready-to-check.js';
 import {
@@ -399,6 +401,27 @@ test(
               assert.match(said, /[1-9]\d* records? could not be prepared/u);
               assert.match(said, /was voided on .* not billed again since/u);
               assert.doesNotMatch(said, /Nothing was due/u);
+            },
+          );
+
+          await t.test(
+            'without one list, each in turn, no other draft or run',
+            async () => {
+              const { asked } = await oneListAway({
+                admin: pool,
+                gateway: app.runtime.queryGateway,
+                run: (work) =>
+                  app.runtime.entry.run(
+                    { headers: { cookie: 'northstar-demo-actor=manager' } },
+                    (view) => work(view as never),
+                  ),
+                company: COMPANY,
+              });
+              assert.deepEqual([...asked].sort(), [
+                'northstar.prepared:source.daily_runs',
+                'northstar.prepared:source.drafts',
+                'northstar.prepared:source.not_prepared',
+              ]);
             },
           );
 

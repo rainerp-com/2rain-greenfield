@@ -86,6 +86,62 @@
           "expected": "a person who may not send these links read how many there are"
         }
       ]
+    },
+    {
+      "name": "sl1-written-when-drafted",
+      "claim": "A recorded change gives the design it gave, whatever engines declare by now (silent harm: after a label of ours changes, a company can save and upgrade nothing any more).",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      const settling = recorded\n        ?",
+      "replacement": "      const settling = recorded === null\n        ?",
+      "test": {
+        "files": ["test/unit/engine-written.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/engine-written.test.ts",
+          "name": "a recorded change that lost what it took over is refused, never filled in from today",
+          "expected": "'applied'"
+        }
+      ]
+    },
+    {
+      "name": "sl1-ready-says-all-it-rests-on",
+      "claim": "Who may not read the lines of the bills is not told that work billed in full is still open (silent harm: it is billed twice).",
+      "file": "packages/canonical-model/src/ready-source.ts",
+      "original": "            readQueryIds: billedBy(revision, button),\n",
+      "replacement": "            readQueryIds: billedBy(revision, button).slice(0, 6),\n",
+      "test": {
+        "files": ["test/postgres/ready-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-lines.test.ts",
+          "name": "without one list, each in turn, no other figure",
+          "expected": "a row that is not there otherwise"
+        }
+      ]
+    },
+    {
+      "name": "sl1-the-assistant-asks-the-source",
+      "claim": "The assistant's Today figure of a list an engine fills counts its rows, never the records beneath it (silent harm: a wrong number told as the right one).",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "              ...(preset.source === undefined ? {} : { source: preset.source }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/source-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-lists.test.ts",
+          "name": "the card on Today and the file hold the same",
+          "expected": "goes by is not shown to this person"
+        },
+        {
+          "file": "test/postgres/source-lists.test.ts",
+          "name": "who may open one of its lists alone reads those rows, and that something is left out",
+          "expected": "Not everything is shown to this person"
+        }
+      ]
     }
   ]
 }

@@ -32,7 +32,7 @@ import {
   standsForRecord,
 } from './engine-list.js';
 import { queryMessageCode } from './gateway-error-codes.js';
-import { withheldListNames } from './withheld-names.js';
+import { NOT_ALL_SHOWN, withheldListNames } from './withheld-names.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import {
   readCompiledSurfaceDataBinding,
@@ -71,6 +71,8 @@ export interface LauncherTile {
       | null;
     /** The label queries withheld from the person (SHARED-LISTS-2). */
     readonly withoutLabels: ReadonlySet<string>;
+    /** Rows are left out that are not this person's to see. */
+    readonly partly?: true;
   };
 }
 
@@ -193,7 +195,7 @@ export async function launcherMetrics(
           ? (coverage.sum?.value ?? null)
           : String(coverage.totalCount);
       // Never a number that is not whole without saying so.
-      if (coverage?.partly) note = 'Not all is shown';
+      if (coverage?.partly) note = NOT_ALL_SHOWN;
     } catch (error) {
       // Preserve the drill-through and surface the unavailable value.
       if (target.list.source)
@@ -718,6 +720,7 @@ export async function launcherTiles(
               list,
               viewId: state.viewId,
               withoutLabels,
+              ...(result.listCoverage.partly && { partly: true as const }),
               rows: engineRowsWritten(
                 engineColumnsOf(view, list),
                 result.records,
@@ -919,7 +922,7 @@ export function renderQueuePreview(
                   .join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`;
-  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${body}</section>`;
+  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${preview.partly ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}.</p>` : ''}${body}</section>`;
 }
 
 /** The decision: one large tile per declared destination, with its count. */

@@ -64,8 +64,14 @@ export function engineRelationSql(
   };
   const typed = (sql: string, { value }: EngineColumnDeclaration) =>
     `nullif(${sql}::text, '')::${CASTS[value.kind]}`;
+  /** A statement's own column: a day or a number is one already, and only a
+   * text may be there and say nothing. */
+  const given = (sql: string, { value }: EngineColumnDeclaration) =>
+    CASTS[value.kind] === 'text'
+      ? `nullif(${sql}::text, '')`
+      : `${sql}::${CASTS[value.kind]}`;
   if (relation.kind === 'rows') {
-    const given = bind(
+    const rows = bind(
       JSON.stringify(
         relation.rows.map(({ rowId, company, version, values }) => ({
           row_id: rowId,
@@ -89,7 +95,7 @@ export function engineRelationSql(
         })
         .join(
           '',
-        )} FROM jsonb_to_recordset(${given}::jsonb) AS g(row_id text, company text, version text${columns
+        )} FROM jsonb_to_recordset(${rows}::jsonb) AS g(row_id text, company text, version text${columns
         .map(({ columnId }) => `, ${columnName(columnId)} text`)
         .join('')})`,
     };
@@ -109,7 +115,7 @@ export function engineRelationSql(
     text: `SELECT g.row_id::text AS row_id, ${byCompany ? 'g.company::text' : 'NULL::text'} AS company, ${versioned ? 'g.version::text' : 'NULL::text'} AS version${columns
       .map((column) => {
         const name = nameOf.get(column.columnId);
-        return `, ${name === undefined ? `NULL::${CASTS[column.value.kind]}` : typed(`g."${name}"`, column)} AS ${columnName(column.columnId)}`;
+        return `, ${name === undefined ? `NULL::${CASTS[column.value.kind]}` : given(`g."${name}"`, column)} AS ${columnName(column.columnId)}`;
       })
       .join('')} FROM (${own}) g`,
   };

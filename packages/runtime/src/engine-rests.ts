@@ -108,6 +108,19 @@ export function restsAsker(
         if (plans?.length) own.set(queryId, plans);
       }
     }
+    for (const { queryId, fieldIds } of rests.names ?? [])
+      if (
+        (await gateway.previewEligibility(
+          view as never,
+          queryId,
+          registeredSemanticQueryFromPinnedView(view, queryId)?.legalEntityScope
+            ? company
+            : null,
+          'label',
+          fieldIds,
+        )) !== 'eligible'
+      )
+        return null;
     for (const permissionId of rests.permissionIds ?? [])
       if (
         (

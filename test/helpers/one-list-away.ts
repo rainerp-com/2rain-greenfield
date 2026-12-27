@@ -1,0 +1,224 @@
+/**
+ * BATCH-283 point 54, the list's half: one general test instead of one hole at a
+ * time. For every engine source and every figure the lists of a design use, and
+ * every column of them: somebody who may read everything but one list, each taken
+ * away in turn, reads it. Either a value is the same as ever, or the column is
+ * "not shown to you", or the row is left out and the answer says that it is only
+ * a part. Never another value, and never "not shown" written into a row whose
+ * column does not declare that right. A new source is in it by itself.
+ */
+import assert from 'node:assert/strict';
+import type { Pool } from 'pg';
+
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryGateway,
+  type SemanticQueryResultEnvelope,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
+
+interface PinnedQuery {
+  readonly queryId: string;
+  readonly permissionId: string;
+  readonly queryType: string;
+  readonly lifecycle: string;
+  readonly sourceEntityId: string;
+  readonly legalEntityScope?: { operand: { parameterId: string } } | null;
+}
+interface PinnedSurface {
+  readonly dataSourceQueryId: string;
+  readonly lifecycle: string;
+  readonly list?: { readonly source?: { readonly sourceId: string } };
+}
+
+const payloadOf = <T>(view: RequestRuntimeView, of: 'query' | 'surface') =>
+  view.projections[of].payload as unknown as T;
+
+type Rows = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+const rowsOf = ({ records }: SemanticQueryResultEnvelope): Rows =>
+  new Map(records.map(({ recordId, values }) => [recordId, values]));
+
+/** What one person is told of one source, or of the figures of one type. */
+interface Told {
+  readonly rows: Rows;
+  readonly partly: boolean;
+  readonly withheld: ReadonlySet<string>;
+}
+
+export async function oneListAway({
+  admin,
+  gateway,
+  run,
+  company,
+}: {
+  readonly admin: Pick<Pool, 'query'>;
+  readonly gateway: SemanticQueryGateway;
+  /** Runs something as one person who may read every list. */
+  readonly run: <T>(
+    work: (view: RequestRuntimeView) => Promise<T>,
+  ) => Promise<T>;
+  readonly company: string;
+}): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
+  const { asked, queries } = await run(async (view) => {
+    const { queries: all } = payloadOf<{ queries: PinnedQuery[] }>(
+      view,
+      'query',
+    );
+    const { surfaces } = payloadOf<{ surfaces: PinnedSurface[] }>(
+      view,
+      'surface',
+    );
+    const lists = all.filter(
+      ({ queryType, lifecycle }) =>
+        queryType === 'list' && lifecycle === 'active',
+    );
+    const engines = view.engines;
+    assert.ok(engines, 'no list of this design uses an engine');
+    return {
+      queries: lists,
+      asked: [
+        ...engines.sources.map((source) => ({
+          what: source.sourceId,
+          columns: source.columns.map(({ columnId }) => columnId),
+          figures: null,
+          queryId: surfaces.find(
+            ({ list, lifecycle }) =>
+              lifecycle === 'active' &&
+              list?.source?.sourceId === source.sourceId,
+          )!.dataSourceQueryId,
+        })),
+        ...engines.figures.map((figure) => ({
+          what: figure.figureId,
+          columns: [
+            figure.figureId,
+            ...(figure.beside ?? []).map(({ columnId }) => columnId),
+          ],
+          figures: [figure.figureId],
+          queryId: lists.find(
+            ({ sourceEntityId, queryId }) =>
+              sourceEntityId === figure.ofTypeId && queryId.endsWith('_list'),
+          )!.queryId,
+        })),
+      ],
+    };
+  });
+  const scopeOf = (queryId: string) =>
+    queries.find((query) => query.queryId === queryId)?.legalEntityScope
+      ?.operand.parameterId;
+
+  /** Null: the list is not this person's to open. */
+  const read = (one: (typeof asked)[number]) =>
+    run(async (view): Promise<Told | null> => {
+      const withheld = one.figures
+        ? await gateway.previewFigures(view as never, one.figures, company)
+        : await gateway.previewSourceColumns(view as never, one.what, company);
+      if (withheld === null) return null;
+      if (one.figures?.every((id) => withheld.has(id)))
+        return {
+          rows: new Map(),
+          partly: true,
+          withheld: new Set(one.columns),
+        };
+      const scope = scopeOf(one.queryId);
+      const result = await gateway
+        .invoke(
+          view as never,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: one.queryId,
+            arguments: {
+              ...(scope && { [scope]: company }),
+              includeArchived: false,
+              list: {
+                cursor: null,
+                matchMode: 'substring',
+                pageSize: one.figures ? 25 : 100,
+                relationLabels: [],
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                search: '',
+                sort: [],
+                ...(one.figures
+                  ? { engine: one.figures }
+                  : { source: one.what }),
+              },
+            },
+          } as never,
+        )
+        .catch((error: Error) => {
+          if (error.name === 'SemanticQueryPolicyDeniedError') return null;
+          throw error;
+        });
+      return (
+        result && {
+          rows: rowsOf(result),
+          partly: result.listCoverage?.partly === true,
+          withheld,
+        }
+      );
+    });
+
+  /** The right to one list goes, and comes back. */
+  const without = async <T>(permissionId: string, work: () => Promise<T>) => {
+    const { rows } = await admin.query<Record<string, unknown>>(
+      'DELETE FROM platform.current_policy_permission_grants WHERE permission_id = $1 AND revoked_at IS NULL RETURNING *',
+      [permissionId],
+    );
+    try {
+      return await work();
+    } finally {
+      await admin.query(
+        'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_recordset(NULL::platform.current_policy_permission_grants,$1)',
+        [JSON.stringify(rows)],
+      );
+    }
+  };
+
+  const problems: string[] = [];
+  const permissions = [
+    ...new Set(queries.map(({ permissionId }) => permissionId)),
+  ];
+  const whole = new Map<string, Told>();
+  for (const one of asked) {
+    const told = await read(one);
+    assert.ok(told && !told.partly && told.withheld.size === 0, one.what);
+    assert.ok(told.rows.size > 0, `${one.what} has no row to compare`);
+    whole.set(one.what, told);
+  }
+  for (const permissionId of permissions)
+    await without(permissionId, async () => {
+      for (const one of asked) {
+        const all = whole.get(one.what)!;
+        const told = await read(one);
+        if (!told) continue;
+        const say = (words: string) =>
+          problems.push(`${one.what} without ${permissionId}: ${words}`);
+        const missing = [...all.rows.keys()].filter((id) => !told.rows.has(id));
+        if (missing.length && !told.partly)
+          say(`${String(missing.length)} rows are gone without a word`);
+        for (const [rowId, values] of told.rows) {
+          const before = all.rows.get(rowId);
+          if (!before) {
+            say(`a row that is not there otherwise: ${rowId}`);
+            continue;
+          }
+          for (const columnId of one.columns)
+            if (told.withheld.has(columnId)) {
+              if ((values[columnId] ?? null) !== null)
+                say(`${columnId} is kept back and told`);
+            } else if (
+              JSON.stringify(values[columnId] ?? null) !==
+              JSON.stringify(before[columnId] ?? null)
+            )
+              say(
+                `${columnId} was ${JSON.stringify(before[columnId] ?? null)} and is ${JSON.stringify(values[columnId] ?? null)}`,
+              );
+        }
+      }
+    });
+  assert.deepEqual([...new Set(problems)], []);
+  // And with every right back it is what it was.
+  for (const one of asked)
+    assert.deepEqual((await read(one))?.rows, whole.get(one.what)!.rows);
+  return { asked: asked.map(({ what }) => what), away: permissions.length };
+}

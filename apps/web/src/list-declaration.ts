@@ -31,7 +31,12 @@ import {
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { figuresArgument } from '../../../packages/runtime/src/list-figures-argument.js';
-import { linkedField, linkedRead, NAME_NOT_SHOWN } from './withheld-names.js';
+import {
+  linkedField,
+  linkedRead,
+  NAME_NOT_SHOWN,
+  NOT_ALL_SHOWN,
+} from './withheld-names.js';
 
 export { figuresArgument };
 
@@ -1055,6 +1060,15 @@ export function declaredListCsv(
   viewId: string | null = null,
   addressIds: ReadonlySet<string> = new Set(),
   withoutLabels: ReadonlySet<string> = NO_LABELS,
+  {
+    onePage = NO_LABELS,
+    partly = false,
+  }: {
+    /** The figures that are worked out for the rows of one page only. */
+    readonly onePage?: ReadonlySet<string>;
+    /** Rows are left out that are not this person's to see. */
+    readonly partly?: boolean;
+  } = {},
 ): string {
   const parts = [
     'text',
@@ -1074,7 +1088,9 @@ export function declaredListCsv(
   ];
   // RUNNING-CHARGE: a charge is read for one page at most, never exported;
   // nor is a total (TOTALS-SHOWN-1).
-  const all = orderedColumns(list, viewId).filter((c) => !c.total);
+  const all = orderedColumns(list, viewId).filter(
+    (c) => !c.total && !(c.figure && onePage.has(c.field)),
+  );
   const columns = all.filter((c) => !columnNameWithheld(c, withoutLabels));
   const hidden = all.filter((c) => columnNameWithheld(c, withoutLabels));
   const rows = [
@@ -1120,6 +1136,8 @@ export function declaredListCsv(
         .join(','),
     ),
   ];
+  // SMART-LIST-1: a part is never written out as the whole.
+  if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }
 

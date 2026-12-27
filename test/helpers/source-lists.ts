@@ -20,6 +20,10 @@ import {
 } from '../../apps/web/src/surface-contract.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
+import {
+  OperationsAgentSession,
+  type OperationsAgentSessionOptions,
+} from '../../packages/operations-agent/src/session.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -108,3 +112,20 @@ export async function readSourceView(
     ),
   };
 }
+
+/** BATCH-283 point 47: what the assistant is told when it reads a type's list,
+ * as this person: by a Today card, or by a view. */
+export const assistantReads = (
+  runtime: OperationsAgentSessionOptions['runtime'],
+  actor: string,
+  company: string,
+  queryId: string,
+  ask: Record<string, string>,
+) =>
+  new OperationsAgentSession({
+    immediateEdits: [],
+    runtime,
+    personHeaders: { cookie: `northstar-demo-actor=${actor}` },
+    companyId: company,
+    approve: () => Promise.resolve(false),
+  }).call('erp_query', { queryId, arguments: ask });

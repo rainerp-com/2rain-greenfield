@@ -11,6 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { buyingOrders } from '../../packages/postgres-provider/src/buying-orders.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { BUYING } from '../helpers/buying-orders.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   withBuyingList,
   buyingPages,
@@ -227,6 +228,20 @@ test(
               } finally {
                 await right(`${ORDER}_lines_read`, true);
               }
+            },
+          );
+
+          await t.test(
+            'without one list, each in turn, no other figure',
+            async () => {
+              const { asked } = await oneListAway({
+                admin: pool,
+                gateway: w.runtime.queryGateway,
+                run: (work) =>
+                  w.runtime.entry.run(w.manager, (view) => work(view as never)),
+                company: COMPANY,
+              });
+              assert.deepEqual(asked, ['northstar.buying:source.to_order']);
             },
           );
 

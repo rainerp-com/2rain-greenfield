@@ -1,15 +1,14 @@
 # SMART-LIST-1 — a list that knows what is due or waiting
 
 Status: BUILDING
-CI tier: pending full
+CI tier: pull request
 
-RULE ZERO, the test: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a
+RULE ZERO: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a
 company builds the same in Customize without us: it makes the list, its columns, its views, its card and its CSV by clicking.
 Base `8ff7509bbb`. Contract: commit 'contract(ENGINE-SOURCES)' (`bbedd49c96`, widened `3cca63dcec`, `2ddd588d78`).
 
 ## Questions for the owner
-None stops the work. 1. A record type all companies share (items) has no company, so no company's day: there a view may compare
-fixed dates only, and "before today" is refused in words. 2. "This week" begins on Monday, as the weekly report already does.
+None stops the work. A record type all companies share (items) has no company's day: "before today" is refused there in words.
 
 ## The contracts
 **ENGINE-SOURCES** (`engine-sources.ts`, `engine-source-reads.ts`). FIGURE (beside each record of a type) and SOURCE (rows of an
@@ -50,7 +49,8 @@ loader adds what is declared today (`engines-in-use.ts`). Proof: `engine-written
 | Journals that repeat: waiting, closed, too early | source `northstar.repeats` | — ; “Ready now”, its press and the set-up stay (TICK-ACT-1) |
 
 What a company notices: none of these lists is there by itself. Each is offered in Customize and stands after one press; until then a
-company that used the old page has neither.
+company that used the old page has neither. The assistant's Today figure asks the source and the compared values as the page does; it lists
+such rows not, and says so. Card, first page, list and file say when not everything is shown to the person.
 
 ## Slices
 1. Conditions, 2. figures beside records, 3. a list on a source, 4. the five pages above: DONE. Open, each by name:
@@ -66,8 +66,9 @@ button with rules for its lines or goods taken is worked out record by record, s
 ## Controls (`test/evidence/SMART-LIST-1.expected-red.json`)
 A hidden amount gives neither figure nor view; a part without its right is left out; one sum for each currency; a share is not the
 whole; links need the right to send. Moved to the new code, none dropped: 10 of FIRST-PAGE-1, 2 of SERVICE-DUE-1, 1 of SMALL-GAPS-271.
-
-On the base already red, not of this packet: `learn-tour.test.ts` counts one button of the document editor too few.
+Every source and figure is read without one list, each in turn (`one-list-away.ts`): the same, or said to be kept back. It found two
+holes, now closed: what is billed (Ready) and whether a link can go out again (Links) rest on more lists than they said.
+On the base already red, not of this packet: `learn-tour` (a button of the document editor), `customization-two-stage-draft` (its size), `link-start` (`declareClockStart`).
 
 ## Test it yourself
 Customize, “Save a list view”, “New list: …” (Due by a day, Due again, Links to send again, Ready to bill, Journals that repeat):
@@ -75,6 +76,15 @@ one press drafts the list, or give it a name, columns, “By a condition” and 
 the menu. Change it: the same place, the list, “Change” beside a view.
 
 ## Figures by hand
-Repair shop, day 2026-06-30: due 06-29 with 80.00 left, 06-30 with 50.00, 05-31 with 0.00, 05-30 with 120.00: "late" shows 2 rows,
-200.00, 1 and 31 days. Rental company, day two hours behind: at its midnight the row of 06-30 is not late. Who may not see amounts
+Repair shop, day 2026-06-30: due 06-29 with 80.00 left, 06-30 50.00, 05-31 0.00, 05-30 120.00: "late" is 2 rows, 200.00, 1 and 31 days. Rental company, day two hours behind: at its midnight the row of 06-30 is not late. Who may not see amounts
 gets neither the column nor a view that filters by it.
+
+## Where this stands
+Done and pushed: slices 1 to 4, point 32 (`written`, `engine-written.ts`, `recorded-change.ts`, `engines-in-use.ts`), points 34, 36, 42, 43, 46, 47, 54.
+Half done: nothing in the code. Next: the last controls, the reruns below, then 'CODE FINAL'.
+Green: tsc, eslint, 267 web contracts, the 119 nearest unit files (one red, on the base too); all other unit files at e435c51566 (the two reds
+there are cured). On PostgreSQL every file named in the packet, each since its code last changed, except the reruns for the last change (rows
+shown on a page are asked alone, `engine-source-list.ts`, `due-again-read.ts`): due-again-pages is green (10,000 records 750 to 907 ms); due-again,
+due-again-clicks, source-lists, engine-figures, step-late, ready-lines are running.
+Controls red as they should be: sl1-written-when-drafted, -hidden-amount-is-not-there, -part-without-a-right, -links-need-the-right-to-send,
+small-gaps-271-view-part-closed, rc2-reader-floor. Running: the other four of this packet, the moved ones of FIRST-PAGE-1 and SERVICE-DUE-1.

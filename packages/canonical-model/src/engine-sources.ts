@@ -114,6 +114,12 @@ export interface EngineRests {
   /** Fields that only name a row: one kept from the person is left out of the
    * name, and the rest is told. */
   readonly nameFieldIds?: readonly string[];
+  /** Lists of which only what a record is called is told: the customer beside a
+   * job. Whoever may see names there is told, as beside a link. */
+  readonly names?: readonly {
+    readonly queryId: string;
+    readonly fieldIds: readonly string[];
+  }[];
   /** Acts: only who may do them is told ("may send", "may decide"). */
   readonly operationIds?: readonly string[];
   /** Permissions of the platform that are no act of the design (sending a
@@ -308,6 +314,11 @@ export function registerEngineSourceProvider(
     );
   providers.set(provider.provider, provider);
 }
+
+/** Every provider there is, for a test that none is left out of what holds for
+ * all of them. */
+export const engineProviderKeys = (): readonly string[] =>
+  [...providers.keys()].sort(compareCodeUnits);
 
 const sound = (id: string) => CANONICAL_ID.test(id) && id.length <= 180;
 const distinct = (ids: readonly string[]) => new Set(ids).size === ids.length;

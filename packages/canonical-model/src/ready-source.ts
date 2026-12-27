@@ -51,6 +51,97 @@ export const readyButtonsIn = (
       one.target.kind === 'bill' &&
       one.target.lines.kind !== 'time',
   );
+type Row = Readonly<Record<string, unknown>>;
+const rowsIn = (def: unknown, key: string): readonly Row[] => {
+  const found = (def as Row | null | undefined)?.[key];
+  return Array.isArray(found) ? (found as Row[]) : [];
+};
+const target = (reference: unknown) =>
+  String((reference as { readonly targetId?: unknown } | undefined)?.targetId);
+/** The lists that tell what the customers of these buttons are called. */
+const customersOf = (
+  revision: unknown,
+  buttons: readonly { readonly button: ReadyButtonOf }[],
+) => {
+  const named = new Set(
+    buttons.map(({ button }) => button.target.counterpartyRelationId),
+  );
+  const types = new Set(
+    rowsIn(revision, 'relations').flatMap(({ relationId, targetEntity }) =>
+      named.has(String(relationId)) ? [target(targetEntity)] : [],
+    ),
+  );
+  return [...types].map((entityId) => ({
+    queryId: query(entityId, 'list'),
+    fieldIds: rowsIn(revision, 'queries').flatMap((one) =>
+      one.queryType === 'resolve' && target(one.sourceEntity) === entityId
+        ? ((one.resolveMatchKeys ?? []) as readonly Row[]).map(({ field }) =>
+            target(field),
+          )
+        : [],
+    ),
+  }));
+};
+
+/**
+ * What tells how much of a record is billed: its lines, every paper such lines
+ * go on with the lines of that paper, and the slips of what was taken. Without
+ * one of them nothing is told, not even which records are done: a record billed
+ * in full would stand there as one that is not.
+ */
+function billedBy(revision: unknown, button: ReadyButtonOf): readonly string[] {
+  const { relationId } = button.target.lines as { readonly relationId: string };
+  const relations = rowsIn(revision, 'relations');
+  const papers = documentGenerationsOf(revision as never).flatMap(
+    ({ target: to }) =>
+      to.kind === 'bill' &&
+      'relationId' in to.lines &&
+      to.lines.relationId === relationId
+        ? [to.documentEntityId]
+        : [],
+  );
+  const operation = (id: unknown) =>
+    rowsIn(revision, 'operations').find((one) => one.operationId === id);
+  const taken = operation(
+    (button.target.lines as { readonly takeOperationId?: string })
+      .takeOperationId,
+  )?.lineStock as { readonly slip?: { readonly issueOperation?: string } };
+  const slip = operation(taken?.slip?.issueOperation)?.documentPosting as
+    | {
+        readonly header: { readonly entity: string };
+        readonly lines: { readonly relation: string };
+      }
+    | undefined;
+  const types = [
+    button.sourceEntityId,
+    readyLinesOf(button),
+    ...papers.flatMap((paper) => [
+      paper,
+      ...relations.flatMap(({ ownership, sourceEntity, targetEntity }) =>
+        ownership === 'parentScopedChild' && target(targetEntity) === paper
+          ? [target(sourceEntity)]
+          : [],
+      ),
+    ]),
+    ...(slip
+      ? [
+          slip.header.entity,
+          ...relations.flatMap(({ relationId: id, sourceEntity }) =>
+            id === slip.lines.relation ? [target(sourceEntity)] : [],
+          ),
+        ]
+      : []),
+  ];
+  const there = new Set(
+    rowsIn(revision, 'queries').flatMap(({ queryId, lifecycle }) =>
+      lifecycle === 'retired' ? [] : [String(queryId)],
+    ),
+  );
+  return [...new Set(types)]
+    .flatMap((type) => [query(type, 'get'), query(type, 'list')])
+    .filter((id) => there.has(id));
+}
+
 /** The line table a button bills. */
 export const readyLinesOf = ({ target }: ReadyButtonOf): string =>
   (target.lines as { readonly relationId: string }).relationId
@@ -113,6 +204,12 @@ registerEngineSourceProvider({
         label: 'Customer',
         value: { kind: 'text' },
         empty: true,
+        // Its name is the customer list's to tell, not the job's.
+        rests: {
+          queryIds: [],
+          fieldIds: [],
+          names: customersOf(revision, buttons),
+        },
       },
       {
         columnId: READY.button,
@@ -163,13 +260,7 @@ registerEngineSourceProvider({
           label: `${types.get(button.sourceEntityId)!}: ${button.label}`,
           rests: {
             queryIds: [listId],
-            // Its lines, and the invoices they go on: without either nothing is
-            // told, not even which records are done.
-            readQueryIds: [
-              query(button.sourceEntityId, 'get'),
-              query(readyLinesOf(button), 'list'),
-              query(button.target.documentEntityId, 'get'),
-            ],
+            readQueryIds: billedBy(revision, button),
             fieldIds: [],
           },
         })),

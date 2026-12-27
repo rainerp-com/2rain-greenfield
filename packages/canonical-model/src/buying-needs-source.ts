@@ -5,11 +5,15 @@
  * drafts" are buttons over its ticked rows like any other.
  */
 import { needTypes } from './buying-needs-types.js';
+import { BUYING_ORDER_LIST, SHORT_ITEM_LIST } from './buying-orders.js';
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
+  type EngineRests,
   type EngineSourceDeclaration,
 } from './engine-sources.js';
+import { itemFlowsOf } from './item-flow.js';
+import { makingLists } from './made-plan.js';
 import { active, rows } from './record-fact.js';
 
 const P = 'northstar.buying';
@@ -80,17 +84,58 @@ registerEngineSourceProvider({
     });
     const list = (entityId: string) =>
       `${entityId.replace(':entity.', ':query.')}_list`;
-    const live = new Set(
+    const live = new Map(
       rows(revision, 'queries')
         .filter(active)
-        .map((query) => String(query.queryId)),
+        .map((query) => [String(query.queryId), query]),
     );
-    const own = [types.orderEntityId, types.orderLineEntityId]
-      .map(list)
-      .filter((id) => live.has(id));
-    const works = types.workEntityId
-      ? [list(types.workEntityId)].filter((id) => live.has(id))
-      : [];
+    /** Every record of these lists counts: one that is not seen would make the
+     * figure another one. A list of a type all companies share has no company.
+     * The first is the one a list over the source stands on: the orders. */
+    const whole = (queryIds: readonly string[]): EngineRests => {
+      const all = [...new Set(queryIds)].filter((id) => live.has(id));
+      const own = all.filter((id) => live.get(id)!.legalEntityScope);
+      const shared = all.filter((id) => !own.includes(id));
+      return {
+        queryIds: own,
+        wholeQueryIds: own,
+        ...(shared.length && { readQueryIds: shared }),
+        fieldIds: [],
+      };
+    };
+    /** The lists the figures of an item are added up from. */
+    const figured = (...locals: readonly string[]): string[] => {
+      const found = new Set<string>();
+      const walk = (value: unknown): void => {
+        if (typeof value === 'string') {
+          if (live.has(value)) found.add(value);
+        } else if (value !== null && typeof value === 'object')
+          Object.values(value).forEach(walk);
+      };
+      for (const surface of rows(revision, 'surfaces'))
+        if (
+          active(surface) &&
+          locals.some((one) =>
+            String(surface.surfaceId).endsWith(`:surface.${one}`),
+          )
+        ) {
+          walk(surface.dataSource);
+          walk((surface.list as { figures?: unknown } | undefined)?.figures);
+        }
+      return [...found];
+    };
+    const own = [types.orderEntityId, types.orderLineEntityId].map(list);
+    const works = [types.workEntityId, types.workLineEntityId].flatMap((id) =>
+      id ? [list(id)] : [],
+    );
+    const promised = itemFlowsOf(revision).flatMap((flow) => [
+      flow.lineQueryId,
+      flow.recordQueryId,
+    ]);
+    const partsLists = makingLists(revision).flatMap(({ binding }) => [
+      list(binding.entity),
+      list(binding.lineEntity),
+    ]);
     const item = (columnId: string, title: string) => ({
       columnId,
       label: 'Opens',
@@ -109,7 +154,7 @@ registerEngineSourceProvider({
     const part = (partId: string, queryIds: readonly string[]) => ({
       partId,
       label: 'What must be ordered',
-      rests: { queryIds: [...queryIds], fieldIds: [], nameFieldIds: [] },
+      rests: whole(queryIds),
     });
     const both = {
       speaksOf: 'now' as const,
@@ -144,13 +189,21 @@ registerEngineSourceProvider({
           quantity(TO_ORDER.minimum, 'Minimum', TO_ORDER.unit),
           quantity(TO_ORDER.upTo, 'Up to', TO_ORDER.unit),
           text(TO_ORDER.drafted, 'On drafts already'),
-          text(TO_ORDER.supplier, 'Supplier'),
+          {
+            ...text(TO_ORDER.supplier, 'Supplier'),
+            rests: whole([list(types.supplierEntityId)]),
+          },
           text(TO_ORDER.why, 'Remarks'),
           yes(TO_ORDER.can, 'Something to order'),
         ],
         standsFor: { columnId: TO_ORDER.item },
         actsWhen: { columnId: TO_ORDER.can },
-        parts: [part(`${P}:part.to_order`, own)],
+        parts: [
+          part(`${P}:part.to_order`, [
+            ...own,
+            ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST),
+          ]),
+        ],
         order: [
           { columnId: TO_ORDER.can, direction: 'descending' },
           { columnId: TO_ORDER.title, direction: 'ascending' },
@@ -237,7 +290,15 @@ registerEngineSourceProvider({
         ],
         standsFor: { columnId: TO_MAKE.item },
         actsWhen: { columnId: TO_MAKE.can },
-        parts: [part(`${P}:part.made_plan`, [...own, ...works])],
+        parts: [
+          part(`${P}:part.made_plan`, [
+            ...own,
+            ...works,
+            ...promised,
+            ...partsLists,
+            ...figured(SHORT_ITEM_LIST),
+          ]),
+        ],
         order: [
           { columnId: TO_MAKE.can, direction: 'descending' },
           { columnId: TO_MAKE.title, direction: 'ascending' },

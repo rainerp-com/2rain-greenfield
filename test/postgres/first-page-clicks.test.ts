@@ -80,7 +80,7 @@ test('a technician meets their page on a phone: their jobs, what is late, a new 
   assert.match(await part(PART.jobs).innerText(), /Jobs\s+2/u);
   assert.match(
     await part(PART.late).innerText(),
-    /Late, Late\s+1\s+Not all is shown/u,
+    /Late, Late\s+1\s+Not everything is shown to you/u,
   );
   assert.match(await part(PART.jobsList).innerText(), /Pump of Ben/u);
   // Each value has its name beside it, though the heads are not on a phone.

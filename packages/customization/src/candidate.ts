@@ -174,6 +174,16 @@ export function compileCustomizationCandidate(input: {
           message: plainWords(applied.message, { definition: input.base }),
         }
       : applied;
+  // SMART-LIST-1: what is compiled for keeping holds what it took over of an
+  // engine. One that does not would be another design the next time.
+  if (!input.upgradeReplay && applied.settled && applied.settled !== last)
+    return Object.freeze({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_LIST_VIEW_INVALID' as const,
+      message:
+        'What this change shows of another part of the design could not be written down with it. Nothing was saved. Make the change once more, by itself.',
+      patchIndex: input.chain.length - 1,
+    });
   let normalizedDefinitionBytes: Uint8Array;
   try {
     normalizedDefinitionBytes = new TextEncoder().encode(

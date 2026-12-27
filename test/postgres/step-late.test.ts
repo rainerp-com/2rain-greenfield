@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
 
+import { oneListAway } from '../helpers/one-list-away.js';
 import { CLOSED, HELPER } from '../helpers/first-page-fixture.js';
 import {
   COMPANY,
@@ -255,4 +256,14 @@ test('another company has its own, and an unknown one nothing', async () => {
     /Late round: 2026-12-08, 2/u,
   );
   assert.doesNotMatch(JSON.stringify(await w.lateList(w.ana)), /Of company B/u);
+});
+
+test('without one list, each in turn, no other day', async () => {
+  const { asked } = await oneListAway({
+    admin: w.admin,
+    gateway: w.world.runtime.queryGateway,
+    run: (work) => w.run(w.ana.actor, (view) => work(view as never)),
+    company: COMPANY,
+  });
+  assert.deepEqual(asked, ['northstar.steps:source.due']);
 });

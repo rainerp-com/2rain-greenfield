@@ -725,7 +725,7 @@ const saveListView = z.strictObject({
 });
 
 /** SMART-LIST-1: the two as they are drafted: `written` is ours to write. */
-export const DRAFTED_LIST_SCHEMAS = {
+const DRAFTED_LIST_SCHEMAS = {
   arrangeLayout: arrangeLayoutFields
     .omit({ written: true })
     .superRefine(arrangesSomething),
@@ -1241,14 +1241,15 @@ const singlePatchKinds = [
  * parsing still goes through `parseCustomizationPatch` only.
  */
 export const CUSTOMIZATION_MEMBER_SCHEMAS: Readonly<Record<string, z.ZodType>> =
-  Object.freeze(
-    Object.fromEntries(
+  Object.freeze({
+    ...Object.fromEntries(
       [...singlePatchKinds, ...ChangeMemberSchema.options].map((schema) => [
         customizationMemberKind(schema),
         schema as z.ZodType,
       ]),
     ),
-  );
+    ...DRAFTED_LIST_SCHEMAS,
+  });
 
 const validationPatch: z.ZodObject<
   {

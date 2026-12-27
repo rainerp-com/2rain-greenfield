@@ -553,6 +553,11 @@ async function dueGiven(
     await client.query(
       "SELECT set_config('enable_nestloop','off',true), set_config('enable_mergejoin','off',true), set_config('work_mem','64MB',true)",
     );
+  // A few records after the whole company, in one transaction.
+  else
+    await client.query(
+      "SELECT set_config('enable_nestloop','on',true), set_config('enable_mergejoin','on',true)",
+    );
   const values: unknown[] = [];
   const { steps, rows, drops } = dueSteps(
     storage,
@@ -958,6 +963,10 @@ registerEngineSourceReader({
         company,
         ...(only?.by && {
           subjects: only.by.values.map((one) => one.split(' ').at(-1)!),
+        }),
+        // A row is a record and the rule it is due by.
+        ...(only?.rowIds && {
+          subjects: only.rowIds.map((one) => one.split(':')[0]!),
         }),
       },
       day,
