@@ -7,6 +7,7 @@
  */
 import {
   COMPANY_CODE_WORDS,
+  workedOutMark,
   type CompanyCodeRefusal,
 } from '../../canonical-model/src/company-code.js';
 import type { CompanyAnswer } from '../../canonical-model/src/company-code.js';
@@ -38,6 +39,7 @@ export function companyQueryRelation(
   const id = block.logicBlockId;
   return {
     kind: 'rows',
+    workedOut: workedOutMark(answer.about),
     rows: answer.rows.map(({ rowId, values, titles }) => {
       const row: Record<string, string | null> = {};
       for (const { key, value } of answer.columns) {

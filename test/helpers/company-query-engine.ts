@@ -6,6 +6,7 @@
  */
 import {
   registerEngineSourceProvider,
+  type EngineSourceDeclaration,
   type LogicBlockDefinition,
 } from '../../packages/canonical-model/src/index.js';
 import { registerEngineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
@@ -14,6 +15,12 @@ import { entity, field } from './role-reads-fixture.js';
 
 const P = 'acme.pottery';
 export const FIRINGS = `${P}:source.firings`;
+/** The same firings, whose unit, or whose kiln's name, rests on a field a role
+ * may be kept from: there only for a design that reads them. */
+const KEPT = {
+  unit: `${P}:source.firings_unit_kept`,
+  title: `${P}:source.firings_name_kept`,
+};
 export const HEAT = `${P}:figure.heat`;
 const C = {
   kiln: `${P}:column.kiln`,
@@ -28,6 +35,62 @@ const rests = {
   fieldIds: [field(`${KILN}_last_fired`)],
 };
 
+const worthRests = {
+  rests: { queryIds: [], fieldIds: [field(`${SKIFF}_worth`)] },
+};
+const firingsSource = (
+  sourceId: string,
+  kept?: 'unit' | 'title',
+): EngineSourceDeclaration => ({
+  sourceId,
+  label: 'Firings',
+  row: 'One firing of a kiln.',
+  columns: [
+    {
+      columnId: C.kiln,
+      label: 'Kiln',
+      value: {
+        kind: 'record',
+        typeIds: [entity(KILN)],
+        title: { columnId: C.title },
+      },
+    },
+    {
+      columnId: C.title,
+      label: 'Kiln',
+      value: { kind: 'text' },
+      ...(kept === 'title' && worthRests),
+    },
+    { columnId: C.day, label: 'Day', value: { kind: 'date' } },
+    {
+      columnId: C.wood,
+      label: 'Wood',
+      value: { kind: 'quantity', unit: { columnId: C.unit } },
+    },
+    {
+      columnId: C.unit,
+      label: 'Unit',
+      value: { kind: 'text' },
+      ...(kept === 'unit' && worthRests),
+    },
+    {
+      columnId: C.cost,
+      label: 'Cost',
+      value: { kind: 'money', currency: 'CAD' },
+      rests: {
+        queryIds: [],
+        fieldIds: [field(`${SKIFF}_worth`)],
+      },
+    },
+  ],
+  standsFor: { columnId: C.kiln },
+  parts: [{ partId: `${P}:part.all`, label: 'Firings', rests }],
+  speaksOf: 'now',
+  companies: 'one',
+  order: [{ columnId: C.day, direction: 'ascending' }],
+  limits: { rows: 100 },
+});
+
 /** What the engine knows, by the kiln: set by the test. */
 export const firings: {
   kiln: string;
@@ -38,52 +101,20 @@ export const firings: {
 
 registerEngineSourceProvider({
   provider: P,
-  sources: (revision) =>
-    (revision as { entities?: readonly { entityId: string }[] }).entities?.some(
-      ({ entityId }) => entityId === entity(KILN),
-    )
-      ? [
-          {
-            sourceId: FIRINGS,
-            label: 'Firings',
-            row: 'One firing of a kiln.',
-            columns: [
-              {
-                columnId: C.kiln,
-                label: 'Kiln',
-                value: {
-                  kind: 'record',
-                  typeIds: [entity(KILN)],
-                  title: { columnId: C.title },
-                },
-              },
-              { columnId: C.title, label: 'Kiln', value: { kind: 'text' } },
-              { columnId: C.day, label: 'Day', value: { kind: 'date' } },
-              {
-                columnId: C.wood,
-                label: 'Wood',
-                value: { kind: 'quantity', unit: { columnId: C.unit } },
-              },
-              { columnId: C.unit, label: 'Unit', value: { kind: 'text' } },
-              {
-                columnId: C.cost,
-                label: 'Cost',
-                value: { kind: 'money', currency: 'CAD' },
-                rests: {
-                  queryIds: [],
-                  fieldIds: [field(`${SKIFF}_worth`)],
-                },
-              },
-            ],
-            standsFor: { columnId: C.kiln },
-            parts: [{ partId: `${P}:part.all`, label: 'Firings', rests }],
-            speaksOf: 'now',
-            companies: 'one',
-            order: [{ columnId: C.day, direction: 'ascending' }],
-            limits: { rows: 100 },
-          },
-        ]
-      : [],
+  sources: (revision) => {
+    const { entities = [], logicBlocks = [] } = revision as {
+      entities?: readonly { entityId: string }[];
+      logicBlocks?: readonly unknown[];
+    };
+    if (!entities.some(({ entityId }) => entityId === entity(KILN))) return [];
+    const named = JSON.stringify(logicBlocks);
+    return [
+      firingsSource(FIRINGS),
+      ...(['unit', 'title'] as const)
+        .filter((kept) => named.includes(KEPT[kept]))
+        .map((kept) => firingsSource(KEPT[kept], kept)),
+    ];
+  },
   figures: (revision) =>
     (revision as { entities?: readonly { entityId: string }[] }).entities?.some(
       ({ entityId }) => entityId === entity(KILN),
@@ -129,9 +160,16 @@ registerEngineSourceReader({
 });
 
 /** "How much wood did each kiln take, and how hot is it?" */
-export const woodByKiln = (withCost = false): LogicBlockDefinition =>
+export const woodByKiln = (
+  withCost = false,
+  kept?: 'unit' | 'title',
+): LogicBlockDefinition =>
   compiledQuery({
-    logicBlockId: withCost ? 'wood-and-cost' : 'wood-by-kiln',
+    logicBlockId: kept
+      ? `wood-${kept}-kept`
+      : withCost
+        ? 'wood-and-cost'
+        : 'wood-by-kiln',
     label: 'Wood by kiln',
     description: 'Adds up the wood of the firings of each kiln.',
     inputs: [
@@ -189,7 +227,7 @@ export const woodByKiln = (withCost = false): LogicBlockDefinition =>
       reads: [
         {
           port: 'firings',
-          from: { kind: 'source', sourceId: FIRINGS },
+          from: { kind: 'source', sourceId: kept ? KEPT[kept] : FIRINGS },
           columns: [
             { key: 'kiln', of: C.kiln },
             { key: 'wood', of: C.wood, decimals: 2 },

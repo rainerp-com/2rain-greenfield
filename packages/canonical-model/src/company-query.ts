@@ -299,6 +299,58 @@ function engineColumn(
   return { key, said, of: engine };
 }
 
+/** The columns one column hands on: itself, the currency or unit it stands in,
+ * and what its record is called. Whoever may not have one of them may not have
+ * it: one place, for the plan and for the questions about rights. */
+function columnsHandedOn(
+  columns: readonly EngineColumnDeclaration[],
+  columnId: string,
+): readonly EngineColumnDeclaration[] {
+  const one = columns.find((column) => column.columnId === columnId);
+  if (!one) return [];
+  const { value } = one;
+  const beside =
+    value.kind === 'money'
+      ? value.currency
+      : value.kind === 'quantity'
+        ? value.unit
+        : value.kind === 'record'
+          ? value.title
+          : undefined;
+  const id = typeof beside === 'object' ? beside.columnId : undefined;
+  return [one, ...columns.filter((column) => column.columnId === id)];
+}
+export const figureColumns = (
+  figure: ProvidedFigure,
+): readonly EngineColumnDeclaration[] => [
+  { columnId: figure.figureId, label: figure.label, value: figure.value },
+  ...(figure.beside ?? []),
+];
+/** Everything the engines' part of a read rests on. */
+export function engineRestsOf({
+  source,
+  figures,
+  columns,
+}: PlannedRead): readonly EngineRests[] {
+  const handed = (from: readonly EngineColumnDeclaration[], id: string) =>
+    columnsHandedOn(from, id).flatMap(({ rests }) => rests ?? []);
+  return source
+    ? [
+        ...source.parts.map(({ rests }) => rests),
+        ...columns.flatMap(({ of }) =>
+          of.kind === 'engine'
+            ? handed(source.columns, of.valueId)
+            : of.kind === 'link'
+              ? handed(source.columns, of.relationId)
+              : [],
+        ),
+      ]
+    : figures.flatMap((figure) => [
+        figure.rests,
+        ...handed(figureColumns(figure), figure.figureId),
+      ]);
+}
+
 type Planned = {
   readonly plan: PlannedRead;
   readonly rests: readonly EngineRests[];
@@ -320,13 +372,14 @@ function planSource(
   const declared = block.inputs.find(({ key }) => key === port);
   const ports = declared?.type === 'rows' ? declared.columns : [];
   const columns: PlannedColumn[] = [];
-  const rests: EngineRests[] = source.parts.map((part) => part.rests);
   for (const column of read.columns) {
     if ('itself' in column)
       return `${column.key} is a record itself; name the column of “${source.label}” that holds one`;
     const of = source.columns.find(({ columnId }) => columnId === column.of);
     if (!of) return `${column.key} reads what “${source.label}” does not have`;
-    if (of.rests) rests.push(of.rests);
+    const handed = columnsHandedOn(source.columns, of.columnId);
+    if (handed.some(({ known }) => known === 'shown'))
+      return `${column.key} reads “${of.label}”, which is known for the rows of one page only`;
     const planned = engineColumn(
       column,
       ports.find(({ key }) => key === column.key)!.type,
@@ -336,23 +389,21 @@ function planSource(
     if (typeof planned === 'string') return planned;
     columns.push(planned);
   }
-  return {
-    plan: {
-      port,
-      queryId: '',
-      typeId: '',
-      titleFieldId: undefined,
-      columns,
-      links: [],
-      named: [],
-      only: [],
-      most: read.most,
-      onlyOwn: read.onlyOwn === true,
-      source,
-      figures: [],
-    },
-    rests,
+  const plan: PlannedRead = {
+    port,
+    queryId: '',
+    typeId: '',
+    titleFieldId: undefined,
+    columns,
+    links: [],
+    named: [],
+    only: [],
+    most: read.most,
+    onlyOwn: read.onlyOwn === true,
+    source,
+    figures: [],
   };
+  return { plan, rests: engineRestsOf(plan) };
 }
 
 /** The read against the design, or why it cannot stand, in words. */
@@ -520,23 +571,24 @@ function planRead(
     fields.add(title);
     own.add(title);
   }
+  const plan: PlannedRead = {
+    port,
+    queryId: from.queryId,
+    typeId,
+    titleFieldId: title,
+    columns,
+    links: [...links.values()],
+    named: [...own],
+    only: read.only ?? [],
+    most: read.most,
+    onlyOwn: read.onlyOwn === true,
+    figures: [...figures.values()],
+  };
   return {
-    plan: {
-      port,
-      queryId: from.queryId,
-      typeId,
-      titleFieldId: title,
-      columns,
-      links: [...links.values()],
-      named: [...own],
-      only: read.only ?? [],
-      most: read.most,
-      onlyOwn: read.onlyOwn === true,
-      figures: [...figures.values()],
-    },
+    plan,
     rests: [
       { queryIds: [...queries], fieldIds: [...fields] },
-      ...[...figures.values()].map(({ rests }) => rests),
+      ...engineRestsOf(plan),
     ],
   };
 }

@@ -12002,6 +12002,7 @@ async function exportDeclaredList(
           ).data?.bindings.map((b) => b.fieldId),
         ),
         withheld.labels,
+        coverage.workedOut,
       ),
       contentType: 'text/csv; charset=utf-8' as const,
       fileName: exportFileName(surface.label, now),
@@ -21767,6 +21768,7 @@ async function shownPart(
           label: card.label,
           href: card.href,
           value: card.value,
+          ...(card.note && { note: card.note }),
         }
       : null;
   }

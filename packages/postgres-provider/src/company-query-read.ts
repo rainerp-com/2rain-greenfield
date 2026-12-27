@@ -20,6 +20,8 @@ import type { Pool, PoolClient } from 'pg';
 
 import {
   companyQueries,
+  engineRestsOf,
+  figureColumns,
   plannedCompanyQuery,
   type CompanyQueries,
   type CompanyQueryPlan,
@@ -35,7 +37,6 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { AllowedRests } from '../../runtime/src/engine-rests.js';
 import {
   everyRight,
-  figureColumns,
   readEngineFigure,
   readEngineSource,
   type EngineRowText,
@@ -289,13 +290,17 @@ function rowOf(
     return record.values[fieldId] ?? null;
   };
   if (record.namesOnly) throw new NotShown();
+  // Every link the read names, one that only narrows it too.
+  for (const { relationId } of read.links) {
+    const linked = record.relationLabels?.[relationId];
+    if (!linked || linked.label === NOT_VISIBLE_TO_YOU) throw new NotShown();
+  }
   const values: Record<string, string | boolean | null> = {};
   const links: Record<string, ReadHandle | null> = {};
   for (const { key, said, of } of read.columns) {
     if (of.kind === 'itself') continue;
     if (of.kind === 'link') {
-      const linked = record.relationLabels?.[of.relationId];
-      if (!linked || linked.label === NOT_VISIBLE_TO_YOU) throw new NotShown();
+      const linked = record.relationLabels![of.relationId]!;
       links[key] =
         linked.recordId === null
           ? null
@@ -383,6 +388,7 @@ export interface CompanyReadingRequest {
     company: string,
   ) => (rests: EngineRests) => Promise<AllowedRests | null>;
   readonly storage: () => StorageTargetPayloadV1;
+  readonly here?: boolean;
 }
 
 /**
@@ -392,9 +398,13 @@ export interface CompanyReadingRequest {
 export async function whoMayAsk(
   context: TrustedRequestContext,
   isAutomation: () => Promise<boolean>,
+  /** Whether a company's code may run here: the composition says so, and
+   * silence is no. */
+  here: boolean,
 ): Promise<'notAPerson' | 'notHere' | null> {
   if (agentDelegationOf(context) || standingAuthorityOf(context))
     return 'notAPerson';
+  if (!here) return 'notHere';
   // Until the process that holds no login runs a company's code.
   if (isStaffRequest(context)) return 'notHere';
   return (await isAutomation()) ? 'notAPerson' : null;
@@ -407,6 +417,7 @@ export function companyReadingDoor({
   words,
   ask,
   storage,
+  here = false,
 }: CompanyReadingRequest): CompanyReadingDoor {
   const context = trustedContextForRequestRuntimeView(view);
 
@@ -467,22 +478,6 @@ export function companyReadingDoor({
     if (!own || (own.size > 0 && !read.onlyOwn)) throw new NotShown();
     return own;
   };
-  const engineRests = ({ source, figures, columns }: PlannedRead) =>
-    source
-      ? [
-          ...source.parts.map(({ rests }) => rests),
-          ...source.columns.flatMap(({ columnId, rests }) =>
-            rests &&
-            columns.some(
-              ({ of }) =>
-                (of.kind === 'engine' && of.valueId === columnId) ||
-                (of.kind === 'link' && of.relationId === columnId),
-            )
-              ? [rests]
-              : [],
-          ),
-        ]
-      : figures.map(({ rests }) => rests);
   const engineRows = async (
     company: string,
     { read }: AskedRead,
@@ -491,7 +486,7 @@ export function companyReadingDoor({
     remaining: () => number,
   ): Promise<readonly ReadRow[]> => {
     if (remaining() <= 0) throw new TimedOut();
-    const own = await engineRights(company, read, engineRests(read));
+    const own = await engineRights(company, read, engineRestsOf(read));
     const rows = await onSnapshot((client) =>
       readEngineSource(
         { client, view, storage: storage(), company, own, remaining },
@@ -602,19 +597,26 @@ export function companyReadingDoor({
     tenant: context.tenantId,
     person: context.principalId,
     mayAsk: () =>
-      whoMayAsk(context, () =>
-        withTrustedRequestRead(
-          pool,
-          context,
-          async (client) =>
-            (
-              await client.query<{ found: boolean }>(
-                `SELECT EXISTS (SELECT FROM platform.workflow_definitions
+      whoMayAsk(
+        context,
+        () =>
+          withTrustedRequestRead(
+            pool,
+            context,
+            async (client) =>
+              (
+                await client.query<{ found: boolean }>(
+                  `SELECT EXISTS (SELECT FROM platform.workflow_definitions
                    WHERE tenant_id=$1 AND environment_id=$2 AND automation_principal_id=$3) AS found`,
-                [context.tenantId, context.environmentId, context.principalId],
-              )
-            ).rows[0]?.found !== false,
-        ),
+                  [
+                    context.tenantId,
+                    context.environmentId,
+                    context.principalId,
+                  ],
+                )
+              ).rows[0]?.found !== false,
+          ),
+        here,
       ),
     async read(company, asked, remaining): Promise<CompanyReading> {
       try {
@@ -622,8 +624,8 @@ export function companyReadingDoor({
           let onlyOwn = false;
           for (const { read } of asked) {
             onlyOwn =
-              (await engineRights(company, read, engineRests(read))).size > 0 ||
-              onlyOwn;
+              (await engineRights(company, read, engineRestsOf(read))).size >
+                0 || onlyOwn;
             if (!read.source)
               onlyOwn = (await shown(company, read)).own || onlyOwn;
           }

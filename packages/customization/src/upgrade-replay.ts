@@ -106,7 +106,14 @@ const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
 // SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
 // for that patch kind only; every other kind keeps the narrower list, so a
 // `description` or `examples` key elsewhere still counts for conflicts.
-const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+// CODE-READ-1 (ruling 35): nor does what a company's query looks up. One that an
+// upgrade leaves without its field goes idle alone and stops nothing.
+const logicBlockProseKeys = [
+  ...proseKeys,
+  'description',
+  'examples',
+  'looksUp',
+];
 
 function referencedIds(
   value: unknown,

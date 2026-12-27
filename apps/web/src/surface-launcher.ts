@@ -6,6 +6,7 @@ import type {
   SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
 import type { LateAnswer } from '../../../packages/canonical-model/src/step-deadline.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -52,6 +53,8 @@ export interface LauncherTile {
   readonly count: number | null;
   /** The opened view's own label, read beside its count. */
   readonly viewLabel: string | null;
+  /** What the count and the first rows do not say by themselves. */
+  readonly note?: string;
   readonly preview?: {
     readonly list: SurfaceList;
     readonly viewId: string | null;
@@ -70,6 +73,8 @@ export interface LauncherRenderData {
     readonly label: string;
     readonly href: string;
     readonly value: string | null;
+    /** What the number does not say by itself. */
+    readonly note?: string;
   }[];
   /** The company the page was entered in, carried by the scan form as the page carries it. */
   readonly scope: {
@@ -102,6 +107,7 @@ export type FirstPageShown =
       readonly href: string;
       /** Null: it could not be read just now. */
       readonly value: string | null;
+      readonly note?: string;
     }
   | { readonly kind: 'list'; readonly key: string; readonly tile: LauncherTile }
   | {
@@ -170,6 +176,7 @@ export async function launcherMetrics(
     )
       continue;
     let value: string | null = null;
+    let note: string | undefined;
     try {
       const coverage = await loadDeclaredListCounts(
         view,
@@ -181,10 +188,17 @@ export async function launcherMetrics(
         value = metric.sumField
           ? (coverage.sum?.value ?? null)
           : String(coverage.totalCount);
+      if (coverage?.workedOut) note = workedOutWords(coverage.workedOut);
     } catch {
       // Preserve the drill-through and surface the unavailable value.
     }
-    cards.push({ metricId: metric.metricId, label: metric.label, href, value });
+    cards.push({
+      metricId: metric.metricId,
+      label: metric.label,
+      href,
+      value,
+      ...(note && { note }),
+    });
   }
   return cards;
 }
@@ -605,6 +619,7 @@ export async function launcherTiles(
     if (tile.view) parameters.set('view', tile.view);
     let count: number | null = null;
     let preview: LauncherTile['preview'];
+    let note: string | undefined;
     if (surface && list) {
       try {
         const binding = readCompiledSurfaceDataBinding(view, surface);
@@ -652,6 +667,7 @@ export async function launcherTiles(
               listArguments,
             );
             count = coverage?.totalCount ?? null;
+            if (coverage?.workedOut) note = workedOutWords(coverage.workedOut);
           }
           if (eligible && includePreviews && tile.preview) {
             const page = surfaces.find(
@@ -678,6 +694,8 @@ export async function launcherTiles(
                 schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
               }),
             );
+            const { workedOut } = result.listCoverage!;
+            if (workedOut) note = workedOutWords(workedOut);
             preview = {
               list,
               viewId: state.viewId,
@@ -707,6 +725,7 @@ export async function launcherTiles(
         href: `/?${parameters.toString()}`,
         count,
         ...(preview ? { preview } : {}),
+        ...(note && { note }),
         viewLabel:
           list?.views.find((candidate) => candidate.viewId === tile.view)
             ?.label ?? null,
@@ -872,7 +891,7 @@ export function renderQueuePreview(
                   .join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`;
-  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${body}</section>`;
+  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${tile.note ? `<p class="muted" role="status">${h(tile.note)}</p>` : ''}${body}</section>`;
 }
 
 /** The decision: one large tile per declared destination, with its count. */
@@ -899,14 +918,14 @@ export function renderLauncherTiles(
   return `${starter}<nav class="launcher-tiles" aria-label="${h(surface.label)}"><ul>${data.tiles
     .map(
       (tile) =>
-        `<li><a class="launcher-tile" href="${h(tile.href)}" data-launcher-tile="${h(tile.tileId)}"><strong class="launcher-tile__label">${declaredIcon(icons.get(tile.tileId)) ? `<span class="nav-icon" aria-hidden="true">${declaredIcon(icons.get(tile.tileId))}</span>` : ''}${h(tile.label)}</strong>${tile.count === null ? '' : `<span class="launcher-tile__count" data-launcher-count>${String(tile.count)}</span>`}${tile.viewLabel ? `<span class="launcher-tile__view">${h(tile.viewLabel)}</span>` : ''}<span class="launcher-tile__description">${h(tile.description)}</span></a></li>`,
+        `<li><a class="launcher-tile" href="${h(tile.href)}" data-launcher-tile="${h(tile.tileId)}"><strong class="launcher-tile__label">${declaredIcon(icons.get(tile.tileId)) ? `<span class="nav-icon" aria-hidden="true">${declaredIcon(icons.get(tile.tileId))}</span>` : ''}${h(tile.label)}</strong>${tile.count === null ? '' : `<span class="launcher-tile__count" data-launcher-count>${String(tile.count)}</span>`}${tile.viewLabel ? `<span class="launcher-tile__view">${h(tile.viewLabel)}</span>` : ''}<span class="launcher-tile__description">${h(tile.description)}</span>${tile.note ? `<span class="launcher-tile__description">${h(tile.note)}</span>` : ''}</a></li>`,
     )
     .join('')}</ul></nav>${
     data.metrics?.length
       ? `<section aria-label="Metrics" class="launcher-tiles"><ul>${data.metrics
           .map(
             (card) =>
-              `<li><a class="launcher-tile" href="${h(card.href)}" data-launcher-metric="${h(card.metricId)}"><strong class="launcher-tile__label">${h(card.label)}</strong><span class="launcher-tile__count">${h(card.value ?? 'Unavailable')}</span></a></li>`,
+              `<li><a class="launcher-tile" href="${h(card.href)}" data-launcher-metric="${h(card.metricId)}"><strong class="launcher-tile__label">${h(card.label)}</strong><span class="launcher-tile__count">${h(card.value ?? 'Unavailable')}</span>${card.note ? `<span class="launcher-tile__description">${h(card.note)}</span>` : ''}</a></li>`,
           )
           .join('')}</ul></section>`
       : ''

@@ -7,11 +7,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  companyQueryColumnId,
+  companyQuerySourceId,
+} from '../../packages/canonical-model/src/index.js';
+import {
   coldKilns,
   hideAnswers,
   KILN,
   option,
   ownSkiffs,
+  ownWorth,
   QUERIES,
   REPAIR,
   seesKeepers,
@@ -22,11 +27,13 @@ import {
   NOT_SHOWN,
   rowsOf,
 } from '../helpers/company-query-world.js';
+import type { Person } from '../helpers/time-clock-world.js';
 
 test('who is kept to their own records gets no answer worked out from a part, unless the design says so', async () => {
   const w = await companyQueryWorld(
     'company-query-own',
     ...QUERIES(),
+    { kind: 'saveLogicBlock', block: ownWorth() },
     {
       kind: 'saveLogicBlock',
       block: { ...coldKilns(1), logicBlockId: 'one-kiln' },
@@ -61,6 +68,29 @@ test('who is kept to their own records gets no answer worked out from a part, un
   assert.deepEqual(rowsOf(own, 'skiff', 'over'), [['Tern', '20']]);
   assert.ok(own.outcome === 'done');
   assert.equal(own.about.onlyOwn, true);
+  // The ordinary list over it says so too, beside its count and its sum.
+  const listed = async (who: Person) => {
+    const worth = companyQueryColumnId('my-worth', 'worth');
+    const { listCoverage } = await w.list(who, SKIFF, {
+      source: companyQuerySourceId('my-worth'),
+      pageSize: 25,
+      totals: [worth],
+    });
+    const { totalCount, totals, workedOut } = listCoverage!;
+    return [
+      totalCount,
+      totals![0]!.sums[0]!.value,
+      workedOut!.by,
+      workedOut!.onlyOwn,
+    ];
+  };
+  assert.deepEqual(await listed(w.ben), [1, '100', ownWorth().label, true]);
+  assert.deepEqual(await listed(w.ana), [
+    2,
+    '200',
+    ownWorth().label,
+    undefined,
+  ]);
   // A hidden field that only narrows a read is no column, and tells as much.
   assert.deepEqual(
     await w.ask(w.ben, 'cold-kilns').catch((error: Error) => error.message),

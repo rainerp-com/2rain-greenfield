@@ -3,8 +3,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { renderDeclaredList } from '../../apps/web/src/component-registry.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import {
+  declaredListCsv,
+  readDeclaredListState,
+} from '../../apps/web/src/list-declaration.js';
+import {
+  renderLauncherTiles,
+  renderQueuePreview,
+} from '../../apps/web/src/surface-launcher.js';
+import {
+  workedOutWords,
   companyCodeRefused,
   type CompanyAnswer,
   type LogicBlockDefinition,
@@ -54,12 +64,15 @@ const answer = (rows: number, title = 'Tall kiln'): CompanyAnswer => ({
   },
 });
 
-function screen(tried: CompanyAnswer = answer(2)) {
+function screen(
+  tried: CompanyAnswer = answer(2),
+  idlePrograms: readonly string[] = [],
+) {
   const drafts: unknown[] = [];
   const asked: LogicBlockDefinition[] = [];
   const targets = customizationTargets(trades(...QUERIES()).authored as never);
   const service = {
-    targets: () => Promise.resolve(targets),
+    targets: () => Promise.resolve({ ...targets, idlePrograms }),
     status: () =>
       Promise.resolve({
         rollbackAvailable: false,
@@ -163,6 +176,11 @@ test('a query is opened, copied under a new name, drafted, and taken off by clic
   const s = screen();
   const overview = await s.show('');
   assert.match(overview, /data-program="cold-kilns"/u);
+  assert.doesNotMatch(overview, /data-program-idle/u);
+  assert.match(
+    await screen(answer(2), ['cold-kilns']).show(''),
+    /data-program="cold-kilns">[^<]*<strong data-program-idle>Idle: This rests on a part of the design that is no longer there\./u,
+  );
   assert.match(await s.show('&logicBlock=cold-kilns'), /value="cold-kilns"/u);
   const copy = await s.show('&logicBlock=cold-kilns&copy');
   assert.match(copy, /firing \(copy\)/u);
@@ -177,4 +195,104 @@ test('a query is opened, copied under a new name, drafted, and taken off by clic
     { kind: 'saveLogicBlock', block: QUERY },
     { kind: 'removeCompanyRule', logicBlockId: 'cold-kilns' },
   ]);
+});
+
+test('rows a program gave from a part never read as the whole: page, tile, first rows, card and file say it', () => {
+  const list = {
+    pageSize: 25,
+    columns: [{ columnId: 'name', field: 'name', label: 'Skiff', orderKey: 1 }],
+    defaultSort: [],
+    filters: [],
+    views: [],
+  } as never;
+  const mark = {
+    by: 'Skiffs over <their> estimate',
+    asAt: '2026-06-30T10:42:00.000Z',
+  };
+  const page = (workedOut?: object) =>
+    renderDeclaredList({
+      base: new URLSearchParams(),
+      coverage: {
+        schemaVersion: 'v1',
+        totalCount: 1,
+        returnedCount: 1,
+        effectivePageSize: 25,
+        pageOffset: 0,
+        ...(workedOut && { workedOut }),
+      } as never,
+      detailHref: () => null,
+      exportLimit: null,
+      list,
+      now: new Date('2026-06-30T12:00:00Z'),
+      present: () => 'Tern',
+      progressWithheld: null,
+      supplyWithheld: null,
+      recordLabel: 'Skiff',
+      records: [],
+      rowActionHref: () => null,
+      selectionCell: null,
+      state: readDeclaredListState(list, new URL('https://example.test/')),
+    });
+  const OWN = /Only from the records that are your own\./u;
+  const BY =
+    /Worked out by “Skiffs over &lt;their&gt; estimate”, a program of your company, as at 2026-06-30 10:42 UTC\./u;
+  assert.doesNotMatch(page(), /Worked out|your own/u);
+  assert.match(page(mark), BY);
+  assert.doesNotMatch(page(mark), OWN);
+  const own = { ...mark, onlyOwn: true as const };
+  assert.match(page(own), BY);
+  assert.match(page(own), OWN);
+
+  const note = workedOutWords(own);
+  const tile = {
+    tileId: 'dear',
+    label: 'Dear skiffs',
+    description: '',
+    href: '/',
+    count: 1,
+    viewLabel: null,
+    note,
+  };
+  const tiles = renderLauncherTiles(
+    { label: 'Today', launcher: { tiles: [] } } as never,
+    {
+      tiles: [tile],
+      metrics: [
+        {
+          metricId: 'over',
+          label: 'Over in all',
+          href: '/',
+          value: '20',
+          note,
+        },
+      ],
+      scope: null,
+    } as never,
+  );
+  assert.equal(tiles.match(new RegExp(OWN.source, 'gu'))?.length, 2, tiles);
+  assert.match(
+    renderQueuePreview({
+      ...tile,
+      preview: {
+        list,
+        viewId: null,
+        rows: [],
+        withoutLabels: new Set<string>(),
+      },
+    }),
+    OWN,
+  );
+  const [heading, row] = declaredListCsv(
+    list,
+    [{ recordId: 'one', values: { name: 'Tern' } }] as never,
+    (_record, _field, value) => String(value),
+    null,
+    new Set(),
+    new Set(),
+    own,
+  )
+    .trim()
+    .split('\r\n');
+  assert.match(heading!, OWN);
+  assert.equal(row, 'Tern,');
 });

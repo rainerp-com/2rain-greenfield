@@ -515,6 +515,25 @@ export interface CompanyAnswerAbout {
   /** Worked out from the reader's own records alone. */
   readonly onlyOwn: boolean;
 }
+/** What stays beside rows and figures of a program wherever they stand: a page,
+ * a card, a file. Without it a part would read as the whole. */
+export interface WorkedOutMark {
+  /** What the program is called. */
+  readonly by: string;
+  readonly asAt: string;
+  readonly onlyOwn?: true;
+}
+export const workedOutMark = ({
+  label,
+  asAt,
+  onlyOwn,
+}: CompanyAnswerAbout): WorkedOutMark => ({
+  by: label,
+  asAt,
+  ...(onlyOwn && { onlyOwn }),
+});
+export const workedOutWords = ({ by, asAt, onlyOwn }: WorkedOutMark): string =>
+  `${onlyOwn ? 'Only from the records that are your own. ' : ''}Worked out by “${by}”, a program of your company, as at ${asAt.slice(0, 10)} ${asAt.slice(11, 16)} UTC.`;
 /** Rows as they are handed on, by this program or by a view to a drawing. */
 export interface HandedRows {
   readonly complete: true;

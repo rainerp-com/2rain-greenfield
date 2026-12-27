@@ -421,6 +421,7 @@ interface CustomizationStatus {
 interface CustomizationTargets {
   /** CODE-READ-1: the company's own calculations and queries. */
   readonly programs?: readonly LogicBlockDefinition[] | undefined;
+  readonly idlePrograms?: readonly string[] | undefined;
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly unpostedActions?: ServiceTargets['unpostedActions'];
@@ -738,7 +739,10 @@ import {
   RHYTHM_CHOICE,
 } from '../../../packages/customization/src/rhythm-words.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
-import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
+import {
+  COMPANY_CODE_WORDS,
+  type CompanyAnswer,
+} from '../../../packages/canonical-model/src/company-code.js';
 import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
 import {
   logicBlockForm,
@@ -4416,11 +4420,14 @@ function ratioTargets(targets: CustomizationTargets) {
 }
 
 /** SANDBOXED-LOGIC-1: the way into the calculation form. */
-function logicBlockSelector({ programs = [] }: CustomizationTargets): string {
+function logicBlockSelector({
+  programs = [],
+  idlePrograms = [],
+}: CustomizationTargets): string {
   const own = programs
     .map(({ logicBlockId, label, looksUp }) => {
       const at = `/?customize&amp;logicBlock=${encodeURIComponent(logicBlockId)}`;
-      return `<li data-program="${escapeHtml(logicBlockId)}">${escapeHtml(label)} (${looksUp ? 'query' : 'calculation'}) <a href="${at}">Open</a> <a href="${at}&amp;copy">Copy</a>${
+      return `<li data-program="${escapeHtml(logicBlockId)}">${escapeHtml(label)} (${looksUp ? 'query' : 'calculation'})${idlePrograms.includes(logicBlockId) ? ` <strong data-program-idle>Idle: ${escapeHtml(COMPANY_CODE_WORDS.idle)}</strong>` : ''} <a href="${at}">Open</a> <a href="${at}&amp;copy">Copy</a>${
         looksUp
           ? ` <form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="removeCompanyRule"><input type="hidden" name="logicBlockId" value="${escapeHtml(logicBlockId)}"><button>Take off</button></form>`
           : ''

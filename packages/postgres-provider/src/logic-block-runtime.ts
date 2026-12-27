@@ -565,6 +565,12 @@ export async function evaluateApprovedLogicBlock(
  * empty when every example returns exactly its declared output; a release
  * with any issue is not admitted, so a block that fails its own examples can
  * never go live, however it got there.
+ *
+ * A query is left out (CODE-READ-1, ruling 35): it decides nothing that is saved,
+ * and an example that passes the time limit on a busy server must not stop a
+ * change to something else. A new or changed one is proved when it is drafted and
+ * when it is approved (`changedLogicBlockIssues`). The staff worker proves none:
+ * it must, before `saveLogicBlock` leaves `STAFF_KINDS_NEVER_OPENED`.
  */
 export async function releaseLogicBlockIssues(
   definition: object,
@@ -575,7 +581,7 @@ export async function releaseLogicBlockIssues(
       ? (definition.logicBlocks as readonly LogicBlockDefinition[] | undefined)
       : undefined) ?? [];
   const issues: string[] = [];
-  for (const block of blocks)
+  for (const block of blocks.filter(({ looksUp }) => !looksUp))
     for (const example of block.examples) {
       const evaluation = await evaluateApprovedLogicBlock(
         block,

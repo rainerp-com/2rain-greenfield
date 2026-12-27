@@ -844,6 +844,8 @@ export function composeServingGateways(
     );
   /** A page's queries live as long as its view: one person, one request. */
   const queryPages = new WeakMap<object, ReturnType<typeof companyQueriesOf>>();
+  // The composition's word: the local demo holds no customer's login.
+  const companyCodeHere = options.localDemoIdentity === true;
   /**
    * CODE-READ-1: the company's own queries, for one request of one person. What
    * a page asks through it is read and run once, and ends with the request.
@@ -869,6 +871,7 @@ export function composeServingGateways(
           company,
         ),
       storage: () => serving.storageTarget,
+      here: companyCodeHere,
     });
     if (!options.execute) queryPages.set(view, page);
     return page;

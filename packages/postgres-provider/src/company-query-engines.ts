@@ -16,6 +16,7 @@ import type {
   ProvidedFigure,
   ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
+import { figureColumns } from '../../canonical-model/src/company-query.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { AllowedRests } from '../../runtime/src/engine-rests.js';
@@ -129,13 +130,6 @@ export async function readEngineSource(
     Math.min(limit, source.limits.rows),
   );
 }
-
-export const figureColumns = (
-  figure: ProvidedFigure,
-): readonly EngineColumnDeclaration[] => [
-  { columnId: figure.figureId, label: figure.label, value: figure.value },
-  ...(figure.beside ?? []),
-];
 
 /** One figure of these records, by the record's ID; a record without an entry
  * has no value. */

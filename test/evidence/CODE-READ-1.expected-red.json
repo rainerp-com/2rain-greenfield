@@ -20,6 +20,23 @@
       ]
     },
     {
+      "name": "company-query-handed-on",
+      "claim": "A column hands on its currency or unit and what its record is called; whoever may not have one of them gets no answer. The mutant asks only for the column itself.",
+      "file": "packages/canonical-model/src/company-query.ts",
+      "original": "return [one, ...columns.filter((column) => column.columnId === id)];",
+      "replacement": "return id === '' ? columns : [one];",
+      "test": {
+        "files": ["test/unit/company-query-design.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-query-design.test.ts",
+          "name": "a query reads an engine’s rows and figures as declared, and never another query",
+          "expected": "what a column hands on, its unit, rests on nothing"
+        }
+      ]
+    },
+    {
       "name": "company-query-own-records",
       "claim": "Who sees only their own records gets no answer worked out from a part. The mutant answers from it.",
       "file": "packages/postgres-provider/src/company-query-read.ts",

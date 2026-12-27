@@ -290,6 +290,68 @@ const save = (block: LogicBlockDefinition) => ({
   kind: 'saveLogicBlock',
   block,
 });
+/** The skiffs that are the reader's own, each with what it is worth: no link to
+ * a record that all companies share. */
+export const ownWorth = (): LogicBlockDefinition =>
+  compiledQuery({
+    logicBlockId: 'my-worth',
+    label: 'What my skiffs are worth',
+    description: 'Each skiff with its worth.',
+    inputs: [
+      {
+        key: 'skiffs',
+        label: 'Skiffs',
+        type: 'rows',
+        columns: [
+          text('id', 'Skiff'),
+          { ...number('worth', 'Worth'), optional: true },
+        ],
+      },
+    ],
+    outputs: [
+      {
+        key: 'all',
+        label: 'Skiffs',
+        type: 'rows',
+        columns: [text('skiff', 'Skiff'), number('worth', 'Worth')],
+      },
+    ],
+    body: 'return { all: input.skiffs.map(({ id, worth }) => ({ skiff: id, worth: worth ?? 0 })) };',
+    examples: [
+      {
+        label: 'One of 100',
+        input: { skiffs: [{ id: 'a', worth: 10000 }] },
+        output: { all: [{ skiff: 'a', worth: 10000 }] },
+      },
+    ],
+    looksUp: {
+      reads: [
+        {
+          port: 'skiffs',
+          from: { kind: 'records', queryId: query(SKIFF) },
+          columns: [
+            { key: 'id', itself: true },
+            { key: 'worth', of: field(`${SKIFF}_worth`), decimals: 2 },
+          ],
+          most: 500,
+          onlyOwn: true,
+        },
+      ],
+      gives: {
+        kind: 'rows',
+        port: 'all',
+        row: 'A skiff.',
+        columns: [
+          { key: 'skiff', value: { kind: 'record', typeId: entity(SKIFF) } },
+          {
+            key: 'worth',
+            value: { kind: 'money', currency: 'USD', decimals: 2 },
+          },
+        ],
+        standsFor: 'skiff',
+      },
+    },
+  });
 export const QUERIES = () =>
   [coldKilns(), dearSkiffs(), dearSkiffs(true)].map(save);
 const role = {
@@ -325,6 +387,7 @@ const listOverQuery = (
   logicBlockId: string,
   record: string,
   figure: string,
+  format?: 'money',
 ): Row => {
   const from = (authored.surfaces as Row[]).find(
     ({ surfaceId }) => surfaceId === `northstar.app:surface.${KILN}_list`,
@@ -350,7 +413,10 @@ const listOverQuery = (
       source: { sourceId: companyQuerySourceId(logicBlockId) },
       columns: [
         column(companyQueryTitleId(logicBlockId, record), 'Name', 1),
-        column(companyQueryColumnId(logicBlockId, figure), 'Figure', 2),
+        {
+          ...column(companyQueryColumnId(logicBlockId, figure), 'Figure', 2),
+          ...(format && { format }),
+        },
       ],
       defaultSort: [],
     },
@@ -370,6 +436,19 @@ export const tradesRelease = (...changes: readonly unknown[]) =>
               ...(authored.surfaces as Row[]),
               listOverQuery(authored, 'cold-kilns', 'kiln', 'days'),
               listOverQuery(authored, 'dear-skiffs', 'skiff', 'over'),
+              ...(((authored.logicBlocks ?? []) as Row[]).some(
+                ({ logicBlockId }) => logicBlockId === 'my-worth',
+              )
+                ? [
+                    listOverQuery(
+                      authored,
+                      'my-worth',
+                      'skiff',
+                      'worth',
+                      'money',
+                    ),
+                  ]
+                : []),
             ],
           },
     [...TRADES, technicianRole, ...changes],

@@ -4,6 +4,7 @@ import {
   type LogicBlockDefinition,
 } from '../../canonical-model/src/logic-block.js';
 import {
+  companyQueries,
   companyQueryOffers,
   companyQuerySourceOffers,
   type CompanyQueryOffer,
@@ -385,6 +386,8 @@ export interface CustomizationTargets {
   /** CODE-READ-1: the company's own calculations and queries, to open, change,
    * copy or take off; without what they compiled to. */
   readonly programs?: readonly LogicBlockDefinition[];
+  /** CODE-READ-1: the queries of them that no longer fit the design. */
+  readonly idlePrograms?: readonly string[];
   /** CODE-READ-1: the lists a company's own query can read. */
   readonly queryLists?: readonly CompanyQueryOffer[];
   /** And the rows engines give. */
@@ -2595,6 +2598,7 @@ function formOffers(
   queryLists?: readonly CompanyQueryOffer[];
   querySources?: readonly CompanyQuerySourceOffer[];
   programs?: readonly LogicBlockDefinition[];
+  idlePrograms?: readonly string[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
   shareBilling?: readonly LineBillingTarget[];
@@ -2703,6 +2707,14 @@ function formOffers(
           void compiled;
           return block;
         }),
+    [],
+  );
+  const idlePrograms = safe(
+    'idle programs',
+    () => {
+      const queries = companyQueries(definition);
+      return queries.ids.filter((id) => typeof queries.of(id) === 'string');
+    },
     [],
   );
   const lineBilling = safe(
@@ -2871,6 +2883,7 @@ function formOffers(
     ...(queryLists.length ? { queryLists } : {}),
     ...(querySources.length ? { querySources } : {}),
     ...(programs.length ? { programs } : {}),
+    ...(idlePrograms.length ? { idlePrograms } : {}),
   };
 }
 

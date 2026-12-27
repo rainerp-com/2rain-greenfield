@@ -11,6 +11,7 @@ import {
   taxReasonRows,
   type TaxReasons,
 } from '../../../packages/canonical-model/src/tax-answer-words.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   LEAVE_EMPTY,
@@ -6516,7 +6517,13 @@ export function firstPageBody(
       case 'card':
         return [
           'tiles',
-          tile(part.key, part.label, part.href, part.value ?? 'Unavailable'),
+          tile(
+            part.key,
+            part.label,
+            part.href,
+            part.value ?? 'Unavailable',
+            part.note,
+          ),
         ];
       case 'late': {
         const { answer } = part;
@@ -10527,6 +10534,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           : ''
       }`
     : '';
+  // CODE-READ-1: rows a company's program gave, perhaps from a part.
+  const programSaid = coverage.workedOut
+    ? `<p class="muted" role="status" data-worked-out-by>${escapeHtml(workedOutWords(coverage.workedOut))}</p>`
+    : '';
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -10618,13 +10629,14 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     (change) => `/?${declaredListParameters(state, base, change).toString()}`,
   );
   const notes =
+    programSaid ||
     viewerNotice ||
     linkedPins ||
     comparedPins ||
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${programSaid}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
   const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(

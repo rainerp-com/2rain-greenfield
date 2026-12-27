@@ -1,7 +1,11 @@
 /** CODE-READ-1: a query in a design of made-up types: saved, read by its
  * approver, taken off, and beside roles that do not see everything. */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 
 import {
   AuthoredLogicBlockSchema,
@@ -15,14 +19,20 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import { companyQueryLabels } from '../../packages/canonical-model/src/company-query.js';
 import {
+  applyCustomizationPatches,
+  compileInSandbox,
   customizationTargets,
+  CustomizationPatchSchema,
   DRAFT_CUSTOMIZATION_TOOL,
   draftPatchFromRequest,
   logicBlockForm,
   logicBlockFromForm,
+  serializeRelease,
 } from '../../packages/customization/src/index.js';
 import { companyQuerySummary } from '../../packages/customization/src/logic-block-review.js';
 import { relationLabels } from '../../packages/customization/src/relation-labels.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { releaseLogicBlockIssues } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import { woodByKiln } from '../helpers/company-query-engine.js';
 import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import {
@@ -30,6 +40,7 @@ import {
   dearSkiffs,
   hideWorth,
   ownSkiffs,
+  ownWorth,
   QUERIES,
   trades,
   tradesRelease,
@@ -218,6 +229,17 @@ test('a query reads an engine’s rows and figures as declared, and never anothe
   assert.ok(
     plan.rests.fieldIds.includes('northstar.app:field.custom_skiffs_worth'),
   );
+  // What a column hands on beside itself counts as named: its unit, its name.
+  for (const kept of ['unit', 'title'] as const) {
+    const more = companyQueries(
+      trades(save(woodByKiln(false, kept))).authored,
+    ).of(`wood-${kept}-kept`);
+    assert.ok(typeof more === 'object', String(more));
+    assert.ok(
+      more.rests.fieldIds.includes('northstar.app:field.custom_skiffs_worth'),
+      `what a column hands on, its ${kept}, rests on nothing`,
+    );
+  }
   const change = (at: number, column: unknown) => {
     const block = structuredClone(woodByKiln()) as unknown as {
       looksUp: { reads: { columns: unknown[] }[] };
@@ -280,5 +302,82 @@ test('a query reads an engine’s rows and figures as declared, and never anothe
       'company.query:source.my-dear-skiffs',
       'company.query:source.wood-and-cost',
     ],
+  );
+});
+
+test('an upgrade that takes away a field a query reads goes through; the query goes idle, and Customize says so', async () => {
+  const path = 'apps/web/release/app.authored.json';
+  const target = JSON.parse(readFileSync(path, 'utf8')) as Record<
+    'fields' | 'queries',
+    Record<string, unknown>[]
+  >;
+  const ITEMS = 'northstar.app:query.item_list';
+  const GONE = 'northstar.app:field.item_glaze';
+  // What the company had: our items with one field more.
+  const source = structuredClone(target);
+  source.fields.push({
+    ...source.fields.find(
+      ({ fieldId }) => fieldId === 'northstar.app:field.item_sku',
+    ),
+    fieldId: GONE,
+    label: 'Glaze',
+  });
+  const items = source.queries.find(({ queryId }) => queryId === ITEMS)!;
+  const selections = items.selections as { field: { targetId: string } }[];
+  selections.push({
+    ...selections[0]!,
+    field: { ...selections[0]!.field, targetId: GONE },
+  });
+  const block = JSON.parse(
+    JSON.stringify(ownWorth())
+      .replaceAll('northstar.app:query.custom_skiffs_list', ITEMS)
+      .replaceAll('northstar.app:field.custom_skiffs_worth', GONE)
+      .replaceAll(
+        'northstar.app:entity.custom_skiffs',
+        'northstar.app:entity.item',
+      ),
+  ) as LogicBlockDefinition;
+  const tip = parseCompiledApplication(
+    readCompiledRelease('apps/web/release/app.compiled'),
+  ).application;
+  const done = await compileInSandbox({
+    acknowledgement: readUnboundPermissionAcknowledgementFor(
+      path,
+      'northstar.app:package.application',
+    ),
+    base: target,
+    chain: [CustomizationPatchSchema.parse({ kind: 'saveLogicBlock', block })],
+    origins: [{ patchId: '1', differentBase: true, parent: source }],
+    tip: serializeRelease(tip),
+    upgradeBaseRoot: tip.compiled.releaseRoot,
+  } as never);
+  assert.equal(done.status, 'compiled', JSON.stringify(done).slice(0, 600));
+  const { authored } = applyCustomizationPatches(target as never, [
+    { kind: 'saveLogicBlock', block } as never,
+  ]) as unknown as { authored: never };
+  assert.equal(typeof companyQueries(authored).of('my-worth'), 'string');
+  const targets = customizationTargets(authored);
+  assert.deepEqual(targets.idlePrograms, ['my-worth']);
+  assert.equal(
+    customizationTargets(trades(...QUERIES()).authored as never).idlePrograms,
+    undefined,
+  );
+});
+
+test('a query whose example fails stops no release; a calculation still does', async () => {
+  const wrong = (block: LogicBlockDefinition) => ({
+    logicBlocks: [
+      {
+        ...block,
+        examples: [{ ...block.examples[0]!, output: { all: [], charge: 1 } }],
+      },
+    ],
+  });
+  assert.deepEqual(await releaseLogicBlockIssues(wrong(ownWorth())), []);
+  const { looksUp, ...calculation } = ownWorth();
+  assert.ok(looksUp);
+  assert.equal(
+    (await releaseLogicBlockIssues(wrong(calculation as never))).length,
+    1,
   );
 });

@@ -19,7 +19,11 @@ const context = (more: object = {}) =>
 const no = () => Promise.resolve(false);
 
 test('a person who asks is answered', async () => {
-  assert.equal(await whoMayAsk(await context(), no), null);
+  assert.equal(await whoMayAsk(await context(), no, true), null);
+});
+
+test('where the composition does not say that company code may run, nobody is', async () => {
+  assert.equal(await whoMayAsk(await context(), no, false), 'notHere');
 });
 
 test('an AI employee, scheduled work and an automation are not', async () => {
@@ -43,9 +47,9 @@ test('an AI employee, scheduled work and an automation are not', async () => {
   });
   assert.deepEqual(
     [
-      await whoMayAsk(agent, no),
-      await whoMayAsk(scheduled, no),
-      await whoMayAsk(await context(), () => Promise.resolve(true)),
+      await whoMayAsk(agent, no, true),
+      await whoMayAsk(scheduled, no, true),
+      await whoMayAsk(await context(), () => Promise.resolve(true), true),
     ],
     ['notAPerson', 'notAPerson', 'notAPerson'],
     'somebody who is no person was answered',
@@ -63,7 +67,7 @@ test('on the signed-in server nobody is, until a process without logins runs the
     foreground: true,
   })).enter({});
   assert.equal(
-    await whoMayAsk(staff, no),
+    await whoMayAsk(staff, no, true),
     'notHere',
     'a company’s code ran beside the logins of the signed-in server',
   );

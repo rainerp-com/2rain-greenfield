@@ -81,7 +81,8 @@ const WITHHELD: readonly RegExp[] = [
   /^lineFills\[\]\.amounts\[\]\.(?:from|to)$/u,
   // CODE-READ-1: a company's own query that names it, for a column or only to
   // narrow, gives this person no answer at all; it stops before its program
-  // runs (`company-query-read.ts`).
+  // runs (`company-query-read.ts`). A choice named only in `gives` is not asked:
+  // it shows a label of the design, no record's value.
   /^logicBlocks\[\]\.looksUp\.(?:reads\[\]\.(?:columns|only)\[\]\.of|gives\.columns\[\]\.value\.fieldId)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,

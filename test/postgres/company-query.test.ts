@@ -37,7 +37,12 @@ test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', as
   const w = await companyQueryWorld(
     'company-query',
     ...QUERIES(),
-    ...[woodByKiln(), woodByKiln(true)].map((block) => ({
+    ...[
+      woodByKiln(),
+      woodByKiln(true),
+      woodByKiln(false, 'unit'),
+      woodByKiln(false, 'title'),
+    ].map((block) => ({
       kind: 'saveLogicBlock',
       block,
     })),
@@ -213,6 +218,11 @@ test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', as
       // The cost rests on what is kept from him: no part of it is worked out.
       assert.deepEqual(await w.ask(w.ben, 'wood-and-cost'), NOT_SHOWN);
       assert.equal((await w.ask(w.ana, 'wood-and-cost')).outcome, 'done');
+      // Nor is what stands beside a column he may read: its unit, its name.
+      for (const id of ['wood-unit-kept', 'wood-title-kept']) {
+        assert.deepEqual(await w.ask(w.ben, id), NOT_SHOWN, id);
+        assert.equal((await w.ask(w.ana, id)).outcome, 'done', id);
+      }
     },
   );
 
