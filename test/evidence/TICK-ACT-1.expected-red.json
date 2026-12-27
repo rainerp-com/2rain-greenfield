@@ -48,18 +48,23 @@
     },
     {
       "name": "ta1-needs-from-a-part",
-      "claim": "What must be ordered is told only to who may read every list it is added up from (rights and stock; silent harm: an item is missing from the list, or too much is ordered).",
+      "claim": "A plan for made parts is told only to who may read every list it is worked out from; who may not is told so, never shown a list that looks whole (rights; silent harm: too few made or bought).",
       "file": "packages/canonical-model/src/buying-needs-source.ts",
-      "original": "            ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST),\n",
-      "replacement": "            ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST).slice(99),\n",
+      "original": "            ...partsLists,\n",
+      "replacement": "            ...partsLists.slice(99),\n",
       "test": {
-        "files": ["test/postgres/buying-orders-safety.test.ts"]
+        "files": ["test/postgres/made-plan-edges.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/buying-orders-safety.test.ts",
-          "name": "without one list, each in turn, no other figure",
-          "expected": "to_order without"
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "without one list, each in turn, no other plan",
+          "expected": "made_plan without"
+        },
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "one kind of record not to be read: no plan, and it says so",
+          "expected": "200 !== 422"
         }
       ]
     },

@@ -2461,8 +2461,8 @@ export function customizationTargets(definition: {
       definition as unknown as Parameters<typeof presentationTargets>[0],
       () => catalogue,
     ),
-    popupActions: allPopupOptions(definition),
     tickedButtons: tickedButtonOffers(definition),
+    popupActions: allPopupOptions(definition),
     // CHANGE-KIND-SCAFFOLD-1: the offers of every descriptor kind.
     ...changeKindTargets(
       CHANGE_KINDS,

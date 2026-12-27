@@ -118,11 +118,6 @@
           "file": "test/postgres/buying-orders-safety.test.ts",
           "name": "one refused order: none is made, and it says why",
           "expected": "200 !== 422"
-        },
-        {
-          "file": "test/postgres/buying-orders-safety.test.ts",
-          "name": "with every right again the same form goes through",
-          "expected": "OPERATION_INPUT_INVALID"
         }
       ]
     },
