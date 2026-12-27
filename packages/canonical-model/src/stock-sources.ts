@@ -12,7 +12,7 @@ import {
 } from './engine-sources.js';
 import { active, rows, target } from './record-fact.js';
 
-export const STOCK_PROVIDER = 'northstar.inventory';
+export const STOCK_PROVIDER = 'northstar.stock';
 const S = `${STOCK_PROVIDER}:source.`;
 export const STOCK_MOVEMENTS_SOURCE = `${S}movements`;
 export const STOCK_AT_DAY_SOURCE = `${S}stock_at_day`;

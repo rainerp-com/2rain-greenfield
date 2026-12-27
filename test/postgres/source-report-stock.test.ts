@@ -33,7 +33,7 @@ import {
 import { trackedStockWorld, words } from '../helpers/tracked-stock-world.js';
 
 const NS = 'northstar.app';
-const S = 'northstar.inventory:source.';
+const S = 'northstar.stock:source.';
 const made = (reads: string, filled: Readonly<Record<string, string>>) =>
   sourceReportPatch(
     baseAuthored(),
