@@ -1,25 +1,34 @@
-Verdict: REVISE
-758b5dce0c4eb727a9a15f3307798b1504fe245e
+Verdict: ACCEPT
+e5b7604a7bf1899b16d5c8627af7769675dce259
 
-Join review, the database half: migrations 0368 to 0379, `db/schema.snapshot.json`, and the program where it meets them. Read with git alone; nothing was run here. One blocking point. It is small, and the join made it: neither piece has it alone.
+Join review, the database half, second reading: what changed from 758b5dce0 to this commit, and the merges. The first reading (REVISE at 758b5dce0, cd398afd0) had one blocking point. Read with git alone; nothing was run here.
 
 ## Blocking
-**1. Signing: a contract that a role sent by its tick can never be signed on the customer's page.**
-- **Where:** `db/migrations/0371_cancelled_asks.sql:51-72`, line 69 (`contact_signature_context`, CANCELLED-ASKS-1), against `db/migrations/0379_role_sends.sql:836-838` (`contact_sign`, ROLE-SEND-1).
-- **What met:** 0371 says of an open signature "changed" where `contact_sign` would refuse, "by the same check": `document_generated_allowed(..., true)`. That was 0130's check. 0379 widened it in `contact_sign`: that check, OR `paper_sender` with `document_paper_by_tick`. 0379 does not state `contact_signature_context` again, so its last text keeps the old question alone. ROLE-SEND-1's branch has no 0371: there the page read 0130's text, which returned the stored status.
-- **Why the old question is always "no" for a role:** `contact_live_grant` sets the sender as the person who asks. The paper's company line goes through `document_source_allowed` for `'shared'`, which needs the right to read companies held in no company; a role holds its rights in one. This is the very reason ROLE-SEND-1 changed `contact_sign` ("which reads no company").
-- **Example:** a desk with the ticks customers, papers and send makes the hire contract L-1 of 270.00 and asks for the signature. Nothing changes. Morgan opens the link and reads 270.00. `/signing` answers `status: "changed"` and the page says "This agreement is not open for signing. Contact the person who sent it." (`apps/api/src/contact-http.ts:144`). `/sign-open` refuses as well (`:661`, `check(ctx.status === 'open')`). A new link does the same, so none can be signed. The same contract sent by the owner is signed.
-- **Why no test is red:** `test/postgres/role-sends-links.test.ts:507` takes `contact_signature_context` for its IDs and never looks at `ctx.status`, then calls the SQL functions itself. The page would have stopped.
-- **Not a leak:** too much is refused, nothing is signed wrongly, and `roleSends` is closed in the real sign-in until its yes. It blocks because the piece's claim 6 ("The customer signs what the desk sent") is false in the joined tree.
-- **Cure:** in 0379, after `contact_sign`, state `contact_signature_context` again: 0371's text, with `contact_sign`'s condition on `v` in place of line 69 (`document_generated_allowed(...,true) OR (paper_sender(g.company_id::text,g.entity_id) AND document_paper_by_tick(...,true))`). Snapshot with it. In `role-sends-links`, assert in `signed` or beside it: status `open` for the 270.00 contract before it is signed, `changed` after the price went to 300.00. The control `cancelled-asks-a-signature` must point at the last text.
-- The tip 8c52c6bd2 changes only tests and records since this commit, so the point stands there too.
+None. **The point of the first reading is cured (3f7b327a9).**
+- `contact_signature_context` is stated again in 0379 after `contact_sign`: 0371's text line by line, and in place of its one check the same condition as in `contact_sign` (the old question, OR `paper_sender` with `document_paper_by_tick`, both at the revisions of the paper). Its rights and its fixed `search_path` stand; the snapshot holds the same text.
+- Morgan now gets "open" for the desk's contract of 270.00 and can sign; after the price went to 300.00, "changed", and nothing is signed. `role-sends-links` asserts both words. A paper with parts left out, or a tick taken off, still opens nothing.
+- `cancelled-asks-a-signature` points at 0379, and its text stands there once. All 79 controls on a file this change touched find their text exactly once.
+
+## Since 758b5dce0
+**Merges (2b7aeca9d, d83b66ebb, 791638e3b, e5b7604a7): nothing is lost, because nothing new came in.** Each has exactly the tree of its first parent. Main 213eb83f9 has the tree of fea56e73a, which this branch held already; packet/BATCH-280 at 825692703 has the tree of 192383918; the three notes are empty commits. The one new line of 279 (`declareClockStart` among the kinds without fields, 7655c9f2e) stood in 280 and here before. So no file was changed on both sides, and no migration of main was added or renumbered.
+
+**Figures the tests changed, each worked out again**
+- *Books, end of the month:* current assets 30,398.10 + 3,090.00 + 193.80 + 1,320.00 = 35,001.90; fixed assets 28,896.90 - 600.00 = 28,296.90; together 63,298.80. Liabilities 158.00. Equity 60,000.00 + 3,140.80 = 63,140.80; together 63,298.80. The result: 5,188.00 - 462.70 - 1,584.50 = 3,140.80. Right.
+- *Depreciation 6200 is `expense` again,* not `other_expense`: the way round for task 8 is gone, 600.00 for two loaders of 14,400.00 over 48 months is right, and the test is stronger: it stands beside the bills on the first cost account.
+- *Customer with a role:* the role is archived first, then the customer; one that was used is still refused.
+- *Hire desk:* it makes the contract (it was "not made") and sends the invoice of 160.00 itself. The page hides the address from it; that the email goes to office@brightwater.example, once, is still asserted at the end.
+- *A closed month:* the same sentence, now through the page's own words.
+- *`role-shared-parties`:* the same refusal, with more ticks on the role. Stronger.
+
+**`document-stock.ts` (d86a0b21c):** a return type and nothing else. No stock moves differently.
 
 ## Compared
+The whole batch, as read at 758b5dce0 and still so here: since then 0379 gained one function and the snapshot changed in one line, the text of that function.
 "Before" is the text at 192383918. "Piece" is the branch text at the commit joined. Every function stated in 0340 to 0379 (320) equals its body in the snapshot.
 
 | Name | Last migration | Whose texts | Result |
 |---|---|---|---|
-| `contact_signature_context` | 0371 | 0130, CANCELLED-ASKS; ROLE-SEND's new rule in `contact_sign` | **Blocking 1** |
+| `contact_signature_context` | 0379 | 0371 (CANCELLED-ASKS), with the condition of `contact_sign` (ROLE-SEND) | cured in 3f7b327a9; every other line is 0371's |
 | `contact_sign`, `signature_parties`, `signature_sign_body`, `signature_staff_terms` | 0379 | 0130, 0138, 0237, ROLE-SEND | as the piece; the text before did not move |
 | `contact_task` | 0371 | READ-LINK-90 (0366), CANCELLED-ASKS | nothing lost, 3 lines more ("over", only where no answer is stored); all of 280's words stand |
 | `contact_version_allowed` | 0379 | 278 (`contact_paper_ended`), 280 (frozen source), ROLE-SEND | all stand; the disclosure rights moved whole into `contact_sent_as_before`; disclosed fields and worked figures still asked of everybody |
@@ -53,6 +62,7 @@ Join review, the database half: migrations 0368 to 0379, `db/schema.snapshot.jso
 3. **Approved amount and a stage that prepares the bill.** Approved at 980.00, the line set to 1,020.00 since: the stage makes its draft and then asks; it refuses and the whole press goes back, so there is no bill, and the stage does not move. Unchanged: one bill of 980.00. A link changed later leaves 980.00; after Reopen it fills 1,050.00.
 
 ## Filed
-1. For a role, `signature_record_lines` (0301) asks the same old question for "changed since". A desk that may open files can read on its own page that a contract changed since it was sent, though it did not. Words only, and older than this batch; the same condition would cure it.
-2. `paper_opening_note` writes before the right to download is asked. She sees the paper whole, so nothing leaks.
-3. 0371's comment "by the same check" is true again only after the cure.
+1. `tasks-rental-world.ts`: the exact number of the desk's rights became "more than its named rights and three", and later the same number again. The rights now come from the real `staff_choice_grants`, which is better; two or three refusals by name (it reads no books, approves no amount) would say more than a number.
+2. The record: `@@NUMBERS@@` still stands in BATCH-281.md, and ROLE-SEND-1.md still says BUILDING.
+3. From the first reading, words only and older than this batch: `signature_record_lines` (0301) asks the old question for "changed since", so a desk that opens files can read on its own page that a contract changed though it did not.
+4. `paper_opening_note` writes before the right to download is asked. She sees the paper whole, so nothing leaks.
