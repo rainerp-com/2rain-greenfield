@@ -72,9 +72,11 @@ DECLARE name text; scoped text := $s$tenant_id = nullif(current_setting('north_s
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY', name);
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC', name);
     -- The worker reads how a proposal stands. It writes none of the three but through the functions below.
-    EXECUTE format('CREATE POLICY workflow_scoped_worker ON platform.%I FOR SELECT TO north_star_workflow_worker USING (%s)', name, scoped);
-    EXECUTE format('GRANT SELECT ON platform.%I TO north_star_workflow_worker', name); END LOOP; END
+    EXECUTE format('CREATE POLICY workflow_scoped_worker ON platform.%I FOR SELECT TO north_star_workflow_worker USING (%s)', name, scoped); END LOOP; END
 $policies$;
+-- How a proposal stands and what it made; who answered it, and the reason they gave, is nothing to the worker.
+GRANT SELECT (tenant_id,environment_id,run_id,cursor,status,made_id) ON platform.workflow_proposals TO north_star_workflow_worker;
+GRANT SELECT ON platform.workflow_waits,platform.workflow_record_waits TO north_star_workflow_worker;
 
 -- A record as it stands: its one company, its revision, whether it is archived. No row: there is none, or its ID
 -- stands in two companies.

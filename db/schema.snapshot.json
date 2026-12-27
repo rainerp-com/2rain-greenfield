@@ -60680,6 +60680,60 @@
     },
     {
       "schema": "platform",
+      "relation": "workflow_proposals",
+      "column_name": "cursor",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_proposals",
+      "column_name": "environment_id",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_proposals",
+      "column_name": "made_id",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_proposals",
+      "column_name": "run_id",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_proposals",
+      "column_name": "status",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "workflow_proposals",
+      "column_name": "tenant_id",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
       "relation": "workflow_receipt_scan_positions",
       "column_name": "fence",
       "grantor": "postgres",
@@ -140013,14 +140067,6 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "relation": "workflow_proposals",
-      "grantor": "postgres",
-      "grantee": "north_star_workflow_worker",
-      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
