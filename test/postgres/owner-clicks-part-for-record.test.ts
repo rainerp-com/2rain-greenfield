@@ -78,11 +78,12 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
           await approveOnDecisions(page, title, true, says);
           await waitUntilLive(o, title, entry);
         };
-        await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
+        // Goods come in at a cost first; only then can a job take them at one.
         for (const design of SUPPLY_DESIGNS) {
           assert.ok(design.kind === 'record');
           await goLive(await clickRecordDesign(o, design), design.entry);
         }
+        await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
 
         // Add to Jobs: its cost, and ordering what it is short of.
         const meaning =

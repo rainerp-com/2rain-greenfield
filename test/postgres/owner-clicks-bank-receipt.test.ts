@@ -79,8 +79,11 @@ test('a payment type made in Customize goes straight to the bank: approved, live
           await approveOnDecisions(page, title, true);
           await waitUntilLive(o, title, entry);
         };
-        const [order, receipt] = SALE_DESIGNS;
+        const [requests, arrivals, order, receipt] = SALE_DESIGNS;
+        assert.ok(requests?.kind === 'record' && arrivals?.kind === 'record');
         assert.ok(order?.kind === 'record' && receipt?.kind === 'settlement');
+        for (const design of [requests, arrivals])
+          await goLive(await clickRecordDesign(o, design), design.entry);
         await goLive(await clickRecordDesign(o, order), order.entry);
         clock.mark('invoice type live');
         await goLive(
@@ -98,7 +101,7 @@ test('a payment type made in Customize goes straight to the bank: approved, live
           }),
           'Bank transfers',
         );
-        await assertOwnApprovals(f.pool, realm, 2);
+        await assertOwnApprovals(f.pool, realm, 4);
         clock.mark('bank payment type live');
 
         // Both cash accounts of the starter chart stay in use.

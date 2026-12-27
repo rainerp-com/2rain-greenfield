@@ -289,8 +289,8 @@ export const RENTAL_SHOP = [
   RENTALS,
   RATES,
   RENTAL_DESIGNS[3]!,
-  { ...REPAIRS, kind: 'record', entry: 'Repairs' } as const,
   ...SUPPLY,
+  { ...REPAIRS, kind: 'record', entry: 'Repairs' } as const,
 ];
 
 /** A job quoted line by line, opened when agreed, billed and paid. */
@@ -330,9 +330,9 @@ const VISITS: FormDesign = {
 /** What a job is short of is ordered from its own page. */
 const ORDERED_FOR_JOBS = 'Order what a record is short of: added';
 export const APPLIANCE_SHOP = [
+  ...SUPPLY,
   { ...SERVICE_JOBS, kind: 'record', entry: 'Service jobs' } as const,
   VISITS,
-  ...SUPPLY,
   {
     kind: 'clicked',
     async click(o: OwnerClicks) {

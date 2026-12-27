@@ -1,4 +1,5 @@
 // postgres-suite: postgres-8 (estimate 940 s)
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';

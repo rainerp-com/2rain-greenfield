@@ -1,4 +1,5 @@
 // postgres-suite: postgres-composed-advancement
+import '../helpers/use-orders-design.js';
 import { ownerHolds } from '../helpers/staff-planning-session.js';
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';

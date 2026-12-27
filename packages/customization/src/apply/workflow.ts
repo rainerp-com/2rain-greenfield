@@ -10,6 +10,7 @@ import {
   isCompanyRule,
   type LogicBlockDefinition,
 } from '../../../canonical-model/src/logic-block.js';
+import { postsGoodsReceipts } from '../../../canonical-model/src/workflow-trigger-events.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
@@ -17,6 +18,14 @@ export function saveWorkflow(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'saveWorkflow' }>,
 ): Outcome | null {
+  if (
+    typeof patch.workflow.trigger === 'string' &&
+    !postsGoodsReceipts(authored)
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'No record here starts this workflow. Start it on one of your own record types: when a record is added, or when it moves to a stage.',
+    );
   const workflows =
     authored.workflows === undefined ? [] : list(authored, 'workflows');
   authored.workflows = [

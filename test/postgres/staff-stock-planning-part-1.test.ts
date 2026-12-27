@@ -3,6 +3,7 @@
  * CI-SPEED-1: part 1 of 2 of staff-stock-planning.test.ts, split by top-level
  * test with no test changed; the shared world is ../helpers/staff-stock-planning-suite.ts.
  */
+import '../helpers/use-orders-design.js';
 import {
   PARAMETERIZED_PREDICATE_LOWERING_PLAN_VERSION,
   PREDICATE_POSITION_PROFILE_VERSION,

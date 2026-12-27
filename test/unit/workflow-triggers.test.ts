@@ -152,6 +152,9 @@ const TRIGGER_EVAL_EXCEPTIONS: Readonly<
   // unsupported side on the plain base; a positive case is owed with an eval
   // base that serves a Booking release.
   engineFactChanged: { since: '2026-11-28', owner: 'WORKFLOW-3 s1b' },
+  // Offered only on releases recorded before the application stopped shipping
+  // a goods receipt of its own; it goes with the old posting code.
+  goodsReceiptPosted: { since: '2026-12-27', owner: 'BUILT-IN-OUT-1' },
 });
 test('every workflow trigger member has generated drafter text, fixtures and an eval case', () => {
   const members = Object.keys(
@@ -161,11 +164,23 @@ test('every workflow trigger member has generated drafter text, fixtures and an 
     members.sort(),
     Object.keys(WORKFLOW_TRIGGER_EVENT_FIELDS).sort(),
   );
-  const lines = workflowTriggerDrafterLines([appointment]).join('\n');
+  const lines = workflowTriggerDrafterLines(
+    [appointment],
+    [],
+    [],
+    [],
+    [],
+    true,
+  ).join('\n');
   const prompt = workflowPromptSection(
     'declare const sdk: unknown;',
     [],
     [appointment],
+    [],
+    [],
+    [],
+    [],
+    true,
   );
   assert.ok(
     lines.includes('"recordTransitioned"') &&

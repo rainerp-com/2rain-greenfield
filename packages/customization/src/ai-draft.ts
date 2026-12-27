@@ -1494,6 +1494,7 @@ export function workflowPromptSection(
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
+  goodsReceipts = false,
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries}}, a TypeScript body and fixtures. The trigger is one of these members:',
@@ -1503,6 +1504,7 @@ export function workflowPromptSection(
       engineFacts,
       scheduleFields,
       conditionFields,
+      goodsReceipts,
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
@@ -2122,6 +2124,7 @@ async function draftWithKinds<T>(
                   (targets.workflowRecordTypeIds ?? []).includes(entityId),
               ),
           ),
+          targets.workflowGoodsReceipts,
         )}`
       : '');
   const context: DraftContext = {

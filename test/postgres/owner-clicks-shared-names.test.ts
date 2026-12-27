@@ -15,6 +15,7 @@ import {
   openDecisionsFromCustomize,
   waitUntilLive,
 } from '../helpers/owner-clicks-designs.js';
+import { SUPPLY_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 import {
   giveRole,
   inviteStaff,
@@ -91,6 +92,11 @@ test('a technician sees customers and parts by name only while the owner’s box
           await approveOnDecisions(page, title, true);
           await waitUntilLive(o, title, entry);
         };
+        // Goods come in at a cost first; only then can a job take them at one.
+        for (const design of SUPPLY_DESIGNS) {
+          assert.ok(design.kind === 'record');
+          await goLive(await clickRecordDesign(o, design), design.entry);
+        }
         await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
         await goLive(await clickRoleDesign(o, ROLE));
         clock.mark('job and role');

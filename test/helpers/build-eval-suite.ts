@@ -144,11 +144,16 @@ export const rentalWithBoard = {
 };
 
 export const createCheck = `${NS}:operation.custom_receipt_check_create`;
+const GOODS_RECEIPT = `${NS}:entity.custom_goods_receipt`;
+/** Starts when one of the company's own goods receipts is received. */
 export function receiptWorkflow() {
   const event = {
-    type: 'goodsReceiptPosted',
+    type: 'recordTransitioned',
     eventId: randomUUID(),
-    receiptId: randomUUID(),
+    recordTypeId: GOODS_RECEIPT,
+    recordId: randomUUID(),
+    fromStateId: `${NS}:state.custom_goods_receipt_expected`,
+    toStateId: `${NS}:state.custom_goods_receipt_received`,
     legalEntityId: COMPANY,
   };
   const input = {
@@ -156,7 +161,7 @@ export function receiptWorkflow() {
     legalEntityId: event.legalEntityId,
     values: { [`${NS}:field.custom_receipt_check_name`]: 'Receipt check' },
     relations: {
-      [`${NS}:relation.custom_receipt_check_goods_receipt`]: event.receiptId,
+      [`${NS}:relation.custom_receipt_check_goods_receipt`]: event.recordId,
     },
   };
   return {
@@ -164,10 +169,15 @@ export function receiptWorkflow() {
     workflow: {
       schemaVersion: 'v6',
       workflowId: 'receipt-check',
-      trigger: 'goodsReceiptPosted',
+      trigger: {
+        kind: 'recordTransitioned',
+        triggerVersion: 'v1',
+        recordTypeId: GOODS_RECEIPT,
+        toStateId: event.toStateId,
+      },
       grants: { operations: [createCheck], queries: [] },
     },
-    body: `sdk.operation('${createCheck}', { recordId: event.eventId, legalEntityId: event.legalEntityId, values: { '${NS}:field.custom_receipt_check_name': 'Receipt check' }, relations: { '${NS}:relation.custom_receipt_check_goods_receipt': event.receiptId } });`,
+    body: `sdk.operation('${createCheck}', { recordId: event.eventId, legalEntityId: event.legalEntityId, values: { '${NS}:field.custom_receipt_check_name': 'Receipt check' }, relations: { '${NS}:relation.custom_receipt_check_goods_receipt': event.recordId } });`,
     fixtures: [
       {
         event,

@@ -663,6 +663,8 @@ export interface CustomizationTargets {
    * compiler's own binder).
    */
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
+  /** Whether something here posts the receipt of `goodsReceiptPosted`. */
+  readonly workflowGoodsReceipts?: boolean;
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;

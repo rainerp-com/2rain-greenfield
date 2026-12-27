@@ -78,11 +78,12 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
           await approveOnDecisions(page, title, true, says);
           await waitUntilLive(o, title, entry);
         };
-        await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
+        // Goods come in at a cost first; only then can a job take them at one.
         for (const design of SUPPLY_DESIGNS) {
           assert.ok(design.kind === 'record');
           await goLive(await clickRecordDesign(o, design), design.entry);
         }
+        await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
         // Before a cost can be added to stock, the page says what is missing.
         await openBuilder(o);
         await o.reveal('Add to Jobs');

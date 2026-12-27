@@ -285,6 +285,20 @@ export interface WorkflowEngineFactTarget {
   }[];
 }
 
+/**
+ * Whether anything here posts the goods receipt of `goodsReceiptPosted`. Only
+ * releases recorded before BUILT-IN-OUT-1 have that record; elsewhere a
+ * workflow on the event would be accepted and never start.
+ */
+export function postsGoodsReceipts(definition: unknown): boolean {
+  const { entities } = definition as {
+    entities?: readonly { readonly entityId?: unknown }[];
+  };
+  return (entities ?? []).some(({ entityId }) =>
+    String(entityId).endsWith(':entity.goods_receipt'),
+  );
+}
+
 /** The drafter's line for each member, generated from the same table. */
 export function workflowTriggerDrafterLines(
   recordTypes: readonly string[],
@@ -292,11 +306,16 @@ export function workflowTriggerDrafterLines(
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
+  goodsReceipts = false,
 ): readonly string[] {
   const fields = (member: WorkflowTriggerMember) =>
     WORKFLOW_TRIGGER_EVENT_FIELDS[member].join(', ');
   return [
-    `trigger "goodsReceiptPosted": runs once for each posted goods receipt; fixture event {type:"goodsReceiptPosted", ${fields('goodsReceiptPosted')}} (UUIDs).`,
+    ...(goodsReceipts
+      ? [
+          `trigger "goodsReceiptPosted": runs once for each posted goods receipt; fixture event {type:"goodsReceiptPosted", ${fields('goodsReceiptPosted')}} (UUIDs).`,
+        ]
+      : []),
     `trigger {kind:"recordCreated", triggerVersion:"v1", recordTypeId}: runs once for each record of that type when it is first saved, including each line a single command creates; fixture event {type:"recordCreated", ${fields('recordCreated')}} with recordTypeId equal to the trigger's and UUIDs for the rest. The event carries no field values: read the record through a granted query.`,
     recordTypes.length
       ? `recordTypeId is one of: ${recordTypes.join(', ')}.`

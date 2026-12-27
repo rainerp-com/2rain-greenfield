@@ -19,6 +19,7 @@
 //  The ordinary purchase and sale document sets, sent for review, lapsed and
 //  drafted again, are stored with no number anywhere (byte for byte the
 //  first drafts).
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

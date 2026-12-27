@@ -1,5 +1,4 @@
 // postgres-suite: postgres-15 (estimate 841 s)
-import '../helpers/use-orders-design.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -83,8 +82,8 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
         clock.mark('sign-in and warehouse');
 
         for (const design of [
-          SALE_DESIGNS[0]!,
           ...SUPPLY_DESIGNS,
+          SALE_DESIGNS[2]!,
           COST_BILL_DESIGN,
         ]) {
           const title =

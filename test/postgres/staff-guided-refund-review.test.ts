@@ -1,4 +1,5 @@
 // postgres-suite: postgres-48 (estimate 686 s)
+import '../helpers/use-orders-design.js';
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

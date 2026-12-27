@@ -1,5 +1,4 @@
 // postgres-suite: postgres-22 (estimate 791 s)
-import '../helpers/use-orders-design.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';

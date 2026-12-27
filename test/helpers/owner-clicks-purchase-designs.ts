@@ -106,11 +106,13 @@ export const PURCHASE_DESIGNS: readonly ClickedDesign[] = [
 ];
 
 /**
- * The sale's designs: the order with its stock issue at moving average cost,
- * a slip limit and its customer invoice; the customer receipt applied to
- * that invoice; then the supply plan and priced receipt that stock it.
+ * The sale's designs: the supply plan and priced receipt that stock it, so
+ * that goods come in at a cost; the order with its stock issue at moving
+ * average cost, a slip limit and its customer invoice; then the customer
+ * receipt applied to that invoice.
  */
 export const SALE_DESIGNS: readonly ClickedDesign[] = [
+  ...SUPPLY_DESIGNS,
   {
     kind: 'record',
     entry: 'Dispatch orders',
@@ -145,5 +147,4 @@ export const SALE_DESIGNS: readonly ClickedDesign[] = [
     prefix: 'RC',
     application: 'Payment allocation',
   },
-  ...SUPPLY_DESIGNS,
 ];

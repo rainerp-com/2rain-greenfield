@@ -172,6 +172,7 @@ import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
+import { postsGoodsReceipts } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   STRUCTURE_SENTENCES,
   structureBindings,
@@ -2895,6 +2896,7 @@ export class PostgresCustomizationService {
               // The compiler's own conditionOnRecord binder.
               workflowConditionFieldTargets:
                 workflowConditionFieldTargets(definition),
+              workflowGoodsReceipts: postsGoodsReceipts(definition),
             }
           : {}),
       },
@@ -2907,7 +2909,7 @@ export class PostgresCustomizationService {
           supplierReadable: refund.suppliers,
           receiptReadable: refund.receiptReadable,
         }),
-        workflowRules: workflowAuthoringRules(),
+        workflowRules: workflowAuthoringRules(postsGoodsReceipts(definition)),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
         consentRevisionFloor: async (consentId: string) => {
           const plan = await this.nextConsentRevision(consentId, 0, actor);

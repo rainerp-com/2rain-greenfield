@@ -54,6 +54,8 @@ export const WORKFLOW_FORBIDDEN_NAMES: ReadonlySet<string> = forbiddenNames;
 /** The function a workflow body is the inside of. */
 export const WORKFLOW_BODY_SIGNATURE =
   'function run(sdk: WorkflowSdk, event: ReceiptEvent): void' as const;
+const GENERAL_BODY_SIGNATURE =
+  'function run(sdk: WorkflowSdk, event: TriggerEvent): void' as const;
 
 /**
  * The event parameter's type is the one the SDK declarations generate for the
@@ -61,7 +63,7 @@ export const WORKFLOW_BODY_SIGNATURE =
  */
 export function workflowBodySignature(declarations: string): string {
   return /^\s*type TriggerEvent = /mu.test(declarations)
-    ? 'function run(sdk: WorkflowSdk, event: TriggerEvent): void'
+    ? GENERAL_BODY_SIGNATURE
     : WORKFLOW_BODY_SIGNATURE;
 }
 
@@ -69,9 +71,14 @@ export function workflowBodySignature(declarations: string): string {
  * The rules this compiler and its lint enforce, stated to the AI drafter
  * (AI-BUILD-1 slice 2), generated from the same signature and ban list.
  */
-export function workflowAuthoringRules(): readonly string[] {
+export function workflowAuthoringRules(
+  goodsReceipts = false,
+): readonly string[] {
+  const signature = goodsReceipts
+    ? `\`${WORKFLOW_BODY_SIGNATURE} { ... }\` (for any trigger other than goodsReceiptPosted the event parameter is a TriggerEvent)`
+    : `\`${GENERAL_BODY_SIGNATURE} { ... }\``;
   return [
-    `body is ONLY the statements inside \`${WORKFLOW_BODY_SIGNATURE} { ... }\` (for any trigger other than goodsReceiptPosted the event parameter is a TriggerEvent): no function wrapper, no export or import, no async or await, and no return value (it returns void). Use sdk and event directly.`,
+    `body is ONLY the statements inside ${signature}: no function wrapper, no export or import, no async or await, and no return value (it returns void). Use sdk and event directly.`,
     `The body must not use these names: ${[...forbiddenNames].join(', ')}. Use sdk.now() for the time.`,
     'The body type-checks under strict TypeScript against the SDK declarations below; fixtures replay the body twice and must list exactly the calls it makes, in order, with exactly the inputs it passes.',
     `Each fixture effect's call has exactly these keys: ${Object.entries(
