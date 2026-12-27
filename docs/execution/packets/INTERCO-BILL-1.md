@@ -3,7 +3,7 @@
 **Which blocks make this, and can a company build the same in Customize without us?** Yes: the button block (`addPopupActionRevision`), the general form and the general "read it and say yes" of BUTTON-ACTS-1, on any invoice and bill type with lines, made-up ones too. The hand-made page, panel and list the brief asked for were taken out again (RULE ZERO, 27 December). Two things wait for blocks: the facts on a record's page and the list of pairs that do not match (below).
 
 Status: BUILDING
-CI tier: pending full
+CI tier: pull request
 Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279` (d1d391b08), with BUTTON-ACTS-1 (c94cccba5, contract 2; BATCH-281 below it) merged in. Critical: money and two companies. No new role, permission, ledger role, account, posting or tax rule.
 
 ## Questions

@@ -439,6 +439,39 @@ test(
         }
       });
 
+      await t.test(
+        'a wait that ran out is not called “nothing was done”',
+        async () => {
+          const invoice = await w.invoiceTo(customer);
+          const button = w.button(
+            'makeBillThere',
+            INVOICE,
+            invoice.recordId,
+            w.shop,
+          );
+          const read = await button.review({ company: w.rental });
+          const holder = await w.pool.connect();
+          try {
+            await holder.query('BEGIN');
+            await holder.query(
+              'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+              [
+                `intercompany-bill:${w.tenantId}:${w.environmentId}:${invoice.recordId}`,
+              ],
+            );
+            const busy = await button.yes(read);
+            assert.match(busy.html, /not known yet whether this was done/u);
+            assert.doesNotMatch(busy.html, /Nothing was made/u);
+          } finally {
+            await holder.query('ROLLBACK');
+            holder.release();
+          }
+          // The same yes again, under its own key.
+          assert.match((await button.yes(read)).html, /The draft stands in/u);
+          assert.equal((await standing(invoice.recordId)).length, 1);
+        },
+      );
+
       await t.test('inside a list that is written as a whole', async () => {
         const invoice = await w.invoiceTo(customer);
         const own = w.app.runtime.ownCompanyBills;
