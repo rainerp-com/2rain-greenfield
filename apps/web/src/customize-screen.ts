@@ -3274,7 +3274,7 @@ async function overview(
           : '<p>The standard application, with no customizations.</p>'
     }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + (status.rollbackHides ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>` : '') + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
     workflows.length
-      ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
+      ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
     refusal
       ? `<section class="panel" data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}</section>`
@@ -3660,6 +3660,18 @@ export function renderCustomizeUnavailable(
   );
 }
 
+/** CODE-FLOW-1: the cards above are read only; what takes one off is here. */
+const workflowsOff = (workflows: readonly LiveWorkflow[]): string =>
+  `<section data-customize-workflows-off class="panel"><h2>Take a workflow off</h2><p class="hint">Nothing starts it any more. What it did stays, and you read the change before it goes live.</p>${customizeTable(
+    ['Workflow', ''],
+    workflows.map(({ workflowId }) => ({
+      cells: [
+        escapeHtml(workflowId.replaceAll('-', ' ')),
+        `<form method="post"><button class="secondary-action" name="takeOff" value="${escapeHtml(workflowId)}">Take it off</button></form>`,
+      ],
+    })),
+  )}</section>`;
+
 function renderLiveWorkflow(workflow: LiveWorkflow): string {
   const { trigger } = workflow;
   const { operations, queries, proposes = [], reads = [] } = workflow.grants;
@@ -3679,7 +3691,6 @@ function renderLiveWorkflow(workflow: LiveWorkflow): string {
     <dl><dt>Trigger</dt><dd>${escapeHtml(trigger)}</dd>
     ${grant('Query grants', queries)}${grant('Operation grants', operations)}${proposes.length ? grant('May propose', proposes) : ''}${reads.length ? grant('Reads of the system', reads) : ''}</dl>
     <details><summary>View code</summary><pre class="workflow-plan-input"><code>${escapeHtml(workflow.body)}</code></pre></details>
-    <form method="post"><button class="secondary-action" name="takeOff" value="${escapeHtml(workflow.workflowId)}">Take it off</button></form>
   </article>`;
 }
 

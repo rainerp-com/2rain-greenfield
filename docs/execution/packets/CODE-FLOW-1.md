@@ -56,7 +56,7 @@ Made-up types that no code names, two trades (Zibbet, Outing, Levy; Quillon, Pro
 3. Bring a unit back with 260 hours. Its page says what the workflow asks. Press Say yes: you read what is now and what it becomes. Confirm: it is in service, once, also when you press twice.
 4. On the rental, Say no to the charge with a reason. "What your workflows did" tells each step, who answered, and your reason.
 5. Put 260 right to 206 before you answer another one: the page says first that it changed. Call the rental off: it can no longer be answered.
-6. Customize, Live workflows, "Take it off": nothing starts it any more.
+6. Customize, "Take a workflow off", "Take it off": nothing starts it any more.
 
 ## Not verified, and open
 - **The one list of open work, by clicking.** Its rows are there for any list ("Proposed by a workflow"); making a list over a source comes with SMART-LIST-1, whose last commits and those of RECORD-PARTS-1 conflict. After that join: the same clicks on a list.
