@@ -3091,6 +3091,11 @@ export class PostgresCustomizationService {
           )
         ).rows,
     );
+    // One whose start nothing here gives any more stands idle, and says so.
+    const receiptsGone =
+      workflows.some(
+        ({ eventType }) => eventType === RECEIPT_POSTED_EVENT.eventType,
+      ) && (await this.targets(actor)).workflowGoodsReceipts !== true;
     return workflows.map(
       ({
         eventType,
@@ -3105,6 +3110,8 @@ export class PostgresCustomizationService {
         ...workflow
       }) => ({
         ...workflow,
+        ...(receiptsGone &&
+          eventType === RECEIPT_POSTED_EVENT.eventType && { idle: true }),
         body: shownWorkflowBody(bundle),
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType

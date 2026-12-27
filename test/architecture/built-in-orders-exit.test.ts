@@ -13,7 +13,10 @@ import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
   customPermissionBindings,
+  type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { workflowStartWords } from '../../packages/customization/src/workflow-start-words.js';
 import {
   postsGoodsReceipts,
   workflowTriggerDrafterLines,
@@ -128,31 +131,53 @@ test('BUILT-IN-OUT-1: every right the shipped application declares is bound by i
 });
 
 test('BUILT-IN-OUT-1: a workflow cannot start on a goods receipt the application does not have', () => {
-  const save = (trigger: unknown) =>
-    applyCustomizationPatches(shipped, [
-      CustomizationPatchSchema.parse({
-        kind: 'saveWorkflow',
-        workflow: {
-          schemaVersion: 'v6',
-          workflowId: 'after-receipt',
-          trigger,
-          bodyDigest: 'a'.repeat(64),
-          grants: { queries: [], operations: [] },
-        },
-      }),
-    ]);
-  const refused = save('goodsReceiptPosted');
+  const starting = (trigger: unknown, workflowId = 'after-receipt') =>
+    CustomizationPatchSchema.parse({
+      kind: 'saveWorkflow',
+      workflow: {
+        schemaVersion: 'v6',
+        workflowId,
+        trigger,
+        bodyDigest: 'a'.repeat(64),
+        grants: { queries: [], operations: [] },
+      },
+    });
+  const apply = (changes: CustomizationPatch[], recorded = false) =>
+    applyCustomizationPatches(
+      shipped,
+      changes,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      recorded,
+    );
+  const old = starting('goodsReceiptPosted');
+  const own = starting(
+    {
+      kind: 'recordCreated',
+      triggerVersion: 'v1',
+      recordTypeId: 'northstar.app:entity.item',
+    },
+    'after-item',
+  );
+  const refused = apply([old]);
   assert.equal(refused.status, 'refused', 'it is accepted and never starts');
   assert.match(
     JSON.stringify(refused),
     /Start it on one of your own record types/u,
   );
-  const own = {
-    kind: 'recordCreated',
-    triggerVersion: 'v1',
-    recordTypeId: 'northstar.app:entity.item',
-  };
-  assert.equal(save(own).status, 'applied');
+  assert.equal(apply([own]).status, 'applied');
+  // A company that has one keeps it, idle: its history is read again, its next
+  // change is saved, and it moves to the new version.
+  assert.equal(apply([old], true).status, 'applied');
+  assert.equal(apply([old, own]).status, 'applied');
+  assert.equal(replayCustomizationPatches(shipped, [old]).status, 'applied');
+  assert.match(
+    workflowStartWords('goodsReceiptPosted', shipped),
+    /^Nothing here starts it/u,
+  );
   // The assistant is not told of it either, in the events or in the rules.
   assert.equal(postsGoodsReceipts(shipped), false);
   const told = [

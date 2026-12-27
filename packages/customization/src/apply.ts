@@ -119,6 +119,7 @@ import {
   removeCompanyRule,
   saveLogicBlock,
   saveWorkflow,
+  workflowNeverStarts,
 } from './apply/workflow.js';
 import {
   applyDescribed,
@@ -361,6 +362,8 @@ export function applyCustomizationPatches(
     const links = requiredLinksProblem(authored, members);
     if (links)
       return Object.freeze({ ...links, patchIndex: patches.length - 1 });
+    const idle = workflowNeverStarts(authored, members);
+    if (idle) return Object.freeze({ ...idle, patchIndex: patches.length - 1 });
   }
   applier?.[keep](
     base,

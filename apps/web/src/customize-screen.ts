@@ -638,6 +638,8 @@ interface ActivationOutcome {
 interface LiveWorkflow {
   readonly workflowId: string;
   readonly trigger: string;
+  /** Nothing in this version starts it. */
+  readonly idle?: boolean;
   readonly body: string;
   readonly grants: {
     readonly queries: readonly string[];
@@ -3627,9 +3629,11 @@ function renderLiveWorkflow(workflow: LiveWorkflow): string {
     ...operations.map((id) => `use the ${describe(id)} action`),
     ...queries.map((id) => `read ${describe(id)}`),
   ];
-  const summary = actions.length
-    ? `When ${trigger.toLowerCase()}, this workflow may ${new Intl.ListFormat('en').format(actions)}.`
-    : `This workflow starts when ${trigger.toLowerCase()}.`;
+  const summary = workflow.idle
+    ? 'Nothing starts this workflow any more. Make one that starts on one of your own record types.'
+    : actions.length
+      ? `When ${trigger.toLowerCase()}, this workflow may ${new Intl.ListFormat('en').format(actions)}.`
+      : `This workflow starts when ${trigger.toLowerCase()}.`;
   const grant = (label: string, ids: readonly string[]) =>
     `<dt>${label}</dt><dd>${ids.length ? ids.map((id) => `<code>${escapeHtml(id)}</code>`).join('<br>') : 'None'}</dd>`;
   return `<article><h3>${escapeHtml(describe(workflow.workflowId))}</h3><p>${escapeHtml(summary)}</p>

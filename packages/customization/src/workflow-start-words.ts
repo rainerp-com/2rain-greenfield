@@ -4,6 +4,7 @@ import {
   TIME_CLOCK_STATE_FACT,
   TIME_CLOCK_VALUES,
 } from '../../canonical-model/src/time-clock.js';
+import { postsGoodsReceipts } from '../../canonical-model/src/workflow-trigger-events.js';
 
 interface Labelled {
   readonly entities: readonly {
@@ -31,7 +32,10 @@ export function workflowStartWords(
   trigger: WorkflowDefinition['trigger'],
   revision: unknown,
 ): string {
-  if (typeof trigger === 'string') return 'A posted goods receipt starts it.';
+  if (typeof trigger === 'string')
+    return postsGoodsReceipts(revision)
+      ? 'A posted goods receipt starts it.'
+      : 'Nothing here starts it: this version posts no goods receipt of its own.';
   const { entities, fields, stateMachines = [] } = revision as Labelled;
   const type = `“${
     entities.find((e) => e.entityId === trigger.recordTypeId)?.label ??

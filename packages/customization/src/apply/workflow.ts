@@ -14,18 +14,32 @@ import { postsGoodsReceipts } from '../../../canonical-model/src/workflow-trigge
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
+/**
+ * A workflow whose start nothing here gives. Asked of the change being saved
+ * only: a recorded one is applied again as it was accepted, so a company that
+ * has one saves its next change and moves to a new version as before.
+ */
+export function workflowNeverStarts(
+  authored: Json,
+  members: readonly SingleCustomizationPatch[],
+): Outcome | null {
+  return !postsGoodsReceipts(authored) &&
+    members.some(
+      (member) =>
+        member.kind === 'saveWorkflow' &&
+        typeof member.workflow.trigger === 'string',
+    )
+    ? refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        'No record here starts this workflow. Start it on one of your own record types: when a record is added, or when it moves to a stage.',
+      )
+    : null;
+}
+
 export function saveWorkflow(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'saveWorkflow' }>,
 ): Outcome | null {
-  if (
-    typeof patch.workflow.trigger === 'string' &&
-    !postsGoodsReceipts(authored)
-  )
-    return refusal(
-      'CUSTOMIZE_TARGET_NOT_FOUND',
-      'No record here starts this workflow. Start it on one of your own record types: when a record is added, or when it moves to a stage.',
-    );
   const workflows =
     authored.workflows === undefined ? [] : list(authored, 'workflows');
   authored.workflows = [
