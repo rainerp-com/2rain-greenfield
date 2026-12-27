@@ -44,7 +44,7 @@
         {
           "file": "test/postgres/role-shared-parties.test.ts",
           "name": "the database holds the same list, and one lock with the other company",
-          "expected": "rolePress"
+          "expected": "query returned no rows"
         }
       ]
     }
