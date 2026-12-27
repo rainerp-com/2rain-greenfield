@@ -6,12 +6,18 @@
 import assert from 'node:assert/strict';
 
 import { documentTaxLineMakers } from '../../packages/customization/src/apply/document-tax.js';
-import { BILL, CREDIT, JOB } from './proof-jobs.js';
-import { entity, field, relation } from './proof-names.js';
+import {
+  draftReadyStages,
+  readyButtons,
+} from '../../packages/customization/src/ready-to-bill-draft.js';
+import { BILL, CREDIT, JOB, PART_LINE } from './proof-jobs.js';
+import { entity, field, N, relation } from './proof-names.js';
 import { COST } from './proof2-repair-stock-steps.js';
-import { SHOP, SHOP_BEFORE } from './stage-bills-steps.js';
-import { set, type Step } from './three-in-one-setup.js';
+import { rulesOf, SHOP } from './stage-bills-steps.js';
+import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
+export const INSPECTION = 'custom_inspections';
+export const AFTER_INSPECTION = `${N}option.${PART_LINE}_billed_after_the_inspection`;
 const waits = (action: string, requires: object): Step => ({
   name: `${action} waits`,
   draft: () => ({
@@ -44,9 +50,61 @@ export const LIMIT_STEPS: readonly Step[] = [
   },
   waits('File', { kind: 'partsBilled' }),
   LIMIT,
+  {
+    name: 'A job is inspected, and a part may wait for it',
+    draft: () =>
+      set([
+        recordType('Inspections', [
+          { label: 'Name', type: 'text', required: true },
+        ]),
+        link(entity(JOB), 'Inspection', entity(INSPECTION), false),
+        {
+          kind: 'declareLifecycle',
+          entity: entity(INSPECTION),
+          initial: 'Open',
+          states: [{ label: 'Open' }, { label: 'Done', role: 'success' }],
+          transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+        },
+        {
+          kind: 'addField',
+          entity: entity(PART_LINE),
+          field: {
+            label: 'Billed',
+            type: 'choice',
+            options: ['Ordinary', 'After the inspection'],
+          },
+        },
+      ]),
+  },
+  rulesOf('Bill what was taken', {
+    marks: {
+      fieldId: field(`${PART_LINE}_billed`),
+      waits: [
+        {
+          optionId: AFTER_INSPECTION,
+          until: {
+            kind: 'linked',
+            relationId: relation(`${JOB}_inspection`),
+            stateIds: [`${N}state.${INSPECTION}_done`],
+          },
+        },
+      ],
+    },
+  }),
+  {
+    name: 'A closed job is ready to bill',
+    draft: (authored) => {
+      const buttons = readyButtons(authored);
+      const button = buttons.find(
+        ({ label }) => label === 'Bill what was taken',
+      )!;
+      return draftReadyStages(buttons, {
+        button: button.button,
+        states: [`${N}state.${JOB}_closed`],
+      });
+    },
+  },
 ];
-/** The shop before this packet, with the same limit. */
-export const LIMIT_BEFORE: readonly Step[] = [...SHOP_BEFORE, LIMIT];
 export const TAX_STEPS: readonly Step[] = [
   ...SHOP,
   {

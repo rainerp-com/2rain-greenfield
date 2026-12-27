@@ -10,14 +10,23 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { moveBillStopWarning } from '../../apps/web/src/bill-stage-words.js';
+import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation-schema.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { BILL, CREDIT, JOB } from '../helpers/proof-jobs.js';
-import { N } from '../helpers/proof-names.js';
+import { letGo } from '../helpers/let-go.js';
+import { BILL, CREDIT, JOB, PART_LINE } from '../helpers/proof-jobs.js';
+import { entity, N } from '../helpers/proof-names.js';
 import { day, workshop } from '../helpers/proof2-repair-shop.js';
 import { COST } from '../helpers/proof2-repair-stock-steps.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
-import { LIMIT_STEPS, TAX_STEPS } from '../helpers/stage-bills-limits.js';
+import {
+  AFTER_INSPECTION,
+  INSPECTION,
+  LIMIT_STEPS,
+  TAX_STEPS,
+} from '../helpers/stage-bills-limits.js';
 import { billing, COSTS } from '../helpers/stage-bills-shop.js';
+import { kind } from '../helpers/stage-bills-steps.js';
 
 test('the limit, the closing and the undo', { timeout: 900_000 }, (t) =>
   withRepairWorld('stage-bills-limits', LIMIT_STEPS, async (world) => {
@@ -178,6 +187,195 @@ test('the limit, the closing and the undo', { timeout: 900_000 }, (t) =>
         assert.deepEqual(await b.amounts(), [['32.00']]);
       },
     );
+
+    await t.test('an open job is asked again by its marks', async () => {
+      const buyer = await w.create('party', {
+        number: `C-${randomUUID().slice(0, 8)}`,
+        name: 'Account B',
+        contact_summary: 'Terms',
+        default_currency: `${N}option.party_default_currency_cad`,
+        credit_limit: '300',
+      });
+      const { id } = await w.job('Asked again', [], { open: false, of: buyer });
+      await b.cost(id, 'Travel', '100');
+      const work = await b.cost(id, 'Welding', '214');
+      const total = await b.cost(id, 'All', '150', 'agreed_total');
+      await w.move(JOB, id, 'open');
+      // Without the total 314.00 is owed; as an extra 464.00; with an extra of
+      // 214.00 beside it 364.00. Each is more than 300.00.
+      assert.match(
+        await w.said(
+          (async () =>
+            w.press(`${COST}_archive`, await w.onRecord(COST, total)))(),
+        ),
+        /CAD 14\.00 is over/u,
+      );
+      assert.match(
+        await w.said(w.edit(COST, total, { kind: kind('extra') })),
+        /CAD 164\.00 is over/u,
+      );
+      assert.match(
+        await w.said(w.edit(COST, work, { kind: kind('extra') })),
+        /CAD 64\.00 is over/u,
+      );
+      // One more line that the total stands for is no more.
+      await b.cost(id, 'More work', '500');
+    });
+
+    await t.test(
+      'a total written on an open job lowers what it owes',
+      async () => {
+        const buyer = await w.create('party', {
+          number: `C-${randomUUID().slice(0, 8)}`,
+          name: 'Account C',
+          contact_summary: 'Terms',
+          default_currency: `${N}option.party_default_currency_cad`,
+          credit_limit: '300',
+        });
+        const { id } = await w.job('Agreed later', [], { of: buyer });
+        await b.cost(id, 'Welding', '214');
+        // 150.00 is owed from now on, not 364.00.
+        await b.cost(id, 'All', '150', 'agreed_total');
+        await assert.rejects(b.cost(id, 'On top', '150.01', 'extra'));
+        await b.cost(id, 'On top', '150', 'extra');
+      },
+    );
+
+    await t.test('0.00 agreed is filed; one not filled in is not', async () => {
+      const id = await b.pump('Goodwill');
+      await b.cost(id, 'Goodwill', '0', 'agreed_total');
+      await b.complete(id);
+      assert.deepEqual(await b.amounts(), []);
+      assert.equal(await w.said(w.move(JOB, id, 'file')), 'done');
+      const open = await b.pump('Not filled in');
+      await b.cost(open, 'All of the job', null, 'agreed_total');
+      await b.complete(open);
+      assert.match(
+        await w.said(w.move(JOB, open, 'file')),
+        /MODULE_TRANSITION_GUARD_REFUSED/u,
+      );
+    });
+
+    await t.test('a taken part that waits is not forgotten', async () => {
+      const inspection = await w.create(INSPECTION, { name: 'Pressure test' });
+      const kit = await w.item('Seal kit');
+      await w.buy(kit, '5', '20');
+      const { id, lines } = await w.job(
+        'Sealed',
+        [{ item: kit, needed: '1', price: '54', words: 'Seal kit' }],
+        { links: { inspection } },
+      );
+      await w.edit(PART_LINE, lines[0]!, { billed: AFTER_INSPECTION });
+      await w.take(id);
+      const { runtime } = w.app;
+      const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
+      const listed = async () =>
+        runtime.entry.run(manager, async (view) => {
+          const read = await runtime.unbilledLines.ready(
+            view,
+            w.company,
+            (
+              view.projections.surface.payload as unknown as {
+                documentGenerations: DocumentGenerationDeclaration[];
+              }
+            ).documentGenerations.find(
+              ({ label }) => label === 'Bill what was taken',
+            )!,
+            null,
+          );
+          assert.equal(read.status, 'read');
+          return read.status === 'read'
+            ? read.rows.find(({ record }) => record.recordId === id)
+            : undefined;
+        });
+      const row = await listed();
+      assert.equal(row?.amount, 'CAD 54.00');
+      assert.match(
+        String(row?.waits),
+        /Seal kit waits: it is billed once the Inspection it waits for is “Done”/u,
+      );
+      // Closed by an action that bills nothing: the page says what is to come.
+      const closing = await runtime.entry.run(manager, (view) =>
+        moveBillStopWarning(view, runtime.unbilledLines, {
+          entityId: entity(JOB),
+          operationId: `${N}operation.${JOB}_action_close_completed`,
+          recordId: id,
+          company: w.company,
+        }),
+      );
+      assert.match(
+        String(closing),
+        /Seal kit waits: .* Press “Bill what was taken” then\./u,
+      );
+      await b.fresh();
+      await b.complete(id);
+      assert.deepEqual(await b.amounts(), []);
+      await w.move(INSPECTION, inspection, 'finish');
+      await w.button(id, w.TAKEN);
+      assert.deepEqual(await b.amounts(), [['54.00']]);
+      assert.equal((await listed())?.waits, undefined);
+    });
+
+    await t.test('void and not billed again: the undo goes on', async () => {
+      const id = await b.pump('Let go');
+      await b.complete(id);
+      const [bill] = await b.bills();
+      await w.issue(BILL, bill!.id);
+      await letGo(w.world, BILL, bill!.id);
+      await b.undone(id);
+      // What was let go is not billed by the next press either.
+      await b.complete(id);
+      assert.equal(
+        (await b.bills()).filter(({ state }) => state === 'draft').length,
+        0,
+      );
+    });
+
+    await t.test('who may not read bills is told no number', async () => {
+      const id = await b.pump('Not told');
+      await b.complete(id);
+      const [bill] = await b.bills();
+      await w.issue(BILL, bill!.id);
+      const reading = `${N}permission.${BILL}_read`;
+      const taken = await w.pool.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+          WHERE revoked_at IS NULL AND permission_id=$1`,
+        [reading],
+      );
+      assert.ok(taken.rowCount, reading);
+      const back = b.words(await b.review(JOB, id, 'undo_complete'));
+      await w.pool.query(
+        'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
+        [reading],
+      );
+      assert.match(back, /Ask somebody who may read the invoices/u);
+      assert.doesNotMatch(back, /JI-|issued since, on/u);
+    });
+
+    await t.test('the company beside it is billed as before', async () => {
+      const other = await world.secondCompany('Southfield', 'SOUTH');
+      const south = await workshop(world.over(other), w.ana);
+      const theirs = billing(south);
+      // The same job in both: 160.00 of work; only the first agreed on 150.00.
+      const work = async (shop: typeof b, of: typeof w) => {
+        await shop.fresh();
+        const { id } = await of.job('Both', [], {
+          values: { typed_rate: '64' },
+        });
+        await of.clocked(id, 120);
+        await shop.cost(id, 'Travel', '32');
+        return id;
+      };
+      const here = await work(b, w);
+      await b.cost(here, 'All of the job', '150', 'agreed_total');
+      const there = await work(theirs, south);
+      await b.complete(here);
+      await theirs.complete(there);
+      assert.deepEqual(await b.amounts(), [['150.00']]);
+      assert.deepEqual(await theirs.amounts(), [['128.00', '32.00']]);
+      const [bill] = await theirs.bills();
+      assert.equal(await south.issue(BILL, bill!.id), '160.00');
+    });
 
     await t.test('a missing right stops all of it', async () => {
       const id = await b.pump('No right');

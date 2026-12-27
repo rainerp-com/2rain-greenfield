@@ -17,7 +17,9 @@ import {
   draftStageBill,
   stageBillTargets,
 } from '../../packages/customization/src/bill-rules-draft.js';
+import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation-schema.js';
 import { JOB } from '../helpers/proof-jobs.js';
+import { SECTION_STEPS } from '../helpers/stage-bills-sections.js';
 import { entity, field, N } from '../helpers/proof-names.js';
 import { COST } from '../helpers/proof2-repair-stock-steps.js';
 import {
@@ -215,5 +217,21 @@ test('a stage writes one ordinary step for each button, and the way back', () =>
         back: 'Cancel',
       }),
     /leads straight back/u,
+  );
+});
+
+test('a deposit follows only lines whose button names its stages', () => {
+  const deal = composeSteps(SECTION_STEPS).authored as Record<string, never>;
+  const button = (
+    deal as unknown as { documentGenerations: DocumentGenerationDeclaration[] }
+  ).documentGenerations.find(({ label }) => label === 'Bill up to')!;
+  assert.ok(button.gateStateIds?.length);
+  assert.equal(billRulesProblem(deal as never, button), null);
+  // 1,000.00 would come off the first of two sections whole.
+  const anywhere = { ...button } as Record<string, unknown>;
+  delete anywhere.gateStateIds;
+  assert.match(
+    String(billRulesProblem(deal as never, anywhere as never)),
+    /Say first in which stages “Bill up to” bills/u,
   );
 });
