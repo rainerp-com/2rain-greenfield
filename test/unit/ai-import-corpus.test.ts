@@ -6,6 +6,7 @@
  * The readers here are test oracles for files this corpus wrote itself (stored
  * zip, inline strings, uncompressed PDF text). They are not an import parser.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';

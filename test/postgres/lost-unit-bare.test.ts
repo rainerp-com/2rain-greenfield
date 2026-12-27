@@ -4,6 +4,7 @@
  * the books, a unit can be exchanged and the time is billed every seven days,
  * charged until the agreed end.
  */
+import '../helpers/use-orders-design.js';
 import test, { after } from 'node:test';
 
 import { LOST_BARE_CASES } from '../helpers/lost-unit-cases.js';

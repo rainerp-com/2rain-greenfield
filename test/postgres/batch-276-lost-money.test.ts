@@ -11,6 +11,7 @@
  * | the loss taken back: that invoice is void             |    800.00 |
  * | back today: what its twin pays that was never lost    |           |
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

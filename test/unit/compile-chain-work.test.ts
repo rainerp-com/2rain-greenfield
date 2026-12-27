@@ -15,6 +15,7 @@
  * every canonicalized character), for one request through the worker's own
  * `compileChain`.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

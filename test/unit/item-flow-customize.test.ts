@@ -18,6 +18,7 @@
  *
  * A repair order is a test case only (rule 17).
  */
+import '../helpers/use-orders-design.js';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -38,7 +39,7 @@ import {
   renderReleaseDiff,
   type DiffDefinition,
 } from '../../packages/customization/src/index.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from '../helpers/design-in-use.js';
 import {
   itemFlowMember,
   state,

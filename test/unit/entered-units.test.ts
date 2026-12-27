@@ -41,7 +41,7 @@ import {
 } from '../helpers/entered-units-fixture.js';
 import {
   acknowledgement,
-  applyChain,
+  applyChainWithArrivals,
   base,
   hostChange,
   serializeRelease,
@@ -474,10 +474,13 @@ test('the compiled approval names what the clerk enters and what the conversion 
 
 test('both drafters offer job costing on line stock only where cost reads exist', () => {
   const host = hostChange({});
-  const applied = applyChain([host]);
+  const applied = applyChainWithArrivals([host]);
   assert.equal(applied.status, 'applied');
   const authored = (applied as { authored: Json }).authored;
-  const offered = lineStockTargets(authored);
+  // The company's own purchases and deliveries stand beside it.
+  const offered = lineStockTargets(authored).filter(
+    ({ recordType }) => !/purchases|deliveries/u.test(recordType),
+  );
   assert.equal(offered.length, 1);
   const target = offered[0]!;
   const choice = {
@@ -492,7 +495,7 @@ test('both drafters offer job costing on line stock only where cost reads exist'
     assert.deepEqual(target.costings, ['quantityOnly', 'withCost']);
     const member = draftLineStock(offered, { ...choice, costing: 'withCost' });
     assert.equal(member.costing, 'withCost');
-    const declared = applyChain([host, member]);
+    const declared = applyChainWithArrivals([host, member]);
     assert.equal(declared.status, 'applied', JSON.stringify(declared));
     const issue = (
       (declared as { authored: Json }).authored.operations as Json[]
@@ -505,7 +508,7 @@ test('both drafters offer job costing on line stock only where cost reads exist'
   } else {
     assert.deepEqual(target.costings, ['quantityOnly']);
   }
-  const bare = lineStockTargets(authored).map((t) => ({
+  const bare = offered.map((t) => ({
     ...t,
     costings: ['quantityOnly' as const],
   }));

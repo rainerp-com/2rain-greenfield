@@ -3,6 +3,7 @@
  * LOST-UNIT-1B: “Report lost” where the rent is billed in advance, thirty days at
  * a time.
  */
+import '../helpers/use-orders-design.js';
 import test, { after } from 'node:test';
 
 import { LOST_AHEAD_CASES } from '../helpers/lost-unit-cases.js';

@@ -84,7 +84,11 @@ import {
   docgenTypes,
   raiseRepairOrder,
 } from '../helpers/docgen-fixture.js';
-import { hostChange, lineStockMember } from '../helpers/line-stock-fixture.js';
+import {
+  baseWithArrivals,
+  hostChange,
+  lineStockMember,
+} from '../helpers/line-stock-fixture.js';
 import { asSelection, selectionModel } from '../helpers/new-record-proposal.js';
 import { billableTypes } from '../helpers/billable-fixture.js';
 import {
@@ -124,7 +128,8 @@ const REPORT = read('apps/web/src/customize-report.ts');
 const APPROVAL = read('packages/postgres-provider/src/staff-approval-draft.ts');
 const DRAFTER = read('packages/customization/src/ai-draft.ts');
 const CHANGE_KINDS_DIR = 'packages/customization/src/change-kinds';
-const appBase = JSON.parse(read('apps/web/release/app.authored.json')) as Row;
+/** With the company's own deliveries: stock is also taken at cost here. */
+const appBase = baseWithArrivals() as Row;
 const bytes = (value: unknown) => JSON.stringify(value);
 
 // ------------------------------------------------ the builder's option sets
@@ -724,7 +729,7 @@ const supplied = lazy(() =>
     draftLinkedDocument(
       appBase,
       LOCATION.target,
-      'Purchases',
+      'Supply plans',
       'exactDecimal',
       typedDocument({
         columns: [{ label: 'Unit', format: 'shortCode' }],
@@ -733,7 +738,10 @@ const supplied = lazy(() =>
     ),
   ),
 );
-const PURCHASE = { target: ns + 'entity.custom_purchases', label: 'Purchase' };
+const PURCHASE = {
+  target: ns + 'entity.custom_supply_plans',
+  label: 'Purchase',
+};
 const newRecord = (
   document: Partial<LinkedDocumentChoice> = {},
   on: () => Row = () => appBase,

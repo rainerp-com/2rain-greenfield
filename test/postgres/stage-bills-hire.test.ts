@@ -4,6 +4,7 @@
  * first bill, is named there as waiting, and comes by itself onto the last one,
  * on one bill with the rent of 270.00. A second trade for the same parts.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';

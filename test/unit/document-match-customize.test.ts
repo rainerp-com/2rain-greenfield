@@ -7,6 +7,7 @@
  * Customize member appends the rule with derived IDs and compiles; the
  * drafter offers only listed IDs and a scripted model drafts the member.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

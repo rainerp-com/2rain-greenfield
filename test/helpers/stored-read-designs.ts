@@ -252,12 +252,14 @@ export const compiledChain = (chain: readonly unknown[]): ApplicationFile =>
     .application as unknown as ApplicationFile;
 
 /** Every release the shipped application was ever published as, as stored. */
-export const shippedReleases = (): readonly ApplicationFile[] =>
-  (
-    readCompiledRelease('apps/web/release/app.compiled') as unknown as {
-      applications: ApplicationFile[];
-    }
-  ).applications;
+export const shippedReleases = (): readonly ApplicationFile[] => {
+  // A re-baselined release (ADR-0066) holds one entry, not a list.
+  const file = readCompiledRelease('apps/web/release/app.compiled') as {
+    application?: ApplicationFile;
+    applications?: readonly ApplicationFile[];
+  };
+  return file.applications ?? [file.application!];
+};
 
 /** What the engines of one release ask to read, as its catalogs store it. */
 export interface StoredReads {

@@ -5,6 +5,7 @@
  * `whole-shop-rental.test.ts` runs the same exchange by clicking; it is too
  * long to run twice for a control, so the control stands on this file.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

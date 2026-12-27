@@ -7,6 +7,7 @@
  * T5 over the shipped release (C4). The writer's enforcement is in
  * test/postgres/booking-slot-ui-states.test.ts.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

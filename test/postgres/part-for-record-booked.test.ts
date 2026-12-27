@@ -4,6 +4,7 @@
  * shelf. Five are on hand and a booking holds one, so a record that needs five
  * is short of one: the same one its own Take is refused.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

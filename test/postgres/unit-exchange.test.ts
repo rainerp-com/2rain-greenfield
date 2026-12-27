@@ -11,6 +11,7 @@
  *   exchange A for B           1  0  0  1
  *   return B                   1  0  1  0
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';

@@ -3,6 +3,7 @@
  * LOST-UNIT-1B: “Report lost” and its undo, composed in Customize
  * (`lost-unit-design.ts`), in a company that keeps its stock in the books.
  */
+import '../helpers/use-orders-design.js';
 import test, { after } from 'node:test';
 
 import { LOST_CASES } from '../helpers/lost-unit-cases.js';

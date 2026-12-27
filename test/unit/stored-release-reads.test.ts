@@ -179,7 +179,7 @@ for (const [name, { releaseRoot, reads, chain }] of Object.entries(
 
 test('every release the shipped application was published as still opens', async () => {
   const releases = shippedReleases();
-  assert.ok(releases.length > 1);
+  assert.ok(releases.length > 0);
   for (const release of releases)
     assert.equal(await refusedAtLoad(release), null, release.releaseRoot);
 });

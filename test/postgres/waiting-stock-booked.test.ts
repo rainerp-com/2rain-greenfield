@@ -5,6 +5,7 @@
  * before it is here; the truck that brings it must not serve a line that
  * waits. At another place the same line gets what comes.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
