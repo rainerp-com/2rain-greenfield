@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "packet": "SOURCES-MORE-1",
+  "entries": [
+    {
+      "name": "sm1-own-records-in-every-sum",
+      "claim": "Whoever is kept to their own records reads the time and the requests on nobody else's in a list over an engine, in no row, sum or count (silent harm: other people's work told by a total).",
+      "file": "packages/postgres-provider/src/engine-typed-rows.ts",
+      "original": "      ...(own.get(rests.queryIds[0]!) ?? []).map((plan) =>\n        ownRecordsCondition(storage, plan, values, 'r'),\n      ),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/source-own-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-own-records.test.ts",
+          "name": "the time on somebody else’s job is in no row and no sum",
+          "expected": "the time on a job that is not his is listed"
+        },
+        {
+          "file": "test/postgres/source-own-records.test.ts",
+          "name": "nor in the sum of a day, which says that it is not all",
+          "expected": "a day holds the time on a job that is not his"
+        },
+        {
+          "file": "test/postgres/source-own-records.test.ts",
+          "name": "a request on somebody else’s job is not told",
+          "expected": "a request on a job that is not his is listed"
+        }
+      ]
+    },
+    {
+      "name": "sm1-who-asked-never-decides",
+      "claim": "A request is \"mine to decide\" only for whom the approval engine lets decide it now (silent harm: who asked says yes to themselves).",
+      "file": "db/migrations/0379_engine_rows.sql",
+      "original": "      coalesce(w.viewer_basis <> 'selfRefused' AND w.instead IS NULL,false) AS mine\n",
+      "replacement": "      true AS mine\n",
+      "test": {
+        "files": ["test/postgres/source-own-records.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-own-records.test.ts",
+          "name": "who asked never decides",
+          "expected": "who asked is offered the decision"
+        }
+      ]
+    },
+    {
+      "name": "sm1-papers-of-one-company",
+      "claim": "A list holds the papers of its company alone (silent harm: another company's customers and papers told).",
+      "file": "packages/postgres-provider/src/engine-typed-rows.ts",
+      "original": "      'r.legal_entity_id = $1::uuid',\n",
+      "replacement": "      '$1::uuid IS NOT NULL',\n",
+      "test": {
+        "files": ["test/postgres/paper-source.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-source.test.ts",
+          "name": "what is issued and stands, sent or not",
+          "expected": "Of the other company"
+        },
+        {
+          "file": "test/postgres/paper-source.test.ts",
+          "name": "another company reads its own",
+          "expected": "Never sent"
+        }
+      ]
+    },
+    {
+      "name": "sm1-a-sum-rests-on-every-type",
+      "claim": "A day's sum is not shown to whoever may not see the time on one type of record: another sum would tell how much is kept (silent harm: a wrong total, and a total that tells).",
+      "file": "packages/canonical-model/src/time-source.ts",
+      "original": "      columns.map((column) => ({ ...column, rests: everyJob }));",
+      "replacement": "      [...columns];",
+      "test": {
+        "files": ["test/postgres/time-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-sources.test.ts",
+          "name": "without the right to the time on tasks",
+          "expected": "northstar.time:column.hours"
+        },
+        {
+          "file": "test/postgres/time-sources.test.ts",
+          "name": "without one list, each in turn",
+          "expected": "northstar.time:source.days without"
+        }
+      ]
+    }
+  ]
+}

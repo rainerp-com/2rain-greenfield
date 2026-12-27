@@ -273,6 +273,13 @@ test(
               },
             ],
           );
+          // SOURCES-MORE-1: the same plans as rows of a list the company makes.
+          const offered = (await service.targets()).lists.find(
+            ({ surfaceId }) => surfaceId === AUTOMATIONS_SOURCE,
+          )?.ofSource?.ready?.[0];
+          assert.ok(offered, 'Customize offers no list of waiting plans');
+          await activate(offered.patches[0]);
+
           // Links a record with the trigger's ID through a relation whose
           // target is ANOTHER type: refused even though the ID matches.
           await declare(
@@ -311,13 +318,6 @@ test(
               },
             ],
           );
-
-          // SOURCES-MORE-1: the same plans as rows of a list the company makes.
-          const offered = (await service.targets()).lists.find(
-            ({ surfaceId }) => surfaceId === AUTOMATIONS_SOURCE,
-          )?.ofSource?.ready?.[0];
-          assert.ok(offered, 'Customize offers no list of waiting plans');
-          await activate(offered.patches[0]);
 
           const otherCompany = randomUUID();
           await world.invoke('legal_entity_create', {
