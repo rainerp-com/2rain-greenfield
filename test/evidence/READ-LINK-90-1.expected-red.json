@@ -143,7 +143,7 @@
       "claim": "How many links have to be sent again is told only to who may send them.",
       "file": "db/migrations/0366_read_links.sql",
       "original": "\n      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')\n$$;",
-      "replacement": "\n$$;",
+      "replacement": "\n$$$$;",
       "test": {
         "files": ["test/postgres/read-link.test.ts"]
       },
