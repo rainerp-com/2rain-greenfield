@@ -128,6 +128,11 @@
           "file": "test/postgres/opening-bills.test.ts",
           "name": "sent again, and typed again: nothing new",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "stopped halfway: what is in, what is not",
+          "expected": "The input did not match the regular expression"
         }
       ]
     },

@@ -199,12 +199,13 @@ test(
           });
 
           await t.test('a year pasted, and June again', async () => {
+            // A new type of this demo starts with invented rows of its own.
             const sum = async () =>
               (
                 await pool.query<{ n: string; s: string }>(
                   `SELECT count(*)::text AS n,coalesce(sum(${HARBOUR.feeColumn}),0)::numeric(20,2)::text AS s
                      FROM north_star_module.${HARBOUR.feeTable}
-                      WHERE (tenant_id,environment_id)=($1,$2)`,
+                      WHERE (tenant_id,environment_id)=($1,$2) AND ${HARBOUR.berthColumn}='Pier 4'`,
                   [...w.scope],
                 )
               ).rows[0]!;

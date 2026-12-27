@@ -21,6 +21,7 @@ export const HARBOUR = {
   due: 'custom_harbour_dues',
   receipt: 'custom_dock_receipts',
   feeTable: physicalNameFor('table', `${APP}:entity.custom_berth_fee`),
+  berthColumn: physicalNameFor('column', `${APP}:field.custom_berth_fee_berth`),
   feeColumn: physicalNameFor('column', `${APP}:field.custom_berth_fee_fee`),
 } as const;
 const WORDS: Readonly<
