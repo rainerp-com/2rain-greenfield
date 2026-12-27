@@ -197,6 +197,52 @@ test(
           assert.match(refused.text, /None of the rows you ticked/u);
         },
       );
+
+      await t.test(
+        'on page 2 of the list: its own rows are ticked, read and paid',
+        async () => {
+          for (let at = 0; at < 53; at++)
+            await w.bill(
+              b,
+              `Small ${String(at + 1).padStart(2, '0')}`,
+              '1',
+              day,
+            );
+          const next = `${page}&page=2`;
+          const second = await w.visit(next);
+          assert.equal(second.status, 200, second.text.slice(0, 600));
+          assert.match(second.text, /Page 2 of 2/u);
+          const boxes = Object.fromEntries(
+            [
+              ...second.html.matchAll(
+                /name="(tick_[^"]+)" type="checkbox" value="([^"]+)"/gu,
+              ),
+            ].map(([, name, value]) => [name!, value!]),
+          );
+          // By hand: 53 bills, 50 on page 1.
+          assert.equal(Object.keys(boxes).length, 3);
+          const before = await w.books();
+          const asked = await w.visit(next, { tickButton: 'Pay', ...boxes });
+          assert.equal(asked.status, 200, asked.text.slice(0, 600));
+          const review = await w.visit(next, {
+            ...asked.fields,
+            ask_date: today(),
+            ask_account: bank,
+            tickStep: 'review',
+          });
+          assert.match(review.text, /3 rows, CAD 3\.00/u);
+          const paid = await w.visit(next, {
+            ...review.fields,
+            tickStep: 'press',
+          });
+          assert.match(paid.text, /Done: 3 rows, CAD 3\.00/u);
+          assert.equal(
+            Number((await w.books())['1010']) - Number(before['1010']),
+            -300,
+          );
+          assert.equal((await read()).total, 50);
+        },
+      );
     });
   },
 );
