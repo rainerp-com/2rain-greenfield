@@ -2,7 +2,7 @@
 
 Status: BUILDING (code final again after the review; gates and controls running, see below)
 CI tier: pending full
-Lane 2026-12-27, `packet/ROLE-SEND-1` from `packet/ROLE-PDF-1` 4e4942a3c. Critical: migration `0354_role_sends` (rights, what leaves the company). Operation reader 262. The owner's yes of 26 December, off until the company ticks it. Trades: a rental desk's contract and invoice, a repair desk's work sheet. Design read ACCEPT at 8f4f8051f with six binding points; each is in the code. Code read at 9b41f2d9f: REVISE, one blocking point (427d55e01), cured by claim 5.
+Lane 2026-12-27, `packet/ROLE-SEND-1` from `packet/ROLE-PDF-1` 4e4942a3c. Critical: migration `0354_role_sends` (rights, what leaves the company). Operation reader 262. The owner's yes of 26 December, off until the company ticks it. Trades: a rental desk's contract and invoice, a repair desk's work sheet. Design read ACCEPT at 8f4f8051f with six binding points; each is in the code. Code read at 9b41f2d9f: REVISE, one blocking point (427d55e01), cured by claim 5. Cure read at d44ad9326: ACCEPT (f73c58822), with one small cure, made: who opens the paper without the tick too, but may not issue, was always refused by email.
 
 ## Questions for the owner (these stay closed)
 1. **Registering a customer's passkey.** A customer opens a link only with a passkey that somebody of the company registered once ("Enroll contact"). That right can also replace a customer's passkey, so it is wider than sending and stays with who has it. May a role have it?
@@ -37,7 +37,11 @@ Lane 2026-12-27, `packet/ROLE-SEND-1` from `packet/ROLE-PDF-1` 4e4942a3c. Critic
 - **Owed at the join:** a role with this tick AND ROLE-SHARED-1's "add customers and suppliers" must not write the field the email goes to (its point 6); that tick does not exist here, so the test of both belongs there. SOLE-GIVER-1: one line in its test.
 - Migration 0354 and reader 262 are given at the join.
 
+## DEBT TO REPLACE (RULE ZERO, the owner's rule of 27 December 2026)
+This piece draws no page of its own. It adds lines and one hidden field to two hand-made things that general blocks must replace: the email page and panel of SEND-MAIL-1 (`apps/web/src/document-email.ts`) and the buttons for customer links on a record.
+
 ## Filed
+- Any change of rights in the company ends every note, so an open confirmation page may ask to start again. A page with links asks and notes up to 20 papers a link.
 - READ-SCOPE-1's rule counts a field that ONE role hides as hidden from every role of own records of that type; too little is shown. The database keeps to the same rule.
 - For who sends without the tick the database knows the live rules only: a value copied from a hidden field under a rule taken off since is refused by the page alone. By the tick the note refuses it.
 - A design with a link that shows a total of a hidden field is refused when it is drafted, in either order, so that scene has no paper to send; the test proves the refusal.
@@ -45,7 +49,7 @@ Lane 2026-12-27, `packet/ROLE-SEND-1` from `packet/ROLE-PDF-1` 4e4942a3c. Critic
 - "Only somebody who may issue this document can send it" does not mention the tick.
 - The confirmation page for links refuses in one sentence without the reason, as for everybody.
 
-## Controls (`test/evidence/ROLE-SEND-1.expected-red.json`, 19)
+## Controls (`test/evidence/ROLE-SEND-1.expected-red.json`, 20)
 RUNNING.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)

@@ -325,6 +325,24 @@ test(
           },
         );
         await t.test(
+          'who opens the paper without the tick as well, but may not issue, sends it',
+          async () => {
+            await hold([...NOTES, 'legal_entity'], [...TICKS, 'openFiles'], {
+              key: 'desk',
+              at: null,
+            });
+            const recordId = await issued();
+            const sent = await send(w.path('fee_note', recordId));
+            assert.equal(sent.status, 303, sent.html);
+            const outbox = await w.outbox(recordId);
+            assert.deepEqual(
+              outbox.map(({ to }) => to),
+              [OFFICE],
+            );
+            await w.work(sender);
+          },
+        );
+        await t.test(
           'no typed address, on the page or behind it, and no statement',
           async () => {
             await desk();

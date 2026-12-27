@@ -170,7 +170,7 @@
         {
           "file": "test/postgres/role-sends-email.test.ts",
           "name": "the desk issues 160.00 and sends its email once, to an address it is not shown",
-          "expected": "the history told the address"
+          "expected": "to the email address on the customer’s record, which is not shown to you, with Fee note PDF"
         },
         {
           "file": "test/postgres/role-sends-email.test.ts",
@@ -192,6 +192,11 @@
       "kills": [
         {
           "file": "test/postgres/role-sends-links.test.ts",
+          "name": "the desk makes the contract of 270.00 and sends it, the customer signs",
+          "expected": "Answer the quote"
+        },
+        {
+          "file": "test/postgres/role-sends-links.test.ts",
           "name": "no link that asks for a yes or no",
           "expected": "the desk asked for an answer"
         }
@@ -208,11 +213,6 @@
         "namePattern": "a role sends customers the papers it can open, by a link"
       },
       "kills": [
-        {
-          "file": "test/postgres/role-sends-links.test.ts",
-          "name": "a link to read: sent, replaced and withdrawn, only of a paper it opens",
-          "expected": "the tick for papers sends them"
-        },
         {
           "file": "test/postgres/role-sends-links.test.ts",
           "name": "taken off: the open link stops, and no other goes",
@@ -371,6 +371,24 @@
           "file": "test/postgres/role-sends-email.test.ts",
           "name": "no typed address, on the page or behind it, and no statement",
           "expected": "a paper nobody found to open was sent"
+        }
+      ]
+    },
+    {
+      "name": "role-sends-opened-otherwise-asks-too",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "claim": "A paper that opens for somebody without the tick is still sent by the tick only where nothing on it is kept back from them.",
+      "original": "byTick || (sent && (await this.maySee(view, target, sent, deadline)))",
+      "replacement": "byTick || sent",
+      "test": {
+        "files": ["test/postgres/role-sends-prices.test.ts"],
+        "namePattern": "a role sends no price it may not see, by any link"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-sends-prices.test.ts",
+          "name": "the price agreed with a customer: 85.00 × 3",
+          "expected": "lesson: issue sent it"
         }
       ]
     }

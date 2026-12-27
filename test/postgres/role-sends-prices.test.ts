@@ -330,12 +330,12 @@ test(
           { customer: f.morgan, ...more },
         );
         // The owner made the paper, and it lies with the record.
-        const { versionId } = await papers.make(
+        const { linkId, versionId } = await papers.make(
           papers.at(of, recordId),
           MADE[of].paper,
           'manager',
         );
-        return { recordId, versionId };
+        return { recordId, linkId, versionId };
       };
       const first = await made('lesson', 'T-1', { count: '3' });
       await desk.enroll(first.recordId, links.lesson.sign.definitionId);
@@ -343,6 +343,14 @@ test(
       await t.test('the price agreed with a customer: 85.00 × 3', async () => {
         const { recordId, versionId } = first;
         await hold([KINDS.lesson], TICKS);
+        await keptBack('lesson', recordId, versionId);
+        // Who may open files of every company still opens it, and sends it no
+        // more than before.
+        await hold([KINDS.lesson, 'legal_entity'], [...TICKS, 'openFiles'], {
+          at: null,
+        });
+        const text = await papers.open(papers.at('lesson', recordId), first);
+        assert.match(text, /255\.00/u);
         await keptBack('lesson', recordId, versionId);
         // Who reads the price lists sees it, and may send it.
         const role = await hold([KINDS.lesson, ...PRICE_LISTS], TICKS);

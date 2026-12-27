@@ -870,17 +870,33 @@ export class PostgresDocumentGateway implements DocumentGateway {
     deadline = documentDeadline(),
   ): Promise<void> {
     if (!uuid.test(linkId) || !uuid.test(versionId)) throw notFound();
-    const { shown, whole, byTick, rights } = await this.withRecord(
+    const { shown, whole, byTick, rights, sent } = await this.withRecord(
       view,
       target,
       [],
       deadline,
       async (client, record) => {
+        // ROLE-SEND-1: who may send it by the tick and also opens it without.
+        let sent: readonly PaperShows[] | null = null;
+        let rights: string | null = null;
         if (await this.holdsPapers(client, view, record)) {
-          const rights = await openingRights(client);
+          rights = await openingRights(client);
           const paper = await this.wholePaper(client, record, versionId);
           if (paper?.by_tick)
-            return { shown: paper.shown, whole: null, byTick: true, rights };
+            return {
+              shown: paper.shown,
+              whole: null,
+              byTick: true,
+              rights,
+              sent,
+            };
+          if (
+            paper &&
+            (await this.holds(client, view, record.scope, [
+              documentSendPermission(record.entity.entityId),
+            ]))
+          )
+            sent = paper.shown;
         }
         await this.authorizeFor(client, view, record.scope, [
           DOCUMENT_PERMISSIONS.view,
@@ -888,12 +904,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
         return {
           ...(await this.paperAsked(client, view, record, versionId)),
           byTick: false,
-          rights: null,
+          rights,
+          sent,
         };
       },
     );
     await this.mayOpen(view, target, shown, deadline, byTick, whole);
-    if (byTick) await this.noteOpening(view, target, versionId, rights);
+    if (byTick || (sent && (await this.maySee(view, target, sent, deadline))))
+      await this.noteOpening(view, target, versionId, rights);
     await this.withRecord(
       view,
       target,
