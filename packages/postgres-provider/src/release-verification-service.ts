@@ -207,6 +207,8 @@ const uuidPattern =
 
 export interface ReleaseVerificationBinding {
   readonly workflows?: readonly WorkflowBinding[];
+  /** CODE-FLOW-1: declared, and at rest in this release. */
+  readonly restingWorkflows?: readonly string[];
   readonly artifactClosureDigest: string;
   readonly findings: readonly VerificationConstructibilityFinding[];
   readonly plan: VerificationPlanPayloadV1;
@@ -959,9 +961,18 @@ export class PostgresReleaseVerificationService {
           void _sdkDigest;
           return workflow;
         }) ?? null;
+      // CODE-FLOW-1: one that rests is declared, and named by the projection.
+      const resting = new Set(binding.restingWorkflows);
+      const declared = (desired.rows[0]?.workflows ?? null) as
+        readonly { readonly workflowId?: string }[] | null;
+      const live = resting.size
+        ? (declared ?? []).filter(
+            ({ workflowId }) => !resting.has(String(workflowId)),
+          )
+        : declared;
       if (
-        canonicalize(desired.rows[0]?.workflows ?? null) !==
-        canonicalize(expected)
+        canonicalize(live) !== canonicalize(expected) ||
+        (declared?.length ?? 0) !== (expected?.length ?? 0) + resting.size
       )
         throw failure(
           'WORKFLOW_PROJECTION_MISMATCH',
@@ -1203,14 +1214,15 @@ export function releaseVerificationBinding(
   const workflowReference = projections.find(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.workflow,
   );
-  const workflows = workflowReference
+  const flows = workflowReference
     ? WorkflowProjectionSchema.parse(
         compiledProjectionPayload(
           compiledRelease,
           PROJECTION_FAMILY_IDS.workflow,
         ),
-      ).workflows
+      )
     : undefined;
+  const workflows = flows?.workflows;
   if (workflows) {
     const surfaceFloor =
       projections.find(
@@ -1244,6 +1256,7 @@ export function releaseVerificationBinding(
   }
   return Object.freeze({
     ...(workflows ? { workflows } : {}),
+    ...(flows?.resting && { restingWorkflows: flows.resting }),
     artifactClosureDigest: digestCanonical(
       'northstar.release-artifact-closure/v1',
       [...compiledRelease.bundle.releaseManifest.artifactClosure].toSorted(),

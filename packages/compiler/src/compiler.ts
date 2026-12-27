@@ -1205,7 +1205,7 @@ function compileApplicationInternal(
     );
   }
   try {
-    appendWorkflowProjection(basePlans, packageRevision);
+    appendWorkflowProjection(basePlans, packageRevision, options.workflowsKept);
   } catch (error) {
     if (error instanceof WorkflowTriggerBindingError)
       return failure(
@@ -1232,7 +1232,7 @@ function compileApplicationInternal(
             '$.workflows',
             error.grantId,
           ),
-          rule: error.rule,
+          rule: 'Workflow grant does not resolve to a supported callable.',
         },
       ],
       maximumDiagnostics,

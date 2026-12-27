@@ -943,4 +943,40 @@ export async function designScenarios(t: TestContext, desk: FlowDesk) {
       );
     },
   );
+
+  await t.test(
+    'an act that needs an approval from now on lets the workflow rest, and the change goes live',
+    async () => {
+      const cards = async () =>
+        new Map(
+          (await desk.service.workflows()).map((one) => [
+            one.workflowId,
+            'rests' in one ? one.rests : null,
+          ]),
+        );
+      assert.deepEqual([...(await cards()).values()], [null, null]);
+      await desk.publish({
+        kind: 'requireApproval',
+        entity: entity('zibbet'),
+        action: 'Needs service',
+      });
+      const told = await cards();
+      assert.equal(told.get('promise-when-weighed'), null);
+      assert.match(String(told.get('levy-over-250')), /needs an approval/u);
+      const { outing } = await at.back('While it rests', '260');
+      await desk.work();
+      assert.equal((await desk.runs(outing)).length, 0);
+      // The last one that runs is taken off: the one at rest stands alone.
+      await desk.publish({
+        kind: 'saveWorkflow',
+        workflow: { workflowId: 'promise-when-weighed', takenOff: true },
+      });
+      assert.deepEqual([...(await cards()).keys()], ['levy-over-250']);
+      await desk.publish({
+        kind: 'saveWorkflow',
+        workflow: { workflowId: 'levy-over-250', takenOff: true },
+      });
+      assert.equal((await cards()).size, 0);
+    },
+  );
 }

@@ -15,8 +15,13 @@ import {
 import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/schemas.js';
 import { workflowGrantReaderFloor } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
-import { workflowSdkBindingDigest } from '../../packages/compiler/src/index.js';
+import {
+  PROJECTION_FAMILY_IDS,
+  workflowSdkBindingDigest,
+} from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import { workflowRestsBecause } from '../../packages/canonical-model/src/workflow-rests.js';
 import {
   unshownFlowTypes,
   WORKFLOW_OPEN_SOURCE,
@@ -62,6 +67,20 @@ import {
   state,
 } from '../helpers/workflow-flow-world.js';
 
+/** The workflow of the brief's example, as a change of a design. */
+const levySaved = () => {
+  const { workflowId, trigger: started, grants: granted } = levyOver250();
+  return {
+    kind: 'saveWorkflow',
+    workflow: {
+      schemaVersion: 'v6',
+      workflowId,
+      trigger: started,
+      bodyDigest: 'a'.repeat(64),
+      grants: granted,
+    },
+  };
+};
 const NEEDS_SERVICE = operation('zibbet_action_needs_service');
 const RAISE = operation('outing_levy_generate');
 const event: WorkflowEvent = {
@@ -488,7 +507,7 @@ test('an answer comes before time, and every ticket is told', () => {
   assert.equal(flowFirstMet([{ met: false }, { met: true }])!.branch, 1);
 });
 
-test('a design with an act that cannot be a prepared press is refused, and says why', () => {
+test('an act that cannot be a prepared press is refused when it is drafted, and says why', () => {
   const save = (...proposes: string[]) => ({
     kind: 'saveWorkflow',
     workflow: {
@@ -500,12 +519,19 @@ test('a design with an act that cannot be a prepared press is refused, and says 
     },
   });
   const refusal = (more: readonly unknown[]) => {
-    try {
-      flowRelease(more);
-      return null;
-    } catch (error) {
-      return String((error as Error).message);
-    }
+    const { authored, compiled } = flowRelease(more);
+    const [workflow] = authored.workflows as { grants: unknown }[];
+    const problem = workflowRestsBecause(authored, workflow!);
+    // It never stops a release: what rests is only not in it.
+    assert.equal(
+      parseCompiledApplication(
+        compiled,
+      ).application.compiled.bundle.releaseManifest.projections.some(
+        ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.workflow,
+      ),
+      problem === null,
+    );
+    return problem;
   };
   assert.equal(
     refusal([save(...grants.proposes, operation('outing_action_reopen'))]),
@@ -654,11 +680,23 @@ test('rows and figures of engines are read by the call for records, and nothing 
   assert.deepEqual([...pinned.sources.keys()], [source]);
   assert.deepEqual([...pinned.figures.keys()], [late]);
   // What a source tells depends on who looks: a workflow is nobody.
-  assert.throws(
-    () => design([WORKFLOW_RUNS_SOURCE]),
-    /depends on the person who looks|WORKFLOW/u,
+  const because = (id: string) =>
+    workflowRestsBecause(release.authored, { grants: { reads: [id] } });
+  assert.match(
+    String(because(WORKFLOW_RUNS_SOURCE)),
+    /no engine of this design/u,
   );
-  assert.throws(() => design(['northstar.steps:source.nothing']));
+  assert.match(
+    String(because('northstar.steps:source.nothing')),
+    /no engine of this design gives that/u,
+  );
+  const told = flowRelease([levySaved()]).authored;
+  assert.match(
+    String(
+      workflowRestsBecause(told, { grants: { reads: [WORKFLOW_RUNS_SOURCE] } }),
+    ),
+    /depends on the person who looks/u,
+  );
 });
 
 test('an engine is read whole or not at all: nobody who is kept to a part is told', async () => {
@@ -766,4 +804,44 @@ test('a company takes a workflow off again: the design is what it was, and a sec
   ]);
   assert.ok(again.status === 'refused', JSON.stringify(again));
   assert.match(again.message, /There is no workflow levy-over-250/u);
+});
+
+test('an approval put on an act later lets the workflow rest, and stops no change of the company', () => {
+  const approval = {
+    kind: 'requireApproval',
+    entity: entity('zibbet'),
+    action: 'Needs service',
+  };
+  const said = (from: unknown, to: unknown) =>
+    JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] } as never,
+        storage: [],
+        from: from as never,
+        to: to as never,
+      }),
+    );
+  const before = flowRelease([levySaved()]);
+  const after = flowRelease([levySaved(), approval]);
+  assert.match(
+    said(before.authored, after.authored),
+    /The workflow “levy-over-250” rests from now on: nothing starts it\. “Needs service” needs an approval of its own/u,
+  );
+  // Its words stand in the design, and any other change goes on.
+  assert.deepEqual(after.authored.workflows, before.authored.workflows);
+  const next = flowRelease([
+    levySaved(),
+    approval,
+    {
+      kind: 'addRecordType',
+      label: 'Beside it',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+  ]);
+  assert.doesNotMatch(said(after.authored, next.authored), /rests/u);
+  assert.match(
+    said(after.authored, before.authored),
+    /no longer rests: it starts again/u,
+  );
 });

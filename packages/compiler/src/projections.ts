@@ -20,6 +20,8 @@ import {
 } from '../../canonical-model/src/starting-value-schema.js';
 import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
+import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import { workflowRestsBecause } from '../../canonical-model/src/workflow-rests.js';
 import {
   bindDocumentEmails,
   declaresDocumentEmail,
@@ -413,14 +415,15 @@ import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surf
 import type { compileDocuments } from './documents.js';
 import {
   WORKFLOW_PAYLOAD_VERSION,
+  WORKFLOW_PROPOSES_SURFACE_READER,
   WORKFLOW_RUNTIME_CAPABILITY,
   WORKFLOW_SURFACE_FLOOR,
 } from '../../canonical-model/src/workflows.js';
 import { workflowGrantReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   assertWorkflowTriggers,
-  proposalProblem,
   WorkflowGrantBindingError,
+  WorkflowTriggerBindingError,
   workflowSdkBindingDigest,
 } from './workflows.js';
 import { hasStockCountWorkflow } from './conformance.js';
@@ -1590,8 +1593,10 @@ export function lowerBaseProjectionPayloads(
 export function appendWorkflowProjection(
   plans: ProjectionPayloadPlan[],
   revision: VersionedNormalizedApplicationPackage,
+  kept: readonly string[] = [],
 ): void {
   if (revision.languageVersion !== 'v6' || !revision.workflows) return;
+  const catalogue = engineCatalogue(revision);
   const operations = plans.find(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.operationCatalog,
   )!.payload;
@@ -1602,41 +1607,45 @@ export function appendWorkflowProjection(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
   )!;
   // Each member raises the floor to its own rung (B6), never "any object".
-  const triggerFloor = assertWorkflowTriggers(
-    revision.workflows,
-    plans.find(
-      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.storageTarget,
-    )?.payload,
-    operations,
-    revision,
+  const floorOf = (some: readonly WorkflowDefinition[]) =>
+    assertWorkflowTriggers(
+      some,
+      plans.find(
+        ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.storageTarget,
+      )?.payload,
+      operations,
+      revision,
+    );
+  // CODE-FLOW-1: one that rests is named, and is not there for this release.
+  const rests = (workflow: WorkflowDefinition) => {
+    if (workflowRestsBecause(revision, workflow, catalogue)) return true;
+    if (!kept.includes(workflow.workflowId)) return false;
+    try {
+      floorOf([workflow]);
+      workflowSdkBindingDigest(workflow.grants, operations, queries);
+      return false;
+    } catch (error) {
+      if (
+        error instanceof WorkflowTriggerBindingError ||
+        error instanceof WorkflowGrantBindingError
+      )
+        return true;
+      throw error;
+    }
+  };
+  const resting = revision.workflows.filter(rests);
+  const workflows = revision.workflows.filter(
+    (workflow) => !resting.includes(workflow),
   );
-  for (const act of new Set(
-    revision.workflows.flatMap(({ grants }) => grants.proposes ?? []),
-  )) {
-    const problem = proposalProblem(revision, act);
-    if (problem) throw new WorkflowGrantBindingError(act, problem);
-  }
-  const reads = new Set(
-    revision.workflows.flatMap(({ grants }) => grants.reads ?? []),
-  );
-  const catalogue = reads.size ? engineCatalogue(revision) : null;
-  for (const id of reads) {
-    const source = catalogue!.sources.get(id);
-    if (source ? source.judged : !catalogue!.figures.has(id))
-      throw new WorkflowGrantBindingError(
-        id,
-        source
-          ? `A workflow cannot read “${source.label}”: what it tells depends on the person who looks.`
-          : `A workflow cannot read ${id}: no engine of this design gives it.`,
-      );
-  }
+  const triggerFloor = floorOf(workflows);
   surface.requiredRuntimeCapability = {
     ...surface.requiredRuntimeCapability,
     minimumVersion: Math.max(
       surface.requiredRuntimeCapability.minimumVersion,
       WORKFLOW_SURFACE_FLOOR,
       triggerFloor,
-      workflowGrantReaderFloor(revision.workflows),
+      workflowGrantReaderFloor(workflows),
+      resting.length ? WORKFLOW_PROPOSES_SURFACE_READER : 0,
     ),
   };
   plans.push(
@@ -1647,7 +1656,7 @@ export function appendWorkflowProjection(
       {
         kind: 'workflowPayload',
         schemaVersion: WORKFLOW_PAYLOAD_VERSION,
-        workflows: revision.workflows.map((workflow) => ({
+        workflows: workflows.map((workflow) => ({
           ...workflow,
           sdkDigest: workflowSdkBindingDigest(
             workflow.grants,
@@ -1655,6 +1664,9 @@ export function appendWorkflowProjection(
             queries,
           ),
         })),
+        ...(resting.length && {
+          resting: resting.map(({ workflowId }) => workflowId),
+        }),
       },
     ),
   );
@@ -2791,7 +2803,10 @@ function surfaceManifestPayload(
         : [source],
     ),
     // CODE-FLOW-1: and those a workflow reads.
-    ...workflowReads.filter((id) => engines().sources.has(id)),
+    ...workflowReads.filter((id) => {
+      const source = engines().sources.get(id);
+      return source && !source.judged;
+    }),
   ]);
   // RECORD-PARTS-1: of the figures, only those a part of this design shows.
   const placedFigures = new Set(

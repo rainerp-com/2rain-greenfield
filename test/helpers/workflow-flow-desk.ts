@@ -158,7 +158,7 @@ export async function flowDesk(
   const publish = async (change: unknown) => {
     const draft = await service.draft(change as never, 'visualBuilder');
     assert.ok(draft.status === 'drafted', JSON.stringify(draft).slice(0, 3000));
-    await service.approve(draft.patchId);
+    await service.approve(draft.patchId, draft.workflowReviewDigest);
     const live = await service.activate(draft.patchId);
     assert.equal(live.status, 'activated', JSON.stringify(live));
   };

@@ -109,6 +109,7 @@ import {
   parseSerializedRelease,
   serializeRelease,
   renderedDiffDigest,
+  restingWorkflows,
   storageElements,
   type customizationTargets,
   engineButtonProblem,
@@ -159,6 +160,7 @@ import {
   countKey,
   withNotCounted,
 } from '../../customization/src/own-numbering.js';
+import { workflowStartWords } from '../../customization/src/workflow-start-words.js';
 import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -269,6 +271,10 @@ import {
   workflowDraftProposedIds,
 } from './workflow-sdk.js';
 import { catalogueReads } from './workflow-engine-reads.js';
+import {
+  WORKFLOW_LOST_ITS_GROUND,
+  workflowRestsBecause,
+} from '../../canonical-model/src/workflow-rests.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
@@ -1584,6 +1590,16 @@ const STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS = 10_000;
 export const STAFF_RELEASE_BUSY =
   'Another change is being checked or made live, so this one could not be saved yet. Try again in a minute.';
 
+/** Who may read the workflows of a design, and their code. */
+const mayReadWorkflows = (principal: '$4' | '$6') => `(
+                EXISTS (SELECT 1 FROM platform.customization_permission_roles())
+                OR COALESCE((
+                  SELECT eligible FROM platform.release_approver_eligibility_events
+                   WHERE tenant_id = $1 AND principal_id = ${principal}
+                   ORDER BY policy_version DESC LIMIT 1
+                ), false)
+              )`;
+
 export class PostgresCustomizationService {
   /** SANDBOXED-LOGIC-2: the people with a calculation check in flight. */
   readonly #logicChecks = new Set<string>();
@@ -1909,6 +1925,8 @@ export class PostgresCustomizationService {
         'the recorded upgrade no longer reproduces',
       );
     }
+    // CODE-FLOW-1: one that rests in the new version has nothing to replay.
+    const resting = restingWorkflows(candidate.compiled);
     if (
       'workflows' in candidateDefinition &&
       candidateDefinition.workflows?.length
@@ -1918,7 +1936,9 @@ export class PostgresCustomizationService {
         context,
         candidate.compiled,
         identity.releaseId,
-        candidateDefinition.workflows,
+        candidateDefinition.workflows.filter(
+          ({ workflowId }) => !resting.includes(workflowId),
+        ),
       );
       if (finding)
         throw new CustomizationServiceRefusal(
@@ -3106,14 +3126,7 @@ export class PostgresCustomizationService {
                   (d.tenant_id, d.environment_id, d.body_digest)
             WHERE v.tenant_id = $1 AND v.environment_id = $2 AND v.activated_release_id = $3
               AND v.pointer_id = $4 AND v.fence = $5 AND v.status = 'SWAPPED_VERIFIED'
-              AND (
-                EXISTS (SELECT 1 FROM platform.customization_permission_roles())
-                OR COALESCE((
-                  SELECT eligible FROM platform.release_approver_eligibility_events
-                   WHERE tenant_id = $1 AND principal_id = $6
-                   ORDER BY policy_version DESC LIMIT 1
-                ), false)
-              )
+              AND ${mayReadWorkflows('$6')}
             ORDER BY d.workflow_id`,
             [
               context.tenantId,
@@ -3126,7 +3139,7 @@ export class PostgresCustomizationService {
           )
         ).rows,
     );
-    return workflows.map(
+    const live = workflows.map(
       ({
         eventType,
         recordType,
@@ -3157,6 +3170,75 @@ export class PostgresCustomizationService {
                       : eventType,
       }),
     );
+    return [
+      ...live,
+      ...(await this.#restingWorkflows(
+        context,
+        pointer.releaseId,
+        new Set(live.map(({ workflowId }) => workflowId)),
+      )),
+    ];
+  }
+
+  /** CODE-FLOW-1: those the live design holds and nothing starts, and why. */
+  async #restingWorkflows(
+    context: TrustedRequestContext,
+    releaseId: MintedUuid,
+    live: ReadonlySet<string>,
+  ) {
+    const declared = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ workflowId: string; bundle: Buffer | null }>(
+            `SELECT w->>'workflowId' AS "workflowId", b.bundle
+               FROM platform.tenant_releases AS r
+               JOIN platform.app_package_revisions AS p
+                 ON (p.tenant_id, p.revision_id) =
+                    (r.tenant_id, r.app_package_revision_id)
+               CROSS JOIN LATERAL jsonb_array_elements(COALESCE(
+                 convert_from(p.desired_state, 'UTF8')::jsonb->'workflows', '[]')) AS w
+               LEFT JOIN platform.workflow_body_blobs AS b
+                 ON (b.tenant_id, b.environment_id, b.body_digest) =
+                    (r.tenant_id, r.environment_id, w->>'bodyDigest')
+              WHERE (r.tenant_id, r.environment_id, r.release_id) =
+                    ($1, $2, $3)
+                AND ${mayReadWorkflows('$4')}
+              ORDER BY 1`,
+            [
+              context.tenantId,
+              context.environmentId,
+              releaseId,
+              context.principalId,
+            ],
+          )
+        ).rows,
+    );
+    const left = declared.filter(({ workflowId }) => !live.has(workflowId));
+    if (!left.length) return [];
+    const design = parseNormalizedApplicationPackageJson(
+      (await this.#loadRelease(context, releaseId)).normalizedDefinitionBytes,
+    );
+    const catalogue = engineCatalogue(design);
+    return left.flatMap(({ workflowId, bundle }) => {
+      const workflow = (
+        design as { readonly workflows?: readonly WorkflowDefinition[] }
+      ).workflows?.find((one) => one.workflowId === workflowId);
+      return workflow
+        ? [
+            {
+              workflowId,
+              grants: workflow.grants,
+              body: bundle ? shownWorkflowBody(bundle) : '',
+              trigger: workflowStartWords(workflow.trigger, design),
+              rests:
+                workflowRestsBecause(design, workflow, catalogue) ??
+                WORKFLOW_LOST_ITS_GROUND,
+            },
+          ]
+        : [];
+    });
   }
 
   /** What a change may target on the live release (plan §10.6 rules). */
@@ -4483,6 +4565,9 @@ export class PostgresCustomizationService {
     );
     // The release pins only what is read already; this one's may be new.
     const catalogue = engineCatalogue(definition);
+    // Asked with force here alone: later it rests, and stops no other change.
+    const problem = workflowRestsBecause(definition, workflow, catalogue);
+    if (problem) throw new Error(problem);
     const bundle = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,

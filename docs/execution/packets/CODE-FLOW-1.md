@@ -47,3 +47,17 @@ Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-00
 
 ## Proof
 Made-up types that no code names, two trades (Zibbet, Outing, Levy; Quillon, Probe), all through Customize's own kinds: pure `test/integration/workflow-flow.test.ts`; on PostgreSQL `workflow-proposals` (what can happen to a proposal), `-told` (who is told what, called off, raised by hand, nobody, too many, ten thousand waits), `-design` (a changed design; a record waited for; the engine read); in Chromium `-clicks`: the part and its button placed by clicking, the move done and the charge declined on the page, the run read in words.
+
+## Test it yourself (local demo, as the manager)
+1. Customize, ask: "When a unit comes back with more than 250 hours, propose Needs service and a charge of 150.00, and wait three days for each answer." Read the change: it names both acts, says that a person does each, and on which pages nobody can answer yet. Approve, make it live.
+2. Customize, the page of the unit: "Add what the system knows", "Proposed by a workflow", add it. Then "Add a record button", "Say yes" and "Say no" for that page. The same on the page of the rental, with "What your workflows did".
+3. Bring a unit back with 260 hours. Its page says what the workflow asks. Press Say yes: you read what is now and what it becomes. Confirm: it is in service, once, also when you press twice.
+4. On the rental, Say no to the charge with a reason. "What your workflows did" tells each step, who answered, and your reason.
+5. Put 260 right to 206 before you answer another one: the page says first that it changed. Call the rental off: it can no longer be answered.
+6. Customize, Live workflows, "Take it off": nothing starts it any more.
+
+## Not verified, and open
+- **The one list of open work, by clicking.** Its rows are there for any list ("Proposed by a workflow"); making a list over a source comes with SMART-LIST-1, whose last commits and those of RECORD-PARTS-1 conflict. After that join: the same clicks on a list.
+- A company's own query in a workflow: question (a). Workflow 2 of the table was not tried live.
+- Filed by the read, not built: the change a yes makes does not name the run as its cause; an act that is taken off refuses the next change instead of putting the workflow to rest; the assistant writes a workflow but does not take one off or place its part.
+- Customers' programs still wait for the separate process without logins (ADR-0073, "Pure compute while a person waits"). Closed in the real sign-in: `saveWorkflow`, every answer, stop and go on.

@@ -300,6 +300,10 @@ import { sharedNamesOpens } from './shared-name-words.js';
 import { ROLE_CHOICE_LABELS, roleChoicesOpen } from './role-choice-words.js';
 import { roleReadLines } from './role-read-words.js';
 import { actWords, workflowStartWords } from './workflow-start-words.js';
+import {
+  WORKFLOW_LOST_ITS_GROUND,
+  workflowRestsBecause,
+} from '../../canonical-model/src/workflow-rests.js';
 import { unshownFlowTypes } from '../../canonical-model/src/workflow-sources.js';
 
 /**
@@ -638,6 +642,19 @@ const paperStages = (definition: DiffDefinition, entityId: string) =>
     entityId,
   );
 
+/** CODE-FLOW-1: why a workflow rests, or null: its own look, and what the
+ * release says of one whose start or grant is gone. */
+function restsBecause(
+  design: DiffDefinition,
+  workflow: NonNullable<DiffDefinition['workflows']>[number],
+  resting: readonly string[] = [],
+): string | null {
+  return (
+    workflowRestsBecause(design, workflow) ??
+    (resting.includes(workflow.workflowId) ? WORKFLOW_LOST_ITS_GROUND : null)
+  );
+}
+
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
   readonly from: DiffDefinition;
@@ -645,6 +662,11 @@ export function renderReleaseDiff(input: {
   readonly to: DiffDefinition;
   /** A rollback reads its forward diff backwards. */
   readonly direction?: 'forward' | 'reverse';
+  /** CODE-FLOW-1: the workflows each of the two releases names as resting. */
+  readonly resting?: {
+    readonly from: readonly string[];
+    readonly to: readonly string[];
+  };
 }): RenderedReleaseDiff {
   // COMPANY-RULES-1: the approver reads each action's whole list.
   const { diff } = input;
@@ -1933,6 +1955,18 @@ export function renderReleaseDiff(input: {
     const previous = from.workflows?.find(
       ({ workflowId }) => workflowId === workflow.workflowId,
     );
+    const rests = restsBecause(to, workflow, input.resting?.to);
+    const rested = previous
+      ? restsBecause(from, previous, input.resting?.from)
+      : null;
+    if (rests && rests !== rested)
+      lines.push(
+        `The workflow “${workflow.workflowId}” rests from now on: nothing starts it. ${rests}`,
+      );
+    if (rested && !rests)
+      lines.push(
+        `The workflow “${workflow.workflowId}” no longer rests: it starts again.`,
+      );
     if (
       previous?.bodyDigest === workflow.bodyDigest &&
       JSON.stringify(previous.grants) === JSON.stringify(workflow.grants) &&

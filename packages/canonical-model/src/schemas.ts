@@ -4250,14 +4250,23 @@ const workflows = z
   )
   .optional();
 
-export const WorkflowProjectionSchema = z.strictObject({
-  kind: z.literal('workflowPayload'),
-  schemaVersion: z.literal(WORKFLOW_PAYLOAD_VERSION),
-  workflows: z
-    .array(WorkflowDefinitionSchema.extend({ sdkDigest: workflowDigest }))
-    .min(1)
-    .max(32),
-});
+export const WorkflowProjectionSchema = z
+  .strictObject({
+    kind: z.literal('workflowPayload'),
+    schemaVersion: z.literal(WORKFLOW_PAYLOAD_VERSION),
+    workflows: z
+      .array(WorkflowDefinitionSchema.extend({ sdkDigest: workflowDigest }))
+      .max(32),
+    /** CODE-FLOW-1: those of the design that rest in this release. */
+    resting: z
+      .array(WorkflowDefinitionSchema.shape.workflowId)
+      .min(1)
+      .max(32)
+      .optional(),
+  })
+  .refine(({ workflows, resting }) => workflows.length > 0 || resting, {
+    message: 'A workflow projection names at least one workflow',
+  });
 
 /** ROLE-CHOICES-1: sorted, each once, so one selection has one spelling. */
 export const RoleChoicesSchema = z

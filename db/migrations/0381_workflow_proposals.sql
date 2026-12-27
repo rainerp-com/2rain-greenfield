@@ -35,7 +35,9 @@ CREATE TABLE platform.workflow_proposals (
 );
 CREATE INDEX workflow_proposals_open_idx ON platform.workflow_proposals (tenant_id, environment_id, company_id, proposed_at)
   WHERE status = 'open';
-CREATE INDEX workflow_proposals_record_idx ON platform.workflow_proposals (tenant_id, environment_id, record_type, record_id);
+CREATE INDEX workflow_proposals_record_idx ON platform.workflow_proposals (tenant_id, environment_id, record_id);
+-- What a record's own page asks: the runs it started.
+CREATE INDEX workflow_instances_record_idx ON platform.workflow_instances (tenant_id, environment_id, trigger_record_id);
 
 -- What a run waits for, beside its proposals. Kept as evidence; only the wait of a run's last call is looked at.
 CREATE TABLE platform.workflow_waits (
@@ -467,15 +469,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
             WHERE (x.tenant_id,x.environment_id,x.run_id,x.cursor)=(q.tenant_id,q.environment_id,q.run_id,q.cursor)
             ORDER BY x.fence DESC LIMIT 1) asked ON true
        WHERE (q.tenant_id,q.environment_id,q.run_id,q.kind)=(r.tenant_id,r.environment_id,r.run_id,'REQUEST'))
-    FROM platform.workflow_runs r
+    -- Which runs, by index: those a record started or that ask something about it, else all.
+    FROM (SELECT x.run_id FROM platform.workflow_runs x
+           WHERE only_record IS NULL AND (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+             AND (only_run IS NULL OR x.run_id=only_run)
+          UNION SELECT x.run_id FROM platform.workflow_instances s JOIN platform.workflow_runs x USING (tenant_id,environment_id,instance_id)
+           WHERE only_record IS NOT NULL AND (s.tenant_id,s.environment_id,s.trigger_record_id)
+             =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),only_record)
+          UNION SELECT p.run_id FROM platform.workflow_proposals p
+           WHERE only_record IS NOT NULL AND (p.tenant_id,p.environment_id,p.record_id)
+             =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),only_record)) picked
+    JOIN platform.workflow_runs r ON (r.tenant_id,r.environment_id,r.run_id)
+      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),picked.run_id)
     JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
     LEFT JOIN LATERAL (SELECT x.due_at,x.due_day FROM platform.workflow_waits x WHERE (x.tenant_id,x.environment_id,x.run_id)
       =(r.tenant_id,r.environment_id,r.run_id) AND NOT x.ended ORDER BY x.cursor DESC LIMIT 1) w ON r.status IN ('WAITING','SUSPENDED')
    WHERE (r.tenant_id,r.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
      AND NOT north_star_internal.is_not_a_person(r.tenant_id,r.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid)
      AND (only_company IS NULL OR i.legal_entity_id=only_company) AND (only_run IS NULL OR r.run_id=only_run)
-     AND (only_record IS NULL OR i.trigger_record_id=only_record OR EXISTS (SELECT FROM platform.workflow_proposals p
-       WHERE (p.tenant_id,p.environment_id,p.run_id,p.record_id)=(r.tenant_id,r.environment_id,r.run_id,only_record)))
    ORDER BY r.created_at DESC,r.run_id LIMIT least(most,501)
 $$;
 

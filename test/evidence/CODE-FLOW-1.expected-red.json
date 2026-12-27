@@ -39,7 +39,7 @@
     {
       "name": "code-flow-approval-not-prepared",
       "claim": "An act that needs an approval cannot be proposed (point 5a): a workflow's own words would stand where an approver has to.",
-      "file": "packages/compiler/src/workflows.ts",
+      "file": "packages/canonical-model/src/workflow-rests.ts",
       "original": "  if (move?.approval !== undefined || operation.changeApproval !== undefined)",
       "replacement": "  if (operation.changeApproval === null)",
       "test": {
@@ -48,8 +48,25 @@
       "kills": [
         {
           "file": "test/integration/workflow-flow.test.ts",
-          "name": "a design with an act that cannot be a prepared press is refused, and says why",
-          "expected": "Missing expected"
+          "name": "an act that cannot be a prepared press is refused when it is drafted, and says why",
+          "expected": "did not match the regular expression /needs an approval/"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-kept-rests",
+      "claim": "A workflow that this change does not save, and whose start is gone, rests: without it, it refuses an upgrade and every later change of the company (points 32 and 35).",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "    if (!kept.includes(workflow.workflowId)) return false;",
+      "replacement": "    if (kept.length >= 0) return false;",
+      "test": {
+        "files": ["test/unit/workflow-triggers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "a kept workflow whose start is gone rests: it stops no upgrade and no other change, and is refused only when it is drafted",
+          "expected": "Workflow trigger"
         }
       ]
     },
@@ -83,7 +100,7 @@
         {
           "file": "test/integration/workflow-flow.test.ts",
           "name": "an engine is read whole or not at all: nobody who is kept to a part is told",
-          "expected": "own"
+          "expected": "source\\.due: own"
         }
       ]
     },

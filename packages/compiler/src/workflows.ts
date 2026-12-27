@@ -15,20 +15,12 @@ import {
 } from '../../canonical-model/src/workflow-schedule.js';
 import { conditionTriggerRefusal } from '../../canonical-model/src/workflow-condition.js';
 import { hashCanonical } from './hash.js';
-import { linkableAction } from '../../canonical-model/src/linked-step.js';
-import {
-  mergedSteps,
-  stepsOfMove,
-} from '../../canonical-model/src/merged-steps.js';
-import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
+import { PROPOSABLE_EFFECTS } from '../../canonical-model/src/workflow-rests.js';
 
 type CatalogEntry = Record<string, unknown>;
 
 export class WorkflowGrantBindingError extends Error {
-  constructor(
-    readonly grantId: string | null,
-    readonly rule = 'Workflow grant does not resolve to a supported callable.',
-  ) {
+  constructor(readonly grantId: string | null) {
     super(
       grantId
         ? `Workflow grant does not resolve: ${grantId}`
@@ -59,81 +51,6 @@ function selectGrants(
       throw new WorkflowGrantBindingError(id);
     return entry;
   });
-}
-
-/** What the effects of an operation are that a person's button does to ONE
- * record that is there: only such an act can be proposed. */
-export const PROPOSABLE_EFFECTS: ReadonlySet<string> = new Set([
-  'updateRecordEffect',
-  'transitionStateEffect',
-  'archiveRecordEffect',
-  'restoreRecordEffect',
-  'registeredCapabilityEffect',
-]);
-
-/**
- * CODE-FLOW-1: why an act cannot be a prepared press, or null. The list is
- * closed: an act that commits in several parts, decides something, gives a
- * right or is a person's own clock is none, and says so when it is drafted.
- */
-export function proposalProblem(
-  revision: Parameters<typeof linkableAction>[0],
-  operationId: string,
-): string | null {
-  const operation = revision.operations.find(
-    (one) => one.operationId === operationId && one.lifecycle !== 'retired',
-  ) as
-    | (CatalogEntry & {
-        readonly effect: {
-          readonly kind: string;
-          readonly transition?: { readonly targetId: string };
-        };
-        readonly label?: string;
-      })
-    | undefined;
-  // What does not resolve is refused by the grant itself.
-  if (!operation) return null;
-  const act = `“${operation.label ?? operationId}”`;
-  if (operation.effect.kind === 'createRecordEffect')
-    return `A workflow makes a new record by itself or proposes a button that makes one; it cannot propose ${act}.`;
-  const design = mergedSteps(revision);
-  const move = (
-    design as { readonly stateMachines?: readonly CatalogEntry[] }
-  ).stateMachines
-    ?.flatMap(({ transitions }) => transitions as readonly CatalogEntry[])
-    .find(
-      ({ transitionId }) =>
-        transitionId === operation.effect.transition?.targetId,
-    );
-  if (move?.approval !== undefined || operation.changeApproval !== undefined)
-    return `${act} needs an approval of its own, so a workflow cannot propose it: a person asks for it on the record.`;
-  if (
-    (move && stepsOfMove(design, move as never).length > 0) ||
-    operation.opens !== undefined
-  )
-    return `A workflow cannot propose ${act} yet: it also does other steps, and those are read on the record's own page. A person presses it there.`;
-  if (operation.effect.kind !== 'registeredCapabilityEffect')
-    return PROPOSABLE_EFFECTS.has(operation.effect.kind)
-      ? null
-      : `A workflow cannot propose ${act}.`;
-  const types = (
-    revision as unknown as { readonly entities: readonly CatalogEntry[] }
-  ).entities;
-  const kind = types
-    .map(({ entityId }) =>
-      linkableAction(revision, operationId, String(entityId)),
-    )
-    .find((one) => one?.kind)?.kind;
-  if (!kind || !STEP_CATALOG[kind].workflowMayPrepare)
-    return `A workflow cannot propose ${act} yet: its button does more than one yes can prepare. A person presses it on the record.`;
-  if (kind !== 'makeRecord') return null;
-  const button = (
-    (revision as { readonly documentGenerations?: readonly CatalogEntry[] })
-      .documentGenerations ?? []
-  ).find((one) => one.operationId === operationId);
-  return (button?.target as CatalogEntry | undefined)?.repeat === 'once'
-    ? null
-    : `A workflow can propose only a button that makes its record once for each record; ${act} makes another at every press.`;
 }
 
 /** CODE-FLOW-1: the acts a body may propose. Of either tier: the body runs

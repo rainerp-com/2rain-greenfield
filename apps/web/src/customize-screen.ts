@@ -672,9 +672,11 @@ interface LiveWorkflow {
   readonly grants: {
     readonly queries: readonly string[];
     readonly operations: readonly string[];
-    readonly proposes?: readonly string[];
-    readonly reads?: readonly string[];
+    readonly proposes?: readonly string[] | undefined;
+    readonly reads?: readonly string[] | undefined;
   };
+  /** CODE-FLOW-1: why nothing starts it in the live version. */
+  readonly rests?: string;
 }
 
 import type { TrustedRequestContext } from '@north-star/runtime';
@@ -928,11 +930,16 @@ const FIELD_TYPES = [
 export async function renderCustomizeScreen(
   service: CustomizeScreenService,
   requestUrl: string,
-  submission: CustomizeScreenSubmission | null,
+  posted: CustomizeScreenSubmission | null,
   /** The runtime stylesheet's route, handed in by the app server. */
   stylesheetHref = '',
   actor?: TrustedRequestContext,
 ): Promise<CustomizeScreenResponse> {
+  // CODE-FLOW-1: one press beside a live workflow drafts that it is taken off.
+  const submission: CustomizeScreenSubmission | null =
+    posted?.takeOff && !posted.action
+      ? { action: 'draft', kind: 'saveWorkflow', takeOff: posted.takeOff }
+      : posted;
   const page = renderPage.bind(null, stylesheetHref);
   const drafted = renderDraft.bind(null, page, !service.review);
   const failure = renderFailure.bind(null, page);
@@ -3667,11 +3674,11 @@ function renderLiveWorkflow(workflow: LiveWorkflow): string {
     : `This workflow starts when ${trigger.toLowerCase()}.`;
   const grant = (label: string, ids: readonly string[]) =>
     `<dt>${label}</dt><dd>${ids.length ? ids.map((id) => `<code>${escapeHtml(id)}</code>`).join('<br>') : 'None'}</dd>`;
-  return `<article><h3>${escapeHtml(describe(workflow.workflowId))}</h3><p>${escapeHtml(summary)}</p>
+  return `<article><h3>${escapeHtml(describe(workflow.workflowId))}</h3>${workflow.rests ? `<p data-workflow-rests><strong>It rests: nothing starts it.</strong> ${escapeHtml(workflow.rests)}</p>` : `<p>${escapeHtml(summary)}</p>`}
     <dl><dt>Trigger</dt><dd>${escapeHtml(trigger)}</dd>
     ${grant('Query grants', queries)}${grant('Operation grants', operations)}${proposes.length ? grant('May propose', proposes) : ''}${reads.length ? grant('Reads of the system', reads) : ''}</dl>
     <details><summary>View code</summary><pre class="workflow-plan-input"><code>${escapeHtml(workflow.body)}</code></pre></details>
-    <form method="post"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveWorkflow"><input type="hidden" name="takeOff" value="${escapeHtml(workflow.workflowId)}"><button class="secondary-action">Take it off</button></form>
+    <form method="post"><button class="secondary-action" name="takeOff" value="${escapeHtml(workflow.workflowId)}">Take it off</button></form>
   </article>`;
 }
 

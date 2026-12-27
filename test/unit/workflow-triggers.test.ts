@@ -1726,3 +1726,55 @@ test('a stored value with no representable instant is invalid by name, never a t
   assert.equal(derive('9999-12-28', after), 'armed');
   assert.equal(derive('0001-01-04', before), 'past/already-past');
 });
+
+test('a kept workflow whose start is gone rests: it stops no upgrade and no other change, and is refused only when it is drafted', async () => {
+  const kept = patch(save(failed));
+  // The type and the stage it starts from are not in this version of ours.
+  const without = {
+    acknowledgement,
+    base: clinic,
+    tip: customization.serializeRelease(tip),
+  };
+  const drafted = await customization.compileInSandbox({
+    ...without,
+    chain: [kept],
+  });
+  assert.notEqual(drafted.status, 'compiled', 'drafting it is refused');
+  const upgraded = await customization.compileInSandbox({
+    ...without,
+    chain: [kept],
+    upgradeBaseRoot: tip.compiled.releaseRoot,
+  });
+  assert.ok(upgraded.status === 'compiled', JSON.stringify(upgraded));
+  const first = upgraded.steps.at(-1)!;
+  const flows = (step: typeof first) =>
+    customization.restingWorkflows(
+      customization.parseSerializedRelease(
+        step.release as Parameters<
+          typeof customization.parseSerializedRelease
+        >[0],
+      ).compiled,
+    );
+  assert.deepEqual(flows(first), ['appointment-follow-up']);
+  assert.match(
+    first.rendered.text,
+    /The workflow “appointment-follow-up” rests from now on: nothing starts it\. What starts it, or an action or list it uses, is not there any more/u,
+  );
+  const next = await customization.compileInSandbox({
+    ...without,
+    tip: first.release,
+    startAt: 1,
+    chain: [
+      kept,
+      patch({
+        kind: 'addRecordType',
+        label: 'Zibbet',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text' }],
+      }),
+    ],
+  });
+  assert.ok(next.status === 'compiled', JSON.stringify(next));
+  assert.deepEqual(flows(next.steps.at(-1)!), ['appointment-follow-up']);
+  assert.doesNotMatch(next.steps.at(-1)!.rendered.text, /rests from now on/u);
+});
