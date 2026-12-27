@@ -153,6 +153,7 @@ const suiteDefinitions = [
       'test/unit/credit-invoice-lines.test.ts',
       'test/unit/credit-limit.test.ts',
       'test/unit/credit-note-draft.test.ts',
+      'test/unit/csv-sheet.test.ts',
       'test/unit/custody.test.ts',
       'test/unit/customer-credit-hold.test.ts',
       'test/unit/customer-credit-refund-parity.test.ts',

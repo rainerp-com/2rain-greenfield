@@ -1185,6 +1185,23 @@ export function csvCell(value: string | null): string {
 }
 
 /**
+ * LEDGER-FILE-1: rows of a file that is not a list. A figure stays a number,
+ * a negative one too; any other text goes through `csvCell`, so it can never
+ * start a formula.
+ */
+export const csvSheet = (rows: readonly (readonly string[])[]): string =>
+  rows
+    .map(
+      (row) =>
+        row
+          .map((value) =>
+            /^-?\d+(\.\d+)?$/u.test(value) ? value : csvCell(value),
+          )
+          .join(',') + '\r\n',
+    )
+    .join('');
+
+/**
  * The CSV keeps machine values -- ISO instants and exact decimal strings --
  * and presents only what a code would hide: labels and enumeration options.
  * A column whose names are withheld is left out, and the last heading says so.

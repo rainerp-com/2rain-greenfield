@@ -8,6 +8,7 @@ import { recordOrderedRead } from './record-ordered-read.js';
 import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
+import { ledgerFileRead, type LedgerFiles } from './ledger-file-read.js';
 import { paymentRun } from './payment-run.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
@@ -410,6 +411,8 @@ export interface ComposedApplicationRuntime {
   readonly paymentRun: ReturnType<typeof paymentRun>;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
   readonly cashFlow: ReturnType<typeof cashFlowRead>;
+  /** LEDGER-FILE-1: the ledger pages as files. Reads only. */
+  readonly ledgerFiles: LedgerFiles;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** KIND-COUNT-1: bookings by kind that can no longer be served. */
   readonly kindShort: ReturnType<typeof kindShortRead>;
@@ -837,6 +840,7 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
+      ledgerFiles: ledgerFileRead(runtimePool, queryGateway),
       paymentRun: paymentRun(
         runtimePool,
         policy,
