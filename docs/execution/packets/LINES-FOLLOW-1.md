@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/LINES-FOLLOW-1` from `packet/BATCH-276` `0b441ccf4`. Critical: stock, bookings of stock (holds), rights. Trades: a repair and a sale from stock. No new role, permission, ledger role, account or tax rule; no question that stops a part. Design read of `e2b38dfd7`: REVISE with seven cures, all taken. Code read of `7bffff5e9`: REVISE with one point (P1), cured below (`origin/claude/review-LINES-FOLLOW-1`).
+Branch `packet/LINES-FOLLOW-1` from `packet/BATCH-276` `0b441ccf4`. Critical: stock, bookings of stock (holds), rights. Trades: a repair and a sale from stock. No new role, permission, ledger role, account or tax rule; no question that stops a part. Design read of `e2b38dfd7`: REVISE with seven cures, all taken. Code read of `7bffff5e9`: REVISE with one point (P1), cured below. **ACCEPT at `93ce2c361`** (`origin/claude/review-LINES-FOLLOW-1` `440dc454c`); after it only this record changed.
 
 ## What a person gets
 A company ticks it in Customize; without a tick a design keeps its bytes and its refusals. Operation reader 256 (provisional), migration 0348 (provisional).
@@ -59,6 +59,7 @@ Node 22.22.2, PostgreSQL 16, no real Docker, as root.
 The nine points of the code read stand; none is built here, for their pieces are not on this base. First of them: `staff_member_closed_part` starts from the last text on the tip and gets only this packet's two rows.
 
 ## Filed
+- From the code read: the stock keys of a record's edit have no test of their own where no stage always holds (a retry at most, no wrong figure); a described line waits from the day it was made; lines of labour without an item are on no bill once an item may be chosen later.
 - The page offers the fields of every line to a role held to its own lines; the refusal comes with Save, in words.
 - A save writes line by line, as before: a changed quantity and a chosen item of one line are two writes, and one yes covers both.
 - No test moves a line by a step of a list for a role held to its own lines; that step runs the same write, and its refusal has its words there.
