@@ -40,8 +40,13 @@ Migrations 0363 to 0367; operation readers 268 and 269, page reader 260. The sch
 
 @@GATES@@
 
+## DEBT TO REPLACE (RULE ZERO, owner, 27 December; accepted before it)
+- **"My result"** (ONE-SHOP-ROLE-1): a page made by hand, no company can make or change it in Customize (`apps/web/src/my-result.ts`).
+- "Links to send again" was on main already; its rows moved to a page of their own, also by hand (READ-LINK-90-1).
+
 ## Filed
-- @@FILED@@
+- From the join review (ACCEPT at `1b6feca14`, `db5fce6b9`): "Links to send again" still lists the row of the customer before, without his paper; the two new ticks are no parts of their own in the list of pairs; no index on `contact_decisions(grant_id)`.
+- 279's cure `5d2d6a781` came in after that review. Of the files of the five pieces it touches only `document-posting-engines.ts`, in two comments.
 
 ## Test it yourself
 1. Customize, "Staff role": tick "May make and open papers of records it reads whole" and, where shops name a manager, "May read the result of its own shop, department or place only". Open only one of the two names as the installer: only that box is there.
