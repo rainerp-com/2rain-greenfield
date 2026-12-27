@@ -1,3 +1,4 @@
+import { RecordPartEntrySchema } from '../../canonical-model/src/record-parts.js';
 import { CalculationDefinitionSchema } from '../../canonical-model/src/logic-block.js';
 import { StockLeaves } from '../../canonical-model/src/move-condition.js';
 import { PLANNED_STAGE_LABELS } from './bill-stage-words.js';
@@ -228,10 +229,20 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'down',
         'hideFill',
         'showFill',
+        'addPart',
+        'changePart',
+        'removePart',
       ]),
       member: id.optional(),
       label: name.optional(),
       destination: id.optional(),
+      part: z
+        .strictObject({
+          label: name.optional(),
+          entries: z.array(RecordPartEntrySchema).min(1).max(12).optional(),
+          stages: z.array(id).max(64).optional(),
+        })
+        .optional(),
     }),
   }),
   addAddressField: z.strictObject({
@@ -599,7 +610,7 @@ export const DRAFTER_KINDS = {
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
-      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back.',
+      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back. On a detail layout a part shows what the system knows of the record: addPart with part, changePart and removePart with member. A part has a label (its title), entries (each a listed source ID, show as sentence, table or figures, and columns by listed column IDs in the order they are read, each with a label only when the person wants another word) and stages (listed stage IDs, only when the person says when it shows). changePart says all entries again, in full. rename, up and down take a part too.',
   },
   addDateTimeField: {
     input: member('addDateTimeField'),

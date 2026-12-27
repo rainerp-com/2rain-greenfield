@@ -280,6 +280,7 @@ export const reachabilityProducers = [
     'test/unit/linked-step-witness.test.ts',
     'test/unit/approved-amount.test.ts',
     'test/unit/file-import-plan.test.ts',
+    'test/unit/record-parts.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',

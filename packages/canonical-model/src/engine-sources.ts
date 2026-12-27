@@ -129,6 +129,12 @@ export interface EngineSourceDeclaration {
    */
   readonly standsFor?: EngineColumnRef;
   /**
+   * The columns, of kind `record`, by which it can be asked for less than the
+   * whole company: the one record a page is about, named by any of them. A
+   * type of `typeIds` there may have the source on its record page.
+   */
+  readonly narrowedBy?: readonly EngineColumnRef[];
+  /**
    * The parts its rows come from, each with rights of its own. A part the
    * person may not read is left out whole, and only that something is left out
    * is said, never what. With one part that is withheld the source is refused.
@@ -239,7 +245,7 @@ function figureProblem(figure: EngineFigureDeclaration): string | null {
 
 function sourceProblem(source: EngineSourceDeclaration): string | null {
   if (!sound(source.sourceId)) return 'has no canonical ID';
-  const { parts, columns, standsFor, order } = source;
+  const { parts, columns, standsFor, narrowedBy, order } = source;
   if (
     parts.length === 0 ||
     !distinct(parts.map(({ partId }) => partId)) ||
@@ -250,6 +256,8 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     columns.find((column) => column.columnId === columnId)?.value.kind;
   if (standsFor && kindOf(standsFor.columnId) !== 'record')
     return 'stands for a record that no column names';
+  if (narrowedBy?.some(({ columnId }) => kindOf(columnId) !== 'record'))
+    return 'is asked for by a record that no column names';
   if (order.some(({ columnId }) => kindOf(columnId) === undefined))
     return 'is ordered by a column it does not have';
   return limitProblem(source.limits) ?? columnsProblem(columns);
@@ -302,3 +310,35 @@ export const engineSources = (revision: unknown): readonly ProvidedSource[] =>
     ({ sourceId }) => sourceId,
     sourceProblem,
   );
+
+/** The columns that only say which record was asked for: never shown. */
+const asked = ({ narrowedBy }: EngineSourceDeclaration) =>
+  new Set((narrowedBy ?? []).map(({ columnId }) => columnId));
+
+/** The columns of a source that a reader may show. */
+export const shownColumns = (
+  source: EngineSourceDeclaration,
+): readonly EngineColumnDeclaration[] =>
+  source.columns.filter(({ columnId }) => !asked(source).has(columnId));
+
+/**
+ * The sources that can tell of one record, by the record's type. The whole
+ * catalogue is asked once and handed on: a change of a big design must not walk
+ * it again for each page.
+ */
+export function sourcesByRecordType(
+  revision: unknown,
+): ReadonlyMap<string, readonly ProvidedSource[]> {
+  const byType = new Map<string, ProvidedSource[]>();
+  for (const source of engineSources(revision)) {
+    const ids = asked(source);
+    const types = new Set(
+      source.columns.flatMap(({ columnId, value }) =>
+        ids.has(columnId) && value.kind === 'record' ? value.typeIds : [],
+      ),
+    );
+    for (const typeId of types)
+      byType.set(typeId, [...(byType.get(typeId) ?? []), source]);
+  }
+  return byType;
+}

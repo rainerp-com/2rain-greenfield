@@ -186,7 +186,11 @@ import {
   boardPresentation,
   type BoardSource,
 } from '@north-star/canonical-model';
-import { arrangeableLayoutFields } from './layout-revision.js';
+import {
+  arrangeableLayoutFields,
+  partInWords,
+  partsOffWords,
+} from './layout-revision.js';
 import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import {
@@ -2924,9 +2928,11 @@ export function renderReleaseDiff(input: {
     }
     const oldLayouts = (before.layouts ?? []) as SurfaceLayout[];
     const newLayouts = (after.layouts ?? []) as SurfaceLayout[];
-    const describeBody = (body: LayoutBody) =>
+    const describeBody = (body: LayoutBody, definition: DiffDefinition) =>
       body.order
         .map((id) => {
+          const part = body.parts?.find((one) => one.id === id);
+          if (part) return partInWords(part, definition);
           const section = body.sections.find((s) => s.id === id);
           if (!section) return body.blocks.find((b) => b.id === id)!.label.text;
           const fields = arrangeableLayoutFields(body, section).map(
@@ -2937,6 +2943,7 @@ export function renderReleaseDiff(input: {
             : section.label.text;
         })
         .concat(body.fillFromFile === false ? ['"Fill from file" hidden'] : [])
+        .concat(partsOffWords(body, definition))
         .join(' → ');
     const modes = new Set(
       [...oldLayouts, ...newLayouts].map((l) => l.body.mode),
@@ -2952,8 +2959,8 @@ export function renderReleaseDiff(input: {
         throw new Error('Cannot describe the original and revised layout.');
       lines.push(
         String(after.label) + ' · ' + mode + ' layout',
-        'Previously ' + describeBody(oldBody),
-        'Now ' + describeBody(newBody),
+        'Previously ' + describeBody(oldBody, from),
+        'Now ' + describeBody(newBody, to),
       );
       layoutChanged = true;
     }

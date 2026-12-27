@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { CalculatedDisplayField } from './calculated-display-schema.js';
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
+import { MAX_PARTS, RecordPartSchema } from './record-parts.js';
 import type {
   SurfaceComposition,
   SurfaceDocumentEditor,
@@ -13,6 +14,9 @@ export const REPLAYED_LAYOUT_SURFACE_READER = 34;
 export const REPLAYED_LAYOUT_READER = REPLAYED_LAYOUT_SURFACE_READER;
 /** FILL-FROM-FILE-2: a form layout that hides "Fill from file". */
 export const LAYOUT_FILL_SURFACE_READER = 147;
+/** RECORD-PARTS-1: a record page that holds parts an engine fills. An older
+ * runtime refuses the key. Provisional; renumbered at integration. */
+export const LAYOUT_PARTS_SURFACE_READER = 263;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',
@@ -69,9 +73,17 @@ export const LayoutBodySchema = z.strictObject({
       }),
     )
     .max(2),
-  order: z.array(id).min(1).max(42),
+  order: z
+    .array(id)
+    .min(1)
+    .max(42 + MAX_PARTS),
   /** Present only when the owner hid "Fill from file" on this form. */
   fillFromFile: z.literal(false).optional(),
+  /** RECORD-PARTS-1: what the system knows, where the company placed it.
+   * Absent until a company arranges a part: then the defaults speak. */
+  parts: z.array(RecordPartSchema).max(MAX_PARTS).optional(),
+  /** Sources of `engine-sources.ts` the company took off this page. */
+  partsOff: z.array(id).min(1).max(256).optional(),
 });
 /** Whether any stored layout says so; the reader that knows it must serve it. */
 export const hidesFillFromFile = (surfaces: readonly object[]) =>
@@ -382,9 +394,15 @@ export function layoutProblem(
     return 'The declared slot or protected block bindings differ.';
   if (body.mode === 'detail' && Object.hasOwn(body, 'fillFromFile'))
     return 'Only a form can be filled from a file.';
+  if (body.mode !== 'detail' && (body.parts ?? body.partsOff))
+    return 'Only a record page shows what the system knows.';
   const ids = body.sections.map((s) => s.id);
   const baseIds = base.sections.map((s) => s.id);
-  const order = [...ids, ...body.blocks.map((b) => b.id)];
+  const order = [
+    ...ids,
+    ...body.blocks.map((b) => b.id),
+    ...(body.parts ?? []).map((part) => part.id),
+  ];
   if (
     new Set(order).size !== order.length ||
     baseIds.some((id) => !ids.includes(id)) ||
@@ -394,7 +412,7 @@ export function layoutProblem(
     ) ||
     canonicalize([...order].sort()) !== canonicalize([...body.order].sort())
   )
-    return 'Every section and protected block needs one placement in the body.';
+    return 'Every section, part and protected block needs one placement in the body.';
   const contracts = (b: LayoutBody) =>
     b.sections
       .flatMap((s) => s.fields)

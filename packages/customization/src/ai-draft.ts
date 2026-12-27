@@ -139,7 +139,7 @@ import {
   mapPlacementMember,
   uploadCategoryMember,
 } from './field-member-draft.js';
-import { layoutCommand } from './layout-revision.js';
+import { knownPartLines, layoutCommand } from './layout-revision.js';
 import { draftMapRevision } from './map-revision.js';
 import {
   AddDateTimeFieldSchema,
@@ -1296,6 +1296,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ']',
           )
           .concat(t.body.blocks.map((b) => b.id + ' ' + b.label.text))
+          .concat(knownPartLines(t))
           .join('; '),
     ),
     'Lists you can arrange:',
