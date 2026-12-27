@@ -217,7 +217,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
     // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
     // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
-    '<button type="submit">': 44,
+    '<button type="submit">': 45,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -238,6 +238,11 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // PARTS-BY-SECTION-1: + Move the line, the yes on its own page.
     '<button type="submit" class="primary-action">': 3,
     '<button type="button" data-documents-more hidden>': 1,
+    // FILE-OFF-1: a file of the record, and the question for the reason
+    // (its yes is one of the plain submits below).
+    '<button type="button" class="files-tile__action" data-file-put-back>': 1,
+    '<button type="button" class="files-tile__action" data-file-take-off>': 1,
+    '<button type="button" class="secondary-action" data-files-off-keep>': 1,
     '<button type="button">': 1,
     '<button>': 5,
     '<button type="submit" form="${form}">': 1,
