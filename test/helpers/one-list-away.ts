@@ -107,8 +107,22 @@ export async function oneListAway({
     queries.find((query) => query.queryId === queryId)?.legalEntityScope
       ?.operand.parameterId;
 
+  /** One read, once more where a busy machine took the time it may have: that is
+   * an answer of its own and says nothing of a right. */
+  const read = async (one: (typeof asked)[number]) => {
+    for (let tries = 1; ; tries += 1)
+      try {
+        return await readOnce(one);
+      } catch (error) {
+        if (
+          tries === 3 ||
+          (error as { code?: unknown }).code !== 'SOURCE_LIST_TOO_MANY'
+        )
+          throw error;
+      }
+  };
   /** Null: the list is not this person's to open. */
-  const read = (one: (typeof asked)[number]) =>
+  const readOnce = (one: (typeof asked)[number]) =>
     run(async (view): Promise<Told | null> => {
       const withheld = one.figures
         ? await gateway.previewFigures(view as never, one.figures, company)
