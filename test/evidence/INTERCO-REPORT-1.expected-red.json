@@ -275,8 +275,8 @@
       "name": "ir1-closed-in-sign-in",
       "claim": "The page is closed in the real sign-in.",
       "file": "apps/api/src/composition-root.ts",
-      "original": "          companiesTogether: runtime.companiesTogether,\n        }),",
-      "replacement": "        }),\n        companiesTogether: runtime.companiesTogether,",
+      "original": "        ...(runtime.identityMode === 'LOCAL_DEMO' && {\n          companiesTogether: runtime.companiesTogether,\n        }),",
+      "replacement": "        companiesTogether: runtime.companiesTogether,",
       "test": {
         "files": ["test/unit/companies-together-page.test.ts"]
       },
