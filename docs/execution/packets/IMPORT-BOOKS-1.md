@@ -1,7 +1,7 @@
 # IMPORT-BOOKS-1 — rows from a file or from the clipboard, and what is done with them
 
 Status: BUILDING
-CI tier: pending full
+CI tier: pull request
 Branch `packet/IMPORT-BOOKS-1` from `packet/BATCH-281` 8ff7509bbb, with `contract(ENGINE-ACTIONS) 2` (6c459ef95) merged. Critical: money, one migration, records written, posted and taken back. No PR, no full run.
 
 **RULE ZERO.** One block, "Records from a file" (`declareFileImport`), widened. A company names in Customize, on its own record type, the page, its button, the columns, their names and order, the total, what makes two rows the same, and what each record then does. The two hand-made pages are saved designs of it, and their code is deleted.
@@ -20,7 +20,7 @@ Branch `packet/IMPORT-BOOKS-1` from `packet/BATCH-281` 8ff7509bbb, with `contrac
 1. **Entry** (`file-import.ts`), each part optional; one that says none keeps its bytes: `id`, `title`, `button`, `columns` (name, `month`), `across`, `totals` (`must`), `same` (`refuse` or `replace`), `step`.
 2. **Door** (`refusalIn`): a type that books, bills or is signed opens only with a step of the engine that books it; a type whose rows are read as figures (a budget) only with `same`. It asks what the design declares, never a name. One walk of the design for all types, counted by a test (10 and 200 types).
 3. **Read**: what reads two ways (1,200 or Jan-27) is asked or refused by its row. A typed total counts every row, also those there already or refused; one for each currency.
-4. **The yes** is an HMAC over every row, amount, old value, total and figure of the engine. At the press all rows are tried again and compared, then written. Without a step: all or none. With one: each record and its step in one transaction (the ledger takes one opening entry in each, 0272); a refusal after that stops the rest, and the page says what is in and what is not, with both sums.
+4. **The yes** is an HMAC over every row, amount, old value, total and figure of the engine. At the press all rows are tried again and compared, then written. Without a step: all or none. With one: each record and its step in one transaction (the ledger takes one opening entry in each, 0272); a refusal after that stops the rest, and the page says what is in and what is not, with both sums; a row whose answer was lost is "not known yet", never "not in".
 5. **Once**: with `same` the record's ID comes from company, type and key, and the key is asked again under the lock of the type. The same list as a file, pasted, or under other headings brings nothing twice.
 6. **Replace** is the type's own Edit by that person's right, on the revision that was read; both values are shown. Never with a step, never where two records fit; what the person may not see is "cannot be brought in".
 7. **Taking back** runs the undo of the step that ran, stored with the import; without the right to it there is no way back. A replaced row stays and is named with what stood there.

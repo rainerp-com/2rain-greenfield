@@ -406,6 +406,31 @@ test(
             assert.match(partly.text, /10\.00 CAD is in, 20\.00 CAD is not/u);
             assert.doesNotMatch(partly.text, /you typed/u);
             assert.equal((await w.net())['1100'], before + 1000);
+            // A fault is no refusal: whether that row went in is not known, and
+            // the same list says it afterwards.
+            await pool.query(
+              `CREATE FUNCTION public.lost() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                 IF NEW.legacy_number='T-2' AND EXISTS (SELECT FROM platform.record_writer_attempts
+                     WHERE transaction_id=pg_current_xact_id() AND mode='commit')
+                   THEN RAISE EXCEPTION 'terminating' USING ERRCODE='57P01'; END IF;
+                 RETURN NEW; END $$`,
+            );
+            await pool.query(
+              'CREATE TRIGGER lost BEFORE INSERT ON platform.open_item_carry_ins FOR EACH ROW EXECUTE FUNCTION public.lost()',
+            );
+            const unknown = await w.confirm(
+              INVOICE,
+              await w.read(INVOICE, rows, '30'),
+            );
+            await pool.query(
+              'DROP TRIGGER lost ON platform.open_item_carry_ins',
+            );
+            assert.match(
+              unknown.text,
+              /It stopped at row 3: Whether it was brought in is not known.*Not in: row 4\./u,
+              unknown.text,
+            );
+            assert.equal((await w.net())['1100'], before + 1000);
             // The same list again brings the rest, under the same total.
             const rest = await w.read(INVOICE, rows, '30');
             assert.match(rest.text, /not added again 1 \(rows 2\)/u);

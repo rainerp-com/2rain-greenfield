@@ -1729,6 +1729,15 @@ export function recordFileImport(
         there.add(one.row);
       }
     const { state } = checked;
+    // A fault is no refusal: its answer may have been lost on the way, and the
+    // row may still go in. So it is not counted as not in; the page
+    // says of a fault what is known.
+    const lost =
+      stopped?.cause === undefined
+        ? undefined
+        : checked.planned!.find(
+            ({ row }) => seatOf(csv, row) === stopped!.row && !there.has(row),
+          )?.row;
     // One form pressed twice at one moment: the other press brought them in, so
     // nothing stopped. That is said only because all of them were just read.
     if (stopped && !wrote.length && there.size === checked.planned!.length)
@@ -1780,7 +1789,7 @@ export function recordFileImport(
             stopped: {
               ...stopped,
               notIn: checked
-                .planned!.filter(({ row }) => !there.has(row))
+                .planned!.filter(({ row }) => !there.has(row) && row !== lost)
                 .map(({ row }) => seatOf(csv, row)),
               sums,
             },
