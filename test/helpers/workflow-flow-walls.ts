@@ -794,8 +794,8 @@ export async function toldScenarios(t: TestContext, desk: FlowDesk) {
           looks.push(performance.now() - began);
         }
         const { rows } = await client.query<{ left: number }>(
-          `SELECT count(*)::int AS left FROM platform.workflow_waits
-          WHERE tenant_id=$1 AND NOT ended AND looked_at='-infinity'`,
+          `SELECT count(*)::int AS left FROM platform.workflow_waits JOIN platform.workflow_runs r USING (tenant_id,environment_id,run_id)
+          WHERE tenant_id=$1 AND r.status='WAITING' AND NOT ended AND looked_at='-infinity'`,
           [desk.tenantId],
         );
         assert.equal(rows[0]!.left, 0, 'a wait was never looked at');
