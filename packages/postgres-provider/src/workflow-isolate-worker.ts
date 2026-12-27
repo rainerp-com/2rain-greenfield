@@ -163,6 +163,9 @@ try {
           : { kind: 'requestApproval', summary, operationId: args[0], input: args[1] }),
         query: (id, input) => dispatch({ kind: 'query', id, input }),
         operation: (id, input) => dispatch({ kind: 'operation', id, input }),
+        propose: (act, input, says) => dispatch({ kind: 'propose', act, input, says }),
+        withdraw: (ticket) => dispatch({ kind: 'withdraw', ticket }),
+        waitFor: (branches) => dispatch({ kind: 'waitFor', branches }),
       };
       const sites = [];
       const methods = ${JSON.stringify(data.traceMethods ?? [])};

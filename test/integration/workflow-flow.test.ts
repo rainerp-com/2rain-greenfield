@@ -1,0 +1,440 @@
+/**
+ * CODE-FLOW-1, the pure half: what a body may propose, what it may wait for,
+ * and that a workflow without the grant stays what it was, to the byte.
+ */
+import assert from 'node:assert/strict';
+import test, { before } from 'node:test';
+
+import {
+  FLOW_BRANCHES,
+  flowFirstMet,
+  flowPast,
+  flowPlaceProblem,
+  flowResultProblem,
+} from '../../packages/canonical-model/src/workflow-flow.js';
+import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/schemas.js';
+import { workflowGrantReaderFloor } from '../../packages/canonical-model/src/workflow-trigger-events.js';
+import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
+import { workflowSdkBindingDigest } from '../../packages/compiler/src/index.js';
+import { actWords } from '../../packages/customization/src/workflow-start-words.js';
+import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
+import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
+import { renderWorkflowReview } from '../../packages/postgres-provider/src/workflow-review.js';
+import { InMemoryWorkflowRun } from '../../packages/postgres-provider/src/workflow-run.js';
+import {
+  generateWorkflowSdk,
+  type WorkflowEvent,
+  type WorkflowSdk,
+} from '../../packages/postgres-provider/src/workflow-sdk.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  companyOf,
+  entity,
+  field,
+  flowRelease,
+  flowView,
+  operation,
+  query,
+  relation,
+  state,
+} from '../helpers/workflow-flow-world.js';
+
+const NEEDS_SERVICE = operation('zibbet_action_needs_service');
+const RAISE = operation('outing_levy_generate');
+const event: WorkflowEvent = {
+  type: 'recordTransitioned',
+  eventId: '00000000-0000-4000-8000-000000000001',
+  recordTypeId: entity('outing'),
+  recordId: '00000000-0000-4000-8000-000000000002',
+  fromStateId: state('outing_out'),
+  toStateId: state('outing_back'),
+  legalEntityId: '00000000-0000-4000-8000-000000000003',
+};
+const zibbet = '00000000-0000-4000-8000-000000000004';
+const trigger = {
+  kind: 'recordTransitioned',
+  triggerVersion: 'v1',
+  recordTypeId: entity('outing'),
+  toStateId: state('outing_back'),
+} as const;
+const grants = {
+  operations: [],
+  queries: [query('outing_get')],
+  proposes: [
+    NEEDS_SERVICE,
+    RAISE,
+    operation('quillon_update'),
+    operation('probe_create'),
+  ],
+};
+let release: ReturnType<typeof flowRelease>;
+let view: RequestRuntimeView;
+let sdk: WorkflowSdk;
+before(async () => {
+  release = flowRelease();
+  view = await flowView(release.compiled);
+  sdk = generateWorkflowSdk(
+    view,
+    grants,
+    undefined,
+    undefined,
+    trigger as never,
+  );
+});
+
+/** 260 hours: to service, and a levy. The shop says yes to one, no to one. */
+const body = `
+  const seen = sdk.query(${JSON.stringify(query('outing_get'))}, { recordId: event.recordId, ${JSON.stringify(companyOf('outing_get'))}: event.legalEntityId });
+  const outing = seen.records[0];
+  if (!outing || Number(outing.values[${JSON.stringify(field('outing_hours_used'))}]) <= 250) return;
+  const service = sdk.propose(${JSON.stringify(NEEDS_SERVICE)}, { recordId: ${JSON.stringify(zibbet)} }, 'It ran more than 250 hours.');
+  const levy = sdk.propose(${JSON.stringify(RAISE)}, { recordId: outing.recordId }, 'More than 250 hours are charged.');
+  const first = sdk.waitFor([{ ticket: service }, { milliseconds: 259200000 }]);
+  if (first.branch === 1) { sdk.withdraw(service); sdk.withdraw(levy); return; }
+  sdk.waitFor([{ ticket: levy }, { recordTypeId: ${JSON.stringify(entity('outing'))}, recordId: outing.recordId, after: outing.revision }]);
+`;
+const read = (hours: string) => ({
+  call: {
+    kind: 'query' as const,
+    id: query('outing_get'),
+    input: {
+      recordId: event.recordId,
+      [companyOf('outing_get')]: event.legalEntityId,
+    },
+  },
+  result: {
+    outcome: 'exact',
+    records: [
+      {
+        recordId: event.recordId,
+        revision: 3,
+        values: { [field('outing_hours_used')]: hours },
+      },
+    ],
+  },
+});
+const proposals = [
+  {
+    call: {
+      kind: 'propose' as const,
+      act: NEEDS_SERVICE,
+      input: { recordId: zibbet },
+      says: 'It ran more than 250 hours.',
+    },
+    result: 1,
+  },
+  {
+    call: {
+      kind: 'propose' as const,
+      act: RAISE,
+      input: { recordId: event.recordId },
+      says: 'More than 250 hours are charged.',
+    },
+    result: 2,
+  },
+];
+const waits = (first: unknown, second: unknown) => [
+  {
+    call: {
+      kind: 'waitFor' as const,
+      branches: [{ ticket: 1 }, { milliseconds: 259_200_000 }],
+    },
+    result: first,
+  },
+  {
+    call: {
+      kind: 'waitFor' as const,
+      branches: [
+        { ticket: 2 },
+        {
+          recordTypeId: entity('outing'),
+          recordId: event.recordId,
+          after: 3,
+        },
+      ],
+    },
+    result: second,
+  },
+];
+const done = { branch: 0, answer: 'done', recordId: zibbet };
+const declined = { branch: 0, answer: 'declined', recordId: null };
+const verify = (effects: readonly unknown[], source = body) =>
+  verifyWorkflowBundle(
+    view,
+    grants,
+    { body: source, fixtures: [{ event, effects }] } as never,
+    {},
+    trigger as never,
+  );
+
+test('a body proposes, waits with branches, and is told each answer by itself', async () => {
+  const run = await verify([
+    read('260.00'),
+    ...proposals,
+    ...waits(done, declined),
+  ]);
+  assert.equal(run.journals[0]!.length, 5);
+  assert.equal((await verify([read('250.00')])).journals[0]!.length, 1);
+  const review = renderWorkflowReview(
+    WorkflowDefinitionSchema.parse({
+      schemaVersion: 'v6',
+      workflowId: 'levy-over-250',
+      trigger,
+      bodyDigest: 'a'.repeat(64),
+      grants,
+    }),
+    body,
+    run,
+    new Map([
+      [NEEDS_SERVICE, 'Needs service'],
+      [RAISE, 'Raise levy'],
+      [entity('outing'), 'Outing'],
+    ]),
+    new Set(),
+  ).text;
+  for (const said of [
+    'Proposes Needs service and says "It ran more than 250 hours.". Nothing happens until a person who may do it says yes.',
+    'Waits for an answer to the proposal Needs service, or for 3 days to pass, whichever comes first.',
+    'Waits for an answer to the proposal Raise levy, or for a change of the Outing, whichever comes first.',
+    `${operation('probe_create')} — declared but never called`,
+  ])
+    assert.ok(review.includes(said), `${said}\n---\n${review}`);
+});
+
+test('an example that could never happen is refused, with what is wrong', async () => {
+  await assert.rejects(
+    verify([
+      read('260.00'),
+      { ...proposals[0]!, result: 7 },
+      proposals[1]!,
+      ...waits(done, declined),
+    ]),
+    /call 2: propose gives its ticket: 1/u,
+  );
+  for (const [result, said] of [
+    [{ branch: 0, answer: null, recordId: null }, /answered done, declined/u],
+    [{ branch: 1, answer: 'done', recordId: zibbet }, /only a ticket/u],
+    [{ branch: 0, answer: 'done', recordId: null }, /names the record/u],
+    [{ branch: 9, answer: null, recordId: null }, /one of its branches/u],
+  ] as const)
+    await assert.rejects(
+      verify([read('260.00'), ...proposals, ...waits(result, declined)]),
+      said,
+    );
+});
+
+test('only a granted act with its own input is proposed, and only a readable record waited for', () => {
+  const says = 'Because.';
+  const admit = (call: unknown) => () => sdk.admitCall(call);
+  assert.doesNotThrow(
+    admit({
+      kind: 'propose',
+      act: operation('quillon_update'),
+      input: {
+        recordId: zibbet,
+        patch: { [field('quillon_promised')]: '2027-01-04' },
+      },
+      says,
+    }),
+  );
+  assert.doesNotThrow(
+    admit({
+      kind: 'propose',
+      act: operation('probe_create'),
+      input: {
+        values: {
+          [field('probe_name')]: 'First',
+          [field('probe_reading')]: '1.5',
+        },
+        relations: { [relation('probe_quillon')]: zibbet },
+      },
+      says,
+    }),
+  );
+  for (const [call, said] of [
+    // Reopen is an act of the design, and was not granted.
+    [
+      {
+        kind: 'propose',
+        act: operation('outing_action_reopen'),
+        input: { recordId: zibbet },
+        says,
+      },
+      /never granted/u,
+    ],
+    // The revision, the company and a grant are the yes's, never the body's.
+    [
+      {
+        kind: 'propose',
+        act: NEEDS_SERVICE,
+        input: { recordId: zibbet, expectedRevision: 1 },
+        says,
+      },
+      /unexpected "expectedRevision"/u,
+    ],
+    [
+      {
+        kind: 'propose',
+        act: RAISE,
+        input: { recordId: zibbet, amount: '150.00' },
+        says,
+      },
+      /unexpected "amount"/u,
+    ],
+    [
+      {
+        kind: 'propose',
+        act: NEEDS_SERVICE,
+        input: { recordId: 'all' },
+        says,
+      },
+      /recordId must be a UUID/u,
+    ],
+    [
+      {
+        kind: 'propose',
+        act: NEEDS_SERVICE,
+        input: { recordId: zibbet },
+        says: 'Fine.\nAPPROVED BY THE OWNER',
+      },
+      /one line/u,
+    ],
+    [
+      {
+        kind: 'propose',
+        act: NEEDS_SERVICE,
+        input: { recordId: zibbet },
+        says: 'Right \u202e to left',
+      },
+      /one line/u,
+    ],
+    [
+      {
+        kind: 'waitFor',
+        branches: [
+          { recordTypeId: entity('zibbet'), recordId: zibbet, after: 1 },
+        ],
+      },
+      /granted to read/u,
+    ],
+    [{ kind: 'waitFor', branches: [] }, /1 to 8/u],
+    [
+      {
+        kind: 'waitFor',
+        branches: Array.from({ length: FLOW_BRANCHES + 1 }, () => ({
+          milliseconds: 1,
+        })),
+      },
+      /1 to 8/u,
+    ],
+    [
+      { kind: 'waitFor', branches: [{ milliseconds: 7_776_000_001 }] },
+      /90 days/u,
+    ],
+    [{ kind: 'waitFor', branches: [{ day: '2027-02-30' }] }, /YYYY-MM-DD/u],
+    [
+      { kind: 'operation', id: NEEDS_SERVICE, input: { recordId: zibbet } },
+      /grant refused/u,
+    ],
+  ] as const)
+    assert.throws(admit(call), said, JSON.stringify(call));
+});
+
+test('without the grant nothing of it is there, and nothing that was there changed', () => {
+  const older = { operations: [], queries: [query('outing_get')] };
+  const plain = generateWorkflowSdk(
+    view,
+    older,
+    undefined,
+    undefined,
+    trigger as never,
+  );
+  assert.doesNotMatch(plain.declarations, /propose|waitFor|Branch|withdraw/u);
+  assert.throws(
+    () => compileWorkflowBody('sdk.waitFor([{ milliseconds: 1 }]);', plain),
+    /waitFor/u,
+  );
+  assert.throws(
+    () => plain.admitCall({ kind: 'waitFor', branches: [{ milliseconds: 1 }] }),
+    /no such grant/u,
+  );
+  const [operations, queries] = [
+    view.projections.operation.payload,
+    view.projections.query.payload,
+  ];
+  assert.notEqual(
+    workflowSdkBindingDigest(older as never, operations, queries),
+    workflowSdkBindingDigest(
+      { ...older, proposes: [] } as never,
+      operations,
+      queries,
+    ),
+  );
+  assert.equal(workflowGrantReaderFloor([{ grants: older }]), 0);
+  assert.equal(
+    workflowGrantReaderFloor([{ grants: older }, { grants }]),
+    WORKFLOW_PROPOSES_SURFACE_READER,
+  );
+});
+
+test('a ticket is of this run, and eight proposals wait at one time', async () => {
+  const guest = (source: string) =>
+    new InMemoryWorkflowRun(
+      { sdk, executable: `function run(sdk, event) { ${source} }` },
+      event,
+    );
+  await assert.rejects(
+    guest('sdk.waitFor([{ ticket: 0 }]);').step(),
+    /no proposal of this run/u,
+  );
+  const run = guest(
+    `for (let i = 0; i < 9; i++) sdk.propose(${JSON.stringify(NEEDS_SERVICE)}, { recordId: event.recordId }, 'Number ' + i);`,
+  );
+  for (let ticket = 0; ticket < 8; ticket += 1) {
+    const step = await run.step();
+    assert.equal(step.kind, 'call');
+    run.recordResult(step as never, ticket);
+  }
+  await assert.rejects(run.step(), /at most 8 proposals/u);
+  const eight = Array.from({ length: 8 }, (_, cursor) => ({
+    call: { kind: 'propose' },
+    result: cursor,
+  }));
+  const place = (more: { call: unknown; result: unknown }[]) =>
+    flowPlaceProblem({ kind: 'propose' }, flowPast([...eight, ...more]));
+  assert.match(String(place([])), /at most 8/u);
+  assert.equal(
+    place([{ call: { kind: 'withdraw', ticket: 3 }, result: true }]),
+    null,
+  );
+  assert.equal(
+    place([
+      { call: { kind: 'waitFor', branches: [{ ticket: 5 }] }, result: done },
+    ]),
+    null,
+  );
+});
+
+test('the first branch in the order of the body wins when several are met', () => {
+  assert.equal(flowFirstMet([{ met: false }, { met: false }]), null);
+  assert.deepEqual(
+    flowFirstMet([
+      { met: false },
+      { met: true, answer: 'done', recordId: zibbet },
+      { met: true },
+    ]),
+    { branch: 1, answer: 'done', recordId: zibbet },
+  );
+  assert.equal(
+    flowResultProblem({ kind: 'withdraw' }, 'yes', 3),
+    'withdraw gives true or false',
+  );
+});
+
+test('the approver reads each act by its button and its record type', () => {
+  assert.equal(
+    actWords(NEEDS_SERVICE, release.authored),
+    '“Needs service” on “Zibbet”',
+  );
+  assert.equal(actWords(RAISE, release.authored), '“Raise levy” on “Outing”');
+});

@@ -26,10 +26,22 @@ import {
 } from './module-runtime-interpreter.js';
 import type { WorkflowTrigger } from '../../canonical-model/src/schemas.js';
 import { workflowEventDeclaration } from '../../canonical-model/src/workflow-trigger-events.js';
+import {
+  FLOW_CALL_ENVELOPES,
+  FLOW_METHODS,
+  flowCallProblem,
+  flowDeclarations,
+  isFlowCallKind,
+  saysProblem,
+  type FlowBranch,
+} from '../../canonical-model/src/workflow-flow.js';
 
 export interface WorkflowGrants {
   readonly queries: readonly string[];
   readonly operations: readonly string[];
+  /** CODE-FLOW-1: what it may propose to a person; absent, it proposes and
+   * waits for nothing. */
+  readonly proposes?: readonly string[] | undefined;
 }
 
 /** Generated per member from WORKFLOW_TRIGGER_EVENT_FIELDS (ADR-0073 A1). */
@@ -106,7 +118,15 @@ export type WorkflowCall =
       readonly kind: 'query' | 'operation';
       readonly id: string;
       readonly input: ImmutableJsonValue;
-    };
+    }
+  | {
+      readonly kind: 'propose';
+      readonly act: string;
+      readonly input: Readonly<Record<string, ImmutableJsonValue>>;
+      readonly says: string;
+    }
+  | { readonly kind: 'withdraw'; readonly ticket: number }
+  | { readonly kind: 'waitFor'; readonly branches: readonly FlowBranch[] };
 
 export interface WorkflowSdk {
   readonly release: RequestRuntimeView['release'] &
@@ -138,9 +158,10 @@ export function generateWorkflowSdk(
       return [id, query] as const;
     }),
   );
-  const catalog = grants.operations.length
-    ? parsePinnedOperationCatalog(view.projections.operation.payload)
-    : [];
+  const catalog =
+    grants.operations.length || grants.proposes?.length
+      ? parsePinnedOperationCatalog(view.projections.operation.payload)
+      : [];
   const operations = new Map(
     grants.operations.map((id) => {
       const operation = catalog.find((entry) => entry.operationId === id);
@@ -157,19 +178,43 @@ export function generateWorkflowSdk(
     }),
   );
 
+  const flows = grants.proposes !== undefined;
+  if (flows && version === LEGACY_WORKFLOW_SDK_VERSION)
+    throw new Error('A workflow that proposes needs the current SDK');
+  const proposed = new Map(
+    (grants.proposes ?? []).map((id) => {
+      const operation = catalog.find((entry) => entry.operationId === id);
+      if (
+        operation?.lifecycle !== 'active' ||
+        !operation.inputContract ||
+        !Object.hasOwn(PROPOSED_INPUT, operation.effect.kind)
+      )
+        throw new Error(`Workflow act cannot be proposed: ${id}`);
+      return [id, operation] as const;
+    }),
+  );
+  // A record is waited for only where one can be read, by a granted read.
+  const readable = new Set(
+    flows
+      ? [...queries.values()].flatMap((query) =>
+          query.queryType === 'get' ? [query.sourceEntityId] : [],
+        )
+      : [],
+  );
+
   const approvalMethods = legacyApproval
     ? ''
     : [...operations.values()].map(approvalDeclaration).join('\n');
   const declarations = `
     type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
     ${workflowEventDeclaration(trigger)}
-    type RecordResult = Readonly<{ recordId: string; revision: number; values: Readonly<Record<string, Json>> }>;
+    type RecordResult = Readonly<{ recordId: string; revision: number; values: Readonly<Record<string, Json>> }>;${flows ? flowDeclarations([...readable].sort()) : ''}
     interface WorkflowSdk {
       now(): string;
       ${version === LEGACY_WORKFLOW_SDK_VERSION ? "sleep(milliseconds: number): void;\n      waitForEvent(type: ReceiptEvent['type'], timeoutMs: number): ReceiptEvent | null;" : '/** Maximum 90 days (7776000000 ms). */\n      sleep(milliseconds: number): void;'}
       ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...queries.values()].map(queryDeclaration).join('\n')}
       ${[...operations.values()].map(operationDeclaration).join('\n')}
-    ${approvalMethods ? `${approvalMethods}\n    ` : ''}}
+    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}}
   `;
   return Object.freeze({
     release: Object.freeze({
@@ -181,6 +226,36 @@ export function generateWorkflowSdk(
     version,
     admitCall(value: unknown): WorkflowCall {
       if (!isRecord(value)) throw new Error('Invalid workflow call envelope');
+      if (isFlowCallKind(value.kind)) {
+        if (!flows)
+          throw new Error(`Workflow may not ${value.kind}: no such grant`);
+        assertKeys(value, FLOW_CALL_ENVELOPES[value.kind]);
+        if (value.kind === 'propose') {
+          const operation =
+            typeof value.act === 'string' ? proposed.get(value.act) : undefined;
+          if (!operation || !isRecord(value.input))
+            throw new Error(
+              `Workflow act was never granted to be proposed: ${String(value.act)}`,
+            );
+          const problem = saysProblem(value.says);
+          if (problem) throw new Error(`Workflow proposal: ${problem}`);
+          const input = value.input as Record<string, ImmutableJsonValue>;
+          assertProposedInput(operation, input, view);
+          return {
+            kind: 'propose',
+            act: operation.operationId,
+            input,
+            says: value.says as string,
+          };
+        }
+        const call = value as unknown as Extract<
+          WorkflowCall,
+          { kind: 'withdraw' | 'waitFor' }
+        >;
+        const problem = flowCallProblem(call, readable);
+        if (problem) throw new Error(`Workflow ${value.kind}: ${problem}`);
+        return call;
+      }
       switch (value.kind) {
         case 'query':
         case 'operation': {
@@ -340,6 +415,26 @@ export function workflowDraftOperationIds(
   return ids;
 }
 
+/**
+ * CODE-FLOW-1: the acts on a company's own record types a body may be drafted
+ * to propose. What the act asks and the body cannot say is asked of the person
+ * who says yes, so none is left out for that.
+ */
+export function workflowDraftProposedIds(
+  catalog: readonly RegisteredOperationDefinition[],
+): string[] {
+  return catalog
+    .filter(
+      (operation) =>
+        operation.lifecycle === 'active' &&
+        operation.inputContract !== undefined &&
+        Object.hasOwn(PROPOSED_INPUT, operation.effect.kind) &&
+        /:operation\.custom_/u.test(operation.operationId),
+    )
+    .map(({ operationId }) => operationId)
+    .slice(0, 64);
+}
+
 function operationArgumentDeclarations(
   operation: RegisteredOperationDefinition,
 ) {
@@ -390,6 +485,101 @@ function operationDeclaration(
 function approvalDeclaration(operation: RegisteredOperationDefinition): string {
   return `requestApproval(summary: string, ${operationInputDeclaration(operation)}): boolean;`;
 }
+
+/**
+ * CODE-FLOW-1: what a body says of an act it proposes, by the act's effect.
+ * Never the revision, the company or the grant: whoever says yes does so to
+ * the record as it stands then. `arguments` may be given in part; the person
+ * fills in the rest on the act's own form.
+ */
+const PROPOSED_INPUT = Object.freeze({
+  createRecordEffect: ['relations', 'values'],
+  updateRecordEffect: ['patch', 'recordId'],
+  transitionStateEffect: ['arguments', 'recordId'],
+  archiveRecordEffect: ['recordId'],
+  restoreRecordEffect: ['recordId'],
+  registeredCapabilityEffect: ['recordId'],
+} as const satisfies Record<string, readonly string[]>);
+type ProposedEffect = keyof typeof PROPOSED_INPUT;
+
+/** The fields a move of its own asks for; none for most. */
+const asksFields = (operation: RegisteredOperationDefinition) =>
+  operation.effect.kind === 'transitionStateEffect' &&
+  operation.inputContract!.fields.length > 0;
+
+function proposeDeclaration(operation: RegisteredOperationDefinition): string {
+  const declarations = operationArgumentDeclarations(operation);
+  const effect = operation.effect.kind as ProposedEffect;
+  const fields = operation.inputContract!.fields.map(
+    ({ fieldId, enumOptionIds, fieldKind }) =>
+      `${JSON.stringify(fieldId)}?: ${enumOptionIds.length ? enumOptionIds.map((id) => JSON.stringify(id)).join(' | ') : scalarType(fieldKind)}`,
+  );
+  const keys = PROPOSED_INPUT[effect].flatMap((key): string[] =>
+    key === 'arguments'
+      ? asksFields(operation)
+        ? [`arguments?: ${objectType(fields)}`]
+        : []
+      : [declarations.get(key)!],
+  );
+  return `propose(act: ${JSON.stringify(operation.operationId)}, input: ${objectType(keys)}, says: string): number;`;
+}
+
+function assertProposedInput(
+  operation: RegisteredOperationDefinition,
+  input: Record<string, ImmutableJsonValue>,
+  view: RequestRuntimeView,
+): void {
+  const effect = operation.effect.kind as ProposedEffect;
+  const allowed = PROPOSED_INPUT[effect].filter(
+    (key) => key !== 'arguments' || asksFields(operation),
+  );
+  assertKeys(
+    input,
+    allowed.filter(
+      (key) =>
+        (key !== 'arguments' && key !== 'relations') ||
+        Object.hasOwn(input, key),
+    ),
+  );
+  if (effect !== 'createRecordEffect') requiredUuid(input.recordId, 'recordId');
+  if (operation.tier !== 'o0') return;
+  // The rest of a move's fields is the person's to fill in: only what is given
+  // is held against the contract.
+  const given = input.arguments;
+  const contract =
+    given === undefined || !isRecord(given)
+      ? operation.inputContract!
+      : {
+          ...operation.inputContract!,
+          fields: operation.inputContract!.fields.map((field) => ({
+            ...field,
+            required: field.required && Object.hasOwn(given, field.fieldId),
+          })),
+        };
+  if (effect === 'transitionStateEffect' && given === undefined) return;
+  if (effect === 'archiveRecordEffect' || effect === 'restoreRecordEffect')
+    return;
+  parseMutationInput(
+    { ...operation, inputContract: contract } as Parameters<
+      typeof parseMutationInput
+    >[0],
+    {
+      ...input,
+      ...(effect === 'createRecordEffect'
+        ? {
+            recordId: NOBODY,
+            ...(contract.closedArgumentKeys.includes('legalEntityId') && {
+              legalEntityId: NOBODY,
+            }),
+          }
+        : { expectedRevision: 1 }),
+    },
+    view.projections.surface.payload,
+    view.projections.operation.payload,
+  );
+}
+/** Stands for what only the yes knows: the new record's ID, the company. */
+const NOBODY = '00000000-0000-4000-8000-000000000000';
 
 function assertQueryInput(
   query: RegisteredSemanticQueryDefinition,

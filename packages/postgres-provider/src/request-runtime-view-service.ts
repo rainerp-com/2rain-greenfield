@@ -194,7 +194,10 @@ import {
   WORKFLOW_PROJECTION_FAMILY,
   WORKFLOW_SURFACE_FLOOR,
 } from '../../canonical-model/src/workflows.js';
-import { workflowTriggerReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
+import {
+  workflowGrantReaderFloor,
+  workflowTriggerReaderFloor,
+} from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   CHUNK_DESCRIPTOR_VERSION,
   CHUNKING_SCHEME_VERSION,
@@ -2106,6 +2109,7 @@ export function workflowServingBindingsMatch(
         workflow.workflows.map(({ trigger }) => trigger),
         engineTransitionMoves(operations),
       ) &&
+    floor >= workflowGrantReaderFloor(workflow.workflows) &&
     workflow.workflows.every(
       ({ grants, sdkDigest }) =>
         workflowSdkBindingDigest(grants, operations, queries) === sdkDigest,

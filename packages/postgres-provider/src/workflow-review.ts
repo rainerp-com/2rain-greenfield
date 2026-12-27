@@ -3,6 +3,7 @@ import { canonicalize } from '@north-star/canonical-model';
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import type { verifyWorkflowBundle } from './workflow-bundle.js';
 import type { WorkflowCall } from './workflow-sdk.js';
+import { flowBranchWords } from '../../canonical-model/src/workflow-flow.js';
 
 type Verification = Awaited<ReturnType<typeof verifyWorkflowBundle>>;
 
@@ -30,11 +31,30 @@ export function renderWorkflowReview(
   if (!journals.length || coverage.length !== journals.length)
     throw new Error('Workflow review is missing a fixture');
   const seen = new Set(coverage.flat());
-  function step(encoded: string, index: number) {
+  const quoted = (text: string) =>
+    JSON.stringify(text).replace(
+      /[\u007f-\u009f\u2028\u2029]/gu,
+      (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'),
+    );
+  function step(
+    encoded: string,
+    index: number,
+    before: readonly { readonly request: string }[],
+  ) {
     const call = JSON.parse(encoded) as WorkflowCall;
+    const proposal = (ticket: number) => {
+      const asked = JSON.parse(before[ticket]!.request) as WorkflowCall;
+      return `the proposal ${label('act' in asked ? asked.act : '')}`;
+    };
     const site = sites[index];
     const target =
-      'id' in call ? call.id : 'operationId' in call ? call.operationId : null;
+      'id' in call
+        ? call.id
+        : 'operationId' in call
+          ? call.operationId
+          : 'act' in call
+            ? call.act
+            : null;
     if (!site || site.method !== call.kind || site.target !== target)
       throw new Error('Workflow sample disagrees with its call site');
     switch (call.kind) {
@@ -49,7 +69,15 @@ export function renderWorkflowReview(
           ? `Runs ${label(call.id)} without asking.`
           : `Requests ${label(call.id)}. This action requires human approval.`;
       case 'requestApproval':
-        return `Asks a person to approve ${JSON.stringify(call.summary).replace(/[\u007f-\u009f\u2028\u2029]/gu, (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))}${target ? ' (' + label(target) + ')' : ''}.`;
+        return `Asks a person to approve ${quoted(call.summary)}${target ? ' (' + label(target) + ')' : ''}.`;
+      case 'propose':
+        return `Proposes ${label(call.act)} and says ${quoted(call.says)}. Nothing happens until a person who may do it says yes.`;
+      case 'withdraw':
+        return `Takes back ${proposal(call.ticket)}, if nobody answered it.`;
+      case 'waitFor':
+        return `Waits for ${call.branches
+          .map((branch) => flowBranchWords(branch, label, proposal))
+          .join(', or for ')}, whichever comes first.`;
       case 'waitForEvent':
         return 'Waits for a receipt event without asking.';
     }
@@ -63,7 +91,7 @@ export function renderWorkflowReview(
       return [
         `Test ${i + 1}`,
         ...(journal.length
-          ? journal.map(({ request }, n) => step(request, indices[n]!))
+          ? journal.map(({ request }, n) => step(request, indices[n]!, journal))
           : ['Finishes without making a call.']),
       ];
     }),
@@ -72,7 +100,11 @@ export function renderWorkflowReview(
       (site, i) =>
         `Line ${site.line}: ${site.method}${site.target ? ' — ' + label(site.target) : ''}${site.branch ? ' (conditional)' : ''}${site.loop ? ' (in a loop)' : ''}${site.fields.length ? ' · inputs: ' + site.fields.map(label).join(', ') : ''}${seen.has(i) ? '' : ' · not shown in any test'}`,
     ),
-    ...[...workflow.grants.operations, ...workflow.grants.queries]
+    ...[
+      ...workflow.grants.operations,
+      ...workflow.grants.queries,
+      ...(workflow.grants.proposes ?? []),
+    ]
       .filter((id) => !sites.some((site) => site.target === id))
       .map((id) => `${label(id)} — declared but never called`),
     'Body digest ' + workflow.bodyDigest,

@@ -14,6 +14,11 @@ import {
   type WorkflowReplayEntry,
 } from './workflow-isolate.js';
 import type { WorkflowCall, WorkflowEvent } from './workflow-sdk.js';
+import {
+  flowPast,
+  flowPlaceProblem,
+  isFlowCallKind,
+} from '../../canonical-model/src/workflow-flow.js';
 
 export class WorkflowGuestError extends Error {
   override readonly name = 'WorkflowGuestError';
@@ -186,6 +191,19 @@ export class InMemoryWorkflowRun {
         if (this.#prefix.length === MAXIMUM_WORKFLOW_EFFECTS)
           throw new WorkflowGuestError('Workflow effect limit exceeded');
         const call = this.#admit(outcome.request);
+        if (isFlowCallKind(call.kind)) {
+          const problem = flowPlaceProblem(
+            call,
+            flowPast(
+              this.#prefix.map(({ request, result }) => ({
+                call: JSON.parse(request) as unknown,
+                result: JSON.parse(result) as unknown,
+              })),
+            ),
+          );
+          if (problem)
+            throw new WorkflowGuestError(`Workflow ${call.kind}: ${problem}`);
+        }
         this.#assertReplaySize(this.#prefix, outcome.request);
         this.#pending = outcome.request;
         return { kind: 'call', cursor: this.#prefix.length, call };

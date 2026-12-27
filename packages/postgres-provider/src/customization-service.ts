@@ -261,6 +261,7 @@ import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import {
   generateWorkflowSdk,
   workflowDraftOperationIds,
+  workflowDraftProposedIds,
 } from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
@@ -2684,9 +2685,17 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       this.options.writeInvariants,
     ).loadView(context);
-    const operations = workflowDraftOperationIds(
-      parsePinnedOperationCatalog(view.projections.operation.payload),
+    const operationCatalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
     );
+    // CODE-FLOW-1: a run makes records by itself and does nothing else, so
+    // every other act is offered as one to propose, never as one to run.
+    const operations = workflowDraftOperationIds(
+      operationCatalog.filter(
+        ({ effect }) => effect.kind === 'createRecordEffect',
+      ),
+    );
+    const proposes = workflowDraftProposedIds(operationCatalog);
     const queryCatalog = view.projections.query.payload as unknown as {
       queries: readonly {
         queryId: string;
@@ -2846,8 +2855,11 @@ export class PostgresCustomizationService {
         ...targets,
         ...(operations.length && !scope
           ? {
-              workflowSdk: generateWorkflowSdk(view, { queries, operations })
-                .declarations,
+              workflowSdk: generateWorkflowSdk(view, {
+                queries,
+                operations,
+                proposes,
+              }).declarations,
               // The same create-operation rule the compiler admits by.
               workflowRecordTypeIds: parsePinnedOperationCatalog(
                 view.projections.operation.payload,
@@ -4419,6 +4431,8 @@ export class PostgresCustomizationService {
       view.projections.operation.payload,
     ))
       if (operation.label) labels.set(operation.operationId, operation.label);
+    for (const { entityId, label } of definition.entities)
+      labels.set(entityId, label);
     for (const query of definition.queries) {
       const entity = definition.entities.find(
         (e) => e.entityId === query.sourceEntity.targetId,

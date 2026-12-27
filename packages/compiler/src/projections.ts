@@ -390,6 +390,7 @@ import {
   WORKFLOW_RUNTIME_CAPABILITY,
   WORKFLOW_SURFACE_FLOOR,
 } from '../../canonical-model/src/workflows.js';
+import { workflowGrantReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   assertWorkflowTriggers,
   workflowSdkBindingDigest,
@@ -1587,6 +1588,7 @@ export function appendWorkflowProjection(
       surface.requiredRuntimeCapability.minimumVersion,
       WORKFLOW_SURFACE_FLOOR,
       triggerFloor,
+      workflowGrantReaderFloor(revision.workflows),
     ),
   };
   plans.push(

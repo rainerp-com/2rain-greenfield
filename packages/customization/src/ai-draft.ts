@@ -1496,7 +1496,7 @@ export function workflowPromptSection(
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
 ): string {
   return [
-    'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries}}, a TypeScript body and fixtures. The trigger is one of these members:',
+    'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?}}, a TypeScript body and fixtures. The trigger is one of these members:',
     ...workflowTriggerDrafterLines(
       recordTypes,
       transitions,
@@ -1506,7 +1506,9 @@ export function workflowPromptSection(
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
-    'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for an external event, return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
+    'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for something outside this application (a reply, a payment provider, a delivery company), return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
+    'First ask whether a button, an action that also does other steps, a reminder rule, a list or a report does it: then answer with that and write no workflow.',
+    'A body itself only makes records (sdk.operation on a create). Every other act (a move, an edit, a bill, a posting) it proposes: list the act in grants.proposes and call sdk.propose(act, input, says), which gives a ticket at once and goes on; a person who may do it reads the figures and says yes or no, each proposal by itself. sdk.waitFor([...]) gives the first branch that is met, in the order written: a ticket, milliseconds, a day of the company, or a record saved after a revision that was read before. Set grants.proposes (it may be empty) to use waitFor. In a fixture propose yields the number of its own place among the effects, counted from 0, withdraw a boolean, and waitFor {branch, answer, recordId}: answer is "done" with the record\'s ID, or "declined" or "lapsed" with recordId null, and null for a branch that is no ticket.',
     sdk,
   ].join('\n');
 }

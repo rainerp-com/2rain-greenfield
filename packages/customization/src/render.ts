@@ -282,7 +282,7 @@ import {
 import { sharedNamesOpens } from './shared-name-words.js';
 import { ROLE_CHOICE_LABELS, roleChoicesOpen } from './role-choice-words.js';
 import { roleReadLines } from './role-read-words.js';
-import { workflowStartWords } from './workflow-start-words.js';
+import { actWords, workflowStartWords } from './workflow-start-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -1899,6 +1899,15 @@ export function renderReleaseDiff(input: {
         : []),
       ...(workflow.grants.queries.length
         ? [`Reads: ${workflow.grants.queries.join(', ')}.`]
+        : []),
+      ...(workflow.grants.proposes?.length
+        ? [
+            `It may propose: ${workflow.grants.proposes
+              .map((act) => actWords(act, to))
+              .join(
+                '; ',
+              )}. It does none of these itself: each waits until a person who may do it reads it and says yes.`,
+          ]
         : []),
     ];
     lines.push(summary.join(' '));

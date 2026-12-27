@@ -52,6 +52,39 @@ function selectGrants(
   });
 }
 
+/** What the effects of an operation are that a person's button does to ONE
+ * record: only such an act can be proposed. */
+export const PROPOSABLE_EFFECTS: ReadonlySet<string> = new Set([
+  'createRecordEffect',
+  'updateRecordEffect',
+  'transitionStateEffect',
+  'archiveRecordEffect',
+  'restoreRecordEffect',
+  'registeredCapabilityEffect',
+]);
+
+/** CODE-FLOW-1: the acts a body may propose. Of either tier: the body runs
+ * none of them, a person does. */
+function selectProposed(payload: unknown, ids: readonly string[]) {
+  const values = (payload as Record<string, unknown> | null)?.operations;
+  if (!Array.isArray(values)) throw new WorkflowGrantBindingError(null);
+  const byId = new Map(
+    (values as CatalogEntry[]).map((entry) => [entry.operationId, entry]),
+  );
+  return ids.map((id) => {
+    const entry = byId.get(id);
+    if (
+      entry?.lifecycle !== 'active' ||
+      !entry.inputContract ||
+      !PROPOSABLE_EFFECTS.has(
+        String((entry.effect as { kind?: unknown } | undefined)?.kind),
+      )
+    )
+      throw new WorkflowGrantBindingError(id);
+    return entry;
+  });
+}
+
 export class WorkflowTriggerBindingError extends Error {
   constructor(
     readonly recordTypeId: string,
@@ -546,5 +579,8 @@ export function workflowSdkBindingDigest(
   return hashCanonical('northstar.workflow-sdk-binding/v1', {
     operations: selectGrants(operations, 'operations', grants.operations),
     queries: selectGrants(queries, 'queries', grants.queries),
+    ...(grants.proposes && {
+      proposes: selectProposed(operations, grants.proposes),
+    }),
   }).digest;
 }

@@ -708,6 +708,7 @@ const suiteDefinitions = [
       'test/integration/toolchain-contract.test.ts',
       'test/integration/trust-substrate.test.ts',
       'test/integration/workflow-admission.test.ts',
+      'test/integration/workflow-flow.test.ts',
       'test/integration/workflow-host.test.ts',
     ],
     script: 'test:integration',

@@ -4191,6 +4191,12 @@ export const WorkflowDefinitionSchema = z.strictObject({
   grants: z.strictObject({
     operations: workflowGrantIds,
     queries: workflowGrantIds,
+    /**
+     * CODE-FLOW-1: the acts the body may PROPOSE to a person; it never runs
+     * one. Present, also empty: the body may wait with branches as well.
+     * Absent: the workflow is what it was, to the byte.
+     */
+    proposes: workflowGrantIds.optional(),
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
