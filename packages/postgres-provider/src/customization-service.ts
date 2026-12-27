@@ -65,10 +65,9 @@ import {
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
 import {
+  authoredOfStored,
   compileInSandboxWithStepCache,
   createSandboxStepCache,
-  replayInSandbox,
-  stepCacheHoldsChain,
   type SandboxStepCache,
   SandboxFailure,
   finalFormulaConflict,
@@ -103,6 +102,7 @@ import {
   authoredLineFillIdsProblem,
   authoredGenerationIdsProblem,
   parseSerializedRelease,
+  replayOnStoredParents,
   serializeRelease,
   renderedDiffDigest,
   storageElements,
@@ -123,7 +123,6 @@ import {
   type ChangeSetPreview,
   type CustomizationPatch,
   type SandboxRunnerOptions,
-  type SandboxReplay,
   type SandboxRequest,
   type SandboxStep,
   signatureLineageRefusal,
@@ -162,8 +161,6 @@ import {
   workflowEngineFactTargets,
   workflowTransitionTargets,
   type StorageTransitionEnvelope,
-  compilerAttestationFromManifest,
-  type ReleaseManifestEnvelope,
   type ContentAddressedArtifact,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
@@ -223,6 +220,11 @@ import {
   CustomizationLineageError,
   readCustomizationLineage,
 } from './customization-lineage.js';
+import {
+  approvedChange,
+  designDigestOf,
+  proveStoredRelease,
+} from './stored-release-proof.js';
 import type { ModuleProviderErrorMapping } from './module-runtime-interpreter.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 import {
@@ -1819,7 +1821,9 @@ export class PostgresCustomizationService {
       );
     }
     const patches = await this.#readPatches(context, active.chain, true);
-    const source = (await this.#reproduce(context, active)).candidate;
+    // WRITTEN-AT-APPLY-1: what is live is loaded, never made again: an upgrade
+    // is where a design meets today's code, and a person reads the result.
+    const source = await this.#live(context, active);
     const sourceDefinition = parseNormalizedApplicationPackageJson(
       source.normalizedDefinitionBytes,
     );
@@ -1827,20 +1831,13 @@ export class PostgresCustomizationService {
       'SELECT role_key FROM platform.current_policy_roles WHERE tenant_id=$1 AND environment_id=$2 AND revoked_at IS NULL',
       [context.tenantId, context.environmentId],
     );
-    const replay = await this.#compile(
+    const replay = await this.#replayUpgrade(
+      context,
+      active.chain,
       patches,
       this.#tip,
       source,
-      0,
-      true,
-      undefined,
-      await this.#origins(
-        context,
-        active.chain,
-        this.#tip.compiled.releaseRoot,
-        true,
-      ),
-      activeRoles.rows.map((r) => r.role_key),
+      { activeRoleKeys: activeRoles.rows.map((r) => r.role_key) },
     );
     if (replay.status !== 'compiled') return replay;
     const step = replay.steps[0]!;
@@ -1874,33 +1871,21 @@ export class PostgresCustomizationService {
       context,
       candidate.normalizedDefinitionBytes,
     );
+    const identity = await ensurePersistedRelease(
+      this.connection.runtimePool,
+      context,
+      candidate,
+      active.revisionId,
+      'tenantAuthored',
+    );
+    // Prepared before by code that made another release of it: that one can
+    // no longer be approved, and this is another upgrade (0380).
     const existing = (await this.#upgrades(context)).find(
       (record) =>
         record.sourceReleaseId === active.releaseId &&
-        record.baseReleaseId === baseReleaseId,
+        record.baseReleaseId === baseReleaseId &&
+        record.candidateReleaseId === identity.releaseId,
     );
-    const identity = existing
-      ? {
-          releaseId: existing.candidateReleaseId,
-          revisionId: existing.candidateRevisionId,
-        }
-      : await ensurePersistedRelease(
-          this.connection.runtimePool,
-          context,
-          candidate,
-          active.revisionId,
-          'tenantAuthored',
-        );
-    if (
-      existing &&
-      (await this.#root(context, identity.releaseId)) !==
-        candidate.compiled.releaseRoot
-    ) {
-      throw new CustomizationServiceRefusal(
-        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        'the recorded upgrade no longer reproduces',
-      );
-    }
     if (
       'workflows' in candidateDefinition &&
       candidateDefinition.workflows?.length
@@ -3528,11 +3513,9 @@ export class PostgresCustomizationService {
   }
 
   /**
-   * CUSTOMIZE-OPEN-1: what every draft does first (`#draft`): prove that the
-   * live release's own changes reproduce it. Done before a save, its compiled
-   * steps are found again by their inputs (`#steps`). It writes nothing.
-   * BATCH-257: with more live changes than the store holds it does nothing,
-   * or a save would wait for work it then does again.
+   * CUSTOMIZE-OPEN-1: what every draft does first (`#draft`): prove the live
+   * release. WRITTEN-AT-APPLY-1: its changes are no longer made again, so
+   * nothing is left to compile ahead of a save. It writes nothing.
    */
   async readyToDraft(
     actor: TrustedRequestContext,
@@ -3541,13 +3524,9 @@ export class PostgresCustomizationService {
     if (!isStaffRequest(actor)) return;
     const context = await this.#context(actor);
     const active = await this.#active(context);
-    if (
-      active.releaseId !== releaseId ||
-      !stepCacheHoldsChain(this.#steps, active.chain.length)
-    )
-      return;
+    if (active.releaseId !== releaseId) return;
     await this.#assertCurrentBase(context, active);
-    await this.#reproduce(context, active);
+    await this.#live(context, active);
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.
@@ -3692,32 +3671,20 @@ export class PostgresCustomizationService {
       const admitted = await this.#admitChange(context, active, input);
       if (admitted.status !== 'admitted') return admitted;
       await this.#assertCurrentBase(context, active);
-      const reproduced = await this.#reproduce(context, active);
+      const live = await this.#live(context, active);
       const provisional = preparePatchForRecording(
         admitted.change,
-        parseNormalizedApplicationPackageJson(
-          reproduced.candidate.normalizedDefinitionBytes,
-        ),
+        parseNormalizedApplicationPackageJson(live.normalizedDefinitionBytes),
       );
       // PUBLISH-SET-1: a set too large to record is refused before compiling.
       const tooLarge = oversizedChange(provisional);
       if (tooLarge) return tooLarge;
-      const compiled = await this.#compile(
-        [...(await this.#readPatches(context, active.chain)), provisional],
-        await this.#loadRelease(context, active.baseReleaseId),
-        reproduced.candidate,
-        active.chain.length,
-        false,
-        undefined,
-        await this.#origins(
-          context,
-          active.chain,
-          this.#tip.compiled.releaseRoot,
-          false,
-        ),
-        undefined,
-        undefined,
-        true,
+      const compiled = await this.#compileNext(
+        context,
+        active,
+        live,
+        provisional,
+        { changeSetPreview: true },
       );
       if (compiled.status !== 'compiled') return compiled;
       const step = compiled.steps.at(-1)!;
@@ -3732,7 +3699,7 @@ export class PostgresCustomizationService {
         normalized: parseNormalizedApplicationPackageJson(
           candidate.normalizedDefinitionBytes,
         ),
-        live: reproduced.candidate,
+        live,
       };
     };
     // Review F2: a change compiled once is not compiled again (the record
@@ -4010,6 +3977,10 @@ export class PostgresCustomizationService {
                FROM platform.customization_patches
               WHERE tenant_id = $1 AND environment_id = $2
                 AND parent_revision_id = $3 AND payload_digest IN ($4, $5)
+                -- WRITTEN-AT-APPLY-1: only one that gives this same release.
+                AND resulting_release_id IN (
+                  SELECT release_id FROM platform.tenant_releases
+                   WHERE tenant_id = $1 AND environment_id = $2 AND content_hash = $6)
               ORDER BY payload_digest = $4 DESC`,
             [
               context.tenantId,
@@ -4017,6 +3988,7 @@ export class PostgresCustomizationService {
               active.revisionId,
               payloadDigest,
               olderDigest ?? payloadDigest,
+              candidate.compiled.releaseRoot,
             ],
           );
         },
@@ -5677,16 +5649,30 @@ export class PostgresCustomizationService {
       this.#tip.compiled.releaseRoot,
     );
     if (!live.releaseId || !base) return [];
-    const upgrades = (await this.#upgrades(context)).filter(
-      (upgrade) =>
-        upgrade.sourceReleaseId === live.releaseId &&
-        upgrade.baseReleaseId === base &&
-        upgrade.candidateReleaseId !== live.releaseId,
-    );
+    // WRITTEN-AT-APPLY-1: an older version of ours may have prepared this very
+    // upgrade with another result. The newest is tried first; the first that
+    // this worker makes again is the one, and only if none is, the owner reads
+    // why.
+    const upgrades = (await this.#upgrades(context))
+      .toReversed()
+      .filter(
+        (upgrade) =>
+          upgrade.sourceReleaseId === live.releaseId &&
+          upgrade.baseReleaseId === base &&
+          upgrade.candidateReleaseId !== live.releaseId,
+      );
     if (!upgrades.length) return [];
     const at = `${live.pointerId}:${String(live.fence)}:${live.releaseId}`;
     const older = await this.#olderThanLiveBase(context, live.releaseId, base);
     const results: UpgradeStaging[] = [];
+    const releaseId = live.releaseId;
+    type Notice = 'soon' | 'later' | 'next' | 'never' | undefined;
+    let unsaid: readonly [UpgradeStaging, Notice] | undefined;
+    const refuse = async (refused: UpgradeStaging, notice: Notice) => {
+      if (upgrades.length > 1) unsaid ??= [refused, notice];
+      else
+        await this.#recordStagingRefusal(context, releaseId, refused, notice);
+    };
     for (const upgrade of upgrades) {
       const held = options.memory?.get(upgrade.upgradeId);
       if (older) {
@@ -5704,12 +5690,7 @@ export class PostgresCustomizationService {
             result,
             notice: 'never',
           });
-          await this.#recordStagingRefusal(
-            context,
-            live.releaseId,
-            result,
-            'never',
-          );
+          await refuse(result, 'never');
         }
         results.push(result);
         continue;
@@ -5720,12 +5701,7 @@ export class PostgresCustomizationService {
         held.result.status !== 'prepared'
       ) {
         // Still shown to the owner (a no-op unless something cleared it).
-        await this.#recordStagingRefusal(
-          context,
-          live.releaseId,
-          held.result,
-          held.notice,
-        );
+        await refuse(held.result, held.notice);
         results.push({ ...held.result, held: true } as UpgradeStaging);
         continue;
       }
@@ -5746,12 +5722,7 @@ export class PostgresCustomizationService {
           message:
             "the staff worker's storage login could not log in or did not pass its check, so nothing was prepared; an operator must correct the worker's storage login (STAFF_MATERIALIZER_DATABASE_URL)",
         };
-        await this.#recordStagingRefusal(
-          context,
-          live.releaseId,
-          result,
-          'next',
-        );
+        await refuse(result, 'next');
         results.push(result);
         continue;
       }
@@ -5765,7 +5736,7 @@ export class PostgresCustomizationService {
         options.memory?.delete(upgrade.upgradeId);
         await this.#resolveStagingRefusal(context, live.releaseId);
         results.push({ upgradeId: upgrade.upgradeId, ...staged });
-        continue;
+        return results;
       } catch (error) {
         const same = held?.at === at ? held : undefined;
         if (transientStagingError(error)) {
@@ -5815,15 +5786,11 @@ export class PostgresCustomizationService {
           retryAt:
             now() + upgradeStagingRetryDelay(tries, progress.storagePrepared),
         });
-        await this.#recordStagingRefusal(
-          context,
-          live.releaseId,
-          result,
-          notice,
-        );
+        await refuse(result, notice);
         results.push(result);
       }
     }
+    if (unsaid) await this.#recordStagingRefusal(context, releaseId, ...unsaid);
     return results;
   }
 
@@ -5995,15 +5962,7 @@ export class PostgresCustomizationService {
           };
       }
       const { parent, candidate } = upgrade
-        ? await this.#reproduce(context, {
-            ...active,
-            releaseId: upgrade.candidateReleaseId,
-            revisionId: upgrade.candidateRevisionId,
-            baseReleaseId: upgrade.baseReleaseId,
-            upgrade,
-            upgradeFence: null,
-            parentReleaseId: active.releaseId,
-          })
+        ? await this.#reproduceUpgrade(context, active, upgrade)
         : await this.#reproduce(
             context,
             active,
@@ -7121,16 +7080,37 @@ export class PostgresCustomizationService {
   }
 
   /**
-   * Re-applies a recorded chain in the isolated worker and checks every link
-   * against the release recorded for it; returns the last link and its parent.
+   * WRITTEN-AT-APPLY-1: the live release, where every next change starts. Its
+   * changes were proved when each was approved and are not made again, or a
+   * word we changed since would lock the company out. `#state` found that its
+   * root and its changes are the approved ones; `#loadRelease` that every
+   * stored byte is what that root names.
+   */
+  async #live(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+  ): Promise<ParsedRelease> {
+    const live = await this.#loadRelease(context, state.releaseId);
+    if (live.compiled.releaseRoot !== state.releaseRoot)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'the live release changed while it was read',
+      );
+    return live;
+  }
+
+  /**
+   * A recorded draft made once more on the live release, in the isolated
+   * worker, and compared with the release recorded for it (ADR-0013). Only
+   * this draft is refused when our code gives another result by now.
    */
   async #reproduce(
     context: TrustedRequestContext,
     state: ReleaseState,
-    extra?: PatchRecord,
+    record: PatchRecord,
     /**
      * BATCH-247A (PUBLISH-SET-1 x SHARED-RECORD-TYPE-1): also build the
-     * last change set's member sections, so a reloaded draft shows what the
+     * change set's member sections, so a reloaded draft shows what the
      * draft page showed.
      */
     changeSetPreview = false,
@@ -7139,134 +7119,86 @@ export class PostgresCustomizationService {
     readonly parent: ParsedRelease;
     readonly changeSet?: ChangeSetPreview;
   }> {
-    const base = await this.#loadRelease(context, state.baseReleaseId);
-    const chain = [...state.chain, ...(extra ? [extra] : [])];
-    let parent = base;
-    let offset = 0;
-    if (state.upgrade) {
-      const upgrade = state.upgrade;
-      const source = await this.#state(
-        context,
-        upgrade.sourceReleaseId,
-        state.upgradeFence,
+    const parent = await this.#live(context, state);
+    const [change] = await this.#readPatches(context, [record]);
+    const made = await this.#compileNext(context, state, parent, change!, {
+      changeSetPreview,
+      recorded: {
+        record,
+        // ADR-0047 §5: at the profile its own release was compiled at.
+        profile: (
+          await this.#recordedProfiles(context, [record.resultingReleaseId])
+        )[0]!,
+      },
+    });
+    if (made.status !== 'compiled')
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        made.message,
       );
-      if (
-        canonicalize(source.chain.map((record) => record.patchId)) !==
-        canonicalize(upgrade.patchIds)
-      ) {
-        throw new CustomizationServiceRefusal(
-          'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-          'the upgrade patch chain differs from its source release',
-        );
-      }
-      const reproduced = await this.#reproduce(context, source);
-      const replay = await this.#compile(
-        await this.#readPatches(context, source.chain),
-        base,
-        reproduced.candidate,
-        0,
-        true,
-        [upgrade.compilerAcknowledgement],
-        await this.#origins(
-          context,
-          source.chain,
-          base.compiled.releaseRoot,
-          true,
-        ),
-        undefined,
-        await this.#recordedProfiles(context, [upgrade.candidateReleaseId]),
+    const step = made.steps.at(-1);
+    if (step?.release.releaseRoot !== record.resultingReleaseRoot)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        `This change no longer gives the result it was saved with (${record.patchId}). Draft it again.`,
       );
-      if (replay.status !== 'compiled') {
-        throw new CustomizationServiceRefusal(
-          'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-          replay.message,
-        );
-      }
-      parent = parseSerializedRelease(replay.steps[0]!.release);
-      if (
-        parent.compiled.releaseRoot !==
-        (await this.#root(context, upgrade.candidateReleaseId))
-      ) {
-        throw new CustomizationServiceRefusal(
-          'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-          'replaying the upgrade did not reproduce its recorded release',
-        );
-      }
-      offset = upgrade.patchIds.length;
-      if (chain.length === offset)
-        return { parent: reproduced.candidate, candidate: parent };
-    }
-    if (chain.length === 0) return { parent, candidate: parent };
-    const patches = await this.#readPatches(context, chain);
-    const origins = await this.#origins(
+    return {
+      candidate: parseSerializedRelease(step.release),
+      parent,
+      ...(step.changeSet && { changeSet: step.changeSet }),
+    };
+  }
+
+  /** A prepared platform upgrade made once more: the live design's changes on
+   * the new base, compared with the release that was prepared. */
+  async #reproduceUpgrade(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+    upgrade: UpgradeRecord,
+  ): Promise<{
+    readonly candidate: ParsedRelease;
+    readonly parent: ParsedRelease;
+  }> {
+    if (
+      canonicalize(state.chain.map((record) => record.patchId)) !==
+      canonicalize(upgrade.patchIds)
+    )
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        'the upgrade patch chain differs from its source release',
+      );
+    const parent = await this.#live(context, state);
+    const base = await this.#loadRelease(context, upgrade.baseReleaseId);
+    const replay = await this.#replayUpgrade(
       context,
-      chain,
-      base.compiled.releaseRoot,
-      false,
-    );
-    // APP-SIZE-1: every recorded release is proved, in order, whether its step
-    // was kept or compiled just now; only the last two are handed back.
-    const replayed = await this.#replay(
-      patches,
+      state.chain,
+      await this.#readPatches(context, state.chain),
       base,
       parent,
-      offset,
-      chain.slice(offset).map((record) => record.compilerAcknowledgement),
-      origins,
-      // ADR-0047 §5: each recorded link reproduces under the profile its own
-      // release was compiled at, not today's adopted one.
-      await this.#recordedProfiles(
-        context,
-        chain.slice(offset).map((record) => record.resultingReleaseId),
-      ),
-      (index, releaseRoot) => {
-        assertReproducedRoot(chain[index]!, releaseRoot);
+      {
+        recorded: {
+          acknowledgement: upgrade.compilerAcknowledgement,
+          profile: (
+            await this.#recordedProfiles(context, [upgrade.candidateReleaseId])
+          )[0]!,
+        },
       },
     );
-    if (replayed.status !== 'compiled') {
+    if (replay.status !== 'compiled')
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        replayed.message,
+        replay.message,
       );
-    }
-    const releases = replayed.last.map((step) =>
-      parseSerializedRelease(step.release),
-    );
-    const previous = releases.at(-2) ?? parent;
-    if (!changeSetPreview)
-      return { candidate: releases.at(-1)!, parent: previous };
-    // BATCH-247 (247A review L1): the sections belong to the last change
-    // only, so only that step compiles with the flag, as a draft does. The
-    // flag is part of the step cache key: the steps before it stay cached.
-    const last = chain.slice(-1);
-    const sections = await this.#compile(
-      patches,
-      base,
-      previous,
-      chain.length - 1,
-      false,
-      last.map((record) => record.compilerAcknowledgement),
-      origins,
-      undefined,
-      await this.#recordedProfiles(
-        context,
-        last.map((record) => record.resultingReleaseId),
-      ),
-      true,
-      true,
-    );
-    if (sections.status !== 'compiled')
+    const candidate = parseSerializedRelease(replay.steps[0]!.release);
+    if (
+      candidate.compiled.releaseRoot !==
+      (await this.#root(context, upgrade.candidateReleaseId))
+    )
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        sections.message,
+        'the platform upgrade no longer gives the result that was prepared; it is prepared again when the application starts',
       );
-    this.#assertReproduced(last, sections.steps);
-    const changeSet = sections.steps.at(-1)?.changeSet;
-    return {
-      candidate: releases.at(-1)!,
-      parent: previous,
-      ...(changeSet && { changeSet }),
-    };
+    return { parent, candidate };
   }
 
   /** Read the immutable package and artifacts for an exact, scoped release. */
@@ -7298,10 +7230,14 @@ export class PostgresCustomizationService {
       context,
       async (client) => {
         const metadata = await client.query<{
+          tenant_id: string;
+          environment_id: string;
           desired_state: Buffer;
+          design_digest: string;
           compiler_attestation_digest: string;
         }>(
-          `SELECT revision.desired_state, release.compiler_attestation_digest
+          `SELECT release.tenant_id, release.environment_id, revision.desired_state,
+                  revision.content_hash AS design_digest, release.compiler_attestation_digest
            FROM platform.tenant_releases AS release
            JOIN platform.app_package_revisions AS revision
              ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
@@ -7336,26 +7272,23 @@ export class PostgresCustomizationService {
         kind: 'contentAddressedArtifact',
       }),
     );
-    const manifest = artifacts.find(
-      (artifact) => artifact.contentHash === root,
-    );
-    if (!manifest)
+    // WRITTEN-AT-APPLY-1: the next change starts from this very release, so
+    // each load proves that it is still the one that was stored.
+    const proof = proveStoredRelease(context, {
+      tenantId: stored.metadata.tenant_id,
+      environmentId: stored.metadata.environment_id,
+      root,
+      attestationDigest: stored.metadata.compiler_attestation_digest,
+      design: stored.metadata.desired_state,
+      designDigest: stored.metadata.design_digest,
+      artifacts,
+    });
+    if (proof.status === 'altered')
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        'the recorded release has no manifest',
+        proof.message,
       );
-    const releaseManifest = JSON.parse(
-      new TextDecoder().decode(manifest.canonicalBytes),
-    ) as ReleaseManifestEnvelope;
-    const attestation = compilerAttestationFromManifest(releaseManifest, root);
-    if (
-      attestation.attestationDigest !==
-      stored.metadata.compiler_attestation_digest
-    )
-      throw new CustomizationServiceRefusal(
-        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        'the immutable manifest does not match its registered compiler attestation',
-      );
+    const { attestation, manifest: releaseManifest } = proof;
     return {
       normalizedDefinitionBytes: stored.metadata.desired_state,
       compiled: {
@@ -7363,7 +7296,7 @@ export class PostgresCustomizationService {
         bundle: {
           artifacts,
           releaseManifest,
-          releaseManifestBytes: manifest.canonicalBytes,
+          releaseManifestBytes: proof.manifestBytes,
           outputProtocolVersion: releaseManifest.outputProtocolVersion,
           nodeContracts: [],
           kind: 'compiledReleaseBundle',
@@ -7509,12 +7442,21 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       context,
       async (client) => {
-        const result = await client.query<{ desired_state: Uint8Array }>(
-          `SELECT desired_state FROM platform.app_package_revisions
+        const result = await client.query<{
+          desired_state: Uint8Array;
+          content_hash: string;
+        }>(
+          `SELECT desired_state, content_hash FROM platform.app_package_revisions
             WHERE tenant_id = $1 AND revision_id = $2`,
           [context.tenantId, revisionId],
         );
-        return new Uint8Array(result.rows[0]!.desired_state);
+        const { desired_state, content_hash } = result.rows[0]!;
+        if (designDigestOf(desired_state) !== content_hash)
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+            `the stored design ${String(revisionId)} was altered`,
+          );
+        return new Uint8Array(desired_state);
       },
     );
   }
@@ -7633,90 +7575,128 @@ export class PostgresCustomizationService {
     );
   }
 
+  /** For a platform upgrade: the stored design a change was drafted on, where
+   * the chain cannot say it. */
   async #origins(
     context: TrustedRequestContext,
     chain: readonly PatchRecord[],
     targetRoot: string,
-    upgrade: boolean,
   ): Promise<ReplayOrigin[]> {
     const origins: ReplayOrigin[] = [];
     for (const [index, row] of chain.entries()) {
       const differentBase = row.baseReleaseRoot !== targetRoot;
       const needsParent =
-        (upgrade &&
-          chain[index - 1]?.resultingRevisionId !== row.parentRevisionId) ||
+        chain[index - 1]?.resultingRevisionId !== row.parentRevisionId ||
         (differentBase && row.kind === 'addLayoutRevision');
-      const parent = needsParent
-        ? (canonicalAuthoredProjection(
-            parseNormalizedApplicationPackageJson(
-              await this.#desiredState(context, row.parentRevisionId),
-            ),
-          ) as unknown as Record<string, unknown>)
-        : undefined;
       origins.push({
         patchId: row.patchId,
         differentBase,
-        ...(parent && { parent }),
+        ...(needsParent && { parent: await this.#authoredOn(context, row) }),
       });
     }
     return origins;
   }
 
-  /** APP-SIZE-1: recorded changes, compiled again and proved one by one. */
-  async #replay(
-    chain: readonly CustomizationPatch[],
-    base: ParsedRelease,
-    parent: ParsedRelease,
-    startAt: number,
-    pins: readonly (AcknowledgementInput | null | undefined)[],
-    origins: readonly ReplayOrigin[],
-    stepProfiles: readonly CompilerSemanticProfileVersion[],
-    prove: (index: number, releaseRoot: string | undefined) => void,
-  ): Promise<SandboxReplay> {
-    return replayInSandbox(
-      this.#sandboxRequest(
-        chain,
-        base,
-        parent,
-        startAt,
-        false,
-        pins,
-        origins,
-        undefined,
-        stepProfiles,
-        false,
-        true,
-      ),
-      this.#steps,
-      this.options.sandbox ?? {},
-      prove,
+  /** The stored design a recorded change was drafted on. */
+  async #authoredOn(
+    context: TrustedRequestContext,
+    row: PatchRecord,
+  ): Promise<Record<string, unknown>> {
+    return authoredOfStored(
+      await this.#desiredState(context, row.parentRevisionId),
     );
   }
 
-  #sandboxRequest(
+  /**
+   * The live design's changes on a new base (`replayOnStoredParents`).
+   */
+  async #replayUpgrade(
+    context: TrustedRequestContext,
+    chain: readonly PatchRecord[],
+    patches: readonly CustomizationPatch[],
+    base: ParsedRelease,
+    source: ParsedRelease,
+    options: UpgradeReplayOptions,
+  ) {
+    return replayOnStoredParents(
+      await this.#origins(context, chain, base.compiled.releaseRoot),
+      (origins) =>
+        this.#compileUpgrade(patches, base, source, origins, options),
+      (index) => this.#authoredOn(context, chain[index]!),
+    );
+  }
+
+  /**
+   * One change on the live release, in the isolated worker. The changes live
+   * before it go along as history: a later one may ask about them, none is
+   * applied again. A company without changes starts from the shipped design
+   * as it is written.
+   */
+  async #compileNext(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+    live: ParsedRelease,
+    change: CustomizationPatch,
+    options: {
+      /** PUBLISH-SET-1: a draft's change-set member sections. */
+      readonly changeSetPreview: boolean;
+      /** A stored draft made again (BOOKING-EDGES-1: `SandboxRequest`). */
+      readonly recorded?: {
+        readonly record: PatchRecord;
+        readonly profile: CompilerSemanticProfileVersion;
+      };
+    },
+  ) {
+    const history = await this.#readPatches(context, state.chain);
+    const baseRoot = await this.#root(context, state.baseReleaseId);
+    const origins = [
+      ...state.chain,
+      ...(options.recorded ? [options.recorded.record] : []),
+    ].map((row) => ({
+      patchId: row.patchId,
+      differentBase: row.baseReleaseRoot !== baseRoot,
+    }));
+    return this.#compile({
+      acknowledgement: this.options.acknowledgement,
+      ...(options.recorded && {
+        recorded: true,
+        stepAcknowledgements: [
+          recordedAcknowledgement(
+            options.recorded.record.compilerAcknowledgement,
+          ),
+        ],
+        stepProfiles: [options.recorded.profile],
+      }),
+      base:
+        history.length === 0 &&
+        live.compiled.releaseRoot === this.#tip.compiled.releaseRoot
+          ? this.options.firstPartyAuthored
+          : 'tip',
+      chain: [...history, change],
+      origins,
+      tip: serializeRelease(live),
+      startAt: history.length,
+      ...(options.changeSetPreview && { changeSetPreview: true }),
+    });
+  }
+
+  /** The live design's changes on a new first-party base, in one compile. */
+  async #compileUpgrade(
     chain: readonly CustomizationPatch[],
     base: ParsedRelease,
-    parent: ParsedRelease,
-    startAt: number,
-    upgrade: boolean,
-    pins: readonly (AcknowledgementInput | null | undefined)[] | undefined,
-    origins: readonly ReplayOrigin[] | undefined,
-    activeRoleKeys: readonly string[] | undefined,
-    stepProfiles: readonly CompilerSemanticProfileVersion[] | undefined,
-    changeSetPreview: boolean,
-    recorded: boolean,
-  ): SandboxRequest {
-    if (pins?.some((pin) => !pin))
-      throw new CustomizationServiceRefusal(
-        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-        'The historical compile has no recorded permission acknowledgement.',
-      );
-    return {
+    source: ParsedRelease,
+    origins: readonly ReplayOrigin[],
+    options: UpgradeReplayOptions,
+  ) {
+    return this.#compile({
       acknowledgement: this.options.acknowledgement,
-      ...(activeRoleKeys && { activeRoleKeys }),
-      ...(pins
-        ? { stepAcknowledgements: pins as readonly AcknowledgementInput[] }
-        : {}),
+      ...(options.activeRoleKeys && { activeRoleKeys: options.activeRoleKeys }),
+      ...(options.recorded && {
+        stepAcknowledgements: [
+          recordedAcknowledgement(options.recorded.acknowledgement),
+        ],
+        stepProfiles: [options.recorded.profile],
+      }),
       base:
         base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
           ? this.options.firstPartyAuthored
@@ -7726,48 +7706,21 @@ export class PostgresCustomizationService {
               ),
             ) as unknown as Record<string, unknown>),
       chain,
-      ...(origins && { origins }),
-      ...(stepProfiles && { stepProfiles }),
-      tip: serializeRelease(parent),
-      startAt,
-      ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
-      ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
-      ...(recorded && { recorded: true }),
-    };
+      origins,
+      tip: serializeRelease(source),
+      startAt: 0,
+      upgradeBaseRoot: base.compiled.releaseRoot,
+    });
   }
 
   async #compile(
-    chain: readonly CustomizationPatch[],
-    base: ParsedRelease = this.#tip,
-    parent: ParsedRelease = base,
-    startAt = 0,
-    upgrade = false,
-    pins?: readonly (AcknowledgementInput | null | undefined)[],
-    origins?: readonly ReplayOrigin[],
-    activeRoleKeys?: readonly string[],
-    stepProfiles?: readonly CompilerSemanticProfileVersion[],
-    /** PUBLISH-SET-1: a draft's change-set member sections. */
-    changeSetPreview = false,
-    /** BOOKING-EDGES-1: `#reproduce` alone says it (`SandboxRequest`). */
-    recorded = false,
+    request: SandboxRequest,
   ): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
   > {
     const response = await compileInSandboxWithStepCache(
-      this.#sandboxRequest(
-        chain,
-        base,
-        parent,
-        startAt,
-        upgrade,
-        pins,
-        origins,
-        activeRoleKeys,
-        stepProfiles,
-        changeSetPreview,
-        recorded,
-      ),
+      request,
       this.#steps,
       this.options.sandbox,
     );
@@ -7790,16 +7743,6 @@ export class PostgresCustomizationService {
         : {}),
       message: response.message,
       status: response.status,
-    });
-  }
-
-  /** ADR-0013's determinism gate: re-applying the chain reproduces it. */
-  #assertReproduced(
-    chain: readonly PatchRecord[],
-    steps: readonly SandboxStep[],
-  ): void {
-    chain.forEach((record, index) => {
-      assertReproducedRoot(record, steps[index]?.release.releaseRoot);
     });
   }
 
@@ -7861,8 +7804,7 @@ export class PostgresCustomizationService {
     if (patch.kind !== 'guardMove' || patch.requires.kind !== 'creditLimit')
       return patch;
     const live = parseNormalizedApplicationPackageJson(
-      (await this.#reproduce(context, active)).candidate
-        .normalizedDefinitionBytes,
+      (await this.#live(context, active)).normalizedDefinitionBytes,
     );
     return withTrustedRequestTransaction(
       this.connection.runtimePool,
@@ -7953,27 +7895,57 @@ export class PostgresCustomizationService {
             patchReleases.map((step) => step.release_id),
           ],
         );
+        // WRITTEN-AT-APPLY-1: nothing recorded is made again to prove it, so
+        // each live release and each change behind it is compared with what
+        // its own approval names.
+        const refuse = (message: string): never => {
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+            message,
+          );
+        };
+        const approved = (
+          step: (typeof lineage)[number],
+          rows: readonly PatchRow[],
+        ): PatchRecord => {
+          const change = approvedChange(
+            rows.map(patchRecord),
+            step.approved_changes ?? [],
+          );
+          return 'problem' in change ? refuse(change.problem) : change;
+        };
+        for (const step of lineage.slice(0, -1))
+          if (step.approved_root !== step.content_hash)
+            refuse(`release ${step.release_id} is not the one approved`);
+        const replayed = upgrade ? lineage.at(-2)! : null;
+        if (
+          upgrade &&
+          canonicalize(upgrade.patchIds as readonly string[]) !==
+            canonicalize(
+              (replayed!.approved_changes ?? []).map(({ patch }) => patch),
+            )
+        )
+          refuse('the changes of the platform upgrade are not those approved');
         const chain = [
           ...(upgrade?.patchIds ?? []).map((id) =>
-            records.rows.find((p) => p.patch_id === id),
-          ),
-          ...patchReleases.map((step) =>
-            records.rows.find(
-              (p) =>
-                (!step.staff_review_patch_id ||
-                  p.patch_id === step.staff_review_patch_id) &&
-                p.resulting_release_id === step.release_id &&
-                p.resulting_revision_id === step.revision_id,
+            approved(
+              replayed!,
+              records.rows.filter((p) => p.patch_id === id),
             ),
           ),
-        ].map((row) => {
-          if (!row)
-            throw new CustomizationServiceRefusal(
-              'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-              'the recorded release has a missing patch',
-            );
-          return patchRecord(row);
-        });
+          ...patchReleases.map((step) =>
+            approved(
+              step,
+              records.rows.filter(
+                (p) =>
+                  (!step.staff_review_patch_id ||
+                    p.patch_id === step.staff_review_patch_id) &&
+                  p.resulting_release_id === step.release_id &&
+                  p.resulting_revision_id === step.revision_id,
+              ),
+            ),
+          ),
+        ];
         return {
           releaseId,
           releaseRoot: lineage[0]!.content_hash,
@@ -8190,19 +8162,25 @@ const PATCH_SELECT = `SELECT patch.assistant_helped, patch.compiler_acknowledgem
    AND release.environment_id = patch.environment_id
    AND release.release_id = patch.resulting_release_id`;
 
-/** The 64 KiB row limit on a recorded patch (migration 0121). */
-/** The proof that a stored change still makes the release it was approved as. */
-function assertReproducedRoot(
-  record: PatchRecord,
-  releaseRoot: string | undefined,
-): void {
-  if (releaseRoot !== record.resultingReleaseRoot)
-    throw new CustomizationServiceRefusal(
-      'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-      `re-applying the recorded patch ${record.patchId} to its base did not reproduce release ${record.resultingReleaseRoot}`,
-    );
+interface UpgradeReplayOptions {
+  readonly activeRoleKeys?: readonly string[];
+  readonly recorded?: {
+    readonly acknowledgement: AcknowledgementInput | null | undefined;
+    readonly profile: CompilerSemanticProfileVersion;
+  };
 }
 
+function recordedAcknowledgement(
+  acknowledgement: AcknowledgementInput | null | undefined,
+): AcknowledgementInput {
+  if (acknowledgement) return acknowledgement;
+  throw new CustomizationServiceRefusal(
+    'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+    'The historical compile has no recorded permission acknowledgement.',
+  );
+}
+
+/** The 64 KiB row limit on a recorded patch (migration 0121). */
 const MAX_RECORDED_PATCH_BYTES = 65_536;
 
 /**

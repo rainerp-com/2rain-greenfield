@@ -284,6 +284,19 @@ test(
             await pool.query(
               'ALTER TABLE platform.customization_patches ENABLE RULE customization_patches_reject_update',
             );
+            // That newer version's approval names the change as it wrote it.
+            await pool.query(
+              'ALTER TABLE platform.release_approvals DISABLE RULE release_approvals_reject_update',
+            );
+            await pool.query(
+              `UPDATE platform.release_approvals
+                  SET approved_changes = jsonb_build_array(jsonb_build_object('patch',$1::text,'digest',$2::text))
+                WHERE approved_changes @> jsonb_build_array(jsonb_build_object('patch',$1::text))`,
+              [patchId, createHash('sha256').update(payload).digest('hex')],
+            );
+            await pool.query(
+              'ALTER TABLE platform.release_approvals ENABLE RULE release_approvals_reject_update',
+            );
           }
           const boot = await openComposedApplicationRuntime(next);
           const opened = await openCustomizeService(next);
