@@ -653,7 +653,8 @@ function applyRefusal(
             : patch.target.kind === 'words' ||
                 patch.target.kind === 'ready' ||
                 patch.target.kind === 'condition' ||
-                patch.target.kind === 'takeBack'
+                patch.target.kind === 'takeBack' ||
+                patch.target.kind === 'moveLines'
               ? []
               : patch.target.sources.flatMap((src) => [
                   src.entity,

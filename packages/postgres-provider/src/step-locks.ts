@@ -91,6 +91,9 @@ export function stepKeyTexts(
   scope: Scope,
   steps: readonly (ListedStep & { readonly company: string })[],
   due: ReturnType<typeof dueAgainOf> = { readings: [], rules: [] },
+  /** LINES-MOVE-1: the type of the record that chosen lines go into, when the
+   * move makes it: its series comes before the rows, as in every create. */
+  opens: string | null = null,
 ): {
   readonly engines: readonly string[];
   readonly sequences: readonly string[];
@@ -101,6 +104,21 @@ export function stepKeyTexts(
   const sequences = new Set<string>();
   let creates = false;
   const at = [scope.tenantId, scope.environmentId];
+  const seriesOf = (types: readonly (string | undefined)[]) => {
+    for (const operation of operations)
+      if (
+        operation.lifecycle === 'active' &&
+        operation.effect.kind === 'createRecordEffect' &&
+        types.includes(operation.effect.entity.targetId)
+      )
+        for (const { sequenceId } of operation.inputContract?.assignedFields ??
+          [])
+          sequences.add([...at, sequenceId].join(':'));
+  };
+  if (opens !== null) {
+    creates = true;
+    seriesOf([opens]);
+  }
   for (const { compiled, reviewed, company } of steps) {
     // SMALL-GAPS-275: a move that gives a number takes its series first too.
     const moves = operations.find(
@@ -149,21 +167,12 @@ export function stepKeyTexts(
     engines.add(
       `northstar.docgen:${JSON.stringify([...at, company, recordId])}`,
     );
-    const made = [
+    seriesOf([
       target.entityId,
       storage.relations.find(
         ({ relationId }) => relationId === target.lines?.toRelationId,
       )?.sourceEntityId,
-    ];
-    for (const operation of operations)
-      if (
-        operation.lifecycle === 'active' &&
-        operation.effect.kind === 'createRecordEffect' &&
-        made.includes(operation.effect.entity.targetId)
-      )
-        for (const { sequenceId } of operation.inputContract?.assignedFields ??
-          [])
-          sequences.add([...at, sequenceId].join(':'));
+    ]);
   }
   return {
     engines: [...engines].sort(),

@@ -112,7 +112,7 @@
     {
       "name": "sh-open-in-database",
       "claim": "The same in the database.",
-      "file": "db/migrations/0358_dates_and_links_closed.sql",
+      "file": "db/migrations/0360_lines_move.sql",
       "original": "      ('guardMove','$.**.nobodyHas'),\n",
       "replacement": "",
       "test": {

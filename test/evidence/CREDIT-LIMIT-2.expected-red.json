@@ -440,8 +440,8 @@
       "name": "credit-limit-line-back-not-asked",
       "claim": "A line that is brought back is asked like one that is added.",
       "file": "packages/postgres-provider/src/credit-limit-kept.ts",
-      "original": "  if (!creating && !written && !back && !gone) return null;",
-      "replacement": "  if (!creating && !written && !gone) return null;",
+      "original": "  if (!creating && !written && !back && !gone && !write.moved) return null;",
+      "replacement": "  if (!creating && !written && !gone && !write.moved) return null;",
       "test": {
         "files": ["test/postgres/credit-limit-agreed.test.ts"]
       },

@@ -1193,6 +1193,12 @@ export function linkableAction(
           problem:
             'Undoing a press cannot be a step: a person reads first what it takes back. Use its own button.',
         };
+      if (kind === 'moveLines')
+        return {
+          kind: null,
+          problem:
+            'Moving lines cannot be a step: a person ticks which ones and where to. Use its own button.',
+        };
       return {
         kind: null,
         problem:

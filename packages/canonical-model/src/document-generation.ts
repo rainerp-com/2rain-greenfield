@@ -11,6 +11,7 @@ import { mayGiveTimeBack } from './billing.js';
 
 import { givesTimeBack } from './document-generation-schema.js';
 import { takeBackProblem, type TakeBackDeclaration } from './press-undo.js';
+import { lineMoveProblem, type LineMoveDeclaration } from './line-move.js';
 import type {
   DocumentGenerationBillableSource,
   DocumentGenerationCalculatedPrice,
@@ -220,6 +221,7 @@ export {
   type DocumentGenerationLineWords,
   type DocumentGenerationMapping,
   type DocumentGenerationTakeBackTarget,
+  type DocumentGenerationMoveLinesTarget,
   type DocumentGenerationTakenLines,
   type DocumentGenerationRelationLines,
   type DocumentGenerationTimeLines,
@@ -953,6 +955,12 @@ export function documentGenerationProblem(
       : takeBackProblem(def, decl as TakeBackDeclaration);
     return problem ?? operationProblem(def, decl, source);
   }
+  if (decl.target.kind === 'moveLines') {
+    const problem = line
+      ? `Move lines from the ${line.label} itself, not from one of its lines.`
+      : lineMoveProblem(def, decl as LineMoveDeclaration);
+    return problem ?? operationProblem(def, decl, source);
+  }
   if (givesTimeBack(decl.target)) {
     const problem = unusedTimeProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
@@ -1393,7 +1401,9 @@ function operationProblem(
   if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')
     return decl.target.kind === 'takeBack'
       ? `${decl.label} calls records off; a person must confirm each press.`
-      : `${decl.label} bills money; a person must confirm each press.`;
+      : decl.target.kind === 'moveLines'
+        ? `${decl.label} moves lines between records; a person must confirm each press.`
+        : `${decl.label} bills money; a person must confirm each press.`;
   if (
     decl.target.kind === 'create' &&
     decl.target.perLinked &&

@@ -38,6 +38,7 @@
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import type { LineHoldsBefore } from '../../runtime/src/semantic-operation-gateway.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import {
@@ -718,6 +719,167 @@ async function lowerHold(
     hold.id,
     fulfillmentDecimal(quantity),
     hold.unit,
+  );
+}
+
+/**
+ * LINES-MOVE-1: the live holds of a line that goes to another record go with
+ * it, each on its own row: the same item, place and quantity, so nothing is
+ * freed or held for a moment in between, and the sum of what is held stays.
+ *
+ * Where the record it comes into does not hold for its lines, a hold that an
+ * action placed goes on as one that the save of its line made: it follows its
+ * line, and nothing else of that record begins to hold for it. On the way back
+ * (`holds`) a hold has the reason it had, and what the move itself added is let
+ * go, unless the record it comes back to holds for its lines now. Returns what
+ * was let go.
+ */
+export async function holdsFollowLine(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  scope: Scope,
+  company: string,
+  line: { readonly entityId: string; readonly recordId: string },
+  {
+    from,
+    to,
+    holds,
+  }: {
+    readonly from: string;
+    readonly to: string;
+    readonly holds?: LineHoldsBefore | undefined;
+  },
+): Promise<FreedStock[]> {
+  const cols = holdColumns(target);
+  if (!cols) return [];
+  const mine = (await liveHolds(client, cols, scope, company, from)).filter(
+    (hold) => hold.line === line.recordId,
+  );
+  if (!mine.length) return [];
+  const stands = await holdsForLinesOf(
+    client,
+    target,
+    catalog,
+    line.entityId,
+    scope,
+    company,
+    to,
+  );
+  const freed: FreedStock[] = [];
+  for (const hold of mine) {
+    if (
+      !stands &&
+      holds?.added.includes(hold.id) &&
+      hold.state === cols.active
+    ) {
+      await releaseHold(
+        client,
+        cols,
+        scope,
+        company,
+        hold,
+        'Released when the move of its line was taken back',
+      );
+      freed.push(hold);
+      continue;
+    }
+    const was = holds?.before.find((one) => one.id === hold.id);
+    const reason = was ? was.reason : hold.reason;
+    const moved = await client.query(
+      `UPDATE ${cols.table}
+          SET ${cols.record} = $6, ${cols.reason} = $7, revision = revision + 1
+        WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+          AND record_id = $4 AND ${cols.record} = $5`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        company,
+        hold.id,
+        from,
+        to,
+        !stands && placedByMove({ reason }) ? SAVED : reason,
+      ],
+    );
+    if (moved.rowCount !== 1)
+      throw new Error('line-stock hold changed while its line was moved');
+  }
+  return freed;
+}
+
+/** LINES-MOVE-1: whether this record holds for lines of this type as they are
+ * saved (`holdsForSavedLines`). */
+export async function holdsForLinesOf(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  lineEntityId: string,
+  scope: Scope,
+  company: string,
+  hostId: string,
+): Promise<boolean> {
+  for (const { binding } of holdingBindings(catalog))
+    if (
+      binding.host.lineEntity === lineEntityId &&
+      (await holdsForSavedLines(
+        client,
+        target,
+        catalog,
+        binding,
+        scope,
+        company,
+        hostId,
+      ))
+    )
+      return true;
+  return false;
+}
+
+/** LINES-MOVE-1: the lines that move and take stock, as the hold reads them,
+ * each with the Take that serves it. */
+export async function stockOfLines(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  company: string,
+  lineIds: readonly string[],
+): Promise<
+  readonly {
+    readonly take: string;
+    readonly binding: LineStockBinding;
+    readonly lines: readonly HoldLine[];
+  }[]
+> {
+  const storage = new LineStockStorage(target);
+  const found = [];
+  for (const { operationId, binding } of lineStockBindings(catalog))
+    found.push({
+      take: operationId,
+      binding,
+      lines: await readLinesOf(client, target, storage, binding, company, {
+        lineIds,
+      }),
+    });
+  return found;
+}
+
+/** Their stock keys, held or not, at the place they take it from: before the
+ * rows, as a receipt and a slip take them. */
+export async function lockStockOfLines(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  scope: Scope,
+  company: string,
+  lineIds: readonly string[],
+): Promise<void> {
+  await lockIdentities(
+    client,
+    scope,
+    company,
+    (await stockOfLines(client, target, catalog, company, lineIds)).flatMap(
+      ({ lines }) => lines,
+    ),
   );
 }
 

@@ -38,6 +38,8 @@ import {
   type RegisteredCapabilityOperationExecutor,
   type SemanticOperationExecutionRequest,
   type TakeBackHost,
+  type LineMoveHost,
+  type LineMovePlan,
   type PressUndoPlan,
   type TaskStepPreview,
   type TaskStepPreviewRequest,
@@ -96,6 +98,14 @@ import {
   TAKE_BACK_READ,
 } from '../../canonical-model/src/press-undo.js';
 import { withRecordWrite } from './record-writer-transaction.js';
+import { isLineMove } from '../../canonical-model/src/line-move.js';
+import { whileLineMoves } from './line-moving.js';
+import {
+  lineMoveChoice,
+  planLineMove,
+  previewLineMove,
+  recordLineMove,
+} from './lines-moved.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §3 "Record
@@ -270,6 +280,16 @@ function docgenExecutor(
   };
   /** What the gateway has done, for the receipt written under that plan. */
   const undone = new AsyncLocalStorage<PressUndoPlan>();
+  /** LINES-MOVE-1: the same for one `moveLines` generation. */
+  const moveOf = (operationId: string) => {
+    const generation = generations.find((g) => g.operationId === operationId);
+    if (!generation || !isLineMove(generation)) throw unbound();
+    return { ctx, storage, generation };
+  };
+  const moved = new AsyncLocalStorage<{
+    readonly plan: LineMovePlan;
+    readonly to: string;
+  }>();
 
   return {
     capabilityId: DOCGEN_CAPABILITY,
@@ -278,6 +298,59 @@ function docgenExecutor(
         planTakeBack(undoOf(request.definition.operationId), request),
       record: (plan, run) => undone.run(plan, run),
     } satisfies TakeBackHost),
+    lineMove: Object.freeze({
+      plan: async (request) => {
+        const choice = lineMoveChoice(request.input);
+        if (!choice)
+          throw Object.assign(
+            new Error(
+              'Tick the lines and choose where they go. Nothing was moved.',
+            ),
+            { code: 'SEMANTIC_OPERATION_INPUT_INVALID' },
+          );
+        return planLineMove(
+          moveOf(request.definition.operationId),
+          request,
+          choice,
+        );
+      },
+      moving: (deed, all, run) =>
+        whileLineMoves(
+          {
+            entityId: deed.entityId,
+            recordId: deed.recordId,
+            relationId: deed.relationId,
+            from: deed.from,
+            to: deed.to,
+            holds: deed.holds,
+            all,
+          },
+          run,
+        ),
+      revisionOf: async (request, recordId) => {
+        const source = entityOf(
+          moveOf(request.definition.operationId).generation.sourceEntityId,
+        );
+        const { rows } = await withRecordWrite(
+          ctx.pool,
+          request.context,
+          (client) =>
+            withModuleRuntimeRole(client, () =>
+              client.query<{ revision: string }>(
+                `SELECT revision::text AS revision FROM ${fulfillmentTable(source)}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+                [
+                  request.context.tenantId,
+                  request.context.environmentId,
+                  recordId,
+                ],
+              ),
+            ),
+        );
+        return Number(rows[0]?.revision);
+      },
+      record: (plan, to, run) => moved.run({ plan, to }, run),
+    } satisfies LineMoveHost),
     // RETURN-CREDIT-1: the drafts a person confirms, read first. Other
     // buttons say nothing here, as before.
     async previewTaskStep(request) {
@@ -287,6 +360,8 @@ function docgenExecutor(
       );
       if (isTakeBack(generation))
         return previewTakeBack({ ctx, storage, generation }, request);
+      if (isLineMove(generation))
+        return previewLineMove({ ctx, storage, generation }, request);
       if (generation.target.kind === 'create' && generation.target.perLinked)
         return previewLinked(ctx, storage, generation, request, unbound);
       if (
@@ -332,6 +407,7 @@ function docgenExecutor(
         throw unbound();
       if (
         !isTakeBack(generation) &&
+        !isLineMove(generation) &&
         ['arguments', TAKE_BACK_READ].some((key) => Object.hasOwn(i, key))
       )
         throw unbound();
@@ -346,8 +422,15 @@ function docgenExecutor(
             await withModuleRuntimeRole(client, () =>
               client.query<{ company: string }>(
                 `SELECT ${identifier(source.legalEntity!.column)}::text AS company FROM ${fulfillmentTable(source)}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
-                [r.context.tenantId, r.context.environmentId, recordId],
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND (archived_at IS NULL OR $4::boolean)`,
+                [
+                  r.context.tenantId,
+                  r.context.environmentId,
+                  recordId,
+                  // LINES-MOVE-1: taken back from the page of the record that
+                  // the move made, which this very press has just archived.
+                  moved.getStore()?.plan.retire?.recordId === recordId,
+                ],
               ),
             )
           ).rows[0]?.company,
@@ -454,6 +537,13 @@ function docgenExecutor(
           r,
           { view: r.view, company, recordId: sourceId },
           undone.getStore(),
+        );
+      if (isLineMove(generation))
+        return recordLineMove(
+          { ctx, storage, generation },
+          r,
+          { view: r.view, context: r.context, company, recordId: sourceId },
+          moved.getStore(),
         );
       const target = generation.target as DocumentGenerationCreateTarget;
       const source = entityOf(generation.sourceEntityId);

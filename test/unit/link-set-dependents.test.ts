@@ -313,6 +313,9 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     // MAKE-STOCK-1: the lines the one own line is made on.
     'documentGenerations[].target.ownLine.toRelationId',
     'documentGenerations[].target.perLine.relationId',
+    // LINES-MOVE-1: the line tables a move takes from and gives to.
+    'documentGenerations[].target.linesRelationId',
+    'documentGenerations[].target.along[].relationId',
     'operations[].generationTarget.lines.relation',
     'operations[].opens.links[].relationId',
     'operations[].opens.lines.fromRelationId',

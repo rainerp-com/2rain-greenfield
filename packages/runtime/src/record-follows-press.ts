@@ -104,6 +104,12 @@ export interface FollowHost<V> {
         readonly idempotencyKey: string;
         readonly record: FollowRecord;
       }[];
+      /** LINES-MOVE-1: lines that go to another record: the stock they ask for,
+       * held or not, is locked before any row. */
+      readonly moves?: readonly FollowRecord[];
+      /** And the type of the record made for them: its number is taken before
+       * any row. */
+      readonly opens?: string | undefined;
     },
   ): Promise<'new' | 'done'>;
   /** The first records these records are, or are above of. */

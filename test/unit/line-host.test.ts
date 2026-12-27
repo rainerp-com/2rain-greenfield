@@ -30,6 +30,7 @@ import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/re
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/linked-names.js';
+import { LINE_MOVE_SURFACE_READER } from '../../packages/canonical-model/src/line-move.js';
 import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
 import {
   HELD_PRICE_OPERATION_READER,
@@ -382,6 +383,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINKED_NAME_SURFACE_READER,
     // PRICE-LIST-ANY-1, in the family of operations.
     PRICED_START_OPERATION_READER,
+    // LINES-MOVE-1, in the family of pages.
+    LINE_MOVE_SURFACE_READER,
     START_PLACES_OPERATION_READER,
     BOOKING_KIND_OPERATION_READER,
     // LINK-SET-LATER S3, in the family of operations.

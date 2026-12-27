@@ -603,6 +603,7 @@ export const reachabilityProducers = [
     'test/unit/link-start.test.ts',
     'test/unit/lock-order.test.ts',
     'test/unit/when-then-design.test.ts',
+    'test/unit/line-move.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

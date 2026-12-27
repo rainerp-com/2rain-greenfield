@@ -93,6 +93,11 @@ import {
   isTakeBack,
   TAKE_BACK_SURFACE_READER,
 } from '../../canonical-model/src/press-undo.js';
+import {
+  boundLineMoves,
+  isLineMove,
+  LINE_MOVE_SURFACE_READER,
+} from '../../canonical-model/src/line-move.js';
 import { CORRECTED_TIME_SURFACE_READER } from '../../canonical-model/src/clock-stages.js';
 import { BILLING_UNUSED_TIME_SURFACE_READER } from '../../canonical-model/src/billing.js';
 import { declaresLineWords } from '../../canonical-model/src/line-words.js';
@@ -1388,9 +1393,12 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: boundTakeBacks(
+      documentGenerations: boundLineMoves(
         verificationPackageRevision,
-        namedDrafts(verificationPackageRevision, generations),
+        boundTakeBacks(
+          verificationPackageRevision,
+          namedDrafts(verificationPackageRevision, generations),
+        ),
       ),
     };
     surface.requiredRuntimeCapability = {
@@ -1488,6 +1496,10 @@ export function lowerBaseProjectionPayloads(
         // START-UNDO-1: a runtime without it would not know what it undoes.
         generations.some(isTakeBack)
           ? TAKE_BACK_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // LINES-MOVE-1: a runtime without it would not know what moves.
+        generations.some(isLineMove)
+          ? LINE_MOVE_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.

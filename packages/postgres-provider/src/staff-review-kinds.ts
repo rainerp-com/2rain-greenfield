@@ -239,6 +239,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=takeBack',
       // FACTS-OF-DATES-1: when a button is there.
       'kind=condition',
+      // LINES-MOVE-1: lines, their hours and held stock on another record.
+      'kind=moveLines',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     addValidation: ['whenThen'],
@@ -428,6 +430,8 @@ const onNoForm = (change: unknown): boolean => {
             'kind=takeBack',
             // FACTS-OF-DATES-1: when a button is there.
             'kind=condition',
+            // LINES-MOVE-1: lines on another record.
+            'kind=moveLines',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

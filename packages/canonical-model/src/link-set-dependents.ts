@@ -253,6 +253,21 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'read when the button is pressed: which records name this one now (MANY-MAKERS-1)',
   },
+  // LINES-MOVE-1: the line tables whose lines go, and what is asked of a link.
+  'documentGenerations[].target.linesRelationId': {
+    class: 'never',
+    reason: 'the line structure a move takes from and gives to (line-move.ts)',
+  },
+  'documentGenerations[].target.along[].relationId': {
+    class: 'never',
+    reason:
+      'the line structure that goes along with a moved line (line-move.ts)',
+  },
+  'documentGenerations[].target.along[].byRelationId': {
+    class: 'emit',
+    reason:
+      'read when the button is pressed: which lines belong to a moved one (lines-moved.ts)',
+  },
   'operations[].generationTarget.lines.relation': {
     class: 'never',
     reason: 'the line table a module admits a Raise to write (X5-DOCGEN-3b)',
