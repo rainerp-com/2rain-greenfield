@@ -1,0 +1,268 @@
+/**
+ * CODE-FLOW-1 on PostgreSQL: one company with both made-up trades, a workflow
+ * made live through Customize as any is, the worker with a clock of its own,
+ * and the people who answer what it proposes.
+ */
+import assert from 'node:assert/strict';
+import type { Pool, PoolClient, PoolConfig } from 'pg';
+
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+} from '../../apps/api/src/composition-root.js';
+import {
+  provisionLocalDemoAuthorization,
+  rolePool,
+  trustedContext,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
+import type { WorkflowAnswers } from '../../packages/postgres-provider/src/workflow-answers.js';
+import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
+import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
+import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
+import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { worldOver } from '../agent/agent-world.js';
+import { entity, flowRelease } from './workflow-flow-world.js';
+
+export interface FlowMade {
+  readonly workflowId: string;
+  readonly trigger: unknown;
+  readonly grants: {
+    readonly operations: readonly string[];
+    readonly queries: readonly string[];
+    readonly proposes?: readonly string[];
+  };
+  readonly body: string;
+  readonly fixtures: readonly unknown[];
+}
+export type Actor = 'manager' | 'buyer';
+
+export async function flowDesk(
+  connection: PoolConfig,
+  pool: Pool,
+  tenantSlug: string,
+  types: readonly string[],
+) {
+  const { user, host, port, database } = connection;
+  const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
+  const installed = {
+    compiledApplication: flowRelease().compiled as never,
+    databaseUrl,
+    tenantSlug,
+  };
+  const runtime = await openComposedApplicationRuntime(installed);
+  const customization = await openCustomizeService(installed);
+  const worker = rolePool(databaseUrl, 'north_star_workflow_worker', 3);
+  const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 6);
+  const { tenantId, environmentId } = runtime.identity;
+  const scope = { tenant_id: tenantId, environment_id: environmentId };
+  const world = worldOver(runtime, String(database), databaseUrl, tenantSlug);
+  const service = customization.service;
+  const approver = async () =>
+    trustedContext({
+      tenantId,
+      environmentId,
+      principalId: (
+        await pool.query<{ id: string }>(
+          'SELECT approving_human_id AS id FROM platform.release_approvals WHERE tenant_id=$1 AND approving_human_id IS NOT NULL LIMIT 1',
+          [tenantId],
+        )
+      ).rows[0]!.id,
+    });
+  // The robot and its approver may read these types and make a probe.
+  const bindings = types.flatMap((type) =>
+    ['create', 'read'].map((action) => ({
+      action,
+      permissionId: `northstar.app:permission.custom_${type}_${action}`,
+      resourceId: entity(type),
+    })),
+  );
+  const gateway = new PostgresWorkflowGateway(
+    runtimePool,
+    INVENTORY_WRITE_INVARIANTS,
+  );
+
+  /** Saved, verified, approved and made live. Returns what was read. */
+  const automate = async (made: FlowMade) => {
+    const operator = await approver();
+    await provisionLocalDemoAuthorization(
+      pool,
+      operator,
+      bindings,
+      'flow-approver',
+    );
+    await provisionLocalDemoAuthorization(
+      pool,
+      {
+        tenantId,
+        environmentId,
+        principalId: workflowAutomationPrincipal(
+          tenantId,
+          environmentId,
+          made.workflowId,
+        ),
+      },
+      bindings,
+      `flow-${made.workflowId}`,
+    );
+    const sdk = generateWorkflowSdk(
+      await gateway.loadView(operator),
+      made.grants,
+      undefined,
+      undefined,
+      made.trigger as never,
+    );
+    const bodyDigest = await withTrustedRequestTransaction(
+      runtimePool,
+      operator,
+      (client) =>
+        storeWorkflowBundle(client, operator, {
+          body: made.body,
+          executable: compileWorkflowBody(made.body, sdk).executable,
+          authoredBy: operator.principalId,
+          fixtures: made.fixtures as never,
+        }),
+    );
+    const draft = await service.draft(
+      {
+        kind: 'saveWorkflow',
+        workflow: {
+          schemaVersion: 'v6',
+          workflowId: made.workflowId,
+          trigger: made.trigger,
+          bodyDigest,
+          grants: made.grants,
+        },
+      } as never,
+      'conversationalAi',
+    );
+    assert.ok(draft.status === 'drafted', JSON.stringify(draft).slice(0, 3000));
+    await service.approve(draft.patchId, draft.workflowReviewDigest);
+    const live = await service.activate(draft.patchId);
+    assert.equal(live.status, 'activated', JSON.stringify(live));
+    return draft;
+  };
+
+  let now = new Date();
+  const consumer = new PostgresWorkflowConsumer(worker);
+  const execution = new PostgresWorkflowExecution(
+    worker,
+    runtimePool,
+    gateway,
+    undefined,
+    () => now,
+  );
+  /** Passes of the worker until nothing is left to do. */
+  const work = async () => {
+    await consumer.claim(scope);
+    for (let pass = 0; pass < 24; pass += 1) {
+      await execution.tick(scope);
+      const { rows } = await pool.query(
+        "SELECT 1 FROM platform.workflow_runs WHERE tenant_id=$1 AND status='RUNNABLE' LIMIT 1",
+        [tenantId],
+      );
+      if (!rows.length) return;
+    }
+    assert.fail('the worker never came to rest');
+  };
+
+  /** One request of a signed-in person of the demo. */
+  const as = <T>(
+    actor: Actor,
+    act: (answers: WorkflowAnswers, view: RequestRuntimeView) => Promise<T>,
+  ): Promise<T> =>
+    runtime.entry.run(
+      { headers: { cookie: `northstar-demo-actor=${actor}` } },
+      (view) => act(runtime.workflowAnswers, view),
+    );
+
+  return {
+    world,
+    pool,
+    runtimePool,
+    worker,
+    scope,
+    tenantId,
+    environmentId,
+    service,
+    execution,
+    automate,
+    work,
+    as,
+    /** As whoever approved the release: the one who may stop a run. */
+    async stopAsApprover(runId: string) {
+      return withTrustedRequestTransaction(
+        runtimePool,
+        await approver(),
+        async (client) =>
+          (
+            await client.query<{ stopped: boolean }>(
+              'SELECT platform.workflow_stop_run($1) AS stopped',
+              [runId],
+            )
+          ).rows[0]!.stopped,
+        'read committed',
+      );
+    },
+    /** One transaction on the application's own login, for the walls. */
+    async asDatabase<T>(
+      who: Actor | 'robot',
+      act: (client: PoolClient) => Promise<T>,
+    ): Promise<T> {
+      const principalId =
+        who === 'robot'
+          ? (
+              await pool.query<{ id: string }>(
+                'SELECT automation_principal_id AS id FROM platform.workflow_definitions WHERE tenant_id=$1 LIMIT 1',
+                [tenantId],
+              )
+            ).rows[0]!.id
+          : await runtime.entry.run(
+              { headers: { cookie: `northstar-demo-actor=${who}` } },
+              async (view) => view.principalId,
+            );
+      return withTrustedRequestTransaction(
+        runtimePool,
+        await trustedContext({ tenantId, environmentId, principalId }),
+        act,
+        'read committed',
+      );
+    },
+    /** The worker's own clock, moved on. */
+    later(milliseconds: number) {
+      now = new Date(now.getTime() + milliseconds);
+    },
+    /** The runs a record started, with what each call gave. */
+    async runs(recordId: string) {
+      const { rows } = await pool.query<{
+        run_id: string;
+        status: string;
+        reason: string | null;
+        journal: { call: Record<string, unknown>; result: unknown }[];
+      }>(
+        `SELECT r.run_id, r.status, r.reason, coalesce((SELECT jsonb_agg(jsonb_build_object(
+                  'call',convert_from(q.canonical_bytes,'UTF8')::jsonb,'result',convert_from(a.canonical_bytes,'UTF8')::jsonb) ORDER BY q.cursor)
+                FROM platform.workflow_journal q JOIN platform.workflow_journal a USING (tenant_id,environment_id,run_id,cursor)
+               WHERE q.run_id=r.run_id AND q.kind='REQUEST' AND a.kind='RESULT'),'[]'::jsonb) AS journal
+           FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
+          WHERE r.tenant_id=$1 AND (SELECT s.trigger_record_id FROM platform.record_creation_occurrences o,
+                  LATERAL (SELECT o.record_id AS trigger_record_id) s
+                 WHERE o.occurrence_id=i.creation_occurrence_id)=$2::uuid
+          ORDER BY r.created_at`,
+        [tenantId, recordId],
+      );
+      return rows;
+    },
+    async close() {
+      await Promise.all([worker.end(), runtimePool.end()]);
+      await customization.close();
+      await runtime.close();
+    },
+  };
+}
+export type FlowDesk = Awaited<ReturnType<typeof flowDesk>>;

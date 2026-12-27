@@ -208,11 +208,11 @@ export function generateWorkflowSdk(
   const declarations = `
     type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
     ${workflowEventDeclaration(trigger)}
-    type RecordResult = Readonly<{ recordId: string; revision: number; values: Readonly<Record<string, Json>> }>;${flows ? flowDeclarations([...readable].sort()) : ''}
+    type RecordResult = Readonly<{ recordId: string; revision: number; values: Readonly<Record<string, Json>>${flows ? '; /** The linked records asked for in relationTargets, by relation ID. */ relationLabels?: Readonly<Record<string, Readonly<{ recordId: string | null; label: string | null }>>>' : ''} }>;${flows ? flowDeclarations([...readable].sort()) : ''}
     interface WorkflowSdk {
       now(): string;
       ${version === LEGACY_WORKFLOW_SDK_VERSION ? "sleep(milliseconds: number): void;\n      waitForEvent(type: ReceiptEvent['type'], timeoutMs: number): ReceiptEvent | null;" : '/** Maximum 90 days (7776000000 ms). */\n      sleep(milliseconds: number): void;'}
-      ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...queries.values()].map(queryDeclaration).join('\n')}
+      ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...queries.values()].map((one) => queryDeclaration(one, flows)).join('\n')}
       ${[...operations.values()].map(operationDeclaration).join('\n')}
     ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}}
   `;
@@ -268,7 +268,7 @@ export function generateWorkflowSdk(
           if (kind === 'query') {
             const query = queries.get(id);
             if (!query) throw new Error(`Workflow query grant refused: ${id}`);
-            assertQueryInput(query, argumentsValue);
+            assertQueryInput(query, argumentsValue, flows);
           } else {
             const operation = operations.get(id);
             if (!operation || operation.tier !== 'o0')
@@ -356,7 +356,88 @@ export function generateWorkflowSdk(
   });
 }
 
-function queryDeclaration(query: RegisteredSemanticQueryDefinition): string {
+/**
+ * CODE-FLOW-1: the record type an act is on, by the read of its own operation:
+ * the one place that says it for every kind of act. Null: the view has no such
+ * act, or no read of one record for it.
+ */
+export function actedType(
+  view: RequestRuntimeView,
+  operationId: string,
+): string | null {
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((entry) => entry.operationId === operationId);
+  const read =
+    operation &&
+    registeredSemanticQueryFromPinnedView(view, operation.readBackQueryId);
+  return read?.queryType === 'get' ? read.sourceEntityId : null;
+}
+
+/** The granted read of ONE record of a type, asked for one company; null where
+ * none is granted: then nothing is told of such a record, not even a change. */
+export function grantedRecordRead(
+  view: RequestRuntimeView,
+  grants: WorkflowGrants,
+  recordTypeId: string,
+  recordId: string,
+  companyId: string,
+): Extract<WorkflowCall, { kind: 'query' | 'operation' }> | null {
+  for (const id of grants.queries) {
+    const query = registeredSemanticQueryFromPinnedView(view, id);
+    const scope = query?.legalEntityScope;
+    if (
+      query?.queryType === 'get' &&
+      query.sourceEntityId === recordTypeId &&
+      scope
+    )
+      return {
+        kind: 'query',
+        id,
+        input: {
+          recordId,
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? companyId : [companyId],
+        },
+      };
+  }
+  return null;
+}
+
+/** The records the finished reads of a run gave, each as it was read last. */
+export function recordsRead(
+  view: RequestRuntimeView,
+  finished: readonly { readonly call: unknown; readonly result: unknown }[],
+): readonly {
+  readonly recordTypeId: string;
+  readonly recordId: string;
+  readonly revision: number;
+}[] {
+  const seen = new Map<
+    string,
+    { recordTypeId: string; recordId: string; revision: number }
+  >();
+  for (const { call, result } of finished) {
+    if (!isRecord(call) || call.kind !== 'query' || !isRecord(result)) continue;
+    const query = registeredSemanticQueryFromPinnedView(view, String(call.id));
+    if (query?.queryType !== 'get' || !Array.isArray(result.records)) continue;
+    for (const { recordId, revision } of result.records as readonly {
+      readonly recordId: string;
+      readonly revision: number;
+    }[])
+      seen.set(`${query.sourceEntityId} ${recordId}`, {
+        recordTypeId: query.sourceEntityId,
+        recordId,
+        revision,
+      });
+  }
+  return [...seen.values()];
+}
+
+function queryDeclaration(
+  query: RegisteredSemanticQueryDefinition,
+  flows: boolean,
+): string {
   const keys = (query.parameters ?? []).map(
     ({ parameterId, parameterType }) => {
       let type = scalarType(parameterType.kind);
@@ -380,6 +461,9 @@ function queryDeclaration(query: RegisteredSemanticQueryDefinition): string {
     },
   );
   if (query.queryType === 'get') keys.push('recordId: string');
+  // CODE-FLOW-1: up to four links of the record, answered as `relationLabels`.
+  if (query.queryType === 'get' && flows)
+    keys.push('relationTargets?: readonly string[]');
   if (query.queryType === 'search' || query.queryType === 'resolve')
     keys.push('text: string');
   const result =
@@ -569,10 +653,14 @@ function assertProposedInput(
 function assertQueryInput(
   query: RegisteredSemanticQueryDefinition,
   input: Record<string, ImmutableJsonValue>,
+  flows: boolean,
 ): void {
   const keys = (query.parameters ?? []).map(({ parameterId }) => parameterId);
   if (query.queryType === 'get') {
     keys.push('recordId');
+    // Which links and how many is the gateway's own to refuse.
+    if (flows && Array.isArray(input.relationTargets))
+      keys.push('relationTargets');
     requiredUuid(input.recordId, 'recordId');
   }
   if (query.queryType === 'search' || query.queryType === 'resolve') {

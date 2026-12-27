@@ -54,6 +54,7 @@ import { tellingApprovedAmount } from './approved-amount.js';
 import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
+import { createWorkflowAnswers } from './workflow-answers.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
   createOpenAccountsGateway,
@@ -924,7 +925,15 @@ export function composeServingGateways(
     mediation: operationMediation,
     release: async (releaseId) => (await servingFor(releaseId)).openItems(),
   });
+  // CODE-FLOW-1: a person answers what a company's own workflow proposes.
+  const workflowAnswers = createWorkflowAnswers({
+    pool: runtimePool,
+    operations: operationGateway,
+    mediation: operationMediation,
+    queries: queryGateway,
+  });
   return {
+    workflowAnswers,
     companyCivilDays,
     policy,
     timeClock,

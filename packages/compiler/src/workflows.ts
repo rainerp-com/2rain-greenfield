@@ -71,13 +71,34 @@ export const PROPOSABLE_EFFECTS: ReadonlySet<string> = new Set([
  * transaction with the mark that it is done (`linkableAction`'s kinds). */
 const PROPOSABLE_ACTIONS: ReadonlySet<string> = new Set<StepActionKind>([
   'makeRecord',
-  'makeSlip',
-  'billLines',
-  'billTime',
-  'takeStock',
-  'issueBill',
   'setField',
 ]);
+
+/** The moves that also do steps: their own, or a company rule's. */
+const stepsOfMoves = (revision: unknown): ReadonlySet<string> => {
+  const { stateMachines = [], logicBlocks = [] } = revision as {
+    readonly stateMachines?: readonly CatalogEntry[];
+    readonly logicBlocks?: readonly {
+      readonly uses?: readonly {
+        readonly proposes?: { readonly transitionId: string };
+      }[];
+    }[];
+  };
+  return new Set([
+    ...stateMachines.flatMap((machine) =>
+      (machine.transitions as readonly CatalogEntry[]).flatMap((move) =>
+        (move.linkedSteps as readonly unknown[] | undefined)?.length
+          ? [String(move.transitionId)]
+          : [],
+      ),
+    ),
+    ...logicBlocks.flatMap(({ uses }) =>
+      (uses ?? []).flatMap(({ proposes }) =>
+        proposes ? [proposes.transitionId] : [],
+      ),
+    ),
+  ]);
+};
 
 /**
  * CODE-FLOW-1: why an act cannot be a prepared press, or null. The list is
@@ -115,6 +136,11 @@ export function proposalProblem(
   );
   if (approved || operation.changeApproval !== undefined)
     return `${act} needs an approval of its own, so a workflow cannot propose it: a person asks for it on the record.`;
+  if (
+    stepsOfMoves(revision).has(operation.effect.transition?.targetId ?? '') ||
+    operation.opens !== undefined
+  )
+    return `A workflow cannot propose ${act} yet: it also does other steps, and those are read on the record's own page. A person presses it there.`;
   if (operation.effect.kind !== 'registeredCapabilityEffect')
     return PROPOSABLE_EFFECTS.has(operation.effect.kind)
       ? null

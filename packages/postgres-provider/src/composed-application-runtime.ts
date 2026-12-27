@@ -9,6 +9,7 @@ import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
 import { paymentRun } from './payment-run.js';
+import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
@@ -366,6 +367,8 @@ export interface ComposedApplicationRuntime {
   /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
   readonly lineCostMoves: LineCostMoveGateway;
   readonly linkChanges: LinkChangeGateway;
+  /** CODE-FLOW-1. */
+  readonly workflowAnswers: WorkflowAnswers;
   readonly recordNumbers: RecordNumberingGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
@@ -695,6 +698,7 @@ export async function createComposedApplicationRuntime(
       recordMerges,
       lineCostMoves,
       linkChanges,
+      workflowAnswers,
       recordNumbers,
     } = composeServingGateways(
       runtimePool,
@@ -764,6 +768,7 @@ export async function createComposedApplicationRuntime(
       recordMerges,
       lineCostMoves,
       linkChanges,
+      workflowAnswers,
       recordNumbers,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),

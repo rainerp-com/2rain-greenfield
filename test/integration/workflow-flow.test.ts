@@ -501,6 +501,7 @@ test('a design with an act that cannot be a prepared press is refused, and says 
       entity: entity('probe'),
       backLink: relation('probe_quillon'),
       header: [{ from: field('quillon_name'), to: field('probe_name') }],
+      repeat: 'eachPress',
     },
   };
   assert.match(
