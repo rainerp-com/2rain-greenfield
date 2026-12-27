@@ -3,12 +3,12 @@ import {
   wallDay,
   wallTime,
   type TimeEntryRowView,
-} from '../time-clock.js';
+} from '../../../../packages/runtime/src/time-words.js';
 import {
   TIME_VERSION_WORDS,
   timeSpanWords,
   type CorrectedEntryView,
-} from '../time-correction.js';
+} from '../../../../packages/runtime/src/time-words.js';
 import {
   CORRECTED_COLUMNS,
   CORRECTED_SOURCE,
@@ -25,9 +25,8 @@ const at = (instant: string, zone: string | null) =>
  * read. The hours are told to who may read time, with or without its cost. */
 export function timeAnswers(
   entries: readonly TimeEntryRowView[] | null,
-  /** CLOCK-FIX-1: the page where an entry is put right, and what was. */
+  /** CLOCK-FIX-1: what was put right. */
   put: {
-    readonly correct?: Readonly<Record<string, string>>;
     readonly corrected?: readonly CorrectedEntryView[];
   } = {},
 ): readonly RecordPartAnswer[] {
@@ -56,17 +55,7 @@ export function timeAnswers(
             one.marks.join(' · '),
             one.note ?? '',
           ]),
-          ...(put.correct && {
-            ways: [
-              {
-                label: 'Correct',
-                about: `Correct the time of ${one.personName}, ${one.workDay}`,
-                opens: {
-                  address: { ...put.correct, correctTime: one.entryId },
-                },
-              },
-            ],
-          }),
+          called: `${one.personName}, ${one.workDay}`,
         };
       }),
       say: entries.length ? [] : ['No time recorded yet.'],

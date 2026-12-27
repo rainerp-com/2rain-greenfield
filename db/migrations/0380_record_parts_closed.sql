@@ -1,5 +1,5 @@
 -- RECORD-PARTS-1: a part of a record page that an engine fills stays closed to a member of
--- staff who signs in, until its own review. staff_member_closed_part is 0378's text, three
+-- staff who signs in, until its own review. staff_member_closed_part is 0379's text, three
 -- lines more. STAFF_PARTS_CLOSED in staff-review-kinds.ts holds the same. No table, no grant
 -- and no other function changes.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
@@ -12,6 +12,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
       ('addLink','$.**.recipientScope'),
       ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      -- BUTTON-ACTS-1: a button that starts an engine's action.
+      ('addPopupActionRevision','$.**.kind ? (@ == "engineAction")'),
       ('declareDocumentGeneration','$.**.taxCode'),
       ('declareDocumentGeneration','$.**.perLinked'),
       ('declareDocumentGeneration','$.**.share'),

@@ -2,6 +2,7 @@ import type {
   LinePutBackAsk,
   LinePutBackChoice,
 } from '../../../packages/runtime/src/line-put-back.js';
+import { stepButton, type StepButtonShown } from './step-button.js';
 import {
   partShows,
   NOTICES_MEMBER,
@@ -184,29 +185,9 @@ import {
   type RecordMergeStanding,
 } from './record-merge.js';
 import {
-  LINE_MOVE_REFUSALS,
-  lineMoveEffects,
-  lineMoveHref,
-  type LineMoveAnswer,
-  type LineMoveAsk,
-} from './line-cost-move.js';
-import {
   calledByNumber,
   labelOrName,
 } from '../../../packages/canonical-model/src/called-by-number.js';
-import {
-  AFTER_NEWER_WORDS,
-  giveNumbersHref,
-  givenWords,
-  leftOutWords,
-  offerWords,
-  records as recordsWord,
-  sumFields,
-  type GiveNumbersAsk,
-  type NumberingDone,
-  type NumberingOfferNow,
-  type NumberingSum,
-} from './give-numbers.js';
 import {
   COSTS_NOT_SHOWN,
   entryKindWords,
@@ -774,6 +755,12 @@ export type SurfaceDataRenderState =
       /** RECORD-PARTS-1: what the engines answered for the parts of this
        * page; how each is shown is the layout's. */
       readonly known?: readonly RecordPartAnswer[];
+      /** BUTTON-ACTS-1: the company's buttons that stand in a part or beside
+       * its rows, and the page they post to. */
+      readonly partButtons?: {
+        readonly url: string;
+        readonly buttons: readonly StepButtonShown[];
+      };
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
       readonly journalReversal?: JournalReversalPanel;
       /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
@@ -965,7 +952,7 @@ export type SurfaceDataRenderState =
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
-      readonly unnumbered?: NumberingOfferNow;
+      readonly stepButtons?: string;
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
@@ -1817,7 +1804,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${dueListLink(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${dueListLink(context)}${renderDeclaredList(
         {
           base: declaredListBase(context),
           ...(context.data?.status === 'READY' && context.data.places
@@ -6042,19 +6029,6 @@ function withStandInNames(
   });
 }
 
-/** NUMBER-OWN-1: from a type's list to its records without a number. */
-function unnumberedNote(context: SurfaceComponentContext): string {
-  const offer =
-    context.data?.status === 'READY' ? context.data.unnumbered : undefined;
-  const entityId = surfaceSourceEntityId(context.view, context.surface);
-  if (!offer || !entityId) return '';
-  const company =
-    context.legalEntitySelection?.length === 1
-      ? context.legalEntitySelection[0]!
-      : null;
-  return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
-}
-
 /** BUDGET-CHARTS-1: what stands on "Paste rows", from the text to the yes. */
 export type BudgetPasteState =
   | { readonly kind: 'notAllowed' }
@@ -6155,90 +6129,6 @@ export function budgetPasteBody(
     );
   return page(
     `${changed}${notes}<p>Nothing is added yet. Compare the rows with your spreadsheet. An account code the company does not have is named on the income statement and left out of its budget.</p>${table}${addForm(`Add ${amounts(rows.length)}`)}<h2>Something wrong?</h2>${form}`,
-  );
-}
-
-/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
-export function giveNumbersBody(
-  ask: GiveNumbersAsk,
-  offer: NumberingOfferNow | 'notAllowed' | null,
-  /** The part just done, and the sum of all parts of this yes. */
-  after: {
-    readonly done: NumberingDone | 'notAllowed' | 'changed';
-    readonly sum: NumberingSum;
-  } | null,
-  listHref: string | null,
-  requestKey: string,
-  releaseId: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Give numbers';
-  const back = listHref
-    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
-    : '';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}${back}`,
-  });
-  const done = after?.done;
-  if (done === 'notAllowed' || offer === 'notAllowed')
-    return page(
-      '<p role="alert" data-numbers-refused="notAllowed">You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.</p>',
-    );
-  const did =
-    after && (done !== 'changed' || after.sum.given > 0)
-      ? `<p role="status" data-numbers-given="${String(after.sum.given)}">${escapeHtml(givenWords(after.sum))}</p>${leftOutWords(
-          after.sum.leftOut,
-        )
-          .map(
-            (sentence) =>
-              `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
-          )
-          .join('')}`
-      : '';
-  const halted =
-    done === 'changed'
-      ? '<p role="alert" data-numbers-changed>The application was changed since you pressed, so nothing more was given. Read below what comes now, and press again if you want it.</p>'
-      : done?.stopped
-        ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
-        : '';
-  if (!offer)
-    return page(
-      `${did}${halted}<p data-numbers-none>Every record has its number.</p>`,
-    );
-  const next = done && done !== 'changed' ? done.next : undefined;
-  const goesOn = next !== undefined && !halted;
-  const hidden = (name: string, value: string) =>
-    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const form = (button: string, carried = '') =>
-    `<form method="post"${goesOn ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${carried}${hidden('numbersKey', requestKey)}${hidden('numbersRelease', releaseId)}<button type="submit" class="primary-action">${button}</button></form>`;
-  // The end is reached: what is left are records it had to leave out.
-  if (after && !next && !halted)
-    return page(
-      `${did}<p data-numbers-still="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” still ${offer.count === 1 ? 'has' : 'have'} no number.</p>${form('Try these again')}`,
-    );
-  return page(
-    `${did}${halted}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
-      goesOn
-        ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
-        : offer.count > 100 || next
-          ? '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
-          : ''
-    }${form(
-      after ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers',
-      after
-        ? [
-            ...sumFields(after.sum),
-            ...(next
-              ? [
-                  ['numbersMade', next.made] as const,
-                  ['numbersAfter', next.recordId] as const,
-                ]
-              : []),
-          ]
-            .map(([name, value]) => hidden(name, value))
-            .join('')
-        : '',
-    )}`,
   );
 }
 
@@ -7183,10 +7073,6 @@ function partWay(
   own: SemanticRecordDto | undefined,
 ): string {
   const { opens } = way;
-  const link = (href: string) =>
-    `${way.before ? `<span>${escapeHtml(way.before)}</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(href)}"${way.about ? ` aria-label="${escapeHtml(way.about)}"` : ''}>${escapeHtml(way.label)}</a>`;
-  if (opens !== 'thisPage' && 'address' in opens)
-    return link(`/?${new URLSearchParams(opens.address).toString()}`);
   const [page, recordId, archived] =
     opens === 'thisPage'
       ? [context.surface, own?.recordId, own?.archived ?? false]
@@ -7209,7 +7095,7 @@ function partWay(
           ];
   if (!page) return '';
   const more = way.with ? `&${new URLSearchParams(way.with).toString()}` : '';
-  return link(surfaceHref(page, recordId, archived, context) + more);
+  return `${way.before ? `<span>${escapeHtml(way.before)}</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}">${escapeHtml(way.label)}</a>`;
 }
 
 /** RECORD-PARTS-1: one entry of a part, drawn from its answer alone. */
@@ -7217,10 +7103,11 @@ function renderKnownEntry(
   context: SurfaceComponentContext,
   entry: RecordPartEntry,
   answer: RecordPartAnswer,
+  partId: string,
 ): string {
   const shown = new Set(entry.columns.map(({ columnId }) => columnId));
   /** An amount whose currency has no column here says it itself. */
-  const beside = new Map(
+  const besideCurrency = new Map(
     answer.columns.flatMap(({ columnId, currency }) =>
       currency && !shown.has(currency) ? [[columnId, currency]] : [],
     ),
@@ -7231,7 +7118,7 @@ function renderKnownEntry(
   ) => {
     const cell = cells[columnId];
     if (!cell) return '';
-    const currency = cells[beside.get(columnId) ?? '']?.text;
+    const currency = cells[besideCurrency.get(columnId) ?? '']?.text;
     return `${currency && /\d/u.test(cell.text) ? `${escapeHtml(currency)} ` : ''}${plainCell(cell)}`;
   };
   const plainCell = (cell: PartCell) => {
@@ -7246,8 +7133,16 @@ function renderKnownEntry(
   const own = data?.composition?.record ?? data?.records[0];
   const waysOf = (ways: readonly PartWay[] | undefined) =>
     (ways ?? []).map((way) => partWay(context, way, own)).filter(Boolean);
-  // What a person may do to a row stands in a last column of its own.
-  const acts = answer.rows.some(({ ways }) => ways?.length);
+  const { url = '', buttons = [] } = data?.partButtons ?? {};
+  /** The buttons a company put beside these rows, here or wherever they are. */
+  const beside = buttons.filter(
+    ({ rowsOf, place, part }) =>
+      rowsOf === entry.source && (place === 'row' || part === partId),
+  );
+  const pressed = (
+    button: StepButtonShown,
+    { rowId, called }: { rowId: string; called?: string },
+  ) => stepButton(url, button, { rowId, described: called });
   const said = (all: readonly string[] | undefined) =>
     (all ?? []).map((one) => `<p>${escapeHtml(one)}</p>`).join('');
   const columns = entry.columns.flatMap(({ columnId, label }) => {
@@ -7261,9 +7156,9 @@ function renderKnownEntry(
     : !answer.rows.length
       ? ''
       : entry.show === 'table'
-        ? `<div class="data-table-wrap"><table class="review-pairs" role="table">${answer.caption ? `<caption>${escapeHtml(answer.caption)}</caption>` : ''}<thead role="rowgroup"><tr role="row">${columns.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}${acts ? '<th scope="col" role="columnheader">What to do</th>' : ''}</tr></thead><tbody role="rowgroup">${answer.rows
+        ? `<div class="data-table-wrap"><table class="review-pairs" role="table">${answer.caption ? `<caption>${escapeHtml(answer.caption)}</caption>` : ''}<thead role="rowgroup"><tr role="row">${columns.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}${beside.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${answer.rows
             .map(
-              ({ rowId, cells, say, ways: rowWays }) =>
+              ({ rowId, cells, say, called }) =>
                 `<tr role="row" data-known-row="${escapeHtml(rowId)}">${columns
                   .map(({ columnId, label }, at) => {
                     const html =
@@ -7279,12 +7174,12 @@ function renderKnownEntry(
                   })
                   .join(
                     '',
-                  )}${acts ? `<td role="cell" data-column-label="What to do">${waysOf(rowWays).join(' ')}</td>` : ''}</tr>`,
+                  )}${beside.map((button) => `<td role="cell" data-column-label="${escapeHtml(button.label)}">${pressed(button, { rowId, ...(called && { called }) })}</td>`).join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`
         : answer.rows
             .map(
-              ({ rowId, cells, say, ways: rowWays }) =>
+              ({ rowId, cells, say, called }) =>
                 (entry.show === 'figures'
                   ? `<dl class="record-fields" data-known-row="${escapeHtml(rowId)}">${columns
                       .filter(({ columnId }) => cells[columnId])
@@ -7302,7 +7197,11 @@ function renderKnownEntry(
                         return `${space}${own ? `${escapeHtml(label)} ` : ''}${cellHtml(cells, columnId)}`;
                       })
                       .join('')}</p>${said(say)}`) +
-                (rowWays?.length ? `<p>${waysOf(rowWays).join(' ')}</p>` : ''),
+                beside
+                  .map((button) =>
+                    pressed(button, { rowId, ...(called && { called }) }),
+                  )
+                  .join(''),
             )
             .join('');
   const ways = waysOf(answer.ways);
@@ -7327,8 +7226,15 @@ export function renderKnownPart(
       // says that it could not be read, for nobody can tell that from none.
       const quiet =
         answer.state === 'withheld' && !answer.say.length && !placed;
-      return quiet ? '' : renderKnownEntry(context, entry, answer);
+      return quiet ? '' : renderKnownEntry(context, entry, answer, partId);
     })
+    .join('');
+  // A button of the record that stands in this part, and goes with it.
+  const { url = '', buttons = [] } =
+    (context.data?.status === 'READY' && context.data.partButtons) || {};
+  const ofPart = buttons
+    .filter(({ rowsOf, part }) => !rowsOf && part === partId)
+    .map((button) => stepButton(url, button))
     .join('');
   const heading =
     (placed || entries.length > 1
@@ -7336,7 +7242,7 @@ export function renderKnownPart(
       : answers.find((one) => one.source === entries[0]?.source)?.title) ??
     title;
   return html
-    ? `<section class="panel" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(heading)}</h2>${html}</section>`
+    ? `<section class="panel" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(heading)}</h2>${html}${ofPart}</section>`
     : '';
 }
 export const renderPlacedPart = (
@@ -11271,61 +11177,6 @@ export function linePutBackForm(
   )}</strong></p><p>${escapeHtml(
     `Not saved yet. Line ${ask.lineNumber} · ${ask.item}: ${ask.out}${unit} were taken from stock, and the line then ${ask.removed ? 'is removed' : `asks for ${ask.asks}${unit}`}. What goes back is in stock again at the cost it left at.`,
   )}</p>${rows.join('')}<p>One yes puts it back and saves the line. If one of the two cannot be done, neither is.</p></div>`;
-}
-
-/** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */
-export function lineMoveBody(
-  ask: LineMoveAsk,
-  answer: LineMoveAnswer,
-  link: (entityId: string, recordId: string) => string | null,
-  requestKey: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Move a line';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}`,
-  });
-  const again = `<p><a href="${escapeHtml(lineMoveHref({ ...ask, to: null }))}">Choose another one</a></p>`;
-  if (answer.kind === 'refused')
-    return page(
-      `<p role="alert" data-line-move-refused="${escapeHtml(answer.reason)}">${escapeHtml(answer.sentence ?? LINE_MOVE_REFUSALS[answer.reason] ?? LINE_MOVE_REFUSALS.unavailable!)}</p>${
-        answer.reason === 'changed'
-          ? `<p><a href="${escapeHtml(lineMoveHref(ask))}">Check it again</a></p>`
-          : ask.to
-            ? again
-            : ''
-      }`,
-    );
-  const named = (entityId: string, side: MergeSide) => {
-    const href = link(entityId, side.recordId);
-    return href
-      ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
-      : escapeHtml(side.label);
-  };
-  const record = named(answer.record.entityId, answer.record);
-  const line = answer.line ? `Line ${escapeHtml(answer.line)}` : 'The line';
-  const from = answer.from ? named(answer.partEntity, answer.from) : 'none yet';
-  if (answer.kind === 'moved')
-    return page(
-      `<p role="status" data-line-moved>${line} of ${record} counts for ${named(answer.partEntity, answer.to)} now.</p>`,
-    );
-  if (answer.kind === 'choose')
-    return page(
-      `<p>${line} of ${record} counts for: ${from}. Which one are its parts for?</p>${
-        answer.choices.length
-          ? `<ul data-line-move-choices>${answer.choices.map((one) => `<li><a href="${escapeHtml(lineMoveHref({ ...ask, to: one.recordId }))}">${escapeHtml(one.label)}</a></li>`).join('')}</ul>`
-          : `<p>There is no other one that belongs to the same record and that you can open.</p>`
-      }`,
-    );
-  return page(
-    `<dl class="record-fields"><div><dt>Line</dt><dd>${line} of ${record}</dd></div><div><dt>From</dt><dd>${from}</dd></div><div><dt>To</dt><dd>${named(answer.partEntity, answer.to)}</dd></div></dl><h2>What happens</h2><ul data-line-move-effects>${lineMoveEffects(
-      answer,
-    )
-      .map((effect) => `<li>${escapeHtml(effect)}</li>`)
-      .join(
-        '',
-      )}</ul><form method="post" action="${escapeHtml(lineMoveHref(ask))}"><input type="hidden" name="lineMoveToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="lineMoveDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="lineMoveKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Move the line</button></form>${again}`,
-  );
 }
 
 /** Probable duplicates: names or codes equal but for how they are written. */

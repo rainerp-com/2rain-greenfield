@@ -2,7 +2,13 @@
  * Customize patch application, popup (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import type { PopupRevision } from '../../../canonical-model/src/popup-actions.js';
+import {
+  boundPopupOption,
+  checkEngineButton,
+  popupOptions,
+  type PopupRevision,
+} from '../../../canonical-model/src/popup-actions.js';
+import type { LayoutDefinition } from '../../../canonical-model/src/layout.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -59,7 +65,24 @@ export function addPopupActionRevision(
     revision,
   ];
   try {
-    normalizeApplicationPackage(authored);
+    const model = normalizeApplicationPackage(authored);
+    // A release holds what the company said of such a button and compiles
+    // nothing from its entry. Where the entry went or changed since, the button
+    // is idle: an upgrade that plays old changes again is not stopped by it. A
+    // new one is refused as it is drafted (`engineButtonProblem`).
+    if (
+      revision.target.kind === 'engineAction' &&
+      revision.status === 'active'
+    ) {
+      const problem = engineButtonProblem(
+        model as unknown as LayoutDefinition,
+        list(model as unknown as Json, 'surfaces').find(
+          (one) => one.surfaceId === revision.surface,
+        )!,
+        revision,
+      );
+      if (problem && !problem.idle) return fail(problem.sentence);
+    }
   } catch (error) {
     return fail(
       error instanceof CanonicalModelError
@@ -68,4 +91,42 @@ export function addPopupActionRevision(
     );
   }
   return null;
+}
+
+/** Why a button of a catalogue's entry cannot be added as it is, or null. */
+export function engineButtonProblem(
+  definition: LayoutDefinition,
+  surface: Json,
+  revision: PopupRevision,
+): { readonly sentence: string; readonly idle: boolean } | null {
+  const options = popupOptions(definition, surface);
+  const option = boundPopupOption(options, revision);
+  if (
+    !option ||
+    option.idle ||
+    option.target.contractVersion !== revision.target.contractVersion
+  )
+    return {
+      sentence:
+        'What this button does is not there for this page, or changed since. Open the button and choose again.',
+      idle: true,
+    };
+  try {
+    checkEngineButton(options, revision);
+    // A part that was taken off since leaves its button idle, as a removed
+    // entry does.
+    return revision.part === undefined ||
+      option.parts?.some(({ id }) => id === revision.part)
+      ? null
+      : {
+          sentence:
+            'The part this button stands in is not on the page, or does not show what the button acts on. Choose another place.',
+          idle: true,
+        };
+  } catch (error) {
+    return {
+      sentence: error instanceof Error ? error.message : String(error),
+      idle: false,
+    };
+  }
 }

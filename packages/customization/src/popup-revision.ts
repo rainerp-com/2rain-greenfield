@@ -9,6 +9,7 @@ import {
   boundPopupOption,
   popupOptions,
   PopupRevisionSchema,
+  checkEngineButton,
   resolvePopup,
   type PopupOption,
 } from '../../canonical-model/src/popup-actions.js';
@@ -16,11 +17,19 @@ import {
 export const popupOptionId = (o: PopupOption) =>
   [
     o.surface,
-    o.target.kind === 'update' ? o.target.operationId : o.target.taskId,
+    o.target.kind === 'update'
+      ? o.target.operationId
+      : o.target.kind === 'engineAction'
+        ? o.target.action
+        : o.target.taskId,
   ].join('/');
 const entry = z.strictObject({
   binding: z.string(),
   source: z.literal('entry'),
+  /** BUTTON-ACTS-1: the company's own words for what is asked. */
+  label: z.string().optional(),
+  /** A fixed value, or one of the record, that the person still may change. */
+  asked: z.boolean().optional(),
 });
 const selection = z.discriminatedUnion('source', [
   entry,
@@ -30,7 +39,12 @@ const selection = z.discriminatedUnion('source', [
 export const PopupCommandSchema = z.strictObject({
   option: z.string(),
   label: z.string(),
-  inputs: z.array(selection).max(12),
+  /** The heading of the page, and the words of the yes; else the label. */
+  title: z.string().optional(),
+  yes: z.string().optional(),
+  /** RECORD-PARTS-1: the ID of the part of the page it stands in. */
+  part: z.string().optional(),
+  inputs: z.array(selection).max(24),
   actionId: z.string().optional(),
   predecessor: z.string().optional(),
   retire: z.boolean().optional(),
@@ -57,6 +71,17 @@ export function popupCommand(options: readonly PopupOption[], input: unknown) {
       predecessor: prior.revisionId,
       status: 'retired' as const,
     };
+  if (o.idle) throw new Error(o.idle);
+  // An empty choice is the place its act has by itself.
+  const part = c.part || undefined;
+  if (part && !o.parts?.some(({ id }) => id === part))
+    throw new Error(
+      'Choose a part of this page that shows what the button acts on.',
+    );
+  const own = (words: string | undefined) =>
+    words?.trim() && words.trim() !== c.label.trim()
+      ? { schemaVersion, text: words.trim() }
+      : undefined;
   const revision = PopupRevisionSchema.parse({
     schemaVersion,
     actionId:
@@ -67,7 +92,18 @@ export function popupCommand(options: readonly PopupOption[], input: unknown) {
     status: 'active',
     surface: o.surface,
     slot: o.slot,
+    ...(part
+      ? { place: 'part' as const, part }
+      : o.place && o.place !== 'record' && { place: o.place }),
     label: { schemaVersion, text: c.label },
+    ...(o.engine && (own(c.title) ?? own(c.yes))
+      ? {
+          words: {
+            ...(own(c.title) && { title: own(c.title) }),
+            ...(own(c.yes) && { yes: own(c.yes) }),
+          },
+        }
+      : {}),
     target: o.target,
     inputs: c.inputs.map((i) => {
       const f = o.fields.find((f) => f.id === i.binding);
@@ -84,15 +120,24 @@ export function popupCommand(options: readonly PopupOption[], input: unknown) {
                 contractVersion: o.sources.find((s) => s.id === i.fieldId)
                   ?.contractVersion,
               };
+      const words = i.label?.trim();
       return {
         schemaVersion,
         binding: f.id,
         contractVersion: f.contractVersion,
         source,
+        // A Task's questions are named where the Task is made.
+        ...(o.engine &&
+          words &&
+          words !== f.label && { label: { schemaVersion, text: words } }),
+        ...(o.engine &&
+          i.source !== 'entry' &&
+          i.asked && { asked: true as const }),
       };
     }),
   });
-  resolvePopup([o], revision);
+  if (o.engine) checkEngineButton([o], revision);
+  else resolvePopup([o], revision);
   return { ...revision, kind: 'addPopupActionRevision' as const };
 }
 

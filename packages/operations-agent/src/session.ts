@@ -32,6 +32,7 @@ import {
   availablePopups,
   CompiledPopupSchema,
 } from '../../runtime/src/popup-actions.js';
+import { popupOperationId } from '../../canonical-model/src/popup-actions.js';
 /**
  * One operations-agent session: the handler behind the five model-facing
  * tools (ADR-0009, plan §9.2). It holds no authority of its own. Reads enter
@@ -787,7 +788,7 @@ export class OperationsAgentSession {
                       ({ revision, task }) => ({
                         actionId: revision.actionId,
                         label: revision.label.text,
-                        operationId: revision.target.operationId,
+                        operationId: popupOperationId(revision),
                         inputs: revision.inputs.map((i) => ({
                           binding: i.binding,
                           source: i.source.kind,

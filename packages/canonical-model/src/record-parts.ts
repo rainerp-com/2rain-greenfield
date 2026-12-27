@@ -96,11 +96,7 @@ export interface PartWay {
       }
     /** The form of a type, new or of a saved record. */
     | { readonly form: string; readonly recordId?: string }
-    | 'thisPage'
-    /** A page of the app that is no page of a type, by its own address. */
-    | { readonly address: Readonly<Record<string, string>> };
-  /** What the way is about, for who hears the page instead of seeing it. */
-  readonly about?: string;
+    | 'thisPage';
   readonly with?: Readonly<Record<string, string>>;
 }
 export interface RecordPartAnswer {
@@ -124,7 +120,8 @@ export interface RecordPartAnswer {
     readonly cells: Readonly<Record<string, PartCell>>;
     /** Said with the row whatever columns are shown. */
     readonly say?: readonly string[];
-    readonly ways?: readonly PartWay[];
+    /** What the row is called, for who hears a button beside it. */
+    readonly called?: string;
   }[];
   /** What the engine calls it this time ("3 lines have no item yet"): the
    * title of a default part. A part the company placed keeps its own. */
