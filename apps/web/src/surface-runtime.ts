@@ -866,6 +866,7 @@ import {
   comparedFigures,
   figuresInList,
 } from '../../../packages/canonical-model/src/figure-columns.js';
+import { hasSource } from '../../../packages/canonical-model/src/source-list.js';
 import {
   engineColumnsOf,
   engineRowsWritten,
@@ -5387,8 +5388,8 @@ async function declaredListData(
       ...(candidate.conditions ? { conditions: candidate.conditions } : {}),
     }));
   // SMART-LIST-1: an engine works its rows out once for the page and its tabs.
-  const withTabs = (listState: DeclaredListState) =>
-    list.source && listState.page === 1
+  const withTabs = () =>
+    list.source
       ? savedGroups(list.views.filter((candidate) => candidate.layout))
       : undefined;
   const readPage = (listState: DeclaredListState, withheld: WithheldFigures) =>
@@ -5398,7 +5399,7 @@ async function declaredListData(
         listState,
         withheld,
         undefined,
-        withTabs(listState),
+        withTabs(),
       ),
       queryId: binding.query.queryId,
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -13234,7 +13235,8 @@ async function withoutWithheldFields(
   const companies =
     forRole.size ||
     restricted ||
-    (selected.list && figuresInList(selected.list).size)
+    (selected.list &&
+      (hasSource(selected.list) || figuresInList(selected.list).size))
       ? companiesOfPage(view, selected, requestUrl)
       : [];
   // A document's form holds its lines as well: their own hidden fields too.

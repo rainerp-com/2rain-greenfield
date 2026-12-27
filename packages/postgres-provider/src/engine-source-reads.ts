@@ -76,6 +76,10 @@ export type EngineRelation =
   | {
       readonly kind: 'statement';
       readonly text: string;
+      /** Steps (CTEs, without the word WITH) that `text` reads. An engine that
+       * gives them apart works them out once, however often a block reads its
+       * rows. No name of a step begins with `list_`. */
+      readonly steps?: string;
       readonly values: readonly unknown[];
       readonly columns: Readonly<Record<string, string>>;
       readonly versioned?: true;

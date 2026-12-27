@@ -80,9 +80,12 @@ Repair shop, day 2026-06-30: due 06-29 with 80.00 left, 06-30 50.00, 05-31 0.00,
 gets neither the column nor a view that filters by it.
 
 ## Where this stands
-Code final. Slices 1 to 4 and points 32, 34, 36, 42, 43, 46, 47, 54 of BATCH-283 are in it; the open slices are named above.
-Green: tsc, eslint, 267 web contracts, all unit files (the 463 further ones at 5e866e3a12: 6,539 pass, 2 red on the base too).
-On PostgreSQL every file named here and those of the pages it touched, each since its code last changed; 10,000 due records 750 to 907 ms.
-Controls red as they should be, each run at the code as it is: the eight of this packet; of the moved ones first-page-late-hidden-name, -hidden-date,
--not-all, -no-guess, -own-records-only, -one-bound, due-every-list-asked, due-new-meter-twice-said, small-gaps-271-view-part-closed; rc2-reader-floor.
-And first-page-late-clock, -today-apart, -needs-closed-days. Nothing runs. Next: the review's answer.
+Slices 1 to 4 and points 32, 34, 36, 42, 43, 46, 47, 54 of BATCH-283 are in; the open slices are named above. Review at c2f7ab6d56: REVISE, two points.
+(1) Speed, measured first (query by query, 10,000 due records, this machine; main 431 to 491 ms, to 830 before the tables are counted):
+the notes of the 25 shown rows asked the whole engine again (27 ms, 390 without counts); all 20,004 rows sorted wide for one page (40 ms);
+rights asked three times (300 small statements, 75 ms). Now: rights once for a request (the read still compares the policy's version in its
+snapshot and asks for authority after it), the page cut before it is written out, the notes from the steps already worked out (`steps` of a
+relation, optional), a value of a meter worked out once; the tabs come with every page, not the first alone. AFTER: see below.
+(2) The page of an engine's list asks which columns a list right keeps back: “Customer: not shown to you.” on Ready to bill, and Links to
+send again opens on the views that are left. Tests at the page: `ready-lines`, `read-link-clicks`.
+Running: the PostgreSQL files and controls these changes touch.

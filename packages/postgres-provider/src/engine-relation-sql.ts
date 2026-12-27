@@ -45,6 +45,13 @@ export const conditionKind = ({
 export interface RelationSql {
   /** A SELECT of `row_id`, `company`, `version` and one typed column each. */
   readonly text: string;
+  /** Where the engine gave its steps apart: them, and two SELECTs that read
+   * them, the same rows with the columns and with those of `later`. */
+  readonly apart?: {
+    readonly steps: string;
+    readonly rows: string;
+    readonly later: string;
+  };
   readonly columnName: (columnId: string) => string;
 }
 
@@ -53,9 +60,14 @@ export function engineRelationSql(
   relation: Exclude<EngineRelation, { readonly kind: 'tooMany' }>,
   columns: readonly EngineColumnDeclaration[],
   bind: (value: unknown) => string,
+  /** Columns that are read for the rows of a page alone. */
+  later: readonly EngineColumnDeclaration[] = [],
 ): RelationSql {
   const at = new Map(
-    columns.map(({ columnId }, index) => [columnId, `c${String(index)}`]),
+    [...columns, ...later].map(({ columnId }, index) => [
+      columnId,
+      `c${String(index)}`,
+    ]),
   );
   const columnName = (columnId: string) => {
     const name = at.get(columnId);
@@ -100,24 +112,35 @@ export function engineRelationSql(
         .join('')})`,
     };
   }
-  const { text, values, columns: named, versioned, byCompany } = relation;
+  const {
+    text,
+    steps,
+    values,
+    columns: named,
+    versioned,
+    byCompany,
+  } = relation;
   const bound = values.map(bind);
   // `$1` of the engine's own statement is its first value.
-  const own = text.replace(
-    /\$(\d+)/gu,
-    (_, n: string) => bound[Number(n) - 1] ?? 'NULL',
-  );
+  const placed = (sql: string) =>
+    sql.replace(/\$(\d+)/gu, (_, n: string) => bound[Number(n) - 1] ?? 'NULL');
+  const own = placed(text);
   const nameOf = new Map(
     Object.entries(named).map(([name, columnId]) => [columnId, name]),
   );
-  return {
-    columnName,
-    text: `SELECT g.row_id::text AS row_id, ${byCompany ? 'g.company::text' : 'NULL::text'} AS company, ${versioned ? 'g.version::text' : 'NULL::text'} AS version${columns
+  const read = (from: string, wanted: typeof columns) =>
+    `SELECT g.row_id::text AS row_id, ${byCompany ? 'g.company::text' : 'NULL::text'} AS company, ${versioned ? 'g.version::text' : 'NULL::text'} AS version${wanted
       .map((column) => {
         const name = nameOf.get(column.columnId);
         return `, ${name === undefined ? `NULL::${CASTS[column.value.kind]}` : given(`g."${name}"`, column)} AS ${columnName(column.columnId)}`;
       })
-      .join('')} FROM (${own}) g`,
+      .join('')} FROM (${from}) g`;
+  if (steps === undefined) return { columnName, text: read(own, columns) };
+  const shared = placed(steps);
+  return {
+    columnName,
+    text: read(`WITH ${shared} ${own}`, columns),
+    apart: { steps: shared, rows: read(own, columns), later: read(own, later) },
   };
 }
 

@@ -164,5 +164,9 @@ test('five seconds hold for the questions about rights too, and each list is ask
   assert.equal(new Set(quick.asked).size, 2);
   const slow = await read(6_000);
   assert.equal(slow.kind, 'SOURCE_LIST_TOO_MANY', 'the clock is not looked at');
-  assert.equal(slow.asked.length, 1);
+  assert.equal(
+    slow.asked.length,
+    1,
+    'a right was asked after the time was over',
+  );
 });
