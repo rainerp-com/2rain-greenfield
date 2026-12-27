@@ -40,9 +40,11 @@ RETURNS SETOF platform.ledger_accounts LANGUAGE sql STABLE SET search_path = pg_
       AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id,d.environment_id,d.company_id)
           =(a.tenant_id,a.environment_id,a.company_id) AND a.account_id IN (d.due_from_account_id,d.due_to_account_id)) $$;
 
--- The account the months of the invoice stand on that a credit note names. The next
--- run lowers those months on that account, so the credit note has to take the money
--- there too. NULL where no month was given one: then all is as before.
+-- The one account of an invoice with months that a credit note names. The next run
+-- lowers those months on their account, so the credit note has to take the money there
+-- too. The invoice's lines without months count as well: the run gives them a share of
+-- the credit, and nothing says which line a person meant. NULL where no line of the
+-- invoice said an account: then all is as before.
 CREATE FUNCTION north_star_internal.open_item_months_account(binding jsonb, storage jsonb, item_id uuid, company uuid)
 RETURNS platform.ledger_accounts LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -50,11 +52,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF link IS NULL THEN RETURN NULL; END IF;
   -- One line that says an account gives every line of its paper one, so a month
   -- without one beside a month with one is another account, never silence.
-  SELECT array_agg(DISTINCT s.account_id) INTO stood FROM platform.ledger_recognition_schedule s
+  WITH months AS MATERIALIZED (SELECT s.account_id,s.issue_entry_id FROM platform.ledger_recognition_schedule s
     WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,company) AND (s.entity_id,s.record_id)=
-      (SELECT p.entity,p.record_named FROM north_star_internal.open_item_linked_paper(storage,binding#>>'{item,entityId}',link,company,item_id) p);
+      (SELECT p.entity,p.record_named FROM north_star_internal.open_item_linked_paper(storage,binding#>>'{item,entityId}',link,company,item_id) p))
+  SELECT array_agg(DISTINCT x.account_id) INTO stood FROM (SELECT m.account_id FROM months m
+    UNION ALL SELECT k.account_id FROM platform.open_item_line_accounts k
+      WHERE (k.tenant_id,k.environment_id,k.company_id)=(t,e,company) AND k.entry_id IN (SELECT m.issue_entry_id FROM months m)) x;
   IF stood IS NULL OR stood = ARRAY[NULL::uuid] THEN RETURN NULL; END IF;
-  IF cardinality(stood) > 1 THEN RAISE EXCEPTION 'recognition.creditAccounts'; END IF;
+  -- The refusal names the way out that is there: such a credit note by itself, where the
+  -- link may stay empty and its lines say their account; else only a new invoice.
+  IF cardinality(stood) > 1 THEN RAISE EXCEPTION 'recognition.creditAccounts: %', CASE
+      WHEN binding#>'{item,posting,counterRole,lineAccountFieldId}' IS NOT NULL AND EXISTS (SELECT FROM jsonb_array_elements(storage->'relations') r
+        WHERE r->>'relationId'=link AND r#>>'{relationColumn,nullable}'='true') THEN 'apart' ELSE 'again' END; END IF;
   SELECT * INTO STRICT a FROM platform.ledger_accounts x WHERE (x.tenant_id,x.environment_id,x.company_id,x.account_id)=(t,e,company,stood[1]);
   IF NOT a.active THEN RAISE EXCEPTION 'openItemPost.creditAccountRetired: % %', a.account_code, a.label; END IF;
   RETURN a; END $$;

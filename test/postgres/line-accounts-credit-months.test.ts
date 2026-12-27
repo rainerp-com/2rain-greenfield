@@ -204,10 +204,11 @@ test(
               (await w.credit(owner, '2025-02-10', invoice, '40')).issue(),
             );
             await w.runAll(owner);
-            assert.deepEqual(await w.byAccount(owner), {
-              '1100': 8_000,
-              '4010': -8_000,
-            });
+            assert.deepEqual(
+              await w.byAccount(owner),
+              { '1100': 8_000, '4010': -8_000 },
+              'the delivery was credited elsewhere',
+            );
           },
         );
 

@@ -209,8 +209,12 @@ test('every refusal of the database has its words, and nothing else does', () =>
     /go to account 4010 Hire/u,
   );
   assert.match(
-    lineAccountSentence('recognition.creditAccounts')!,
-    /more than one account/u,
+    lineAccountSentence('recognition.creditAccounts: apart')!,
+    /without naming this invoice.* Or void the invoice/u,
+  );
+  assert.match(
+    lineAccountSentence('recognition.creditAccounts: again')!,
+    /takes back\. Void the invoice and issue it again/u,
   );
   assert.equal(lineAccountSentence('ledger.accountInactive'), undefined);
 });

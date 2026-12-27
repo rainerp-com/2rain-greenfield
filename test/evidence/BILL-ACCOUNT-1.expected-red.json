@@ -216,6 +216,38 @@
           "file": "test/postgres/line-accounts-credit-months.test.ts",
           "name": "switched off since: refused by name, and good again after",
           "expected": "a credit note passed an account that is switched off"
+        },
+        {
+          "file": "test/postgres/line-accounts-credit-months.test.ts",
+          "name": "a line without months on another account: refused, whatever the credit says",
+          "expected": "a credit note took the delivery from the account of the hire"
+        },
+        {
+          "file": "test/postgres/line-accounts-credit-months.test.ts",
+          "name": "delivery and hire on one account: 40.00 of it",
+          "expected": "the delivery was credited elsewhere"
+        },
+        {
+          "file": "test/postgres/line-accounts-credit-months.test.ts",
+          "name": "credited in parts, before and after a month is booked, and all of it undone",
+          "expected": "two parts did not meet the months on one account"
+        }
+      ]
+    },
+    {
+      "name": "ba1-credit-asks-every-line",
+      "claim": "The lines of an invoice without months count too: a credit note never takes one line's money from another line's account in silence.",
+      "file": "db/migrations/0353_line_accounts.sql",
+      "original": "AND k.entry_id IN (SELECT m.issue_entry_id FROM months m)) x;",
+      "replacement": "AND false) x;",
+      "test": {
+        "files": ["test/postgres/line-accounts-credit-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-accounts-credit-months.test.ts",
+          "name": "a line without months on another account: refused, whatever the credit says",
+          "expected": "a credit note took the delivery from the account of the hire"
         }
       ]
     }

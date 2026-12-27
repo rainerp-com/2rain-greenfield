@@ -77,8 +77,13 @@ export function lineAccountSentence(
   const months = /^recognition\.creditAccount: (.*)$/su.exec(message)?.[1];
   if (months)
     return `The months of this invoice go to account ${months}, and a line of the credit note goes somewhere else. Clear ${FIELD} on that line, or choose that account, and let the line be of its kind. Nothing was booked.`;
-  if (message === 'recognition.creditAccounts')
-    return 'The months of this invoice go to more than one account, so a credit note cannot say whose income it takes back. Void the invoice and issue it again with the right amounts, or correct it with a journal entry. Nothing was booked.';
+  const several = /^recognition\.creditAccounts: (apart|again)$/u.exec(message);
+  if (several)
+    return `The lines of this invoice go to more than one account, so a credit note that names it cannot say whose income it takes back. ${
+      several[1] === 'apart'
+        ? `Make the credit note without naming this invoice, and choose in ${FIELD} on each of its lines the account it takes back; the months of the invoice then go on as they are. Or void`
+        : 'Void'
+    } the invoice and issue it again with the right amounts. Nothing was booked.`;
   if (message === 'openItemPost.lineAccountGoods')
     return `A line says an account, but this bill is for goods that came in: they are booked where those goods wait, and no account is chosen for them. Clear ${FIELD} on its lines, then issue it again. Nothing was issued.`;
   const [, why, , roleId = '', code = ''] = REFUSED.exec(message) ?? [];
