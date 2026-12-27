@@ -100,8 +100,9 @@ function valueText(
     case 'money':
       return `${of(value.currency)} ${moneyText(raw)}`.trim();
     case 'quantity':
-    case 'count':
       return `${raw}${value.unit ? ` ${of(value.unit)}` : ''}`.trim();
+    case 'count':
+      return `${raw} ${raw === '1' ? value.unit.replace(/s$/u, '') : value.unit}`.trim();
     case 'choice':
       return (
         value.options.find(({ optionId }) => optionId === raw)?.label ?? raw
@@ -226,7 +227,7 @@ async function engineRows(
     most: PAGE_ROWS,
   });
   if (!found) return notTold(source, 'withheld');
-  if (!found.rows.length) return null;
+  if (!found.rows.length && !found.leftOut) return null;
   const cell = (
     { columnId, value }: (typeof found.columns)[number],
     values: Readonly<Record<string, string | null>>,
@@ -255,7 +256,13 @@ async function engineRows(
         ...found.withheld.map(({ columnId }) => [columnId, CELL_NOT_SHOWN]),
       ]) as Record<string, PartCell>,
     })),
-    say: found.more ? [firstRows] : [],
+    say: [
+      ...(found.more ? [firstRows] : []),
+      // The same words whether something of this record is behind it or not.
+      ...(found.leftOut
+        ? ['A part of what is known here is not shown to you.']
+        : []),
+    ],
   };
 }
 

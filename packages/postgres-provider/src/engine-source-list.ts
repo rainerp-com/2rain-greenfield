@@ -111,6 +111,8 @@ export type SourceRowsOfRecord = (
     readonly values: EngineRow;
   }[];
   readonly more: boolean;
+  /** A part of the source is kept from this person: that is said, never what. */
+  readonly leftOut: boolean;
 } | null>;
 
 /** What this person may have of one source in one company. */
@@ -317,6 +319,7 @@ export function createSourceListReader(options: {
           values: { ...one.values, ...late.get(one.rowId) },
         })),
         more: rows.length > most,
+        leftOut: partIds.length < source.parts.length,
       };
     });
 
