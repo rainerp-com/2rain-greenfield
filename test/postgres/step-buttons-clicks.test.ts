@@ -40,6 +40,7 @@ import {
 const N = 'northstar.app:';
 const FIRINGS = 'custom_kiln_firings';
 const ENTITY = `${N}entity.${FIRINGS}`;
+const JARS = 'custom_glaze_jars';
 
 /** What the pottery has before it adds the two engines. */
 function pottery(): CustomizationPatch[] {
@@ -76,6 +77,21 @@ function pottery(): CustomizationPatch[] {
       kind: 'declareLabourCost',
       entity: ENTITY,
       worker: `${N}entity.party`,
+    } as unknown as CustomizationPatch,
+    // Numbered since before there were buttons: nothing is stored of one.
+    {
+      kind: 'addRecordType',
+      label: 'Glaze jars',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    } as unknown as CustomizationPatch,
+    {
+      kind: 'declareNumbering',
+      entity: `${N}entity.${JARS}`,
+      label: 'Jar number',
+      prefix: 'GJ',
+      start: '0001',
+      earlier: 'inOrder',
     } as unknown as CustomizationPatch,
   ];
 }
@@ -280,7 +296,7 @@ test(
               const words = await said();
               assert.match(
                 words,
-                /change the button "Put hours right".*Its page is headed “Hours at the kiln”.*The yes reads “Yes, these are right”.*It asks for: “What happened”; “From”; “To”/u,
+                /change the button "Put hours right".*Its page is headed “Hours at the kiln”.*The yes reads “Yes, these are right”.*It asks for: “What happened” \(Reason\); “From”; “To”/u,
               );
               assert.match(
                 words,
@@ -315,6 +331,59 @@ test(
                 /“Reason” is always “Clocked in while the kiln was cold”/u,
               );
               await publish();
+            },
+          );
+
+          await t.test(
+            'numbered from before: its button is added in one press, and taken off for good',
+            async () => {
+              // Every jar has its number, so the list shows no button to press:
+              // the design is what is asked here.
+              const buttons = async () => {
+                await customize();
+                return page
+                  .getByRole('link', {
+                    name: /^Edit Give numbers on Glaze jars/u,
+                  })
+                  .count();
+              };
+              assert.equal(await buttons(), 0);
+              await customize();
+              const form = page.locator('form[data-acts-without-button]');
+              assert.match(
+                await form.innerText(),
+                /Glaze jars.* — Give numbers \(above the list\)/u,
+              );
+              await form
+                .getByRole('button', { name: 'Add these buttons' })
+                .click();
+              await page.waitForLoadState('load');
+              assert.match(await said(), /add the button "Give numbers"/u);
+              await publish();
+              assert.equal(await buttons(), 1);
+              await customize();
+              assert.equal(
+                await page.locator('form[data-acts-without-button]').count(),
+                0,
+              );
+              await page
+                .getByRole('link', {
+                  name: /^Edit Give numbers on Glaze jars/u,
+                })
+                .click();
+              await page.waitForLoadState('load');
+              await page
+                .getByRole('button', { name: 'Draft retirement' })
+                .click();
+              await page.waitForLoadState('load');
+              await publish();
+              assert.equal(await buttons(), 0);
+              await customize();
+              assert.equal(
+                await page.locator('form[data-acts-without-button]').count(),
+                0,
+                'what the company took off is offered as missing',
+              );
             },
           );
 

@@ -52,7 +52,7 @@ export const timeCorrectionsKind = defineChangeKind({
   apply: (authored, patch, { correctedTimeCredit }) =>
     applyTimeCorrections(authored, patch, correctedTimeCredit),
   drafter: {
-    input: TimeCorrectionsPatch,
+    input: TimeCorrectionsPatch.omit({ buttons: true }),
     guidance:
       'Use declareTimeCorrections when an owner wants somebody to correct, add or remove clocked time on a record type ("fix a forgotten clock-out", "add the hours nobody clocked"). It adds one permission, "Correct <Type> time", that nobody receives by itself: no role with all permissions and not the owner; a person holds it only through a role that names it, which is a separate change (saveStaffRole). Every correction needs a reason and is a new version of the entry; the old one stays readable. An issued invoice never changes: more time goes on the next bill, and for less time credit adds the button “Draft a credit for corrected time”, onto a listed credit note type. It does not let people correct their own time without that permission, and it changes no pay rate. The type needs time entries first (addTimeEntries).',
     examples: [

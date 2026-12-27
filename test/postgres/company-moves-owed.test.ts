@@ -87,10 +87,10 @@ test(
               .confirm(five, shown)
               .catch(() => ({ kind: 'refused' as const }));
             assert.equal(other.kind, 'refused');
-            // First the right: who lost it is told nothing.
+            // Who lost the right since is told that it went, and nothing more.
             await m.onlyIn(SHOP, async () => {
               const alone = await m.confirm(four, shown);
-              assert.equal(alone.kind, 'refused');
+              assert.equal(alone.kind, 'went');
               assert.doesNotMatch(JSON.stringify(alone), /RENTAL|20\.00/u);
             });
             // The same for the way back.

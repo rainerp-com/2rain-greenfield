@@ -185,6 +185,7 @@ test(
           );
 
           let documents: string[] = [];
+          let sent: Record<string, string> = {};
           await t.test(
             'one review of both companies, one yes, once',
             async () => {
@@ -232,6 +233,7 @@ test(
                 assert.equal(shown.status, 200);
               }
               // The answer was lost: the same form says what it did.
+              sent = form;
               const again = await http.post(loans, form);
               assert.match(
                 plain(again.html),
@@ -258,6 +260,13 @@ test(
               assert.doesNotMatch(html, /RENTAL|24\.50/u);
               const half = pageOf('inventory_transaction', documents[0]!, SHOP);
               assert.doesNotMatch(await get(half), /Bring it back/u);
+              // The form this person sent before: that it went, and no more.
+              const told = await http.post(loans, sent);
+              assert.match(
+                plain(told.html),
+                /The goods were moved in both companies\. What was moved cannot be shown/u,
+              );
+              assert.doesNotMatch(told.html, /RENTAL|24\.50/u);
             });
           });
 
@@ -303,6 +312,55 @@ test(
               }
               assert.deepEqual(await m.book(SHOP, clay), [4, 1960]);
               assert.deepEqual(await m.book(RENTAL, clay), [8, 3920]);
+            },
+          );
+
+          await t.test(
+            'a wait that runs out is not known yet: the same yes again, moved once',
+            { timeout: 120_000 },
+            async () => {
+              const two = { ...typed, 'goods.0.quantity': '2' };
+              const { html } = await http.review(loans, send, two);
+              const form = engineForm(html, 'review');
+              // The rental company's books are held, as a month close does.
+              const close = await w.pool.connect();
+              try {
+                await close.query('BEGIN');
+                await close.query(
+                  'SELECT FROM platform.ledger_companies WHERE company_id=$1 FOR UPDATE',
+                  [RENTAL],
+                );
+                const [first, second] = await Promise.all([
+                  http.post(loans, form),
+                  http.post(loans, form),
+                ]);
+                for (const { status, html: said } of [first, second]) {
+                  assert.equal(status, 409, plain(said).slice(0, 600));
+                  assert.match(
+                    plain(said),
+                    /not known yet whether this was done/u,
+                  );
+                  assert.doesNotMatch(
+                    plain(said),
+                    /Nothing was moved|nothing was done/u,
+                  );
+                  // The very same yes, never a new one.
+                  assert.equal(
+                    engineForm(said, 'same-yes').stepKey,
+                    form.stepKey,
+                  );
+                }
+                assert.deepEqual(await m.book(SHOP, clay), [4, 1960]);
+              } finally {
+                await close.query('ROLLBACK');
+                close.release();
+              }
+              for (let turn = 0; turn < 2; turn += 1)
+                assert.match(
+                  plain((await http.post(loans, form)).html),
+                  /The goods left DEFAULT and came to RENTAL/u,
+                );
+              assert.deepEqual(await m.book(SHOP, clay), [2, 980]);
             },
           );
         } finally {

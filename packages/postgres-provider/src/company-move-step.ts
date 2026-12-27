@@ -192,14 +192,18 @@ export function companyMoveEngines({
       },
     };
   };
-  /** The very press did it already: said after the right, before anything. */
+  /** This person's very press did it already: said before anything else. */
   const did = async (
     view: RequestRuntimeView,
     _thing: StepThing,
     requestKey: string,
   ): Promise<StepDone | null> => {
     const before = await moves.pressed(view, requestKey);
-    return before?.kind === 'moved' ? doneAs(before) : null;
+    return before?.kind === 'moved'
+      ? doneAs(before)
+      : before?.kind === 'went'
+        ? { kind: 'done', says: [before.sentence] }
+        : null;
   };
   const companies = async (view: RequestRuntimeView) =>
     (await moves.companies(view)).map(({ id }) => id);

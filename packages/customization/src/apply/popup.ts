@@ -4,11 +4,11 @@
  */
 import {
   boundPopupOption,
+  checkButtonShape,
   checkEngineButton,
-  popupOptions,
+  type PopupOption,
   type PopupRevision,
 } from '../../../canonical-model/src/popup-actions.js';
-import type { LayoutDefinition } from '../../../canonical-model/src/layout.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -67,24 +67,14 @@ export function addPopupActionRevision(
       ? revisions.map((r) => (r.actionId === patch.actionId ? revision : r))
       : [...revisions.filter((r) => r.actionId !== patch.actionId), revision];
   try {
-    const model = normalizeApplicationPackage(authored);
-    // A release holds what the company said of such a button and compiles
-    // nothing from its entry. Where the entry went or changed since, the button
-    // is idle: an upgrade that plays old changes again is not stopped by it. A
-    // new one is refused as it is drafted (`engineButtonProblem`).
-    if (
-      revision.target.kind === 'engineAction' &&
-      revision.status === 'active'
-    ) {
-      const problem = engineButtonProblem(
-        model as unknown as LayoutDefinition,
-        list(model as unknown as Json, 'surfaces').find(
-          (one) => one.surfaceId === revision.surface,
-        )!,
-        revision,
-      );
-      if (problem && !problem.idle) return fail(problem.sentence);
-    }
+    normalizeApplicationPackage(authored);
+    // A release holds what the company said of a button of an engine's act and
+    // compiles nothing from its entry. Here only its shape is asked: what the
+    // entry or a field says is asked while it is drafted
+    // (`engineButtonsProblem`), so a changed entry, or one that went, leaves the
+    // button idle and stops no later change and no upgrade.
+    if (revision.target.kind === 'engineAction')
+      checkButtonShape(surface, revision);
   } catch (error) {
     return fail(
       error instanceof CanonicalModelError
@@ -95,31 +85,22 @@ export function addPopupActionRevision(
   return null;
 }
 
-/** Why a button of a catalogue's entry cannot be added as it is, or null. */
+/** Why a button of a catalogue's entry cannot be drafted as it is, or null. */
 export function engineButtonProblem(
-  definition: LayoutDefinition,
-  surface: Json,
+  options: readonly PopupOption[],
   revision: PopupRevision,
-): { readonly sentence: string; readonly idle: boolean } | null {
-  const options = popupOptions(definition, surface);
+): string | null {
   const option = boundPopupOption(options, revision);
   if (
     !option ||
     option.idle ||
     option.target.contractVersion !== revision.target.contractVersion
   )
-    return {
-      sentence:
-        'What this button does is not there for this page, or changed since. Open the button and choose again.',
-      idle: true,
-    };
+    return 'What this button does is not there for this page, or changed since. Open the button and choose again.';
   try {
     checkEngineButton(options, revision);
     return null;
   } catch (error) {
-    return {
-      sentence: error instanceof Error ? error.message : String(error),
-      idle: false,
-    };
+    return error instanceof Error ? error.message : String(error);
   }
 }

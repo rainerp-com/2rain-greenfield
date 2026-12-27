@@ -10,6 +10,7 @@ import {
   type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
@@ -167,7 +168,8 @@ export interface CompanyMoveGateway {
     view: RequestRuntimeView,
     subject: CompanyMoveSubject,
   ): Promise<CompanyMoveAnswer>;
-  /** What the press with this key moved already; null where it moved nothing. */
+  /** What this person's press with this key moved already, also when a right
+   * went away since; null where it moved nothing. */
   pressed(
     view: RequestRuntimeView,
     requestKey: string,
@@ -270,6 +272,7 @@ interface StoredMove {
 type StoredAnswer =
   StoredMove | { readonly own: 'from' | 'to'; readonly undo: boolean } | null;
 
+const WENT: CompanyMoveAnswer = { kind: 'went', sentence: COMPANY_MOVE_WENT };
 /** Ends a rehearsal: everything it wrote is taken back with it. */
 class Rehearsed extends Error {}
 class Refused extends Error {}
@@ -790,6 +793,10 @@ export function createCompanyMoveGateway(options: {
     prepared: Prepared | null,
     error: unknown,
   ): Promise<CompanyMoveAnswer> => {
+    // A wait that ran out or a lost connection is no refusal: another press of
+    // the same form may still go through. Whoever asked says what is known.
+    const fault = error instanceof HalfRefused ? error.posting : error;
+    if (uncertainFailure(fault)) throw fault;
     const message = error instanceof Error ? error.message : '';
     const said = (
       sentence: string,
@@ -839,7 +846,6 @@ export function createCompanyMoveGateway(options: {
       return said(late.message.slice(late.code.length + 2));
     if (error instanceof HalfRefused) {
       const { posting } = error;
-      if (posting.code === 'INVENTORY_POSTING_LOCK_TIMEOUT') throw posting;
       const { itemId, locationId, trackingNumber } = posting.details;
       // Booked stock and the books have words of their own already.
       if (
@@ -868,8 +874,6 @@ export function createCompanyMoveGateway(options: {
           : words,
       );
     }
-    // A wait that ran out or a lost connection is no refusal: another press of
-    // the same form may still go through. Whoever asked says what is known.
     throw error;
   };
 
@@ -946,12 +950,14 @@ export function createCompanyMoveGateway(options: {
     requestKey: string,
   ): Promise<CompanyMoveAnswer | null> => {
     const move = pressId(requestKey, 'move');
+    if (!(await didMove(view, move))) return null;
     const stored = await ask<StoredAnswer>(
       view,
       'platform.stock_company_move_read($1,$2,$3,$4,$5,$6,NULL)',
       [...pinned(view, docs), move],
     );
-    if (!stored || !('move' in stored)) return null;
+    // A right went away since: that it went is still told, and nothing more.
+    if (!stored || !('move' in stored)) return WENT;
     const same =
       'undoes' in subject
         ? stored.undoes === subject.undoes
@@ -978,7 +984,15 @@ export function createCompanyMoveGateway(options: {
                 subject.ask.toPlace,
               ]),
             ]);
-    return same ? read(view, move) : null;
+    return same ? shownOrWent(view, move) : null;
+  };
+  /** This person's own press made this move; no right is asked for that. */
+  const didMove = (view: RequestRuntimeView, move: string) =>
+    ask<boolean>(view, 'platform.stock_company_move_did($1)', [move]);
+  /** It stands, whatever becomes of the reading of it. */
+  const shownOrWent = async (view: RequestRuntimeView, move: string) => {
+    const moved = await read(view, move).catch(() => null);
+    return moved?.kind === 'moved' ? moved : WENT;
   };
 
   /** The person's yes to exactly what was read; one that ran out is read again. */
@@ -1030,12 +1044,7 @@ export function createCompanyMoveGateway(options: {
       const docs = documents(view);
       if (!docs || !UUID.test(requestKey)) return null;
       const move = pressId(requestKey, 'move');
-      const stored = await ask<StoredAnswer>(
-        view,
-        'platform.stock_company_move_read($1,$2,$3,$4,$5,$6,NULL)',
-        [...pinned(view, docs), move],
-      );
-      return stored && 'move' in stored ? read(view, move) : null;
+      return (await didMove(view, move)) ? shownOrWent(view, move) : null;
     },
     async recent(view) {
       const docs = documents(view);
@@ -1169,11 +1178,7 @@ export function createCompanyMoveGateway(options: {
       } catch (error) {
         return refusal(view, docs, prepared, error);
       }
-      // It stands, whatever becomes of the reading of it.
-      const moved = await read(view, prepared.keys.move).catch(() => null);
-      return moved?.kind === 'moved'
-        ? moved
-        : { kind: 'went', sentence: COMPANY_MOVE_WENT };
+      return shownOrWent(view, prepared.keys.move);
     },
     async ofDocument(view, entityId, recordId) {
       const docs = documents(view);

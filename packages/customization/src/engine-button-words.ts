@@ -10,7 +10,10 @@ import {
   flatAsks,
   stepAskId,
 } from '../../canonical-model/src/popup-actions.js';
-import { buttonEntry } from '../../canonical-model/src/step-catalog.js';
+import {
+  buttonEntry,
+  stepEffects,
+} from '../../canonical-model/src/step-catalog.js';
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -47,7 +50,10 @@ export function engineButtonSentences(
     return `“${String(permission?.label ?? permissionId ?? operationId)}”`;
   });
   const asks = revision.inputs.map(({ binding, source, label, asked: may }) => {
-    const name = `“${label?.text ?? asked.get(binding) ?? binding}”`;
+    // A reworded question is named by what it really is, too.
+    const real = asked.get(binding) ?? binding;
+    const name =
+      label && label.text !== real ? `“${label.text}” (${real})` : `“${real}”`;
     const value =
       source.kind === 'constant'
         ? `“${source.value}”`
@@ -70,7 +76,14 @@ export function engineButtonSentences(
         ? 'It is put right by the same button.'
         : `It is undone by “${buttonEntry(button.undo.entry)?.button.label ?? button.undo.entry}”.`;
   return [
-    `${button.does} ${PLACES[buttonPlace(revision)] ?? ''}`.trim(),
+    [
+      `Behind it is “${button.label}”.`,
+      button.does,
+      ...stepEffects(entry),
+      PLACES[buttonPlace(revision)] ?? '',
+    ]
+      .filter(Boolean)
+      .join(' '),
     ...(words?.title ? [`Its page is headed “${words.title.text}”.`] : []),
     ...(words?.yes ? [`The yes reads “${words.yes.text}”.`] : []),
     asks.length

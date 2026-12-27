@@ -149,8 +149,8 @@
       "name": "ba1-lost-answer-does-it-twice",
       "claim": "A form that is sent again because its answer was lost says what it did, and does nothing a second time.",
       "file": "packages/postgres-provider/src/step-engines.ts",
-      "original": "      if (told) return told;",
-      "replacement": "      if (told && yes.digest === '') return told;",
+      "original": "        if (told) return told;\n        const answer",
+      "replacement": "        if (told && yes.digest === '') return told;\n        const answer",
       "test": {
         "files": ["test/unit/step-buttons.test.ts"]
       },
@@ -166,8 +166,8 @@
       "name": "ba1-same-moment-says-not-done",
       "claim": "One form pressed twice at the same moment: the later press says that it was done, never that nothing was, so that nobody does it again with a new form.",
       "file": "packages/postgres-provider/src/step-engines.ts",
-      "original": "(why.reason !== 'notAllowed' && (await already())) ||",
-      "replacement": "(why.reason === '' && (await already())) ||",
+      "original": "          return (await already(view, press, yes)) ?? answer;",
+      "replacement": "          return answer;",
       "test": {
         "files": ["test/unit/step-buttons.test.ts"]
       },
@@ -176,6 +176,23 @@
           "file": "test/unit/step-buttons.test.ts",
           "name": "one form pressed twice at the same moment: the later one says it was done, not that something changed",
           "expected": "\"reason\":\"changed\""
+        }
+      ]
+    },
+    {
+      "name": "ba1-not-known-under-a-new-key",
+      "claim": "Where nobody can say yet whether a yes was done, the page gives back the same yes under the same key: pressed again it is done once, whichever press ends first.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        return notKnown(revision, yes, before());",
+      "replacement": "        return notKnown(\n          revision,\n          { ...yes, requestKey: crypto.randomUUID() },\n          before(),\n        );",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a wait that ran out or a broken connection is “not known yet”, with the same yes under the same key; then it is done once",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -227,6 +244,40 @@
           "file": "test/postgres/staff-open-kinds.test.ts",
           "name": "which changes may be sent for review is one list that only the installer writes",
           "expected": "what the owner keeps closed"
+        }
+      ]
+    },
+    {
+      "name": "ba1-forged-button-stored",
+      "claim": "The buttons an engine's change brings are the platform's to write: a stored change with any other button in it is not taken for review.",
+      "file": "packages/customization/src/stored-set-replay.ts",
+      "original": "pinned && parent ? withEngineButtons(pinned, parent, candidate) : pinned;",
+      "replacement": "pinned;",
+      "test": {
+        "files": ["test/unit/engine-buttons-stored.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/engine-buttons-stored.test.ts",
+          "name": "numbers: written into the change once, for whoever reads it",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-posts-without-a-word",
+      "claim": "Whoever presses reads that the act posts, pays, sends, books or moves stock, whatever the company calls its button.",
+      "file": "apps/web/src/step-button.ts",
+      "original": "${effects.length ? ` <strong",
+      "replacement": "${effects.length > 9 ? ` <strong",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a value of the record that is not there is asked where the act needs it; a reworded question keeps its own name for whoever approves",
+          "expected": "The input did not match the regular expression"
         }
       ]
     }

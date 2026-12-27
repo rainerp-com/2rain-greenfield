@@ -50,6 +50,7 @@ import {
   starterChoices,
   starterNames,
   timeBillingTargets,
+  withEngineButtons,
   timeEntriesChange,
   type ChainApplier,
   type CustomizationPatch,
@@ -850,7 +851,12 @@ function applyStep(
     ? pinCompiledPostings(recorded, normalized(attempt(recorded)) as never)
     : recorded;
   assert.ok(patch, `${step.name}: posting not pinned`);
-  return { authored: attempt(patch), patch };
+  const next = attempt(patch);
+  // And the buttons an engine brings are written into the change.
+  const written = withEngineButtons(patch, authored, next);
+  return written === patch
+    ? { authored: next, patch }
+    : { authored: attempt(written), patch: written };
 }
 
 export interface ThreeInOne {

@@ -519,6 +519,14 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
           FROM platform.stock_accounting_outcomes o JOIN platform.ledger_entries n USING (tenant_id,environment_id,company_id,entry_id)
           WHERE (o.tenant_id,o.environment_id)=(t,e) AND (o.company_id,o.transaction_id) IN ((x.from_company_id,x.from_transaction_id),(x.to_company_id,x.to_transaction_id)))) ELSE '{}'::jsonb END; END $$;
 
+-- Whether this very press moved something: told only to the person who pressed, also when a right went away since.
+-- Nothing of the move is told here.
+CREATE FUNCTION platform.stock_company_move_did(move uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.stock_company_moves x WHERE (x.tenant_id,x.environment_id,x.move_id,x.principal_id)=
+    (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),move,nullif(current_setting('north_star.principal_id',true),'')::uuid))
+$$;
+
 -- The newest moves between companies this person holds.
 CREATE FUNCTION platform.stock_company_moves_recent(released uuid,fence bigint,epoch text,operation text,entity text) RETURNS uuid[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -769,8 +777,8 @@ REVOKE ALL ON FUNCTION north_star_internal.stock_company_moves_open(),north_star
   north_star_internal.stock_company_move_whole(),north_star_internal.stock_company_move_asked(jsonb,uuid,uuid),north_star_internal.stock_company_move_second(uuid,uuid),north_star_internal.stock_company_move_booked(uuid,uuid),north_star_internal.stock_company_move_counter(uuid,uuid),
   platform.stock_company_move_companies(uuid,bigint,text,text,text),platform.stock_company_move_review(uuid,bigint,text,text,text,jsonb),
   platform.stock_company_move_hold(uuid,bigint,text,text,text,jsonb,uuid),platform.stock_company_move_begin(uuid,bigint,text,text,text,jsonb,uuid,uuid,uuid,text,timestamptz),platform.stock_finish_company_move(uuid,uuid,uuid),
-  platform.stock_company_move_read(uuid,bigint,text,text,text,uuid,uuid),platform.stock_company_moves_recent(uuid,bigint,text,text,text) FROM PUBLIC;
+  platform.stock_company_move_read(uuid,bigint,text,text,text,uuid,uuid),platform.stock_company_moves_recent(uuid,bigint,text,text,text),platform.stock_company_move_did(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.stock_company_move_companies(uuid,bigint,text,text,text),platform.stock_company_move_review(uuid,bigint,text,text,text,jsonb),
   platform.stock_company_move_hold(uuid,bigint,text,text,text,jsonb,uuid),platform.stock_company_move_begin(uuid,bigint,text,text,text,jsonb,uuid,uuid,uuid,text,timestamptz),platform.stock_finish_company_move(uuid,uuid,uuid),
-  platform.stock_company_move_read(uuid,bigint,text,text,text,uuid,uuid),platform.stock_company_moves_recent(uuid,bigint,text,text,text) TO north_star_runtime;
+  platform.stock_company_move_read(uuid,bigint,text,text,text,uuid,uuid),platform.stock_company_moves_recent(uuid,bigint,text,text,text),platform.stock_company_move_did(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_check_company_move(uuid,uuid,uuid,uuid),north_star_internal.stock_company_move_booked(uuid,uuid) TO north_star_module_runtime;
