@@ -1,3 +1,9 @@
+import {
+  BILL_RULE_WORDS,
+  differenceOwed,
+  withPercent,
+} from '../../canonical-model/src/bill-rules.js';
+import { standingOf } from './bill-rules-read.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -449,6 +455,8 @@ export interface ReadyLine {
   readonly amount: string | null;
   /** LINES-FOLLOW-1: the lines no bill takes before their item is chosen. */
   readonly unchosen?: readonly string[];
+  /** STAGE-BILLS-1: what of it waits, and for what. */
+  readonly waits?: readonly string[];
 }
 export type ReadyLines =
   | { readonly status: 'withheld' }
@@ -585,6 +593,8 @@ function openTaken(
   lines: Awaited<ReturnType<typeof readLines>>,
   units: readonly TakenUnit[],
   priceFieldId: string,
+  /** STAGE-BILLS-1: why lines wait, those left out that owe nothing now. */
+  waitsOf: (ids: ReadonlySet<string>) => readonly string[],
 ): UnbilledLines {
   let cents = 0n;
   for (const unit of units) {
@@ -596,9 +606,18 @@ function openTaken(
     cents += amount;
   }
   if (cents === 0n) return { status: 'none' };
-  return currency === null
-    ? { status: 'withheld' }
-    : { status: 'open', amount: `${currency} ${centsText(cents)}` };
+  if (currency === null) return { status: 'withheld' };
+  const open = new Set(units.map(({ lineId }) => lineId));
+  const waits = waitsOf(
+    new Set(
+      lines.flatMap(({ recordId }) => (open.has(recordId) ? [] : [recordId])),
+    ),
+  );
+  return {
+    status: 'open',
+    amount: `${currency} ${centsText(cents)}`,
+    ...(waits.length ? { waits } : {}),
+  };
 }
 
 /**
@@ -844,13 +863,11 @@ export function unbilledLinesRead(
             withoutItem(client, view, storage, company, lineEntityId, recordId),
           )
         ).map(lineWithoutItemName);
-        return unchosen.length
-          ? {
-              status: 'open',
-              amount: left.status === 'open' ? left.amount : null,
-              unchosen,
-            }
-          : left;
+        if (!unchosen.length) return left;
+        // STAGE-BILLS-1: what waits stays named beside it.
+        return left.status === 'open'
+          ? { ...left, unchosen }
+          : { status: 'open', amount: null, unchosen };
       } catch {
         return { status: 'withheld' };
       }
@@ -911,7 +928,7 @@ export function unbilledLinesRead(
           'code' in target.currency
             ? target.currency.code
             : cell(record, target.currency.fieldId);
-        const lines = await readLines(
+        const every = await readLines(
           queries,
           view,
           company,
@@ -919,6 +936,35 @@ export function unbilledLinesRead(
           relationId,
           recordId,
         );
+        // STAGE-BILLS-1: what the press leaves out, by the one answer it asks.
+        const { rules } = button;
+        const standing = rules?.marks
+          ? await reading(view, (client, storage) =>
+              withModuleRuntimeRole(client, () =>
+                standingOf({ client, storage, view, company }, source),
+              ),
+            )
+          : null;
+        // Not filled in, or two of them: what is owed is not known.
+        if (
+          standing &&
+          (standing.totals.length > 1 ||
+            standing.totals.some(
+              ({ id }) => !standing.lines.get(id)?.amount?.trim(),
+            ))
+        )
+          return { status: 'withheld' };
+        const lines = every.filter((line) => {
+          const is = standing?.lines.get(line.recordId);
+          return !is || (!is.covered && is.mark !== 'never');
+        });
+        const waitsOf = (ids: ReadonlySet<string>) =>
+          lines.flatMap((line) => {
+            const is = standing?.lines.get(line.recordId);
+            return is?.waits && !ids.has(line.recordId)
+              ? [BILL_RULE_WORDS.waits(is.name, null, is.waits)]
+              : [];
+          });
         if (taken)
           return openTaken(
             currency,
@@ -927,9 +973,11 @@ export function unbilledLinesRead(
               unbilledTaken(client, view, storage, company, source, taken),
             ),
             taken.priceFieldId,
+            waitsOf,
           );
         const { amountFieldId, share } =
           target.lines as DocumentGenerationRelationLines;
+        if (!lines.length) return { status: 'none' };
         // Also where the button bills whole lines now and shares are left.
         if (share || (await anyInShares(view, company, lines))) {
           const billed = await linesInShares(view, company, source, lines);
@@ -955,19 +1003,23 @@ export function unbilledLinesRead(
               };
         }
         const prefix = billKeyPrefix(button, target, recordId);
-        const billed = new Set(
-          (
-            await reading(view, (client, storage) =>
-              billedNow(client, view, storage, company, source),
-            )
+        const standingRows = (
+          await reading(view, (client, storage) =>
+            billedNow(client, view, storage, company, source),
           )
-            .filter(
-              (row) =>
-                row.supply_key?.startsWith(prefix) && (row.issued || row.on),
-            )
+        ).filter(
+          (row) => row.supply_key?.startsWith(prefix) && (row.issued || row.on),
+        );
+        const differenceOn = (row: (typeof standingRows)[number]) =>
+          (row.sources[0] as { difference?: { cents: string } } | undefined)
+            ?.difference;
+        const billed = new Set(
+          standingRows
+            .filter((row) => !differenceOn(row))
             .map((row) => row.sources[0]!.recordId),
         );
-        // The press skips a blank or zero line and refuses a negative one.
+        // LINES-FOLLOW-1: a line without its item owes nothing yet, neither its
+        // amount nor a difference.
         const unchosen = new Set(
           (itemLaterOf(view.projections.operation.payload, lineEntityId)
             ? await reading(view, (client, storage) =>
@@ -983,21 +1035,60 @@ export function unbilledLinesRead(
             : []
           ).map(({ id }) => id),
         );
+        // STAGE-BILLS-1: what costs came in higher and is on no bill yet.
+        const more = lines.reduce((sum, line) => {
+          const { difference } = rules ?? {};
+          if (
+            !difference ||
+            unchosen.has(line.recordId) ||
+            standing?.lines.get(line.recordId)?.waits
+          )
+            return sum;
+          const of = (id: string) => {
+            const value = cell(line, id);
+            return value === null ? null : minorOf(value);
+          };
+          const expected = of(difference.expectedFieldId);
+          const price = of(amountFieldId);
+          if (
+            !price ||
+            expected === null ||
+            price !== withPercent(expected, difference.percent)
+          )
+            return sum;
+          const owed = differenceOwed(
+            expected,
+            of(difference.actualFieldId),
+            difference.percent,
+          );
+          const done = standingRows.reduce(
+            (cents, row) =>
+              row.sources[0]!.recordId === line.recordId
+                ? cents + BigInt(differenceOn(row)?.cents ?? '0')
+                : cents,
+            0n,
+          );
+          return owed !== null && owed > done ? sum + owed - done : sum;
+        }, 0n);
+        // The press skips a blank or zero line and refuses a negative one.
         const open = lines
           .filter(
             (line) =>
               !billed.has(line.recordId) && !unchosen.has(line.recordId),
           )
           .map((line) => decimalUnits(cell(line, amountFieldId) ?? '0'))
+          .concat(decimalUnits(centsText(more).replaceAll(',', '')))
           .filter((units) => units > 0n);
         if (!open.length) return { status: 'none' };
         if (currency === null) return { status: 'withheld' };
+        const waits = waitsOf(billed);
         return {
           status: 'open',
           amount: `${currency} ${money(
             open.reduce((sum, units) => sum + units, 0n),
             2,
           )}`,
+          ...(waits.length ? { waits } : {}),
         };
       } catch {
         return { status: 'withheld' };
@@ -1033,29 +1124,51 @@ export function unbilledLinesRead(
         ]))
       )
         return { status: 'withheld' };
-      const { found, zone, customerEntityId } = await reading(
+      const { found, waiting, zone, customerEntityId } = await reading(
         view,
-        async (client, storage) => ({
-          found: await recordsInStages(
-            client,
-            view,
-            storage,
-            company,
-            sourceEntityId,
-            readyStateIds,
-            target.counterpartyRelationId,
-          ),
-          customerEntityId: storage.relations.find(
-            (r) => r.relationId === target.counterpartyRelationId,
-          )!.targetEntityId,
-          zone:
-            (
-              await client.query<{ zone: string }>(
-                'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
-                [company],
-              )
-            ).rows[0]?.zone ?? 'UTC',
-        }),
+        async (client, storage) => {
+          const inStages = (states: readonly string[]) =>
+            recordsInStages(
+              client,
+              view,
+              storage,
+              company,
+              sourceEntityId,
+              states,
+              target.counterpartyRelationId,
+            );
+          const done = await inStages(readyStateIds);
+          // STAGE-BILLS-1: a record with a line that waits is looked at in
+          // every live stage, so nothing that waits is ever forgotten.
+          const known = new Set(done.map(({ recordId }) => recordId));
+          const others = button.rules?.marks?.waits
+            ? (
+                await inStages(
+                  (liveStagesIn(view, storage, sourceEntityId) ?? []).filter(
+                    (state) => !readyStateIds.includes(state),
+                  ),
+                )
+              ).filter(({ recordId }) => !known.has(recordId))
+            : [];
+          return {
+            waiting: new Set(others.map(({ recordId }) => recordId)),
+            found: others.length
+              ? [...done, ...others].sort((a, b) =>
+                  placeOf(a) < placeOf(b) ? -1 : 1,
+                )
+              : done,
+            customerEntityId: storage.relations.find(
+              (r) => r.relationId === target.counterpartyRelationId,
+            )!.targetEntityId,
+            zone:
+              (
+                await client.query<{ zone: string }>(
+                  'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+                  [company],
+                )
+              ).rows[0]?.zone ?? 'UTC',
+          };
+        },
       );
       const from = readyPlace(after);
       let unread = 0;
@@ -1073,13 +1186,17 @@ export function unbilledLinesRead(
         // Not this person's to read: not even that it is there.
         if (!record) return null;
         const left = await this.lines(view, company, button, one.recordId);
-        if (left.status === 'withheld') unread += 1;
-        return left.status === 'open'
+        const early = waiting.has(one.recordId);
+        if (left.status === 'withheld' && !early) unread += 1;
+        return left.status === 'open' && (!early || left.waits)
           ? {
               record,
               amount: left.amount,
               ...(left.unchosen && { unchosen: left.unchosen }),
+              waits: left.waits,
               ...one,
+              // It is not done: it is here for what waits.
+              ...(early ? { since: null } : {}),
             }
           : null;
       });
@@ -1092,13 +1209,16 @@ export function unbilledLinesRead(
       );
       return {
         status: 'read',
-        rows: rows.map(({ record, amount, unchosen, since, customer }) => ({
-          record,
-          customer: (customer && names.get(customer)) || null,
-          since,
-          amount,
-          ...(unchosen && { unchosen }),
-        })),
+        rows: rows.map(
+          ({ record, amount, unchosen, since, customer, waits }) => ({
+            ...(waits ? { waits } : {}),
+            record,
+            customer: (customer && names.get(customer)) || null,
+            since,
+            amount,
+            ...(unchosen && { unchosen }),
+          }),
+        ),
         zone,
         unread,
         later: from !== null,

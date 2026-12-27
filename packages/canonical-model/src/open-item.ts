@@ -160,7 +160,7 @@ export const RESULT_MARK_OPERATION_READER = 239;
  * BILL-ACCOUNT-1: lines that say which account they go to. A runtime below
  * this rung would book them on the kind's one account, or not at all.
  */
-export const LINE_ACCOUNT_OPERATION_READER = 267;
+export const LINE_ACCOUNT_OPERATION_READER = 268;
 export function declaresLineAccounts(definition: unknown): boolean {
   return (
     isRecord(definition) &&

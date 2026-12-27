@@ -1,8 +1,36 @@
--- FEE-AT-28-1: a price rule for an amount charged once may say that it is billed with the first bill
--- of the time it belongs to (`schedule.orWith`). That word stays closed in the real sign-in until a
--- ruling names it: STAFF_PARTS_CLOSED and onNoForm in staff-review-kinds.ts hold the same.
--- staff_member_closed_part and staff_part_waits (both 0352's text), one line more each. No table, no
--- grant: CREATE OR REPLACE keeps the ones that stand.
+-- STAGE-BILLS-1: when a stage is reached, prepare the bill.
+-- How the bookings of these records stand, the record that is billed and its lines: `none` was ever
+-- made, one is still `open` (held, confirmed or out), or all of them are `over`, whatever way each
+-- ended: back, cancelled, no show, its hours past, lost or exchanged. One word, and no booking told.
+CREATE FUNCTION platform.bookings_of_records(owners uuid[]) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN count(*) = 0 THEN 'none' WHEN bool_or(f.state IN ('hold','confirmed','inUse')) THEN 'open' ELSE 'over' END
+    FROM platform.booking_owner_cursors o
+    JOIN platform.booking_commitments f USING (tenant_id, environment_id, owner_key)
+    WHERE (o.tenant_id, o.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+      AND o.record_id = ANY(owners) AND f.parent_id IS NULL AND f.binding->>'operation' IS DISTINCT FROM 'recordOutage'
+$$;
+REVOKE ALL ON FUNCTION platform.bookings_of_records(uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.bookings_of_records(uuid[]) TO north_star_runtime;
+
+-- The bill lines one step of an earlier press supplied, for the action that takes that press back:
+-- by the receipt of the step, whoever pressed it.
+CREATE FUNCTION platform.open_item_supplied_by_receipt(presser uuid, action text, request_key uuid)
+RETURNS TABLE (line_id uuid, item_id uuid, issued boolean, released boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.line_id, s.item_id, s.issued_at IS NOT NULL, s.released_at IS NOT NULL
+    FROM platform.semantic_operation_receipts r
+    JOIN platform.open_item_supplied_lines s ON (s.tenant_id, s.environment_id, s.invocation_id)
+      = (r.tenant_id, r.environment_id, r.invocation_id)
+    WHERE (r.tenant_id, r.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+      AND (r.principal_id, r.action_id, r.idempotency_key) = (presser, action, request_key)
+    ORDER BY s.item_id, s.line_id
+$$;
+REVOKE ALL ON FUNCTION platform.open_item_supplied_by_receipt(uuid, text, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.open_item_supplied_by_receipt(uuid, text, uuid) TO north_star_runtime;
+
+-- 0361 whole, plus the rules of a bill button: closed for a signed-in owner until a review of its
+-- own (STAFF_PARTS_CLOSED holds the same). CREATE OR REPLACE keeps the grants.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -50,8 +78,6 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addRatePlanVersion','$.**.within'),
       ('addRatePlanVersion','$.**.rhythm'),
       ('addRatePlanVersion','$.**.closingDay'),
-      -- FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
-      ('addRatePlanVersion','$.**.orWith'),
       ('bindRatePlan','$.**.pricedBy'),
       ('bindRatePlan','$.**.gaps'),
       ('bindRatePlan','$.**.within'),
@@ -75,11 +101,6 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addDocumentTemplateRevision','$.**.via'),
       ('addReportRevision','$.**.kind ? (@ == "chart")'),
       ('addMeasureRevision','$.**.kind ? (@ == "chart")'),
-      -- REPORT-OPENS-1: grouped by the record a paper was raised from.
-      ('addReportRevision','$.**.raised'),
-      ('addReportRevision','$.**.booked'),
-      ('addMeasureRevision','$.**.raised'),
-      ('addMeasureRevision','$.**.booked'),
       ('addBookingSlotTasks','$.**.corrections'),
       ('addBookingSlotTasks','$.**.dates'),
       -- EXCHANGE-ASKS-1: what an exchange asks, and the record it is written down as.
@@ -118,10 +139,13 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareDocumentGeneration','$.**.kind ? (@ == "condition")'),
       -- LINES-FOLLOW-1: held and taken stock that follows a changed line; an item chosen later.
       ('extendLifecycle','$.**.linesFollow'),
-      ('extendLifecycle','$.**.itemLater')
+      ('extendLifecycle','$.**.itemLater'),
+      -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
+      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;
 
+-- 0360 whole, plus the same: no ready form writes it.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
@@ -145,7 +169,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ? (exists(@.perLinked) || exists(@.share) || exists(@.mark) || exists(@.moments)
         || @.kind == "unusedTime" || @.kind == "correctedTime"
         || @.kind == "ready" || @.kind == "takeBack" || @.kind == "condition"
-        || @.kind == "moveLines")')
+        || @.kind == "moveLines" || @.kind == "rules")')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
       ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates)
         || exists(@.asks) || exists(@.placeChanges) || exists(@.losses) || exists(@.byKind) || exists(@.moments))')
@@ -158,8 +182,6 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     OR jsonb_path_exists(change,'$.patches[*]
       ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.rhythm')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.closingDay')
-    -- FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.orWith')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
     -- BATCH-272: nor income booked over months.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").recognizeOverTime')

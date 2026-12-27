@@ -1,50 +1,8 @@
--- REPORT-OPENS-1: a report groups invoices, and their lines, by the record billing wrote them from.
---
--- 1. report_raised_from: for papers (or, by_line, for lines of papers) of one company, the record of
---    one type that Generate charges, a bill button or Collect wrote them from, as
---    open_item_supplied_lines (0082) keeps it: the sources of a line, and the record its line stands on
---    (header_fence, 0159). `several` says that a paper names more than one; the caller then names none.
---    A line withdrawn from a draft no longer counts; a line issued and since voided still does, so a
---    void paper keeps its place when somebody asks for void papers.
---    It answers IDs of the trusted tenant and the named company only. The caller joins the record
---    itself under the reader's own row rules: what a person may not see stays "Restricted".
--- 2. report_booked_by: what those records had out by one of their slots: the thing itself, of the slot's
---    type. A hold, a booking called off and one that nobody came for do not count. After an exchange a
---    record had several out, and `several` says so; no amount is split by a guess.
--- 3. staff_member_closed_part from its last text (0352), its rows for reports: such a report stays closed for a
---    signed-in owner until its own review.
--- No table, no permission, and no grant beyond those of the two new reads.
-CREATE FUNCTION north_star_internal.report_raised_from(company uuid,source_entity text,by_line boolean,ids uuid[])
-RETURNS TABLE(id uuid,source_id uuid,several boolean)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT w.id,min(w.source_id COLLATE "C")::uuid,count(DISTINCT w.source_id)>1
-    FROM (SELECT CASE WHEN by_line THEN s.line_id ELSE s.item_id END AS id,x.value->>'recordId' AS source_id
-        FROM platform.open_item_supplied_lines s CROSS JOIN LATERAL jsonb_array_elements(s.sources||s.header_fence) x
-        WHERE (s.tenant_id,s.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-          AND s.legal_entity_id=company AND ((by_line AND s.line_id=ANY(ids)) OR (NOT by_line AND s.item_id=ANY(ids)))
-          AND (s.released_at IS NULL OR s.issued_at IS NOT NULL)
-          AND x.value->>'entityId'=source_entity) w
-    WHERE w.source_id IS NOT NULL GROUP BY w.id
-$$;
-REVOKE ALL ON FUNCTION north_star_internal.report_raised_from(uuid,text,boolean,uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.report_raised_from(uuid,text,boolean,uuid[]) TO north_star_module_runtime;
-
-CREATE FUNCTION north_star_internal.report_booked_by(company uuid,slot text,thing_entity text,owners uuid[])
-RETURNS TABLE(id uuid,source_id uuid,several boolean)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT o.record_id,min(u.record_id::text COLLATE "C")::uuid,count(DISTINCT u.record_id)>1
-    FROM platform.booking_owner_cursors o
-      JOIN platform.booking_commitments c ON (c.tenant_id,c.environment_id,c.owner_key)=(o.tenant_id,o.environment_id,o.owner_key)
-      JOIN platform.booking_resources u ON u.resource_key=coalesce(c.assigned_unit_key,c.resource_key)
-        AND (u.tenant_id,u.environment_id)=(o.tenant_id,o.environment_id)
-    WHERE (o.tenant_id,o.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-      AND o.company_id=company AND o.record_id=ANY(owners) AND c.slot_id=slot AND u.entity_id=thing_entity
-      AND c.state NOT IN ('hold','cancelled','noShow')
-    GROUP BY o.record_id
-$$;
-REVOKE ALL ON FUNCTION north_star_internal.report_booked_by(uuid,text,text,uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.report_booked_by(uuid,text,text,uuid[]) TO north_star_module_runtime;
-
+-- FEE-AT-28-1: a price rule for an amount charged once may say that it is billed with the first bill
+-- of the time it belongs to (`schedule.orWith`). That word stays closed in the real sign-in until a
+-- ruling names it: STAFF_PARTS_CLOSED and onNoForm in staff-review-kinds.ts hold the same.
+-- staff_member_closed_part and staff_part_waits (both 0352's text), one line more each. No table, no
+-- grant: CREATE OR REPLACE keeps the ones that stand.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -92,6 +50,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addRatePlanVersion','$.**.within'),
       ('addRatePlanVersion','$.**.rhythm'),
       ('addRatePlanVersion','$.**.closingDay'),
+      -- FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+      ('addRatePlanVersion','$.**.orWith'),
       ('bindRatePlan','$.**.pricedBy'),
       ('bindRatePlan','$.**.gaps'),
       ('bindRatePlan','$.**.within'),
@@ -158,6 +118,55 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareDocumentGeneration','$.**.kind ? (@ == "condition")'),
       -- LINES-FOLLOW-1: held and taken stock that follows a changed line; an item chosen later.
       ('extendLifecycle','$.**.linesFollow'),
-      ('extendLifecycle','$.**.itemLater')
+      ('extendLifecycle','$.**.itemLater'),
+      -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
+      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
+$$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
+        OR jsonb_path_exists(change,'$.**.ownLine') AS makes) held
+    CROSS JOIN LATERAL (VALUES ('finishedGoods',held.makes),
+      ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
+      ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock')),
+      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),
+      ('fillGaps',jsonb_path_exists(change,'$.**.gaps')),
+      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
+      ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
+      ('roleChoices',jsonb_path_exists(change,'$.role.choices'))) part(name,stands)
+    WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
+    -- Parts of kinds the forms use that no form writes (0277, 0283): one press
+    -- for each linked record, shares, a credit for unused time, time that is not
+    -- charged; BATCH-268: booked hours that change, a hand-over or return put right, a rule that
+    -- prepares its own drafts. No name opens them inside a set. CLOCK-FIX-1: nor a credit for
+    -- corrected time, which only "Correct time" writes. SMALL-GAPS-275: nor the list of what is
+    -- ready to bill. START-UNDO-1: nor a button that undoes a press.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
+      ? (exists(@.perLinked) || exists(@.share) || exists(@.mark) || exists(@.moments)
+        || @.kind == "unusedTime" || @.kind == "correctedTime"
+        || @.kind == "ready" || @.kind == "takeBack" || @.kind == "condition"
+        || @.kind == "moveLines" || @.kind == "rules")')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
+      ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates)
+        || exists(@.asks) || exists(@.placeChanges) || exists(@.losses) || exists(@.byKind) || exists(@.moments))')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
+    -- SEVERAL-UNITS-1: a price on a line, billed with its record.
+    OR jsonb_path_exists(change,'$.patches[*]
+      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.within')
+    -- RHYTHM-CUSTOMER-1: how often is billed as the customer or the record says,
+    -- and a month that ends with a day of its own.
+    OR jsonb_path_exists(change,'$.patches[*]
+      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.rhythm')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.closingDay')
+    -- FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.orWith')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
+    -- BATCH-272: nor income booked over months.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").recognizeOverTime')
+    -- BATCH-276: nor a credit line by line of a supplier's bill, or of an invoice whose lines choose their account.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItem").creditsLines.eachAccount')
+    -- LINK-DAYS-1: a customer link that stays open for days.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
 $$;

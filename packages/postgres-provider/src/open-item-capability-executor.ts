@@ -16,6 +16,12 @@ import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js'
 import { taxAnswers } from './tax-answers.js';
 import { billProofs, proofWords } from './tax-proofs.js';
 import {
+  agreedTotalOf,
+  billedBeforeTotal,
+  coveredSources,
+  type AgreedTotal,
+} from './bill-rules-read.js';
+import {
   cleanOldNumber,
   CARRY_IN_BINDING_VERSION,
   countsAsCredit,
@@ -4736,6 +4742,83 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }
       const why = off.get(key);
       if (why) changed(row, why);
+    }
+    // STAGE-BILLS-1: an agreed total and the work it stands for are never both
+    // issued, whichever of the two is issued first.
+    const fencedOn = new Map(
+      fenced.rows.map((row) => [row.line_id, [...row.header_fence, row.hold]]),
+    );
+    interface Totalled {
+      readonly record: { entityId: string; recordId: string };
+      readonly total: AgreedTotal;
+      readonly sources: { line_id: string; of: string }[];
+    }
+    const totals = new Map<string, Totalled | null>();
+    const totalScope = {
+      client,
+      storage: this.#storage.target,
+      view: request.view,
+      company,
+    };
+    for (const row of rows.rows) {
+      if (!live.has(row.line_id)) continue;
+      // Every record the row names: the charge of one unit of an order names
+      // its line first, and the total stands on the order behind it.
+      for (const record of [
+        ...(fencedOn.get(row.line_id) ?? []),
+        ...row.sources,
+      ]) {
+        if (!record) continue;
+        if (!totals.has(record.recordId)) {
+          const total = await withModuleRuntimeRole(client, () =>
+            agreedTotalOf(totalScope, record),
+          );
+          totals.set(record.recordId, total && { record, total, sources: [] });
+        }
+        const found = totals.get(record.recordId);
+        if (!found) continue;
+        found.sources.push({
+          line_id: row.line_id,
+          of: row.sources[0]!.recordId,
+        });
+        break;
+      }
+    }
+    for (const found of totals.values()) {
+      if (!found) continue;
+      const { record, total, sources } = found;
+      const [coveredBy, billed, called] = await withModuleRuntimeRole(
+        client,
+        async () =>
+          [
+            await coveredSources(
+              totalScope,
+              record,
+              sources.map(({ of }) => of),
+            ),
+            sources.some(({ of }) => total.lineIds.includes(of))
+              ? await billedBeforeTotal(totalScope, record)
+              : [],
+            await recordName(totalScope, record),
+          ] as const,
+      );
+      for (const { line_id, of } of sources) {
+        const bills = total.lineIds.includes(of)
+          ? [...new Set(billed.map(({ number }) => number))]
+          : [];
+        if (coveredBy.has(of) || bills.length)
+          changed(
+            { line_id },
+            {
+              kind: 'covered',
+              entityId: record.entityId,
+              record: called,
+              total: total.name,
+              totalEntityId: total.entityId,
+              ...(bills.length && { bills }),
+            },
+          );
+      }
     }
     for (const { row, bill } of await this.#billedOnAnother(
       client,

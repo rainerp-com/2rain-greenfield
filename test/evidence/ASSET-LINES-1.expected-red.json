@@ -5,7 +5,7 @@
     {
       "name": "al-each-machine-its-own-line",
       "claim": "Money: each line of a supplier's bill on a fixed asset account is a journal line of its own, so two machines are never one cost that one asset depreciates and disposes of.",
-      "file": "db/migrations/0368_asset_lines.sql",
+      "file": "db/migrations/0369_asset_lines.sql",
       "original": "IS DISTINCT FROM ('payable','debit')",
       "replacement": "IS DISTINCT FROM ('payable','nothing')",
       "test": {
@@ -47,7 +47,7 @@
     {
       "name": "al-machine-bears-its-own-tax",
       "claim": "Money: the tax nobody claims back is part of the cost of the machine whose line bears it, not of the other one on the bill.",
-      "file": "db/migrations/0368_asset_lines.sql",
+      "file": "db/migrations/0369_asset_lines.sql",
       "original": "WHERE p->>'lineId'=l->>'lineId'),0) AS amount",
       "replacement": "),0)*(l->>'base')::numeric/nullif((SELECT sum((o->>'base')::numeric) FROM jsonb_array_elements(facts->'lines') o),0) AS amount",
       "test": {

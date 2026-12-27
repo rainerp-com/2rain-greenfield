@@ -93,6 +93,20 @@ test('lines, papers, stock and the books are not offered, in words', () => {
       '',
     /issued/u,
   );
+  // BATCH-281: a type that a stage bills, by the marks of its lines
+  // (STAGE-BILLS-1), is not offered; one with an ordinary button is.
+  const button = { sourceEntityId: ORDER, target: { kind: 'bill' } };
+  assert.equal(
+    fileImportRefusal({ ...base, documentGenerations: [button] }, ORDER),
+    null,
+  );
+  assert.match(
+    fileImportRefusal(
+      { ...base, documentGenerations: [{ ...button, rules: { upTo: [] } }] },
+      ORDER,
+    ) ?? '',
+    /issued/u,
+  );
   // A type that only is named by a bill stays a list.
   assert.equal(
     fileImportRefusal(

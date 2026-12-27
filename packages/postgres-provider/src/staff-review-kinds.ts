@@ -251,6 +251,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=condition',
       // LINES-MOVE-1: lines, their hours and held stock on another record.
       'kind=moveLines',
+      // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
+      'kind=rules',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     addValidation: ['whenThen'],
@@ -355,7 +357,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
- * and FILE-OFF-1, no part of a design, asked by its own door (migration 0364_file_off):
+ * and FILE-OFF-1, no part of a design, asked by its own door (migration 0365_file_off):
  *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
@@ -448,6 +450,8 @@ const onNoForm = (change: unknown): boolean => {
             'kind=condition',
             // LINES-MOVE-1: lines on another record.
             'kind=moveLines',
+            // STAGE-BILLS-1: what the lines of a bill button are.
+            'kind=rules',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

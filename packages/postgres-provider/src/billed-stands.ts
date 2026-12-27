@@ -40,6 +40,10 @@ import {
   percentUnits,
   shareMoney,
 } from '../../canonical-model/src/bill-share.js';
+import {
+  agreedOptions,
+  BILL_RULE_WORDS,
+} from '../../canonical-model/src/bill-rules.js';
 import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import type { CompiledMoveCondition } from '../../canonical-model/src/move-condition.js';
@@ -88,16 +92,19 @@ export interface BilledLine {
   readonly stands: boolean;
 }
 
-const HERE = `tenant_id = north_star_internal.trusted_tenant_id()
+export const HERE = `tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()`;
 
-const entityOf = (storage: StorageTargetPayloadV1, id: string): Entity => {
+export const entityOf = (
+  storage: StorageTargetPayloadV1,
+  id: string,
+): Entity => {
   const entity = storage.entities.find((e) => e.entityId === id);
   if (!entity) throw new Error(`billed: storage is missing ${id}`);
   return entity;
 };
 /** A field, a stage or a link of a type, as a column. */
-function columnOf(
+export function columnOf(
   storage: StorageTargetPayloadV1,
   entity: Entity,
   id: string,
@@ -113,7 +120,7 @@ function columnOf(
 }
 
 /** The text a line is known by: its first one. */
-const nameColumnOf = (entity: Entity): string | undefined => {
+export const nameColumnOf = (entity: Entity): string | undefined => {
   const text = entity.columns.find(
     (c) =>
       c.fieldContract.fieldKind === 'textFieldType' &&
@@ -492,10 +499,12 @@ async function restOf(
     const book = stageBook(view, storage, entityId);
     const header = entityOf(storage, entityId);
     const agreed = new Map(
-      agreedLines(view, storage, entityId).map((one) => [
-        `${one.relationId} ${one.amountFieldId}`,
-        one,
-      ]),
+      agreedLines(view, storage, entityId).flatMap((one) =>
+        // A marked total is billed whole, and never asks for a rest.
+        one.marked
+          ? []
+          : [[`${one.relationId} ${one.amountFieldId}`, one] as const],
+      ),
     );
     for (const one of ids.length ? agreed.values() : []) {
       const text = nameColumnOf(one.lines);
@@ -968,14 +977,22 @@ export async function recordName(
   return rows[0]?.name?.trim() || null;
 }
 
-/** The line tables whose amount is an agreed price: billed in shares. */
+/** The line tables whose amount is an agreed price: billed in shares, or
+ * (STAGE-BILLS-1) where its owner marks a line as the agreed total. */
 const agreedLines = (
   view: View,
   storage: StorageTargetPayloadV1,
   entityId: string,
 ) =>
-  billButtonsOf(view, entityId).flatMap(({ target, label }) => {
-    const billed = sharesOfTarget(target);
+  billButtonsOf(view, entityId).flatMap(({ target, label, rules }) => {
+    const options = agreedOptions(rules);
+    const billed =
+      sharesOfTarget(target) ??
+      (options.length &&
+      target.kind === 'bill' &&
+      target.lines.kind === 'relation'
+        ? target.lines
+        : null);
     if (!billed || target.kind !== 'bill') return [];
     const { relationId, amountFieldId } = billed;
     const from = storage.relations.find((r) => r.relationId === relationId);
@@ -987,6 +1004,9 @@ const agreedLines = (
         documentEntityId: target.documentEntityId,
         button: label,
         lines: entityOf(storage, from?.sourceEntityId ?? ''),
+        marked: options.length
+          ? { fieldId: rules!.marks!.fieldId, options }
+          : null,
       },
     ];
   });
@@ -997,9 +1017,15 @@ export async function agreedPriceOf(
   { client, storage, view, company }: StandsScope,
   record: { readonly entityId: string; readonly recordId: string },
   except: string | null,
+  /** Only a total that is marked as one. */
+  onlyMarked = false,
 ): Promise<{
   readonly entityId: string;
   readonly name: string;
+  /** STAGE-BILLS-1: marked as the agreed total, and billed whole. */
+  readonly total: boolean;
+  /** Such a total of exactly 0.00: there is nothing to bill for it. */
+  readonly nothing: boolean;
   readonly button: string;
   /** A part of it is on an issued bill. */
   readonly billed: boolean;
@@ -1007,19 +1033,32 @@ export async function agreedPriceOf(
   readonly lineIds: readonly string[];
 } | null> {
   for (const agreed of agreedLines(view, storage, record.entityId)) {
-    const { relationId, amountFieldId, lines } = agreed;
-    if (relationId === except) continue;
+    const { relationId, amountFieldId, lines, marked } = agreed;
+    if (relationId === except || (onlyMarked && !marked)) continue;
     const text = nameColumnOf(lines);
-    const { rows } = await client.query<{ id: string; name: string | null }>(
-      `SELECT record_id::text AS id, ${text ? `${text}::text` : 'NULL::text'} AS name
+    const { rows } = await client.query<{
+      id: string;
+      name: string | null;
+      nothing: boolean;
+    }>(
+      `SELECT record_id::text AS id, ${text ? `${text}::text` : 'NULL::text'} AS name,
+              coalesce(${columnOf(storage, lines, amountFieldId)} = 0, false) AS nothing
          FROM ${fulfillmentTable(lines)}
         WHERE ${HERE} AND ${columnOf(storage, lines, relationId)} = $1
-          AND archived_at IS NULL AND ${columnOf(storage, lines, amountFieldId)} > 0
+          AND archived_at IS NULL
+          AND ${
+            // A total of 0.00, or one not filled in, stands for the work too.
+            marked
+              ? `${columnOf(storage, lines, marked.fieldId)}::text = ANY($2::text[])`
+              : `${columnOf(storage, lines, amountFieldId)} > 0`
+          }
         ORDER BY record_id`,
-      [record.recordId],
+      marked ? [record.recordId, marked.options] : [record.recordId],
     );
     if (rows[0])
       return {
+        total: marked !== null,
+        nothing: marked !== null && rows.every((row) => row.nothing),
         entityId: lines.entityId,
         name: rows[0].name?.trim() || 'a line of it',
         button: agreed.button,
@@ -1027,8 +1066,11 @@ export async function agreedPriceOf(
         billed: (
           await asRuntime(client, () =>
             client.query<{ issued: boolean }>(
-              'SELECT issued FROM platform.open_item_shares_of($1,$2::uuid[])',
-              [company, rows.map(({ id }) => id)],
+              marked
+                ? `SELECT s.issued FROM unnest($2::uuid[]) l(id)
+                    CROSS JOIN LATERAL platform.open_item_supplied_by_source($1, l.id) s`
+                : 'SELECT issued FROM platform.open_item_shares_of($1,$2::uuid[])',
+              [marked ? lines.entityId : company, rows.map(({ id }) => id)],
             ),
           )
         ).rows.some(({ issued }) => issued),
@@ -1058,6 +1100,9 @@ export async function pressStop(
   /** The table this button bills, none for clocked time; `agreed` for the
    * button of the agreed price itself. */
   bills: string | null,
+  /** STAGE-BILLS-1: a button that marks extras works out for itself which of its
+   * lines a marked total covers. */
+  marksExtras = false,
 ): Promise<PressSentence | null> {
   const gone = await workGone(scope, record, state);
   if (gone)
@@ -1069,6 +1114,14 @@ export async function pressStop(
     };
   const agreed =
     bills === 'agreed' ? null : await agreedPriceOf(scope, record, bills);
+  if (agreed?.total)
+    return marksExtras
+      ? null
+      : {
+          text: BILL_RULE_WORDS.allCovered(name, agreed.name),
+          plain: BILL_RULE_WORDS.allCoveredPlain,
+          about: [record.entityId, agreed.entityId],
+        };
   return (
     agreed && {
       text: BILLED_STANDS.agreed(

@@ -771,7 +771,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
 
   /**
    * Takes a file off its record, or puts it back. Who may, what holds the file
-   * and the reason are the database's own questions (0364_file_off): this reads the
+   * and the reason are the database's own questions (0365_file_off): this reads the
    * record as the person does, and holds it.
    */
   async turnFile(

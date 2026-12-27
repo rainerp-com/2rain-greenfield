@@ -10,7 +10,7 @@ import { recordReadQuery } from './record-read-query.js';
  */
 
 /** A lower runtime does not know the key and would show no page. */
-export const FILE_IMPORT_OPERATION_READER = 268;
+export const FILE_IMPORT_OPERATION_READER = 269;
 export const MAX_FILE_IMPORTS = 128;
 
 export const fileImportSchemas = (id: z.ZodType<string>) => ({
@@ -91,6 +91,10 @@ export function fileImportRefusal(
   );
   if (
     BOOKED_SECTIONS.some((section) => rows(def, section).some(own)) ||
+    // STAGE-BILLS-1: what a stage bills by the marks of its lines.
+    rows(def, 'documentGenerations').some(
+      (row) => row.rules !== undefined && row.sourceEntityId === entityId,
+    ) ||
     actions.some((op) =>
       BOOKED_ACTIONS.some((key) => Object.hasOwn(op, key)),
     ) ||

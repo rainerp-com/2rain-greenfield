@@ -123,6 +123,12 @@ import {
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
+import {
+  billRuleButtons,
+  stageBillTargets,
+  type BillRuleButton,
+  type StageBillTarget,
+} from './bill-rules-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
 import {
   conditionButtons,
@@ -373,6 +379,8 @@ export interface CustomizationTargets {
   /** SMALL-GAPS-275: live buttons that can say what is ready to bill. */
   readonly readyButtons?: readonly ReadyButton[];
   readonly conditionButtons?: readonly ConditionButton[];
+  readonly billRules?: readonly BillRuleButton[];
+  readonly stageBills?: readonly StageBillTarget[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
@@ -2547,6 +2555,8 @@ function formOffers(definition: unknown): {
   wordedButtons?: readonly WordedButton[];
   readyButtons?: readonly ReadyButton[];
   conditionButtons?: readonly ConditionButton[];
+  billRules?: readonly BillRuleButton[];
+  stageBills?: readonly StageBillTarget[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   taxRules?: readonly TaxRulesTarget[];
@@ -2648,6 +2658,16 @@ function formOffers(definition: unknown): {
     () => conditionButtons(definition),
     [],
   );
+  const billRules = safe(
+    'what the lines of a bill are',
+    () => billRuleButtons(definition),
+    [],
+  );
+  const stageBills = safe(
+    'stages that prepare a bill',
+    () => stageBillTargets(definition),
+    [],
+  );
   const worded = safe(
     'words of billing buttons',
     () => wordedButtons(definition),
@@ -2744,6 +2764,8 @@ function formOffers(definition: unknown): {
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(readied.length ? { readyButtons: readied } : {}),
     ...(conditioned.length ? { conditionButtons: conditioned } : {}),
+    ...(billRules.length ? { billRules } : {}),
+    ...(stageBills.length ? { stageBills } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(madeTotals.length ? { madeTotals } : {}),
     ...(bookedTimes.length ? { bookedTimes } : {}),

@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/ASSET-LINES-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, provisional. No question for the owner: no new account, role, permission, ledger role or tax rule. **Joined in BATCH-281: 0353 is `0368_asset_lines`.**
+Branch `packet/ASSET-LINES-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, provisional. No question for the owner: no new account, role, permission, ledger role or tax rule. **Joined in BATCH-281: 0353 is `0369_asset_lines`.**
 
 ## What was wrong (TASKS-RENTAL, F1)
 A bill with two lines of 14,400.00 on Equipment posts one journal line of 28,800.00. "Put asset in service" takes one journal line, so two machines can only become one. A workshop that buys two benches has the same.
@@ -40,7 +40,7 @@ It stays one line of 28,800.00. Splitting it on "Put asset in service" is not sm
 The plan only reads. No lock is added, none changes its order.
 
 ## What changed
-- `db/migrations/0368_asset_lines.sql`: the function above; `db/schema.snapshot.json` moves by these two functions only (cluster with C.utf8).
+- `db/migrations/0369_asset_lines.sql`: the function above; `db/schema.snapshot.json` moves by these two functions only (cluster with C.utf8).
 - `open-item-capability-executor.ts`: `billLineWords`; the review of a supplier's bill reads each line's name and number also without tax. Under "Component" an asset line says "Line 2" or "Line 2: " and the line's own words.
 - The guarantees file, the row on fixed assets. Shards 729 and 730, provisional. Not `ledger_write_entry`, not the register, not a text of BILL-PRICE-1.
 

@@ -1,3 +1,8 @@
+import {
+  BillRulesDraft,
+  draftBillRules,
+  type BillRuleButton,
+} from './bill-rules-draft.js';
 import { draftReadyStages, type ReadyButton } from './ready-to-bill-draft.js';
 import {
   ButtonWhen,
@@ -1722,6 +1727,12 @@ const ButtonConditionDraft = z.strictObject({
   label: z.string().min(1).max(60),
   buttonWhen: ButtonWhen,
 });
+/** STAGE-BILLS-1: what the lines of a listed live button are. */
+const LineRulesDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  lineRules: BillRulesDraft,
+});
 const ButtonWordsDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().min(1).max(60),
@@ -1739,6 +1750,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
   forEachLinked: ForEachLinked.optional(),
+  /** STAGE-BILLS-1: what the lines of a listed live button are. */
+  lineRules: BillRulesDraft.optional(),
   billMapping: z.string().min(1).max(2000).optional(),
   billDiscounts: BillDiscounts.optional(),
   // INVOICE-WORDS-1: absent takes the listed suggestion, null writes none.
@@ -1811,6 +1824,7 @@ export function draftDocumentGenerationFromInput(
     readonly wordedButtons?: readonly WordedButton[];
     readonly readyButtons?: readonly ReadyButton[];
     readonly conditionButtons?: readonly ConditionButton[];
+    readonly billRules?: readonly BillRuleButton[];
     readonly pressUndos?: readonly PressUndoTarget[];
     readonly lineMoves?: readonly LineMoveTarget[];
   },
@@ -1893,6 +1907,19 @@ export function draftDocumentGenerationFromInput(
       targets.conditionButtons ?? [],
       parsed.data.buttonWhen,
     );
+  }
+  // STAGE-BILLS-1: and what its lines are.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { lineRules?: unknown }).lineRules !== undefined
+  ) {
+    const parsed = LineRulesDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'What the lines of a bill are has only kind, label (the button’s own) and lineRules (a listed button and its rules, of listed IDs).',
+      );
+    return draftBillRules(targets.billRules ?? [], parsed.data.lineRules);
   }
   // HOURS-TO-BILL-1: a clocked-time choice names only kind, label and time.
   if (

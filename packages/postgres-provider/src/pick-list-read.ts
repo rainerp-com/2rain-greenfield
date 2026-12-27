@@ -144,7 +144,10 @@ const words = (id: string) => {
   return local.charAt(0).toUpperCase() + local.slice(1);
 };
 
-export function typeLabel(view: RequestRuntimeView, entityId: string): string {
+export function typeLabel(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+): string {
   const queryId = queryOf(entityId);
   const list = surfacesOf(view).find(
     (s) => s.surfaceRole === 'list' && s.dataSourceQueryId === queryId,

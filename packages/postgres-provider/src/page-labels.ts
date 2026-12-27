@@ -3,13 +3,13 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 
 type Row = Record<string, unknown>;
 
-export const surfacesOf = (view: RequestRuntimeView) =>
+export const surfacesOf = (view: Pick<RequestRuntimeView, 'projections'>) =>
   (view.projections.surface.payload as { readonly surfaces?: readonly Row[] })
     .surfaces ?? [];
 
 /** A field's own words, from any list or record page that shows it. */
 export function fieldLabel(
-  view: RequestRuntimeView,
+  view: Pick<RequestRuntimeView, 'projections'>,
   fieldId: string,
 ): string | null {
   for (const surface of surfacesOf(view)) {
@@ -26,7 +26,7 @@ export function fieldLabel(
 
 /** What the pages call a link of a record type. */
 export function linkLabel(
-  view: RequestRuntimeView,
+  view: Pick<RequestRuntimeView, 'projections'>,
   entityId: string,
   relationId: string,
 ): string {

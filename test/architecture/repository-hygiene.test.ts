@@ -79,6 +79,8 @@ const suiteDefinitions = [
       'test/unit/bill-line-words.test.ts',
       'test/unit/bill-price-customize.test.ts',
       'test/unit/bill-price-live-bodies.test.ts',
+      'test/unit/bill-rules-draft.test.ts',
+      'test/unit/bill-rules.test.ts',
       'test/unit/bill-share.test.ts',
       'test/unit/bill-stage-issue-words.test.ts',
       'test/unit/bill-stages.test.ts',

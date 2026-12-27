@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/FILE-OFF-1` from `packet/BATCH-277` 13bc904ac. Critical by content: who may do it, company separation, and the files that signatures and invoices rest on. No right, role, account or tax rule is added. **Joined in BATCH-281: 0353 is `0364_file_off`.**
+Branch `packet/FILE-OFF-1` from `packet/BATCH-277` 13bc904ac. Critical by content: who may do it, company separation, and the files that signatures and invoices rest on. No right, role, account or tax rule is added. **Joined in BATCH-281: 0353 is `0365_file_off`.**
 
 **Review:** ACCEPT at 8f46c0245 (`origin/claude/review-FILE-OFF-1`). **Code changed after it, not read by the reviewer** (e6145418e, page and HTTP only, no SQL): the accepted commit failed two gates. Every record page asked the database whether the part is open, 1 transaction more than the page budget allows, also where it is closed; and the script made its own buttons outside the closed registry. Now the list of files says it (`x-files-off`), and the registry renders the parts once, inert.
 
