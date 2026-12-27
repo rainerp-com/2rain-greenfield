@@ -1,6 +1,6 @@
 # BUTTON-ACTS-1: any act of any engine behind a company's own button
 
-Status: BUILDING
+Status: CODE FINAL (gates green in lane; waits for the code review)
 CI tier: pending full
 Branch `packet/BUTTON-ACTS-1` from `packet/BATCH-281` 8ff7509bbb. Critical: money read, rights, company separation. No PR, no full run.
 
@@ -51,4 +51,29 @@ Give numbers asks for one press more after it stopped or something changed (the 
 - **On a list or report:** Ready to bill `billPress`, Ready to check `checkPress`, Order from this list, plan dates `PLAN_DATES_STEP` (TICK-ACT-1); open bills `BILLS_STEP`, paste a budget `?budgetRows=`, files `importFile` (IMPORT-BOOKS-1); journals that repeat, pay several bills `BOOKS_STEP` (TICK-ACT-1); expired lots `?lotExpiry=` (rows of a source); decide an approval `?recordApprovals`, `?approvals` (rows of a source, a reason in each).
 - **They only show:** where did this number go `?stockNumber=`, tax report, open accounts, my result, my time, due again, late, pick list, changes (sources and reports). **Settings:** sales tax `?salesTax=`: an engine's own tables; no block.
 
-## Controls (`test/evidence/BUTTON-ACTS-1.expected-red.json`, 8)
+## Controls (`test/evidence/BUTTON-ACTS-1.expected-red.json`, 8, each red for its declared reason)
+The right of its operations, of its engine, in the company answered; only what was shown; a lost answer done twice; another button under the same yes; a changed act behind an old button; closed in the sign-in. 24 older controls follow moved text (19 to 0378, 5 to the new files), all red again. **Dropped:** `no1-right-to-press`: the right is now asked in two places, so one mutation survives; `ba1-right-of-its-operations` and the own-records control of BATCH-270 hold it.
+
+## What a yes compares, and what it does not
+Move a line compares all of it again under its locks. For time, stage and approval are compared just before the run; `time_apply` itself compares the entry's revision only. For Give numbers the count is shown, not compared: other people add records, and the yes goes on in parts.
+
+## Gates (this machine has 4 cores and 15 GB)
+- Typecheck, eslint and prettier on the files touched, regen-shared, expected-red (8,357 entries): clean.
+- Unit: all 574 files run. On the base too, not by this packet: `customization-two-stage-draft` 7 (stage 1 is 16,596 B, limit 16,384; the same number on the base). Beside other work four long compile chains passed 90 s; alone all four are green (90, 58, 56, 5). `language-coverage-recursion` and `preflight` want the 5 GB heap that CI gives them; with it green.
+- Found by that run and put right: the button half of Give numbers now stands apart from its reads of the history (`give-numbers-action.ts`); the inventory of buttons; the recorded pages (two lines of the page script). Taken over as they are in batches 280 and 281: two rows of two lists.
+- Compiler 21 files and 7 of integration: green. Performance budget 7/0 on an idle machine.
+- PostgreSQL: step-buttons-clicks 7, parts-by-section 8, -button 9, -moved 7, own-numbering 9, -ways 10, -guards 7, -edges 6, -clicks 6, -large 4, clock-corrections 16, batch-270-joined 6, staff-open-kinds 1, billing-binding-button 5, merge-clocked-time 5, customization-validation-record-button 2, time-billing-invoice-type 1; no failures.
+- Largest design (225 pages, 386 operations): one change 33 ms before, 32 ms after; all offers 3,317 and 3,358 ms.
+
+## Not verified
+Full CI. Here Docker is missing and the user is root: `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` (one test wants a folder it cannot write; the file did not end in 280 s). The full-replay database snapshot was not made again (it does not name the changed function). The other PostgreSQL files.
+
+## Filed
+- Later slices of this block (note 6), each an entry and an engine half: Mark as sent, Email, Kept at, Change a link, Customer access, Fill lines from, Merge duplicate, an expired lot, Clock in on named work. The two acts between companies are added by their lanes. What each lacks stands above.
+- One lock for each journal entry, with its series: done (2de7a995f6), as the contract review asked. `workflowMayPrepare` is CODE-FLOW-1's.
+
+## Test it yourself
+1. In a test company, Customize: turn on corrections of time, publish. Beside each entry of a job stand "Correct time" and "Remove time".
+2. Press "Correct time", change 12:00 to 11:30, give a reason, Review: the old and the new hours stand side by side. Say yes; the page says what it did.
+3. Customize, Pages, buttons and calculations: open the button, call it "Fix my hours", change the order of the questions, fill in a reason beforehand, publish. The page now speaks your words.
+4. Take the button off: it stays off, the engine and the time stay.
