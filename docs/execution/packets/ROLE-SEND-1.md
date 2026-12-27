@@ -1,31 +1,54 @@
 # ROLE-SEND-1 — A company ticks that a role may send customers the papers it can open
 
-Status: BUILDING
+Status: BUILDING (code final, ready for the full review; gates and controls still running, see below)
 CI tier: pending full
-Lane 2026-12-27, `packet/ROLE-SEND-1` from `packet/ROLE-PDF-1` ee44c8318. Critical: migration `0354_role_sends` (rights, what leaves the company). Operation reader 262. The owner's yes of 26 December, off until the company ticks it. Trades: a rental desk's contract and invoice, a repair desk's job sheet.
+Lane 2026-12-27, `packet/ROLE-SEND-1` from `packet/ROLE-PDF-1` 4e4942a3c. Critical: migration `0354_role_sends` (rights, what leaves the company). Operation reader 262. The owner's yes of 26 December, off until the company ticks it. Trades: a rental desk's contract and invoice, a repair desk's work sheet. Design read ACCEPT at 8f4f8051f with six binding points; each is in the code.
 
-## Questions for the owner (the rest is built; these stay closed)
-1. **Registering a customer's passkey.** A customer opens a link only with a passkey that somebody of the company registered once ("Enroll contact"). That right can also replace a customer's passkey, so it is wider than sending: it stays with the owner. May a role have it?
-2. **A link that asks the customer to approve or decline.** The yes says "to read or to sign", so only those two are given. May a role send that third kind too? A request for files sends no paper and stays closed.
+## Questions for the owner (these stay closed)
+1. **Registering a customer's passkey.** A customer opens a link only with a passkey that somebody of the company registered once ("Enroll contact"). That right can also replace a customer's passkey, so it is wider than sending and stays with who has it. May a role have it?
+2. **A link that asks the customer to approve or decline.** The yes says "to read or to sign", so only those two are given. May a role send that kind too? A request for files sends no paper and stays closed.
 
-## What exists and is reused
-- The email of a paper and its reminder (0284): one press, one message, once; the passkey where people sign in; the worker and the fake sender. The links to read and to sign (0116, 0130, 0138), their passkey, their withdrawal. ROLE-PDF-1's check of a whole paper (`document_paper_by_tick`), asked again at the press.
-
-## What is new
-- **One tick, `sendPapers`**, "May send customers the papers it can open"; it needs `makePapers`. It becomes one right for each record type the SAME role reads (`permission.document_send_<type>`), and nothing else gives it.
-- **Email by that right is an operation of its own**, `<action>.send_paper`, so which right was used stands in the history. The address is the one on the customer's record; a typed one is refused in SQL. Who may not see the address reads that, and never the address: not on the page, in the history, "Mark as sent" or the words the passkey signs.
-- **What a role HIDES is asked in the database**, for every sender, tick or not: `paper_kept_from_roles` reads the release's own `roleReads` and the roles the person holds. Asked at the yes, at the hand-over, at the making of a link and whenever the customer opens it.
-- **A role that sees only its own records** may stand beside an email and a link to read; each door asks whose the record is. Beside a link to sign it stays refused, as signature fields are.
-- **Limit:** five a person in 15 minutes, as links have today (`completion`).
-- **Closed in the real sign-in** under a name of its own, `roleSends`.
+## Claims
+1. **One tick, `sendPapers`**, "May send customers the papers it can open"; it needs `makePapers`. It is one right for each record type the SAME role reads (`permission.document_send_<type>`). Nothing else gives it, the owner's seat included.
+2. **The email by the tick is an action of its own**, `<action>.send_paper`: which right was used stands in the history, and each step asks for that one, in the document's own company, by the STORED action. One helper (`document_email_stored`) reads both endings at every step. No statement.
+3. **Only to the address on the customer's record.** A typed one is refused in SQL. Who may not see it reads "the email address on the customer's record, which is not shown to you", never the address: not on the pages, in the history, under "Mark as sent", where the passkey signs, nor as a digest. If the customer's record changed since the page was read, the press is refused and neither address is told. Who may not see the customer's name does not send.
+4. **What a role hides is asked in the database, of every sender**, tick or not: the compiled `roleReads` of the live release (so a total made of a hidden rate counts), over the roles the person holds in that company, and whose record it is. Asked at the yes, at the hand-over, when a link is made and whenever the customer opens it.
+5. **Links to read and to sign**, sent, replaced and withdrawn, only of a paper this person opens now. The tick stands for four rights: `northstar.contacts:permission.issue`, view and download of files, the read of the company in `document_generated_allowed`, and `customer_disclose_*` for each printed field. The rules of the design stay for everybody: disclosed fields, nothing left out, template and revision, scan, the company's name.
+6. **The customer signs what the desk sent.** `contact_sign` asked the old right again, so no such contract could be signed, and its receipt named the parties by ID; both cured. A price that changed since is not signed.
+7. **Five a person in 15 minutes**, emails counted in the database, reminders included; links as before (`completion`).
+8. **Taken off**, the next press is refused, an email that waits is stopped, and open links stop, one that waits for a signature included. The form says so.
+9. **A role of its own records** may stand beside an email and a link to read. Beside a link to sign it stays refused, as signature fields are.
+10. **History:** who, when, which paper, to whom; links name the contact and the paper too.
+11. **Closed in the real sign-in** under `roleSends`, also where `rolePapers` is open.
 
 ## Doors and functions that change
-- **SQL, stated again from their last text:** `staff_choice_grants`, `staff_part_waits` (0353), `document_email_apply`, `_authority`, `_terms`, `_hand_over`, `document_emails_of` (0284), `contact_recipient` (0130), `contact_staff_terms` (0130), `signature_staff_terms` (0138), `contact_version_allowed` (0349), `contact_publications`, `contact_left_out` (0324), `contact_outstanding_grants` (0128), `contact_command_authority`, `contact_record_activity` (0116).
-- **SQL, new:** `paper_kept_from_roles`, `record_kept_from_roles`, `paper_sender`, `contact_may_send`, `contact_name_shown`.
-- **Code:** `role-choices.ts`, `role-reads.ts`, the email operations, executor and pages, the history of links, the role form and words, `staff-review-kinds.ts`.
+- **SQL, stated again from their last text:** `staff_choice_grants`, `staff_part_waits` (0353); `document_email_apply`, `_authority`, `_terms`, `_consume`, `_hand_over`, `_answer` (0284); `contact_recipient`, `contact_staff_terms`, `contact_sign`, `signature_parties` (0130); `signature_staff_terms` (0138); `signature_sign_body` (0237); `contact_version_allowed` (0349); `contact_publications`, `contact_left_out` (0324); `contact_outstanding_grants` (0128); `contact_command_authority`, `contact_record_activity` (0116, one column more).
+- **SQL, new:** `document_email_stored`, `paper_kept_from_roles`, `record_kept_from_roles`, `only_own_records`, `roles_that_read`, `live_role_reads`, `paper_sender`, `contact_by_role`, `contact_may_send`, `contact_name_shown`; the column `document_emails.to_not_shown`.
+- **Code:** `role-choices.ts`, `role-reads.ts` (claim 9), the email operations, executor and pages, `document-attachments.ts`, `document-send.ts`, the history of links, the role form and words, `staff-review-kinds.ts`.
 
-## Not given
-Statements, a quote's answer, signing for the company, mail to many, anything that sends by itself, a mail service, attachments beyond the paper.
+## Decisions
+- Who may issue a document and opens its paper without a tick sends as before, and may type an address. Who opens it by the tick alone sends by the tick.
+- Withdrawing asks for the paper as well: a role withdraws a link of a colleague too, if it could send it.
+- Customer B's pins: `schema` and `words` of the assistant moved: one more choice and its sentence, nothing else.
 
 ## Where the neighbours meet this
-- READ-LINK-90-1 states `contact_version_allowed`, `contact_staff_terms`, `contact_outstanding_grants` and `staff_part_waits` again; ROLE-SHARED-1 `staff_choice_grants` and `staff_part_waits`. One last text at the join, with both.
+- One last text at the join, with every row: `staff_choice_grants` and `staff_part_waits` (ROLE-SHARED-1, ONE-SHOP-ROLE-1, READ-LINK-90-1); `contact_version_allowed`, `contact_staff_terms`, `contact_outstanding_grants` (READ-LINK-90-1; batch 278 also `contact_publications`). A link of 90 days made by a role ends when its maker loses the tick or the record.
+- **Owed at the join:** a role with this tick AND ROLE-SHARED-1's "add customers and suppliers" must not write the field the email goes to (its point 6); that tick does not exist here, so the test of both belongs there. SOLE-GIVER-1: one line in its test.
+- Migration 0354 and reader 262 are given at the join.
+
+## Filed
+- READ-SCOPE-1's rule counts a field that ONE role hides as hidden from every role of own records of that type; too little is shown. The database keeps to the same rule.
+- A value copied from a hidden field under a rule that was taken off since is refused by the page and not by the database, which knows the live rules only.
+- "Only somebody who may issue this document can send it" does not mention the tick.
+- The confirmation page for links refuses in one sentence without the reason, as for everybody.
+
+## Controls (`test/evidence/ROLE-SEND-1.expected-red.json`, 16)
+RUNNING.
+
+## Gates (sandbox PostgreSQL 16, Node 22.22.2)
+RUNNING.
+
+## Test it yourself
+1. As the installer: `staff open-kinds --ruling "<whose yes, where, when>" roleChoices rolePapers roleSends`. As the owner: Customize, "Staff role", tick "May make and open papers of records it reads whole" and "May send customers the papers it can open"; approve, and give the role on Decisions.
+2. As that person: open an issued invoice, press "Send by email", read to whom and which paper, "Yes, send it". Type nothing: there is no address to type. Take the box off: the next press is refused.
+3. Or run (4 min) `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/role-sends-email.test.ts`; the links: `role-sends-links.test.ts` (7 min).
