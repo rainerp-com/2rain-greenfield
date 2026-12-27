@@ -139,7 +139,7 @@
         {
           "file": "test/postgres/source-lists.test.ts",
           "name": "who may open one of its lists alone reads those rows, and that something is left out",
-          "expected": "Not everything is shown to this person"
+          "expected": "SemanticQueryPolicyDeniedError"
         }
       ]
     }
