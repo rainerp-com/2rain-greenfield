@@ -4,7 +4,8 @@
  * companies to another and the bill made from it stand on receivable and on
  * payable. Put together they are taken out, once, as far as both sides have
  * them open: 314.00 is 0.00 and 0.00. A draft bill is no bill yet, so 314.00
- * stays owed. What cannot be read or proved reads "not taken out".
+ * stays owed. What cannot be read or proved reads "not taken out". A credit that
+ * stands but is not on its paper yet lowers what is taken out just the same.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -114,39 +115,42 @@ test(
         },
       );
 
-      await t.test('a credit of 14.00 on one side, then on both', async () => {
-        const credit = await w.creditOf(customer, invoice, '14');
-        await w.use(CREDIT, credit.recordId, w.shop, '14', invoice.recordId);
-        assert.deepEqual(await read(), {
-          receivable: ['300.00', '0.00', '-300.00', '0.00'],
-          payable: ['0.00', '314.00', '-300.00', '14.00'],
-          linked: [
-            {
-              ...pair,
-              owedToSeller: '300.00',
-              owedByBuyer: '314.00',
-              difference: '14.00',
-              taken: '300.00',
-            },
-          ],
-        });
-        const theirs = await w.paper(BILL_CREDIT, w.rental, { supplier }, [
-          { item: 'Parts sent back', amount: '14' },
-        ]);
-        await w.use(BILL_CREDIT, theirs.recordId, w.rental, '14', bill);
-        assert.deepEqual(await read(), {
-          receivable: ['300.00', '0.00', '-300.00', '0.00'],
-          payable: ['0.00', '300.00', '-300.00', '0.00'],
-          linked: [
-            {
-              ...pair,
-              owedToSeller: '300.00',
-              owedByBuyer: '300.00',
-              difference: null,
-              taken: '300.00',
-            },
-          ],
-        });
-      });
+      await t.test(
+        'a credit of 14.00 on one side, then on both, and only then put on the papers: what a stranger owes stays',
+        async () => {
+          await w.invoiceTo(await w.supplier('A stranger'));
+          const said = (
+            to: string,
+            by: string,
+            difference: string | null,
+            payable: string,
+          ) => ({
+            receivable: ['614.00', '0.00', '-300.00', '314.00'],
+            payable: ['0.00', payable, '-300.00', difference ?? '0.00'],
+            linked: [
+              {
+                ...pair,
+                owedToSeller: to,
+                owedByBuyer: by,
+                difference,
+                taken: '300.00',
+              },
+            ],
+          });
+          const one = said('300.00', '314.00', '14.00', '314.00');
+          const both = said('300.00', '300.00', null, '300.00');
+          const loose = 'money of a stranger was taken out';
+          const credit = await w.creditOf(customer, invoice, '14');
+          assert.deepEqual(await read(), one, loose);
+          const theirs = await w.paper(BILL_CREDIT, w.rental, { supplier }, [
+            { item: 'Parts sent back', amount: '14' },
+          ]);
+          assert.deepEqual(await read(), both, loose);
+          await w.use(CREDIT, credit.recordId, w.shop, '14', invoice.recordId);
+          assert.deepEqual(await read(), both);
+          await w.use(BILL_CREDIT, theirs.recordId, w.rental, '14', bill);
+          assert.deepEqual(await read(), both);
+        },
+      );
     }),
 );
