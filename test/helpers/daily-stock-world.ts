@@ -153,9 +153,9 @@ export const sheetRows = (html: string) => {
       gets === 'Not known'
         ? `needs ${number(needed!)}`
         : `takes ${number(gets!)}${gets === needed ? '' : ` of ${number(needed!)}`}`;
-    lines.push(
-      `${record!}${oneDay || !on ? '' : ` ${on}`} ${takes}${which ? ` (${which})` : ''}`,
-    );
+    // "any": goods without lots or numbers, of which none is named.
+    const named = which && which !== 'any' ? ` (${which})` : '';
+    lines.push(`${record!}${oneDay || !on ? '' : ` ${on}`} ${takes}${named}`);
     last = cells;
   }
   if (last) close(last);
