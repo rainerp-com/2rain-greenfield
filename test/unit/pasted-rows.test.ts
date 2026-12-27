@@ -11,7 +11,10 @@ import {
   pastedCsv,
   typedCsv,
 } from '../../packages/runtime/src/import-profile/pasted-table.js';
-import type { ImportField } from '../../packages/runtime/src/import-profile/plan.js';
+import {
+  typedNumber,
+  type ImportField,
+} from '../../packages/runtime/src/import-profile/plan.js';
 import { readRecordFile } from '../../packages/postgres-provider/src/record-file-read.js';
 import {
   cleanWords,
@@ -306,4 +309,21 @@ test('a code that looks like a month stays a code', async () => {
   assert.deepEqual((await read([['4000-01', '2027-04', '5.00']])).rows, [
     '4000-01 2027-04-01 5.00',
   ]);
+});
+
+test('two signs for less than nothing are no number, and one is', async () => {
+  const row = (amount: string) => [['Quay', '2027-01', amount]];
+  for (const amount of ['-100.00', '(100.00)', '100.00-', '(CAD 100.00)'])
+    assert.deepEqual((await read(row(amount))).rows, [
+      'Quay 2027-01-01 -100.00',
+    ]);
+  for (const amount of ['(-100.00)', '--100.00', '-100.00-', '(100.00-)']) {
+    const answer = await read(row(amount));
+    assert.deepEqual(answer.rows, [], `${amount} was read as an amount`);
+    assert.match(
+      answer.said,
+      /has two signs for less than nothing, and may be meant either way\. Write one/u,
+    );
+  }
+  assert.equal(typedNumber('(-100.00)', 'dot'), null);
 });

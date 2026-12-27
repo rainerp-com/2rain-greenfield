@@ -76,7 +76,7 @@ function installed() {
       entity: depot,
       take: true,
       title: 'Depot fees',
-      columns: [own('site_name'), own('monthly_fee')],
+      columns: [own('code'), own('site_name'), own('monthly_fee')],
       totals: [own('monthly_fee')],
       mustTotal: 'yes',
     }),
@@ -198,7 +198,7 @@ test('signed in: a missing column becomes a reviewed field, and then the file go
         importAction: 'upload',
         [`currency:${own('monthly_fee')}`]: 'CAD',
         [`total:${own('monthly_fee')}`]: '1,600.00',
-        artifact: 'Site name,Monthly fee\r\nWest quay,1500.00\r\n',
+        artifact: 'Code,Site name,Monthly fee\r\nD-9,West quay,1500.00\r\n',
       };
       const uploaded = await multipart(real);
       assert.equal(uploaded.status, 200, said(uploaded.html));

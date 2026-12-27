@@ -347,20 +347,29 @@ test(
             await paste(rows, 'Amount');
             await expect(main).toContainText('Nothing to add');
             assert.deepEqual(await w.net(), net);
-            // Somebody corrects the name of one that is issued; the bank's list
-            // comes again next week. It was paid once.
+            // The name of one that is issued becomes another, and the bank's
+            // list comes again next week. It was paid once. Its own Edit is for
+            // drafts only, so the name is put there past every page.
             const { rows: made } = await pool.query<{ id: string; r: string }>(
               `SELECT record_id AS id, revision::text AS r FROM north_star_module.${HARBOUR.receiptTable}
                 WHERE (tenant_id,environment_id)=($1,$2) AND ${HARBOUR.receiptName}='Transfer 11'`,
               [...w.scope],
             );
             assert.equal(made.length, 1);
-            const edited = await w.world.invoke(`${HARBOUR.receipt}_update`, {
-              recordId: made[0]!.id,
-              expectedRevision: Number(made[0]!.r),
-              patch: { [`${NS}field.${HARBOUR.receipt}_name`]: 'Heron, dues' },
-            } as never);
-            assert.equal(edited.outcome, 'succeeded');
+            await assert.rejects(
+              w.world.invoke(`${HARBOUR.receipt}_update`, {
+                recordId: made[0]!.id,
+                expectedRevision: Number(made[0]!.r),
+                patch: {
+                  [`${NS}field.${HARBOUR.receipt}_name`]: 'Heron, dues',
+                },
+              } as never),
+              /precondition/u,
+            );
+            await pool.query(
+              `UPDATE north_star_module.${HARBOUR.receiptTable} SET ${HARBOUR.receiptName}='Heron, dues' WHERE record_id=$1`,
+              [made[0]!.id],
+            );
             await openPage(HARBOUR.receipt, 'From the bank');
             await paste(rows, 'Amount');
             await expect(main).toContainText(

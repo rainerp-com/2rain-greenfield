@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { canonicalize } from '../../packages/canonical-model/src/index.js';
@@ -255,4 +256,38 @@ test('a company that has the engine on already is offered the page, filled in', 
       .filter((one) => one.entityId === entity(BILL))
       .every((one) => one.starts === undefined),
   );
+});
+
+test('an engine says for itself what its rows start from; the block names none', () => {
+  // Ours: an old bill by the step that follows, a budget by the type itself.
+  const bills = fileImportOffers(apply(plain, carryIn(BILL))).filter(
+    (one) => one.entityId === entity(BILL) && one.starts,
+  );
+  assert.deepEqual(
+    bills.map(({ step, starts }) => [step?.operationId, starts?.title]),
+    [
+      [
+        `northstar.app:operation.${BILL}_action_carry_in`,
+        'Open bills at the start day',
+      ],
+    ],
+  );
+  const budget = fileImportOffers(authoredWith([budgetType(), isBudget]));
+  assert.deepEqual(
+    budget
+      .filter(({ starts }) => starts)
+      .map(({ entityId, starts }) => [entityId, starts?.title]),
+    [[BUDGET, 'Paste rows']],
+  );
+  for (const file of [
+    'customization/src/change-kinds/declare-file-import.ts',
+    'customization/src/apply/declare-file-import.ts',
+    'customization/src/rows-pages.ts',
+    'canonical-model/src/file-import.ts',
+  ])
+    assert.doesNotMatch(
+      readFileSync(`packages/${file}`, 'utf8'),
+      /companyBudget|carryIn\b/u,
+      `${file} names an engine`,
+    );
 });

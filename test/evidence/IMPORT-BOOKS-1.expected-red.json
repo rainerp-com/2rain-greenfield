@@ -176,6 +176,74 @@
           "expected": "Expected values"
         }
       ]
+    },
+    {
+      "name": "ib-row-became",
+      "claim": "A row is remembered by the record it became, whatever that record is called now. The mutant takes the next free ID, and the same list comes in twice.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "        else if (now === 'stands') {",
+      "replacement": "        else if (now === 'stands' && !row) {",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "a row whose record got another name is not made twice",
+          "expected": "the same row came in twice"
+        }
+      ]
+    },
+    {
+      "name": "ib-said-currency",
+      "claim": "The currency said for all rows is compared with the record that is there. The mutant drops 300.00 USD because 300.00 CAD is there.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "        else if (now !== value) {",
+      "replacement": "        else if (now !== value && !row) {",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "the same amounts in another currency are said, not dropped",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ib-hidden-before",
+      "claim": "What stood on a record is told only as far as the role of who takes the import back sees it. The mutant tells a hidden fee.",
+      "file": "packages/postgres-provider/src/file-import-return.ts",
+      "original": "!record.withheldFieldIds?.includes(f) && f in record.values",
+      "replacement": "f !== ''",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "taking a list back shows no value the role does not see",
+          "expected": "a hidden value was told"
+        }
+      ]
+    },
+    {
+      "name": "ib-total-without-column",
+      "claim": "A total that was typed is compared, or nothing is saved. The mutant saves rows whose column of amounts was left out.",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "original": "  if (uncounted.length)\n",
+      "replacement": "  if (uncounted.length > 99)\n",
+      "test": {
+        "files": ["test/postgres/import-rows-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/import-rows-edges.test.ts",
+          "name": "a typed total without its column saves nothing",
+          "expected": "saved without its total"
+        }
+      ]
     }
   ]
 }
