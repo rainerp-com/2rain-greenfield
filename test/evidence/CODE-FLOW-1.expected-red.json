@@ -259,6 +259,96 @@
           "expected": "1 !== 0"
         }
       ]
+    },
+    {
+      "name": "code-flow-own-records-only",
+      "claim": "Whoever is kept to their own records is told no word, reason or yes of a run that read everybody's (code review, point 1).",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "            !(await queries.previewOwnRecordsOnly(view as never, call.id, [\n              row.company_id,\n            ])) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "CODE-FLOW-1: a step of a run that read other people’s records has no words and no yes for who sees only their own",
+          "expected": "Bravo pays 8412"
+        },
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "CODE-FLOW-1: nor is he told what a workflow proposes, says or was answered where it read other people’s records, and he cannot say yes",
+          "expected": "Bravo pays 8412"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-written-unseen",
+      "claim": "No yes for a value that the act writes and the presser may not see (code review, point 2): a rate would go from 95.00 to 1.00 under the name of somebody who read of a new name alone.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "      !read.withheldFieldIds?.length &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-proposals-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals-kept.test.ts",
+          "name": "a value that the act writes and they may not see: no figures and no yes",
+          "expected": "withheld"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-made-unseen",
+      "claim": "No yes for a record that the act makes with a value that the presser may not see (code review, point 2).",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "    if (!query || (await keepsBack(view, query.queryId, company))) return null;",
+      "replacement": "    if (!query) return null;",
+      "test": {
+        "files": ["test/postgres/workflow-proposals-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals-kept.test.ts",
+          "name": "a record that the act makes with a value they may not see: no figures and no yes",
+          "expected": "withheld"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-design-approver-stops-none",
+      "claim": "Whoever may approve designs alone stops no run, as they retry and cancel none (0192).",
+      "file": "db/migrations/0381_workflow_proposals.sql",
+      "original": "  IF north_star_internal.staff_design_review_only(t,person) THEN RETURN false; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-proposals-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals-kept.test.ts",
+          "name": "before the real sign-in opens: its rows are closed, and who only approves designs stops no run",
+          "expected": "stopped: true"
+        }
+      ]
+    },
+    {
+      "name": "code-flow-signed-in-rows-closed",
+      "claim": "In a signed-in store no person is given the rows of proposals by the database, which leaves their rights to the application.",
+      "file": "db/migrations/0381_workflow_proposals.sql",
+      "original": "     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')\n     AND CASE WHEN only_proposal",
+      "replacement": "     AND CASE WHEN only_proposal",
+      "test": {
+        "files": ["test/postgres/workflow-proposals-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-proposals-kept.test.ts",
+          "name": "before the real sign-in opens: its rows are closed, and who only approves designs stops no run",
+          "expected": "proposals: 1"
+        }
+      ]
     }
   ]
 }

@@ -9,15 +9,7 @@ import type { TestContext } from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import type { FlowDesk } from './workflow-flow-desk.js';
-import {
-  DAY,
-  J,
-  RAISE,
-  read,
-  SAYS,
-  trade,
-  yes,
-} from './workflow-flow-levy.js';
+import { DAY, J, RAISE, read, SAYS, trade, yes } from './workflow-flow-levy.js';
 import { entity, field, operation } from './workflow-flow-world.js';
 
 const UPDATE = operation('quillon_update');
