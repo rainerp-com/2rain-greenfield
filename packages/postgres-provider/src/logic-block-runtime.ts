@@ -19,8 +19,6 @@ import {
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
 
-import { MOST_DRAWN_ROWS } from '../../runtime/src/drawings.js';
-
 /**
  * SANDBOXED-LOGIC-2: the serving-process half of a logic block. It runs an
  * executable the platform compiled and checked at drafting and approval
@@ -88,7 +86,7 @@ export const COMPANY_QUERY_LIMITS: LogicBlockLimits = Object.freeze({
 export const DRAWING_LIMITS: LogicBlockLimits = Object.freeze({
   ...COMPANY_QUERY_LIMITS,
   outputBytes: PICTURE_LIMITS.bytes,
-  rows: MOST_DRAWN_ROWS,
+  rows: PICTURE_LIMITS.rows,
   // An element and its list of children are two levels.
   depth: 2 * PICTURE_LIMITS.depth + 4,
 });

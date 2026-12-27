@@ -6,14 +6,15 @@
  * run the program, check, write. A drawing is handed plain values and gives
  * back a picture; it can change nothing.
  */
-import type {
-  DrawingHeight,
-  Picture,
+import {
+  PICTURE_LIMITS,
+  type DrawingHeight,
+  type Picture,
 } from '../../canonical-model/src/index.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
 /** A row more than this refuses the drawing; the table still shows them all. */
-export const MOST_DRAWN_ROWS = 500;
+export const MOST_DRAWN_ROWS = PICTURE_LIMITS.rows;
 
 export interface DrawnColumn {
   readonly columnId: string;

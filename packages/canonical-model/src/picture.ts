@@ -37,6 +37,8 @@ export interface Picture {
 }
 
 export const PICTURE_LIMITS = Object.freeze({
+  /** Records one drawing is handed; one more refuses it. */
+  rows: 500,
   /** What a program may give back, as JSON. */
   bytes: 256 * 1024,
   /** What the frame is sent, in bytes. */
