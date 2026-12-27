@@ -9,6 +9,7 @@
  * businesses they stand for: rental (an agreement billed by agreed dates)
  * and handyman (a call-out fee drafted onto a fee note).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

@@ -6,6 +6,7 @@
  * send back, count, move and scrap, with presses that are refused. Then the
  * person's rights are taken away at random, and every route is asked again.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

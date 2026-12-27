@@ -7,6 +7,7 @@
  * and with a value, the books and the value page agree, and what was finished
  * can be undone afterwards, to the cent.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

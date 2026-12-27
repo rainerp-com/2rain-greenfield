@@ -5,6 +5,7 @@
  * moment, and a purchase order only when its receipts counted everything. What
  * is open is named only to a person who may read it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import pg from 'pg';

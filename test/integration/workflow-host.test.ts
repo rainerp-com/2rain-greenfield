@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import { checkRetainedWorkflowReplay } from '../../packages/postgres-provider/src/release-verification-service.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/release-records.js';
 import { Pool } from 'pg';

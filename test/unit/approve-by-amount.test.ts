@@ -3,6 +3,7 @@
  * the exact limit, what counts as the amount, the shape of the change, and what
  * the reviewer of the design reads.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

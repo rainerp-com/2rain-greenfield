@@ -4,6 +4,7 @@
  * runtime is refused, whose permission the action has, and that the form and
  * the scripted AI drafter propose the same change.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

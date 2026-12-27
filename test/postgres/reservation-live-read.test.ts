@@ -22,6 +22,7 @@
  *
  * A dispatch order is a test case only.
  */
+import '../helpers/use-orders-design.js';
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

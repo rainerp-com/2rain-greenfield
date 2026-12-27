@@ -3,6 +3,7 @@
  * LOST-UNIT-2: what a person reads who presses at the same moment as somebody
  * else, or whose step is refused; and a unit followed by its number.
  */
+import '../helpers/use-orders-design.js';
 import test, { after } from 'node:test';
 
 import { PAGE_CASES } from '../helpers/lost-unit-page-cases.js';

@@ -1,4 +1,5 @@
 // postgres-suite: postgres-95 (estimate 565 s)
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

@@ -28,6 +28,7 @@
  * driven end to end in resource-allocation.test.ts. Controls:
  * test/evidence/RESOURCE-ALLOCATION-1.expected-red.json.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';

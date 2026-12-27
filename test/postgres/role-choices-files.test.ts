@@ -4,6 +4,7 @@
  * in one company: only on records the same role may read, in that company, and
  * never a shared record's files. The owner seat reads the figures of reports.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';

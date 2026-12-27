@@ -3,6 +3,7 @@
  * HISTORY-1 on PostgreSQL: who changed what on a record and its lines, from
  * the change documents the platform stores, as each person may read it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

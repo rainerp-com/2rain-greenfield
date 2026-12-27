@@ -6,6 +6,7 @@
  * rung 114. Each discriminating test names the check whose removal reds it
  * (test/evidence/G16-LINKED-READS-S2.expected-red.json).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

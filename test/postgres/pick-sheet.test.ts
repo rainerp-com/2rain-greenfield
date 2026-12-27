@@ -5,6 +5,7 @@
  * item, the older order first; a box of twelve; two companies; and who may not
  * see all of it reads a sentence and no part of the list.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

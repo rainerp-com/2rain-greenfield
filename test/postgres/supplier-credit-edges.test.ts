@@ -5,6 +5,7 @@
  * each page that shows it, a confirmation repeated later and a closed
  * day.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

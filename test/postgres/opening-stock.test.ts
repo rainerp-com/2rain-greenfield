@@ -4,6 +4,7 @@
  * PostgreSQL through the released operations. The expected cents are this
  * file's own arithmetic, never the code under test.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -6,6 +6,7 @@
  * 4 of Q at 5.5625 (22.25) are taken and 10.00 is billed from outside: 56.25,
  * which is 12.25 more, before and after the frame it makes went into stock.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CostPlanStanding } from '../../packages/canonical-model/src/cost-plan.js';

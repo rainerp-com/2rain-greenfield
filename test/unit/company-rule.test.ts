@@ -8,6 +8,7 @@
  * Each refusal is asserted by its reason. Controls:
  * test/evidence/COMPANY-RULES-1.expected-red.json.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

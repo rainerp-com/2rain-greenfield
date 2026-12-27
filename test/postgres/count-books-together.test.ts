@@ -4,6 +4,7 @@
  * another place, two presses at once, a reversal while somebody takes what was
  * found, and a month that is closed.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';

@@ -6,6 +6,7 @@
  * price came from: while the rule is on, after it is taken off, and by no
  * filter, sort or save.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

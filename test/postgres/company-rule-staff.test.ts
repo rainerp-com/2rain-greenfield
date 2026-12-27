@@ -7,6 +7,7 @@
  * at 250 hours nothing is added, at 251 the loader is in service and one charge
  * of 150.00 is made, which their own button bills.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

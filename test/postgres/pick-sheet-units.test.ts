@@ -5,6 +5,7 @@
  * pieces, by the company's own conversion. Where nobody said how many a unit
  * is, it stands apart and nothing is guessed.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

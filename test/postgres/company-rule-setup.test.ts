@@ -8,6 +8,7 @@
  * docs/execution/packets/COMPANY-RULES-1-question.md. A signed-in person can
  * neither write a rule nor take one off, in code and in SQL.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';

@@ -6,6 +6,7 @@
  * with a reason; another company and an item without dates behave as before.
  * And stock typed in more than seven days late says the last day possible.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

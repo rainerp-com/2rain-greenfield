@@ -5,6 +5,7 @@
  * only). The gateway double applies what the policy gateway applies: the
  * actor's read grant per query, the selected company, archiving, revisions.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

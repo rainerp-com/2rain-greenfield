@@ -5,6 +5,7 @@
  * live memberships (C2's input, C1c's held version), and `/?guide` serves the
  * guide on the composed app. Record: docs/execution/packets/LEARN-1-S1.md.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

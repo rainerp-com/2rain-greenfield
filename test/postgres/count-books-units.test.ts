@@ -5,6 +5,7 @@
  * by scrap and by a count; a scrapped one cannot be booked again, and one that
  * is found again can.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -6,7 +6,7 @@
  * the application as it ships.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -90,4 +90,15 @@ test('BUILT-IN-OUT-1: lines are priced from the price lists of the catalog', () 
     true,
   );
   assert.equal(tried.status, 'applied', JSON.stringify(tried));
+});
+
+/** Tests of posting code that still recognises the old records. */
+const STILL_ON_THE_OLD_DESIGN = 263;
+
+test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
+  const users = globSync('test/**/*.test.ts').filter((file) =>
+    /^import .*use-orders-design\.js';$/mu.test(readFileSync(file, 'utf8')),
+  );
+  // MAY ONLY SHRINK: a new test runs on the application as it ships.
+  assert.equal(users.length, STILL_ON_THE_OLD_DESIGN);
 });

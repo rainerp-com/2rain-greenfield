@@ -3,6 +3,7 @@
  * CI-SPEED-1: part 1 of 3 of staff-published-assignment.test.ts, split by top-level
  * test with no test changed; the shared world is ../helpers/staff-published-assignment-suite.ts.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

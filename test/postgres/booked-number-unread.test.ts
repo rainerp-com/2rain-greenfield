@@ -5,6 +5,7 @@
  * rule on which work may use a unit does not answer without a work record, and
  * every form that lists numbers still opens, for its item and for any other.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

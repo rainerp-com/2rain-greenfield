@@ -3,6 +3,7 @@
  * LEDGER-ENTRIES-2: one press takes back a press with two entries. The real
  * void and the real put-back, in one transaction, after `planJournalMirrors`.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

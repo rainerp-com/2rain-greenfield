@@ -2,6 +2,7 @@
  * BUY-FROM-LIST-1: the declaration "the Buying worklist orders into this", its
  * refusals, its sentences, the form and the drafter, and what is proposed.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { goneWords, noPriceWords } from '../../apps/web/src/order-from-list.js';

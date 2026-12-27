@@ -8,6 +8,7 @@
  * history or its print. The role is changed back: the open page takes nothing
  * more. (Ticking the boxes by clicking: owner-clicks-role-boxes.)
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

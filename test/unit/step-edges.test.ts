@@ -3,6 +3,7 @@
  * never finish, said the same by the compiler, the form and the assistant; the
  * keys a list takes, in one order; and what the pages say of a whole list.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { readFileSync } from 'node:fs';

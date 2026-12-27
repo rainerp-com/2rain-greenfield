@@ -5,6 +5,7 @@
  * alone. Where no role of the person reads the old one, the price is shown;
  * where one does, it stays hidden until that table is hidden as well.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
