@@ -77,7 +77,7 @@
     },
     {
       "name": "ib-key-is-there",
-      "claim": "A row whose key is there is not made a second time. The mutant makes a year of fees twice.",
+      "claim": "A row whose key is there is known as added before. The mutant does not look by the key; the record the row became still stops a second year of fees, but calls it changed by somebody.",
       "file": "packages/postgres-provider/src/record-file-import.ts",
       "original": "      if (!matches.length) {",
       "replacement": "      if (matches.length < 99) {",
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/import-rows.test.ts",
           "name": "rows pasted, typed and compared with their total, on a type nobody knows",
-          "expected": "Ready to add 12 records"
+          "expected": "This row was brought in before"
         }
       ]
     },

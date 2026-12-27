@@ -116,7 +116,7 @@
     },
     {
       "name": "mi1-bill-twice",
-      "claim": "A row that is there already and says the same is not brought in a second time. The mutant makes it again. (Asked of a list without a step: with one, who comes second of two presses at one moment is a matter of time.)",
+      "claim": "A row that is there already and says the same is not brought in a second time. The mutant makes it again; the record the row became stops it, but calls it changed by somebody. (Asked of a list without a step: with one, who comes second of two presses at one moment is a matter of time.)",
       "file": "packages/postgres-provider/src/record-file-import.ts",
       "original": "      else if (!changes.length) already.push(row);",
       "replacement": "      else if (!changes.length) rows.push(one);",
@@ -127,7 +127,7 @@
         {
           "file": "test/postgres/import-rows.test.ts",
           "name": "rows pasted, typed and compared with their total, on a type nobody knows",
-          "expected": "Ready to add 12 records"
+          "expected": "This row was brought in before"
         }
       ]
     },
