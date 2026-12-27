@@ -136,6 +136,10 @@ export function engineRelationSql(
       })
       .join('')} FROM (${from}) g`;
   if (steps === undefined) return { columnName, text: read(own, columns) };
+  // The list puts its own steps, `list_...`, beside these: one of the same name
+  // would take the place of the other without a word.
+  if (/\blist_\w*"?\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s*)?\(/iu.test(steps))
+    throw new Error('A step of an engine may not be named list_...');
   const shared = placed(steps);
   return {
     columnName,

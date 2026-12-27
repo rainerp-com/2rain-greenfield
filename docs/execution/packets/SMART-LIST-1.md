@@ -1,6 +1,6 @@
 # SMART-LIST-1 — a list that knows what is due or waiting
 
-Status: BUILDING (code final, in review)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 
 RULE ZERO: the blocks are the List and its saved views, reading what engines declare in `engine-sources.ts`; yes, a
@@ -85,7 +85,13 @@ Slices 1 to 4 and points 32, 34, 36, 42, 43, 46, 47, 54 of BATCH-283 are in; the
 the notes of the 25 shown rows asked the whole engine again (27 ms, 390 without counts); all 20,004 rows sorted wide for one page (40 ms);
 rights asked three times (300 small statements, 75 ms). Now: rights once for a request (the read still compares the policy's version in its
 snapshot and asks for authority after it), the page cut before it is written out, the notes from the steps already worked out (`steps` of a
-relation, optional), a value of a meter worked out once; the tabs come with every page, not the first alone. AFTER: see below.
+relation, optional), a value of a meter worked out once; the tabs come with every page, not the first alone.
+AFTER, at `7573d72eb4`, alone on a machine of 4 cores, `due-again-pages` (10,000 records, five pages each; aim under 450 ms, limit of 1,000 unchanged):
+tables just loaded 358, 312, 320, 317, 300 ms; counted (ANALYZE) 310, 308, 293, 296, 294 ms.
 (2) The page of an engine's list asks which columns a list right keeps back: “Customer: not shown to you.” on Ready to bill, and Links to
 send again opens on the views that are left. Tests at the page: `ready-lines`, `read-link-clicks`.
-Running: the PostgreSQL files and controls these changes touch.
+Short read of the cure at 096b5d556: REVISE, one fault, cured in `7573d72eb4` (difference 096b5d556..7573d72eb4): the counts of the tabs may come beside a
+cursor for a source only, every other list and every export stays refused; no counts are asked for where no saved view is left. Tests at the page
+(`source-lists`, both red on the code before): page 2 of a source list, and a list whose only view goes by a hidden amount; the parser's rule in `view-conditions`.
+Green there: types, lint of the four files, `regen-shared --check`, `source-lists` 12, `due-again-pages` 10, `view-conditions` 11, four other files of the list's parser 31.
+Running: 18 PostgreSQL files and the controls on the changed files.
