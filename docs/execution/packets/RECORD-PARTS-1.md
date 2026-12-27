@@ -1,21 +1,17 @@
 # RECORD-PARTS-1 — a part of a record page that an engine fills and the company places
 
-Status: BUILDING (the cure of the code review; see "Where this stands")
+Status: CODE FINAL (the cure of the code review; gates green in lane but for the reds named below; waits for one short read)
 CI tier: pull request
 
 RULE ZERO, the test: the block is the page layout a company already arranges, with one more kind of member, "What the system
 knows"; yes, a company adds, names, narrows, moves, conditions and takes off such a part in Customize without us, on a type it made.
 Base `8ff7509bbb`. Merged for it: SMART-LIST-1 `3cca63dcec` and `2ddd588d78`, BUTTON-ACTS-1 `6c459ef95d`. Design read `7b850d259`: REVISE, cured. Code read of `d621bd969d`: REVISE, one point, cured below.
-
 ## Where this stands
-Cured, code read point 1: a missing right on a part a company placed is said ("Not shown to you."), by costs, charge, time and also "Returned,
-credit expected", where one NULL meant both "nothing waits" and "no right": the question of billed returns now tells them apart, no migration.
-Costs that do not tie are said by "By account", "Postings" and the posted margin too, not by the months alone. A page nobody arranged is as it was.
-The two filed ones: a button in a part shows whenever the part shows; the approver reads which button goes with a part that is taken off.
-Ran, all green: the PostgreSQL files and controls named under "Proof and gates". Still running: the end of the unit suite, then two slow unit files alone.
-## Questions for the owner
-None stops the work.
-
+CODE FINAL again; next is the one short read, difference `0b1794943f..HEAD`. Nothing is half done; no question for the owner.
+Point 1 cured: on a part a company placed, costs, charge and time say "Not shown to you." where the right is missing. "Returned, credit expected"
+had the same fault (one NULL for "nothing waits" and "no right"): the question of billed returns tells them apart, no migration. Books that do not
+tie are now said by the posted margin, accounts and postings too, not by the months alone. A page nobody arranged reads as before.
+Filed ones cured: a button in a part shows whenever the part shows; the approver reads which button goes with a part taken off. Still open: Customize's own list of buttons does not say why such a button is idle; a part withheld by its condition draws no button.
 ## Blocks that exist near this one
 | Block | Answer | Why |
 |---|---|---|
@@ -24,7 +20,6 @@ None stops the work.
 | Engine catalogue and its reading half (`engine-sources.ts`, `engine-source-reads.ts`) | WIDENED | a source may answer for ONE record (`record`), name its links (`ways`), and be a warning that stays (`stays`) |
 | Conditions (`condition.ts`), buttons (`addPopupActionRevision`) | used | when a part shows; a button stands in a part (`part`) |
 | Reports, cards, saved views | left | rows of many records on their own page; all read the same catalogue |
-
 ## The contract
 - A page is "arranged" once its layout holds `parts`; from then on it shows those and nothing comes to it by itself. The first change
   of a part writes exactly what the page showed (`shownPage`). Until then `record-part-defaults.ts` (data) speaks and no byte changes.
@@ -54,7 +49,6 @@ Slice 1: 44, 52, 53, 54, 60, and 88, 89 (a record's own). Slice 2: 41 with all i
 | 59 compare saved prices; 67 your clock | leaves with the built-in bills (BUILT-IN-OUT-1); no record page: a place in the top bar |
 "Order for this" and "Let go" open a page and do nothing there, so they are links a company names, orders and takes off; pressed in the part
 itself they are two entries for BUTTON-ACTS-1's catalogue (`orderFor`, `letGo`).
-
 What reads otherwise than before on a page nobody arranged: corrected time stands open under the hours, not folded; a hand-over that was taken
 back is said under "Linked steps"; how to undo a press is numbered text.
 ## Protective notices, and the press that says it
@@ -69,15 +63,15 @@ back is said under "Linked steps"; how to undo a press is numbered text.
 | 81 how to undo | advice; Void and Put back each have a review of their own |
 | 45 due before this booking ends; 84 more asked for than there is | NO press says it yet: the part STAYS (named and moved, not taken off or hidden) and Customize says why |
 ## Proof and gates
-Figures by hand: 120.00 + 80.00 − 150.00 = result -50.00; the technician reads 2.00 h and "not shown to you"; two units out, two rows "Still with
-the customer"; 10 days and 1 day late, each on its own page. Clicked (`record-parts-made-up`): a harbour and a pottery, an engine of the test,
-added, named, narrowed, conditioned, moved, taken off, a button in a part, a person without the right. `record-parts-budget`: every part placed
-costs no more statements or transactions than before. The page budget has one line over on the base itself (sales order detail 57 for 56).
-Gates: typecheck, lint, format, `regen-shared --check` clean. Unit 7,811 green (before the last cure, `69d5d38629`; after it the 397 files that use the web app ran again, `logistics-discovery` alone, for its 90 s limit); compiler 246,
-integration 482, contract 203; PostgreSQL about 45 files, those the last cure touches ran again after it. Expected red: 6 controls of ours and 4 moved, each red and
-restored. NOT green, not ours: 5 kinds of `language-coverage`, the refusal words `SOURCE_LIST_*`, G16-S2 and one wording of `semantic-gateways` (SMART-LIST-1);
-the markup of `step-button.ts` in the seam test (cured at BUTTON-ACTS-1's head); on the base as well: stage-1 size, `owner-clicks-role-technician`, the
-Docker tests, architecture 164, 191, 199, 200, 203. Not run: the whole PostgreSQL suite, and the join with the two lanes' newer heads.
+Figures by hand: 120.00 + 80.00 − 150.00 = -50.00; two units out, two rows "Still with the customer"; 10 days and 1 day late, each on its own page.
+Clicked (`record-parts-made-up`): a harbour, a pottery and an engine of the test; a part added, named, narrowed, conditioned, moved, taken off, with a button. `record-parts-budget`: every part placed costs no more statements than before. The page budget has one line over on the base itself (57 for 56).
+The cure: `record-parts-rights`, new: 150.00 − 120.00 − 80.00 = -50.00; without the ledger, then without the time, a repair with postings and one with nothing say the same words. More in `charge-so-far`, `supplier-credit-edges` (PostgreSQL) and `record-parts` (unit).
+Gates of the cure: typecheck, lint, format, `regen-shared --check` clean; 17 PostgreSQL files, contract 93; unit 7,727, compiler 248, integration 486,
+architecture whole, red only as named here. Controls red and restored: `rp-ledger-`, `rp-time-`, `rp-charge-`, `rp-credit-right-told-as-nothing`, BATCH-258's
+of the credit; before it 6 of ours and 4 moved. NOT green, all red on `0b1794943f` too or named before: `language-coverage` (its ledger and preflight), the refusal words
+`SOURCE_LIST_*`, G16-S2, one wording of `semantic-gateways` (SMART-LIST-1); the markup of `step-button.ts` in the seam test (cured at BUTTON-ACTS-1's
+head); stage-1 size, the Docker and lock tests. Red under load or on Node 22.24 only, green alone or on 22.22.2: `compile-perf-combined`, the compile budgets,
+`determinism`, `zone-data-guard`. Not run: the whole PostgreSQL suite, and the join with the two lanes' newer heads.
 ## Where other lanes meet
 SCREENS-UPGRADE-1 changes how a list or form LOOKS in the same files; this packet WHAT stands on a record page. SMART-LIST-1's own "Due" list
 (`northstar.due`) stands beside this one's `northstar.reminders` (one record, words of the page); a part can show either.
