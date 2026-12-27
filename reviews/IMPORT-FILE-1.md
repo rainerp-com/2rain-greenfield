@@ -18,7 +18,7 @@ Read of the cures of IMPORT-FILE-1: only the difference since eb4211579, by read
 - Two companies: the question goes through the same check of right and company as before; no new grant.
 
 ## Filed (no round)
-- For up to 15 seconds a large file holds the lock of its record type, and the number series where the type has one; others who add such a record then may have to try again.
+- Where a type gives its records a number, a large file holds that number series until it is saved, now for up to 15 seconds; others who add such a record by hand then may have to try again. Without a series only another file of the same type waits.
 - An amount the design fills in is told only when its column is matched; with the column left out the record starts as on the page and nothing is said.
 - No test changes a start value between check and Confirm; read only.
 
