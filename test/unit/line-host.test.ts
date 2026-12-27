@@ -369,21 +369,13 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // START-UNDO-1, in the family of pages.
     TAKE_BACK_SURFACE_READER,
     FINISHED_PIECE_OPERATION_READER,
-    // SCREENS-UPGRADE-1: this and the next five of its own, in the family of
-    // pages; each shares its number with one of operations.
-    TIMELINE_DETAIL_SURFACE_READER,
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,
-    PRESENTATION_BAR_SURFACE_READER,
     CLOCK_OPEN_WORK_OPERATION_READER,
-    REPORT_CHART_GRID_SURFACE_READER,
     // SELL-HOME-1.
     NOBODY_HAS_OPERATION_READER,
-    COMPANY_LOOK_SURFACE_READER,
     EXCHANGE_ASKS_OPERATION_READER,
-    LAYOUT_SHOW_WHEN_SURFACE_READER,
     SET_STOCK_PLACE_OPERATION_READER,
-    PRESENTATION_PAGE_SURFACE_READER,
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,
@@ -391,12 +383,19 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILL_PRICE_OPERATION_READER,
     // PAPER-NAMES-1.
     LINKED_NAME_SURFACE_READER,
-    // PRICE-LIST-ANY-1, in the family of operations.
+    // PRICE-LIST-ANY-1, in the family of operations; SCREENS-UPGRADE-1, in the
+    // family of pages, shares four numbers with these and has two of its own.
     PRICED_START_OPERATION_READER,
+    TIMELINE_DETAIL_SURFACE_READER,
     START_PLACES_OPERATION_READER,
+    PRESENTATION_BAR_SURFACE_READER,
     BOOKING_KIND_OPERATION_READER,
+    REPORT_CHART_GRID_SURFACE_READER,
     // LINK-SET-LATER S3, in the family of operations.
     LINK_LATER_OPERATION_READER,
+    COMPANY_LOOK_SURFACE_READER,
+    LAYOUT_SHOW_WHEN_SURFACE_READER,
+    PRESENTATION_PAGE_SURFACE_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
