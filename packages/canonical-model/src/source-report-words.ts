@@ -2,10 +2,12 @@
  * BOOKS-REPORT-1: what a company chose for a report over an engine's source, in
  * words: for the approver, for the form and beside the figures.
  */
-import type {
-  EngineSource,
-  SourceCondition,
-  SourceReportChoices,
+import type { EngineSourceDeclaration as EngineSource } from './engine-sources.js';
+import {
+  answersThereAre,
+  reportColumns,
+  type SourceCondition,
+  type SourceReportChoices,
 } from './source-report.js';
 
 const quoted = (text: string) => `“${text}”`;
@@ -15,17 +17,18 @@ const listed = (parts: readonly string[], last: string) =>
     : `${parts.slice(0, -1).join(', ')} ${last} ${parts.at(-1)!}`;
 
 export function sourceColumnLabel(source: EngineSource, id: string): string {
-  return source.columns.find((c) => c.columnId === id)?.label ?? id;
+  return reportColumns(source).find((c) => c.columnId === id)?.label ?? id;
 }
 export function sourceAnswerLabel(
   source: EngineSource,
   id: string,
   value: string,
 ): string {
+  const column = source.columns.find((c) => c.columnId === id);
   return (
-    source.columns
-      .find((c) => c.columnId === id)
-      ?.options?.find((o) => o.id === value)?.label ?? value
+    (column &&
+      answersThereAre(column)?.find((o) => o.optionId === value)?.label) ??
+    value
   );
 }
 export function sourceConditionWords(
@@ -82,7 +85,7 @@ export function sourceReportWords(
       : [
           ...(rows.against
             ? [
-                `Each movement is sorted by the other rows of its ${sourceColumnLabel(source, source.bundleColumnId ?? '')}.`,
+                `Each movement is sorted by the other rows of its ${sourceColumnLabel(source, source.bundle?.columnId ?? '')}.`,
               ]
             : []),
           ...rows.lines.map((line) =>
@@ -99,12 +102,26 @@ export function sourceReportWords(
           ),
           `A row stands in the first line it fits. What fits none stands under ${rows.restBy ? `its own ${sourceColumnLabel(source, rows.restBy)}, and what nobody can sort under ` : ''}${quoted(rows.rest)}. Nothing is left out.${rows.onlyFilled ? ' A line in which nothing stands is not shown.' : ''}`,
         ];
+  const turned =
+    rows.kind === 'lines'
+      ? rows.lines.filter((line) => line.turned).map((l) => quoted(l.label))
+      : [];
   return [
     `Reads ${quoted(source.label)} of one company at a time: one row is ${source.row}. Who may not read that there sees no figure of it.`,
     choices.keep.length
       ? `Counts rows where ${conditions(choices.keep)}.`
       : 'Counts every row.',
     ...lines,
+    ...(choices.day === undefined
+      ? []
+      : [
+          `A row counts in the period of its ${sourceColumnLabel(source, choices.day)}.`,
+        ]),
+    ...(turned.length
+      ? [
+          `${listed(turned, 'and')} ${turned.length === 1 ? 'is' : 'are'} shown with the other sign; the sums do not change.`,
+        ]
+      : []),
     `Shows ${listed(
       figures.map(
         (f) =>

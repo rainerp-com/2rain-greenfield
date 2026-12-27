@@ -53,14 +53,14 @@ export function sourceReportPatch(
   const targets = sourceReportTargets(
     authored as unknown as Parameters<typeof sourceReportTargets>[0],
   );
-  const host = targets?.hosts.find((one) => one.source.listSurfaceId === list);
-  assert.ok(targets && host, `${list} takes no report`);
+  const host = targets.hosts.find((one) => one.source.listSurfaceId === list);
+  assert.ok(host, `${list} takes no report`);
   const ready =
     'ready' in start
       ? READY_SOURCE_REPORTS.find((one) => one.id === start.ready)
       : undefined;
   const reads = 'reads' in start ? start.reads : ready?.choices.sourceId;
-  const source = targets.sources.find((one) => one.sourceId === reads);
+  const source = targets.sources.of(reads ?? '');
   assert.ok(source, `${String(reads)} is not offered`);
   return sourceReportSubmission(targets, {
     ...sentForm(

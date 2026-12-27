@@ -5,70 +5,123 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type {
+  EngineColumnDeclaration,
+  EngineSourceDeclaration,
+  EngineValue,
+} from '../../packages/canonical-model/src/engine-sources.js';
 import {
+  ROWS_COLUMN,
   SourceReportChoicesSchema,
   sourceReportProblem,
-  type EngineSource,
   type SourceReportChoices,
 } from '../../packages/canonical-model/src/source-report.js';
 import {
   comparedPeriod,
-  exactOf,
-  exactText,
-  readSourceReport,
-  type SourceReading,
+  composeSourceReport,
+  sortSourceLevels,
+  sortSourceRows,
+  sourceExact,
+  sourceExactText,
   type SourceReportPart,
   type SourceRow,
 } from '../../packages/canonical-model/src/source-report-read.js';
 
+const NS = 'invented.trade:column.';
+const id = (name: string) => (name.includes(':') ? name : `${NS}${name}`);
+/** Choices written with short names of columns. */
+const chosen = (value: unknown, key = ''): unknown =>
+  typeof value === 'string'
+    ? ['columnId', 'restBy', 'day', 'by'].includes(key)
+      ? id(value)
+      : value
+    : Array.isArray(value)
+      ? value.map((one) => chosen(one, key))
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.entries(value).map(([k, v]) => [k, chosen(v, k)]),
+          )
+        : value;
+const choices = (value: object): SourceReportChoices =>
+  SourceReportChoicesSchema.parse(chosen({ total: 'Total', ...value }));
+
+const text: EngineValue = { kind: 'text' };
+const column = (
+  name: string,
+  label: string,
+  value: EngineValue,
+): EngineColumnDeclaration => ({
+  columnId: id(name),
+  label,
+  value,
+  ...((value.kind === 'money' || value.kind === 'quantity') && { adds: true }),
+});
 const account = [
-  { columnId: 'account', label: 'Account', kind: 'text' },
-  { columnId: 'kind', label: 'Kind of account', kind: 'text' },
-  { columnId: 'currency', label: 'Currency', kind: 'text' },
-  { columnId: 'net', label: 'Net', kind: 'amount', per: 'currency' },
-] as const;
-const books: EngineSource = {
-  sourceId: 'invented.books:source.lines',
-  label: 'Posted lines',
-  row: 'one line of a posted entry',
-  columns: [
-    ...account,
-    { columnId: 'day', label: 'Day', kind: 'day' },
-    { columnId: 'entry', label: 'Entry', kind: 'text' },
+  column('account', 'Account', text),
+  column('kind', 'Kind of account', text),
+  column('currency', 'Currency', text),
+  column('net', 'Net', {
+    kind: 'money',
+    currency: { columnId: id('currency') },
+  }),
+];
+const source = (
+  name: string,
+  label: string,
+  more: Pick<EngineSourceDeclaration, 'columns' | 'speaksOf'> &
+    Partial<EngineSourceDeclaration>,
+): EngineSourceDeclaration => ({
+  sourceId: `invented.trade:source.${name}`,
+  label,
+  row: 'one row',
+  parts: [
     {
-      columnId: 'back',
-      label: 'Takes back',
-      kind: 'choice',
-      options: [{ id: 'yes', label: 'Yes' }],
+      partId: 'invented.trade:part.all',
+      label: 'All',
+      rests: { queryIds: ['invented.trade:query.all'], fieldIds: [] },
     },
   ],
-  dayColumnId: 'day',
-  bundleColumnId: 'entry',
-  takenBackColumnId: 'back',
-  stoodAt: 'invented.books:source.balances',
-};
-const balances: EngineSource = {
-  sourceId: 'invented.books:source.balances',
-  label: 'Balances',
-  row: 'one account',
-  columns: account,
-};
-const shelf: EngineSource = {
-  sourceId: 'invented.shelf:source.lots',
-  label: 'Stock there now',
-  row: 'one lot in one place',
+  order: [],
+  limits: { rows: 1000 },
+  ...more,
+});
+const books = source('lines', 'Posted lines', {
   columns: [
-    { columnId: 'item', label: 'Item', kind: 'text' },
-    { columnId: 'place', label: 'Place', kind: 'text' },
-    { columnId: 'lot', label: 'Lot', kind: 'text' },
-    { columnId: 'until', label: 'Last good day', kind: 'day' },
-    { columnId: 'unit', label: 'Unit', kind: 'text' },
-    { columnId: 'currency', label: 'Currency', kind: 'text' },
-    { columnId: 'free', label: 'There', kind: 'quantity', per: 'unit' },
-    { columnId: 'value', label: 'Value', kind: 'amount', per: 'currency' },
+    ...account,
+    column('day', 'Day', { kind: 'date' }),
+    column('entry', 'Entry', text),
+    column('back', 'Takes back', { kind: 'yesNo' }),
   ],
-};
-const sources = [books, balances, shelf];
+  speaksOf: 'period',
+  bundle: { columnId: id('entry') },
+  takesBack: { columnId: id('back') },
+  stoodAt: 'invented.trade:source.balances',
+});
+const balances = source('balances', 'Balances', {
+  columns: account,
+  speaksOf: 'day',
+});
+const shelf = source('lots', 'Stock there now', {
+  columns: [
+    column('item', 'Item', text),
+    column('place', 'Place', text),
+    column('lot', 'Lot', text),
+    column('until', 'Last good day', { kind: 'date' }),
+    column('unit', 'Unit', text),
+    column('currency', 'Currency', text),
+    column('free', 'There', {
+      kind: 'quantity',
+      unit: { columnId: id('unit') },
+    }),
+    column('value', 'Value', {
+      kind: 'money',
+      currency: { columnId: id('currency') },
+    }),
+  ],
+  speaksOf: 'now',
+});
+const sources = (sourceId: string) =>
+  [books, balances, shelf].find((one) => one.sourceId === sourceId);
 
 /** A posted entry: account, kind, amount; debit is above zero. */
 const entry = (
@@ -94,7 +147,7 @@ const level = (code: string, kind: string, net: string, currency = 'CAD') => ({
   currency,
 });
 
-const cash: SourceReportChoices = SourceReportChoicesSchema.parse({
+const cash = choices({
   sourceId: books.sourceId,
   keep: [{ kind: 'oneOf', columnId: 'kind', values: ['cash'] }],
   rows: {
@@ -160,14 +213,36 @@ const said = (part: SourceReportPart | undefined, at = 0) =>
       row.cells[at]!.map((cell) => cell.amounts.map((a) => a.value).join('+')),
     ]),
   );
+interface Read {
+  readonly rows: readonly SourceRow[];
+  readonly opening?: readonly SourceRow[];
+  readonly closing?: readonly SourceRow[];
+}
+const long = (rows: readonly SourceRow[]) =>
+  rows.map((row) =>
+    Object.fromEntries(Object.entries(row).map(([k, v]) => [id(k), v])),
+  );
 const read = (
-  choices: SourceReportChoices,
-  source: EngineSource,
-  readings: readonly SourceReading[],
+  chosen_: SourceReportChoices,
+  of: EngineSourceDeclaration,
+  readings: readonly Read[],
   today = '2027-01-31',
+  hidden: readonly string[] = [],
 ) => {
-  assert.equal(sourceReportProblem(choices, sources), null);
-  return readSourceReport({ choices, source, readings, today });
+  assert.equal(sourceReportProblem(chosen_, sources), null);
+  const on = { choices: chosen_, today };
+  const levels = (rows: readonly SourceRow[]) =>
+    sortSourceLevels({ ...on, source: balances, rows: long(rows) });
+  return composeSourceReport({
+    choices: chosen_,
+    source: of,
+    hidden: new Set(hidden.map(id)),
+    readings: readings.map(({ rows, opening, closing }) => ({
+      sorted: sortSourceRows({ ...on, source: of, rows: long(rows) }),
+      ...(opening && { opening: levels(opening) }),
+      ...(closing && { closing: levels(closing) }),
+    })),
+  });
 };
 
 const month: SourceRow[] = [
@@ -443,7 +518,7 @@ void test('the period beside another keeps whole months whole', () => {
 });
 
 const lots = (days: number): SourceReportChoices =>
-  SourceReportChoicesSchema.parse({
+  choices({
     sourceId: shelf.sourceId,
     keep: [{ kind: 'withinDays', columnId: 'until', days }],
     rows: {
@@ -519,29 +594,26 @@ void test('a list counts each unit apart, and says what nobody knows', () => {
 });
 
 void test('figures are exact: no rounding, and cents stay written', () => {
-  assert.equal(exactText(exactOf('25.00')), '25.00');
+  assert.equal(sourceExactText(sourceExact('25.00')), '25.00');
   assert.equal(
-    exactText(exactOf('-0.000000000000000001')),
+    sourceExactText(sourceExact('-0.000000000000000001')),
     '-0.000000000000000001',
   );
   assert.equal(
-    exactText(exactOf('99999999999999999999.99')),
+    sourceExactText(sourceExact('99999999999999999999.99')),
     '99999999999999999999.99',
   );
-  assert.throws(() => exactOf('1e3'));
-  assert.throws(() => exactOf('1,000.00'));
+  assert.throws(() => sourceExact('1e3'));
+  assert.throws(() => sourceExact('1,000.00'));
 });
 
 void test('choices that do not hold together are refused in words', () => {
-  const refused = (change: object, text: RegExp) =>
+  const refused = (change: object, said: RegExp) =>
     assert.match(
-      sourceReportProblem(
-        SourceReportChoicesSchema.parse({ ...cash, ...change }),
-        sources,
-      ) ?? '',
-      text,
+      sourceReportProblem(choices({ ...cash, ...change }), sources) ?? '',
+      said,
     );
-  refused({ sourceId: 'invented.books:source.gone' }, /not offered/u);
+  refused({ sourceId: 'invented.trade:source.gone' }, /not offered/u);
   refused({ keep: [] }, /Say first which rows count/u);
   refused(
     { keep: [{ kind: 'oneOf', columnId: 'net', values: ['1'] }] },
@@ -564,6 +636,139 @@ void test('choices that do not hold together are refused in words', () => {
     },
     /at least one line/u,
   );
-  const now = { ...lots(7), compare: 'before' as const };
-  assert.match(sourceReportProblem(now, sources) ?? '', /what is there now/u);
+  refused({ day: 'day' }, /has days of its own/u);
+  assert.match(
+    sourceReportProblem({ ...lots(7), compare: 'before' }, sources) ?? '',
+    /what is there now/u,
+  );
+});
+
+void test('stock of now has no start and no end: refused in words, never a false one', () => {
+  // The end of June, asked in July, would be what is there in July.
+  const movements = source('moves', 'Stock movements', {
+    columns: [...shelf.columns, column('day', 'Day', { kind: 'date' })],
+    speaksOf: 'period',
+    stoodAt: shelf.sourceId,
+  });
+  assert.match(
+    sourceReportProblem(
+      choices({
+        sourceId: movements.sourceId,
+        keep: [],
+        rows: { kind: 'by', columns: [{ columnId: 'item' }] },
+        figures: [{ columnId: 'free', label: 'There', show: 'net' }],
+        balance: { opening: 'A', movement: 'B', closing: 'C', by: [] },
+        csv: false,
+      }),
+      (one) => (one === movements.sourceId ? movements : sources(one)),
+    ) ?? '',
+    /cannot say where it stood/u,
+  );
+});
+
+void test('income is shown with the other sign, and the sums do not change', () => {
+  const when = (value: string) => [
+    { kind: 'oneOf', columnId: 'kind', values: [value] },
+  ];
+  const [part] = read(
+    choices({
+      sourceId: books.sourceId,
+      keep: [],
+      rows: {
+        kind: 'lines',
+        against: false,
+        lines: [
+          {
+            kind: 'sorted',
+            lineId: 'sales',
+            label: 'Sales',
+            when: when('revenue'),
+            turned: true,
+          },
+          {
+            kind: 'sorted',
+            lineId: 'costs',
+            label: 'Costs',
+            when: when('expense'),
+          },
+          {
+            kind: 'sum',
+            lineId: 'result',
+            label: 'Result',
+            of: ['sales', 'costs'],
+            turned: true,
+          },
+        ],
+        rest: 'Not sorted',
+        onlyFilled: false,
+      },
+      figures: [{ columnId: 'net', label: 'Amount', show: 'net' }],
+      csv: false,
+    }),
+    books,
+    [
+      {
+        rows: [
+          ...entry('1', '2027-01-02', [
+            ['1000', 'cash', '5000.00'],
+            ['4000', 'revenue', '-5000.00'],
+          ]),
+          ...entry('2', '2027-01-03', [
+            ['6000', 'expense', '1200.00'],
+            ['1000', 'cash', '-1200.00'],
+          ]),
+        ],
+      },
+    ],
+  );
+  assert.deepEqual(said(part), {
+    Sales: ['5000.00'],
+    Costs: ['1200.00'],
+    Result: ['3800.00'],
+    'Not sorted': ['3800.00'],
+    '-': ['0.00'],
+  });
+});
+
+void test('a day of its own gives the rows of now a period, and rows are counted', () => {
+  const counted = choices({
+    sourceId: shelf.sourceId,
+    keep: [],
+    day: 'until',
+    rows: { kind: 'by', columns: [{ columnId: 'place' }] },
+    figures: [{ columnId: ROWS_COLUMN, label: 'Lots', show: 'net' }],
+    csv: false,
+  });
+  assert.equal(sourceReportProblem(counted, sources), null);
+  const sorted = sortSourceRows({
+    source: shelf,
+    choices: counted,
+    today: '2027-01-31',
+    day: id('until'),
+    period: { from: '2027-02-01', through: '2027-02-28' },
+    rows: long([
+      lot({}),
+      lot({ lot: 'L-2', until: '2027-02-28' }),
+      lot({ lot: 'L-3', until: '2027-03-01' }),
+      lot({ lot: 'L-4', until: null }),
+    ]),
+  });
+  assert.deepEqual(
+    sorted.groups.map(({ keys, net }) => [keys, net]),
+    [[['North'], '2']],
+  );
+});
+
+void test('a figure kept from a person is said, never 0 and in no sum', () => {
+  const [part] = read(lots(14), shelf, [{ rows: [lot({})] }], undefined, [
+    'value',
+  ]);
+  for (const row of part!.rows) {
+    assert.deepEqual(row.cells[0]![1], {
+      amounts: [],
+      unknown: 0,
+      hidden: true,
+    });
+    assert.equal(row.cells[0]![0]!.amounts[0]!.value, '7');
+  }
 });

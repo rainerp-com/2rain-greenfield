@@ -330,7 +330,7 @@ export * from './item-flow.js';
 export * from './buying-orders.js';
 export * from './monthly-books.js';
 export * from './source-report.js';
-export * from './report-sources.js';
+export * from './record-sources.js';
 export * from './source-report-body.js';
 export * from './source-report-words.js';
 export * from './books-sources.js';

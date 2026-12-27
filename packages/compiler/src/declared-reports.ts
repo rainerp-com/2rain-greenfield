@@ -26,6 +26,10 @@ import {
   isRaisedFrom,
   raisedFromEntity,
 } from '../../canonical-model/src/report-papers.js';
+import {
+  engineSourceIndex,
+  type EngineSourceIndex,
+} from '../../canonical-model/src/engine-sources.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { registeredEngine } from '../../canonical-model/src/source-report-body.js';
 import type { StorageTargetPayloadV1 } from './storage.js';
@@ -168,10 +172,11 @@ function lowerOne(
   storage: StorageTargetPayloadV1,
   surface: { surfaceId: string; label: string },
   revision: ReportRevision,
+  sources: EngineSourceIndex,
   kind?: 'measure',
 ): RegisteredReport {
   const { body } = revision;
-  const problem = reportBindingProblem(def, body);
+  const problem = reportBindingProblem(def, body, sources);
   if (problem) throw new Error('REPORT_BINDING_UNAVAILABLE: ' + problem);
   const entity = storage.entities.find(
     (e) => e.entityId === body.source.entityId,
@@ -195,7 +200,7 @@ function lowerOne(
       ...scopeOf(def, body.source.queryId),
       columns: [],
       accessPath: { table: entity.physicalTableName, index: '', keys: [] },
-      engine: registeredEngine(def, body.engine),
+      engine: registeredEngine(sources, body.engine),
     } satisfies RegisteredReport;
   const v2 = body.version !== 'grouped-report/v1';
   const offerV2 = v2
@@ -317,9 +322,11 @@ export function lowerDeclaredReports(
   def: V6NormalizedApplicationPackage,
   storage: StorageTargetPayloadV1,
 ): RegisteredReport[] {
+  // The engines walk the design once for all its reports.
+  const sources = engineSourceIndex(def);
   return def.surfaces.flatMap((s) => {
     if (s.lifecycle !== 'active') return [];
-    if (s.report) return [lowerOne(def, storage, s, s.report)];
+    if (s.report) return [lowerOne(def, storage, s, s.report, sources)];
     if (!('measure' in s) || !s.measure) return [];
     // A named measure registers its own total: the trial runs on authorized
     // data through the same bounded reader and confers nothing on reports.
@@ -338,6 +345,7 @@ export function lowerDeclaredReports(
           contractDigest: m.contractDigest,
           body: m.body,
         },
+        sources,
         'measure',
       ),
     ];

@@ -13,6 +13,7 @@ import {
 import {
   ACCOUNT_GROUPS,
   ACCOUNT_KINDS,
+  BOOKS_COLUMNS as C,
   booksSources,
 } from '../../packages/canonical-model/src/books-sources.js';
 import { JOURNAL_INQUIRY_BINDING } from '../../packages/canonical-model/src/ledger-report.js';
@@ -30,13 +31,40 @@ import { sentForm } from '../helpers/source-report-designs.js';
 
 const sources = booksSources({
   entities: [{ entityId: 'a.b:entity.bill', label: 'Bill' }],
-  openItems: [{ entityId: 'a.b:entity.bill' }],
-  queries: [{ readModel: { binding: JOURNAL_INQUIRY_BINDING } }],
+  openItems: [
+    {
+      entityId: 'a.b:entity.bill',
+      counterpartyRelationId: 'a.b:relation.bill_partner',
+    },
+  ],
+  queries: [
+    {
+      queryId: 'a.b:query.income_statement',
+      readModel: {
+        binding: JOURNAL_INQUIRY_BINDING,
+        resultFields: { incomeStatement: 'a.b:metric.income' },
+      },
+    },
+    {
+      queryId: 'a.b:query.partner_list',
+      queryType: 'list',
+      sourceEntity: { targetId: 'a.b:entity.partner' },
+    },
+  ],
+  costObjects: [{ entityId: 'a.b:entity.site' }],
+  relations: [
+    {
+      relationId: 'a.b:relation.bill_partner',
+      targetEntity: { targetId: 'a.b:entity.partner' },
+    },
+  ],
 });
 const target = {
   label: 'Journal entries',
   source: { listSurfaceId: 'a.b:surface.journal_list' },
 } as unknown as SourceReportHost;
+const sourceOf = (sourceId: string) =>
+  sources.find((one) => one.sourceId === sourceId);
 const lines = sources[0]!;
 
 const again = (
@@ -51,9 +79,9 @@ const again = (
 void test('every ready-made report holds together and survives its form', () => {
   assert.ok(READY_SOURCE_REPORTS.length);
   for (const { id, choices } of READY_SOURCE_REPORTS) {
-    const source = sources.find((one) => one.sourceId === choices.sourceId);
+    const source = sourceOf(choices.sourceId);
     if (!source) continue;
-    assert.equal(sourceReportProblem(choices, sources), null, id);
+    assert.equal(sourceReportProblem(choices, sourceOf), null, id);
     assert.deepEqual(again(choices), choices, id);
   }
 });
@@ -64,11 +92,11 @@ void test('a list with a name that has a comma, a sum and days survives its form
     keep: [
       {
         kind: 'oneOf',
-        columnId: 'party',
+        columnId: C.party,
         values: ['Example, Limited', 'Say "yes"'],
       },
-      { kind: 'withinDays', columnId: 'day', days: 14 },
-      { kind: 'empty', columnId: 'job' },
+      { kind: 'withinDays', columnId: C.day, days: 14 },
+      { kind: 'empty', columnId: C.job },
     ],
     rows: {
       kind: 'lines',
@@ -79,16 +107,23 @@ void test('a list with a name that has a comma, a sum and days survives its form
           lineId: 'one',
           label: 'One',
           when: [
-            { kind: 'noneOf', columnId: 'journal', values: ['manual'] },
-            { kind: 'filled', columnId: 'party' },
+            { kind: 'noneOf', columnId: C.how, values: ['manual'] },
+            { kind: 'filled', columnId: C.party },
           ],
         },
-        { kind: 'sum', lineId: 'all', label: 'All', of: ['one'] },
+        {
+          kind: 'sum',
+          lineId: 'all',
+          label: 'All',
+          of: ['one'],
+          turned: true,
+        },
       ],
       rest: 'The others',
       onlyFilled: false,
     },
-    figures: [{ columnId: 'debit', label: 'Debit', show: 'net' }],
+    figures: [{ columnId: C.debit, label: 'Debit', show: 'net' }],
+    total: 'Everything',
     compare: 'yearBefore',
     csv: false,
   };
@@ -98,9 +133,10 @@ void test('a list with a name that has a comma, a sum and days survives its form
     keep: [],
     rows: {
       kind: 'by',
-      columns: [{ columnId: 'party', label: 'Who' }, { columnId: 'day' }],
+      columns: [{ columnId: C.party, label: 'Who' }, { columnId: C.day }],
     },
-    figures: [{ columnId: 'credit', label: 'Credit', show: 'net' }],
+    figures: [{ columnId: C.credit, label: 'Credit', show: 'net' }],
+    total: 'Total',
     csv: true,
   };
   assert.deepEqual(again(list), list);

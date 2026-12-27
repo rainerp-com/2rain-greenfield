@@ -10,6 +10,7 @@ import type {
   SourceReportPart,
   SourceReportRow,
 } from '../../../packages/canonical-model/src/source-report-read.js';
+import { hasPeriod } from '../../../packages/canonical-model/src/source-report.js';
 import { sourceColumnLabel } from '../../../packages/canonical-model/src/source-report-words.js';
 import type {
   ReportRequest,
@@ -31,7 +32,7 @@ export function sourceReportParameters(
   const engine = sourceReportOf(report);
   if (!engine) return {};
   const names = [
-    ...(engine.source.dayColumnId ? ['from', 'through'] : []),
+    ...(hasPeriod(engine.source, engine.choices) ? ['from', 'through'] : []),
     ...(daysAskedBy(engine.choices) === null ? [] : ['days']),
   ];
   return Object.fromEntries(
@@ -62,6 +63,8 @@ const table = (
   }</table>`;
 
 function figure(one: SourceCell, withUnit: boolean): string {
+  // Kept from this person: never 0.00, and in no sum.
+  if (one.hidden) return 'Not shown to you';
   const said = one.amounts.map(({ per, value }) =>
     h(`${figureText(value)}${withUnit && per ? ` ${per}` : ''}`),
   );
@@ -74,8 +77,12 @@ function figure(one: SourceCell, withUnit: boolean): string {
 }
 
 const periodWords = (page: SourceReportPage, at: number) => {
-  const period = page.periods[at];
-  return period ? `${period.from} to ${period.through}` : page.today;
+  const period = page.times[at];
+  return !period
+    ? page.today
+    : page.at === 'day'
+      ? period.through
+      : `${period.from} to ${period.through}`;
 };
 
 function partHtml(
@@ -90,10 +97,10 @@ function partHtml(
   const columns = lines
     ? ['']
     : rows.columns.map((c) => c.label ?? sourceColumnLabel(source, c.columnId));
-  const several = page.periods.length > 1;
+  const several = page.times.length > 1;
   const heads = [
     ...columns,
-    ...(several ? page.periods : [null]).flatMap((_, at) =>
+    ...(several ? page.times : [null]).flatMap((_, at) =>
       figures.map((f) =>
         several ? `${f.label}, ${periodWords(page, at)}` : f.label,
       ),
@@ -114,9 +121,7 @@ function partHtml(
               row.kind === 'total'
                 ? i
                   ? ''
-                  : lines
-                    ? (balance?.movement ?? 'Total')
-                    : 'Total'
+                  : choices.total
                 : (key ?? 'Not given'),
             ),
           ),
@@ -140,7 +145,7 @@ function partHtml(
     .find((row) => row.bundles)
     ?.bundles?.map((one, at) => {
       if (!one.all) return '';
-      const label = sourceColumnLabel(source, source.bundleColumnId ?? '');
+      const label = sourceColumnLabel(source, source.bundle?.columnId ?? '');
       const more = one.all - one.listed.length;
       return `<h3>${h(`${rows.kind === 'lines' ? rows.rest : ''}${several ? `, ${periodWords(page, at)}` : ''}`)}</h3><p>What stands against these is more than one line of this report, so nobody can say which part was for what. They are counted under their own name.</p><ul>${one.listed
         .map(
@@ -212,7 +217,7 @@ function balanceHtml(
       : ': the two do not agree. Tell whoever keeps these figures.'
   }`;
   return `${table(
-    `${title}: ${opening}, ${movement}, ${closing}${page.periods.length > 1 ? `, ${periodWords(page, at)}` : ''}`,
+    `${title}: ${opening}, ${movement}, ${closing}${page.times.length > 1 ? `, ${periodWords(page, at)}` : ''}`,
     [...names, opening, movement, closing],
     all.filter((one) => one.keys !== null).map(row),
     [row(whole)],
@@ -259,10 +264,10 @@ export function sourceReportHtml(
     .join('');
   const input = (name: string, label: string, type: string, value: string) =>
     `<label>${h(label)} <input type="${type}" name="${name}" value="${h(value)}"${type === 'number' ? ' min="0" max="3650"' : ''}></label>`;
-  const first = page?.periods[0];
+  const first = page?.times[0];
   const own = daysAskedBy(engine.choices);
   const inputs = [
-    ...(engine.source.dayColumnId
+    ...(hasPeriod(engine.source, engine.choices)
       ? [
           input('from', 'From', 'date', first?.from ?? kept.get('from') ?? ''),
           input(
@@ -296,7 +301,7 @@ export function sourceReportHtml(
     part.rows.every((row) => row.kind === 'total'),
   );
   return `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(
-    `${page.periods.length ? page.periods.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. ${page.said.join(' ')}`,
+    `${page.times.length ? page.times.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. ${page.said.join(' ')}`,
   )}</p>${
     empty
       ? '<p>There is nothing to list for this.</p>'

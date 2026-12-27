@@ -1,4 +1,9 @@
 import {
+  READY_SOURCE_REPORTS,
+  type SourceReportHost,
+  type SourceReportTargets,
+} from '@north-star/customization';
+import {
   draftBillRules,
   draftStageBill,
   type BillRuleButton,
@@ -259,9 +264,6 @@ import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/sou
 import type {
   CustomizationTargets as ServiceTargets,
   ReportTarget,
-  READY_SOURCE_REPORTS,
-  type SourceReportHost,
-  type SourceReportTargets,
 } from '@north-star/customization';
 import {
   describeReuseReport,
@@ -479,6 +481,7 @@ interface CustomizationTargets {
     ServiceTargets['lineAccountTargets']
   >;
   readonly maps?: readonly MapTarget[];
+  readonly sourceReports?: SourceReportTargets;
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
@@ -6987,7 +6990,7 @@ function sourceReportPage(
         ? ''
         : sourceReportLinks(host, sources, READY_SOURCE_REPORTS),
     };
-  const source = sources.find((one) => one.sourceId === reads);
+  const source = sources.of(reads);
   if (!source) throw new Error('What this report reads is not offered here.');
   const start = READY_SOURCE_REPORTS.find(
     (one) =>

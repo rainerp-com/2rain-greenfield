@@ -1,3 +1,4 @@
+import type { EngineRests } from '../../canonical-model/src/engine-sources.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
@@ -635,10 +636,7 @@ export interface GroupedExecution {
   scope: LegalEntityReadScope;
   remaining: () => number;
   /** BOOKS-REPORT-1: the reads of this person, for an engine's own source. */
-  queries: Pick<
-    SemanticQueryGateway,
-    'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
-  >;
+  queries: Pick<SemanticQueryGateway, 'previewRests'>;
 }
 export interface OpenItemDetailExecution {
   view: IssuedRequestRuntimeView;
@@ -1165,7 +1163,9 @@ export class SemanticQueryGateway {
     if (!this.executor?.executeGrouped) return null;
     // COST-HIDDEN-1: a report that reads an item's standard cost or an agreed
     // price, in a column, a sum, a group or a filter, is withheld whole.
+    // BOOKS-REPORT-1: a report over a source asks each column by itself.
     if (
+      !report.engine &&
       (
         await fieldsWithheldFrom(this.currentPolicy, view, report, undefined, [
           company,
@@ -2847,6 +2847,41 @@ export class SemanticQueryGateway {
         definition.sourceEntityId,
       )
     );
+  }
+
+  /**
+   * ENGINE-SOURCES: whether this person may read all that a source, or one of
+   * its columns, rests on, in this company: each query whole (not only their
+   * own records), and each field. A query that is not there is a no.
+   */
+  async previewRests(
+    view: IssuedRequestRuntimeView,
+    rests: EngineRests,
+    company: string,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    for (const queryId of rests.queryIds) {
+      const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+      if (
+        !definition ||
+        (await this.previewEligibility(
+          view,
+          queryId,
+          definition.legalEntityScope ? company : null,
+        )) !== 'eligible' ||
+        (await this.previewOwnRecordsOnly(view, queryId, [company]))
+      )
+        return false;
+    }
+    if (!rests.fieldIds.length) return true;
+    const kept = await fieldsWithheldFrom(
+      this.currentPolicy,
+      view,
+      rests.fieldIds,
+      undefined,
+      [company],
+    );
+    return !rests.fieldIds.some((fieldId) => kept.has(fieldId));
   }
 
   /**

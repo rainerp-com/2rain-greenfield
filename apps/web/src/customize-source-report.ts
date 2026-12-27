@@ -10,9 +10,12 @@ import {
   type SourceReportTargets,
 } from '@north-star/customization';
 
+import type { EngineSourceDeclaration as EngineSource } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
+  answersThereAre,
+  isFigureColumn,
+  reportColumns,
   SourceReportChoicesSchema,
-  type EngineSource,
   type SourceCondition,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
@@ -57,9 +60,7 @@ const text = (name: string, label: string, value: string, more = '') =>
 const tick = (name: string, label: string, on: boolean) =>
   `<label><input type="checkbox" name="${h(name)}"${on ? ' checked' : ''}> ${h(label)}</label>`;
 
-const isFigure = (column: EngineSource['columns'][number]) =>
-  column.kind === 'amount' || column.kind === 'quantity';
-const named = (columns: EngineSource['columns']) =>
+const named = (columns: ReturnType<typeof reportColumns>) =>
   columns.map((c) => [c.columnId, c.label] as const);
 
 /** Answers as they are typed: names with commas between, quoted when a name
@@ -87,7 +88,7 @@ function conditionInputs(
   name: string,
   one: SourceCondition | undefined,
 ) {
-  const words = source.columns.filter((c) => !isFigure(c));
+  const words = source.columns.filter((c) => !isFigureColumn(c));
   return `<p>${select(`${name}.column`, 'Where', named(words), one?.columnId ?? '', 'Nothing asked')} ${select(`${name}.how`, 'How', HOW, one?.kind ?? 'oneOf')} ${text(`${name}.answers`, 'Answers, with commas between', answersText(source, one))}</p>`;
 }
 
@@ -107,16 +108,15 @@ export const sourceReportNav = (target: SourceReportHost): string =>
 /** The sources to choose, and the ready-made reports, as links to this form. */
 export function sourceReportLinks(
   target: SourceReportHost,
-  sources: readonly EngineSource[],
+  sources: SourceReportTargets['sources'],
   ready: readonly ReadySourceReport[],
 ): string {
-  if (!sources.length) return '';
   const existing = sourceReportNav(target);
   const to = (more: Record<string, string>) => editing(target, more);
-  const offered = ready.filter((one) =>
-    sources.some((source) => source.sourceId === one.choices.sourceId),
+  const offered = ready.filter(
+    (one) => sources.of(one.choices.sourceId) !== undefined,
   );
-  return `<section class="panel" data-report-sources>${existing && `<h2>Reports that stand here</h2><nav aria-label="Reports on what the program keeps">${existing}</nav>`}<h2>Read what the program itself keeps</h2><p>Such a report stands beside this list, and whoever may not read those figures does not see it.</p><ul>${sources
+  return `<section class="panel" data-report-sources>${existing && `<h2>Reports that stand here</h2><nav aria-label="Reports on what the program keeps">${existing}</nav>`}<h2>Read what the program itself keeps</h2><p>Such a report stands beside this list, and whoever may not read those figures does not see it.</p><ul>${sources.names
     .map(
       (source) =>
         `<li><a href="${to({ reads: source.sourceId })}">${h(source.label)}</a>: ${h(source.row)}</li>`,
@@ -144,13 +144,16 @@ export function sourceReportEditor(
   },
 ): string {
   const { choices } = start;
-  const words = source.columns.filter((c) => !isFigure(c));
-  const figures = source.columns.filter(isFigure);
+  const words = source.columns.filter((c) => !isFigureColumn(c));
+  const figures = reportColumns(source).filter(
+    (c) => isFigureColumn(c) && c.adds,
+  );
   const rows = choices?.rows;
   const sorted = rows?.kind === 'lines' ? rows : undefined;
   const by = rows?.kind === 'by' ? rows.columns : [];
   const lines = sorted?.lines ?? [];
-  const answers = words.filter((c) => c.options);
+  const days = words.filter((c) => c.value.kind === 'date');
+  const answers = words.filter(answersThereAre);
   const lineCount = Math.min(40, lines.length + MORE_LINES);
   const line = (i: number) => {
     const one = lines[i];
@@ -167,7 +170,7 @@ export function sourceReportEditor(
         conditionInputs(source, `line${String(i)}.when${String(j)}`, when[j]),
     ).join(
       '',
-    )}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)}</fieldset>`;
+    )}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
   };
   return `<form class="panel" method="post" data-source-report-form>${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', source.sourceId)}${hidden('reportId', start.reportId ?? '')}${hidden('prior', start.revisionId ?? '')}<p>Reads “${h(source.label)}”: one row is ${h(source.row)}. It stands beside the list “${h(target.label)}”.</p><label>Report name <input name="label" value="${h(start.label)}" required maxlength="240"></label>
 <fieldset class="panel"><legend>Which rows count</legend>${Array.from({ length: Math.max(KEEP, Math.min(8, (choices?.keep.length ?? 0) + 1)) }, (_, i) => conditionInputs(source, `keep${String(i)}`, choices?.keep[i])).join('')}${
@@ -175,7 +178,11 @@ export function sourceReportEditor(
       ? `<details><summary>The answers there are</summary><dl>${answers
           .map(
             (c) =>
-              `<dt>${h(c.label)}</dt><dd>${h(c.options!.map((o) => o.label).join(', '))}</dd>`,
+              `<dt>${h(c.label)}</dt><dd>${h(
+                answersThereAre(c)!
+                  .map((o) => o.label)
+                  .join(', '),
+              )}</dd>`,
           )
           .join('')}</dl></details>`
       : ''
@@ -195,7 +202,7 @@ export function sourceReportEditor(
   ).join(
     '',
   )}</details><details${sorted ? ' open' : ''}><summary>A statement: its lines, in order</summary>${
-    source.bundleColumnId
+    source.bundle
       ? tick(
           'against',
           'Sort each movement by what stands against it, such as money by what it was for',
@@ -209,13 +216,25 @@ export function sourceReportEditor(
       const one = choices?.figures[i];
       return `<p>${select(`figure${String(i)}.column`, `Figure ${String(i + 1)}`, named(figures), one?.columnId ?? (choices || i ? '' : (figures[0]?.columnId ?? '')), 'None')} ${select(`figure${String(i)}.show`, 'Shows', SHOW, one?.show ?? 'net')} ${text(`figure${String(i)}.label`, 'Called', one?.label ?? '')}</p>`;
     },
-  ).join('')}</fieldset>${
+  ).join(
+    '',
+  )}${text('total', 'All of it together is called', choices?.total ?? 'Total')}</fieldset>${
     source.stoodAt
       ? `<fieldset class="panel"><legend>The start and the end</legend>${tick('balance', 'Show where it stood at the start and at the end', choices?.balance !== undefined)}${text('opening', 'The start is called', choices?.balance?.opening ?? 'At the start')}${text('movement', 'The movement is called', choices?.balance?.movement ?? 'Movement')}${text('closing', 'The end is called', choices?.balance?.closing ?? 'At the end')}${Array.from({ length: 3 }, (_, i) => select(`balanceBy${String(i)}`, i ? 'and' : 'For each', named(words), choices?.balance?.by[i] ?? '', 'None')).join('')}</fieldset>`
       : ''
   }${
-    source.dayColumnId
-      ? `<p>${select(
+    source.speaksOf !== 'now' || days.length
+      ? `<p>${
+          source.speaksOf === 'now'
+            ? select(
+                'day',
+                'A row counts in a period by its',
+                named(days),
+                choices?.day ?? '',
+                'No period: all there is now',
+              )
+            : ''
+        } ${select(
           'compare',
           'Beside it',
           [
@@ -254,15 +273,16 @@ function condition(
     throw new Error(`“${column.label}”: name at least one answer.`);
   const key = (name_: string) => name_.normalize('NFKC').toLowerCase();
   const values = answers.map((name_) => {
-    if (!column.options) return name_;
+    const offered = answersThereAre(column);
+    if (!offered) return name_;
     const option =
-      column.options.find((o) => key(o.label) === key(name_)) ??
-      column.options.find((o) => o.id === name_);
+      offered.find((o) => key(o.label) === key(name_)) ??
+      offered.find((o) => o.optionId === name_);
     if (!option)
       throw new Error(
         `“${column.label}” has no answer “${name_}”. The form lists the answers there are.`,
       );
-    return option.id;
+    return option.optionId;
   });
   return [
     {
@@ -291,7 +311,7 @@ export function sourceReportChoices(
   const columns = (name: string) =>
     count(form, new RegExp(`^${name}(\\d+)(?:\\.column)?$`, 'u'));
   const label = (id: string) =>
-    source.columns.find((c) => c.columnId === id)?.label ?? id;
+    reportColumns(source).find((c) => c.columnId === id)?.label ?? id;
   const taken = new Set<string>();
   const written = each(count(form, /^line(\d+)\.label$/u), (i) => {
     const name = form[`line${i}.label`]?.trim();
@@ -323,9 +343,11 @@ export function sourceReportChoices(
       );
     if (!adds.length && !when.length)
       throw new Error(`“${name}”: say what stands in it.`);
+    const turned = form[`line${i}.turned`] !== undefined && { turned: true };
     return adds.length
       ? {
           kind: 'sum',
+          ...turned,
           lineId: id,
           label: name,
           of: adds.map((other) => {
@@ -339,7 +361,7 @@ export function sourceReportChoices(
             return found.id;
           }),
         }
-      : { kind: 'sorted', lineId: id, label: name, when };
+      : { kind: 'sorted', lineId: id, label: name, when, ...turned };
   });
   const by = each(columns('by'), (i) => {
     const id = form[`by${i}.column`];
@@ -382,6 +404,8 @@ export function sourceReportChoices(
         ),
       },
     }),
+    total: form.total?.trim() || 'Total',
+    ...(form.day && { day: form.day }),
     ...(form.compare && { compare: form.compare }),
     csv: form.csv !== undefined,
   });
@@ -403,7 +427,7 @@ export function sourceReportSubmission(
   const host = targets?.hosts.find(
     (one) => one.source.listSurfaceId === form.surface,
   );
-  const source = targets?.sources.find((one) => one.sourceId === form.reads);
+  const source = targets?.sources.of(form.reads ?? '');
   if (!targets || !host || !source)
     throw new Error('Report source unavailable.');
   const previous = host.reports.find(

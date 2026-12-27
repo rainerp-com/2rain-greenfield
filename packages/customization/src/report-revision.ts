@@ -23,10 +23,12 @@ import {
 import {
   SOURCE_REPORT_VERSION,
   SourceReportChoicesSchema,
-  type EngineSource,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
-import { reportSources } from '../../canonical-model/src/report-sources.js';
+import {
+  engineSourceIndex,
+  type EngineSourceIndex,
+} from '../../canonical-model/src/engine-sources.js';
 import { resolveSourceReport } from '../../canonical-model/src/source-report-body.js';
 import {
   isRaisedFrom,
@@ -162,30 +164,33 @@ export type SourceReportHost = Pick<
   'source' | 'label' | 'reports'
 >;
 export interface SourceReportTargets {
-  readonly sources: readonly EngineSource[];
+  /** Every source by name; one is worked out when it is chosen. */
+  readonly sources: EngineSourceIndex;
   readonly hosts: readonly SourceReportHost[];
 }
+/** Worked out when a form or the assistant asks, not at every change. */
 export function sourceReportTargets(
   def: ReportCatalogSource,
-): SourceReportTargets | undefined {
-  const sources = reportSources(def);
-  if (!sources.length) return undefined;
+): SourceReportTargets {
+  let hosts: readonly SourceReportHost[] | undefined;
   return {
-    sources,
-    hosts: def.surfaces.flatMap((s) => {
-      const source = sourceReportHost(def, String(s.surfaceId));
-      return source
-        ? [
-            {
-              source,
-              label: String(s.label),
-              reports: reportsBeside(def, String(s.surfaceId)).filter(
-                (r) => r.revision.body.version === SOURCE_REPORT_VERSION,
-              ),
-            },
-          ]
-        : [];
-    }),
+    sources: engineSourceIndex(def),
+    get hosts() {
+      return (hosts ??= def.surfaces.flatMap((s) => {
+        const source = sourceReportHost(def, String(s.surfaceId));
+        return source
+          ? [
+              {
+                source,
+                label: String(s.label),
+                reports: reportsBeside(def, String(s.surfaceId)).filter(
+                  (r) => r.revision.body.version === SOURCE_REPORT_VERSION,
+                ),
+              },
+            ]
+          : [];
+      }));
+    },
   };
 }
 export function draftSourceReport(

@@ -2,10 +2,14 @@
  * BOOKS-REPORT-1: what the ledger lists, in its own words: the lines it posted
  * and what its accounts hold. It knows no report and no page.
  */
+import {
+  registerEngineSourceProvider,
+  type EngineColumnDeclaration,
+  type EngineSourceDeclaration,
+  type EngineValue,
+} from './engine-sources.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
-import { active, rows } from './record-fact.js';
-import { registerReportSources } from './report-sources.js';
-import type { EngineSource, SourceColumn } from './source-report.js';
+import { active, rows, target } from './record-fact.js';
 
 export const BOOKS_LINES_SOURCE = 'northstar.ledger:source.posted_lines';
 export const BOOKS_BALANCES_SOURCE = 'northstar.ledger:source.account_balances';
@@ -67,118 +71,240 @@ const JOURNALS = {
   repost: 'Posted again',
   reversal: 'Turned back',
 } as const;
+export const BOOKS_PROVIDER = 'northstar.ledger';
+const NS = 'northstar.ledger:column.';
+/** The columns of both sources, by a short name. */
+export const BOOKS_COLUMNS = {
+  day: `${NS}day`,
+  entry: `${NS}entry`,
+  code: `${NS}account_number`,
+  account: `${NS}account`,
+  kind: `${NS}account_kind`,
+  group: `${NS}account_group`,
+  currency: `${NS}currency`,
+  debit: `${NS}debit`,
+  credit: `${NS}credit`,
+  net: `${NS}net`,
+  how: `${NS}how_posted`,
+  from: `${NS}came_from`,
+  party: `${NS}party`,
+  job: `${NS}job`,
+  takesBack: `${NS}takes_back`,
+  thisYear: `${NS}this_fiscal_year`,
+} as const;
 /** There is one, and this person may not see it. */
 export const NOT_SHOWN = 'hidden';
 export const OTHER_RECORD = 'other';
 
-const options = (of: Readonly<Record<string, string>>) =>
-  Object.entries(of).map(([id, label]) => ({ id, label }));
-
-const ACCOUNT: readonly SourceColumn[] = [
-  { columnId: 'account', label: 'Account number', kind: 'text' },
-  { columnId: 'accountName', label: 'Account', kind: 'text' },
+const choice = (of: Readonly<Record<string, string>>): EngineValue => ({
+  kind: 'choice',
+  options: Object.entries(of).map(([optionId, label]) => ({ optionId, label })),
+});
+const money = (columnId: string, label: string): EngineColumnDeclaration => ({
+  columnId,
+  label,
+  value: { kind: 'money', currency: { columnId: BOOKS_COLUMNS.currency } },
+  adds: true,
+});
+const ACCOUNT: readonly EngineColumnDeclaration[] = [
   {
-    columnId: 'accountKind',
+    columnId: BOOKS_COLUMNS.code,
+    label: 'Account number',
+    value: { kind: 'text' },
+  },
+  {
+    columnId: BOOKS_COLUMNS.account,
+    label: 'Account',
+    value: { kind: 'text' },
+  },
+  {
+    columnId: BOOKS_COLUMNS.kind,
     label: 'Kind of account',
-    kind: 'choice',
-    options: options(ACCOUNT_KINDS),
+    value: choice(ACCOUNT_KINDS),
   },
   {
-    columnId: 'accountGroup',
+    columnId: BOOKS_COLUMNS.group,
     label: 'Group of accounts',
-    kind: 'choice',
-    options: options(ACCOUNT_GROUPS),
+    value: choice(ACCOUNT_GROUPS),
   },
-  { columnId: 'currency', label: 'Currency', kind: 'text' },
-  { columnId: 'debit', label: 'Debit', kind: 'amount', per: 'currency' },
-  { columnId: 'credit', label: 'Credit', kind: 'amount', per: 'currency' },
   {
-    columnId: 'net',
-    label: 'Debit less credit',
-    kind: 'amount',
-    per: 'currency',
+    columnId: BOOKS_COLUMNS.currency,
+    label: 'Currency',
+    value: { kind: 'text' },
   },
+  money(BOOKS_COLUMNS.debit, 'Debit'),
+  money(BOOKS_COLUMNS.credit, 'Credit'),
+  money(BOOKS_COLUMNS.net, 'Debit less credit'),
 ];
 
-/** The record types whose papers post to the books. */
-export function postingTypes(
-  definition: unknown,
-): { readonly id: string; readonly label: string }[] {
-  const ids = new Set<string>();
+/** The record types whose papers post to the books, with their customer or
+ * supplier where the design names one. */
+export function postingTypes(definition: unknown): {
+  readonly id: string;
+  readonly label: string;
+  readonly partyTypeId?: string;
+}[] {
+  const ids = new Map<string, string | undefined>();
+  const links = new Map(
+    rows(definition, 'relations').map((r) => [
+      r.relationId,
+      target(r.targetEntity),
+    ]),
+  );
   for (const item of rows(definition, 'openItems'))
-    ids.add(String(item.entityId));
+    ids.set(String(item.entityId), links.get(item.counterpartyRelationId));
   for (const operation of rows(definition, 'operations')) {
     const header = (
       operation.documentPosting as { header?: { entity?: unknown } } | undefined
     )?.header?.entity;
-    if (active(operation) && typeof header === 'string') ids.add(header);
+    if (active(operation) && typeof header === 'string' && !ids.has(header))
+      ids.set(header, undefined);
   }
-  return rows(definition, 'entities').flatMap((entity) =>
-    active(entity) && ids.has(String(entity.entityId))
-      ? [{ id: String(entity.entityId), label: String(entity.label) }]
-      : [],
-  );
+  return rows(definition, 'entities').flatMap((entity) => {
+    const id = String(entity.entityId);
+    if (!active(entity) || !ids.has(id)) return [];
+    const partyTypeId = ids.get(id);
+    return [
+      { id, label: String(entity.label), ...(partyTypeId && { partyTypeId }) },
+    ];
+  });
 }
 
-const hasBooks = (definition: unknown) =>
-  rows(definition, 'queries').some(
-    (query) =>
+/** The application's own right to the statements: its income statement. The
+ * engine's right alone also comes with closing the books. */
+const statementOf = (definition: unknown): string | undefined => {
+  const found = rows(definition, 'queries').find((query) => {
+    const model = query.readModel as
+      { binding?: unknown; resultFields?: object } | undefined;
+    return (
       active(query) &&
-      (query.readModel as { binding?: unknown } | undefined)?.binding ===
-        JOURNAL_INQUIRY_BINDING,
-  );
+      model?.binding === JOURNAL_INQUIRY_BINDING &&
+      'incomeStatement' in (model.resultFields ?? {})
+    );
+  });
+  return found && String(found.queryId);
+};
+/** The list a name comes out of: its right is the right to the name. */
+const listsOf = (definition: unknown, typeIds: readonly string[]) =>
+  typeIds.flatMap((typeId) => {
+    const list = rows(definition, 'queries').find(
+      (q) =>
+        active(q) &&
+        q.queryType === 'list' &&
+        q.readModel === undefined &&
+        target(q.sourceEntity) === typeId,
+    );
+    return list ? [String(list.queryId)] : [];
+  });
 
-export const booksSources = (definition: unknown): readonly EngineSource[] => {
-  if (!hasBooks(definition)) return [];
+export const booksSources = (
+  definition: unknown,
+): readonly EngineSourceDeclaration[] => {
+  const statement = statementOf(definition);
+  if (statement === undefined) return [];
+  const papers = postingTypes(definition);
+  const parties = listsOf(definition, [
+    ...new Set(papers.flatMap((p) => (p.partyTypeId ? [p.partyTypeId] : []))),
+  ]);
+  const jobs = rows(definition, 'costObjects').length > 0;
+  const parts = [
+    {
+      partId: `${BOOKS_PROVIDER}:part.books`,
+      label: 'The books',
+      rests: { queryIds: [statement], fieldIds: [] },
+    },
+  ];
   return [
     {
       sourceId: BOOKS_LINES_SOURCE,
       label: 'Posted lines of the books',
       row: 'one line of a posted entry',
       columns: [
-        { columnId: 'day', label: 'Day', kind: 'day' },
-        { columnId: 'entry', label: 'Journal entry', kind: 'text' },
+        { columnId: BOOKS_COLUMNS.day, label: 'Day', value: { kind: 'date' } },
+        {
+          columnId: BOOKS_COLUMNS.entry,
+          label: 'Journal entry',
+          value: { kind: 'text' },
+        },
         ...ACCOUNT,
         {
-          columnId: 'journal',
+          columnId: BOOKS_COLUMNS.how,
           label: 'How it was posted',
-          kind: 'choice',
-          options: options(JOURNALS),
+          value: choice(JOURNALS),
         },
         {
-          columnId: 'from',
+          columnId: BOOKS_COLUMNS.from,
           label: 'What it came from',
-          kind: 'choice',
-          options: [
-            ...postingTypes(definition),
-            { id: OTHER_RECORD, label: 'Another kind of record' },
-            { id: NOT_SHOWN, label: 'Not shown to you' },
-          ],
+          empty: true,
+          value: {
+            kind: 'choice',
+            options: [
+              ...papers.map(({ id, label }) => ({ optionId: id, label })),
+              { optionId: OTHER_RECORD, label: 'Another kind of record' },
+              { optionId: NOT_SHOWN, label: 'Not shown to you' },
+            ],
+          },
         },
-        { columnId: 'party', label: 'Customer or supplier', kind: 'text' },
-        { columnId: 'job', label: 'Job', kind: 'text' },
+        ...(parties.length
+          ? [
+              {
+                columnId: BOOKS_COLUMNS.party,
+                label: 'Customer or supplier',
+                empty: true as const,
+                value: { kind: 'text' as const },
+                rests: { queryIds: parties, fieldIds: [] },
+              },
+            ]
+          : []),
+        ...(jobs
+          ? [
+              {
+                columnId: BOOKS_COLUMNS.job,
+                label: 'Job',
+                empty: true as const,
+                value: { kind: 'text' as const },
+              },
+            ]
+          : []),
         {
-          columnId: 'takenBack',
+          columnId: BOOKS_COLUMNS.takesBack,
           label: 'Takes an earlier entry back',
-          kind: 'choice',
-          options: [
-            { id: 'yes', label: 'Yes' },
-            { id: 'no', label: 'No' },
-          ],
+          value: { kind: 'yesNo' },
         },
       ],
-      dayColumnId: 'day',
-      bundleColumnId: 'entry',
-      takenBackColumnId: 'takenBack',
+      parts,
+      speaksOf: 'period',
       stoodAt: BOOKS_BALANCES_SOURCE,
+      bundle: { columnId: BOOKS_COLUMNS.entry },
+      takesBack: { columnId: BOOKS_COLUMNS.takesBack },
+      order: [
+        { columnId: BOOKS_COLUMNS.day, direction: 'ascending' },
+        { columnId: BOOKS_COLUMNS.entry, direction: 'ascending' },
+      ],
+      // Its readers add up in the database; what comes out has its own limit.
+      limits: { rows: 1_000_000 },
     },
     {
       sourceId: BOOKS_BALANCES_SOURCE,
       label: 'Balances of the accounts',
-      row: 'one account in one currency',
-      columns: ACCOUNT,
+      row: 'what one account holds in one currency at the end of a day',
+      columns: [
+        ...ACCOUNT,
+        {
+          columnId: BOOKS_COLUMNS.thisYear,
+          label: 'Of the fiscal year of that day',
+          value: { kind: 'yesNo' },
+        },
+      ],
+      parts,
+      speaksOf: 'day',
+      order: [{ columnId: BOOKS_COLUMNS.code, direction: 'ascending' }],
+      limits: { rows: 20_000 },
     },
   ];
 };
 
-registerReportSources({ provider: 'northstar.ledger', sources: booksSources });
+registerEngineSourceProvider({
+  provider: BOOKS_PROVIDER,
+  sources: booksSources,
+});

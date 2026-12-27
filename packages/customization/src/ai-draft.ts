@@ -55,7 +55,7 @@ import { draftSlotPause } from './booking-slot-pause.js';
 import { draftSlotMoments } from './booking-slot-moments.js';
 import { draftSlotStop } from './booking-slot-stop.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
-import { draftReport } from './report-revision.js';
+import { draftReport, draftSourceReport } from './report-revision.js';
 import {
   draftDocumentTemplate,
   draftDocumentTemplateRetirement,
@@ -2019,9 +2019,6 @@ function draftContext(
         ? {}
         : {
             reports: [],
-            ...(targets.sourceReports && {
-              sourceReports: { sources: [], hosts: [] },
-            }),
           }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       lists: selected.has('saveListView')

@@ -113,6 +113,13 @@ export interface EngineColumnDeclaration {
   readonly adds?: true;
   /** Beyond the source's own `rests`: the fields only this column shows. */
   readonly fieldIds?: readonly string[];
+  /**
+   * BOOKS-REPORT-1: beyond the source's own `rests`, what only this column
+   * rests on: a cost that comes with the item values, a name out of a list. For
+   * who may not read that, the column says "not shown to you": a figure is
+   * never 0 and in no sum, and a row whose name is kept still counts.
+   */
+  readonly rests?: EngineRests;
 }
 
 /** Rows of an engine's own. */
@@ -140,6 +147,18 @@ export interface EngineSourceDeclaration {
   }[];
   /** The time it speaks of: now, as at the end of a day, or over a period. */
   readonly speaksOf: 'now' | 'day' | 'period';
+  /**
+   * BOOKS-REPORT-1: the source of kind `day` that says where these movements
+   * stood at the end of a day, with columns of the same IDs. It is read apart
+   * from the movements, so that a start, a movement and an end check each
+   * other. Only for a source that speaks of a period.
+   */
+  readonly stoodAt?: string;
+  /** The column that names what a row belongs together with: the entry, the
+   * document. Its other rows say what this one was for. */
+  readonly bundle?: EngineColumnRef;
+  /** The `yesNo` column that says a row takes an earlier one back. */
+  readonly takesBack?: EngineColumnRef;
   /** The columns the rows stand in order by; the row's own ID ends every
    * order, so two reads of the same rows never differ. */
   readonly order: readonly {
@@ -147,6 +166,11 @@ export interface EngineSourceDeclaration {
     readonly direction: 'ascending' | 'descending';
   }[];
   readonly limits: EngineLimits;
+  /**
+   * BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
+   * the design that chose the source. No block looks into it.
+   */
+  readonly detail?: Readonly<Record<string, unknown>>;
 }
 
 export interface EngineLimits {
@@ -154,9 +178,22 @@ export interface EngineLimits {
   readonly rows: number;
 }
 
+/** A source by its name alone, before its columns are worked out. */
+export interface EngineSourceName {
+  readonly sourceId: string;
+  readonly label: string;
+  readonly row: string;
+}
+
 export interface EngineSourceProvider {
   /** A stable provider key; one provider per key. */
   readonly provider: string;
+  /**
+   * BOOKS-REPORT-1: a provider whose sources are as many as the lists of a
+   * company names them only, and works one out when it is chosen.
+   */
+  names?(revision: unknown): readonly EngineSourceName[];
+  named?(revision: unknown, sourceId: string): EngineSourceDeclaration | null;
   figures?(revision: unknown): readonly EngineFigureDeclaration[];
   sources?(revision: unknown): readonly EngineSourceDeclaration[];
 }
@@ -239,7 +276,7 @@ function figureProblem(figure: EngineFigureDeclaration): string | null {
 
 function sourceProblem(source: EngineSourceDeclaration): string | null {
   if (!sound(source.sourceId)) return 'has no canonical ID';
-  const { parts, columns, standsFor, order } = source;
+  const { parts, columns, standsFor, order, bundle, takesBack } = source;
   if (
     parts.length === 0 ||
     !distinct(parts.map(({ partId }) => partId)) ||
@@ -250,6 +287,19 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     columns.find((column) => column.columnId === columnId)?.value.kind;
   if (standsFor && kindOf(standsFor.columnId) !== 'record')
     return 'stands for a record that no column names';
+  if (bundle && kindOf(bundle.columnId) !== 'text')
+    return 'belongs together by a column it does not have';
+  if (takesBack && kindOf(takesBack.columnId) !== 'yesNo')
+    return 'takes back by a column it does not have';
+  if (source.stoodAt !== undefined && source.speaksOf !== 'period')
+    return 'speaks of no period, so it did not stand anywhere';
+  if (
+    columns.some(
+      ({ rests }) =>
+        rests && rests.queryIds.length + rests.fieldIds.length === 0,
+    )
+  )
+    return 'has a column that rests on nothing';
   if (order.some(({ columnId }) => kindOf(columnId) === undefined))
     return 'is ordered by a column it does not have';
   return limitProblem(source.limits) ?? columnsProblem(columns);
@@ -302,3 +352,54 @@ export const engineSources = (revision: unknown): readonly ProvidedSource[] =>
     ({ sourceId }) => sourceId,
     sourceProblem,
   );
+
+/**
+ * BOOKS-REPORT-1: the sources of ONE design, read once: the engines walk it a
+ * single time, however many reports, forms and columns ask. A change makes one
+ * for the design it looks at and hands it on; nothing keeps it longer.
+ */
+export interface EngineSourceIndex {
+  /** Every source by name: the engines' own first, then the named ones. */
+  readonly names: readonly EngineSourceName[];
+  readonly of: (sourceId: string) => ProvidedSource | undefined;
+}
+export function engineSourceIndex(revision: unknown): EngineSourceIndex {
+  let declared: ReadonlyMap<string, ProvidedSource> | undefined;
+  let names: readonly EngineSourceName[] | undefined;
+  const all = () =>
+    (declared ??= new Map(
+      engineSources(revision).map((source) => [source.sourceId, source]),
+    ));
+  const worked = new Map<string, ProvidedSource | undefined>();
+  const named = (sourceId: string): ProvidedSource | undefined => {
+    for (const provider of providers.values()) {
+      const one = provider.named?.(revision, sourceId);
+      if (!one) continue;
+      const problem = sourceProblem(one);
+      if (problem !== null)
+        throw new Error(`Engine source ${sourceId} ${problem}`);
+      return { ...one, provider: provider.provider };
+    }
+    return undefined;
+  };
+  return {
+    get names() {
+      return (names ??= [
+        ...[...all().values()].map(({ sourceId, label, row }) => ({
+          sourceId,
+          label,
+          row,
+        })),
+        ...[...providers.values()].flatMap(
+          (provider) => provider.names?.(revision) ?? [],
+        ),
+      ]);
+    },
+    of(sourceId) {
+      const own = all().get(sourceId);
+      if (own) return own;
+      if (!worked.has(sourceId)) worked.set(sourceId, named(sourceId));
+      return worked.get(sourceId);
+    },
+  };
+}

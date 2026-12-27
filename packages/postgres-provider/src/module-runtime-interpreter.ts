@@ -380,8 +380,11 @@ import {
   sourceReportOf,
   type SourceReport,
 } from '../../runtime/src/source-report.js';
-import { runSourceReport, sourceReadable } from './source-report-run.js';
-import './books-source-read.js';
+import {
+  runSourceReport,
+  sourceReadable,
+  type SourceRun,
+} from './source-report-run.js';
 import {
   activeReportCompany,
   readGroupedSnapshot,
@@ -1463,6 +1466,26 @@ export class PostgresModuleRuntimeInterpreter
     return result;
   }
 
+  #sourceRun(
+    view: GroupedExecution['view'],
+    company: string,
+    queries: GroupedExecution['queries'],
+    remaining: () => number,
+    { groups }: ReportLimits,
+  ): SourceRun {
+    const context = trustedContextForRequestRuntimeView(view);
+    return {
+      pool: this.pool,
+      view,
+      company,
+      storage: (client) =>
+        this.#loadPinnedStorageTarget(client, { view, context }),
+      readable: (rests) => queries.previewRests(view, rests, company),
+      remaining,
+      groups,
+    };
+  }
+
   /** BOOKS-REPORT-1: over what an engine lists, under the engine's own right. */
   async #executeSourceReport(
     request: GroupedExecution,
@@ -1473,14 +1496,7 @@ export class PostgresModuleRuntimeInterpreter
     const verifyAuthority = (client: PoolClient) =>
       verifyReportAuthority(client, view, remaining);
     const answer = await runSourceReport(
-      {
-        pool: this.pool,
-        view,
-        company: input.company,
-        queries,
-        remaining,
-        groups: limits.groups,
-      },
+      this.#sourceRun(view, input.company, queries, remaining, limits),
       engine,
       input.parameters,
     );
@@ -1515,7 +1531,7 @@ export class PostgresModuleRuntimeInterpreter
     if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
     return this.#issueReportCsv(request, bytes, verifyAuthority, {
       source: engine.source.sourceId,
-      periods: page.periods,
+      times: page.times,
       today: page.today,
       rows: page.parts.reduce((all, part) => all + part.rows.length, 0),
     });
@@ -1530,14 +1546,13 @@ export class PostgresModuleRuntimeInterpreter
     const engine = sourceReportOf(request.report);
     return engine
       ? sourceReadable(
-          {
-            pool: this.pool,
-            view: request.view,
-            company: request.company,
-            queries: request.queries,
-            remaining: () => this.#reportLimits.deadlineMs,
-            groups: this.#reportLimits.groups,
-          },
+          this.#sourceRun(
+            request.view,
+            request.company,
+            request.queries,
+            () => this.#reportLimits.deadlineMs,
+            this.#reportLimits,
+          ),
           engine,
         )
       : Promise.resolve(true);

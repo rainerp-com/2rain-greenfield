@@ -14,6 +14,7 @@
  */
 import type { PoolClient } from 'pg';
 
+import type { EngineSourceDeclaration } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -31,6 +32,12 @@ export interface EngineReadAt {
   /** The conditions that keep the person to their own records, by the query of
    * `rests` they come from; an empty list is every record. */
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
+  /** BOOKS-REPORT-1: the source as the running release holds it, with the
+   * columns that are used; a block that keeps one gives it. */
+  readonly declared?: EngineSourceDeclaration;
+  /** The zone and the first hour of the company's day, to say on which day of
+   * it a moment falls. */
+  readonly calendar?: { readonly zone: string; readonly boundary: string };
   /** Milliseconds this read may still take. */
   readonly remaining: () => number;
 }
@@ -56,10 +63,16 @@ export type EngineRelation =
       }[];
     }
   /** More than the declared limit. Nothing of it is told. */
-  | { readonly kind: 'tooMany' };
+  | { readonly kind: 'tooMany' }
+  /** BOOKS-REPORT-1: the engine's own right, asked again in the database, says
+   * no; or it keeps nothing here yet. Nothing of it is told. */
+  | { readonly kind: 'hidden' };
 
 export interface EngineSourceReader {
   readonly provider: string;
+  /** BOOKS-REPORT-1: what a reader of its figures should know of the days, as
+   * sentences: since when they are kept, up to when they are closed. */
+  says?(at: EngineReadAt, sourceId: string): Promise<readonly string[]>;
   /** Each `rowId` is a record of the type. `recordIds` is given for a figure
    * that is known for shown records only; without it every record is meant. A
    * record without a row has no value. */

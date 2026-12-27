@@ -1881,7 +1881,6 @@ export function customizationTargets(definition: {
         });
     }
   }
-  const sourceReports = sourceReportTargets(definition);
   const choiceFields = definition.fields
     .filter(
       (field) =>
@@ -2367,7 +2366,7 @@ export function customizationTargets(definition: {
       definition as unknown as Readonly<Record<string, unknown>>,
     ),
     reports: reportTargets(definition),
-    ...(sourceReports && { sourceReports }),
+    sourceReports: sourceReportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {
         const target = currentLayout(definition, s, mode);

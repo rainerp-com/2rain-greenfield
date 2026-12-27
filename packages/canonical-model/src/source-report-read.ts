@@ -1,12 +1,26 @@
 /**
- * BOOKS-REPORT-1: the reader of a report over what an engine lists. Pure: rows
- * in, lines out, in whole units. It reads no database and knows no engine.
+ * BOOKS-REPORT-1: the reader of a report over a source. Two steps, both pure:
+ *
+ * 1. `sortSourceRows` sorts rows into lines or groups and adds them up. The
+ *    database does the same in one statement for a source that answers with one
+ *    (`source-report-sql.ts`), so a year of entries is never fetched; a test
+ *    holds the two against each other.
+ * 2. `composeSourceReport` names the lines, adds the sum lines, turns signs and
+ *    says whether a start, a movement and an end agree.
+ *
+ * Figures are exact decimals. Nothing here knows an engine.
  */
 import type {
-  EngineSource,
-  SourceColumn,
-  SourceCondition,
-  SourceReportChoices,
+  EngineColumnDeclaration,
+  EngineSourceDeclaration,
+} from './engine-sources.js';
+import {
+  answersThereAre,
+  reportColumns,
+  ROWS_COLUMN,
+  perOf,
+  type SourceCondition,
+  type SourceReportChoices,
 } from './source-report.js';
 
 /** Figures as exact decimals ("300.00"), everything else as text; null: none. */
@@ -25,6 +39,8 @@ export interface SourceCell {
   readonly amounts: readonly SourceAmount[];
   /** Rows whose figure nobody knows: they are not in the amounts. */
   readonly unknown: number;
+  /** This person may not see the figure: nothing of it is told. */
+  readonly hidden?: true;
 }
 export interface UnsortedBundle {
   readonly number: string;
@@ -35,9 +51,9 @@ export interface SourceReportRow {
   readonly kind: 'line' | 'sum' | 'own' | 'rest' | 'total' | 'group';
   /** The names of a row; one for a line, one for each column of a group. */
   readonly keys: readonly (string | null)[];
-  /** For each period, for each figure. */
+  /** For each time, for each figure. */
   readonly cells: readonly (readonly SourceCell[])[];
-  /** What nobody could sort, by its number, for each period. */
+  /** What nobody could sort, by its number, for each time. */
   readonly bundles?: readonly {
     readonly listed: readonly UnsortedBundle[];
     readonly all: number;
@@ -56,29 +72,69 @@ export interface SourceReportPart {
   /** The currency or unit of a statement; null for a list of groups. */
   readonly per: string | null;
   readonly rows: readonly SourceReportRow[];
-  /** For each period. */
   readonly balances?: readonly (readonly SourceBalance[])[];
 }
-/** What was read for one period. */
+
+// ---- What the first step gives the second -----------------------------------
+/** One figure column added up over some rows, in one currency or unit. */
+export interface SourceSum {
+  readonly figureId: string;
+  readonly per: string | null;
+  readonly net: string;
+  readonly in: string;
+  readonly out: string;
+  /** Rows without a figure. */
+  readonly unknown: number;
+}
+export interface SortedLine extends SourceSum {
+  /** The ID of a line, or null: what fits none. */
+  readonly line: string | null;
+  /** The answer it stands under when it fits no line. */
+  readonly own: string | null;
+  /** Something that is not 0 stands here. */
+  readonly filled: boolean;
+}
+export interface SortedGroup extends SourceSum {
+  readonly keys: readonly (string | null)[];
+}
+export interface SortedLevel {
+  readonly per: string | null;
+  readonly keys: readonly (string | null)[];
+  readonly net: string;
+}
+export interface SourceSorted {
+  readonly lines: readonly SortedLine[];
+  readonly groups: readonly SortedGroup[];
+  /** Of the first figure: what nobody could sort, first ones by number. */
+  readonly bundles: readonly (UnsortedBundle & {
+    readonly per: string | null;
+  })[];
+  readonly bundleCount: readonly {
+    readonly per: string | null;
+    readonly all: number;
+  }[];
+}
+/** What was read for one time. */
 export interface SourceReading {
-  readonly rows: readonly SourceRow[];
+  readonly sorted: SourceSorted;
   /** Where it stood before the first day and at the end of the last. */
-  readonly opening?: readonly SourceRow[];
-  readonly closing?: readonly SourceRow[];
+  readonly opening?: readonly SortedLevel[];
+  readonly closing?: readonly SortedLevel[];
 }
 
 /** Unsorted bundles that are listed; the others are counted. */
 export const MOST_BUNDLES_LISTED = 50;
+
+// ---- Exact decimals ---------------------------------------------------------
 const SCALE = 18;
 const SHIFT = 10n ** BigInt(SCALE);
-
 interface Exact {
   readonly units: bigint;
   /** Decimal places as written, so that 25.00 stays 25.00. */
   readonly places: number;
 }
 const NOTHING: Exact = { units: 0n, places: 0 };
-export function exactOf(text: string): Exact {
+export function sourceExact(text: string): Exact {
   const parts = /^(-?)(\d{1,38})(?:\.(\d{1,18}))?$/u.exec(text);
   if (!parts) throw new Error('A source gave a figure that is no number');
   const fraction = parts[3] ?? '';
@@ -91,7 +147,7 @@ const plus = (a: Exact, b: Exact): Exact => ({
   places: Math.max(a.places, b.places),
 });
 const minus = (a: Exact): Exact => ({ units: -a.units, places: a.places });
-export function exactText({ units, places }: Exact): string {
+export function sourceExactText({ units, places }: Exact): string {
   const all = (units < 0n ? -units : units).toString().padStart(SCALE + 1, '0');
   const whole = all.slice(0, -SCALE);
   const fraction = all.slice(-SCALE);
@@ -100,9 +156,10 @@ export function exactText({ units, places }: Exact): string {
   return `${units < 0n ? '-' : ''}${whole}${kept ? `.${kept}` : ''}`;
 }
 
-const addDays = (day: string, count: number) =>
+// ---- Days -------------------------------------------------------------------
+export const addSourceDays = (day: string, count: number) =>
   new Date(Date.parse(day) + count * 86_400_000).toISOString().slice(0, 10);
-const lastOfMonth = (day: string) => addDays(day, 1).endsWith('-01');
+const lastOfMonth = (day: string) => addSourceDays(day, 1).endsWith('-01');
 /** The same day some months away; the 31st is the last day of a shorter month. */
 function monthsAway(day: string, count: number): string {
   const at = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1 + count;
@@ -123,7 +180,7 @@ export function comparedPeriod(
     return {
       from: monthsAway(from, count),
       through: whole
-        ? addDays(monthsAway(`${end.slice(0, 7)}-01`, 1), -1)
+        ? addSourceDays(monthsAway(`${end.slice(0, 7)}-01`, 1), -1)
         : end,
     };
   };
@@ -138,9 +195,13 @@ export function comparedPeriod(
     return shifted(-months);
   }
   const days = (Date.parse(through) - Date.parse(from)) / 86_400_000 + 1;
-  return { from: addDays(from, -days), through: addDays(from, -1) };
+  return {
+    from: addSourceDays(from, -days),
+    through: addSourceDays(from, -1),
+  };
 }
 
+// ---- Which rows -------------------------------------------------------------
 function fits(row: SourceRow, one: SourceCondition, today: string): boolean {
   const value = row[one.columnId] ?? null;
   switch (one.kind) {
@@ -153,7 +214,7 @@ function fits(row: SourceRow, one: SourceCondition, today: string): boolean {
     case 'filled':
       return value !== null;
     case 'withinDays':
-      return value !== null && value <= addDays(today, one.days);
+      return value !== null && value <= addSourceDays(today, one.days);
   }
 }
 const fitsAll = (
@@ -162,240 +223,210 @@ const fitsAll = (
   today: string,
 ) => all.every((one) => fits(row, one, today));
 
-type Show = SourceReportChoices['figures'][number]['show'];
-/** What one movement adds to a figure. What takes an earlier one back is taken
- * off on the side where that one stood. */
-function shown(value: Exact, show: Show, takenBack: boolean): Exact | null {
-  if (show === 'net') return value;
-  const came = value.units > 0n !== takenBack;
-  if (value.units === 0n || came !== (show === 'in')) return null;
-  return show === 'in' ? value : minus(value);
-}
-
-/** Adds up one figure, for each currency or unit apart. */
-class Sum {
-  readonly #by = new Map<string | null, Exact>();
-  #unknown = 0;
-  add(per: string | null, value: Exact) {
-    this.#by.set(per, plus(this.#by.get(per) ?? NOTHING, value));
-  }
-  miss(count = 1) {
-    this.#unknown += count;
-  }
-  cell(): SourceCell {
-    return {
-      amounts: [...this.#by]
-        .sort(([a], [b]) => compareText(a, b))
-        .map(([per, value]) => ({ per, value: exactText(value) })),
-      unknown: this.#unknown,
-    };
-  }
-}
 /** Code-point order; what has no answer stands last. */
 const compareText = (a: string | null, b: string | null) =>
   a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1;
-const keyOf = (keys: readonly (string | null)[]) => JSON.stringify(keys);
+const compareKeys = (
+  a: readonly (string | null)[],
+  b: readonly (string | null)[],
+) => {
+  for (const [i, key] of a.entries()) {
+    const order = compareText(key, b[i] ?? null);
+    if (order) return order;
+  }
+  return 0;
+};
+/** Numbers in their order, "9" before "10"; other names by their letters. */
+const compareNumber = (a: string, b: string) => {
+  const [x, y] = [a, b].map((one) => /^\d+$/u.test(one));
+  return x && y
+    ? a.length - b.length || compareText(a, b)
+    : x === y
+      ? compareText(a, b)
+      : x
+        ? -1
+        : 1;
+};
 
-export interface SourceReportInput {
-  readonly source: EngineSource;
-  readonly choices: SourceReportChoices;
-  readonly today: string;
-  readonly readings: readonly SourceReading[];
-}
-
-export function readSourceReport(input: SourceReportInput): SourceReportPart[] {
-  return input.choices.rows.kind === 'by' ? grouped(input) : statement(input);
-}
-
-function labelsOf(source: EngineSource) {
-  const columns = new Map(source.columns.map((c) => [c.columnId, c]));
-  return (id: string, value: string | null) =>
-    value === null
-      ? null
-      : (columns.get(id)?.options?.find((o) => o.id === value)?.label ?? value);
-}
-const columnOf = (source: EngineSource, id: string): SourceColumn => {
-  const column = source.columns.find((c) => c.columnId === id);
+export const sourceColumn = (
+  source: EngineSourceDeclaration,
+  id: string,
+): EngineColumnDeclaration => {
+  const column = reportColumns(source).find((c) => c.columnId === id);
   if (!column) throw new Error('A report names a column its source lacks');
   return column;
 };
-const isBack = (source: EngineSource, row: SourceRow) =>
-  source.takenBackColumnId !== undefined &&
-  row[source.takenBackColumnId] === 'yes';
+export const figureColumnsOf = (choices: SourceReportChoices) => [
+  ...new Set(choices.figures.map((f) => f.columnId)),
+];
 
-function grouped({
-  source,
-  choices,
-  today,
-  readings,
-}: SourceReportInput): SourceReportPart[] {
-  const { rows, figures } = choices;
-  if (rows.kind !== 'by') return [];
-  const named = labelsOf(source);
-  const blank = () => readings.map(() => figures.map(() => new Sum()));
-  const total = blank();
-  const groups = new Map<string, { keys: (string | null)[]; sums: Sum[][] }>();
-  readings.forEach((reading, at) => {
-    for (const row of reading.rows) {
-      if (!fitsAll(row, choices.keep, today)) continue;
-      const keys = rows.columns.map((c) => row[c.columnId] ?? null);
-      const id = keyOf(keys);
-      const group = groups.get(id) ?? { keys, sums: blank() };
-      groups.set(id, group);
-      figures.forEach((figure, i) => {
-        const column = columnOf(source, figure.columnId);
-        const text = row[figure.columnId] ?? null;
-        for (const sums of [group.sums, total]) {
-          if (text === null) sums[at]![i]!.miss();
-          else {
-            const value = shown(
-              exactOf(text),
-              figure.show,
-              isBack(source, row),
-            );
-            // Nothing on this side is a 0, not something nobody knows.
-            sums[at]![i]!.add(
-              column.per ? (row[column.per] ?? null) : null,
-              value ?? { units: 0n, places: exactOf(text).places },
-            );
-          }
-        }
-      });
-    }
-  });
-  const cells = (sums: Sum[][]) => sums.map((all) => all.map((s) => s.cell()));
-  return [
-    {
-      per: null,
-      rows: [
-        ...[...groups.values()]
-          .sort((a, b) => {
-            for (const [i, key] of a.keys.entries()) {
-              const order = compareText(key, b.keys[i]!);
-              if (order) return order;
-            }
-            return 0;
-          })
-          .map(({ keys, sums }): SourceReportRow => ({
-            kind: 'group',
-            keys: keys.map((key, i) => named(rows.columns[i]!.columnId, key)),
-            cells: cells(sums),
-          })),
-        {
-          kind: 'total',
-          keys: rows.columns.map(() => null),
-          cells: cells(total),
-        },
-      ],
-    },
-  ];
-}
-
-/** One amount in one place of a statement. */
-interface Sorted {
-  /** The ID of a line, or null: what fits none. */
-  readonly line: string | null;
-  /** The answer it stands under when it fits no line. */
-  readonly own: string | null;
-  readonly takenBack: boolean;
-  readonly value: Exact;
-  /** Nobody can say what it was for: listed by its number. */
-  readonly bundle?: { readonly number: string; readonly day: string | null };
-}
-
-function statement(input: SourceReportInput): SourceReportPart[] {
-  const { source, choices, today, readings } = input;
-  const { rows, figures, balance } = choices;
-  if (rows.kind !== 'lines') return [];
-  const figureId = [...new Set(figures.map((f) => f.columnId))];
-  const per = columnOf(source, figureId[0]!).per;
-  const partOf = (row: SourceRow) => (per ? (row[per] ?? null) : null);
-  const kept = (row: SourceRow) => fitsAll(row, choices.keep, today);
-  const parts = new Set<string | null>();
-  for (const { rows: read, opening = [], closing = [] } of readings) {
-    for (const row of [...opening, ...closing])
-      if (kept(row)) parts.add(partOf(row));
-    for (const row of read) if (kept(row)) parts.add(partOf(row));
+// ---- Step 1, over rows ------------------------------------------------------
+/** What came in is above 0; what takes an earlier one back is taken off on the
+ * side where that one stood. */
+class Adding {
+  net = NOTHING;
+  in = NOTHING;
+  out = NOTHING;
+  unknown = 0;
+  filled = false;
+  add(value: Exact, back: boolean) {
+    this.net = plus(this.net, value);
+    if (value.units === 0n) return;
+    this.filled = true;
+    if (value.units > 0n !== back) this.in = plus(this.in, value);
+    else this.out = plus(this.out, minus(value));
   }
-  const place = (row: SourceRow) => {
-    const line = rows.lines.find(
+  said() {
+    return {
+      net: sourceExactText(this.net),
+      in: sourceExactText(this.in),
+      out: sourceExactText(this.out),
+      unknown: this.unknown,
+    };
+  }
+}
+const keyOf = (keys: readonly (string | null)[]) => JSON.stringify(keys);
+
+export function sortSourceRows(input: {
+  readonly source: EngineSourceDeclaration;
+  readonly choices: SourceReportChoices;
+  readonly today: string;
+  readonly rows: readonly SourceRow[];
+  /** For a source of now: the column whose day has to be in the period. */
+  readonly day?: string | undefined;
+  readonly period?: SourcePeriod | undefined;
+}): SourceSorted {
+  const { source, choices, today } = input;
+  const { rows: into, keep } = choices;
+  const { day, period } = input;
+  const kept = (row: SourceRow) => {
+    if (day !== undefined && period) {
+      const on = row[day] ?? null;
+      if (on === null || on < period.from || on > period.through) return false;
+    }
+    return fitsAll(row, keep, today);
+  };
+  const back = (row: SourceRow) =>
+    source.takesBack !== undefined && row[source.takesBack.columnId] === 'yes';
+  const perIn = (row: SourceRow, id: string) => {
+    const per = perOf(sourceColumn(source, id));
+    return per === null || typeof per === 'string'
+      ? per
+      : (row[per.columnId] ?? null);
+  };
+  const valueIn = (row: SourceRow, id: string) => {
+    if (id === ROWS_COLUMN) return sourceExact('1');
+    const text = row[id] ?? null;
+    return text === null ? null : sourceExact(text);
+  };
+  const figures = figureColumnsOf(choices);
+  const sums = new Map<
+    string,
+    {
+      figureId: string;
+      per: string | null;
+      keys: (string | null)[];
+      at: Adding;
+    }
+  >();
+  const at = (
+    figureId: string,
+    per: string | null,
+    keys: (string | null)[],
+  ) => {
+    const id = keyOf([figureId, per, ...keys]);
+    const found = sums.get(id) ?? { figureId, per, keys, at: new Adding() };
+    sums.set(id, found);
+    return found.at;
+  };
+  if (into.kind === 'by') {
+    for (const row of input.rows) {
+      if (!kept(row)) continue;
+      const keys = into.columns.map((c) => row[c.columnId] ?? null);
+      for (const id of figures) {
+        const value = valueIn(row, id);
+        if (value) at(id, perIn(row, id), keys).add(value, back(row));
+        // Nobody knows the figure, so nobody asks in which currency.
+        else at(id, null, keys).unknown += 1;
+      }
+    }
+    return {
+      lines: [],
+      groups: [...sums.values()].map(({ figureId, per, keys, at: sum }) => ({
+        figureId,
+        per,
+        keys,
+        ...sum.said(),
+      })),
+      bundles: [],
+      bundleCount: [],
+    };
+  }
+  const place = (row: SourceRow): [string | null, string | null] => {
+    const line = into.lines.find(
       (l) => l.kind === 'sorted' && fitsAll(row, l.when, today),
     );
-    return {
-      line: line?.lineId ?? null,
-      own: line || !rows.restBy ? null : (row[rows.restBy] ?? null),
-    };
+    return [
+      line?.lineId ?? null,
+      line || !into.restBy ? null : (row[into.restBy] ?? null),
+    ];
   };
-  const valueOf = (row: SourceRow, id: string) => {
-    const text = row[id] ?? null;
-    return text === null ? null : exactOf(text);
-  };
-  /** Every amount of one figure column of one period, sorted. */
-  const sort = (
-    read: readonly SourceRow[],
-    part: string | null,
-    id: string,
-  ): { sorted: Sorted[]; unknown: Map<string, number> } => {
-    const unknown = new Map<string, number>();
-    const miss = (at: { line: string | null; own: string | null }) => {
-      const key = keyOf([at.line, at.own]);
-      unknown.set(key, (unknown.get(key) ?? 0) + 1);
-    };
-    const mine = read.filter((row) => partOf(row) === part);
-    if (!rows.against)
-      return {
-        unknown,
-        sorted: mine.filter(kept).flatMap((row) => {
-          const value = valueOf(row, id);
-          if (value)
-            return [{ ...place(row), value, takenBack: isBack(source, row) }];
-          miss(place(row));
-          return [];
-        }),
-      };
-    const bundles = new Map<string, SourceRow[]>();
-    for (const row of mine) {
-      const number = row[source.bundleColumnId!] ?? null;
-      if (number === null) throw new Error('A row names no bundle');
-      const together = bundles.get(number);
-      if (together) together.push(row);
-      else bundles.set(number, [row]);
+  const unsorted: (UnsortedBundle & { per: string | null })[] = [];
+  for (const id of figures) {
+    if (!into.against) {
+      for (const row of input.rows) {
+        if (!kept(row)) continue;
+        const sum = at(id, perIn(row, id), place(row));
+        const value = valueIn(row, id);
+        if (value) sum.add(value, back(row));
+        else sum.unknown += 1;
+      }
+      continue;
     }
-    const sorted: Sorted[] = [];
-    for (const [number, all] of bundles) {
+    const bundles = new Map<string, SourceRow[]>();
+    for (const row of input.rows) {
+      const number = row[source.bundle!.columnId] ?? null;
+      if (number === null) throw new Error('A row names no bundle');
+      const key = keyOf([perIn(row, id), number]);
+      const together = bundles.get(key);
+      if (together) together.push(row);
+      else bundles.set(key, [row]);
+    }
+    for (const all of bundles.values()) {
       const chosen = all.filter(kept);
       if (!chosen.length) continue;
-      const known = chosen.map((row) => valueOf(row, id));
+      const per = perIn(all[0]!, id);
+      const known = chosen.map((row) => valueIn(row, id));
       if (known.includes(null)) {
-        miss({ line: null, own: null });
+        at(id, per, [null, null]).unknown += 1;
         continue;
       }
       const moved = known.reduce<Exact>((sum, v) => plus(sum, v!), NOTHING);
       // Between the rows that count themselves: nothing came and nothing went.
       if (moved.units === 0n) continue;
-      const takenBack = isBack(source, chosen[0]!);
+      const takenBack = chosen.some(back);
       const against = new Map<
         string,
-        { line: string | null; own: string | null; value: Exact }
+        { keys: [string | null, string | null]; value: Exact }
       >();
       const signs = new Set<boolean>();
       let brought = NOTHING;
       let whole = true;
       for (const row of all) {
         if (kept(row)) continue;
-        const value = valueOf(row, id);
+        const value = valueIn(row, id);
         if (!value) {
           whole = false;
           continue;
         }
         if (value.units === 0n) continue;
-        const at = place(row);
-        const key = keyOf([at.line, at.own]);
+        const keys = place(row);
+        const key = keyOf(keys);
         const one = minus(value);
         signs.add(one.units > 0n);
         brought = plus(brought, one);
         against.set(key, {
-          ...at,
+          keys,
           value: plus(against.get(key)?.value ?? NOTHING, one),
         });
       }
@@ -406,95 +437,286 @@ function statement(input: SourceReportInput): SourceReportPart[] {
         brought.units === moved.units &&
         (signs.size === 1 || against.size === 1)
       )
-        for (const one of against.values()) sorted.push({ ...one, takenBack });
-      else
-        sorted.push({
-          line: null,
-          own: null,
-          value: moved,
-          takenBack,
-          bundle: {
-            number,
-            day: source.dayColumnId
-              ? (chosen[0]![source.dayColumnId] ?? null)
-              : null,
-          },
-        });
+        for (const one of against.values())
+          at(id, per, one.keys).add(one.value, takenBack);
+      else {
+        at(id, per, [null, null]).add(moved, takenBack);
+        if (id === figures[0])
+          unsorted.push({
+            per,
+            number: chosen[0]![source.bundle!.columnId]!,
+            day:
+              chosen.map((row) => dayIn(source, row)).sort(compareText)[0] ??
+              null,
+            value: sourceExactText(moved),
+          });
+      }
     }
-    return { sorted, unknown };
+  }
+  unsorted.sort((a, b) => compareNumber(a.number, b.number));
+  const pers = [...new Set(unsorted.map((one) => one.per))];
+  return {
+    lines: [...sums.values()].map(({ figureId, per, keys, at: sum }) => ({
+      figureId,
+      per,
+      line: keys[0]!,
+      own: keys[1]!,
+      filled: sum.filled,
+      ...sum.said(),
+    })),
+    groups: [],
+    bundles: pers.flatMap((per) =>
+      unsorted.filter((one) => one.per === per).slice(0, MOST_BUNDLES_LISTED),
+    ),
+    bundleCount: pers.map((per) => ({
+      per,
+      all: unsorted.filter((one) => one.per === per).length,
+    })),
   };
-  return [...parts].sort(compareText).map((part): SourceReportPart => {
-    const read = readings.map(
-      (reading) =>
-        new Map(figureId.map((id) => [id, sort(reading.rows, part, id)])),
+}
+/** The day of a movement: the first `date` its order names, else its first. */
+export const dayColumnOf = (
+  source: EngineSourceDeclaration,
+): string | undefined => {
+  const days = source.columns.filter((c) => c.value.kind === 'date');
+  return (
+    source.order.find(({ columnId }) =>
+      days.some((day) => day.columnId === columnId),
+    )?.columnId ?? days[0]?.columnId
+  );
+};
+const dayIn = (source: EngineSourceDeclaration, row: SourceRow) => {
+  const id = dayColumnOf(source);
+  return id === undefined ? null : (row[id] ?? null);
+};
+
+/** Where it stood, over rows of the source that speaks of a day. */
+export function sortSourceLevels(input: {
+  readonly source: EngineSourceDeclaration;
+  readonly choices: SourceReportChoices;
+  readonly today: string;
+  readonly rows: readonly SourceRow[];
+}): SortedLevel[] {
+  const [id] = figureColumnsOf(input.choices);
+  const by = input.choices.balance?.by ?? [];
+  const found = new Map<
+    string,
+    { per: string | null; keys: (string | null)[]; net: Exact }
+  >();
+  const per = perOf(sourceColumn(input.source, id!));
+  for (const row of input.rows) {
+    if (!fitsAll(row, input.choices.keep, input.today)) continue;
+    const text = row[id!] ?? null;
+    if (text === null) throw new Error('Where it stood is not known');
+    const unit =
+      per === null || typeof per === 'string'
+        ? per
+        : (row[per.columnId] ?? null);
+    const keys = by.map((column) => row[column] ?? null);
+    const key = keyOf([unit, ...keys]);
+    found.set(key, {
+      per: unit,
+      keys,
+      net: plus(found.get(key)?.net ?? NOTHING, sourceExact(text)),
+    });
+  }
+  return [...found.values()].map(({ net, ...one }) => ({
+    ...one,
+    net: sourceExactText(net),
+  }));
+}
+
+// ---- Step 2 -----------------------------------------------------------------
+export interface ComposeInput {
+  readonly source: EngineSourceDeclaration;
+  readonly choices: SourceReportChoices;
+  readonly readings: readonly SourceReading[];
+  /** Figure columns this person may not see. */
+  readonly hidden?: ReadonlySet<string>;
+}
+
+/** Money keeps the places it was written with, all alike; a quantity has none
+ * that say nothing. */
+class Writer {
+  readonly #places = new Map<string, number>();
+  constructor(
+    private readonly source: EngineSourceDeclaration,
+    readings: readonly SourceReading[],
+  ) {
+    for (const { sorted, opening = [], closing = [] } of readings) {
+      for (const one of [...sorted.lines, ...sorted.groups])
+        this.#seen(one.figureId, one.per, one.net);
+      for (const one of [...opening, ...closing])
+        this.#seen('', one.per, one.net);
+    }
+  }
+  #seen(id: string, per: string | null, text: string) {
+    const places = sourceExact(text).places;
+    for (const key of [`${id} ${per ?? ''}`, ` ${per ?? ''}`])
+      this.#places.set(key, Math.max(this.#places.get(key) ?? 0, places));
+  }
+  say(id: string, per: string | null, value: Exact): string {
+    return sourceExactText({
+      units: value.units,
+      places:
+        sourceColumn(this.source, id).value.kind === 'money'
+          ? (this.#places.get(` ${per ?? ''}`) ?? 0)
+          : 0,
+    });
+  }
+}
+
+export function composeSourceReport(input: ComposeInput): SourceReportPart[] {
+  return input.choices.rows.kind === 'by'
+    ? composeGroups(input)
+    : composeStatement(input);
+}
+
+const answerLabel = (source: EngineSourceDeclaration) => {
+  const columns = new Map(source.columns.map((c) => [c.columnId, c]));
+  return (id: string, value: string | null) => {
+    const column = columns.get(id);
+    return value === null || !column
+      ? value
+      : (answersThereAre(column)?.find((o) => o.optionId === value)?.label ??
+          value);
+  };
+};
+const HIDDEN: SourceCell = { amounts: [], unknown: 0, hidden: true };
+
+function composeGroups({
+  source,
+  choices,
+  readings,
+  hidden,
+}: ComposeInput): SourceReportPart[] {
+  const { rows, figures } = choices;
+  if (rows.kind !== 'by') return [];
+  const writer = new Writer(source, readings);
+  const named = answerLabel(source);
+  const groups = new Map<string, readonly (string | null)[]>();
+  for (const { sorted } of readings)
+    for (const { keys } of sorted.groups) groups.set(keyOf(keys), keys);
+  const cells = (mine: (keys: readonly (string | null)[]) => boolean) =>
+    readings.map(({ sorted }) =>
+      figures.map(({ columnId: id, show }): SourceCell => {
+        if (hidden?.has(id)) return HIDDEN;
+        const sums = new Map<string | null, Exact>();
+        let unknown = 0;
+        for (const one of sorted.groups) {
+          if (one.figureId !== id || !mine(one.keys)) continue;
+          unknown += one.unknown;
+          // A group in which nothing is known has no amount at all.
+          if (one.per === null && one.unknown && !sourceExact(one.net).units)
+            continue;
+          sums.set(
+            one.per,
+            plus(sums.get(one.per) ?? NOTHING, sourceExact(one[show])),
+          );
+        }
+        return {
+          amounts: [...sums]
+            .sort(([a], [b]) => compareText(a, b))
+            .map(([per, value]) => ({
+              per,
+              value: writer.say(id, per, value),
+            })),
+          unknown,
+        };
+      }),
     );
-    const cellsWhere = (
-      chosen: (one: Pick<Sorted, 'line' | 'own'>) => boolean,
-    ) =>
-      read.map((byFigure) =>
-        figures.map((figure) => {
-          const sum = new Sum();
-          const { sorted, unknown } = byFigure.get(figure.columnId)!;
-          for (const one of sorted) {
-            if (!chosen(one)) continue;
-            const value = shown(one.value, figure.show, one.takenBack);
-            sum.add(part, value ?? { units: 0n, places: one.value.places });
+  return [
+    {
+      per: null,
+      rows: [
+        ...[...groups.values()]
+          .sort(compareKeys)
+          .map((keys): SourceReportRow => {
+            const id = keyOf(keys);
+            return {
+              kind: 'group',
+              keys: keys.map((key, i) => named(rows.columns[i]!.columnId, key)),
+              cells: cells((other) => keyOf(other) === id),
+            };
+          }),
+        {
+          kind: 'total',
+          keys: rows.columns.map(() => null),
+          cells: cells(() => true),
+        },
+      ],
+    },
+  ];
+}
+
+function composeStatement({
+  source,
+  choices,
+  readings,
+  hidden,
+}: ComposeInput): SourceReportPart[] {
+  const { rows, figures, balance } = choices;
+  if (rows.kind !== 'lines') return [];
+  const writer = new Writer(source, readings);
+  const named = answerLabel(source);
+  const pers = new Set<string | null>();
+  for (const { sorted, opening = [], closing = [] } of readings)
+    for (const one of [...sorted.lines, ...opening, ...closing])
+      pers.add(one.per);
+  // A statement in which nothing stands is still that statement.
+  if (!pers.size && !rows.onlyFilled) {
+    const per = perOf(sourceColumn(source, figures[0]!.columnId));
+    pers.add(typeof per === 'string' ? per : null);
+  }
+  return [...pers].sort(compareText).map((per): SourceReportPart => {
+    const cells = (
+      mine: (one: SortedLine) => boolean,
+      turn = false,
+    ): SourceCell[][] =>
+      readings.map(({ sorted }) =>
+        figures.map(({ columnId: id, show }) => {
+          if (hidden?.has(id)) return HIDDEN;
+          let sum = NOTHING;
+          let unknown = 0;
+          for (const one of sorted.lines) {
+            if (one.figureId !== id || one.per !== per || !mine(one)) continue;
+            unknown += one.unknown;
+            sum = plus(sum, sourceExact(one[show]));
           }
-          for (const [key, count] of unknown) {
-            const [line, own] = JSON.parse(key) as [
-              string | null,
-              string | null,
-            ];
-            if (chosen({ line, own })) sum.miss(count);
-          }
-          return sum;
+          return {
+            amounts: [
+              {
+                per,
+                value: writer.say(id, per, turn ? minus(sum) : sum),
+              },
+            ],
+            unknown,
+          };
         }),
       );
-    const finish = (sums: Sum[][]) =>
-      sums.map((all) =>
-        all.map((sum) => {
-          const cell = sum.cell();
-          return cell.amounts.length || cell.unknown
-            ? cell
-            : { amounts: [{ per: part, value: zero }], unknown: 0 };
-        }),
-      );
-    // A zero is written like the other figures of the part.
-    const written = read.flatMap((byFigure) =>
-      [...byFigure.values()].flatMap(({ sorted }) =>
-        sorted.map((one) => one.value.places),
+    const entries = readings.flatMap(({ sorted }) =>
+      sorted.lines.filter(
+        (one) => one.per === per && (one.filled || one.unknown > 0),
       ),
     );
-    const zero = exactText({ units: 0n, places: Math.max(0, ...written) });
-    const entries = read.flatMap((byFigure) =>
-      [...byFigure.values()].flatMap(({ sorted, unknown }) => [
-        ...sorted.filter((one) => one.value.units !== 0n),
-        ...[...unknown.keys()].map((key) => {
-          const [line, own] = JSON.parse(key) as [string | null, string | null];
-          return { line, own };
-        }),
-      ]),
-    );
-    const filled = (ids: readonly string[]) =>
-      !rows.onlyFilled ||
-      entries.some((one) => one.line !== null && ids.includes(one.line));
-    const shownLines = rows.lines.filter((line) =>
-      filled(line.kind === 'sum' ? line.of : [line.lineId]),
-    );
-    const out: SourceReportRow[] = shownLines.map((line) => ({
-      kind: line.kind === 'sum' ? ('sum' as const) : ('line' as const),
-      keys: [line.label],
-      cells: finish(
-        cellsWhere(({ line: at }) =>
-          at === null
-            ? false
-            : line.kind === 'sum'
-              ? line.of.includes(at)
-              : line.lineId === at,
+    const members = (line: (typeof rows.lines)[number]) =>
+      line.kind === 'sum' ? line.of : [line.lineId];
+    const out: SourceReportRow[] = rows.lines
+      .filter(
+        (line) =>
+          !rows.onlyFilled ||
+          entries.some(
+            (one) => one.line !== null && members(line).includes(one.line),
+          ),
+      )
+      .map((line) => ({
+        kind: line.kind === 'sum' ? ('sum' as const) : ('line' as const),
+        keys: [line.label],
+        cells: cells(
+          (one) => one.line !== null && members(line).includes(one.line),
+          line.turned,
         ),
-      ),
-    }));
-    const named = labelsOf(source);
+      }));
     const owns = [
       ...new Set(
         entries.flatMap((o) =>
@@ -506,72 +728,62 @@ function statement(input: SourceReportInput): SourceReportPart[] {
       out.push({
         kind: 'own',
         keys: [named(rows.restBy!, own)],
-        cells: finish(cellsWhere((o) => o.line === null && o.own === own)),
+        cells: cells((o) => o.line === null && o.own === own),
       });
     if (entries.some((o) => o.line === null && o.own === null))
       out.push({
         kind: 'rest',
         keys: [rows.rest],
-        cells: finish(cellsWhere((o) => o.line === null && o.own === null)),
-        bundles: read.map((byFigure) => {
-          const all = byFigure
-            .get(figureId[0]!)!
-            .sorted.flatMap((o) =>
-              o.bundle ? [{ ...o.bundle, value: exactText(o.value) }] : [],
-            )
-            .sort((a, b) => compareNumber(a.number, b.number));
-          return { listed: all.slice(0, MOST_BUNDLES_LISTED), all: all.length };
-        }),
+        cells: cells((o) => o.line === null && o.own === null),
+        bundles: readings.map(({ sorted }) => ({
+          listed: hidden?.has(figures[0]!.columnId)
+            ? []
+            : sorted.bundles
+                .filter((one) => one.per === per)
+                .sort((a, b) => compareNumber(a.number, b.number))
+                .map(({ number, day, value }) => ({
+                  number,
+                  day,
+                  value: writer.say(
+                    figures[0]!.columnId,
+                    per,
+                    sourceExact(value),
+                  ),
+                })),
+          all: sorted.bundleCount.find((one) => one.per === per)?.all ?? 0,
+        })),
       });
-    const total = cellsWhere(() => true);
-    out.push({ kind: 'total', keys: [null], cells: finish(total) });
-    if (!balance) return { per: part, rows: out };
-    const id = figureId[0]!;
-    const balances = readings.map((reading, at) => {
-      const levels = (read_: readonly SourceRow[]) => {
-        const by = new Map<string, { keys: (string | null)[]; value: Exact }>();
-        let whole = NOTHING;
-        for (const row of read_) {
-          if (partOf(row) !== part || !kept(row)) continue;
-          const value = valueOf(row, id);
-          if (!value) throw new Error('Where it stood is not known');
-          const keys = balance.by.map((column) => row[column] ?? null);
-          const key = keyOf(keys);
-          by.set(key, {
-            keys,
-            value: plus(by.get(key)?.value ?? NOTHING, value),
-          });
-          whole = plus(whole, value);
-        }
-        return { by, whole };
-      };
-      const [start, end] = [
-        levels(reading.opening ?? []),
-        levels(reading.closing ?? []),
-      ];
-      const moved = read[at]!.get(id)!.sorted.reduce<Exact>(
-        (sum, one) => plus(sum, one.value),
-        NOTHING,
-      );
-      const places = Math.max(
-        start.whole.places,
-        end.whole.places,
-        moved.places,
-      );
-      const say = (value: Exact) => exactText({ ...value, places });
+    out.push({ kind: 'total', keys: [null], cells: cells(() => true) });
+    if (!balance || hidden?.has(figures[0]!.columnId))
+      return { per, rows: out };
+    const id = figures[0]!.columnId;
+    const say = (value: Exact) => writer.say(id, per, value);
+    const balances = readings.map(({ sorted, opening = [], closing = [] }) => {
+      const mine = (all: readonly SortedLevel[]) =>
+        new Map(
+          all
+            .filter((one) => one.per === per)
+            .map((one) => [
+              keyOf(one.keys),
+              { keys: one.keys, net: sourceExact(one.net) },
+            ]),
+        );
+      const [start, end] = [mine(opening), mine(closing)];
+      const whole = (all: typeof start) =>
+        [...all.values()].reduce<Exact>(
+          (sum, one) => plus(sum, one.net),
+          NOTHING,
+        );
+      const [first, last] = [whole(start), whole(end)];
+      const moved = sorted.lines
+        .filter((one) => one.figureId === id && one.per === per)
+        .reduce<Exact>((sum, one) => plus(sum, sourceExact(one.net)), NOTHING);
       const each = balance.by.length
-        ? [...new Map([...start.by, ...end.by])]
-            .sort(([, a], [, b]) => {
-              for (const [i, key] of a.keys.entries()) {
-                const order = compareText(key, b.keys[i]!);
-                if (order) return order;
-              }
-              return 0;
-            })
+        ? [...new Map([...start, ...end]).entries()]
+            .sort(([, a], [, b]) => compareKeys(a.keys, b.keys))
             .map(([key, { keys }]): SourceBalance => {
-              const [from, to] = [start, end].map(
-                (level) => level.by.get(key)?.value ?? NOTHING,
-              ) as [Exact, Exact];
+              const from = start.get(key)?.net ?? NOTHING;
+              const to = end.get(key)?.net ?? NOTHING;
               return {
                 keys: keys.map((one, i) => named(balance.by[i]!, one)),
                 opening: say(from),
@@ -584,19 +796,14 @@ function statement(input: SourceReportInput): SourceReportPart[] {
         ...each,
         {
           keys: null,
-          opening: say(start.whole),
+          opening: say(first),
           movement: say(moved),
-          closing: say(end.whole),
+          closing: say(last),
           // The closing was read, never worked out from the movement.
-          ties: plus(start.whole, moved).units === end.whole.units,
+          ties: plus(first, moved).units === last.units,
         },
       ];
     });
-    return { per: part, rows: out, balances };
+    return { per, rows: out, balances };
   });
 }
-/** Numbers in their order, "9" before "10"; other names by their letters. */
-const compareNumber = (a: string, b: string) =>
-  /^\d+$/u.test(a) && /^\d+$/u.test(b)
-    ? a.length - b.length || compareText(a, b)
-    : compareText(a, b);

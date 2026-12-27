@@ -24,6 +24,7 @@ import {
   resolveReportChoicesV2,
   type ReportOfferV2,
 } from './declared-report-v2.js';
+import type { EngineSourceIndex } from './engine-sources.js';
 import { SOURCE_REPORT_VERSION } from './source-report.js';
 import {
   sourceReportBindingProblem,
@@ -414,12 +415,15 @@ export function reportDigest(body: ReportBody) {
 export function reportBindingProblem(
   def: ReportCatalogSource,
   body: ReportBody,
+  /** Read once for a design, whatever number of reports asks. */
+  sources?: EngineSourceIndex,
 ): string | null {
   if (body.version === SOURCE_REPORT_VERSION)
     return sourceReportBindingProblem(
       def,
       sourceReportHost(def, body.source.listSurfaceId),
       body,
+      sources,
     );
   if (body.version !== 'grouped-report/v1')
     return reportBindingProblemV2(def, body);

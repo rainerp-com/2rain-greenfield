@@ -3,6 +3,10 @@
  * chosen on the form: data that fills it in. Nothing in the program knows one
  * of them; a company opens it, changes what it likes, and saves its own report.
  */
+import {
+  BOOKS_COLUMNS as C,
+  BOOKS_LINES_SOURCE,
+} from '../../canonical-model/src/books-sources.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
 
 export interface ReadySourceReport {
@@ -20,9 +24,7 @@ const kinds = (
   kind: 'sorted' as const,
   lineId,
   label,
-  when: [
-    { kind: 'oneOf' as const, columnId: 'accountKind', values: [...values] },
-  ],
+  when: [{ kind: 'oneOf' as const, columnId: C.kind, values: [...values] }],
 });
 
 export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
@@ -32,11 +34,11 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
     words:
       'Money that came in and went out of the cash, bank and undeposited accounts, by what it was for, with the start and the end.',
     choices: {
-      sourceId: 'northstar.ledger:source.posted_lines',
+      sourceId: BOOKS_LINES_SOURCE,
       keep: [
         {
           kind: 'oneOf',
-          columnId: 'accountKind',
+          columnId: C.kind,
           values: ['cash', 'undeposited_funds'],
         },
       ],
@@ -88,19 +90,20 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
           ),
         ],
         rest: 'Not sorted',
-        restBy: 'accountName',
+        restBy: C.account,
         onlyFilled: true,
       },
       figures: [
-        { columnId: 'net', label: 'In', show: 'in' },
-        { columnId: 'net', label: 'Out', show: 'out' },
-        { columnId: 'net', label: 'Together', show: 'net' },
+        { columnId: C.net, label: 'In', show: 'in' },
+        { columnId: C.net, label: 'Out', show: 'out' },
+        { columnId: C.net, label: 'Together', show: 'net' },
       ],
+      total: 'Movement',
       balance: {
         opening: 'At the start',
         movement: 'Movement',
         closing: 'At the end',
-        by: ['accountName'],
+        by: [C.account],
       },
       csv: true,
     },

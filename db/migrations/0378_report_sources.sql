@@ -1,104 +1,108 @@
--- BOOKS-REPORT-1: the posted books as rows that any report can read. Two functions that only read: the
--- lines of the entries of a period, and what each account holds at the end of a day. Both ask the gate of
--- the statements first (ledger_report_access): one company, the pinned release, the live policy, the
--- person's own right to the journal. More rows than asked for is an answer of its own, never a part.
+-- BOOKS-REPORT-1: the posted books as rows that any report or list can read. Three functions that only read:
+-- the days the books know, the lines of the entries of a period, and what each account holds at the end of a
+-- day. Each asks the gate of the statements first (ledger_report_access): one company, the pinned release, the
+-- live policy, the person's own right to the journal. The two that answer rows are relations, so that whoever
+-- reads them groups and adds up in the same statement; a report over a year is not fetched line by line.
 -- Nothing here posts, and no table, role, permission or table grant is new.
 
--- 1. One row for each posted line, day by day. `touching` keeps the entries that have a line on an account
---    of one of those kinds, whole: a report sorts money by what stands against it. The record an entry came
---    from, and the job it is for, are told only to a person who may read that type in this company; for
---    another the row says that there is one (`hidden`), so that nothing is sorted as if there were none.
-CREATE FUNCTION platform.ledger_source_lines(company uuid, released uuid, pinned_fence bigint, epoch text,
-  since_day date, through_day date, touching text[], most integer)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+-- 1. The company's day by its own calendar, and the days of its books. No row: not this person's, or no books.
+CREATE FUNCTION north_star_internal.ledger_source_days(company uuid, released uuid, pinned_fence bigint, epoch text)
+RETURNS TABLE (today date, books_start date, closed_through date)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.ledger_business_day(company, statement_timestamp()), c.books_start, c.closed_through
+    FROM platform.ledger_companies c
+    WHERE platform.ledger_report_access(company, released, pinned_fence, epoch)
+      AND (c.tenant_id, c.environment_id, c.company_id) =
+        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
+      AND c.books_start IS NOT NULL
+$$;
+
+-- 2. One row for each posted line. The record an entry came from, and the job a line is for, are told only to a
+--    person who may read that type in this company; for another the type reads `hidden`, so that nothing is
+--    sorted as if there were none.
+CREATE FUNCTION north_star_internal.ledger_source_lines(company uuid, released uuid, pinned_fence bigint, epoch text, since_day date, through_day date)
+RETURNS TABLE (row_id text, entry text, day date, code text, account text, kind text, class text, currency text,
+  debit numeric, credit numeric, net numeric, how text, takes_back text,
+  from_type text, from_record uuid, job_type text, job_record uuid)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  catalog jsonb; answer jsonb; BEGIN
-  IF platform.ledger_report_access(company, released, pinned_fence, epoch) IS NOT TRUE THEN RETURN NULL; END IF;
-  IF since_day IS NULL OR through_day IS NULL OR NOT isfinite(since_day) OR NOT isfinite(through_day)
-     OR since_day > through_day OR most IS NULL OR most NOT BETWEEN 1 AND 20000
-     OR NOT EXISTS (SELECT FROM platform.ledger_companies c
-       WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) AND c.books_start IS NOT NULL) THEN RETURN NULL; END IF;
+  catalog jsonb; seen text[]; BEGIN
+  IF NOT EXISTS (SELECT FROM north_star_internal.ledger_source_days(company, released, pinned_fence, epoch)) THEN
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
   catalog := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog');
-  WITH touched AS (
-    SELECT a.account_id FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)
-      AND split_part(a.kind_role_id, ':role.', 2) = ANY (touching)
-  ), read AS MATERIALIZED (
-    SELECT x.entry_number, x.accounting_date, l.line_number, l.account_id, l.currency_code, l.side, l.amount, l.dimension_set_id,
-        x.entry_kind, x.source_type_id, x.record_id,
-        x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse') AS mirror
-      FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id, currency_code)
-      WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.accounting_date BETWEEN since_day AND through_day
-        AND (touching IS NULL OR EXISTS (SELECT FROM platform.ledger_lines o JOIN touched USING (account_id)
-          WHERE (o.tenant_id, o.environment_id, o.entry_id) = (t, e, x.entry_id)))
-      LIMIT most + 1
-  ), jobs AS (
-    SELECT s.set_id, m->>'entityId' AS type_id, m->>'recordId' AS record_id
-      FROM platform.ledger_dimension_sets s CROSS JOIN LATERAL jsonb_array_elements(s.members) m
-      WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company) AND m->>'dimensionId' = 'costObject'
-        AND s.set_id IN (SELECT r.dimension_set_id FROM read r)
-  ), types AS MATERIALIZED (
-    -- The one plain read of a type, as the drill of the general ledger finds it (ledger_visible_source, 0106).
-    SELECT n.type_id, coalesce((SELECT count(*) = 1 AND bool_and(north_star_internal.ledger_may(company, q->>'permissionId', n.type_id))
-        FROM jsonb_array_elements(catalog->'queries') q WHERE q->>'sourceEntityId' = n.type_id AND q->>'queryType' = 'get'
-          AND q->>'tier' = 'q0' AND q->>'lifecycle' = 'active' AND NOT (q ? 'readModel')
-          AND q#>>'{legalEntityScope,cardinality}' = 'exactlyOne' AND q#>>'{filter,kind}' = 'booleanPredicate'
-          AND q#>>'{filter,value}' = 'true'), false) AS seen
-      FROM (SELECT source_type_id AS type_id FROM read WHERE source_type_id IS NOT NULL UNION SELECT j.type_id FROM jobs j) n
-  )
-  SELECT CASE WHEN (SELECT count(*) FROM read) > most THEN '{"kind":"narrow"}'::jsonb
-    ELSE jsonb_build_object('kind', 'lines', 'rows', coalesce((SELECT jsonb_agg(jsonb_build_object(
-        'entry', r.entry_number::text, 'day', to_char(r.accounting_date, 'YYYY-MM-DD'), 'code', a.account_code, 'label', a.label,
-        'role', a.kind_role_id, 'class', k.role_class, 'currency', r.currency_code, 'minorUnit', u.minor_unit, 'side', r.side,
-        'amount', r.amount::text, 'how', r.entry_kind, 'back', r.mirror,
-        'from', CASE WHEN r.source_type_id IS NULL THEN NULL WHEN f.seen THEN jsonb_build_array(r.source_type_id, r.record_id)
-          ELSE '"hidden"'::jsonb END,
-        'job', CASE WHEN j.set_id IS NULL THEN NULL WHEN g.seen THEN jsonb_build_array(j.type_id, j.record_id)
-          ELSE '"hidden"'::jsonb END) ORDER BY r.entry_number, r.line_number)
-      FROM read r JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, r.account_id)
+  -- The one plain read of a type, as the drill of the general ledger finds it (ledger_visible_source, 0106).
+  SELECT coalesce(array_agg(r.type_id), '{}') INTO seen FROM (
+    SELECT q->>'sourceEntityId' AS type_id FROM jsonb_array_elements(catalog->'queries') q
+      WHERE q->>'queryType' = 'get' AND q->>'tier' = 'q0' AND q->>'lifecycle' = 'active' AND NOT (q ? 'readModel')
+        AND q#>>'{legalEntityScope,cardinality}' = 'exactlyOne' AND q#>>'{filter,kind}' = 'booleanPredicate' AND q#>>'{filter,value}' = 'true'
+        AND q->>'sourceEntityId' IN (
+          SELECT x.source_type_id FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)
+            AND x.accounting_date BETWEEN since_day AND through_day AND x.source_type_id IS NOT NULL
+          UNION SELECT m->>'entityId' FROM platform.ledger_dimension_sets s CROSS JOIN LATERAL jsonb_array_elements(s.members) m
+            WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company))
+      GROUP BY 1 HAVING count(*) = 1 AND bool_and(north_star_internal.ledger_may(company, q->>'permissionId', q->>'sourceEntityId'))) r;
+  RETURN QUERY
+    SELECT x.entry_number || '/' || l.line_number, x.entry_number::text, x.accounting_date, a.account_code, a.account_code || ' ' || a.label,
+        split_part(a.kind_role_id, ':role.', 2), k.role_class, l.currency_code, d.debit, d.credit, d.debit - d.credit, x.entry_kind,
+        CASE WHEN x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse')
+          THEN 'yes' ELSE 'no' END,
+        CASE WHEN x.source_type_id = ANY (seen) THEN x.source_type_id WHEN x.source_type_id IS NOT NULL THEN 'hidden' END,
+        CASE WHEN x.source_type_id = ANY (seen) THEN x.record_id END,
+        CASE WHEN j.type_id = ANY (seen) THEN j.type_id WHEN j.type_id IS NOT NULL THEN 'hidden' END,
+        CASE WHEN j.type_id = ANY (seen) THEN j.record_id END
+      FROM platform.ledger_entries x
+      JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id, currency_code)
+      JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
       JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
-      JOIN platform.ledger_currencies u ON u.currency_code = r.currency_code
-      LEFT JOIN types f ON f.type_id = r.source_type_id
-      LEFT JOIN jobs j ON j.set_id = r.dimension_set_id
-      LEFT JOIN types g ON g.type_id = j.type_id), '[]')) END INTO answer;
-  RETURN answer; END $$;
+      JOIN platform.ledger_currencies u ON u.currency_code = l.currency_code
+      CROSS JOIN LATERAL (SELECT
+        round(CASE l.side WHEN 'D' THEN l.amount ELSE 0 END / 10::numeric ^ u.minor_unit, u.minor_unit) AS debit,
+        round(CASE l.side WHEN 'C' THEN l.amount ELSE 0 END / 10::numeric ^ u.minor_unit, u.minor_unit) AS credit) d
+      LEFT JOIN LATERAL (SELECT m->>'entityId' AS type_id, (m->>'recordId')::uuid AS record_id
+        FROM platform.ledger_dimension_sets s CROSS JOIN LATERAL jsonb_array_elements(s.members) m
+        WHERE (s.tenant_id, s.environment_id, s.company_id, s.set_id) = (t, e, company, l.dimension_set_id)
+          AND m->>'dimensionId' = 'costObject' LIMIT 1) j ON true
+      WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.accounting_date BETWEEN since_day AND through_day; END $$;
 
--- 2. What every account holds at the end of a day, summed from the lines themselves and apart from the
---    first function, so that a start, a movement and an end check each other. Without a day: today, by the
---    company's own calendar. Asked for no row at all, it says only the days the books know.
-CREATE FUNCTION platform.ledger_source_balances(company uuid, released uuid, pinned_fence bigint, epoch text, through_day date, most integer)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  today date; books date; closed date; meta jsonb; answer jsonb; BEGIN
-  IF platform.ledger_report_access(company, released, pinned_fence, epoch) IS NOT TRUE THEN RETURN NULL; END IF;
-  SELECT c.books_start, c.closed_through INTO books, closed FROM platform.ledger_companies c
-    WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
-  today := north_star_internal.ledger_business_day(company, statement_timestamp());
-  through_day := coalesce(through_day, today);
-  IF books IS NULL OR NOT isfinite(through_day) OR most IS NULL OR most NOT BETWEEN 0 AND 20000 THEN RETURN NULL; END IF;
-  meta := jsonb_build_object('kind', 'balances', 'today', to_char(today, 'YYYY-MM-DD'), 'day', to_char(through_day, 'YYYY-MM-DD'),
-    'booksStart', to_char(books, 'YYYY-MM-DD'), 'closedThrough', to_char(closed, 'YYYY-MM-DD'), 'rows', '[]'::jsonb);
-  IF most = 0 THEN RETURN meta; END IF;
-  WITH held AS MATERIALIZED (
-    SELECT l.account_id, l.currency_code, sum(CASE l.side WHEN 'D' THEN l.amount::numeric ELSE 0 END) AS debit,
-        sum(CASE l.side WHEN 'C' THEN l.amount::numeric ELSE 0 END) AS credit
-      FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id, currency_code)
-      WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.accounting_date <= through_day
-      GROUP BY 1, 2 LIMIT most + 1
-  )
-  SELECT CASE WHEN (SELECT count(*) FROM held) > most THEN '{"kind":"narrow"}'::jsonb
-    ELSE meta || jsonb_build_object('rows', coalesce((SELECT jsonb_agg(jsonb_build_object('code', a.account_code, 'label', a.label, 'role', a.kind_role_id,
-          'class', k.role_class, 'currency', h.currency_code, 'minorUnit', u.minor_unit, 'debit', h.debit::text, 'credit', h.credit::text)
-          ORDER BY h.currency_code COLLATE "C", a.account_code COLLATE "C")
-        FROM held h JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, h.account_id)
-        JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
-        JOIN platform.ledger_currencies u ON u.currency_code = h.currency_code), '[]')) END INTO answer;
-  RETURN answer; END $$;
-REVOKE ALL ON FUNCTION platform.ledger_source_lines(uuid, uuid, bigint, text, date, date, text[], integer),
-  platform.ledger_source_balances(uuid, uuid, bigint, text, date, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.ledger_source_lines(uuid, uuid, bigint, text, date, date, text[], integer),
-  platform.ledger_source_balances(uuid, uuid, bigint, text, date, integer) TO north_star_runtime;
+-- 3. What every account holds at the end of a day, summed from the lines themselves and apart from the second
+--    function, so that a start, a movement and an end check each other. `this_year` says whether what an income
+--    or a cost account holds is of the fiscal year of that day, or of the years before it (earnings not closed).
+CREATE FUNCTION north_star_internal.ledger_source_balances(company uuid, released uuid, pinned_fence bigint, epoch text, through_day date)
+RETURNS TABLE (row_id text, code text, account text, kind text, class text, currency text,
+  debit numeric, credit numeric, net numeric, this_year text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); fiscal date; BEGIN
+  IF NOT EXISTS (SELECT FROM north_star_internal.ledger_source_days(company, released, pinned_fence, epoch)) THEN
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  SELECT north_star_internal.ledger_fiscal_start(through_day, c.fiscal_month) INTO fiscal
+    FROM north_star_internal.calendar_for_civil_day(t, e, company, through_day) c;
+  RETURN QUERY
+    SELECT a.account_id || '/' || h.currency_code || '/' || h.this_year, a.account_code, a.account_code || ' ' || a.label,
+        split_part(a.kind_role_id, ':role.', 2), k.role_class, h.currency_code,
+        round(h.debit / 10::numeric ^ u.minor_unit, u.minor_unit), round(h.credit / 10::numeric ^ u.minor_unit, u.minor_unit),
+        round((h.debit - h.credit) / 10::numeric ^ u.minor_unit, u.minor_unit), h.this_year
+      FROM (SELECT l.account_id, l.currency_code, sum(CASE l.side WHEN 'D' THEN l.amount::numeric ELSE 0 END) AS debit,
+          sum(CASE l.side WHEN 'C' THEN l.amount::numeric ELSE 0 END) AS credit,
+          CASE WHEN r.role_class NOT IN ('income', 'expense') OR x.accounting_date >= fiscal THEN 'yes' ELSE 'no' END AS this_year
+        FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id, currency_code)
+        JOIN platform.ledger_accounts o USING (tenant_id, environment_id, company_id, account_id)
+        JOIN platform.ledger_core_roles r ON r.role_id = o.kind_role_id
+        WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.accounting_date <= through_day
+        GROUP BY 1, 2, 5) h
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, h.account_id)
+      JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
+      JOIN platform.ledger_currencies u ON u.currency_code = h.currency_code; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.ledger_source_days(uuid, uuid, bigint, text),
+  north_star_internal.ledger_source_lines(uuid, uuid, bigint, text, date, date),
+  north_star_internal.ledger_source_balances(uuid, uuid, bigint, text, date) FROM PUBLIC;
+-- The role a page's rows are read as groups them; the functions above decide what it is given.
+GRANT EXECUTE ON FUNCTION north_star_internal.ledger_source_days(uuid, uuid, bigint, text),
+  north_star_internal.ledger_source_lines(uuid, uuid, bigint, text, date, date),
+  north_star_internal.ledger_source_balances(uuid, uuid, bigint, text, date) TO north_star_module_runtime;
 
--- 3. Such a report stays closed in the real sign-in until a ruling names it: STAFF_PARTS_CLOSED in
+-- 4. Such a report stays closed in the real sign-in until a ruling names it: STAFF_PARTS_CLOSED in
 --    staff-review-kinds.ts holds the same. 0372's text, one line more.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$

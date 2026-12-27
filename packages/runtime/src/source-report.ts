@@ -4,10 +4,12 @@
  */
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
-import type {
-  EngineSource,
-  SourceReportChoices,
+import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
+import {
+  hasPeriod,
+  type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
+import { sourceColumn } from '../../canonical-model/src/source-report-read.js';
 import type {
   SourcePeriod,
   SourceReportPart,
@@ -18,21 +20,20 @@ import { csvCell } from './report-csv-cell.js';
 export interface SourceReportPage {
   readonly kind: 'source';
   readonly parts: readonly SourceReportPart[];
-  /** The days read, the asked ones first; none for what is there now. */
-  readonly periods: readonly SourcePeriod[];
+  /** The times read, the asked one first; none for what is there now. */
+  readonly times: readonly SourcePeriod[];
+  /** `day`: what stands at the last day of each; else what is in it. */
+  readonly at: 'day' | 'period';
   /** Within how many days, when the report asks that. */
   readonly days: number | null;
   readonly today: string;
   readonly said: readonly string[];
   readonly resultDigest: string;
 }
-/** Rows and movements that one run reads at most; more is a refusal. */
-export const MOST_SOURCE_ROWS = 20_000;
-
 export interface SourceReport {
   readonly choices: SourceReportChoices;
-  readonly source: EngineSource;
-  readonly stood: EngineSource | undefined;
+  readonly source: ProvidedSource;
+  readonly stood: ProvidedSource | undefined;
 }
 export function sourceReportOf(report: RegisteredReport): SourceReport | null {
   const { body } = report.revision;
@@ -67,7 +68,7 @@ export function sourceReportAsk(
 } | null {
   const own = daysAskedBy(choices);
   const allowed = new Set([
-    ...(source.dayColumnId ? ['from', 'through'] : []),
+    ...(hasPeriod(source, choices) ? ['from', 'through'] : []),
     ...(own === null ? [] : ['days']),
   ]);
   for (const [name, value] of Object.entries(parameters))
@@ -104,8 +105,7 @@ export function sourceReportCsv(
   page: SourceReportPage,
   company: string,
 ): string {
-  const label = (id: string) =>
-    source.columns.find((c) => c.columnId === id)?.label ?? id;
+  const label = (id: string) => sourceColumn(source, id).label;
   const names =
     choices.rows.kind === 'by'
       ? choices.rows.columns.map((c) => c.label ?? label(c.columnId))
@@ -135,7 +135,11 @@ export function sourceReportCsv(
     );
     return Array.from({ length: deep }, (_, i) =>
       row.cells[index]!.flatMap((cell) => [
-        numeric(cell.amounts[i]?.value ?? ''),
+        numeric(
+          cell.hidden && !i
+            ? 'Not shown to you'
+            : (cell.amounts[i]?.value ?? ''),
+        ),
         cell.amounts[i]?.per ?? '',
         numeric(i ? '' : String(cell.unknown)),
       ]),
@@ -156,7 +160,7 @@ export function sourceReportCsv(
   const blanks = (count: number) => Array.from({ length: count }, () => '');
   for (const part of page.parts) {
     const width = 4 + names.length + choices.figures.length * 3;
-    const periods = page.periods.length ? page.periods : [undefined];
+    const periods = page.times.length ? page.times : [undefined];
     periods.forEach((period, index) => {
       for (const row of part.rows) {
         for (const line of cells(row, index))
@@ -173,7 +177,7 @@ export function sourceReportCsv(
             company,
             one.day ?? '',
             one.day ?? '',
-            `${label(source.bundleColumnId ?? '')} ${one.number}`,
+            `${source.bundle ? label(source.bundle.columnId) : ''} ${one.number}`,
             ...blanks(names.length - 1),
             numeric(one.value),
             part.per ?? '',
