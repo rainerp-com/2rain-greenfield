@@ -28,7 +28,7 @@ Already there: add a line, make a record (a visit), move a stage, hand over and 
 ## Rules
 - A code is a name, never a right or a proof. The signed-in person's rights decide; a code of a record they cannot see answers as unknown. Codes and plain tags can be copied.
 - A link only opens a page. It never changes anything by being opened (a forwarded link or a preview would act). The page shows one button.
-- Nothing posts to stock or books without a yes that showed the figures. Scans gather lines; one Take press takes them out.
+- Nothing posts to stock or books without a yes. As it starts, scans gather lines and one Take press, which shows the figures, takes them out. A company may choose that each scan takes its part out at once (Q1).
 - One scan, one result: each has its own key, so a retry after a lost answer adds nothing. The camera counts a code once until it leaves the picture. Every scan shows what it did, with Undo.
 - No connection: the scan says it failed. No silent queue (north-star plan, mobile contract).
 - Compare without case and spaces; a 12-digit UPC equals the 13-digit form with a leading 0. A handheld that reads our QR types the whole link: take the code out of it.
@@ -54,6 +54,6 @@ A made-up type named nowhere in code, all by clicking: switch on, add a code, pr
 Critical: storage, rights, company separation, stock.
 
 ## Questions for the owner
-- **Q1 Parts out.** Read from the owner's words of 27 December ("let me point codes and what codes do ... do anything"): each company chooses on its button, gather then one Take (what a new button starts with) or every scan at once. The second makes the scan itself the yes for a posting; confirm that in words with the owner before slice 4 builds it.
+- **Q1 Parts out: ANSWERED, 27 December 2026, "Company chooses".** Each company sets it on its own button: gather, then one Take (what a new button starts with), or every scan takes out at once. With the second the scan itself is the person's yes. It holds only where the company chose it, for that button, under the scanning person's own right to take parts out, one posting per scan; the approver of the design reads in words that a scan posts. Undo is a return, never an erased posting.
 - **Q2 NFC clock-in.** Recommend: tap, then one press. Other: clocks in the moment it is tapped.
 - **Q3 Shared tablet.** Recommend: later, badge plus PIN. TIME-CLOCK door 10 says each person signs in as themselves; until changed, a badge may put a person on a job or open their job, never clock them.
