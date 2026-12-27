@@ -1,8 +1,8 @@
 # BATCH-279 — seven accepted pieces joined on top of batch 278
 
-Status: BUILDING (all pieces joined; quick checks running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BATCH-279` from `packet/BATCH-278`, its heads merged up to `dc5c545d2`, main at `9eba30306`. Integrator lane: no new feature. Critical: money, stock, bookings, permissions. No new role, permission, ledger role, account or tax rule; no question for the owner.
+Branch `packet/BATCH-279` from `packet/BATCH-278`; main at `213eb83f9`, which holds 277 and 278, is merged. Integrator lane: no new feature. Critical: money, stock, bookings, permissions. No new role, permission, ledger role, account or tax rule; no question for the owner.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -48,15 +48,22 @@ Read in the code for each piece. RENT-STOPS-1, SHOP-PLAN-2, LINES-MOVE-1, LINES-
 ## Controls to run on GitHub
 - **New, 97:** eight of the join (`BATCH-279.expected-red.json`) and all entries of the seven pieces' files: RENT-STOPS-1 10, FACTS-OF-DATES-1 8, CLOCKS-1 5, SHOP-PLAN-2 9, LINES-MOVE-1 18, LINES-FOLLOW-1 17, STAGE-BILLS-1 22.
 - **Older, 114:** `BATCH-279-older-controls.md` (90 name another file, 23 another text, 1 another test).
-- Longer than ten minutes: being measured.
-- Red here for their reason and restored: running.
+- Longer than ten minutes (red and restored, by the times of this sandbox), 11 to 22: all of RENT-STOPS-1 but `rs1-correction-without-the-right`; `move-hold-follows`, `move-same-place`, `move-waiting-there`; `lf-lowered-frees`, `lf-only-spare`, `lf-back-exact`, `lf-back-billed`; 17 of STAGE-BILLS-1 (all on `stage-bills-*`). None above the 1,000 s of one shard run.
+- Red here for their reason and restored: the eight of the join. The pieces ran their own in their lanes; the older ones were only compared with their text (`expected-red validate`: 8,202 entries).
 
 ## Gates on the joined tree
-Node 22.22.2, 0 failed unless said; so far:
-- Types, the real production build, eslint and prettier on every touched file, `regen-shared --check`, 8,202 control texts, `git diff --check origin/main...HEAD`: green. Migrations and schema picture: 362 applied, no drift.
-- Integration 483 (2 skipped, `semantic-gateways` among them), compiler 241 (1 skipped), `test:contracts` 93, compile-perf 5. Block pairs 1,644.
+Node 22.22.2, 0 failed unless said; the last run of each. The sandbox ran them side by side, so a few hit a time or memory limit and ran again alone.
+- On the last tree: types, the real production build, eslint and prettier on all 450 files that differ from main, `regen-shared --check`, `expected-red validate`, `git diff --check origin/main...HEAD`. Migrations and schema picture on a `C.utf8` cluster: 362 applied, no drift.
+- Integration 483 (2 skipped, `semantic-gateways` among them), compiler 241 (1 skipped), `test:contracts` 93, agent 110, walkthroughs 513, compile-perf 5, page budget ("SPEED-1 page budget") green, no ceiling raised.
+- Unit, seven parts: 855, 893, 1,063, 1,154, 1,043, 1,137, 1,011. Three of these tests were red and showed real gaps, each cured and run again: the catalogue's 16 kB, the pairs of two new parts, the list of kinds without fields. Two were cut by the sandbox and are green alone.
+- PostgreSQL and browser: 122 files, 790 tests: every file of the seven pieces, the eleven `batch-279-*`, `standing-authority`, those the notes and the review name, and neighbours in bills, hires, stock, clocks, links and staff.
 - Architecture 460 of 466. **The six this sandbox cannot run:** `dependency-boundaries` 17, 18, 19 and `repository-hygiene` 9 (real Docker), `test-lock-observability` 8 and 20 (a user that is not root).
-- Running: unit in seven parts, walkthroughs, agent, PostgreSQL and browser files on the last tree.
+- **Not verified:** the PostgreSQL and browser files that are not among those 122; the controls of the pieces and the 114 older ones on this tree; language coverage, which reads the evidence of a full run.
+
+## What batch 281 must take from here
+- The migrations end at 0362; operation readers at 267, page readers at 259, query readers at 256; shards at 787. Both closing functions of the staff sign-in start from 0362.
+- A new kind of change goes on `kinds-without-fields.json` unless it adds a field; a new "is this a person" question into `standing-authority`; the assistant's catalogue has 22 bytes left of 16,384.
+- `needsNoItem` and `standingOf` (`bill-rules-read.ts`) are the one answer to what a line is; a step that did nothing is told in the review only.
 
 ## Filed
 - A first item for a line that a total stands for stays refused, so such a part is taken on another line.

@@ -84,7 +84,7 @@ export const fileImportKind = defineChangeKind({
   drafter: {
     input: FileImportPatch,
     guidance:
-      'Use declareFileImport when people must bring many records of one type in from a spreadsheet or CSV file: an old customer list, a parts list, the places of a warehouse. The list of the type then has “Import from a file”. Whoever may add one record by hand may use it. Take false takes the page off. Publishing adds no permissions and changes no record.',
+      'Use declareFileImport when people must bring many records of one type in from a spreadsheet or CSV file. For example an old customer list, a parts list, the places of a warehouse. The list of the type then has “Import from a file”. Whoever may add one record by hand may use it. Take false takes the page off. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareFileImport',

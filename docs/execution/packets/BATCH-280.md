@@ -1,8 +1,8 @@
 # BATCH-280 — five accepted pieces joined on top of batch 279
 
-Status: BUILDING (all pieces joined; the quick checks are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BATCH-280` from `packet/BATCH-279` `4127badcd`, its later heads merged up to `c04f8ed6e` (it holds 277, 278 and STAGE-BILLS-1). Integrator lane: no new feature. Critical: permissions, books, access from outside.
+Branch `packet/BATCH-280` from `packet/BATCH-279` `4127badcd`, its later heads merged up to `d256d24e4`, BUILT (it holds STAGE-BILLS-1 and main `213eb83f9` with 277 and 278). Integrator lane: no new feature. Critical: permissions, books, access from outside.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -34,11 +34,26 @@ How no text was lost: every function that a piece states was compared with its l
 JOURNAL-READY-1 and SOLE-GIVER-1 change no compile check. ROLE-PDF-1 refuses less than before (a paper may stand beside a role that does not see a field). ONE-SHOP-ROLE-1 refuses only a wrong `personLink`, READ-LINK-90-1 only wrong `readableDays`; both are new, so no older design has them.
 
 ## Numbers
-Migrations 0363 to 0367; operation readers 268 and 269, page reader 260. The schema picture is made on a `C.utf8` cluster from 367 migrations, the overload with `released uuid` first. Shards: @@SHARDS@@
+Migrations 0363 to 0367; operation readers 268 and 269, page reader 260. The schema picture is made on a `C.utf8` cluster from 367 migrations, the overload with `released uuid` first. Shards 776 to 782 are new here, 787 in all, in four jobs of at most 197; four files of STAGE-BILLS-1 moved to shards with room. 596 and 602 stand at 470 s and 410 s; the longest of ours, 779, at 520 s.
 
-@@CONTROLS@@
+## Controls to run on GitHub: 120, by name in `BATCH-280-older-controls.md`
+52 new (JOURNAL-READY-1 11, ROLE-PDF-1 15, ONE-SHOP-ROLE-1 12, READ-LINK-90-1 8, SOLE-GIVER-1 6), 53 older ones that name another file, 15 with another text or test. The join adds none.
+- **Red here for their reason and restored:** `own-result-billed-by-still-asks`, `link-later-asks-by-its-own-uses`, `old-paper-opened`, `own-result-its-own-yes`, `role-papers-wait-in-sql`, `role-choices-wait-in-sql`, all at `a6a50fef4` (before STAGE-BILLS-1 came), and `read-link-closed-in-sql`, `link-days-closed-in-sql` at `5fe78b1ab`. The other 112 were not run on the joined tree: only their texts are checked.
+- **Longer than ten minutes here,** beside other runs: `old-paper-opened`, `read-link-closed-in-sql`, `link-days-closed-in-sql`; so expect it of all that use `read-link*`, `customer-link-days` and `link-later-papers`.
 
-@@GATES@@
+## Gates (sandbox: Node 22.22.2, PostgreSQL 16, its own Chromium; passed/failed)
+- **The last tree:** types, the real production build, eslint and prettier on every touched file, boundaries, app and demo release, `regen-shared --check`, 8,254 control texts, schema picture without drift, `git diff --check origin/main...HEAD`: clean.
+- **Product code as on the last tree** (after them only test helpers, lists and records changed): unit in seven parts 7,238/0, walkthroughs 513/0, compile-perf 5/0, compiler 241/0, integration 483/0 (`semantic-gateways` in it), agent 110/0, `test:contracts` 93/0, page budget 1/0.
+- **Architecture 458/8.** Two were a fault of this join and are green now: a unit test of ROLE-PDF-1 reached the helper that starts databases, so its design stands in a file of its own. **Six this sandbox cannot run** (real Docker, or a user who is not root); the orchestrator runs them: "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "matrix pre-lock guard does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition", "matrix lock and legacy-process waits fail busy at their bounded deadline", "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease".
+- **PostgreSQL and browser files on the last product code, 21 files, 0 failed:** `read-link` 12, `read-link-clicks` 4, `own-result-doors` 4, `own-result-goods` 3, `role-papers-email` 1, `sole-giver-clicks` 1, `prepared-bills` 5, `batch-278-paper-later` 2, `batch-280-read-and-change` 6, `batch-280-role-ticks` 3, `link-later` 12, `own-result` 14, `own-result-manager` 4, `role-papers` 9, `role-papers-later` 1, `role-choices-role` 1, `sole-giver` 9, `repeating-journals-run` 14, `stage-bills-people` 8, `standing-authority` 15, `migrations` 10 (`C.utf8`).
+- **At `707d60b3c`, before 279's last product fixes (links that may change later, a press sent again), 0 failed:** `prepared-bills-changes` 6, `-quantity` 8, `-release` 6, `-safety` 10, `customer-link-days` 10, `contract-signatures` 28, `contract-sign-browser` 1, `role-choices` 12, `role-choices-files` 9, `role-reads` 12, `result-report-speed` 3, `repeating-journals` 14, `batch-279-total-holds-lines` 1.
+- **Earlier, on this join before STAGE-BILLS-1, 0 failed:** `customer-link-uploads`, `-views`, `link-later-papers`, `link-set-open-links`, `linked-paper-signed`, `paper-names-issued`, `batch-279-when-later`, `staff-company-memberships`, `standing-authority-run`, `schedule-store`, `payment-run`, `ready-to-check`, `batch-272-monthly`, `daily-step-faults`. With STAGE-BILLS-1: `daily-step` 24, `staff-finished-goods-closed`, `application-grants`, `engine-grants-explicit`.
+- **Not verified:** full CI; the fresh-tenant picture (these migrations add nothing to the module schema); the other PostgreSQL and browser files; the 112 controls above.
+
+## What 281 must take from here
+- `staff_part_waits` and `contact_version_allowed` start from 0366, `staff_choice_grants` from 0365, `document_publish_stage` and the paper questions from 0364 (FILE-OFF-1 too). The next free numbers: migration 0368, operation reader 270, page reader 261, shard 788.
+- `ticksOffered` is the one list of ticks: a new tick with a yes of its own goes into `ownYes` (`staff-role-draft.ts`).
+- One file moved from unit part 1 to 5, so that none passes 1,900 s; parts 1 and 5 have no room left.
 
 ## DEBT TO REPLACE (RULE ZERO, owner, 27 December; accepted before it)
 - **"My result"** (ONE-SHOP-ROLE-1): a page made by hand, no company can make or change it in Customize (`apps/web/src/my-result.ts`).

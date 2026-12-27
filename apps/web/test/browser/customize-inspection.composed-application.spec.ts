@@ -244,9 +244,9 @@ test('a person builds Goods Receipt Inspection with the Customize screen and use
         await expect(
           page.getByRole('heading', { name: 'Archive: not done', exact: true }),
         ).toBeVisible();
-        // HIRE-RIGHT-1 (claim 6): the refusal names what still depends on it.
+        // CLOSED-WORDS-1: the refusal names the lines that still depend on it.
         await expect(page.locator('[data-plain-refusal] p')).toHaveText(
-          'This record still has lines (Inspection results). Archive its lines first, then the record. Nothing was changed.',
+          'This record still has lines: Inspection results Length, Width. Archive its lines first, then the record. Nothing was changed.',
         );
         await page.goto(detailUrl);
         await page.getByRole('link', { name: 'Edit', exact: true }).click();

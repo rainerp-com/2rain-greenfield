@@ -1,4 +1,4 @@
-// postgres-suite: postgres-626 (estimate 200 s)
+// postgres-suite: postgres-791 (estimate 420 s)
 /**
  * ROLE-SEND-1 on PostgreSQL: a role sends the customer a link to read and a
  * link to sign, over the identity service's own login. The desk makes and
