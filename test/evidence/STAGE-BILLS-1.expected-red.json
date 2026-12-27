@@ -296,6 +296,16 @@
           "file": "test/postgres/stage-bills-limits.test.ts",
           "name": "150.00 agreed is within a limit of 300.00",
           "expected": "CAD 814\\.00: together"
+        },
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "an open job is asked again by its marks",
+          "expected": "is over"
+        },
+        {
+          "file": "test/postgres/stage-bills-limits.test.ts",
+          "name": "a total written on an open job lowers what it owes",
+          "expected": "is over"
         }
       ]
     },
