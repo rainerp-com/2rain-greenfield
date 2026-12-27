@@ -541,7 +541,7 @@
         {
           "file": "test/postgres/import-rows.test.ts",
           "name": "rows pasted, typed and compared with their total, on a type nobody knows",
-          "expected": "did not match"
+          "expected": "Added before, not added again 1"
         }
       ]
     },
