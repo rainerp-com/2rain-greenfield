@@ -112,7 +112,7 @@
     {
       "name": "sh-open-in-database",
       "claim": "The same in the database.",
-      "file": "db/migrations/0361_lines_follow.sql",
+      "file": "db/migrations/0363_report_opens.sql",
       "original": "      ('guardMove','$.**.nobodyHas'),\n",
       "replacement": "",
       "test": {

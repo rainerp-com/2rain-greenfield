@@ -329,17 +329,26 @@ import {
   effectiveMeasures,
   filterParameterId,
   reportColumnFor,
+  reportDimensionLabel,
   type RegisteredReport,
 } from '../../../packages/canonical-model/src/declared-report.js';
 import type { GroupedCell, GroupedRow } from '@north-star/canonical-model';
 import {
   displayGroupKey,
   partitionLabel,
+  displayColumnKey,
+  type ReportFigure,
   type ReportPage,
+  type ReportRecordsResult,
   type ReportResult,
   reportHash,
   REPORT_READER_POLICY,
 } from '../../../packages/runtime/src/declared-report.js';
+import {
+  figureLink,
+  reportAddress,
+  type OpenedRecord,
+} from './report-records.js';
 import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
@@ -11919,9 +11928,12 @@ export function groupedReportHtml(
   company: string,
   answer: Exclude<ReportResult, { kind: 'csv' }>,
   canExport: boolean,
+  /** REPORT-OPENS-1: what the report does with void papers, in words. */
+  note = '',
 ) {
   const base = new URLSearchParams(url.search);
-  for (const key of ['after', 'export', 'result']) base.delete(key);
+  for (const key of ['after', 'export', 'result', 'open', 'openFrom'])
+    base.delete(key);
   const href = (params: URLSearchParams) =>
     '/?' + escapeHtml(params.toString());
   // A filter's parameter is named by its path and field, as the request reads it.
@@ -12054,7 +12066,13 @@ export function groupedReportHtml(
           escapeHtml(m.label) +
           '">' +
           // Tagged absence (an empty min, max or average) is never zero.
-          escapeHtml(c.value ?? 'No value') +
+          (c.value === null
+            ? 'No value'
+            : figureLink(
+                url,
+                { partition: r.partition, keys: total ? [] : r.keys },
+                c.value,
+              )) +
           (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
           (c.exact
             ? ' <small>exact ' +
@@ -12071,7 +12089,7 @@ export function groupedReportHtml(
     '</tr>';
   const pivot = answer.pivot;
   const table = pivot
-    ? renderPivotTable(report, { ...answer, pivot })
+    ? renderPivotTable(report, { ...answer, pivot }, url)
     : '<table class="grouped-report-table"><caption>' +
       escapeHtml(report.label) +
       '</caption><thead><tr>' +
@@ -12101,6 +12119,7 @@ export function groupedReportHtml(
     ' · Read at ' +
     escapeHtml(answer.horizon.readInstant) +
     '</p>' +
+    note +
     (answer.chart ? reportChartHtml(answer.chart, table) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
     (answer.next
@@ -12108,6 +12127,71 @@ export function groupedReportHtml(
       : '') +
     (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '')
   );
+}
+
+/** REPORT-OPENS-1: the records a figure adds up, and that figure. */
+export function reportRecordsHtml(
+  report: RegisteredReport,
+  url: URL,
+  asked: { figure: ReportFigure; offset: number } | null,
+  answer: ReportRecordsResult,
+  names: readonly OpenedRecord[],
+  note: string,
+): string {
+  const back = `<p><a href="${escapeHtml(reportAddress(url, {}))}">Back to ${escapeHtml(report.label)}</a></p>`;
+  if (!asked || answer.kind !== 'records')
+    return `${back}<p role="status">${
+      answer.kind === 'recordsHidden'
+        ? 'You may read this figure, but not the records it adds up.'
+        : answer.kind === 'narrow'
+          ? 'These records cannot be listed as asked. Go back and narrow the filter.'
+          : 'View not available'
+    }</p>`;
+  const { figure, offset } = asked;
+  const measures = effectiveMeasures(report);
+  // Only what a record adds has a column: a count adds one for each row.
+  const shown = measures.flatMap((m, i) =>
+    ['sum', 'average', 'min', 'max'].includes(m.operator.kind) ? [i] : [],
+  );
+  const groups = [
+    ...figure.keys.map(
+      (value, i) =>
+        `${reportDimensionLabel(report, i)}: ${displayGroupKey(report, i, value, answer.keyLabels[i])}`,
+    ),
+    ...(figure.column === undefined
+      ? []
+      : [displayColumnKey(report, figure.column)]),
+  ];
+  const currency = partitionLabel({
+    partition: figure.partition,
+    keys: [],
+    cells: [],
+  });
+  const count = answer.recordCount;
+  const what = (report.links ?? []).some((l) => l.required) ? 'line' : 'record';
+  const cell = (label: string, text: string) =>
+    `<td data-label="${escapeHtml(label)}">${text}</td>`;
+  const total = answer.figure
+    .map((c, i) =>
+      shown.includes(i)
+        ? ''
+        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(c.value ?? 'No value')}</p>`,
+    )
+    .join('');
+  const next = offset + answer.records.length;
+  return `${back}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
+    .map((r, at) => {
+      const name = names[at];
+      const text = escapeHtml(name?.title ?? 'Not shown');
+      return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${escapeHtml(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, escapeHtml(r.values[i] ?? 'No value'))).join('')}</tr>`;
+    })
+    .join(
+      '',
+    )}</tbody><tfoot><tr>${cell('Record', escapeHtml(`${String(count)} ${what}${count === 1 ? '' : 's'}`))}${shown.map((i) => cell(measures[i]!.label, escapeHtml(answer.figure[i]!.value ?? 'No value'))).join('')}</tr></tfoot></table>${total}${
+    next < count && answer.records.length
+      ? `<a rel="next" href="${escapeHtml(reportAddress(url, { open: JSON.stringify(figure), openFrom: String(next) }))}">Next page</a>`
+      : ''
+  }`;
 }
 
 export function renderRecordImportSlot(
@@ -12413,6 +12497,7 @@ export function statementAccountActionsHtml(
 function renderPivotTable(
   report: RegisteredReport,
   answer: ReportPage & { pivot: NonNullable<ReportPage['pivot']> },
+  url: URL,
 ) {
   const { pivot } = answer;
   const measures = effectiveMeasures(report);
@@ -12428,7 +12513,12 @@ function renderPivotTable(
       ? measureHeads('Total')
       : measures.map((m) => m.label)),
   ];
-  const value = (label: string, c: GroupedCell, i: number) => {
+  const value = (
+    label: string,
+    c: GroupedCell,
+    i: number,
+    figure: ReportFigure,
+  ) => {
     const m = measures[i]!;
     const coverage =
       c.recordsWithoutMeasure > 0 &&
@@ -12447,7 +12537,7 @@ function renderPivotTable(
       escapeHtml(label) +
       '">' +
       // Tagged absence (an empty min, max or average) is never zero.
-      escapeHtml(c.value ?? 'No value') +
+      (c.value === null ? 'No value' : figureLink(url, figure, c.value)) +
       (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
       coverage +
       '</td>'
@@ -12456,12 +12546,16 @@ function renderPivotTable(
   const figures = (
     columns: readonly (readonly GroupedCell[])[],
     total: readonly GroupedCell[],
+    row: ReportFigure,
   ) =>
     columns
       .map((cells, c) =>
         cells
           .map((cell, i) =>
-            value(measureHeads(pivot.columns[c]!.label)[i]!, cell, i),
+            value(measureHeads(pivot.columns[c]!.label)[i]!, cell, i, {
+              ...row,
+              column: pivot.columns[c]!.key,
+            }),
           )
           .join(''),
       )
@@ -12472,9 +12566,14 @@ function renderPivotTable(
           pivot.columns.length ? measureHeads('Total')[i]! : measures[i]!.label,
           cell,
           i,
+          row,
         ),
       )
       .join('');
+  const under = (r: GroupedRow, keys = r.keys): ReportFigure => ({
+    partition: r.partition,
+    keys,
+  });
   const keyCells = (r: GroupedRow, shown: number, first?: string) =>
     answer.dimensionLabels
       .map(
@@ -12508,7 +12607,7 @@ function renderPivotTable(
       const line =
         '<tr>' +
         keyCells(r, r.keys.length) +
-        figures(pivot.rows[i] ?? [], r.cells) +
+        figures(pivot.rows[i] ?? [], r.cells, under(r)) +
         '</tr>';
       const next = answer.groups[i + 1];
       if (next && sameFirst(r, next)) return line;
@@ -12526,7 +12625,7 @@ function renderPivotTable(
                 sub.keyLabels?.[0],
               ) + ' subtotal',
             ) +
-            figures(sub.columns, sub.cells) +
+            figures(sub.columns, sub.cells, under(sub, sub.keys.slice(0, 1))) +
             '</tr>'
         : line;
     })
@@ -12536,7 +12635,7 @@ function renderPivotTable(
       (t, i) =>
         '<tr>' +
         keyCells(t, 0, 'All groups') +
-        figures(pivot.columnTotals[i] ?? [], t.cells) +
+        figures(pivot.columnTotals[i] ?? [], t.cells, under(t, [])) +
         '</tr>',
     )
     .join('');

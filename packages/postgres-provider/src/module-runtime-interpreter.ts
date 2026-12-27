@@ -363,7 +363,10 @@ import {
   reportCsv,
   reportHash,
   reportPage,
+  voidPapersLeftOut,
   type ReportLimits,
+  type ReportOpenRequest,
+  type ReportRecordsResult,
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
 import {
@@ -372,7 +375,11 @@ import {
   reportHorizon,
   reportIndexReady,
 } from './grouped-report.js';
-import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
+import {
+  readFigureRecords,
+  readGroupedSnapshotV2,
+  type ReportOpening,
+} from './grouped-report-v2.js';
 import { joinOrOpenReadSnapshot } from './request-context.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
@@ -1414,7 +1421,28 @@ export class PostgresModuleRuntimeInterpreter
     return result;
   }
 
-  async executeGrouped(request: GroupedExecution): Promise<ReportResult> {
+  /** REPORT-OPENS-1: the records behind a figure, read as the figure is. */
+  async executeReportRecords(
+    request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
+  ): Promise<ReportRecordsResult> {
+    const answer = await this.executeGrouped(request, {
+      figure: request.figure,
+      offset: request.offset,
+      count: request.input.pageSize,
+    });
+    if (answer.kind === 'records') return answer;
+    return { kind: answer.kind === 'narrow' ? 'narrow' : 'unavailable' };
+  }
+
+  async executeGrouped(request: GroupedExecution): Promise<ReportResult>;
+  async executeGrouped(
+    request: GroupedExecution,
+    open: ReportOpening,
+  ): Promise<ReportResult | ReportRecordsResult>;
+  async executeGrouped(
+    request: GroupedExecution,
+    open?: ReportOpening,
+  ): Promise<ReportResult | ReportRecordsResult> {
     const { view, input, report, remaining } = request;
     const context = trustedContextForRequestRuntimeView(view);
     const companies = legalEntityIdsFromIssuedReadScope(request.scope, view);
@@ -1467,7 +1495,7 @@ export class PostgresModuleRuntimeInterpreter
             return { kind: 'unavailable' } as const;
           const scoped = (scope: typeof report.legalEntityScope) =>
             scope ? { [scope.operand.parameterId]: input.company } : {};
-          if (report.revision.body.version !== 'grouped-report/v1') {
+          if (open || report.revision.body.version !== 'grouped-report/v1') {
             const links = report.links ?? [];
             // Every join carries its own issued narrowing, or none runs.
             if ((request.linkFilterPlans?.length ?? 0) !== links.length)
@@ -1475,7 +1503,7 @@ export class PostgresModuleRuntimeInterpreter
             const linkEntities = links.map((l) =>
               requiredEntity(storage, l.entityId),
             );
-            return readGroupedSnapshotV2(
+            const reading = [
               client,
               entity,
               linkEntities,
@@ -1523,7 +1551,10 @@ export class PostgresModuleRuntimeInterpreter
               limits,
               (table, index, keys) =>
                 reportIndexReady(client, table, index, keys),
-            );
+            ] as const satisfies Parameters<typeof readGroupedSnapshotV2>;
+            return open
+              ? readFigureRecords(open, ...reading)
+              : readGroupedSnapshotV2(...reading);
           }
           return readGroupedSnapshot(
             client,
@@ -1550,7 +1581,18 @@ export class PostgresModuleRuntimeInterpreter
       },
     );
     remaining();
-    if ('kind' in snapshot) return snapshot;
+    if ('kind' in snapshot) {
+      if (snapshot.kind !== 'records') return snapshot;
+      await withTrustedRequestTransaction(
+        this.pool,
+        context,
+        (client) => verifyReportAuthority(client, view, remaining),
+        remaining,
+      );
+      return Buffer.byteLength(JSON.stringify(snapshot)) <= limits.bytes
+        ? snapshot
+        : { kind: 'narrow' };
+    }
     const page = reportPage(view, report, input, snapshot, limits);
     if (page.kind !== 'page') return page;
     const verifyAuthority = (client: PoolClient) =>
@@ -1566,7 +1608,12 @@ export class PostgresModuleRuntimeInterpreter
         ? page
         : { kind: 'narrow' };
     }
-    const bytes = reportCsv(report, snapshot, input.company);
+    const bytes = reportCsv(
+      report,
+      snapshot,
+      input.company,
+      voidPapersLeftOut(report, input),
+    );
     if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
     const actor = await this.actorIssuer.issue(context);
     const receiptId = randomUUID();
@@ -1578,7 +1625,11 @@ export class PostgresModuleRuntimeInterpreter
         reportId: report.revision.reportId,
         revisionId: report.revision.revisionId,
         measures: report.revision.body.measures.map((m) => m.measureId),
-        parameterDigest: reportHash(input.parameters),
+        parameterDigest: reportHash(
+          input.voidPapers
+            ? [input.parameters, input.voidPapers]
+            : input.parameters,
+        ),
         horizon: snapshot.horizon,
         format: 'csv',
         facts: snapshot.facts,

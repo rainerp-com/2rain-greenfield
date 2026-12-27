@@ -608,6 +608,7 @@ export const reachabilityProducers = [
     'test/unit/lock-order.test.ts',
     'test/unit/when-then-design.test.ts',
     'test/unit/line-move.test.ts',
+    'test/unit/report-offers-saved.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

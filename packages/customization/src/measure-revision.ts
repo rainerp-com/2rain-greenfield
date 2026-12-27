@@ -15,7 +15,9 @@ import {
 } from '../../canonical-model/src/declared-report-v2.js';
 import {
   declaredListSurface,
+  offeredWords,
   predecessorOf,
+  savedBindingProblem,
   type ReportTarget,
 } from './report-revision.js';
 
@@ -92,7 +94,7 @@ export function draftMeasure(
     : previous?.revision.body;
   if (!body || typeof body === 'string')
     throw new Error(
-      'Choose a reportable operand: ' + (body ?? 'no measure definition'),
+      body ? offeredWords(target, body) : 'Choose what the measure adds up.',
     );
   return AddMeasureRevisionSchema.parse({
     kind: 'addMeasureRevision',
@@ -112,6 +114,7 @@ export function applyMeasureRevision(
   def: ReportCatalogSource & { surfaces: Record<string, unknown>[] },
   patch: MeasurePatch,
   identityOnly: boolean,
+  finished: () => ReportCatalogSource = () => def,
 ): string | null {
   const namespace = patch.body.source.entityId.split(':')[0]!;
   if (!patch.measureId.startsWith(namespace + ':measure.custom_'))
@@ -138,7 +141,9 @@ export function applyMeasureRevision(
   if (reportDigestV2(patch.body) !== patch.contractDigest)
     return patch.measureId;
   if (patch.status !== 'retired' && !identityOnly) {
-    const invalid = reportBindingProblemV2(def, patch.body);
+    const invalid = savedBindingProblem(def, finished, (source) =>
+      reportBindingProblemV2(source, patch.body),
+    );
     if (invalid) return invalid;
   }
   const owner =

@@ -2033,7 +2033,7 @@ export async function runBuildCase(
                   r.revision.body.dimensions.some(
                     (d) =>
                       d.kind === 'link' &&
-                      localOf(d.via[0]) === expect.groupLink,
+                      localOf(d.via.at(-1)!) === expect.groupLink,
                   )) &&
                 expect.operators.every((o) =>
                   operators(r.revision.body).includes(o),
