@@ -27,6 +27,7 @@ import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
+import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
@@ -367,6 +368,7 @@ export interface ComposedApplicationRuntime {
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
+  readonly companyMoves: CompanyMoveGateway;
   readonly linkChanges: LinkChangeGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
@@ -701,6 +703,7 @@ export async function createComposedApplicationRuntime(
       fileImports,
       pressTold,
       recordMerges,
+      companyMoves,
       linkChanges,
       engines,
       stepButtons,
@@ -770,6 +773,7 @@ export async function createComposedApplicationRuntime(
       fileImport: fileImports(randomBytes(32)),
       pressTold,
       recordMerges,
+      companyMoves,
       linkChanges,
       engines,
       stepButtons,

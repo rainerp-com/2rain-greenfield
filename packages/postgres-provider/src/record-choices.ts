@@ -1,0 +1,115 @@
+import {
+  requireSharedListResult,
+  SHARED_LIST_QUERY_VERSION,
+} from '../../runtime/src/list-behavior/index.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
+import {
+  readRecordLabels,
+  recordLabel,
+  recordLabelFields,
+} from './record-labels.js';
+
+interface ListQuery {
+  readonly queryId: string;
+  readonly queryType: string;
+  readonly lifecycle: string;
+  readonly sourceEntityId: string;
+  readonly readModel?: unknown;
+  readonly maximumResultCount: number;
+  readonly selections?: readonly { readonly fieldId: string }[];
+  readonly legalEntityScope?: {
+    readonly cardinality: string;
+    readonly operand: { readonly parameterId: string };
+  };
+}
+
+/**
+ * INTERCO-STOCK-1: the records of any type a person may choose from, by the
+ * name every review gives them (`record-labels.ts`): what the typed words
+ * find in the type's own list, read as this person, and beside them the ones
+ * that were chosen already, which a search never loses. A person who may not
+ * list the type is offered nothing.
+ */
+export async function recordChoices(
+  queryGateway: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  entityId: string,
+  searches: readonly string[],
+  chosen: readonly string[],
+  /** For a type whose records belong to companies: the one they are of. */
+  company: string | null = null,
+  most = 50,
+): Promise<readonly { readonly id: string; readonly label: string }[]> {
+  const fields = recordLabelFields(view, entityId);
+  const name = fields.title ?? fields.code;
+  const [, local] = entityId.split(':entity.');
+  const lists = (
+    view.projections.query.payload as unknown as {
+      readonly queries: readonly ListQuery[];
+    }
+  ).queries.filter(
+    (one) =>
+      one.queryType === 'list' &&
+      one.lifecycle === 'active' &&
+      one.sourceEntityId === entityId &&
+      one.readModel === undefined &&
+      one.selections?.some(({ fieldId }) => fieldId === name),
+  );
+  // The type's own list, where it has several.
+  const list =
+    lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
+    lists[0];
+  const found = new Map<string, string>();
+  const scope = list?.legalEntityScope;
+  // A list that needs a company offers nothing until there is one.
+  if (list && name && (!scope || company))
+    for (const search of searches.length ? new Set(searches) : [''])
+      try {
+        const { records } = requireSharedListResult(
+          await queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: list.queryId,
+            arguments: {
+              includeArchived: false,
+              ...(scope && {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company],
+              }),
+              list: {
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                cursor: null,
+                pageSize: Math.min(most, list.maximumResultCount),
+                search: search.trim().slice(0, 64),
+                matchMode: 'substring',
+                sort: [{ fieldId: name, direction: 'ascending' }],
+                relationLabels: [],
+              },
+            },
+          }),
+        );
+        for (const record of records)
+          if (!record.archived)
+            found.set(record.recordId, recordLabel(record, fields));
+      } catch (error) {
+        if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+      }
+  const lost = [...new Set(chosen)].filter((id) => id && !found.has(id));
+  if (lost.length)
+    for (const [id, label] of await readRecordLabels(
+      queryGateway,
+      view,
+      entityId,
+      lost,
+      '',
+      true,
+    ))
+      found.set(id, label);
+  return [...found]
+    .map(([id, label]) => ({ id, label }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'en'));
+}

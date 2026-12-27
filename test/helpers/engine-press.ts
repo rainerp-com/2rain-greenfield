@@ -35,7 +35,7 @@ const decoded = (value: string) =>
 /** What the form of that mark would send; empty where there is none. */
 export const engineForm = (
   html: string,
-  mark: 'ask' | 'review' | 'go-on',
+  mark: 'ask' | 'review' | 'go-on' | 'same-yes',
 ): Record<string, string> => {
   const form = new RegExp(
     `<form method="post" data-step-${mark}[^>]*>.*?</form>`,

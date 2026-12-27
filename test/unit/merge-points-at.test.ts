@@ -57,6 +57,9 @@ const ASKED: Answers = {
     billing_charge_sets billing_service_coverage`),
   'stock and its cost, which moves with the part: `readMergeStock`': words(`
     inventory_cost_components inventory_movement_facts`),
+  'goods that went to another own company: both documents are posted, and taking them back is refused in words once the part is merged away':
+    words(`
+    stock_company_moves`),
   'the expiry date of a lot, its switch and a yes to take it: an item followed by lot is never merged away, with nothing on hand either (`trackedItems`)':
     words(`
     stock_expired_taken stock_expired_yes stock_lot_dates stock_lot_rules

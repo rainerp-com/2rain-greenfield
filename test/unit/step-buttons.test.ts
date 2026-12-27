@@ -339,7 +339,14 @@ for (const entry of entries)
     const press = pressOf(option, revision);
     const view = viewOf(after);
     const did: string[] = [];
-    const engine = engineOf(entry, did);
+    const engine = engineOf(entry, did, {
+      ...(entry.button.keys === 'derived' && {
+        did: () => Promise.resolve(null),
+      }),
+      ...(entry.button.company && {
+        companies: () => Promise.resolve([COMPANY]),
+      }),
+    });
 
     const denied = gatewayOf(engine, { eligible: () => false });
     const elsewhere = gatewayOf({

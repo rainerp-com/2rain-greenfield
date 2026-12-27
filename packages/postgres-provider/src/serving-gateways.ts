@@ -70,6 +70,8 @@ import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
+import { companyMoveEngines } from './company-move-step.js';
+import { createCompanyMoveGateway } from './company-moves.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import {
   createStepButtonGateway,
@@ -907,6 +909,22 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
+  // INTERCO-STOCK-1: goods go from one of your own companies to another.
+  const companyMoves = createCompanyMoveGateway({
+    pool: runtimePool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    storage: async (releaseId) => {
+      const serving = await servingFor(releaseId);
+      return {
+        target: serving.storageTarget,
+        contentHash: serving.storageTargetHash,
+      };
+    },
+    actorIssuer,
+    approvalPool: options.approvalPool,
+  });
   // LINK-SET-LATER S3: a link of a saved record goes to another one.
   const linkChanges = createLinkChangeGateway({
     pool: runtimePool,
@@ -931,6 +949,7 @@ export function composeServingGateways(
       policy,
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
+    ...companyMoveEngines({ moves: companyMoves, queryGateway }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,
@@ -952,6 +971,7 @@ export function composeServingGateways(
     fileImports,
     pressTold,
     recordMerges,
+    companyMoves,
     linkChanges,
     engines,
     stepButtons,

@@ -18,6 +18,10 @@ import {
   stockCostSentence,
 } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
+import {
+  companyMoveSentence,
+  NO_NAMES,
+} from '../../../packages/postgres-provider/src/company-move-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
@@ -80,6 +84,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
+    companyMove: 'changed',
     booking:
       'endpointChanged requestKeyConflict setRevisionChanged sourceConflict stalePolicy staleRelease',
     communication: 'recordChanged staleRelease',
@@ -198,6 +203,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   check: {
     ai_employee: 'historyImmutable',
+    companyMove: 'half tried',
     address: 'configureNeedsDecisionProof requiresReadCommitted',
     analysis:
       'badSettlement badSwitch hostConfiguration missingCounter requiresReadCommitted',
@@ -1673,6 +1679,13 @@ function elsewhere(error: Error): string | null {
         timeClockSentence(message, { name: null }),
         timeClockSentence('timeClock.', { name: null }),
       );
+    case 'companyMove': {
+      const said = known(
+        companyMoveSentence(message, NO_NAMES) ?? '',
+        companyMoveSentence('companyMove.unlisted', NO_NAMES)!,
+      );
+      return said && `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+    }
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':

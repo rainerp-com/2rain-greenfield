@@ -15646,7 +15646,12 @@ async function submitStepButton(
   await loadShellMenu(view, gateways);
   const { title, html, status } = stepPage(answer, asked, {
     url: url.pathname + url.search,
-    link: mergeRecordLink(view, selection.surfaces, company),
+    link: (entityId, recordId, own) =>
+      mergeRecordLink(
+        view,
+        selection.surfaces,
+        own ?? company,
+      )(entityId, recordId),
     // A form keeps its key until it has done its work, so that it is never done
     // twice; the button on a page starts another one.
     requestKey: UUID_PATTERN.test(asked.yes.requestKey)

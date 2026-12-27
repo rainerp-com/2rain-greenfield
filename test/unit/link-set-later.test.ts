@@ -217,6 +217,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
+    // INTERCO-STOCK-1: for the one move whose goods, cost and two entries were
+    // shown, spent at the person's own yes.
+    'packages/postgres-provider/src/company-moves.ts',
     // IMPORT-FILE-1: "Take this import back" archives each record of one file
     // by its own Archive, at the person's press and under their own right.
     'packages/postgres-provider/src/file-import-return.ts',
