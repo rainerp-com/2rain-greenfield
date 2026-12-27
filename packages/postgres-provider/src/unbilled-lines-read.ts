@@ -3,7 +3,7 @@ import {
   differenceOwed,
   withPercent,
 } from '../../canonical-model/src/bill-rules.js';
-import { standingOf } from './bill-rules-read.js';
+import { needsNoItem, standingOf } from './bill-rules-read.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -568,19 +568,25 @@ const withoutItem = (
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
+  source: { readonly entityId: string; readonly recordId: string },
   lineEntityId: string,
-  recordId: string,
 ) =>
-  withModuleRuntimeRole(client, () =>
-    linesWithoutItem(
+  withModuleRuntimeRole(client, async () => {
+    const found = await linesWithoutItem(
       client,
       storage,
       view.projections.operation.payload,
       lineEntityId,
       company,
-      recordId,
-    ),
-  );
+      source.recordId,
+    );
+    if (!found.length) return found;
+    const { lines } = await standingOf(
+      { client, storage, view, company },
+      source,
+    );
+    return found.filter(({ id }) => !needsNoItem(lines.get(id)));
+  });
 
 /** Their amount at the prices this person may read. */
 function openTaken(
@@ -832,7 +838,14 @@ export function unbilledLinesRead(
           return { status: 'withheld' };
         const unchosen = (
           await reading(view, (client, storage) =>
-            withoutItem(client, view, storage, company, lineEntityId, recordId),
+            withoutItem(
+              client,
+              view,
+              storage,
+              company,
+              { entityId: sourceEntityId, recordId },
+              lineEntityId,
+            ),
           )
         ).map(lineWithoutItemName);
         if (!unchosen.length) return left;
@@ -1007,8 +1020,8 @@ export function unbilledLinesRead(
                   view,
                   storage,
                   company,
+                  source,
                   lineEntityId,
-                  recordId,
                 ),
               )
             : []

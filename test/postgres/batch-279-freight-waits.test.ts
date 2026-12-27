@@ -102,6 +102,38 @@ test('BATCH-279: freight waits for the return, not for the end of the rent', asy
   assert.deepEqual(await amounts(w, before), [['180.00', '60.00']]);
 });
 
+test('BATCH-279: an agreed total covers a rent that stopped', async () => {
+  const w = await world();
+  const before = await known(w);
+  const hire = await w.out(
+    'Agreed',
+    await w.unit('Pump agreed', null),
+    5,
+    5,
+    'CAD',
+    undefined,
+    '09:00',
+    {},
+    withExtras(w, [
+      ['The whole hire', '200', 'agreed_total'],
+      ['Freight on top', '60', 'freight_on_top'],
+    ]),
+  );
+  const booked = await w.booking(hire);
+  await w.press(hire, 'collected', {
+    bookingId: booked.id,
+    bookingRevision: booked.revision,
+    pauseReason: 'collected',
+    reason: 'Told by phone',
+    effectiveAt: await w.instant(at(-3)),
+  });
+  await billExtras(w, hire);
+  assert.deepEqual(await amounts(w, before), [['200.00']]);
+  await w.moveUnit(hire, 'return', await w.instant(at(-1, '08:00')));
+  await press(w, CLOSE, hire);
+  assert.deepEqual(await amounts(w, before), [['200.00', '60.00']]);
+});
+
 test('BATCH-279: a line waits for the job that was linked last', async () => {
   const w = await world();
   const before = await known(w);
