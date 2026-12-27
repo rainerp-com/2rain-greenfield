@@ -256,7 +256,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ? (exists(@.perLinked) || exists(@.share) || exists(@.mark) || exists(@.moments)
         || @.kind == "unusedTime" || @.kind == "correctedTime"
         || @.kind == "ready" || @.kind == "takeBack" || @.kind == "condition"
-        || @.kind == "moveLines")')
+        || @.kind == "moveLines" || @.kind == "rules")')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
       ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates)
         || exists(@.asks) || exists(@.placeChanges) || exists(@.losses) || exists(@.byKind) || exists(@.moments))')

@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: permissions, company separation, money read; one migration (0364), reads only. "Shop" is only an example: the company names its own kind (shop, department, depot). Design read by `claude/review-ONE-SHOP-ROLE-1` (7094872ce, on 0ac578143): the approach stays, three points, all built (below).
+Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: permissions, company separation, money read; one migration (0365), reads only. "Shop" is only an example: the company names its own kind (shop, department, depot). Design read by `claude/review-ONE-SHOP-ROLE-1` (7094872ce, on 0ac578143): the approach stays, three points, all built (below).
 
 ## For the orchestrator to confirm
 - **Wages.** The brief says such a person never sees pay accounts. The sum of the wages marked for their shop IS in its costs, or the result would be wrong; one journal is one sum (4,500.00, never 2,400.00 and 2,100.00). Booked in a journal for each person, or with one employee, a pay is seen. The words of the tick say so.
@@ -22,7 +22,7 @@ Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: per
 - None, two, or one out of use: no figure, and a sentence. Who holds any right to change or add to the list in this company is shown none: they could name themselves everywhere.
 
 ## How
-| Function (0364) | |
+| Function (0365) | |
 |---|---|
 | `ledger_own_result` | right, release, policy, company; then the one record, or why none |
 | `ledger_own_results`, `_page`, `_entries` | what a person may open; the one column; one row for each entry, their lines added up |
@@ -36,10 +36,10 @@ Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: per
 
 ## Tests
 `own-result` 14 (amounts, entries, database, moved, two companies, wages, renamed, archived, who may change the list, costs, tick off, sign-in), `-doors` 4 (the bookkeeper walks 130 addresses over the wire and meets every foreign figure; the same addresses with the person's session tell none; the assistant neither), `-goods` 3, unit `own-result-customize` 7, `result-report-speed` with the own page.
-**Changed:** `role-choices-role` (this box is absent there and is refused with `roleChoices` alone), `line-host` (reader 268), `result-report-speed` (entry IDs of a real shape: before, the page hid them and measured nothing). None weakened.
+**Changed:** `role-choices-role` (this box is absent there and is refused with `roleChoices` alone), `line-host` (reader 269), `result-report-speed` (entry IDs of a real shape: before, the page hid them and measured nothing). None weakened.
 
 ## Controls
-`test/evidence/ONE-SHOP-ROLE-1.expected-red.json`, twelve; eleven were red for their declared reason and restored, `own-result-billed-by-still-asks` came with the review's cure (accepted at cd2cf04f3) and is shown red at the join, with `link-later-asks-by-its-own-uses`. Twelve older ones follow the two functions to 0364 with their text unchanged. Run red and restored: `role-choices-all-rights-take-none`, `role-choices-wait-in-sql`, `kc1-open-in-sign-in`. NOT run red here, for the orchestrator: `aba-closed-database`, `batch-268-price-kind-open-in-sql`, `b272-income-months-open-in-sql`, `clock-fix-credit-waits-in-sql`, `link-days-closed-in-sql`, `prepaid-open-in-sql`, `rc-closed-in-sql`, `su-closed-in-sql`, `sg275-ready-list-open-in-sql`.
+`test/evidence/ONE-SHOP-ROLE-1.expected-red.json`, twelve; eleven were red for their declared reason and restored, `own-result-billed-by-still-asks` came with the review's cure (accepted at cd2cf04f3) and is shown red at the join, with `link-later-asks-by-its-own-uses`. Twelve older ones follow the two functions to 0365 with their text unchanged. Run red and restored: `role-choices-all-rights-take-none`, `role-choices-wait-in-sql`, `kc1-open-in-sign-in`. NOT run red here, for the orchestrator: `aba-closed-database`, `batch-268-price-kind-open-in-sql`, `b272-income-months-open-in-sql`, `clock-fix-credit-waits-in-sql`, `link-days-closed-in-sql`, `prepaid-open-in-sql`, `rc-closed-in-sql`, `su-closed-in-sql`, `sg275-ready-list-open-in-sql`.
 
 ## Gates
 Sandbox, Node 22.22.2, PostgreSQL 16.
@@ -56,7 +56,7 @@ Sandbox, Node 22.22.2, PostgreSQL 16.
 - A release with such a link pays one more read on each page.
 
 ## Join
-- Numbers since batch 280: migration 0364, reader 268. The schema picture and the fresh-tenant picture again (the second was not made here).
+- Numbers since batch 280: migration 0365, reader 269. The schema picture and the fresh-tenant picture again (the second was not made here).
 - **ROLE-PDF-1** restates `staff_choice_grants` and `staff_part_waits` too, without a conflict: ONE last text with both ticks and both names; test a role with both and with each. Keep both lines in `ROLE_CHOICES`, its order and words, `roleTicks`, `staff-role-draft.ts`.
 - **LINK-SET-LATER-S3:** its operation that changes the link must be among `personWriters`. **SOLE-GIVER-1:** nothing shared.
 

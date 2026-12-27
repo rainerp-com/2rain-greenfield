@@ -6,6 +6,7 @@ export {
   type EditableChargeChoice,
 } from './editable-charge.js';
 export * from './linked-document-draft.js';
+export * from './bill-rules-draft.js';
 export * from './stocked-booking-draft.js';
 export * from './booked-record-draft.js';
 export * from './record-additions.js';

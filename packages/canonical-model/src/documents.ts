@@ -7,7 +7,7 @@ export const CUSTOMER_UPLOAD_SURFACE_READER = 86;
 // LINK-DAYS-1: a link that asks for a yes or no and stays open for days.
 export const CUSTOMER_LINK_DAYS_SURFACE_READER = 220;
 // READ-LINK-90-1: a link that stays readable for days, its answer apart.
-export const CUSTOMER_LINK_READ_SURFACE_READER = 259;
+export const CUSTOMER_LINK_READ_SURFACE_READER = 260;
 /** What a link to look at, or to answer, may stay readable at most, in days. */
 export const CUSTOMER_LINK_READ_DAYS = 90;
 /** What every customer link may last at most, in hours. */

@@ -36,7 +36,7 @@ export type RoleChoice = (typeof ROLE_CHOICES)[number];
 /** An older runtime would drop the ticks from the roles it shows and reviews. */
 export const ROLE_CHOICES_OPERATION_READER = 226;
 /** ROLE-PDF-1: nor would one below this rung know the tick for papers. */
-export const ROLE_PAPERS_OPERATION_READER = 267;
+export const ROLE_PAPERS_OPERATION_READER = 268;
 
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */

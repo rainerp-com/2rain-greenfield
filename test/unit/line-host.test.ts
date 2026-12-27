@@ -100,11 +100,13 @@ import {
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
 } from '../../packages/canonical-model/src/document-generation.js';
 import {
   LINKED_STEP_PRESS_OPERATION_READER,
+  LINKED_STEP_BILL_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
 } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
@@ -396,6 +398,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LINES-MOVE-1, in the family of pages.
     LINE_MOVE_SURFACE_READER,
     START_PLACES_OPERATION_READER,
+    // STAGE-BILLS-1, in the family of pages.
+    DOCGEN_RULES_SURFACE_READER,
     BOOKING_KIND_OPERATION_READER,
     // LINK-SET-LATER S3, in the family of operations.
     LINK_LATER_OPERATION_READER,
@@ -413,6 +417,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_RESULT_OPERATION_READER,
     // READ-LINK-90-1.
     CUSTOMER_LINK_READ_SURFACE_READER,
+    // STAGE-BILLS-1, in the family of operations.
+    LINKED_STEP_BILL_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

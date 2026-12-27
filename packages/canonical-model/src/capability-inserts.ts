@@ -274,7 +274,7 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     // ONE-SHOP-ROLE-1: names what a right may read; nothing runs under it.
     'northstar.ledger:capability.own_result': one(
       'none',
-      'the result of one’s own shop is only read (0364)',
+      'the result of one’s own shop is only read (0365)',
       'none',
     ),
     'northstar.ledger:capability.ledger_account_put': one(

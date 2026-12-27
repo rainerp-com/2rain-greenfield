@@ -288,8 +288,8 @@
       "name": "lf-words-not-billed",
       "claim": "A line without its item is on no bill, though a price was typed on it.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "            !read.unchosen.has(line.record_id)\n          )\n            pending",
-      "replacement": "            read.unchosen.size >= 0\n          )\n            pending",
+      "original": "          else if (!read.unchosen.has(line.record_id)) pending.push({ line });\n",
+      "replacement": "          else pending.push({ line });\n",
       "test": {
         "files": ["test/postgres/lines-follow-item.test.ts"]
       },
@@ -397,7 +397,7 @@
     {
       "name": "lf-closed-for-staff",
       "claim": "A signed-in owner cannot choose that held and taken stock follow a changed line before that has had its own review; the database closes it as the worker does.",
-      "file": "db/migrations/0361_lines_follow.sql",
+      "file": "db/migrations/0362_stage_bills.sql",
       "original": "      ('extendLifecycle','$.**.linesFollow'),\n",
       "replacement": "",
       "test": {

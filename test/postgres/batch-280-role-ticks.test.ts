@@ -114,11 +114,19 @@ test('two ticks, each with a yes of its own', async (t) => {
           [],
           false,
         ],
-        // LINES-MOVE-1 and BOOKING-MOMENTS keep their rows.
+        // LINES-MOVE-1, STAGE-BILLS-1 and RENT-STOPS-1 keep their rows.
         [
           set({
             kind: 'declareDocumentGeneration',
             steps: [{ kind: 'moveLines' }],
+          }),
+          ['roleChoices', 'ownResult', 'rolePapers'],
+          true,
+        ],
+        [
+          set({
+            kind: 'declareDocumentGeneration',
+            steps: [{ kind: 'rules' }],
           }),
           ['roleChoices', 'ownResult', 'rolePapers'],
           true,

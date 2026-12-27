@@ -5,7 +5,7 @@
     {
       "name": "sole-giver-nobody-else",
       "claim": "Nobody gives a role to themself while a second person of the company can give rights.",
-      "file": "db/migrations/0366_sole_giver.sql",
+      "file": "db/migrations/0367_sole_giver.sql",
       "original": "  IF EXISTS (SELECT FROM north_star_internal.staff_role_givers(t,e,p,company)) THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "sole-giver-second-person-waited-for",
       "claim": "A second person let in at the moment the decision is applied is waited for and counted.",
-      "file": "db/migrations/0366_sole_giver.sql",
+      "file": "db/migrations/0367_sole_giver.sql",
       "original": "AND a.principal_id IS DISTINCT FROM p ORDER BY a.principal_id FOR SHARE;",
       "replacement": "AND a.principal_id IS DISTINCT FROM p ORDER BY a.principal_id;",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "sole-giver-only-this-right",
       "claim": "A role that holds the right to correct time and anything else cannot be self-given.",
-      "file": "db/migrations/0366_sole_giver.sql",
+      "file": "db/migrations/0367_sole_giver.sql",
       "original": "    OR EXISTS (SELECT FROM jsonb_array_elements(role.grants) g WHERE NOT allowed @> jsonb_build_array(g)) THEN",
       "replacement": "    OR false THEN",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "sole-giver-right-opens-nothing-else",
       "claim": "A right that also opens another action does not count as Correct time.",
-      "file": "db/migrations/0366_sole_giver.sql",
+      "file": "db/migrations/0367_sole_giver.sql",
       "original": "AND o #>> '{timeClock,operation}' IS DISTINCT FROM 'correct')",
       "replacement": "AND false)",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "sole-giver-no-role-replaced",
       "claim": "Giving oneself this role never takes the place of another role of the person.",
-      "file": "db/migrations/0366_sole_giver.sql",
+      "file": "db/migrations/0367_sole_giver.sql",
       "original": "       AND NOT allowed @> jsonb_build_array(jsonb_build_array(g.permission_id,g.resource_id))) THEN",
       "replacement": "       AND false) THEN",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "sole-giver-history-per-company",
       "claim": "Who gave themself a role is read only by a person who may give roles in that company.",
-      "file": "db/migrations/0366_sole_giver.sql",
+      "file": "db/migrations/0367_sole_giver.sql",
       "original": "(m.tenant_id,m.environment_id,m.principal_id,m.legal_entity_id)=(t,e,actor,p.company_id)",
       "replacement": "(m.tenant_id,m.environment_id,m.principal_id)=(t,e,actor)",
       "test": {

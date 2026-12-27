@@ -5,7 +5,7 @@
     {
       "name": "own-result-one-only",
       "claim": "The page and the entries hold the lines of the shop that names the person and of no other. Without it a manager reads what other shops earn, as if it were theirs.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": " AND m->>'dimensionId'=wanted AND m->>'recordId'=own::text",
       "replacement": " AND m->>'dimensionId'=wanted",
       "test": {
@@ -52,7 +52,7 @@
     {
       "name": "own-result-needs-the-right",
       "claim": "The database asks for the right itself, in the company the read is about: a tick taken off, or held in another company, opens nothing.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": "'northstar.ledger:capability.own_result') IS NOT TRUE",
       "replacement": "'northstar.ledger:capability.own_result') IS NULL",
       "test": {
@@ -74,7 +74,7 @@
     {
       "name": "own-result-of-this-company",
       "claim": "Only a shop of the company the read is about can be the person's own there.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": "ELSE format('AND %I=$4',list#>>'{legalEntity,column}') END) INTO ids USING",
       "replacement": "ELSE '' END) INTO ids USING",
       "test": {
@@ -96,7 +96,7 @@
     {
       "name": "own-result-not-by-naming-oneself",
       "claim": "Who may change the list, and so could name themselves on every shop, is shown none as their own.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": "    RETURN answer||'{\"state\":\"decides\"}'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "own-result-two-are-none",
       "claim": "Where two shops name one person, neither is shown and they are not added.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": "  IF cardinality(ids)>1 THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -130,7 +130,7 @@
     {
       "name": "own-result-cost-withheld",
       "claim": "What items cost is withheld from the page of a person who may not read it, and the total and the result with it.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": "bool_or(l.goods) AND NOT costs AS kept",
       "replacement": "false AS kept",
       "test": {
@@ -147,7 +147,7 @@
     {
       "name": "own-result-cost-withheld-in-entries",
       "claim": "Nor do the entries behind such an amount tell it, also by an address typed by hand.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": "CASE WHEN h.goods AND NOT coalesce(",
       "replacement": "CASE WHEN false AND NOT coalesce(",
       "test": {
@@ -164,7 +164,7 @@
     {
       "name": "own-result-goods-by-their-door",
       "claim": "Goods are known by the door that booked them, whatever account the company put them on.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": "(l.stock OR a.kind_role_id IN",
       "replacement": "(a.kind_role_id IN",
       "test": {
@@ -198,7 +198,7 @@
     {
       "name": "own-result-no-persons-pay",
       "claim": "Several lines of one entry are told as one sum. Line by line, the wages of a month in one journal tell what each person is paid.",
-      "file": "db/migrations/0364_own_result.sql",
+      "file": "db/migrations/0365_own_result.sql",
       "original": "GROUP BY 1,2,3,4,5,6,7,8,9\n",
       "replacement": "GROUP BY 1,2,3,4,5,6,7,8,9,l.line_number\n",
       "test": {
@@ -215,7 +215,7 @@
     {
       "name": "own-result-its-own-yes",
       "claim": "Where people sign in the database waits for a yes to exactly this, also when the other boxes and the kind are open.",
-      "file": "db/migrations/0365_read_links.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "original": "jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"ownResult\")')",
       "replacement": "false",
       "test": {

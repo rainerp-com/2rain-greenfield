@@ -5,7 +5,7 @@
     {
       "name": "jr1-tick-taken-away",
       "claim": "A journal whose tick was taken away is not prepared any more.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "IF NOT FOUND OR NOT last.prepares THEN",
       "replacement": "IF NOT FOUND THEN",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "jr1-other-figures",
       "claim": "A yes counts for the figures it was given for: changed ones need a new one.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "THEN RETURN 'changed'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "jr1-right-lost",
       "claim": "Nothing is prepared for a person who may not make the draft any more.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "    THEN RETURN 'right'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "jr1-only-this-draft",
       "claim": "The run writes its draft and that draft's lines and nothing else, whatever the signed list says.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "NEW.action_id IN (i.step, d.line_step)",
       "replacement": "true",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "jr1-nothing-without-a-month",
       "claim": "The run writes no journal draft before the database gave it a month.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "d.item_id IS NOT NULL AND NEW",
       "replacement": "NEW",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "jr1-other-company",
       "claim": "A run asks and gets nothing in another company, also when its owner may read there.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "      WHERE a.company_id = company AND (x->>'permission'",
       "replacement": "      WHERE (x->>'permission'",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "jr1-account-not-active",
       "claim": "No draft is made on an account that is not active any more, by a press or by the run.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "  IF FOUND THEN RAISE EXCEPTION 'ledger.repeatAccount: %', left(stuck",
       "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.repeatAccount: %', left(stuck",
       "test": {
@@ -129,7 +129,7 @@
     {
       "name": "jr1-sums-differ",
       "claim": "No draft is made whose debit and credit are not the same.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "l) IS DISTINCT FROM 0 THEN RAISE",
       "replacement": "l) IS NULL THEN RAISE",
       "test": {
@@ -146,7 +146,7 @@
     {
       "name": "jr1-before-the-yes",
       "claim": "A yes counts from the month it is given in: the database gives a run no earlier one.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "IF for_month < yes.from_month THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -163,7 +163,7 @@
     {
       "name": "jr1-only-lists",
       "claim": "While it only lists, the run writes nothing.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "      THEN RAISE EXCEPTION 'standing.onlyLists'; END IF;",
       "replacement": "      THEN NULL; END IF;",
       "test": {
@@ -180,7 +180,7 @@
     {
       "name": "jr1-line-on-other-draft",
       "claim": "A line of the run stands on the draft it took and on no other.",
-      "file": "db/migrations/0362_journal_prepared.sql",
+      "file": "db/migrations/0363_journal_prepared.sql",
       "original": "'SELECT %I = $4 FROM",
       "replacement": "'SELECT %I = $4 OR true FROM",
       "test": {

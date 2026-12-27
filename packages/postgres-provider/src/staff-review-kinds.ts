@@ -250,6 +250,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=condition',
       // LINES-MOVE-1: lines, their hours and held stock on another record.
       'kind=moveLines',
+      // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
+      'kind=rules',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     addValidation: ['whenThen'],
@@ -349,9 +351,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
- * and ROLE-PDF-1 (migration 0363), one of those ticks, with a yes of its own:
+ * and ROLE-PDF-1 (migration 0364), one of those ticks, with a yes of its own:
  *   rolePapers     a role makes and opens papers of records it reads whole
- * and ONE-SHOP-ROLE-1, rights (migration 0364), beside the two above it stands on:
+ * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
  *   ownResult      that tick for the result of one's own shop, and the link of
  *                  the list that says whose it is
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
@@ -472,6 +474,8 @@ const onNoForm = (change: unknown): boolean => {
             'kind=condition',
             // LINES-MOVE-1: lines on another record.
             'kind=moveLines',
+            // STAGE-BILLS-1: what the lines of a bill button are.
+            'kind=rules',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

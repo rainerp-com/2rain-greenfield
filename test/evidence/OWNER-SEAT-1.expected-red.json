@@ -5,7 +5,7 @@
     {
       "name": "owner-self-assign-refusal",
       "claim": "A seated, licensed owner can never assign a company role to themself (wider grant).",
-      "file": "db/migrations/0366_sole_giver.sql",
+      "file": "db/migrations/0367_sole_giver.sql",
       "original": "    allowed := north_star_internal.staff_self_grant_check(t,e,p,company,ids[2]); END IF;",
       "replacement": "    allowed := true; END IF;",
       "test": {

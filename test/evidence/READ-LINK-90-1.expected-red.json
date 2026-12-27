@@ -5,7 +5,7 @@
     {
       "name": "read-link-answer-after-its-time",
       "claim": "After the time to answer nothing can be accepted, also not when the page was opened before.",
-      "file": "db/migrations/0365_read_links.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "original": "coalesce(at<g.answers_until,false)",
       "replacement": "true",
       "test": {
@@ -28,7 +28,7 @@
     {
       "name": "read-link-overtaken-answer",
       "claim": "A paper that was overtaken by a newer one is still read, and never answered.",
-      "file": "db/migrations/0365_read_links.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "original": "  SELECT g.overtaken_at IS NULL AND (",
       "replacement": "  SELECT (",
       "test": {
@@ -51,7 +51,7 @@
     {
       "name": "read-link-closed-in-sql",
       "claim": "The real sign-in keeps the days to read closed in the database.",
-      "file": "db/migrations/0365_read_links.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "original": " || exists(@.readableDays)",
       "replacement": "",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "read-link-line-gone-not-sent-anew",
       "claim": "Only a link that is already sent may show a paper whose line is gone: it cannot be sent anew.",
-      "file": "db/migrations/0365_read_links.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "original": "CASE WHEN g.grant_id IS NULL OR g.readable_days IS NULL THEN source",
       "replacement": "CASE WHEN false THEN source",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "read-link-field-still-asks-its-right",
       "claim": "A readable paper asks, at every opening, for the right to show each of its fields to customers.",
-      "file": "db/migrations/0365_read_links.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "original": "      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId'))",
       "replacement": "      WHERE false)",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "read-link-count-asks-the-right",
       "claim": "How many links have to be sent again is told only to who may send them.",
-      "file": "db/migrations/0365_read_links.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "original": "\n      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')\n$$;",
       "replacement": "\n$$;",
       "test": {

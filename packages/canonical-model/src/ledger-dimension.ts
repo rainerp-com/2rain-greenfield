@@ -16,7 +16,7 @@ export const GOODS_MARK_OPERATION_READER = 241;
  * ONE-SHOP-ROLE-1: a kind whose records name their person, or a role that may
  * read the result of its own one. A runtime below this rung knows neither.
  */
-export const OWN_RESULT_OPERATION_READER = 268;
+export const OWN_RESULT_OPERATION_READER = 269;
 
 type Rows = readonly Readonly<Record<string, unknown>>[];
 const rowsOf = (definition: unknown, key: string): Rows => {

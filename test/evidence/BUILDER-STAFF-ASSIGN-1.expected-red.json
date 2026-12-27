@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "staff-assign-owner-eligibility",
-      "file": "db/migrations/0366_sole_giver.sql",
+      "file": "db/migrations/0367_sole_giver.sql",
       "claim": "A staff owner without a release approver eligibility cannot list or review company role assignments, even with a real passkey session.",
       "original": "allowed := kind='revoke' OR COALESCE((SELECT eligible FROM",
       "replacement": "allowed := true OR COALESCE((SELECT eligible FROM",

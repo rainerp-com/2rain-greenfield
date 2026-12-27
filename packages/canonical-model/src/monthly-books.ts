@@ -365,7 +365,7 @@ export function undoneMonths(
 }
 
 /** Why a month whose day has come cannot be made as it was set up, in the
- * database's own name (0362 refuses the same), or null. */
+ * database's own name (0363 refuses the same), or null. */
 export function repeatTrouble(
   journal: RepeatedJournal,
   inactive: readonly string[],

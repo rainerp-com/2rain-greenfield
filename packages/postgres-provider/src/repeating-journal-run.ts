@@ -5,7 +5,7 @@
  *
  * One item is one month of one journal; its record is the draft to be made. The
  * draft is made by `repeatingJournals.make`, the very press of the page. The run
- * can do nothing else: 0362 holds what it writes to the draft its item took.
+ * can do nothing else: 0363 holds what it writes to the draft its item took.
  */
 import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type { Pool } from 'pg';

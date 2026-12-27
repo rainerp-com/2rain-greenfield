@@ -71,6 +71,11 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
     'whose record is collected, read at each press',
     ALL,
   ),
+  // STAGE-BILLS-1: a line that waits for a linked record waits for the one the
+  // link names when the button is pressed; what is billed by then stays billed.
+  'documentGenerations[].rules.marks.waits[].until.relationId': emit(
+    'what a line waits for, read at each press',
+  ),
   'billingPlans[].bindings.agreedInterval.customerFieldId': emit(
     'whom the rate plan charges, read at each billing',
     ALL,

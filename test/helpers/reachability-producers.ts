@@ -524,6 +524,7 @@ export const reachabilityProducers = [
     'test/unit/company-time.test.ts',
     'test/unit/facts-of-dates-design.test.ts',
     'test/unit/work-plan-times.test.ts',
+    'test/unit/bill-rules-draft.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -607,6 +608,7 @@ export const reachabilityProducers = [
     'test/unit/lock-order.test.ts',
     'test/unit/when-then-design.test.ts',
     'test/unit/line-move.test.ts',
+    'test/unit/bill-rules.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

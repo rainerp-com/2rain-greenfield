@@ -11,7 +11,7 @@ Branch `packet/READ-LINK-90-1` from `packet/BATCH-277` `774fe8f18`. Critical by 
 - **An earlier paper stays readable when you send a corrected one.** The sender reads that before sending, with its last day, and can withdraw it.
 - A typed name with the passkey is enough as a signature: that was already so, and a test now says it. The passkey stays.
 
-## How it works (migration 0365, page reader 259)
+## How it works (migration 0366, page reader 260)
 1. **Two ends.** `expires_at` is the end of reading; `readable_days`, `answers_until` and `overtaken_at` are written by the database from the released design, whatever the caller says. `answers_until` counts back from `expires_at`, so the days the sender reviewed hold. A link without the new value is as before: the columns are empty.
 2. **The answer** is refused where its proof is stored and where it is used up, under the locks of `contact_decide`, whose text is unchanged. A page opened before the end cannot answer after it.
 3. **The frozen paper.** Rows of the record's own lines are no longer looked up for a link that is already sent, so a removed line does not close it. Design, record, every field and its right to be shown are still asked at each opening. Sending, signing and answering still ask for every line.
@@ -31,9 +31,9 @@ Branch `packet/READ-LINK-90-1` from `packet/BATCH-277` `774fe8f18`. Critical by 
 
 ## Controls
 `test/evidence/READ-LINK-90-1.expected-red.json`, 8, each run red as declared and restored here: `read-link-answer-after-its-time`, `-overtaken-answer`, `-line-gone-not-sent-anew`, `-field-still-asks-its-right`, `-count-asks-the-right`, `-closed-in-sql`, `-closed-in-worker`, `-not-for-signing`.
-- Older ones follow their functions to 0365. Run red and restored here: 13 of LINK-DAYS-1 (`-elapsed-hours`, `-other-links-24h`, `-overtaken`, `-dead-like-never`, `-closed-in-sql`, `-closed-in-worker`, `-builder`, `-compiler`, `-answered-kept`, `-session-one-day`, `-one-page`, `-passkey-of-the-day`, `-list-asks-the-right`), `x14-field-disclosure`, `x14-active-predecessor`, `x14-task-address`, `x14-restored-credential`, `paper-names-undisclosed`, `papers-linked-figure-undisclosed`.
+- Older ones follow their functions to 0366. Run red and restored here: 13 of LINK-DAYS-1 (`-elapsed-hours`, `-other-links-24h`, `-overtaken`, `-dead-like-never`, `-closed-in-sql`, `-closed-in-worker`, `-builder`, `-compiler`, `-answered-kept`, `-session-one-day`, `-one-page`, `-passkey-of-the-day`, `-list-asks-the-right`), `x14-field-disclosure`, `x14-active-predecessor`, `x14-task-address`, `x14-restored-credential`, `paper-names-undisclosed`, `papers-linked-figure-undisclosed`.
 - How: four worktrees side by side, one mutated run for each control, with every test it turned red compared with what it declares. The green runs are those under Gates, not one more for each control. The repository's own runner did both for the four that need no database and for `read-link-line-gone-not-sent-anew`; its first runs found three undeclared tests, declared now.
-- **Not run again:** ten entries of `staff_part_waits`, text unchanged, that only name 0365 now: `aba-closed-database`, `batch-268-price-kind-open-in-sql`, `b272-income-months-open-in-sql`, `clock-fix-credit-waits-in-sql`, `kc1-open-in-sign-in`, `prepaid-open-in-sql`, `rc-closed-in-sql`, `role-choices-wait-in-sql`, `su-closed-in-sql`, `sg275-ready-list-open-in-sql`. The validator finds every text (8083 entries).
+- **Not run again:** ten entries of `staff_part_waits`, text unchanged, that only name 0366 now: `aba-closed-database`, `batch-268-price-kind-open-in-sql`, `b272-income-months-open-in-sql`, `clock-fix-credit-waits-in-sql`, `kc1-open-in-sign-in`, `prepaid-open-in-sql`, `rc-closed-in-sql`, `role-choices-wait-in-sql`, `su-closed-in-sql`, `sg275-ready-list-open-in-sql`. The validator finds every text (8083 entries).
 
 ## Gates (cloud sandbox, Node 22.22.2, PostgreSQL 16, the machine's Chromium)
 - New: `read-link` 11 cases and `read-link-clicks` 3 (the company fills in the form, the approver's words, a customer's phone page with a passkey on 1, 3 and 20 June, the published change), 0 failed.

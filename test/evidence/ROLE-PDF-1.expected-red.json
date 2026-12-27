@@ -22,7 +22,7 @@
     },
     {
       "name": "role-papers-database-asks-the-tick",
-      "file": "db/migrations/0363_role_papers.sql",
+      "file": "db/migrations/0364_role_papers.sql",
       "claim": "The database gives a paper, and the name of the company, to who holds the tick for that type, not to everybody who reads the type.",
       "original": "      AND platform.document_granted(scope, replace(entity, ':entity.', ':permission.document_paper_'), entity)\n",
       "replacement": "",
@@ -40,7 +40,7 @@
     },
     {
       "name": "role-papers-company-name-asks-the-tick",
-      "file": "db/migrations/0363_role_papers.sql",
+      "file": "db/migrations/0364_role_papers.sql",
       "claim": "The name of the company is given for the tick alone.",
       "original": "  IF platform.document_fields(scope, entity, 'paper') IS NULL THEN RETURN; END IF;\n",
       "replacement": "",
@@ -58,7 +58,7 @@
     },
     {
       "name": "role-papers-whole-in-the-database",
-      "file": "db/migrations/0363_role_papers.sql",
+      "file": "db/migrations/0364_role_papers.sql",
       "claim": "A paper with parts left out neither is stored nor opens by the tick, whatever the server says.",
       "original": "  IF source IS NULL OR source ? 'leftOut' THEN RETURN false; END IF;\n",
       "replacement": "  IF source IS NULL THEN RETURN false; END IF;\n",
@@ -76,7 +76,7 @@
     },
     {
       "name": "role-papers-name-and-nothing-else",
-      "file": "db/migrations/0363_role_papers.sql",
+      "file": "db/migrations/0364_role_papers.sql",
       "claim": "Of the company the paper of a role carries the name alone.",
       "original": "jsonb_path_query_array(brand, '$.fields[*].fieldId') = '[",
       "replacement": "jsonb_path_query_array(brand, '$.fields[*].fieldId') @> '[",
@@ -94,7 +94,7 @@
     },
     {
       "name": "role-papers-own-company",
-      "file": "db/migrations/0363_role_papers.sql",
+      "file": "db/migrations/0364_role_papers.sql",
       "claim": "And the name is that of the company the record belongs to.",
       "original": "      AND jsonb_path_query_array(brand, '$.rows[*].recordId') = jsonb_build_array(scope)\n",
       "replacement": "",
@@ -207,7 +207,7 @@
     },
     {
       "name": "role-papers-signed-stays",
-      "file": "db/migrations/0363_role_papers.sql",
+      "file": "db/migrations/0364_role_papers.sql",
       "claim": "A signed paper stays with who could open it: the tick neither names nor opens it.",
       "original": "o.version_id, o.kind) = (v.tenant_id, v.environment_id, v.version_id, 'signed'))",
       "replacement": "o.version_id, o.kind) = (v.tenant_id, v.environment_id, v.version_id, 'no'))",
@@ -225,7 +225,7 @@
     },
     {
       "name": "role-papers-wait-in-sql",
-      "file": "db/migrations/0365_read_links.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "claim": "Where people sign in, papers wait for a yes of their own, also where the other ticks are open.",
       "original": "      ('rolePapers',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"makePapers\")'))",
       "replacement": "      ('rolePapers',false)",

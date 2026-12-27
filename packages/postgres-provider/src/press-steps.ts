@@ -37,6 +37,9 @@ import {
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { centsText } from '../../canonical-model/src/taken-billing-words.js';
+import { draftLinesOf } from './bill-rules-read.js';
+import { whatStandsOf } from './billed-stands.js';
+import { invoiceTypesOf } from './docgen-open-drafts.js';
 import { periodInWords } from './billing-members.js';
 import { billingPlansIn } from './billing-quote.js';
 import { creditLinesOn } from './billing-credited.js';
@@ -123,7 +126,7 @@ const entityOf = (storage: StorageTargetPayloadV1, id: string): Entity => {
 };
 /** The label of a field, or of a stage by its own ID. */
 const labelOf = (
-  view: RequestRuntimeView,
+  view: Pick<RequestRuntimeView, 'projections'>,
   kind: 'fields' | 'states',
   id: string,
 ): string => {
@@ -146,8 +149,10 @@ const labelOf = (
   return typeof label === 'string' ? `“${label}”` : 'another stage';
 };
 /** “Lost”: the label of a stage by its own ID. */
-export const stageLabel = (view: RequestRuntimeView, id: string): string =>
-  labelOf(view, 'states', id);
+export const stageLabel = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  id: string,
+): string => labelOf(view, 'states', id);
 const civil = (instant: string, zone: string) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
@@ -1335,11 +1340,15 @@ async function whatStays(
       asked.map(({ stepId }) => stepRequestKey(press.key, stepId)),
     ],
   );
-  const stays = asked.find(
+  const left = asked.filter(
     (step) =>
       stepFamily(step) === 'booking' ||
       rows.some(({ key }) => key === stepRequestKey(press.key, step.stepId)),
   );
+  let stays: CompiledLinkedStep | undefined;
+  for (const step of left)
+    // STAGE-BILLS-1: what it put on a draft bill goes off again (`draftsOf`).
+    if (!(await suppliedBy(client, press, step)).length) stays ??= step;
   if (!stays) return stay;
   return stop(
     `${labelled(stays.operationId) ?? 'A step'} was done with it, and that has no way back in one press. Nothing was undone. Undo each part by hand.`,
@@ -1421,6 +1430,9 @@ export async function keysOfTakeBack(
     readonly compiled: CompiledLinkedStep;
     readonly reviewed: { readonly targetRecordId: string };
   }[];
+  /** STAGE-BILLS-1: the draft bills its steps put lines on: Issue holds such a
+   * draft before the records it bills, and so does the undo. */
+  readonly drafts: readonly PressedRecord[];
 }> {
   const stock: { itemId: string; locationId: string }[] = [];
   const customers = new Set<string>();
@@ -1430,10 +1442,14 @@ export async function keysOfTakeBack(
     compiled: CompiledLinkedStep;
     reviewed: { targetRecordId: string };
   }[] = [];
+  const drafts: PressedRecord[] = [];
   for (const { undoes } of steps) {
     if (!undoes) continue;
     const { press, steps: done } = await lastPress(read, undoes, record);
     if (!press) continue;
+    const drafted = await draftedBy(read, press, done);
+    drafts.push(...drafted.bills);
+    records.push(...drafted.lines);
     for (const step of done) {
       if (step.acts === 'endLost') {
         const { loss } = await lossFacts(
@@ -1497,6 +1513,7 @@ export async function keysOfTakeBack(
     ),
     records: [...records, ...units.values()],
     charges,
+    drafts,
   };
 }
 
@@ -1722,6 +1739,17 @@ export async function takeBackPlan(
         });
     }
   }
+  // STAGE-BILLS-1: what its steps drafted and nothing issued since.
+  const drafted = await draftsOf(
+    read,
+    press,
+    steps,
+    new Set(invoices.map(({ recordId }) => recordId)),
+    record,
+    company,
+    mayRead,
+  );
+  removes.push(...drafted.removes);
   const identities = slips.flatMap((slip) =>
     slip.identities.map((one) => ({
       tenantId: scope.tenantId,
@@ -1787,6 +1815,7 @@ export async function takeBackPlan(
     removes,
     ...(loss ? { loss } : {}),
     ...(stays.length ? { stays } : {}),
+    ...(drafted.says.length ? { says: drafted.says } : {}),
     company,
   };
 }
@@ -1804,6 +1833,206 @@ const MOVES = new Set<string | null>([
   'letGo',
   'goesOn',
 ]);
+
+/** STAGE-BILLS-1: the lines of a bill that this step of a press supplied. */
+const suppliedBy = async (
+  client: PoolClient,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  step: CompiledLinkedStep,
+) =>
+  (
+    await client.query<{
+      line_id: string;
+      item_id: string;
+      issued: boolean;
+      released: boolean;
+    }>(
+      `SELECT line_id::text, item_id::text, issued, released
+         FROM platform.open_item_supplied_by_receipt($1,$2,$3)`,
+      [
+        press.principal,
+        step.operationId,
+        stepRequestKey(press.key, step.stepId),
+      ],
+    )
+  ).rows;
+
+/** The bills of a press that are drafts still, and its lines on them, to be
+ * locked. `draftsOf` reads them again under the locks. */
+async function draftedBy(
+  { client, storage, view, scope, under }: PressStepRead,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  steps: readonly CompiledLinkedStep[],
+): Promise<{
+  readonly bills: readonly PressedRecord[];
+  readonly lines: readonly PressedRecord[];
+}> {
+  const open = new Map<string, string[]>();
+  for (const step of steps)
+    if (step.operationKind === 'action' && !step.madeBy)
+      for (const row of await suppliedBy(client, press, step))
+        if (!row.issued && !row.released)
+          open.set(row.item_id, [
+            ...(open.get(row.item_id) ?? []),
+            row.line_id,
+          ]);
+  const bills: PressedRecord[] = [];
+  const lines: PressedRecord[] = [];
+  if (open.size)
+    for (const { item } of invoiceTypesOf(
+      view.projections.operation.payload,
+      '',
+    )) {
+      const { rows } = await under(() =>
+        client.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${fulfillmentTable(entityOf(storage, item.entityId))}
+            WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+              AND archived_at IS NULL`,
+          [scope.tenantId, scope.environmentId, [...open.keys()]],
+        ),
+      );
+      for (const { id } of rows) {
+        bills.push({ entityId: item.entityId, recordId: id });
+        if (item.lines)
+          for (const recordId of open.get(id)!)
+            lines.push({ entityId: item.lines.entityId, recordId });
+      }
+    }
+  return { bills, lines };
+}
+
+/**
+ * STAGE-BILLS-1: the draft lines the steps of a press put on a bill, each with
+ * the ordinary Remove of its type, and the draft itself where nothing else
+ * stands on it. What was issued since is never touched: it is said by number.
+ */
+async function draftsOf(
+  read: PressStepRead,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  steps: readonly CompiledLinkedStep[],
+  voided: ReadonlySet<string>,
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+  mayRead: MayRead,
+): Promise<{
+  readonly removes: readonly TakeBackPlan['removes'][number][];
+  readonly says: readonly string[];
+}> {
+  const { client, storage, view, under } = read;
+  const catalog = catalogOf(view);
+  const types = invoiceTypesOf(view.projections.operation.payload, '');
+  const made = new Map<string, Set<string>>();
+  let bills = false;
+  for (const step of steps) {
+    if (step.operationKind !== 'action' || step.madeBy) continue;
+    const rows = await suppliedBy(client, press, step);
+    bills ||= rows.length > 0;
+    for (const row of rows) {
+      if (row.released || voided.has(row.item_id)) continue;
+      const of = made.get(row.item_id) ?? new Set<string>();
+      of.add(row.line_id);
+      made.set(row.item_id, of);
+    }
+  }
+  const removes: TakeBackPlan['removes'][number][] = [];
+  const says: string[] = [];
+  const remove = async (entityId: string, recordId: string) => {
+    const archive = catalog.find(
+      ({ lifecycle, effect }) =>
+        lifecycle === 'active' &&
+        effect.kind === 'archiveRecordEffect' &&
+        effect.entity.targetId === entityId,
+    );
+    const expectedRevision = await revisionOf(
+      read,
+      { entityId, recordId },
+      'asItIs',
+    );
+    if (!archive || !expectedRevision)
+      return stop(
+        'What it drafted cannot be taken off its bill here. Remove it from the draft by hand first.',
+      );
+    removes.push({
+      operationId: archive.operationId,
+      entityId,
+      recordId,
+      expectedRevision,
+    });
+  };
+  for (const [recordId, lines] of [...made].sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  ))
+    for (const { item } of types) {
+      if (!item.lines) continue;
+      const entity = (id: string) =>
+        storage.entities.find(({ entityId }) => entityId === id)!;
+      const column = (of: string, id: string) =>
+        identifier(
+          entity(of).columns.find((c) => c.canonicalFieldId === id)
+            ?.physicalName ??
+            entity(of).derivedStateFields.find((d) => d.fieldId === id)
+              ?.physicalName ??
+            storage.relations.find((r) => r.relationId === id)!.relationColumn
+              .physicalName,
+        );
+      const { rows } = await under(() =>
+        client.query<{ id: string; draft: boolean; number: string | null }>(
+          `SELECT l.record_id::text AS id, h.${column(item.entityId, item.stateFieldId)}::text = $2 AS draft,
+                  h.${column(item.entityId, item.numberFieldId)}::text AS number
+             FROM ${fulfillmentTable(entity(item.entityId))} h
+             JOIN ${fulfillmentTable(entity(item.lines!.entityId))} l
+               ON (l.tenant_id, l.environment_id, l.${column(item.lines!.entityId, item.lines!.relationId)})
+                = (h.tenant_id, h.environment_id, h.record_id)
+            WHERE h.tenant_id=$3 AND h.environment_id=$4 AND h.record_id=$1
+              AND h.archived_at IS NULL AND l.archived_at IS NULL
+            ORDER BY l.record_id`,
+          [
+            recordId,
+            item.states.draft,
+            read.scope.tenantId,
+            read.scope.environmentId,
+          ],
+        ),
+      );
+      if (!rows.length) continue;
+      if (!rows[0]!.draft) {
+        // Void since, or credited in full: nothing of it stands, whether or
+        // not it may be billed again, so nothing is in the way.
+        // Asked of the lines themselves: a step may bill a linked record.
+        const { stands } = await under(() =>
+          whatStandsOf({ client, storage, view }, [...lines]),
+        );
+        if ([...lines].some(stands))
+          await stopNamed(
+            `What it billed was issued since, on ${rows[0]!.number ?? 'a bill'}. Void that bill first, or credit it, then take this back.`,
+            new Set([item.entityId]),
+            company,
+            mayRead,
+          );
+        continue;
+      }
+      const mine = rows.filter(({ id }) => lines.has(id));
+      if (!mine.length) continue;
+      for (const { id } of mine) await remove(item.lines.entityId, id);
+      const whole = mine.length === rows.length;
+      if (whole) await remove(item.entityId, recordId);
+      says.push(
+        whole
+          ? 'The draft bill it made is removed. Nothing was issued, and all of it can be billed again.'
+          : `${mine.length === 1 ? 'The line it put' : `The ${String(mine.length)} lines it put`} on a draft bill ${mine.length === 1 ? 'is' : 'are'} taken off. The other lines of that draft stay, and it can be issued once its button is pressed again.`,
+      );
+    }
+  // Drafted anew by a button, corrected or moved since: never left in silence.
+  if (bills) {
+    const gone = new Set([...made.values()].flatMap((lines) => [...lines]));
+    if ((await draftLinesOf(read, record)).some(({ line }) => !gone.has(line)))
+      says.push(
+        'Something of this record stays on a draft bill: it was put there by another press. Look at that draft, and remove it there if it is not to be billed.',
+      );
+  }
+  return { removes, says };
+}
+
 /** The steps of today are those of the press: whatever else it did, by a step
  * the owner took out or changed since, would stay and nobody would be told. */
 async function refuseOtherSteps(
