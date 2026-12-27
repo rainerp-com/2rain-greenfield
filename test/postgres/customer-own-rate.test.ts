@@ -310,7 +310,7 @@ test('a person who may not read price lists sees neither the rate nor what is wo
           { headers: { cookie: `northstar-demo-actor=${actor}` } },
         )
       ).text();
-    const figure = /85\.00|value="85/u;
+    const figure = /85\.00|value="85[".]/u;
     for (const role of ['detail', 'form']) {
       assert.match(await page(role, ana.actor), figure, role);
       const clerk = await page(role, ben.actor);
