@@ -268,6 +268,20 @@ async function bench(
       await account(id, '6900', 'other_expense', 'Other expenses');
       return id;
     },
+    /** Closes the books through a day, as the ledger's own function does. */
+    close: (owner: string, day: string) =>
+      trusted(
+        [
+          `INSERT INTO platform.boundary_lock_events (tenant_id,environment_id,owner_engine,boundary,scope_id,
+             event_number,action,span,prior_through,new_through,snapshot_counter,exception_count,principal_id,invocation_id)
+           VALUES ($1,$2,'northstar.ledger','closedThrough',$3,1,'close','period',NULL,$4,0,0,gen_random_uuid(),gen_random_uuid())`,
+          [...scope, owner, day],
+        ],
+        [
+          'SELECT north_star_internal.ledger_set_closed_through($1,$2)',
+          [owner, day],
+        ],
+      ),
     active: (owner: string, code: string, to: boolean) =>
       change(owner, code, 'active', to),
     renumber: (owner: string, code: string, to: string) =>
@@ -356,17 +370,17 @@ async function bench(
           }),
       };
     },
-    /** A credit note of one line for an invoice, which it names. */
+    /** A credit note for an invoice, which it names, or for none (`null`): of
+     * one amount, or of a line for each amount and account. */
     credit: async (
       owner: string,
       day: string,
-      invoice: string,
-      amount: string,
+      invoice: string | null,
+      taken: string | readonly (readonly [amount: string, code: string])[],
       code?: string,
     ) => {
       const credit = `${NS}field.custom_credit_note_`;
       const recordId = randomUUID();
-      const lineId = randomUUID();
       await ok(
         world.invoke('custom_credit_note_create', {
           recordId,
@@ -378,25 +392,29 @@ async function bench(
           },
           relations: {
             [`${NS}relation.custom_credit_note_account`]: supplier,
-            [`${NS}relation.custom_credit_note_credits_invoice`]: invoice,
+            ...(invoice && {
+              [`${NS}relation.custom_credit_note_credits_invoice`]: invoice,
+            }),
           },
         }),
       );
-      await ok(
-        world.invoke('custom_credit_note_lines_create', {
-          recordId: lineId,
-          legalEntityId: owner,
-          values: {
-            [`${credit}lines_line_number`]: '1',
-            [`${credit}lines_amount`]: amount,
-            [`${credit}lines_item`]: 'Credit',
-            ...(code && { [`${credit}lines_account_number`]: code }),
-          },
-          relations: {
-            [`${NS}relation.custom_credit_note_lines_parent`]: recordId,
-          },
-        }),
-      );
+      const rows = typeof taken === 'string' ? [[taken, code] as const] : taken;
+      for (const [at, [amount, account]] of rows.entries())
+        await ok(
+          world.invoke('custom_credit_note_lines_create', {
+            recordId: randomUUID(),
+            legalEntityId: owner,
+            values: {
+              [`${credit}lines_line_number`]: String(at + 1),
+              [`${credit}lines_amount`]: amount,
+              [`${credit}lines_item`]: 'Credit',
+              ...(account && { [`${credit}lines_account_number`]: account }),
+            },
+            relations: {
+              [`${NS}relation.custom_credit_note_lines_parent`]: recordId,
+            },
+          }),
+        );
       const review = () => prepared(CREDIT_ISSUE, recordId, owner);
       return {
         recordId,
