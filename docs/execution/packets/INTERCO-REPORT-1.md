@@ -42,7 +42,7 @@ Rental: 5,000.00 and 1,200.00; shop: 3,000.00 and 1,400.00, of it 500.00 rent pa
 ## Tests, controls, gates (sandbox, Node 22.22.2, PostgreSQL 16)
 - `companies-together` 10 cases, `-rights` 8, unit `companies-together-sums` 5.
 - `test/evidence/INTERCO-REPORT-1.expected-red.json`, eleven: `ir1-every-company-asked`, `ir1-reports-right`, `ir1-right-ended`, `ir1-one-currency`, `ir1-owed-taken-out`, `ir1-difference-named`, `ir1-fee-taken-out`, `ir1-undone-put-back`, `ir1-step-in-its-period`, `ir1-cost-passed-on`, `ir1-same-account`.
-- GATES_PENDING
+- On the tree without the page: the three files above 0 failed; all eleven controls run red for their declared reason and restored; types, eslint and prettier on touched files, boundaries, `regen-shared --check`, the static control check (8,086), `expected-red-live-target` and `repository-hygiene` (one red of the six below): green.
 - **Not verified:** hosted CI. Architecture and migrations were last run before the page was taken out (460 of 466; the six need a real Docker or a user who is not root: the three "matrix pre-lock guard" / "recent planted container" tests, "matrix lock and legacy-process waits fail busy", "refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease").
 
 ## Limits and filed
