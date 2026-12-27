@@ -129,6 +129,59 @@ test(
               company: owner,
               kind: 'shop',
             };
+
+            {
+              const [T, V] = w.scope as [string, string];
+              const lit = (sql: string) =>
+                sql
+                  .replaceAll('$t', `'${T}'::uuid`)
+                  .replaceAll('$e', `'${V}'::uuid`)
+                  .replaceAll('$c', `'${owner}'::uuid`)
+                  .replaceAll('$own', `'${first}'`);
+              const SETS = `sets AS MATERIALIZED (SELECT s.set_id FROM platform.ledger_dimension_sets s CROSS JOIN LATERAL jsonb_array_elements(s.members) m
+                WHERE (s.tenant_id,s.environment_id,s.company_id)=($t,$e,$c) AND m->>'dimensionId'='shop' AND m->>'recordId'=$own)`;
+              const ACCOUNTS = `accounts AS MATERIALIZED (SELECT a.account_id,a.account_code AS code,a.label,a.kind_role_id,r.role_class AS class FROM platform.ledger_accounts a
+                JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id AND r.role_class IN ('income','expense') WHERE (a.tenant_id,a.environment_id,a.company_id)=($t,$e,$c))`;
+              const ENT = `entries AS MATERIALIZED (SELECT y.entry_id,y.currency_code,y.accounting_date AS day,y.entry_kind,y.source_type_id,y.record_id,y.source_header_revision,
+                coalesce(y.reason_code LIKE 'stock.%',false) OR coalesce(y.source_type_id LIKE 'northstar.stock:%',false) AS stock
+                FROM platform.ledger_entries y WHERE (y.tenant_id,y.environment_id,y.company_id)=($t,$e,$c) AND y.accounting_date BETWEEN '2024-01-01' AND '2025-12-31')`;
+              const END = `SELECT l.entry_id,l.line_number,l.day,l.entry_kind,a.account_id,a.code,a.label,a.class,l.currency_code,l.side,l.amount,l.stock,l.source_type_id,l.record_id,l.source_header_revision FROM lines l JOIN accounts a ON a.account_id=l.account_id`;
+              const now = `WITH ${SETS},${ACCOUNTS},${ENT},lines AS MATERIALIZED (SELECT n.*,l.line_number,l.account_id,l.side,l.amount FROM entries n
+                JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id,l.company_id,l.currency_code)=($t,$e,n.entry_id,$c,n.currency_code)
+                WHERE CASE WHEN l.dimension_set_id IN (SELECT s.set_id FROM sets s) THEN true ELSE false END) ${END}`;
+              const linesFirst = `WITH ${SETS},${ACCOUNTS},marked AS MATERIALIZED (SELECT l.entry_id,l.currency_code,l.line_number,l.account_id,l.side,l.amount FROM platform.ledger_lines l
+                WHERE (l.tenant_id,l.environment_id,l.company_id)=($t,$e,$c) AND CASE WHEN l.dimension_set_id IN (SELECT s.set_id FROM sets s) THEN true ELSE false END),
+                ${ENT},lines AS MATERIALIZED (SELECT n.*,l.line_number,l.account_id,l.side,l.amount FROM entries n FULL JOIN marked l USING (entry_id,currency_code) WHERE n.entry_id IS NOT NULL AND l.entry_id IS NOT NULL) ${END}`;
+              const bySet = `WITH ${SETS},${ACCOUNTS},${ENT},lines AS MATERIALIZED (SELECT n.*,l.line_number,l.account_id,l.side,l.amount FROM entries n
+                JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id,l.company_id,l.currency_code)=($t,$e,n.entry_id,$c,n.currency_code)
+                WHERE CASE WHEN l.account_id IN (SELECT a.account_id FROM accounts a) AND l.dimension_set_id IN (SELECT s.set_id FROM sets s) THEN true ELSE false END) ${END}`;
+              const client = await w.pool.connect();
+              try {
+                for (const [label, sql] of [['now', now], ['lines first', linesFirst], ['accounts too', bySet]] as const)
+                  for (const jit of ['on', 'off']) {
+                    await client.query(`SET jit=${jit}`);
+                    const took: number[] = [];
+                    for (let n = 0; n < 5; n += 1) {
+                      const start = performance.now();
+                      await client.query(`SELECT count(*),sum(q.amount) FROM (${lit(sql)}) q`);
+                      took.push(performance.now() - start);
+                    }
+                    tt.diagnostic(`PROBE ${label} jit=${jit}: ${String(Math.round(took.sort((a, b) => a - b)[2]!))} ms`);
+                    const plan = await client.query<{ 'QUERY PLAN': string }>(`EXPLAIN (ANALYZE, BUFFERS) ${lit(sql)}`);
+                    for (const row of plan.rows) tt.diagnostic(`PLAN ${label} ${jit} | ${row['QUERY PLAN']}`);
+                  }
+                const shown = await client.query(`SELECT name||'='||setting AS s FROM pg_settings WHERE name IN ('jit','jit_above_cost','work_mem','shared_buffers','max_parallel_workers_per_gather','random_page_cost')`);
+                tt.diagnostic(`PROBE ${shown.rows.map((row: { s: string }) => row.s).join(' ')}`);
+                await client.query('RESET jit');
+              } finally {
+                client.release();
+              }
+              for (const at2 of [{}, at] as const) {
+                const start = performance.now();
+                await own.page(at2);
+                tt.diagnostic(`PROBE page ${JSON.stringify(Object.keys(at2))} ${String(Math.round(performance.now() - start))} ms`);
+              }
+            }
             const mine = await own.page(at);
             assert.match(
               words(mine.html),
