@@ -176,6 +176,30 @@ export const companyColumnFieldId =
 export const installedRelationId =
   'northstar.app:relation.purchase_order_line_installed_reference';
 
+/** The purchase order of the frozen design (`use-orders-design`), by name. */
+export const RETIRED_PURCHASE_ORDER_IDS = Object.freeze({
+  entityIds: Object.freeze({
+    purchaseOrderLine: 'northstar.app:entity.purchase_order_line',
+  }),
+  fieldIds: Object.freeze({
+    currency: 'northstar.app:field.purchase_order_currency',
+    expectedDate: 'northstar.app:field.purchase_order_expected_date',
+    itemId: 'northstar.app:field.purchase_order_line_item_id',
+    lineNumber: 'northstar.app:field.purchase_order_line_line_number',
+    notes: 'northstar.app:field.purchase_order_notes',
+    orderDate: 'northstar.app:field.purchase_order_order_date',
+    orderedQuantity: 'northstar.app:field.purchase_order_line_ordered_quantity',
+    supplierPartyId: 'northstar.app:field.purchase_order_supplier_party_id',
+    unitPrice: 'northstar.app:field.purchase_order_line_unit_price',
+  }),
+  createOperationId: 'northstar.app:operation.purchase_order_create',
+  updateOperationId: 'northstar.app:operation.purchase_order_update',
+  releaseOperationId: 'northstar.app:operation.purchase_order_release',
+  lineCreateOperationId: 'northstar.app:operation.purchase_order_line_create',
+  lineUpdateOperationId: 'northstar.app:operation.purchase_order_line_update',
+  lineRelationId: 'northstar.app:relation.purchase_order_line_order',
+});
+
 export function relationInstallBase(compiledApplication: unknown): unknown {
   const previous = parseCompiledApplication(compiledApplication);
   const bytes = previous.application.normalizedDefinitionBytes;
@@ -216,7 +240,7 @@ export function appendRelationSuccessor(compiledApplication: unknown): unknown {
   );
   const original = definition.relations.find(
     (relation) =>
-      relation.relationId === APPLICATION_IDS.purchasing.lineRelationId,
+      relation.relationId === RETIRED_PURCHASE_ORDER_IDS.lineRelationId,
   );
   assert.ok(original);
   definition.relations.push({
@@ -350,87 +374,35 @@ export async function assertRealProductDefinition(
         surfaces: readonly { surfaceId: string }[];
       }
     ).surfaces.map((surface) => surface.surfaceId);
-    // Prior 51 + Sales order entry and the fulfillment document/read-model
-    // surfaces. Projection carriers deliberately omit editable forms.
-    // SALES-PARITY adds Party's ship-to address book and Catalog's tax codes,
-    // then the invoice, its lines, payments and credits (list, detail, form
-    // each). PURCHASING-PARITY adds the Expected receipts List; PAYABLES the
-    // vendor bill, its lines, payments and credits (list, detail, form each);
-    // REPLENISHMENT Stock by item and the Buying worklist; CATALOG-EXTRAS an
-    // item's aliases (list, detail, form); WAREHOUSE-MODE the Warehouse
-    // launcher; VALUATION the Inventory value List; APPROVALS five
-    // (approval requests and settings); SALES-EXTRAS the price list, its
-    // prices and its customers (list, detail, form each), and its Counter
-    // sales worklist (INTEGRATION, decision I-M8(a)); LOOP-1 the Today
-    // launcher; DOCUMENT-POSTING Books' journal draft and its lines (six).
-    // BUILDER-PREVIEW-1 adds one contextual preview to Location.
-    assert.equal(surfaces.length, 123);
+    // The shared lists, stock, price lists, books, approvals and the two
+    // launchers. The built-in orders' 54 pages went with BUILT-IN-OUT-1.
+    assert.equal(surfaces.length, 69);
     assert.ok(
       surfaces.includes('northstar.app:surface.location_detail_preview'),
     );
-    assert.ok(surfaces.includes('northstar.app:surface.counter_sale_list'));
     assert.ok(surfaces.includes('northstar.app:surface.item_alias_list'));
     assert.ok(surfaces.includes('northstar.app:surface.inventory_warehouse'));
     assert.ok(surfaces.includes('northstar.app:surface.inventory_value_list'));
     assert.ok(surfaces.includes('northstar.app:surface.price_list_list'));
-    assert.ok(surfaces.includes('northstar.app:surface.expected_receipt_list'));
     assert.ok(surfaces.includes('northstar.app:surface.item_stock_list'));
     assert.ok(surfaces.includes('northstar.app:surface.item_buying_list'));
-    for (const local of [
-      'goods_receipt',
-      'goods_receipt_line',
-      'purchase_order_received',
-    ]) {
-      for (const role of ['list', 'detail'])
-        assert.ok(surfaces.includes(`northstar.app:surface.${local}_${role}`));
-      assert.equal(
-        surfaces.includes(`northstar.app:surface.${local}_form`),
-        local !== 'purchase_order_received',
-        'only authored receipt/request records expose a form',
-      );
-    }
     assert.ok(surfaces.includes(APPLICATION_IDS.party.listSurfaceId));
     assert.ok(surfaces.includes(APPLICATION_IDS.catalog.listSurfaceId));
     assert.ok(surfaces.includes(APPLICATION_IDS.location.listSurfaceId));
-    // Purchasing reaches a mounted runtime in full: it is the first module to
-    // declare a state machine, so a mounted purchase order form is also the
-    // first place `transitionStateEffect` binds to a real surface.
-    assert.ok(surfaces.includes(APPLICATION_IDS.purchasing.listSurfaceId));
-    assert.ok(surfaces.includes(APPLICATION_IDS.purchasing.lineListSurfaceId));
-    assert.ok(surfaces.includes(APPLICATION_IDS.purchasing.detailSurfaceId));
-    assert.ok(surfaces.includes(APPLICATION_IDS.purchasing.formSurfaceId));
-    for (const salesSurfaceId of [
-      APPLICATION_IDS.sales.listSurfaceId,
-      APPLICATION_IDS.sales.detailSurfaceId,
-      APPLICATION_IDS.sales.formSurfaceId,
-      APPLICATION_IDS.sales.lineListSurfaceId,
-      APPLICATION_IDS.sales.lineDetailSurfaceId,
-      APPLICATION_IDS.sales.lineFormSurfaceId,
+    for (const holdSurfaceId of [
       'northstar.app:surface.reservation_list',
       'northstar.app:surface.reservation_detail',
       'northstar.app:surface.reservation_form',
       'northstar.app:surface.reservation_balance_list',
       'northstar.app:surface.reservation_balance_detail',
-      'northstar.app:surface.shipment_list',
-      'northstar.app:surface.shipment_detail',
-      'northstar.app:surface.shipment_form',
-      'northstar.app:surface.shipment_line_list',
-      'northstar.app:surface.shipment_line_detail',
-      'northstar.app:surface.shipment_line_form',
-      'northstar.app:surface.sales_order_shipped_list',
-      'northstar.app:surface.sales_order_shipped_detail',
     ]) {
       assert.ok(
-        surfaces.includes(salesSurfaceId),
-        `the composed product mounts ${salesSurfaceId}`,
+        surfaces.includes(holdSurfaceId),
+        `the composed product mounts ${holdSurfaceId}`,
       );
     }
     assert.equal(
       surfaces.includes('northstar.app:surface.reservation_balance_form'),
-      false,
-    );
-    assert.equal(
-      surfaces.includes('northstar.app:surface.sales_order_shipped_form'),
       false,
     );
     // Inventory only reaches a mounted runtime once its emitted-but-
@@ -2371,25 +2343,15 @@ async function assertMaterializerSeedingIsNarrowlyScoped(
     (candidate) =>
       candidate.entityId === 'northstar.app:entity.posted_stock_balance',
   );
-  const receivedQuantity = storage.entities.find(
-    (candidate) =>
-      candidate.entityId === 'northstar.app:entity.purchase_order_received',
-  );
   const reservedCoverage = storage.entities.find(
     (candidate) =>
       candidate.entityId === 'northstar.app:entity.reservation_balance',
-  );
-  const shippedQuantity = storage.entities.find(
-    (candidate) =>
-      candidate.entityId === 'northstar.app:entity.sales_order_shipped',
   );
   assert.ok(master?.legalEntityMaster);
   assert.ok(periodLock?.periodLock);
   assert.ok(ordinary);
   assert.ok(postedStockBalance);
-  assert.ok(receivedQuantity);
   assert.ok(reservedCoverage);
-  assert.ok(shippedQuantity);
 
   // The second tenant reached the same seeded state as the first.
   const periodLockScope = periodLock.legalEntity;
@@ -2432,9 +2394,8 @@ async function assertMaterializerSeedingIsNarrowlyScoped(
   }
 
   // The insert policy exists for exactly the two seeded table classes and the
-  // four explicitly named provider-written projections. Fulfillment adds the
-  // reserved-coverage and shipped-quantity read models, which the kernel
-  // maintains the same way it maintains posted stock and received quantity.
+  // two explicitly named provider-written projections, posted stock and
+  // reserved coverage, which the kernel maintains.
   const insertPolicies = await pool.query<{ tablename: string }>(
     `SELECT tablename
        FROM pg_catalog.pg_policies
@@ -2449,11 +2410,9 @@ async function assertMaterializerSeedingIsNarrowlyScoped(
       master.physicalTableName,
       periodLock.physicalTableName,
       postedStockBalance.physicalTableName,
-      receivedQuantity.physicalTableName,
       reservedCoverage.physicalTableName,
-      shippedQuantity.physicalTableName,
     ].toSorted(),
-    'only the seeded table classes and the named stock, received, reserved and shipped projections carry a materializer insert policy',
+    'only the seeded table classes and the named stock and reserved projections carry a materializer insert policy',
   );
 
   const materializerPool = new pg.Pool({
@@ -2701,68 +2660,9 @@ export async function assertBoundedFreshTenantInstallEvidence(
   const servingScenarioCount = releaseVerificationBinding(
     parseCompiledApplication(compiledApplication).application.compiled,
   ).plan.scenarios.length;
-  assertReceivingVerificationCoverage(compiledApplication);
-  assertSalesVerificationCoverage(compiledApplication);
-  assertPayablesVerificationCoverage(compiledApplication);
+  assertStockHoldVerificationCoverage(compiledApplication);
   assertCatalogExtrasVerificationCoverage(compiledApplication);
   assertPriceListVerificationCoverage(compiledApplication);
-  // 174 -> 198. PUR-1 adds exactly 24, MEASURED by enumerating the compiled
-  // plan rather than derived from this arithmetic: 12 declaredEvidence (six per
-  // purchasing entity), 6 searchableExclusion (the two dates, notes, and the
-  // line's three non-searchable numerics), 2 resolverAuthority, 2
-  // typedErrorSurface, 1 uniquenessFold on the order number, and 1
-  // archiveRestrict on the line-to-order relation.
-  //
-  // THE MATERIALIZED STATE FIELD CONTRIBUTES ZERO, and that absence is the
-  // interesting half of the count. It is an enum on a searchable entity, so it
-  // would otherwise mint an `enumReject` and a `searchableExclusion` -- but both
-  // probe a field THROUGH the create operation, and a machine's state field is
-  // structurally excluded from that contract. `projections.ts` declines to emit
-  // either, which is ADR-0050 section 6 item 2 closed at the compiler. Not
-  // emitting differs from skipping: nothing is admitted unexecuted.
-  // SALE entry adds 24: 12 for the order and 12 for its line. Fulfillment adds
-  // another measured 67 across reservation (14), reservation balance (10),
-  // shipment (19), shipment line (14), and shipped quantity (10).
-  // `assertSalesVerificationCoverage` pins every entity contribution and the
-  // server-owned lifecycle-field exclusion independently of this total.
-  // SALES-PARITY adds 40 through its optional fields: shipment carrier and
-  // reference (4), order master data (10), shipment ship-to (6), Party's
-  // customer defaults (6) and its address book (14); then 25 for ruling B:
-  // the order's tax code and charges (7), line pricing (4), a customer
-  // default tax code (1), item prices (3) and the tax code master (10); then
-  // 72 for ruling C: invoice (23), invoice line (17), payment (17) and
-  // credit (15). PURCHASING-PARITY adds 12 through the purchase order's
-  // optional commercial fields: the order's terms, tax code and charges (9:
-  // eight search exclusions and the terms' enum check) and the line's
-  // discount and tax (3). Its slices 2-3 add 4 search exclusions: the order's
-  // receive-into location, the receipt's packing slip and notes, and the
-  // amendment request's close flag. PAYABLES adds 72, measured from the
-  // compiled plan: vendor bill (23), bill line (17), vendor payment (17) and
-  // vendor credit (15) -- the receivables documents' shapes; the supplier's
-  // invoice number is searchable, so it adds no search exclusion.
-  // REPLENISHMENT adds 6, measured: one search exclusion for each of the
-  // item's six non-searchable fields (reorder point and up-to level, preferred
-  // location, standard cost in three currencies). Its two Lists' queries add
-  // none: a List over items adds no entity. LOCATIONS adds 5, measured: one
-  // search exclusion for each of the location's three non-searchable status
-  // fields (status, reason, time), the status's enum rejection, and the
-  // archive restriction of a location inside another (slice 2).
-  // CATALOG-EXTRAS adds 17, measured from the compiled plan: the item alias
-  // (12, its item's archive refused while it names it among them), the
-  // item's inventory policy and reorder rule (4: each enum's rejection and
-  // search exclusion) and the company's reorder percentage (1 search
-  // exclusion).
-  // SALES-EXTRAS adds 2, measured from the compiled plan: a search exclusion
-  // for each of Party's credit limit and credit hold; then 35 for price
-  // lists: the price list (14), its prices (11), its customers (9) and the
-  // search exclusion of the price list a sales line records (1); then 1 for
-  // counter sales: the search exclusion of the order's counter flag.
-  // Stock counts add 5 field probes and retire 2 companion relation probes.
-  // DOCUMENT-POSTING adds 24, measured by full run 46154914337: Books'
-  // journal draft and its lines (the draft-and-line shapes of the documents
-  // above, with the kind and side enum rejections).
-  // Dated selection adds the pricing date, company policy and four date bounds;
-  // stored list currency replaces an enum and its two probes.
   // No hand-typed total: the per-entity coverage helpers above pin the
   // scenarios by entity, and the evidence check requires every plan scenario
   // to be either executed or derived by id (see assertExactPartitionEvidence).
@@ -3545,7 +3445,7 @@ async function assertPurchaseOrderParentGuard(
   const legalEntityId = defaultEntity.rows[0]?.legal_entity_id;
   assert.ok(legalEntityId);
 
-  const purchasing = APPLICATION_IDS.purchasing;
+  const purchasing = RETIRED_PURCHASE_ORDER_IDS;
   // `confirmed` matters for Place order and `archive`, which declare `humanRequired`: the
   // gateway checks the confirmation grant BEFORE the interpreter evaluates any
   // precondition, so without a grant the archive arm would observe
@@ -5001,31 +4901,6 @@ async function assertExactPartitionEvidence(
   );
   assert.ok(evidence.results.length > 0, 'real PostgreSQL probes still ran');
   assert.ok(derivations.length > 0);
-  // Measured on the combined governed release: 271 executed + 77 derived.
-  // Fulfillment's 67 scenarios split exactly along operation ownership:
-  // reservation 14, shipment 19 and shipment line 14 execute, while the two
-  // operationless projection carriers derive. The partition assertion below
-  // still forces executed + derived to equal the emitted plan, and the
-  // independent constructibility oracle still verifies every member.
-  // SALES-PARITY's 137 scenarios all execute: every entity it adds has a
-  // generic create, and a server-assigned document number is written by that
-  // create, so no numbered entity derives for want of an input. 348 + 137 =
-  // 485 emitted, of which the prior 77 derive. PURCHASING-PARITY's 16 execute
-  // on the purchase order, its line, the goods receipt and the amendment
-  // request, each with a generic create: 501, 424. PAYABLES' 72 execute too
-  // (each vendor document has a generic create, replayed by this oracle over
-  // the compiled head): 573, 496. REPLENISHMENT's 6 item search exclusions
-  // execute through the item's generic create: 579, 502. LOCATIONS' 5 execute
-  // through the location's: 584, 507. CATALOG-EXTRAS' 17 execute too: the
-  // alias, the item and the legal entity each have a generic create: 601, 524.
-  // APPROVALS' 11 execute (ten settings scenarios and its supplier-reference
-  // exclusion): 633, 535. SALES-EXTRAS' 2 search exclusions on Party, which has
-  // a generic create, its price lists' 35 (each entity has one) and the counter
-  // flag's search exclusion on the sales order execute: 671, 573.
-  // The net 3 new stock count probes execute through generic create.
-  // DOCUMENT-POSTING's 24 journal draft scenarios (the draft and its line each
-  // have a generic create) all execute and none derives: 600 executed, 98
-  // derived, the serving plan's 698.
   assert.deepEqual(
     [...executedScenarioIds, ...derivedScenarioIds].sort(),
     binding.plan.scenarios.map((scenario) => scenario.scenarioId).sort(),
@@ -5058,21 +4933,19 @@ async function assertExactPartitionEvidence(
     'every derivation is a missing generic create operation',
   );
   const executedScenarioIdSet = new Set(executedScenarioIds);
-  const salesEntityIds = new Set<string>([
-    APPLICATION_IDS.sales.entityIds.salesOrder,
-    APPLICATION_IDS.sales.entityIds.salesOrderLine,
-  ]);
-  const salesScenarioIds = binding.plan.scenarios
-    .filter((scenario) => salesEntityIds.has(scenario.entityId))
+  const holdScenarioIds = binding.plan.scenarios
+    .filter(
+      (scenario) => scenario.entityId === 'northstar.app:entity.reservation',
+    )
     .map((scenario) => scenario.scenarioId);
-  // `assertSalesVerificationCoverage` pins the count per entity.
-  assert.ok(salesScenarioIds.length > 0);
+  // `assertStockHoldVerificationCoverage` pins the count per entity.
+  assert.ok(holdScenarioIds.length > 0);
   assert.equal(
-    salesScenarioIds.every((scenarioId) =>
+    holdScenarioIds.every((scenarioId) =>
       executedScenarioIdSet.has(scenarioId),
     ),
     true,
-    'every Sales verification scenario executes rather than becoming a derivation',
+    'every stock hold verification scenario executes rather than becoming a derivation',
   );
   assert.deepEqual(
     [...executedScenarioIds, ...derivedScenarioIds].toSorted(),
@@ -5231,49 +5104,7 @@ export interface ConstructibilityPartition {
   readonly results: readonly { readonly scenarioId: string }[];
 }
 
-export function assertReceivingVerificationCoverage(
-  compiledApplication: unknown,
-): void {
-  // ADR-0066 retires the historical 168 -> 163 scenario delta with its
-  // disposable lineage. Current verifier coverage remains a live assertion.
-  const { plan } = releaseVerificationBinding(
-    parseCompiledApplication(compiledApplication).application.compiled,
-  );
-  for (const [local, count] of Object.entries({
-    // PURCHASING-PARITY slices 2-3: the receipt's packing slip and notes, and
-    // the amendment request's close flag, each a search exclusion.
-    goods_receipt: 21,
-    // LOT-SERIAL-2: the line's lot or serial number, one search exclusion.
-    goods_receipt_line: 18,
-    purchase_order_received: 10,
-    // PUR-1's 12 each, then PURCHASING-PARITY: terms (an enum check and an
-    // exclusion), tax code, freight and fee with codes and frozen rates;
-    // the line's discount, tax code and frozen rate; then its receive-into
-    // location.
-    // APPROVALS: the optional supplier reference adds one search exclusion.
-    purchase_order: 23,
-    purchase_order_line: 15,
-  })) {
-    assert.equal(
-      plan.scenarios.filter(
-        (scenario) => scenario.entityId === `northstar.app:entity.${local}`,
-      ).length,
-      count,
-      `the receiving entity ${local} contributes its measured verifier scenarios`,
-    );
-  }
-  assert.equal(
-    plan.scenarios.some(
-      (scenario) =>
-        scenario.subjectId ===
-        'northstar.app:derived_state_field.machine.purchase_order_lifecycle',
-    ),
-    false,
-    'the server-owned lifecycle field is not probed through generic writes',
-  );
-}
-
-export function assertSalesVerificationCoverage(
+export function assertStockHoldVerificationCoverage(
   compiledApplication: unknown,
 ): void {
   const { plan } = releaseVerificationBinding(
@@ -5283,73 +5114,16 @@ export function assertSalesVerificationCoverage(
     // CUSTOM-RESERVATION-SOURCE-1: the held-for record and line, each a
     // search exclusion.
     // LOT-SERIAL-2: its lot or serial number, one more.
-    reservation: 17,
+    // BUILT-IN-OUT-1: less the archive restriction of the built-in order line.
+    reservation: 16,
     reservation_balance: 10,
-    // SALES-PARITY: salesperson, terms, ship-to address and six ship-to lines,
-    // then the tax code and two charges with codes and frozen rates;
-    // SALES-EXTRAS: the counter flag.
-    sales_order: 31,
-    // SALES-PARITY: list price, discount, tax code and frozen rate;
-    // SALES-EXTRAS: the price list that priced it.
-    // G15 records the price basis, source row, source revision and override actor.
-    sales_order_line: 21,
-    sales_order_shipped: 10,
-    // SALES-PARITY: carrier, reference type and reference, then six ship-to lines.
-    // X14 also verifies the archive restriction on the named consignee.
-    shipment: 30,
-    // LOT-SERIAL-2: its lot or serial number, one search exclusion.
-    shipment_line: 15,
-    // SALES-PARITY (ruling C): the receivables documents.
-    customer_invoice: 23,
-    customer_invoice_line: 17,
-    customer_payment: 17,
-    customer_credit: 15,
   })) {
     assert.equal(
       plan.scenarios.filter(
         (scenario) => scenario.entityId === `northstar.app:entity.${local}`,
       ).length,
       count,
-      `the Sales entity ${local} contributes its measured verifier scenarios`,
-    );
-  }
-  assert.ok(
-    plan.scenarios.some(
-      (scenario) =>
-        scenario.kind === 'archiveRestrict' &&
-        scenario.subjectId === 'northstar.app:relation.shipment_consignee',
-    ),
-    'the Shipment verifier exercises the stored consignee relation',
-  );
-  assert.equal(
-    plan.scenarios.some(
-      (scenario) => scenario.subjectId === APPLICATION_IDS.sales.stateFieldId,
-    ),
-    false,
-    'the Sales server-owned lifecycle field is not probed through generic writes',
-  );
-}
-
-export function assertPayablesVerificationCoverage(
-  compiledApplication: unknown,
-): void {
-  const { plan } = releaseVerificationBinding(
-    parseCompiledApplication(compiledApplication).application.compiled,
-  );
-  for (const [local, count] of Object.entries({
-    // PAYABLES: the vendor bill documents, shaped as the receivables ones.
-    // X26 freezes the amount stated by the supplier.
-    vendor_bill: 24,
-    vendor_bill_line: 17,
-    vendor_payment: 17,
-    vendor_credit: 15,
-  })) {
-    assert.equal(
-      plan.scenarios.filter(
-        (scenario) => scenario.entityId === `northstar.app:entity.${local}`,
-      ).length,
-      count,
-      `the payables entity ${local} contributes its measured verifier scenarios`,
+      `the stock hold entity ${local} contributes its measured verifier scenarios`,
     );
   }
 }

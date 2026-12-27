@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
-import { APPLICATION_IDS } from '../../packages/domain/src/app/builder.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { ModuleRuntimeInterpreterError } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { type ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -20,6 +19,7 @@ import {
   appendRelationSuccessor,
   assertColumnUpdateGranted,
   assertFreshInstallLineageEvidence,
+  assertPurchaseOrderParentGuard,
   assertSyntheticReplayConvergesOnRecordedHeadSchema,
   companyColumnTarget,
   compiledArtifactPath,
@@ -30,6 +30,7 @@ import {
   projectionPayload,
   quoteSqlIdentifier,
   relationInstallBase,
+  RETIRED_PURCHASE_ORDER_IDS,
   storageTarget,
 } from '../helpers/composed-application-suite.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
@@ -134,6 +135,10 @@ test(
             pool,
             added.column,
           );
+
+          // A released parent refuses every change to its lines; a draft one
+          // admits them. Proven on the serving release of this same tenant.
+          await assertPurchaseOrderParentGuard(pool, first, lineage);
 
           const second = await createRuntime(
             lineage,
@@ -243,7 +248,7 @@ test(
               'northstar.app:field.purchase_order_line_unit_price': '7',
             },
             relations: {
-              [APPLICATION_IDS.purchasing.lineRelationId]: orderId,
+              [RETIRED_PURCHASE_ORDER_IDS.lineRelationId]: orderId,
               ...extra,
             },
           });
@@ -394,7 +399,7 @@ test(
           const originalRelation = storage.relations.find(
             (candidate) =>
               candidate.relationId ===
-              APPLICATION_IDS.purchasing.lineRelationId,
+              RETIRED_PURCHASE_ORDER_IDS.lineRelationId,
           )!;
           const grants = await pool.query<{
             column_name: string;
