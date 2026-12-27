@@ -239,6 +239,13 @@ export function drawBar(
   );
 }
 
+/**
+ * Room as wide as the days before a bar, so its words start under it. It
+ * gives way where the words would run past the end of the row.
+ */
+export const barIndent = (scale: TimelineScale, bar: TimelineBar): string =>
+  `<svg aria-hidden="true" width="${percent(Math.max(0, scale.at(bar.from)))}%" height="1"></svg>`;
+
 /** The query parameters a bar's new dates travel in to the Edit form. */
 export const MOVE_TIMELINE = 'timeline';
 const MOVE_EDGE = 'move',

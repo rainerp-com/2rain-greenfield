@@ -34,6 +34,7 @@ import {
   readCompiledSurfaceDataBinding,
 } from './surface-contract.js';
 import {
+  barIndent,
   barSpan,
   barWarnings,
   dayWords,
@@ -480,7 +481,7 @@ async function resourceRowSlots(
           drawBar(scale, bar, done, warnings.length > 0, move !== null) +
           `<span>${h(label)}</span></a>` +
           (warnings.length
-            ? `<p class="gantt-warning">${warnings.map(h).join('. ')}.</p>`
+            ? `<p class="gantt-warning">${barIndent(scale, bar)}<span>${warnings.map(h).join('. ')}.</span></p>`
             : '') +
           `<div class="gantt-detail"><strong aria-hidden="true">${h(label)}</strong><span>${h(dates)}</span>` +
           (done === null ? '' : `<span>${String(done)} % done</span>`) +
