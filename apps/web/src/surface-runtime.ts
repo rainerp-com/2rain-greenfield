@@ -372,8 +372,8 @@ import {
   wholeLedgerHead,
   wholeLedgerRefusal,
   wholeLedgerRows,
+  type LedgerFiles,
 } from './ledger-file.js';
-import type { LedgerFiles } from '../../../packages/postgres-provider/src/ledger-file-read.js';
 import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,

@@ -3,6 +3,7 @@ import type {
   LedgerFileAnswer,
   LedgerFileHead,
   LedgerFileRow,
+  LedgerFiles,
 } from '../../../packages/postgres-provider/src/ledger-file-read.js';
 import type { CashFlow } from '../../../packages/postgres-provider/src/cash-flow-read.js';
 import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry.js';
@@ -25,6 +26,8 @@ export function fileHref(url: URL): string {
   at.searchParams.set(FILE_PARAMETER, 'csv');
   return at.pathname + at.search;
 }
+
+export type { LedgerFiles };
 
 type Rows = readonly (readonly string[])[];
 /** Excel reads the names right only with the mark in front. */

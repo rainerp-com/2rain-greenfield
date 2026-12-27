@@ -239,7 +239,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="primary-action">': 3,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
-    '<button>': 5,
+    // LEDGER-FILE-1: one, "Download the whole ledger", beside the trial balance.
+    '<button>': 6,
     '<button type="submit" form="${form}">': 1,
   },
   'apps/web/src/surface-composition.ts': {
