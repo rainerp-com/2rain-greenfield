@@ -1,39 +1,54 @@
-# BUTTON-ACTS-1: any action of any engine behind a company's own button
+# BUTTON-ACTS-1: any act of any engine behind a company's own button
 
 Status: BUILDING
 CI tier: pending full
 Branch `packet/BUTTON-ACTS-1` from `packet/BATCH-281` 8ff7509bbb. Critical: money read, rights, company separation. No PR, no full run.
 
-**The test of RULE ZERO.** Blocks: the button block (`addPopupActionRevision`), the general form and the general review; a company makes, renames, copies and takes off the same buttons in Customize, on its own record types, without us. The three pages of today fail the test; they are deleted here.
+**The test of RULE ZERO.** Blocks: the button block (`addPopupActionRevision`), the general form and the general review. A company makes, renames, orders, copies and takes off the same buttons in Customize, on its own record types, without us. The three pages failed the test; they are deleted.
 
-## Exists, and is reused
-- The button of a record page: `popup-actions.ts` (`PopupRevisionSchema`, `popupOptions`, `compiledPopups`), drafted by `popup-revision.ts`, the form in `customize-screen.ts` (`popupEditor`), the assistant (`PopupCommandSchema`), admitted by `popup-admission.ts`, pressed as `compositionAction` on the page's own address.
-- The catalogue `step-catalog.ts`: what a step of an action may do.
-- The engines, untouched in what they decide: `line-cost-move.ts`, `time_apply` through its operation, `give-numbers.ts` (all of the provider package).
-
-## The contract (`contract(ENGINE-ACTIONS)`, for the other lanes)
-1. `step-catalog.ts` gains `ENGINE_ACTIONS`. An entry says: `on` (`record`, `line`, `timeEntry`, `list`); `asks` (id, words, type `choice`, `minute` or `text`, required, starting value from the thing or none); `offered(definition)`: the record types it is there for and the operations whose right it takes; `reads`: what stands on the review; `refusals`: every reason with its sentence; `again`: what a second press does; `undo`: in words; `step`: whether another action may run it, or in words why not.
-2. A button is the member that exists: `target.kind: "engineAction"` with the entry's kind and the operation whose right it takes. New beside it: an ask may carry the company's own words, and the order of the asks is the order on the form. New reader (surface).
-3. `EngineActionGateway` (provider): `offered`, `read` and `run`, by the button's ID in the live release. It checks the right first, reads through the entry's engine, makes ONE digest of everything read, and compares it at the press before the engine runs; the engine compares again under its own locks where it holds some. It knows no engine: `serving-gateways.ts` hands it a list.
-4. Web: one form and one review (`engine-action.ts`) for every entry: what it is now, what it becomes, what follows, one yes. Heading and buttons are the company's own words. The button posts to the page it stands on: no new address.
-
-## The doors that change
-| Today | After |
+## Blocks near this one
+| Block | What happened to it |
 |---|---|
-| `?moveLine=` and `renderLineMove`, `lineMoveBody` | entry `moveLine`, on a line; the button stands beside each line and on the line's page |
-| `?correctTime=` and `timeCorrectionPage` | entries `correctTime` and `removeTime`, on a time entry |
-| `?numbers=` and `renderGiveNumbers`, `giveNumbersBody`, the note on the list | entry `giveNumbers`, on a list, with how many there are |
+| Button of a record page (`addPopupActionRevision`) | widened: places, acts of engines, words, order, starting values |
+| `STEP_CATALOG` | widened: one catalogue; an entry has `button`, or says in words why it has none |
+| `engine-sources.ts` (SMART-LIST-1 bbedd49c96, merged) | used: a time entry is a row of the source `northstar.time:source.entries`; its reading half is SMART-LIST-1's named slice, so nothing is registered here |
+| Task sheet of a record | left: a Task writes its own steps; an engine reads, answers in parts and compares under its own locks |
+| Row buttons and looks of SCREENS-UPGRADE-1 (PR 379) | they meet at `lineLink` and `renderTimeEntries` (`stepButton`) and at `popup-actions.ts`: the join draws these buttons with its `rowButtonsHtml` |
+| Conditions ("when is a button there") | none here and no language of its own: `when` comes in SMART-LIST-1's language |
 
-The change that turns an engine on (planned cost by line, Correct time, Number by itself) also writes the button into the design, as the same member Customize writes. It is written once: changed or taken off by the company, it stays so.
+## The contract (`contract(ENGINE-ACTIONS) 2`, 6c459ef95d)
+1. **Entry** (`step-catalog.ts`): `on` (record, line, list, or a row of a source), `asks` (nine types, groups of lines, one that hangs on another), `offered` (by operation, field or the whole design; one walk for all), `reads`, `refusals` in words, `again`, `undo`, `compared`, `keys`, `company`, `inParts`; `notAStep`, `onlyByYes`.
+2. **Engine half** (`step-engines.ts`): `may`, `there`, `read`, `readGroup`, `run`, `did`, `soFar`, `locks`, `companies`. It answers in general parts. `serving-gateways.ts` hands over the list.
+3. **A yes**: the right; did this very form do it already; one digest of release, button and what it was, thing, answers and everything read; then the engine, which compares again under its locks where it says so.
+4. **Member**: `place` on every button, `part`, `words` (title, yes), and for each ask its words, order, a fixed or a starting value. A release compiles nothing from an entry: one that went or changed makes the button idle, said in Customize with the way out, and stops no later change and no upgrade.
+5. **Web** (`step-button.ts`): one form, one review, one result, drawn by the kind of part. The button posts to the page it stands on.
+
+## Made again, and deleted
+| Page | Now |
+|---|---|
+| `?moveLine=` | `moveLine`, beside each line and on the line's page |
+| `?correctTime=` | `correctTime`, `removeTime`, beside each entry |
+| `?numbers=` and the note on the list | `giveNumbers`, above the list, with how many wait |
+
+The change that turns an engine on writes its buttons once, with IDs made from page and entry: a replay gives the same bytes. **A company that has the engine on already** gets the buttons at its next upgrade, when its changes are played again; three buttons of its own on that page are in no one's way (three for each place). Changed or taken off, it stays so. Between a new server and that upgrade the three acts have no button; no company is live (ADR-0066).
 
 ## Rights and separation
-No right is new and a button gives none: the entry's operation is asked at `offered`, `read` and `run`, in the thing's own company. Correct time stays for people named for it. A button of a type the engine is no longer on is idle: nothing is drawn, nothing runs.
-Closed in the real sign-in until a review of its own: `addPopupActionRevision` with `engineAction` (one row in `staff_member_closed_part`, provisional migration 0378).
+No role, permission, account or tax is new. The operations an act rests on and the engine's own right are asked when a button is drawn, read and pressed. Who designs need not hold the right (Q1, ruled yes). Closed in the real sign-in: `engineAction` in `staff_member_closed_part` (0378, provisional). Reader 272 (surface, provisional).
 
-## Slices
-1. Catalogue, member, reader, admission, closed part, Customize form and the assistant. 2. The gateway, the form and the review. 3. Move a line; its page deleted. 4. Correct time and Remove time; page deleted. 5. Give numbers; page deleted. 6. The test over the whole catalogue; the clicked proof on a company's own types. 7. The list of the other private doors.
+## Figures (by hand, on PostgreSQL)
+- A pottery, a type named nowhere in the code, all by clicking: 08:00 to 12:00 becomes 11:30: 4.00 h to 3.50 h, 144.00 to 126.00 at 36.00; the first entry stays readable. KF-0101 to KF-0103, oldest first, once. Its own words, order and a filled-in reason (`step-buttons-clicks`).
+- 58.80 leaves the first section for the second; the job stays 58.80 (`parts-by-section-button`).
+- 144.00 and 126.00 stand beside a quarter of an hour (9.00) until that is removed by the second button.
 
-## Questions for the design read (none stops the work)
-- **Q1.** The person who drafts a button need not hold its right: an owner cannot hold "Correct time" and could otherwise never rename or take off its button. The right is asked at the press.
-- **Q2.** Give numbers: the digest covers the release and how many records wait, not the first number: other people's new records move that all day. The page says so, as before.
-- **Q3.** None of the three runs as a step of another action: each needs a choice or a yes of its own, or works in many transactions. The entry says why in words.
+## What changed for a person
+Give numbers asks for one press more after it stopped or something changed (the review again). A line's choice is a list instead of links. Correct time ends on a page that says what it did. A second press of the same form says it was done already.
+
+## Company B
+`company-rule-pins.json`: the assistant's schema and guidance of the button kind are longer (title, yes, label, asked; engine options). Offers, prompt, diff, releases: the same bytes.
+
+## Every other private door (engine, address, what is missing). None is built here.
+- **On a record:** Merge duplicate `?merge=` (two records side by side as a part); Change a link `?changeLink=` (nothing: ask type `record`); Mark as sent `sendAction`, Email `emailAction` (`onlyByYes: sends`; a long text to ask); Kept at `placeAction` (nothing); bill again after a void `voidAction` (a part with lines); payments: apply, take back, held money, refund `paymentAction` (rows to tick, amounts in rows); price for this record `priceAction` (a table to fill in); card links `cardInvoice` (an address outside); files `/documents` (upload); Clock in on named work and Clock out in the top bar (a place outside a page); Fill lines from (rows to tick); Customer access, `staff-identity-http.ts` (a secret shown once).
+- **On a list or report:** Ready to bill `billPress`, Ready to check `checkPress`, Order from this list, plan dates `PLAN_DATES_STEP` (TICK-ACT-1); open bills `BILLS_STEP`, paste a budget `?budgetRows=`, files `importFile` (IMPORT-BOOKS-1); journals that repeat, pay several bills `BOOKS_STEP` (TICK-ACT-1); expired lots `?lotExpiry=` (rows of a source); decide an approval `?recordApprovals`, `?approvals` (rows of a source, a reason in each).
+- **They only show:** where did this number go `?stockNumber=`, tax report, open accounts, my result, my time, due again, late, pick list, changes (sources and reports). **Settings:** sales tax `?salesTax=`: an engine's own tables; no block.
+
+## Controls (`test/evidence/BUTTON-ACTS-1.expected-red.json`, 8)
