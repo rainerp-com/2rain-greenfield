@@ -59,3 +59,10 @@ Customize, "Records from a file", a type of yours, "its list takes a file of rec
 
 ## Questions
 None that stops work.
+
+## Where this stands
+- Done: all seven parts of the brief, the design read's seven points, notes 1 to 41 that touch this lane. Both hand-made pages are deleted. Nothing is half done.
+- Next step: answer the code review of the commit whose first line has CODE FINAL IMPORT-BOOKS-1; then `BUILT IMPORT-BOOKS-1` and line 3 here.
+- Ran at e62126268c: architecture, all seven unit parts, compiler, compile time, walkthroughs, integration. Red: only what "Red on the base too" and "Where it meets others" name, and container guards that need a real docker.
+- After it only `record-file-import.ts` changed (a lost answer is not "not in"): `opening-bills` 20 and `import-rows-edges` 6 ran again, green. All 18 controls ran at e62126268c or later: red, and green again.
+- Not run: the full PostgreSQL suite, browser, performance.
