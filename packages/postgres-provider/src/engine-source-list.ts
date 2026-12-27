@@ -414,11 +414,25 @@ async function listRows(
     (
       await client.query<{ now: Date }>('SELECT transaction_timestamp() AS now')
     ).rows[0]!.now.toISOString();
+  // A source that grows for good is asked for its last days, and says so.
+  const back = source.reaches && (query.sourceDays ?? source.reaches.days);
+  if (
+    (query.sourceDays !== undefined && !source.reaches) ||
+    (back !== undefined && back > source.reaches!.most)
+  )
+    refuse(source.sourceId, 'a list goes back as far as its source does');
+  const today = days[0]!.day;
+  const since =
+    back &&
+    new Date(Date.parse(`${today}T00:00:00Z`) - (back - 1) * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
   const at: EngineReadAt = {
     client,
     view,
     storage,
     companies: days,
+    ...(since && { period: { from: since, to: today } }),
     person: await personOf(client),
     own,
     hidden,
@@ -622,6 +636,7 @@ async function listRows(
   const hasMore = page.length > query.effectivePageSize;
   const shownRows = page.slice(0, query.effectivePageSize).map((row) => ({
     rowId: row.row_id!,
+    version: row.version,
     values: Object.fromEntries(
       columns.map(({ columnId }) => [
         columnId,
@@ -666,13 +681,14 @@ async function listRows(
     );
     add(rows, told.columnName);
   }
-  const records = shownRows.map(({ rowId, values: before }) => {
+  const records = shownRows.map(({ rowId, version, values: before }) => {
     const known = { ...before, ...afterwards.get(rowId) };
     return Object.freeze({
       archived: false,
       entityId: source.sourceId,
       recordId: rowId,
       revision: 1,
+      ...(typeof version === 'string' && { rowVersion: version }),
       values: Object.freeze(known),
     });
   });
@@ -698,6 +714,7 @@ async function listRows(
       ? { notCompared: Number(count.elsewhere) }
       : {}),
     ...(partIds.length < source.parts.length ? { partly: true as const } : {}),
+    ...(back && since ? { reaches: { days: back, since } } : {}),
     ...(query.viewCounts
       ? {
           viewCounts: query.viewCounts.map((one, index) => ({

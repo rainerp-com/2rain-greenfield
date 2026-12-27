@@ -258,6 +258,8 @@ export interface SharedListQueryRequest {
   /** SMART-LIST-1: the engine's source the rows come from (`source-list.ts`);
    * the query then only says in which company. */
   readonly source?: string;
+  /** How many days back its rows go, where the list says so. */
+  readonly sourceDays?: number;
   /** SMART-LIST-1: the figures of the catalogue this request shows or goes by.
    * Each is asked by its own rights; one that is not named here goes by none. */
   readonly engine?: readonly string[];
@@ -393,6 +395,8 @@ export interface SharedListCoverage {
   /** Something this list can show is left out: the person may not have all of
    * what it comes from. What it is, is not said. */
   readonly partly?: true;
+  /** The rows go back only so far: always said beside them. */
+  readonly reaches?: { readonly days: number; readonly since: string };
   /** The company's own day the rows of a source were worked out for. */
   readonly on?: { readonly day: string; readonly zone: string };
   /** Rows a condition leaves out only because their amount is in another
@@ -476,6 +480,7 @@ export function parseSharedListArguments(
     linkedFilters: linkedFiltersValue,
     conditions: conditionsValue,
     source: sourceValue,
+    sourceDays: sourceDaysValue,
     engine: engineValue,
     totals: totalsValue,
     viewCounts: viewCountsValue,
@@ -559,6 +564,14 @@ export function parseSharedListArguments(
       : parseConditions(conditionsValue);
   if (sourceValue !== undefined) assertCanonicalId(sourceValue, 'list source');
   const source = sourceValue as string | undefined;
+  if (
+    sourceDaysValue !== undefined &&
+    (source === undefined ||
+      !Number.isSafeInteger(sourceDaysValue) ||
+      Number(sourceDaysValue) < 1)
+  )
+    throw malformed('a list over a source goes back a number of days');
+  const sourceDays = sourceDaysValue as number | undefined;
   const engine =
     engineValue === undefined ? undefined : parseEngine(engineValue);
   if (engine && source !== undefined)
@@ -670,6 +683,7 @@ export function parseSharedListArguments(
     ...(linkedFilters ? { linkedFilters } : {}),
     ...(conditions ? { conditions } : {}),
     ...(source === undefined ? {} : { source }),
+    ...(sourceDays === undefined ? {} : { sourceDays }),
     ...(engine ? { engine } : {}),
     relationLabels,
     ...(referenceLabels ? { referenceLabels } : {}),
@@ -700,6 +714,7 @@ export function parseSharedListArguments(
     ...(linkedFilters ? { linkedFilters } : {}),
     ...(conditions ? { conditions } : {}),
     ...(source === undefined ? {} : { source }),
+    ...(sourceDays === undefined ? {} : { sourceDays }),
     ...(engine ? { engine } : {}),
     ...(totals ? { totals } : {}),
     ...(viewCounts ? { viewCounts } : {}),

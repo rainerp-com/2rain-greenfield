@@ -216,6 +216,17 @@ export interface EngineSourceDeclaration {
   /** The time it speaks of: now, as at the end of a day, or over a period (an
    * opening figure is then a column of its own). */
   readonly speaksOf: 'now' | 'day' | 'period';
+  /**
+   * Rows that grow for good: those of the last `days` days by the day (or the
+   * moment) in `column`, today with them, are its rows. A list says another
+   * number, up to `most`, and every list, file and card says how far back it
+   * goes. The engine is given it as `period`; without this it has no end.
+   */
+  readonly reaches?: {
+    readonly column: EngineColumnRef;
+    readonly days: number;
+    readonly most: number;
+  };
   /** Whether one read may be of several companies. What is taken out between
    * them cannot come from one-company reads added up. */
   readonly companies: 'one' | 'several';
@@ -249,6 +260,9 @@ export interface EngineLimits {
   /** The most rows a page may have that shows it, where each costs a read. */
   readonly page?: number;
 }
+
+/** Ten years: the furthest any source goes back. */
+export const MOST_DAYS_BACK = 3_660;
 
 /** A row an act stands on. The version changes whenever the row does: a yes
  * compares it with what was shown. */
@@ -375,6 +389,17 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     return 'stands for a record that no column names';
   if (order.some(({ columnId }) => kindOf(columnId) === undefined))
     return 'is ordered by a column it does not have';
+  const { reaches } = source;
+  if (
+    reaches &&
+    (!['date', 'instant'].includes(String(kindOf(reaches.column.columnId))) ||
+      !Number.isSafeInteger(reaches.days) ||
+      !Number.isSafeInteger(reaches.most) ||
+      reaches.days < 1 ||
+      reaches.days > reaches.most ||
+      reaches.most > MOST_DAYS_BACK)
+  )
+    return 'reaches back by no day, or by no number of days';
   if (
     [
       ...(source.narrowedBy ?? []),

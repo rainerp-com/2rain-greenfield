@@ -329,6 +329,7 @@ function sourceListPage(
   sourceId: string,
   name: string,
   written: EngineWritten,
+  days: number | undefined,
 ): { readonly surface: Json } | { readonly refusal: Outcome } {
   const namespace = namespaceOf(authored);
   const surfaceId = sourceListSurfaceId(namespace, name);
@@ -406,7 +407,7 @@ function sourceListPage(
     list: {
       kind: 'surfaceList',
       schemaVersion: version,
-      source: { sourceId },
+      source: { sourceId, ...(days !== undefined && { days }) },
       pageSize: 50,
       columns: columns.map((column, index) =>
         writtenColumn(column, index, false),
@@ -432,7 +433,13 @@ export function saveListView(
   if (from && (patch.view || patch.off))
     return refusal('CUSTOMIZE_TARGET_NOT_FOUND', 'Choose an existing list.');
   const made = from
-    ? sourceListPage(authored, patch.surface, name ?? patch.label, written)
+    ? sourceListPage(
+        authored,
+        patch.surface,
+        name ?? patch.label,
+        written,
+        patch.days ?? written.days,
+      )
     : null;
   if (made && 'refusal' in made) return made.refusal;
   const surface =
@@ -451,6 +458,15 @@ export function saveListView(
       'CUSTOMIZE_LIST_VIEW_INVALID',
       'This list has the name of its record type.',
     );
+  if (patch.days !== undefined && !made) {
+    if (!overSource || !name)
+      return refusal(
+        'CUSTOMIZE_LIST_VIEW_INVALID',
+        'How far back it goes is said of a list whose rows an engine gives, together with its name.',
+      );
+    const declared = surface.list as { source: Json };
+    declared.source = { ...declared.source, days: patch.days };
+  }
   if (name && !made) {
     if (
       list(authored, 'surfaces').some(

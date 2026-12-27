@@ -1,3 +1,4 @@
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type {
   LinePutBackAsk,
   LinePutBackChoice,
@@ -10472,7 +10473,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
     : '';
-  const controlBar = `${workedOut}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  const reaches = coverage.reaches
+    ? `<p class="muted" data-list-reaches>${escapeHtml(reachWords(coverage.reaches))}. Customize, this list, says how far back it goes.</p>`
+    : '';
+  const controlBar = `${workedOut}${reaches}${partly}<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );

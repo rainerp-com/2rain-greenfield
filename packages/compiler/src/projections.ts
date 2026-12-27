@@ -133,8 +133,10 @@ import {
 } from '../../canonical-model/src/linked-view-filter.js';
 import {
   hasSource,
+  SOURCE_DAYS_SURFACE_READER,
   SOURCE_LIST_SURFACE_READER,
   surfacesListSources,
+  surfacesReachBack,
   surfacesShowFigures,
 } from '../../canonical-model/src/source-list.js';
 import {
@@ -2692,6 +2694,7 @@ function surfaceManifestPayload(
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER
       : 0,
+    surfacesReachBack(original.surfaces) ? SOURCE_DAYS_SURFACE_READER : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -3667,6 +3670,7 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
         // assistant asks for a Today figure of them exactly as the page does,
         // and lists none of them.
         ...(hasSource(list) ? { source: list.source.sourceId } : {}),
+        ...(list.source?.days ? { sourceDays: list.source.days } : {}),
         ...(hasSource(list) || list.views.some(hasCondition)
           ? {
               compared: list.views

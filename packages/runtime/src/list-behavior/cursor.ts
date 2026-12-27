@@ -116,6 +116,7 @@ export function sharedListBindingDigest(
     | 'linkedFilters'
     | 'conditions'
     | 'source'
+    | 'sourceDays'
     | 'relationLabels'
     | 'referenceLabels'
     | 'search'

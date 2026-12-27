@@ -1,3 +1,4 @@
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type { ReversalsWaiting } from './journal-reversal.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import type { StarterInvitation } from './starter-screen.js';
@@ -196,6 +197,8 @@ export async function launcherMetrics(
           : String(coverage.totalCount);
       // Never a number that is not whole without saying so.
       if (coverage?.partly) note = NOT_ALL_SHOWN;
+      if (coverage?.reaches)
+        note = [note, reachWords(coverage.reaches)].filter(Boolean).join('. ');
     } catch (error) {
       // Preserve the drill-through and surface the unavailable value.
       if (target.list.source)

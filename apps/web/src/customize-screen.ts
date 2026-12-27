@@ -564,6 +564,7 @@ interface CustomizationTargets {
     readonly ofSource?: {
       readonly row: string;
       readonly isNew?: true;
+      readonly reaches?: { readonly days: number; readonly most: number };
       readonly ready?: readonly {
         readonly label: string;
         readonly patches: readonly unknown[];
@@ -4738,7 +4739,7 @@ async function savedViewForm(
     ? `<p>One row is: ${escapeHtml(list.ofSource.row)}</p>`
     : '';
   const naming = list.ofSource
-    ? `<label>Name of the list <input name="listLabel" required maxlength="80"${isNew ? '' : ` value="${escapeHtml(list.label)}"`}></label> `
+    ? `<label>Name of the list <input name="listLabel" required maxlength="80"${isNew ? '' : ` value="${escapeHtml(list.label)}"`}></label> ${list.ofSource.reaches ? `<label>How many days back <input name="listDays" type="number" required min="1" max="${String(list.ofSource.reaches.most)}" value="${String(list.ofSource.reaches.days)}"></label> ` : ''}`
     : '';
   const heading = now
     ? `Change the view “${now.label}” of ${list.label}`
@@ -5305,6 +5306,7 @@ export function patchFromForm(
         ...(form.view && { view: form.view }),
         ...(form.off === 'on' && { off: true }),
         ...(form.listLabel && { listLabel: form.listLabel }),
+        ...(form.listDays && { days: Number(form.listDays) }),
         ...(totals.length && { totals }),
         label: form.label,
         columns: Array.from(

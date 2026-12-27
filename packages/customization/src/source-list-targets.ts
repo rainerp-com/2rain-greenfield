@@ -96,7 +96,15 @@ export function sourceListTargets(
               hidden: true as const,
             })),
         ],
-        ofSource: { row: source?.row ?? 'Nothing gives its rows any more.' },
+        ofSource: {
+          row: source?.row ?? 'Nothing gives its rows any more.',
+          ...(source?.reaches && {
+            reaches: {
+              days: list.source?.days ?? source.reaches.days,
+              most: source.reaches.most,
+            },
+          }),
+        },
         ...savedViewTargets(surface),
         ...(source && {
           savedView: viewOver(
@@ -122,6 +130,9 @@ export function sourceListTargets(
       ofSource: {
         row: source.row,
         isNew: true,
+        ...(source.reaches && {
+          reaches: { days: source.reaches.days, most: source.reaches.most },
+        }),
         ...(source.ready && {
           ready: source.ready.map(({ label, views }) => ({
             label,

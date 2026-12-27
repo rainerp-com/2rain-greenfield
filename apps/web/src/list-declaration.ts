@@ -1,3 +1,4 @@
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
 import { comparedFigures } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
@@ -25,6 +26,7 @@ import {
   type SharedListQueryRequest,
   type SharedListViewCount,
   type SharedListViewerFilter,
+  type SharedListCoverage,
 } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   SemanticQueryPolicyDeniedError,
@@ -792,6 +794,7 @@ export function declaredListArguments(
     ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
     ...(view?.conditions ? { conditions: view.conditions } : {}),
     ...(list.source ? { source: list.source.sourceId } : {}),
+    ...(list.source?.days ? { sourceDays: list.source.days } : {}),
     ...(engine.length ? { engine } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
@@ -821,6 +824,7 @@ export function declaredListArguments(
       ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
       ...(view?.conditions ? { conditions: view.conditions } : {}),
       ...(list.source ? { source: list.source.sourceId } : {}),
+      ...(list.source?.days ? { sourceDays: list.source.days } : {}),
       ...(engine.length ? { engine } : {}),
       ...(view?.totals && options.mode === 'page'
         ? { totals: view.totals }
@@ -1249,11 +1253,14 @@ export function declaredListCsv(
   {
     onePage = NO_LABELS,
     partly = false,
+    reaches,
   }: {
     /** The figures that are worked out for the rows of one page only. */
     readonly onePage?: ReadonlySet<string>;
     /** Rows are left out that are not this person's to see. */
     readonly partly?: boolean;
+    /** Its rows go back only so far. */
+    readonly reaches?: SharedListCoverage['reaches'] | undefined;
   } = {},
 ): string {
   const parts = [
@@ -1324,6 +1331,7 @@ export function declaredListCsv(
   ];
   // SMART-LIST-1: a part is never written out as the whole.
   if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
+  if (reaches) rows.push(csvCell(`${reachWords(reaches)}.`));
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }
 

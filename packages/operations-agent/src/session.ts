@@ -1,3 +1,4 @@
+import { reachWords } from '../../canonical-model/src/source-list.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
 import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
@@ -1492,6 +1493,9 @@ export class OperationsAgentSession {
                 : {}),
               ...(fieldFilters.length ? { fieldFilters } : {}),
               ...(preset.source === undefined ? {} : { source: preset.source }),
+              ...(preset.sourceDays === undefined
+                ? {}
+                : { sourceDays: preset.sourceDays }),
               ...(compared?.conditions
                 ? { conditions: compared.conditions }
                 : {}),
@@ -1539,8 +1543,15 @@ export class OperationsAgentSession {
       label: metric.label,
       outcome: 'exact',
       value,
-      ...(coverage?.partly && {
-        note: 'Not everything is shown to this person: say so beside the figure.',
+      ...((coverage?.partly || coverage?.reaches) && {
+        note: [
+          coverage.partly &&
+            'Not everything is shown to this person: say so beside the figure.',
+          coverage.reaches &&
+            `${reachWords(coverage.reaches)}: say so beside the figure.`,
+        ]
+          .filter(Boolean)
+          .join(' '),
       }),
     };
   }

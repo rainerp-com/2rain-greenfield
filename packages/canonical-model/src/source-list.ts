@@ -18,6 +18,8 @@ import type { SurfaceList } from './schemas.js';
 
 /** An older reader would list the records of the query under this name. */
 export const SOURCE_LIST_SURFACE_READER = 264;
+/** An older reader refuses how far back such a list goes. */
+export const SOURCE_DAYS_SURFACE_READER = 265;
 /** The columns a new list shows at first; the others can be put on it. */
 export const SOURCE_LIST_COLUMNS = 16;
 
@@ -44,6 +46,24 @@ export const hasSource = (
   isRow(list) && isRow(list.source);
 export const surfacesListSources = (surfaces: readonly unknown[]): boolean =>
   surfaces.some((surface) => isRow(surface) && hasSource(surface.list));
+
+export const surfacesReachBack = (surfaces: readonly unknown[]): boolean =>
+  surfaces.some(
+    (surface) =>
+      isRow(surface) &&
+      hasSource(surface.list) &&
+      (surface.list.source as { readonly days?: number }).days !== undefined,
+  );
+
+/** What is said of a list that goes back only so far: never a silent cut. */
+export const reachWords = ({
+  days,
+  since,
+}: {
+  readonly days: number;
+  readonly since: string;
+}): string =>
+  `Only the last ${days === 1 ? 'day' : `${String(days)} days`}, from ${since} on`;
 
 /** Whether a column can be compared, sorted and added up, or only shown. */
 export const knownForAll = (column: EngineColumnDeclaration): boolean =>

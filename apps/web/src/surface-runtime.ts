@@ -11671,6 +11671,7 @@ async function exportDeclaredList(
             ),
           ),
           partly: coverage.partly === true,
+          reaches: coverage.reaches,
         },
       ),
       contentType: 'text/csv; charset=utf-8' as const,
