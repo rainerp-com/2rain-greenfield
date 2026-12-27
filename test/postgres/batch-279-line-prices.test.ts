@@ -103,12 +103,17 @@ test(
             return recordId;
           };
           const list = await shared('price_list', {
-            code: 'ALL',
-            name: 'All',
+            code: 'A',
+            name: 'Customer A',
             currency: 'CAD',
             priority: '10',
             status: `${ns}option.price_list_status_active`,
           });
+          await shared(
+            'price_list_assignment',
+            { party_id: w.customer },
+            { price_list: list },
+          );
           const entry = (item: string, price: string) =>
             shared(
               'price_list_entry',

@@ -13,6 +13,7 @@ import { startComposedApplication } from '../../apps/api/src/composition-root.js
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { outcome } from '../helpers/billing-drafts-world.js';
 import { mayChange } from '../helpers/link-later-change.js';
+import { linkLaterPages } from '../helpers/link-later-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -119,15 +120,26 @@ test(
             world.invoke(`${type}_update`, await on(type, id, { patch })),
           );
 
+        const pages = linkLaterPages({
+          run: (actor, body) =>
+            app.runtime.entry.run(
+              { headers: { cookie: `northstar-demo-actor=${actor}` } },
+              body,
+            ),
+          gateway: app.runtime.linkChanges,
+        });
+        /** “Change ...” on the page: read, then yes; else what it says. */
         const set = async (
           type: string,
           id: string,
           link: string,
           target: string | null,
-        ) =>
-          outcome(
-            world.invoke(`${type}_set_${link}`, await on(type, id, { target })),
-          );
+        ) => {
+          const answer = await pages.change(pages.ask(type, link, id, target));
+          return answer.kind === 'changed'
+            ? 'succeeded'
+            : JSON.stringify(answer).replaceAll('\\"', '"');
+        };
         const move = async (type: string, id: string, action: string) =>
           outcome(
             world.invoke(`${type}_action_${action}`, await on(type, id, {})),
