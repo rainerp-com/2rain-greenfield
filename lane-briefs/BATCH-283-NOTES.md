@@ -54,3 +54,5 @@ If a point here meets work you already have, finish the piece in hand, then chan
 38. A page that reads itself again never keeps a sign-in alive. The day of the last approval may be read by everyone who sees a drawing; the approver's name only by those who may open Customize.
 
 39. **Words on main are frozen until WRITTEN-AT-APPLY-1 has landed.** An audit found about 40 apply files that write our words, layouts and limits of today; rewording one locks out every company that has the change. No lane changes a word, a default column, a limit or an order that an apply function writes. New ones follow point 32. The one general cure is built on packet/WRITTEN-AT-APPLY-1; keep edits near `#reproduce` in customization-service.ts small.
+
+40. CI rules since 27 December: CI-RULES-1227.md in this folder. Every record of batches 282 to 284 says `CI tier: pull request` instead of `pending full`.
