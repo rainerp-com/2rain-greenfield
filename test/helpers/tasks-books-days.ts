@@ -731,9 +731,6 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
       'accumulated_depreciation',
       'Accumulated depreciation',
     );
-    // Of the kind for other costs: with a second account of the first kind no
-    // bill could be issued (task 8).
-    await o.account('6200', 'other_expense', 'Depreciation');
     // The chart of today brings 1200 Inventory with it.
     assert.match(await w.account('1200'), /"name":"Inventory"/u);
     const opened = () =>
@@ -821,7 +818,7 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
     /** The live customers by their names. */
     const customers = async () =>
       Object.fromEntries(
-        (await w.contacts()).flatMap((one) => {
+        (await w.shared('party')).flatMap((one) => {
           const name = String(one.values[`${N}field.party_name`]);
           return (CUSTOMERS as readonly string[]).includes(name)
             ? [[name, one.recordId]]
@@ -1146,7 +1143,7 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
           ticks: [...PRIYA.ticks, 'prepareMonth'],
         });
         const own = await w.visit(w.urlOf('legal_entity', COMPANY), STAFF);
-        assert.match(own.text, /Recognize revenue/u);
+        assert.match(own.text, /Book the months that are due/u);
         assert.doesNotMatch(own.text, /Close books through|Reopen books/u);
         const { summary } = await w.post(
           'bookkeeping_recognition_run',
@@ -1290,6 +1287,8 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
   const run = { fixed_asset_run_month: day(1).slice(0, 7) };
   await t.test('task 40: a month of the two loaders', async (s) => {
     const before = await w.books();
+    // A second account for costs stops no bill any more (BILL-ACCOUNT-1).
+    await o.account('6200', 'expense', 'Depreciation');
     await w.did('fixed_asset_accounts', {
       fixed_asset_accounts_accumulated_account_code: '1590',
       fixed_asset_accounts_expense_account_code: '6200',
@@ -1442,7 +1441,11 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     assert.deepEqual(
       both!.rows.map(({ cells }) => [cells[1], cells[2], cells[4]]),
       [
+        ['Current assets', '35001.90', ''],
+        ['Fixed assets', '28296.90', ''],
         ['Assets', '63298.80', ''],
+        ['Current liabilities', '158.00', ''],
+        ['Equity', '63140.80', ''],
         ['Liabilities and equity', '63298.80', ''],
         ['Difference', '0.00', 'Balanced'],
       ],
@@ -1559,8 +1562,21 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
   });
 
   await t.test('task 4, at the end: a customer nobody used goes', async () => {
-    const gone = async (name: string) =>
-      w.tried('party_archive', await w.onRecord('party', shop.parties[name]!));
+    const gone = async (name: string) => {
+      // The file said that each is a customer: that stands beside the name.
+      for (const { recordId } of await w.shared('party_role', {
+        recordId: shop.parties[name]!,
+        relationId: `${N}relation.party_role_party`,
+      }))
+        await w.tried(
+          'party_role_archive',
+          await w.onRecord('party_role', recordId),
+        );
+      return w.tried(
+        'party_archive',
+        await w.onRecord('party', shop.parties[name]!),
+      );
+    };
     assert.equal(await gone('North Marina'), 'succeeded');
     // One that was used stays.
     assert.match(await gone('Aldo Reyes'), /MODULE_ARCHIVE_RESTRICTED/u);

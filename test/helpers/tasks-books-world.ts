@@ -477,12 +477,15 @@ export async function openTasksWorld(
       amount: money(minor),
     }));
   };
-  /** The live contacts, which every company shares: a list of no company. */
-  const contacts = () =>
+  /** Live records that every company shares: a list of no company. */
+  const shared = (
+    type: string,
+    parentScope?: { readonly recordId: string; readonly relationId: string },
+  ) =>
     runtime.entry.run(as(OWNER), async (view) => {
       const { records } = await runtime.queryGateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: `${N}query.party_list`,
+        queryId: `${N}query.${type}_list`,
         arguments: {
           includeArchived: false,
           list: {
@@ -493,6 +496,7 @@ export async function openTasksWorld(
             schemaVersion: SHARED_LIST_QUERY_VERSION,
             search: '',
             sort: [],
+            ...(parentScope && { parentScope }),
           },
         },
       });
@@ -705,7 +709,7 @@ export async function openTasksWorld(
     app,
     pool,
     world,
-    contacts,
+    shared,
     live,
     startClock,
     clock,
