@@ -295,7 +295,7 @@
         {
           "file": "test/postgres/stage-bills-limits.test.ts",
           "name": "150.00 agreed is within a limit of 300.00",
-          "expected": "CAD 814\\.00: together"
+          "expected": "Expected values to be strictly equal"
         },
         {
           "file": "test/postgres/stage-bills-limits.test.ts",
