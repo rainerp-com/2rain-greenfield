@@ -30,8 +30,8 @@ void test('every list a source rests on is asked whole', () => {
       assert.deepEqual([...wholeQueryIds], [...queryIds], sourceId);
   }
   assert.deepEqual([...seen].sort(), [
-    'northstar.inventory',
     'northstar.ledger',
     'northstar.records',
+    'northstar.stock',
   ]);
 });
