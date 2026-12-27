@@ -1,6 +1,6 @@
 # CODE-SCREEN-1 — a company's own drawing of its rows, with links, that can change nothing
 
-Status: BUILDING
+Status: BUILDING (code final; waits for the review)
 CI tier: pending full
 Branch `packet/CODE-SCREEN-1` from `packet/BATCH-281` 8bd1e88282, with contract(COMPANY-CODE) 2 of CODE-READ-1 (b58b6cdb03) merged. No migration, role, permission, grant or dependency.
 **RULE ZERO, the test.** Which blocks make this? A saved view of a list, and the logic block (`saveLogicBlock`) widened to say which view it draws. Can a company build the same in Customize without us? Yes: by clicking (`drawing-clicks.test.ts`, on a type it made itself) or with the assistant. We ship none, and a test holds that.
@@ -48,7 +48,15 @@ Branch `packet/CODE-SCREEN-1` from `packet/BATCH-281` 8bd1e88282, with contract(
 Sheets for paper; a menu entry for a view; a record part (RECORD-PARTS-1), beside a report, and rows of a source or own query (SMART-LIST-1, CODE-READ-1): each needs its lane's code joined first. The question fields of a query come with it.
 
 ## Gates
-@@GATES@@
+Node 22.22.2 for PostgreSQL files and controls; PostgreSQL 16 here (en_US.utf8). Typecheck of the whole tree, eslint and prettier on touched files, `regen-shared --check`, boundaries: clean.
+- Own tests: unit `picture` 9, `drawing-block` 8, `drawing-frame` 5; architecture `drawings-not-shipped` 3; browser `drawing.spec.ts` 2 (Chromium); PostgreSQL `drawing-clicks` 1 (all by clicking, a made-up type), `drawing-rights` 1 (hidden values, own records, two companies, 501 rows, first page).
+- 374 unit files that touch these modules, all compiler, integration and agent files, all architecture files. Red, and red on the untouched base too: `link-start` (declareClockStart), `customization-two-stage-draft` (stage 1 is 16,596 B in both), `learn-tour` (a button of document-editor), three tests that need Docker, and the matrix lock. Four lease tests that need a user who is not root were not repeated on the base: 417, 425, 426 and 429 of the architecture run.
+- PostgreSQL files next door, green: `logic-block-customize`, `-record`, `-release`, `company-rule-press`, `first-page-clicks`, `linked-views-clicks`. NOT run: the other PostgreSQL files and the composed browser journeys of Customize.
+- Controls (`CODE-SCREEN-1.expected-red.json`), all 10 red for the declared reason and restored: `drawing-parts-closed`, `-attributes-closed`, `-style-functions`, `-link-handed-only`, `-frame-ours-alone`, `-frame-policy`, `-hidden-value`, `-needs-what-is-hidden`, `-no-record-id`, `-only-own-said` (PostgreSQL). Four of SANDBOXED-LOGIC-1 and -2 point at the moved text again, red and restored.
+- Measured here: 50 rows 0.4 s and 28 KB sent, 500 rows 0.5 s and 273 KB. Not measured on a phone.
+
+## Edits outside the topic
+The closed list of files that write markup (`surface-runtime-seam.ts`) and the test against inline styles name `drawings.ts`, each with its reason. `company-rule-pins.json`: the assistant's schema and words alone. `decisions/CODE-READ-1.json` is that lane's to replace.
 
 ## Filed
 - In the local demo the acting person is a `SameSite=Strict` cookie, and a press inside the frame counts as from another site: a record opened from a drawing may open as "Buyer". The real sign-in uses `Lax`.
