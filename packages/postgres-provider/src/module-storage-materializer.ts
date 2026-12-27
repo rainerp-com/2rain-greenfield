@@ -486,6 +486,15 @@ export class PostgresModuleStorageMaterializer {
         prepared,
         accountedBeforeTarget,
         retired,
+        prepared.some((element) => element.kind === 'widenEnumDomain')
+          ? await onceLiveEnumOptions(
+              client,
+              command.context,
+              new Set([pointer.release_id, command.targetReleaseId]),
+              target.target,
+              liveNames,
+            )
+          : new Map(),
       );
       for (const element of prepared) {
         try {
@@ -925,10 +934,12 @@ export class PostgresModuleStorageMaterializer {
             element.kind === 'addNotValidConstraint'
               ? {
                   ...NO_INERT_PREPARATION,
-                  abandonedEnumOptions: await neverLiveEnumOptions(
+                  abandonedEnumOptions: await pastEnumOptions(
                     client,
                     command.context,
                     generation,
+                    source.target,
+                    target.target,
                   ),
                 }
               : undefined,
@@ -1970,9 +1981,11 @@ async function planInertPreparation(
     RetiredStorage,
     'inFlight' | 'inFlightTables' | 'inFlightUnreadable' | 'settled' | 'targets'
   >,
+  onceLiveOptions: ReadonlyMap<string, ReadonlySet<string>>,
 ): Promise<InertPreparation> {
   const retired = retiredStorage.targets;
-  if (retired.length === 0) return NO_INERT_PREPARATION;
+  if (retired.length === 0 && onceLiveOptions.size === 0)
+    return NO_INERT_PREPARATION;
   // Review F1: only a plan every generation of which is EXPIRED is acted on.
   // A PREPARED one may be another company's design between staging and its
   // preparation row; it is accepted as it is, never converged over, and its
@@ -1991,7 +2004,11 @@ async function planInertPreparation(
   // Abandoned means named only by settled retired plans: an option any
   // accounted root or any unsettled retired plan admits is kept out, and a
   // target without it narrows (refused).
-  const abandonedEnumOptions = abandonedEnumOptionsOf(retiredStorage.settled);
+  // ROLLBACK-DRIFT-2: or by a release that was live and no longer is.
+  const abandonedEnumOptions = withOptions(
+    abandonedEnumOptionsOf(retiredStorage.settled),
+    onceLiveOptions,
+  );
   for (const [key, options] of abandonedEnumOptionsOf([
     ...accountedRoots,
     ...unsettled,
@@ -2092,6 +2109,16 @@ function abandonedEnumOptionsOf(
     }
   }
   return result;
+}
+
+/** `into` with the options of `more` added, check by check. */
+function withOptions(
+  into: Map<string, Set<string>>,
+  more: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, Set<string>> {
+  for (const [key, options] of more)
+    into.set(key, new Set([...(into.get(key) ?? []), ...options]));
+  return into;
 }
 
 /** A column of the target whose stored type differs (the same field with
@@ -3590,24 +3617,76 @@ async function widenNarrowerEnumCheck(
 }
 
 /**
- * Per choice check, the options plans that never went live name: a go-live
- * keeps them when it widens the shared check, as a preparation does, and they
- * are the ones the final catalog check accepts beside the live designs'.
+ * Per choice check, the options plans that never went live name, and of a live
+ * design's check those of plans that were live before: a go-live keeps them
+ * when it widens the shared check, as a preparation does, and they are the
+ * ones the final catalog check accepts beside the live designs'.
  */
-async function neverLiveEnumOptions(
+async function pastEnumOptions(
   client: PoolClient,
   context: TrustedRequestContext,
   generation: GenerationRow,
+  source: StorageTargetPayloadV1,
+  target: StorageTargetPayloadV1,
 ): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
-  const retired = await loadRetiredStorage(
+  const past = new Set([
+    generation.source_release_id,
+    generation.target_release_id,
+  ]);
+  const retired = await loadRetiredStorage(client, context, past);
+  return withOptions(
+    abandonedEnumOptionsOf([...retired.targets, ...(retired.inFlight ?? [])]),
+    await onceLiveEnumOptions(
+      client,
+      context,
+      past,
+      target,
+      physicalNames(await loadAccountedLiveTargets(client, context, [source])),
+    ),
+  );
+}
+
+/**
+ * ROLLBACK-DRIFT-2: per choice check of this target that a live design had
+ * already (`liveNames`), the options releases that were live before gave it. A
+ * choice or a stage that was taken back stays in the shared rule. A field only
+ * a rolled back design had is not among them: it is another field's rule, and
+ * a new design that names it with other options is refused in words.
+ */
+async function onceLiveEnumOptions(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  accountedReleaseIds: ReadonlySet<string>,
+  target: StorageTargetPayloadV1,
+  liveNames: ReadonlySet<string>,
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const checks = target.entities.flatMap((entity) =>
+    (entity.checkConstraints ?? []).filter(
+      (check) =>
+        check.checkKind === 'enumDomain' && liveNames.has(check.physicalName),
+    ),
+  );
+  if (checks.length === 0) return new Map();
+  const { plans } = await loadOnceLiveStorage(
     client,
     context,
-    new Set([generation.source_release_id, generation.target_release_id]),
+    accountedReleaseIds,
+    liveNames,
+    null,
   );
-  return abandonedEnumOptionsOf([
-    ...retired.targets,
-    ...(retired.inFlight ?? []),
-  ]);
+  return liveCheckOptions(plans, liveNames);
+}
+
+/** The options of these plans, only of checks a live design has. */
+function liveCheckOptions(
+  plans: OnceLiveStorage['plans'],
+  liveNames: ReadonlySet<string>,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  return new Map(
+    [...abandonedEnumOptionsOf(plans.map((plan) => plan.target))].filter(
+      ([key]) => liveNames.has(lastSegment(key)),
+    ),
+  );
 }
 
 /** The option IDs a stored choice check names. */
@@ -3926,8 +4005,10 @@ async function verifyCatalogOnClient(
   );
   // Every readable plan that never went live, a failed go-live's included.
   const neverLive = [...retired.targets, ...(retired.inFlight ?? [])];
-  // ROLLBACK-DRIFT-1: a rolled back design's search segments stay in the key.
-  const pastSearch = [
+  // ROLLBACK-DRIFT-1/2: and every plan that was live and no longer is. What
+  // such a plan left stays: its search segments in the key, its date-time
+  // checks (listed in the database's own column order).
+  const everyPastPlan = [
     ...neverLive,
     ...(retired.onceLive?.plans.map((plan) => plan.target) ?? []),
   ];
@@ -4148,7 +4229,7 @@ async function verifyCatalogOnClient(
     })),
     (value) => `${value.tableName}.${value.name}`,
     optional.columns,
-    searchKeyAcceptance(roots, pastSearch, expectedColumns),
+    searchKeyAcceptance(roots, everyPastPlan, expectedColumns),
     inert.get('managed column'),
   );
 
@@ -4220,7 +4301,7 @@ async function verifyCatalogOnClient(
   const captureCheckNames = new Set(
     [
       ...expectedTables.values(),
-      ...neverLive.flatMap((target) => target.entities),
+      ...everyPastPlan.flatMap((target) => target.entities),
     ].flatMap((entity) =>
       (entity.dateTimeCaptureChecks ?? []).map(
         (check) => `${entity.physicalTableName}.${check.physicalName}`,
@@ -4251,10 +4332,16 @@ async function verifyCatalogOnClient(
   }));
   // STORAGE-RETIRE-2: an enum-domain check may hold the union of what the
   // accounted roots admit and options only retired plans name (a refused
-  // change's widening is never undone). Accepted only when every expected
+  // change's widening is never undone; ROLLBACK-DRIFT-2: nor is that of a
+  // release that was live and rolled back). Accepted only when every expected
   // option is present, every extra one is named by a retired plan, and the
   // definition is exactly the one this materializer renders for that union.
-  const abandonedOptions = abandonedEnumOptionsOf(neverLive);
+  const abandonedOptions = withOptions(
+    abandonedEnumOptionsOf(neverLive),
+    retired.onceLive
+      ? liveCheckOptions(retired.onceLive.plans, retired.onceLive.liveNames)
+      : new Map(),
+  );
   const expectedConstraintByKey = new Map(
     expectedConstraints.map((value) => [
       `${value.tableName}.${value.name}`,

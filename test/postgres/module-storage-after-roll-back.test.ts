@@ -15,6 +15,10 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import { searchKeyExpressionSql } from '../../packages/canonical-model/src/search-key.js';
 import {
+  PROJECTION_FAMILY_IDS,
+  type StorageTargetPayloadV1,
+} from '../../packages/compiler/src/index.js';
+import {
   FIXTURE_IDS,
   FIXTURE_LANGUAGE_VERSION,
   ordinaryModuleV1,
@@ -29,6 +33,7 @@ import {
   liveThenRolledBack,
   masterTarget,
   prepare,
+  projectionPayload,
   recordSwitched,
   refusal,
   stage,
@@ -124,6 +129,74 @@ async function change(
   );
 }
 
+const due: FieldSpec = {
+  local: 'due',
+  label: 'Due at',
+  type: {
+    kind: 'dateTimeFieldType',
+    precision: 'millisecond',
+    schemaVersion: FIXTURE_LANGUAGE_VERSION,
+    timezoneSemantics: 'utcInstant',
+  },
+};
+/** The master as a company's own record type: only one holds a date-time. */
+const own = (definition: Record<string, unknown>): Record<string, unknown> =>
+  JSON.parse(
+    JSON.stringify(definition).replaceAll(
+      ':entity.master',
+      ':entity.custom_master',
+    ),
+  ) as Record<string, unknown>;
+/** `design` with a date-time field: nine columns, one check, one index. */
+const withDue = (more: readonly FieldSpec[] = []): Record<string, unknown> => ({
+  ...design([due, ...more]),
+  dateTimeFields: [
+    {
+      schemaVersion: LANGUAGE_VERSIONS.v6,
+      fieldId: `${FIXTURE_IDS.namespace}:field.master_due`,
+      entityId: FIXTURE_IDS.entityIds.parent,
+      logicalType: 'dateTime',
+      zoneSource: { kind: 'perRecordIana', version: 'v1' },
+    },
+  ],
+});
+
+/** `design` with an optional link from a role record to another master. */
+function withLink(): Record<string, unknown> {
+  const definition = design([]) as { relations: Record<string, unknown>[] };
+  definition.relations.push({
+    ...definition.relations[0],
+    orderKey: 20,
+    ownership: 'reference',
+    relationId: `${FIXTURE_IDS.namespace}:relation.master_role_second`,
+    required: false,
+  });
+  return definition as unknown as Record<string, unknown>;
+}
+const relationsOf = (staged: Staged): number =>
+  projectionPayload<StorageTargetPayloadV1>(
+    staged.compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ).relations.length;
+
+/** The choice rule of Gate: its name and its column. */
+function gateCheck(staged: Staged): { check: string; column: string } {
+  const column = columnOf(staged, 'gate');
+  const rule = masterTarget(staged).checkConstraints.find((item) =>
+    item.canonicalFieldId.endsWith('field.master_gate'),
+  )!;
+  return { check: rule.physicalName, column };
+}
+/** That rule as the database holds it. */
+const gateRule = async (harness: Harness, staged: Staged): Promise<string> =>
+  (
+    await harness.admin.query<{ rule: string }>(
+      `SELECT pg_get_constraintdef(oid) AS rule FROM pg_constraint
+        WHERE conname = $1`,
+      [gateCheck(staged).check],
+    )
+  ).rows[0]!.rule;
+
 const tableOf = (staged: Staged) =>
   `north_star_module."${masterTarget(staged).physicalTableName}"`;
 
@@ -184,6 +257,63 @@ test('what a rolled back design may leave stops nobody, kind by kind', async () 
           `${what} that was rolled back stops a company`,
         );
     }
+    assert.equal(await change(other, design([note]), v1B), 'ACCEPTED');
+    assert.equal(await change(harness, design([memo]), v1A), 'ACCEPTED');
+  });
+});
+
+// ROLLBACK-DRIFT-2 slice 2 (review D1): the check that ties a date-time
+// field's columns together lists them in the database's own order.
+test('a rolled back date-time field stops nobody, on a live type and with its type', async () => {
+  await withHarness('after-roll-back-due', async (harness) => {
+    const other = harness.otherCompany!;
+    const v1A = await live(harness, own(design([])));
+    const v1B = await live(other, own(design([])));
+    await liveThenRolledBack(harness, own(withDue()), v1A);
+    for (const company of [harness, other])
+      assert.equal(
+        await check(company),
+        '',
+        'a rolled back date-time field stops a company',
+      );
+    assert.equal(await change(other, own(design([note])), v1B), 'ACCEPTED');
+    assert.equal(await change(harness, own(design([memo])), v1A), 'ACCEPTED');
+  });
+  await withHarness('after-roll-back-due-type', async (harness) => {
+    const other = harness.otherCompany!;
+    const emptyOf = async (company: Harness) => {
+      const empty = await stage(company, inV6(emptyModuleDefinition()), null);
+      await goLive(company, empty);
+      return empty;
+    };
+    const emptyA = await emptyOf(harness);
+    const emptyB = await emptyOf(other);
+    await liveThenRolledBack(harness, own(withDue()), emptyA);
+    for (const company of [harness, other])
+      assert.equal(
+        await check(company),
+        '',
+        'a rolled back record type with a date-time field stops a company',
+      );
+    assert.equal(await change(other, own(withDue()), emptyB), 'ACCEPTED');
+    assert.equal(await change(harness, own(withDue()), emptyA), 'ACCEPTED');
+  });
+});
+
+test('a rolled back link stops nobody', async () => {
+  await withHarness('after-roll-back-link', async (harness) => {
+    const other = harness.otherCompany!;
+    const v1A = await live(harness);
+    const v1B = await live(other);
+    const gone = await liveThenRolledBack(harness, withLink(), v1A);
+    // One more foreign key than the design that is live again.
+    assert.equal(relationsOf(gone), relationsOf(v1A) + 1);
+    for (const company of [harness, other])
+      assert.equal(
+        await check(company),
+        '',
+        'a rolled back link stops a company',
+      );
     assert.equal(await change(other, design([note]), v1B), 'ACCEPTED');
     assert.equal(await change(harness, design([memo]), v1A), 'ACCEPTED');
   });
@@ -365,21 +495,100 @@ test('a leftover changed since is refused, and only its own company reads the re
   });
 });
 
-test("a live field's choices a rolled back design widened are refused and named", async () => {
+// ROLLBACK-DRIFT-2 slice 3 (review N4): "Roll back" of an added choice, or of
+// a stage (a lifecycle's stages are the choices of its status field), leaves
+// the choice in the shared database rule. The release's own plan explains it.
+test('a choice added to a live list and rolled back stops nobody', async () => {
   await withHarness('after-roll-back-widened', async (harness) => {
-    const v1 = await live(harness, design([gate('Open', 'Shut')]));
+    const other = harness.otherCompany!;
+    const v1A = await live(harness, design([gate('Open', 'Shut')]));
+    const v1B = await live(other, design([gate('Open', 'Shut')]));
     const gone = await liveThenRolledBack(
       harness,
       design([gate('Open', 'Shut', 'Ajar')]),
-      v1,
+      v1A,
     );
-    const drift = await check(harness);
+    for (const company of [harness, other])
+      assert.equal(
+        await check(company),
+        '',
+        'a choice that was taken back stops a company',
+      );
+    assert.equal(
+      await change(other, design([gate('Open', 'Shut'), note]), v1B),
+      'ACCEPTED',
+    );
+    // The next choice of the same list, in each company: the choice taken
+    // back stays in the shared rule beside it, nothing is narrowed.
+    assert.equal(
+      await change(harness, design([gate('Open', 'Shut', 'Bolted')]), v1A),
+      'ACCEPTED',
+      'after a choice was taken back the list takes no other choice',
+    );
+    const admitted = await gateRule(harness, gone);
+    for (const option of ['open', 'shut', 'ajar', 'bolted'])
+      assert.ok(admitted.includes(`gate_${option}`), admitted);
+    for (const company of [harness, other])
+      assert.equal(await check(company), '');
+  });
+});
+
+test('a choice rule no stored plan explains is refused, wider or narrower', async () => {
+  await withHarness('after-roll-back-rule-drift', async (harness) => {
+    const other = harness.otherCompany!;
+    // Two choices, then three: the first release is past, the second live.
+    const two = await live(harness, design([gate('Open', 'Shut')]));
+    const three = await stage(
+      harness,
+      design([gate('Open', 'Shut', 'Ajar')]),
+      two.compiled,
+    );
+    await recordSwitched(
+      harness,
+      (await goLiveThroughAttempt(harness, three)).generationId,
+    );
+    const liveB = await live(other, design([]));
+    await liveThenRolledBack(
+      harness,
+      design([gate('Open', 'Shut', 'Ajar', 'Bolted')]),
+      three,
+    );
+    assert.equal(await check(harness), '');
+    const ruled = async (...options: readonly string[]) => {
+      const { check: rule, column } = gateCheck(three);
+      await harness.admin.query(
+        `ALTER TABLE ${tableOf(three)} DROP CONSTRAINT "${rule}",
+           ADD CONSTRAINT "${rule}" CHECK ("${column}" IN (${options
+             .map(
+               (option) =>
+                 `'${FIXTURE_IDS.namespace}:option.gate_${option.toLowerCase()}'`,
+             )
+             .toSorted()
+             .join(', ')})) NOT VALID`,
+      );
+    };
+    // As the check writes it: accepted, so the two refusals below are of the
+    // choices and not of the spelling.
+    await ruled('Open', 'Shut', 'Ajar', 'Bolted');
+    assert.equal(await check(harness), '');
+    await ruled('Open', 'Shut', 'Ajar', 'Painted');
+    for (const company of [harness, other])
+      assert.match(
+        await check(company),
+        /(?:altered|surplus) managed constraint /u,
+        'a choice no release ever had was accepted in the rule',
+      );
     assert.match(
-      drift,
-      /altered managed constraint /u,
-      "a live field's own rule a rolled back design changed was accepted",
+      await change(other, design([note]), liveB),
+      /^CATALOG_DRIFT: /u,
     );
-    assert.ok(drift.includes(gone.release), drift);
+    // The rule of the older release, without a choice that is live.
+    await ruled('Open', 'Shut');
+    assert.match(
+      await check(harness),
+      /altered managed constraint /u,
+      'a rule that refuses a live choice was accepted',
+    );
   });
 });
 
