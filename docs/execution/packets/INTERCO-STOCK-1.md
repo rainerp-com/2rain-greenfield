@@ -1,10 +1,10 @@
 # INTERCO-STOCK-1 — Goods go from one of your own companies to another with one press, at cost
 
-**Which blocks make this, and can a company build the same in Customize without us?** Yes: the button block (`addPopupActionRevision`), the general form and the general "read it and say yes" of BUTTON-ACTS-1, on any record type, a made-up one too (`company-moves-step.test.ts`). The hand-made page the brief asked for was taken out again (RULE ZERO, 27 December). Two things wait: the act over a LIST's rows and a list of the moves (below).
-
-Status: CODE FINAL, waits for the read of the difference
+Status: BUILT (ACCEPT at 785e40048, joined in batch 282)
 CI tier: pull request
 Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with BUTTON-ACTS-1 merged in up to 9b66081c6 (BATCH-281 below it). Critical: stock and money of two companies. Migrations 0383 and 0384 since batch 282 (0379, 0380 in the lane).
+
+**Which blocks make this, and can a company build the same in Customize without us?** Yes: the button block (`addPopupActionRevision`), the general form and the general "read it and say yes" of BUTTON-ACTS-1, on any record type, a made-up one too (`company-moves-step.test.ts`). The hand-made page the brief asked for was taken out again (RULE ZERO, 27 December). Two things wait: the act over a LIST's rows and a list of the moves (below).
 Trades: a shop and a rental company, a fabricator. No trade word in the code. No new role, permission, ledger role, account or tax rule.
 
 **Question for the owner (the orchestrator asks it):** may a company let a role of its own do this? Prepared in ONE place, `north_star_internal.stock_company_move_right`, which asks only the present rights. Until then nothing changes.
@@ -82,7 +82,4 @@ Not run: the seventeen older controls that now name 0384; their test files are g
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16; no CI run)
 - Green: typecheck; eslint and prettier on touched files; `regen-shared --check`; compiler; unit parts 5 and compile-perf; the lane's nine PostgreSQL files (61 tests); 20 older ones of the functions and files touched (transfer-in-books, stock-books-receive, count-books and its four, merge-stock, merge-records, ledger-intercompany and its gateway, unit-stock-books, document-stock-issue, builder-line-billing, inventory-posting, inventory-reconciliation-shipments, parts-by-section-button, own-numbering and its clicks, clock-corrections).
 - Run again after the last read, on the tree with 31ec381146: the lane's nine PostgreSQL files, all 22 controls, typecheck, `check:expected-red` as a whole (8,386 entries), architecture (461 green). After the last commits (two words in the catalogue): the button's file, the catalogue's unit tests, typecheck.
-- Red and not this lane's. Seen red on the untouched 6c459ef95d as well: unit "stage 1 grows by at most 2 kB", "an older runtime refuses…", "every button in the shell renderers…", "no reader of a change document…", "every kind of field Customize knows…", "every obligation kind…"; integration "SECTION-BLOCKS-s1"; architecture: four of the test lock (shared or exclusive lease). New with e905e90596: architecture "every refusal code of the services has a sentence" for `step.notKnown`, thrown in `step-engines.ts`.
-- The full unit and integration suites ran before the last read; they run once more now, and what they say is added here.
-- Red in this sandbox only: four architecture tests that plant containers or wait for a busy lock (no docker here); three of them checked on BATCH-279, red there as well. `check:schema` differs in nothing but the order of the two overloads of `attest_booking_approval`, which this sandbox sorts the other way round. Unit part 2 lost `language-conformance-ledger` to a lack of memory; run alone it is green (24).
-- Customer B's pins moved in the offers, the assistant's text and one kind's words: the two new acts, told once.
+- Red in the lane, and what this sandbox cannot run, stood here; the joined tree is in BATCH-282.md.
