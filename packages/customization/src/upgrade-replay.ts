@@ -345,7 +345,12 @@ function applyRefusal(
         observed: problem.message,
       };
   }
-  if (patch.kind === 'addPopupActionRevision') {
+  // A button of a catalogue's entry is idle where the entry went or changed; it
+  // never stops an upgrade.
+  if (
+    patch.kind === 'addPopupActionRevision' &&
+    patch.target.kind !== 'engineAction'
+  ) {
     const model = normalizeApplicationPackage(
       target,
     ) as unknown as LayoutDefinition;
@@ -1147,6 +1152,8 @@ export function replayCustomizationPatches(
             members.slice(0, memberIndex),
           );
           if (outcome) {
+            const subject =
+              ('subject' in outcome && outcome.subject) || outcome.message;
             if (board?.problem?.conflicts.length)
               conflicts.push(...board.problem.conflicts);
             else if (
@@ -1154,15 +1161,15 @@ export function replayCustomizationPatches(
               patch.kind === 'addMeasureRevision'
             )
               conflicts.push({
-                code: target.has(outcome.message)
+                code: target.has(subject)
                   ? 'INCOMPATIBLE_TYPE'
                   : 'RETIRED_TARGET',
-                subject: outcome.message,
+                subject,
                 expected:
                   patch.kind === 'addReportRevision'
                     ? patch.reportId
                     : patch.measureId,
-                observed: target.get(outcome.message) ?? null,
+                observed: target.get(subject) ?? null,
               });
             else if (
               layout &&

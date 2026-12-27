@@ -1,0 +1,1166 @@
+/**
+ * BUTTON-ACTS-1: the whole catalogue behind a button. Every entry is walked by
+ * its place in `STEP_CATALOG` alone, so a new one is in these tests by itself:
+ * it can be put behind a button in Customize, it is drawn by the general form
+ * and review, and it is refused without its right. An invented entry with every
+ * kind of ask, lines and two companies stands on a record type named nowhere in
+ * the code.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  readStepSubmission,
+  stepPage,
+} from '../../apps/web/src/step-button.js';
+import {
+  allPopupOptions,
+  buttonContract,
+  compiledPopups,
+  popupOptions,
+  type PopupOption,
+  type PopupRevision,
+} from '../../packages/canonical-model/src/popup-actions.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
+import {
+  buttonEntry,
+  buttonOffers,
+  STEP_CATALOG,
+  type StepButton,
+  type StepButtonEntry,
+  type StepCatalogEntry,
+} from '../../packages/canonical-model/src/step-catalog.js';
+import { engineButtonSentences } from '../../packages/customization/src/engine-button-words.js';
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+} from '../../packages/customization/src/index.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import {
+  createStepButtonGateway,
+  stepEngines,
+  type StepAnswer,
+  type StepEngine,
+  type StepThing,
+} from '../../packages/postgres-provider/src/step-engines.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
+import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
+
+type Row = Record<string, unknown>;
+const N = 'northstar.app:';
+const KILN = 'custom_kiln_firings';
+/** A made-up trade: no line of the program knows of kilns. */
+const firings = [
+  {
+    kind: 'addRecordType',
+    label: 'Kiln firings',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Kiln', type: 'text' },
+    ],
+  },
+  {
+    kind: 'declareNumbering',
+    entity: `${N}entity.${KILN}`,
+    label: 'Firing number',
+    prefix: 'KF',
+    start: '0101',
+    earlier: 'inOrder',
+  },
+];
+const design = (steps: readonly unknown[]) =>
+  composeSteps(
+    steps.map((step, at) => ({
+      name: `step ${String(at)}`,
+      draft: () => step,
+    })),
+  ).authored as Row;
+const kilns = design(firings);
+const DESIGNS = [
+  kilns,
+  composeSteps(SECTION_STEPS).authored as Row,
+  correctionsAuthored().authored as Row,
+];
+const defOf = (authored: Row) => authored as unknown as LayoutDefinition;
+const surfaceOf = (authored: Row, surfaceId: string) =>
+  (authored.surfaces as Row[]).find((one) => one.surfaceId === surfaceId)!;
+const applied = (authored: Row, ...members: unknown[]) => {
+  const outcome = applyCustomizationPatches(
+    authored,
+    members.map((one) => CustomizationPatchSchema.parse(one)),
+  );
+  assert.equal(
+    outcome.status,
+    'applied',
+    JSON.stringify(outcome).slice(0, 900),
+  );
+  return (outcome as { authored: Row }).authored;
+};
+
+const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
+  (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
+);
+/** Where the designs of this test have an entry; one without any fails here. */
+const placeOf = (entry: StepButtonEntry) => {
+  for (const authored of DESIGNS) {
+    const option = allPopupOptions(defOf(authored)).find(
+      ({ engine }) => engine?.kind === entry.kind,
+    );
+    if (option) return { authored, option };
+  }
+  return assert.fail(`no design of this test has ${entry.kind}: add one`);
+};
+const command = (option: PopupOption, more: Row = {}) => ({
+  option: popupOptionId(option),
+  label: 'Do it our way',
+  inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+  ...more,
+});
+
+const COMPANY = randomUUID();
+const RECORD = randomUUID();
+const viewOf = (authored: Row, releaseId = 'r1') =>
+  ({
+    release: { releaseId },
+    projections: {
+      query: {
+        payload: {
+          queries: (authored.queries as Row[]).map((query) => ({
+            queryId: query.queryId,
+            sourceEntityId: (query.sourceEntity as Row | undefined)?.targetId,
+          })),
+        },
+      },
+      surface: {
+        payload: {
+          surfaces: (authored.surfaces as Row[]).map((surface) => ({
+            surfaceId: surface.surfaceId,
+            dataSourceQueryId: (surface.dataSource as Row | undefined)
+              ?.targetId,
+            ...(surface.popupActions
+              ? { popupActions: compiledPopups(defOf(authored), surface) }
+              : {}),
+          })),
+        },
+      },
+    },
+  }) as unknown as RequestRuntimeView;
+const SAID = 'What follows is said here.';
+/** An engine that asks what its entry asks, then reads and runs. */
+const engineOf = (
+  entry: StepButtonEntry,
+  did: string[] = [],
+  more: Partial<StepEngine> = {},
+): StepEngine => ({
+  kind: entry.kind,
+  may: () => Promise.resolve(true),
+  read: (_view, _thing, answers, { filled }) => {
+    did.push('read');
+    return Promise.resolve(
+      filled
+        ? {
+            kind: 'review' as const,
+            parts: [
+              {
+                kind: 'changes' as const,
+                rows: [{ label: 'It', now: 'old', becomes: 'new' }],
+              },
+              { kind: 'follows' as const, sentences: [SAID] },
+            ],
+            agreed: { answers: { ...answers } },
+            locks: [],
+            run: () => {
+              did.push('run');
+              return Promise.resolve({
+                kind: 'done' as const,
+                says: ['Done.'],
+              });
+            },
+          }
+        : {
+            kind: 'ask' as const,
+            parts: [
+              { kind: 'facts' as const, rows: [{ label: 'It', value: 'old' }] },
+            ],
+            starts: {},
+            choices: {
+              to: [{ id: 'gate', label: 'Gate' }],
+              place: [
+                { id: 'yard', label: 'Yard' },
+                { id: 'shed', label: 'Shed' },
+              ],
+            },
+            problem: null,
+          },
+    );
+  },
+  ...more,
+});
+const gatewayOf = (
+  engine: StepEngine,
+  more: {
+    readonly eligible?: (
+      operationIds: readonly string[],
+      company: string | null,
+    ) => boolean;
+    readonly receipts?: (key: string) => boolean;
+  } = {},
+) =>
+  createStepButtonGateway({
+    engines: stepEngines([engine]),
+    receipts: (_view, _operations, key) =>
+      Promise.resolve(more.receipts?.(key) ?? false),
+    operationGateway: {
+      previewTaskEligibility: (_view, operationIds, company) =>
+        Promise.resolve(
+          (more.eligible?.(operationIds, company) ?? true)
+            ? 'eligible'
+            : 'denied',
+        ) as never,
+    },
+    queryGateway: {
+      invoke: () =>
+        Promise.resolve({
+          records: [{ values: { [`${N}field.${KILN}_kiln`]: 'North kiln' } }],
+        }) as never,
+    },
+  });
+const pressOf = (option: PopupOption, revision: PopupRevision) => {
+  const { place } = revision;
+  return {
+    surfaceId: option.surface,
+    actionId: revision.actionId,
+    company: COMPANY,
+    recordId: place === 'list' ? null : RECORD,
+    rowId: place === 'row' ? RECORD : null,
+  };
+};
+const page = (answer: StepAnswer, answers: Record<string, string> = {}) =>
+  stepPage(
+    answer,
+    { rowId: null, answers, search: {} },
+    { url: '/?page', link: () => null, requestKey: 'k' },
+  );
+const GOOD: Readonly<Record<string, string>> = {
+  text: 'Because',
+  quantity: '3.5',
+  amount: '12.50',
+  day: '2026-05-04',
+  minute: '2026-05-04T08:00',
+  yesNo: 'yes',
+  choice: 'gate',
+  record: RECORD,
+  company: COMPANY,
+};
+const goodAnswers = ({ button }: StepButtonEntry) =>
+  Object.fromEntries(
+    button.asks.flatMap((ask) =>
+      ask.type === 'lines'
+        ? ask.asks.map((one) => [`${ask.id}.0.${one.id}`, GOOD[one.type]!])
+        : [[ask.id, GOOD[ask.type]!]],
+    ),
+  );
+
+test('every entry says all a button needs, or in words why it stands behind none', () => {
+  for (const [kind, entry] of Object.entries(STEP_CATALOG) as [
+    string,
+    StepCatalogEntry,
+  ][]) {
+    if (typeof entry.button === 'string') {
+      assert.match(entry.button, /\.$/u, kind);
+      assert.equal(buttonEntry(kind), null);
+      continue;
+    }
+    const { button } = entry;
+    // What pays, posts or sends may run in an import under that same yes.
+    assert.ok(
+      entry.notAStep || entry.onlyByYes,
+      `${kind} says why it is no step of another act`,
+    );
+    assert.ok(!entry.proposable, `${kind}: no company rule starts it`);
+    for (const words of [button.does, button.again])
+      assert.match(words, /\.$/u, kind);
+    assert.ok(button.reads.length && button.label, kind);
+    for (const reason of ['notAllowed', 'notFound', 'changed'])
+      assert.ok(button.refusals[reason], `${kind} has no words for ${reason}`);
+    assert.ok(
+      typeof button.undo === 'string' || buttonEntry(button.undo.entry),
+      kind,
+    );
+    // Money, stock and bookings are compared again under the engine's locks.
+    if (entry.posts || entry.onlyByYes)
+      assert.equal(button.compared, 'underLocks', kind);
+    assert.ok(!(entry.onlyByYes && entry.proposable), kind);
+  }
+});
+
+for (const entry of entries)
+  test(`${entry.kind}: behind a button in Customize, drawn by the one form and review, refused without its right`, async () => {
+    const { authored, option } = placeOf(entry);
+    const made = popupCommand([option], command(option));
+    const after = applied(authored, made);
+    assert.doesNotThrow(() =>
+      normalizeApplicationPackage({
+        ...after,
+        package: authored.package,
+      } as never),
+    );
+    const { kind: _kind, ...revision } = made;
+    void _kind;
+    const said = engineButtonSentences(defOf(after), revision).join(' ');
+    assert.ok(said.includes(entry.button.does));
+    assert.match(
+      said,
+      /The button gives nobody a right\. Only who holds “[^”:]+”/u,
+    );
+    const press = pressOf(option, revision);
+    const view = viewOf(after);
+    const did: string[] = [];
+    const engine = engineOf(entry, did);
+
+    const denied = gatewayOf(engine, { eligible: () => false });
+    const elsewhere = gatewayOf({
+      ...engine,
+      may: () => Promise.resolve(false),
+    });
+    for (const gateway of [denied, elsewhere]) {
+      const at = {
+        surfaceId: option.surface,
+        company: COMPANY,
+        recordId: press.recordId,
+      };
+      assert.deepEqual(await gateway.offered(view, at), []);
+      const answers = goodAnswers(entry);
+      for (const answer of [
+        await gateway.read(view, press, null),
+        await gateway.read(view, press, { answers, search: {} }),
+        await gateway.confirm(view, press, answers, {
+          digest: 'a'.repeat(64),
+          proof: null,
+          requestKey: randomUUID(),
+          carry: null,
+        }),
+      ]) {
+        assert.ok(answer?.kind === 'refused', JSON.stringify(answer));
+        assert.equal(answer.sentence, entry.button.refusals.notAllowed);
+        assert.ok(page(answer).status >= 403);
+      }
+    }
+    assert.deepEqual(did, [], 'something was read without the right');
+
+    const gateway = gatewayOf(engine);
+    const mine = (
+      await gateway.offered(view, {
+        surfaceId: option.surface,
+        company: COMPANY,
+        recordId: press.recordId,
+      })
+    ).find(({ actionId }) => actionId === revision.actionId);
+    assert.equal(mine?.label, 'Do it our way');
+    const answers = goodAnswers(entry);
+    const opened = (await gateway.read(view, press, null))!;
+    assert.equal(opened.kind, entry.button.asks.length ? 'ask' : 'review');
+    const form = page(opened).html;
+    assert.match(form, /<h1>Do it our way<\/h1>/u);
+    for (const ask of entry.button.asks)
+      assert.ok(form.includes(ask.label), `${ask.label} is not asked`);
+    const review = await gateway.read(view, press, { answers, search: {} });
+    assert.ok(review?.kind === 'review', JSON.stringify(review));
+    const shown = page(review, answers).html;
+    assert.match(shown, /<td>old<\/td><td>new<\/td>/u);
+    assert.ok(shown.includes(SAID));
+    const yes = {
+      digest: review.digest,
+      proof: null,
+      requestKey: randomUUID(),
+      carry: null,
+    };
+    const done = await gateway.confirm(view, press, answers, yes);
+    assert.ok(done?.kind === 'done', JSON.stringify(done));
+    assert.equal(did.filter((one) => one === 'run').length, 1);
+    // Another release is another reading.
+    const later = await gateway.confirm(
+      viewOf(after, 'r2'),
+      press,
+      answers,
+      yes,
+    );
+    assert.ok(later?.kind === 'refused' && later.reason === 'changed');
+    assert.equal(did.filter((one) => one === 'run').length, 1);
+  });
+
+/** Every kind of ask, lines, and a right in a second company. */
+const SOUTH = randomUUID();
+const invented: StepButton = {
+  version: 1,
+  on: 'record',
+  label: 'Send a firing',
+  does: 'It sends a firing to another company.',
+  asks: [
+    {
+      id: 'toCompany',
+      label: 'Company',
+      type: 'company',
+      required: true,
+      starts: 'empty',
+    },
+    {
+      id: 'place',
+      label: 'Place',
+      type: 'choice',
+      required: true,
+      starts: 'empty',
+      after: 'toCompany',
+    },
+    {
+      id: 'lines',
+      label: 'What goes',
+      type: 'lines',
+      most: 3,
+      asks: [
+        {
+          id: 'item',
+          label: 'Item',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'count',
+          label: 'How many',
+          type: 'quantity',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'lot',
+          label: 'Lot',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+        },
+      ],
+    },
+    {
+      id: 'price',
+      label: 'Price',
+      type: 'amount',
+      required: false,
+      starts: 'empty',
+    },
+    {
+      id: 'leaves',
+      label: 'Leaves on',
+      type: 'day',
+      required: true,
+      starts: 'empty',
+    },
+    {
+      id: 'insured',
+      label: 'Insured',
+      type: 'yesNo',
+      required: true,
+      starts: 'empty',
+    },
+    {
+      id: 'note',
+      label: 'Note',
+      type: 'text',
+      required: false,
+      starts: 'empty',
+      maximumLength: 40,
+    },
+  ],
+  offered: {
+    byOperation: ({ operationId }) =>
+      operationId === `${N}operation.${KILN}_update`
+        ? {
+            entityId: `${N}entity.${KILN}`,
+            operationIds: [
+              `${N}operation.${KILN}_update`,
+              `${N}operation.${KILN}_create`,
+            ],
+          }
+        : null,
+  },
+  reads: ['what goes and where'],
+  refusals: {
+    notAllowed: 'Not yours to send.',
+    notFound: 'That firing is not here.',
+    changed: 'Something changed.',
+    short: 'There is not enough.',
+  },
+  again: 'A second press finds it sent.',
+  undo: 'Send it back.',
+  compared: 'underLocks',
+  keys: 'derived',
+  company: { ask: 'toCompany' },
+};
+const inventedEntry = (button: StepButton = invented): StepButtonEntry => ({
+  ...STEP_CATALOG.moveLine,
+  kind: 'sendFiring' as never,
+  posts: true,
+  onlyByYes: 'posts',
+  button,
+});
+/** The catalogue with one entry more, as an engine of tomorrow adds it. */
+async function withEntry<T>(
+  entry: StepButtonEntry,
+  run: () => Promise<T> | T,
+): Promise<T> {
+  const catalog = STEP_CATALOG as unknown as Record<string, StepCatalogEntry>;
+  catalog.sendFiring = entry;
+  try {
+    return await run();
+  } finally {
+    delete catalog.sendFiring;
+  }
+}
+
+test('an invented act of two companies: every kind of ask, lines, a choice that hangs on another, and a company filled in by its name', () =>
+  withEntry(inventedEntry(), async () => {
+    const option = allPopupOptions(defOf(kilns)).find(
+      ({ engine }) => (engine?.kind as string) === 'sendFiring',
+    )!;
+    const ask = (path: string) => `${N}ask.${path}`;
+    // The company says what goes first, names things its own way, and fills in
+    // where it goes and from which kiln.
+    const made = popupCommand([option], {
+      ...command(option),
+      label: 'Send to South',
+      title: 'Send a firing to South',
+      yes: 'Yes, send it',
+      inputs: [
+        { binding: ask('lines'), source: 'entry', label: 'Pots' },
+        { binding: ask('lines.count'), source: 'entry' },
+        { binding: ask('lines.item'), source: 'entry', label: 'Pot' },
+        { binding: ask('lines.lot'), source: 'entry' },
+        { binding: ask('to_company'), source: 'constant', value: 'South' },
+        { binding: ask('place'), source: 'entry' },
+        { binding: ask('price'), source: 'entry' },
+        { binding: ask('leaves'), source: 'entry' },
+        {
+          binding: ask('insured'),
+          source: 'constant',
+          value: 'yes',
+          asked: true,
+        },
+        {
+          binding: ask('note'),
+          source: 'record',
+          fieldId: `${N}field.${KILN}_kiln`,
+        },
+      ],
+    });
+    const after = applied(kilns, made);
+    const { kind: _kind, ...revision } = made;
+    void _kind;
+    const words = engineButtonSentences(defOf(after), revision).join(' ');
+    assert.match(words, /“Company” is always “South”/u);
+    assert.match(words, /“Insured”, starting with “yes”/u);
+    assert.match(words, /“Note” is always “Kiln” of the record/u);
+    const press = pressOf(option, revision);
+    const view = viewOf(after);
+    const did: string[] = [];
+    const seen: Record<string, string>[] = [];
+    const asked: StepThing[] = [];
+    const engine = engineOf(inventedEntry(), did, {
+      companies: () => Promise.resolve([COMPANY]),
+      did: () => Promise.resolve(null),
+      may: (_view, thing, answers) => {
+        asked.push(thing);
+        return Promise.resolve(answers.toCompany !== COMPANY);
+      },
+      read: (_view, _thing, answers, { filled }) => {
+        seen.push({ ...answers });
+        const places =
+          answers.toCompany === SOUTH ? [{ id: 'yard', label: 'Yard' }] : [];
+        if (!filled || answers.place !== 'yard')
+          return Promise.resolve({
+            kind: 'ask' as const,
+            parts: [],
+            starts: {},
+            choices: {
+              toCompany: [
+                { id: SOUTH, label: 'South' },
+                { id: COMPANY, label: 'North' },
+              ],
+              place: places,
+              'lines.item': [{ id: RECORD, label: 'Bowl' }],
+            },
+            problem: filled ? 'That place is not theirs.' : null,
+          });
+        return Promise.resolve({
+          kind: 'review' as const,
+          parts: [
+            {
+              kind: 'table' as const,
+              title: 'What goes',
+              columns: [
+                { label: 'Item' },
+                { label: 'How many', figures: true as const },
+              ],
+              rows: [
+                [{ entityId: 'e', recordId: RECORD, label: 'Bowl' }, '3.5'],
+              ],
+            },
+            {
+              kind: 'totals' as const,
+              rows: [
+                { label: 'Value', amount: '12.50', currency: 'CAD' },
+                { label: 'Value', amount: '4.00', currency: 'USD' },
+              ],
+            },
+            {
+              kind: 'withheld' as const,
+              says: 'Their cost is not shown to you.',
+            },
+          ],
+          agreed: { ...answers },
+          locks: [],
+          run: () =>
+            Promise.resolve({
+              kind: 'done' as const,
+              says: ['Sent.'],
+              made: [{ entityId: 'e', recordId: RECORD, label: 'Transfer 7' }],
+            }),
+        });
+      },
+    });
+    const gateway = gatewayOf(engine);
+    const opened = (await gateway.read(view, press, null))!;
+    assert.ok(opened.kind === 'ask', JSON.stringify(opened));
+    assert.deepEqual(
+      opened.asks.map(({ label }) => label),
+      ['Pots', 'Place', 'Price', 'Leaves on', 'Insured'],
+    );
+    const [pots, place] = opened.asks;
+    assert.ok(pots?.type === 'lines' && place?.type === 'choice');
+    assert.deepEqual(
+      pots.lines[0]!.map(({ id, label }) => [id, label]),
+      [
+        ['lines.0.count', 'How many'],
+        ['lines.0.item', 'Pot'],
+        ['lines.0.lot', 'Lot'],
+      ],
+    );
+    assert.equal(pots.lines.length, 3, 'more lines than there may be');
+    // South was found by its name, and so its places are offered.
+    assert.deepEqual(place.choices, [{ id: 'yard', label: 'Yard' }]);
+    assert.equal(
+      opened.asks.find(({ label }) => label === 'Insured')?.type,
+      'yesNo',
+    );
+    assert.equal((opened.asks.at(-1) as { value: string }).value, 'yes');
+    const html = page(opened).html;
+    assert.match(html, /<h1>Send a firing to South<\/h1>/u);
+    assert.match(html, /3 lines at most\./u);
+
+    const good = {
+      'lines.0.item': RECORD,
+      'lines.0.count': '3.5',
+      place: 'yard',
+      leaves: '2026-05-04',
+      insured: 'no',
+      // What nobody asked for, or the company fixed, is not taken from a form.
+      toCompany: COMPANY,
+      other: 'x',
+    };
+    const read = (more: Record<string, string>) =>
+      gateway.read(view, press, {
+        answers: { ...good, ...more, toCompany: '' },
+        search: {},
+      });
+    for (const [more, problem] of [
+      [{ 'lines.0.count': '0' }, /“How many, line 1” is a number above 0/u],
+      [{ 'lines.0.count': '1e3' }, /is a number above 0/u],
+      [{ 'lines.1.count': '2' }, /Fill in “Pot, line 2”/u],
+      [
+        Object.fromEntries(
+          [1, 2, 3].flatMap((at) => [
+            [`lines.${String(at)}.item`, RECORD],
+            [`lines.${String(at)}.count`, '1'],
+          ]),
+        ),
+        /“Pots” takes 3 lines at most; these are 4\./u,
+      ],
+      [{ leaves: '2026-02-30' }, /“Leaves on” is a day that exists/u],
+      [{ price: '1,50' }, /“Price” is a number above 0/u],
+      [{ insured: 'maybe' }, /Say yes or no to “Insured”/u],
+      [{ place: 'cellar' }, /That place is not theirs/u],
+    ] as const) {
+      const answer = await read(more);
+      assert.ok(answer?.kind === 'ask', JSON.stringify(answer));
+      assert.match(answer.problem!, problem);
+      assert.equal(page(answer).status, 422);
+    }
+    const review = await read({});
+    assert.ok(review?.kind === 'review', JSON.stringify(review));
+    const last = seen.at(-1)!;
+    assert.equal(last.toCompany, SOUTH);
+    assert.equal(last.note, 'North kiln');
+    assert.equal(last.other, undefined);
+    const shown = page(review).html;
+    assert.match(shown, /<td>Bowl<\/td><td class="numeric">3\.5<\/td>/u);
+    assert.match(shown, /CAD 12\.50.*USD 4\.00/su);
+    assert.match(shown, /Their cost is not shown to you/u);
+    assert.match(shown, />Yes, send it<\/button>/u);
+    const done = await gateway.confirm(
+      view,
+      press,
+      { ...good, toCompany: '' },
+      {
+        digest: review.digest,
+        proof: null,
+        requestKey: randomUUID(),
+        carry: null,
+      },
+    );
+    assert.ok(done?.kind === 'done', JSON.stringify(done));
+    assert.match(page(done).html, /Transfer 7/u);
+    // The right in the other company is asked with the answers, on this record.
+    assert.ok(asked.every(({ recordId }) => recordId === RECORD));
+    const theirs = await gatewayOf({
+      ...engine,
+      may: (_view, _thing, answers) =>
+        Promise.resolve(answers.toCompany !== SOUTH),
+    }).read(view, press, { answers: good, search: {} });
+    assert.ok(theirs?.kind === 'refused' && theirs.reason === 'notAllowed');
+  }));
+
+test('a yes: the right, then what this form did already, then what was shown, then the engine', async () => {
+  const entry = buttonEntry('removeTime')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, { ...made } as unknown as PopupRevision);
+  const answers = { reason: 'Because' };
+  let stock = 5;
+  let told: string[] = [];
+  const sent = new Set<string>();
+  const engine = engineOf(entry, [], {
+    read: () =>
+      Promise.resolve({
+        kind: 'review' as const,
+        parts: [],
+        agreed: { stock },
+        locks: [],
+        run: ({ requestKey, stillAgreed }) => {
+          assert.ok(
+            stillAgreed({ stock }) && !stillAgreed({ stock: stock + 1 }),
+          );
+          stock -= 1;
+          sent.add(requestKey);
+          return Promise.resolve({ kind: 'done' as const, says: ['Sent.'] });
+        },
+      }),
+    did: (_view, _thing, key) =>
+      Promise.resolve(sent.has(key) ? { kind: 'done', says: told } : null),
+  });
+  let right = true;
+  const gateway = gatewayOf(engine, {
+    eligible: () => right,
+    receipts: (key) => sent.has(key),
+  });
+  const review = await gateway.read(view, press, { answers, search: {} });
+  assert.ok(review?.kind === 'review');
+  const yes = {
+    digest: review.digest,
+    proof: null,
+    requestKey: randomUUID(),
+    carry: null,
+  };
+  assert.equal(
+    (await gateway.confirm(view, press, answers, yes))?.kind,
+    'done',
+  );
+  assert.equal(stock, 4);
+  // The answer was lost; the browser sends the same form. Less is there now, and
+  // still it is told what it did, not asked for another yes.
+  told = ['4 are left.'];
+  const again = await gateway.confirm(view, press, answers, yes);
+  assert.ok(again?.kind === 'done', JSON.stringify(again));
+  assert.match(
+    again.says.join(' '),
+    /done already by this very form.*4 are left/u,
+  );
+  assert.equal(stock, 4, 'it was sent twice');
+  // Another form with the old yes is not.
+  const other = { ...yes, requestKey: randomUUID() };
+  const late = await gateway.confirm(view, press, answers, other);
+  assert.ok(late?.kind === 'refused' && late.reason === 'changed');
+  assert.equal(stock, 4);
+  // Without the right nothing is told, not even that it was done.
+  right = false;
+  const denied = await gateway.confirm(view, press, answers, yes);
+  assert.ok(denied?.kind === 'refused');
+  assert.doesNotMatch(denied.sentence, /done/u);
+});
+
+test('a button that changed since it was shown is read again; one whose act went or changed is idle and stops nothing', async () => {
+  const { company: _company, ...rest } = invented;
+  void _company;
+  const plain = { ...rest, keys: 'form' } as const;
+  const entry = inventedEntry({ ...plain, asks: [invented.asks[6]!] });
+  await withEntry(entry, async () => {
+    const [option] = allPopupOptions(defOf(kilns)).filter(
+      ({ engine }) => (engine?.kind as string) === 'sendFiring',
+    );
+    const made = popupCommand([option!], command(option!));
+    const after = applied(kilns, made);
+    const press = pressOf(option!, { ...made } as unknown as PopupRevision);
+    const gateway = gatewayOf(engineOf(entry));
+    const answers = { note: 'x' };
+    const at = {
+      surfaceId: press.surfaceId,
+      company: COMPANY,
+      recordId: RECORD,
+    };
+    const review = await gateway.read(viewOf(after), press, {
+      answers,
+      search: {},
+    });
+    assert.ok(review?.kind === 'review');
+    // Retitled between showing and pressing, in a release that says the same.
+    const [now] = allPopupOptions(defOf(after)).filter(
+      ({ engine }) => (engine?.kind as string) === 'sendFiring',
+    );
+    const renamed = applied(
+      after,
+      popupCommand([now!], {
+        ...command(now!),
+        label: 'Send all of it',
+        actionId: made.actionId,
+        predecessor: made.revisionId,
+      }),
+    );
+    const late = await gateway.confirm(viewOf(renamed), press, answers, {
+      digest: review.digest,
+      proof: null,
+      requestKey: randomUUID(),
+      carry: null,
+    });
+    assert.ok(late?.kind === 'refused' && late.reason === 'changed');
+
+    // An ask more in the entry: the stored button is no yes to that.
+    const more = inventedEntry({ ...plain, asks: invented.asks.slice(5) });
+    assert.notEqual(buttonContract(more), buttonContract(entry));
+    const idleIn = async (authored: Row) => {
+      assert.deepEqual(await gateway.offered(viewOf(authored), at), []);
+      assert.equal(await gateway.read(viewOf(authored), press, null), null);
+      // The company's next change, about something else, goes through.
+      const next = applied(authored, {
+        kind: 'addField',
+        entity: `${N}entity.${KILN}`,
+        field: { label: 'Glaze', type: 'text' },
+      });
+      assert.doesNotThrow(() =>
+        normalizeApplicationPackage({
+          ...next,
+          package: kilns.package,
+        } as never),
+      );
+      // Its old changes are played again on the next version of the platform.
+      applied(kilns, made);
+      return allPopupOptions(defOf(authored)).filter(({ existing }) =>
+        existing.some(({ actionId }) => actionId === made.actionId),
+      );
+    };
+    const [changed] = await withEntry(more, () => idleIn(after));
+    assert.ok(changed && !changed.idle);
+    const catalog = STEP_CATALOG as unknown as Record<string, unknown>;
+    delete catalog.sendFiring;
+    const [gone] = await idleIn(after);
+    assert.match(gone!.idle!, /not there for these records any more/u);
+    assert.throws(() => popupCommand([gone!], command(gone!)), /not there/u);
+    const retired = applied(
+      after,
+      popupCommand([gone!], {
+        ...command(gone!),
+        actionId: made.actionId,
+        predecessor: made.revisionId,
+        retire: true,
+      }),
+    );
+    assert.equal(
+      allPopupOptions(defOf(retired)).filter(({ idle }) => idle).length,
+      0,
+    );
+  });
+});
+
+test('an engine turned on for a page that has three buttons of its own, now and at an upgrade', () => {
+  const steps = [
+    ...firings.slice(0, 1),
+    ...['One', 'Two', 'Three'].map((label) => ({ label })),
+  ];
+  const [base] = [design(steps.slice(0, 1))];
+  const surface = `${N}surface.${KILN}_detail`;
+  let authored = base!;
+  const chain: unknown[] = [];
+  for (const { label } of steps.slice(1) as { label: string }[]) {
+    const option = popupOptions(
+      defOf(authored),
+      surfaceOf(authored, surface),
+    ).find(({ target }) => target.kind === 'update')!;
+    const made = popupCommand([option], {
+      ...command(option),
+      label,
+      inputs: [{ binding: option.fields[0]!.id, source: 'entry' }],
+    });
+    chain.push(made);
+    authored = applied(authored, made);
+  }
+  // The numbers of its list, and a fourth button of the page.
+  const numbered = applied(authored, firings[1]);
+  const button = surfaceOf(numbered, `${N}surface.${KILN}_list`)
+    .popupActions as PopupRevision[];
+  assert.deepEqual(
+    button.map(({ label, status }) => [label.text, status]),
+    [['Give numbers', 'active']],
+  );
+  // Played again, the same bytes: a later rename still finds what it changed.
+  const again = applied(base!, ...chain, firings[1]);
+  assert.deepEqual(
+    surfaceOf(again, `${N}surface.${KILN}_list`).popupActions,
+    button,
+  );
+  const [option] = popupOptions(
+    defOf(numbered),
+    surfaceOf(numbered, `${N}surface.${KILN}_list`),
+  );
+  const renamed = popupCommand([option!], {
+    ...command(option!),
+    label: 'Number the old firings',
+    actionId: button[0]!.actionId,
+    predecessor: button[0]!.revisionId,
+  });
+  const after = applied(base!, ...chain, firings[1], renamed);
+  assert.equal(
+    (
+      surfaceOf(after, `${N}surface.${KILN}_list`)
+        .popupActions as PopupRevision[]
+    )[0]!.label.text,
+    'Number the old firings',
+  );
+  // Changed or taken off by the company, it stays so when the engine changes.
+  const more = applied(after, {
+    kind: 'declareNumbering',
+    entity: `${N}entity.${KILN}`,
+    prefix: 'KF',
+    start: '0201',
+    earlier: 'inOrder',
+  });
+  assert.equal(
+    (
+      surfaceOf(more, `${N}surface.${KILN}_list`)
+        .popupActions as PopupRevision[]
+    ).length,
+    1,
+  );
+});
+
+test('an act whose keys are derived says itself what a form did, and one that asks for a company says which there are', () =>
+  withEntry(inventedEntry(), () => {
+    const engine = engineOf(inventedEntry());
+    assert.throws(
+      () => stepEngines([engine]),
+      /does not say what a form did already/u,
+    );
+    const did = () => Promise.resolve(null);
+    assert.throws(
+      () => stepEngines([{ ...engine, did }]),
+      /does not say which companies/u,
+    );
+    const whole = { ...engine, did, companies: () => Promise.resolve([]) };
+    assert.equal(stepEngines([whole]).of('sendFiring'), whole);
+    assert.throws(() => stepEngines([whole, whole]), /two engines/u);
+  }));
+
+test('the rights of an act that asks for a company are asked in the one answered, on a record no company owns too', () =>
+  withEntry(inventedEntry(), async () => {
+    const option = allPopupOptions(defOf(kilns)).find(
+      ({ engine }) => (engine?.kind as string) === 'sendFiring',
+    )!;
+    const made = popupCommand([option], command(option));
+    const view = viewOf(applied(kilns, made));
+    const press = {
+      ...pressOf(option, { ...made } as unknown as PopupRevision),
+      company: null,
+    };
+    const engine = engineOf(inventedEntry(), [], {
+      companies: () => Promise.resolve([COMPANY, SOUTH]),
+      did: () => Promise.resolve(null),
+    });
+    const gateway = gatewayOf(engine, {
+      eligible: (_operations, company) => company === SOUTH,
+    });
+    const at = { ...press, actionId: undefined } as never;
+    assert.equal((await gateway.offered(view, at)).length, 1);
+    assert.equal((await gateway.read(view, press, null))?.kind, 'ask');
+    const answers = goodAnswers(inventedEntry());
+    const there = await gateway.read(view, press, {
+      answers: { ...answers, toCompany: SOUTH },
+      search: {},
+    });
+    assert.equal(there?.kind, 'review');
+    const here = await gateway.read(view, press, { answers, search: {} });
+    assert.ok(here?.kind === 'refused' && here.reason === 'notAllowed');
+  }));
+
+test('a row is named by its source, and may stand for no record', async () => {
+  const entry = buttonEntry('removeTime')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  assert.equal(made.place, 'row');
+  const view = viewOf(applied(authored, made));
+  const seen: StepThing[] = [];
+  const gateway = gatewayOf(
+    engineOf(entry, [], {
+      may: (_view, thing) => {
+        seen.push(thing);
+        return Promise.resolve(true);
+      },
+    }),
+  );
+  const press = {
+    ...pressOf(option, { ...made } as unknown as PopupRevision),
+    recordId: null,
+  };
+  const at = (rowId: string | null) =>
+    gateway.read(view, { ...press, rowId }, null);
+  assert.equal((await at('2026-05:line/7'))?.kind, 'ask');
+  assert.equal(seen[0]!.rowId, '2026-05:line/7');
+  for (const rowId of [null, '', 'a b', 'x'.repeat(201)])
+    assert.equal(await at(rowId), null, String(rowId));
+});
+
+test('a button stands where its act can, and nowhere else', () => {
+  const { authored, option } = placeOf(buttonEntry('removeTime')!);
+  const made = popupCommand([option], command(option));
+  for (const place of ['record', 'line', 'list', 'tickedRows', 'part']) {
+    const outcome = applyCustomizationPatches(authored, [
+      CustomizationPatchSchema.parse({
+        ...made,
+        place,
+        ...(place === 'part' && { part: `${N}part.time` }),
+      }),
+    ]);
+    assert.equal(outcome.status, 'refused', place);
+    assert.match(
+      (outcome as { message: string }).message,
+      /does not stand in that place/u,
+    );
+  }
+});
+
+test('100 record types and 100 buttons: the design is walked once for all entries', () => {
+  let walks = 0;
+  const types = Array.from(
+    { length: 100 },
+    (_, at) => `custom_type_${String(at)}`,
+  );
+  const operations = types.map((type) => ({
+    operationId: `${N}operation.${type}_correct`,
+    timeClock: { operation: 'correct', entityId: `${N}entity.${type}` },
+  }));
+  const digest = 'a'.repeat(64);
+  const def = {
+    fields: [],
+    queries: types.map((type) => ({
+      queryId: `${N}query.${type}_get`,
+      sourceEntity: { targetId: `${N}entity.${type}` },
+    })),
+    surfaces: types.map((type) => ({
+      surfaceId: `${N}surface.${type}_detail`,
+      surfaceRole: 'record',
+      label: type,
+      dataSource: { targetId: `${N}query.${type}_get` },
+      slots: [{ slot: 'commandBar', slotId: `${N}slot.${type}` }],
+      popupActions: [
+        {
+          actionId: `${N}action.custom_${type}`,
+          status: 'active',
+          surface: `${N}surface.${type}_detail`,
+          place: 'row',
+          target: {
+            kind: 'engineAction',
+            action: 'correctTime',
+            operationIds: [`${N}operation.${type}_correct`],
+            contractVersion: digest,
+          },
+          inputs: [],
+        },
+      ],
+    })),
+    get operations() {
+      walks += 1;
+      return operations;
+    },
+  };
+  assert.equal(buttonOffers(def).size, 100);
+  assert.equal(walks, 1);
+  // An act that offers itself by the whole design walks nothing more: it looks
+  // things up in what the one walk found, and may stand on two types.
+  walks = 0;
+  void withEntry(
+    inventedEntry({
+      ...invented,
+      offered: {
+        byDesign: ({ operationsOf, fieldsOf, part }) => {
+          assert.equal(operationsOf('x', 'createRecordEffect').length, 0);
+          assert.equal(fieldsOf('x').length, 0);
+          assert.equal(part('surfaces').length, 100);
+          return [
+            { entityId: `${N}entity.${types[0]!}`, operationIds: ['a'] },
+            { entityId: `${N}entity.${types[1]!}`, operationIds: ['a', 'b'] },
+            { sourceId: 'made.up:source.rows', operationIds: ['a'] },
+          ];
+        },
+      },
+    }),
+    () => {
+      const offers = buttonOffers(def);
+      assert.equal(offers.size, 101);
+      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 3);
+      assert.equal(offers.get('made.up:source.rows')!.length, 1);
+    },
+  );
+  assert.equal(walks, 1);
+  walks = 0;
+  for (const surface of def.surfaces)
+    compiledPopups(def as unknown as LayoutDefinition, surface as never);
+  assert.equal(walks, 0, 'a change walks the design for each button');
+});
+
+test('a form is read by its own names, and nothing else is one', () => {
+  assert.equal(readStepSubmission({}), null);
+  assert.equal(
+    readStepSubmission({ stepButton: 'a', stepStage: 'confirm' }),
+    null,
+  );
+  assert.deepEqual(
+    readStepSubmission({
+      stepButton: 'a',
+      stepStage: 'review',
+      'ask:lines.0.item': 'x',
+      'find:lines.0.item': 'bow',
+    }),
+    {
+      actionId: 'a',
+      rowId: null,
+      step: 'review',
+      answers: { 'lines.0.item': 'x' },
+      search: { 'lines.0.item': 'bow' },
+      yes: { digest: '', proof: null, requestKey: '', carry: null },
+    },
+  );
+});

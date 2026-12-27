@@ -1,0 +1,20 @@
+{
+  "packet": "BUTTON-ACTS-1",
+  "rationale": {
+    "unobserved": "A button of a page (popupActions) gained the place it stands in, the part it stands in, the words of its page and of its yes, and for each thing asked the company's own words and whether a value filled in may still be changed. step-buttons (unit) drafts, compiles and refuses them for every entry of the catalogue; step-buttons-clicks, own-numbering-clicks, parts-by-section-button and clock-corrections (PostgreSQL) press them. The shipped application has no button with any of them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].popupActions[].inputs[].asked",
+    "authoredLanguage:$.surfaces[].popupActions[].inputs[].asked.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].inputs[].label.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].inputs[].label.schemaVersion",
+    "authoredLanguage:$.surfaces[].popupActions[].part.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].place",
+    "authoredLanguage:$.surfaces[].popupActions[].place.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].words.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].words.title.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].words.title.schemaVersion",
+    "authoredLanguage:$.surfaces[].popupActions[].words.yes.$presence",
+    "authoredLanguage:$.surfaces[].popupActions[].words.yes.schemaVersion"
+  ]
+}

@@ -1333,6 +1333,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         (f) =>
           targetOf(f.entity) === invoice.lines!.entityId &&
           !taxLineFieldIds(operation.tax).includes(String(f.fieldId)) &&
+          f.fieldId !== posting?.counterRole.lineAccountFieldId &&
           (f.fieldType as Row | undefined)?.kind === 'textFieldType',
       )
       .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
@@ -1342,6 +1343,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         (f) =>
           targetOf(f.entity) === invoice.lines!.entityId &&
           !taxLineFieldIds(operation.tax).includes(String(f.fieldId)) &&
+          f.fieldId !== posting?.counterRole.lineAccountFieldId &&
           (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
           Number((f.fieldType as Row).maximumLength) >= SHARE_TEXT_LENGTH,
       )

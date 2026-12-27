@@ -1,0 +1,9 @@
+{
+  "packet": "READ-LINK-90-1",
+  "rationale": {
+    "unobserved": "A customer link may say for how many days it stays readable (readableDays). The first-party release declares no such link; test/unit/customer-link-days.test.ts covers the form's builder, the assistant's, the apply step, the compiler and the refusals, and test/postgres/read-link.test.ts and read-link-clicks.test.ts run it through an installed release and the customer's page."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.customerLinks[].readableDays.$presence"
+  ]
+}

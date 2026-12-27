@@ -107,6 +107,7 @@ import {
   renderedDiffDigest,
   storageElements,
   type customizationTargets,
+  engineButtonProblem,
   readOffers,
   draftPatchFromRequest,
   AUTHORING_RULES,
@@ -3321,12 +3322,22 @@ export class PostgresCustomizationService {
     const permitted =
       options.length && roles.length
         ? await this.#popupGrants(context, active.releaseId, [
-            ...new Set(options.map((o) => o.target.operationId)),
+            ...new Set(
+              options.flatMap(({ target }) =>
+                target.kind === 'engineAction' ? [] : [target.operationId],
+              ),
+            ),
           ])
         : new Set();
     const available = {
       ...targets,
-      popupActions: options.filter((o) => permitted.has(o.target.operationId)),
+      // BUTTON-ACTS-1: a button of an engine's action gives nobody a right, and
+      // who designs may not hold it (Correct time is held by name only): the
+      // press asks for it.
+      popupActions: options.filter(
+        ({ target }) =>
+          target.kind === 'engineAction' || permitted.has(target.operationId),
+      ),
     };
     const base = definition as unknown as Record<string, unknown>;
     if (!roles.length)
@@ -4289,6 +4300,7 @@ export class PostgresCustomizationService {
     if (
       change.kind === 'addPopupActionRevision' &&
       change.target.kind !== 'workflowStart' &&
+      change.target.kind !== 'engineAction' &&
       !(
         await this.#popupGrants(context, active.releaseId, [
           change.target.operationId,
@@ -4300,6 +4312,40 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_POPUP_OPERATION_DENIED',
         message: 'Your role cannot bind this operation.',
       };
+    // BUTTON-ACTS-1: applying a stored button never fails for what it does, so
+    // that an upgrade goes on; a new one is refused here.
+    const engineButton = (member: typeof change) =>
+      member.kind === 'addPopupActionRevision' &&
+      member.target.kind === 'engineAction' &&
+      member.status === 'active'
+        ? member
+        : null;
+    const members = change.kind === 'changeSet' ? change.patches : [change];
+    if (members.some(engineButton)) {
+      const { definition } = await this.#liveOffers(context, active.revisionId);
+      const problemOf = (member: typeof change) => {
+        const button = engineButton(member);
+        const surface = definition.surfaces.find(
+          ({ surfaceId }) => surfaceId === button?.surface,
+        );
+        if (!button || !surface) return null;
+        const { kind: _kind, ...revision } = button;
+        void _kind;
+        return engineButtonProblem(
+          definition as never,
+          surface as never,
+          revision,
+        );
+      };
+      const problem = members.map(problemOf).find((one) => one !== null);
+      if (problem)
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_POPUP_CONFLICT',
+          message: problem.sentence,
+          ...memberWhere(change, (m) => problemOf(m as typeof change) !== null),
+        };
+    }
     let workflowReview;
     if (change.kind === 'saveWorkflow') {
       try {

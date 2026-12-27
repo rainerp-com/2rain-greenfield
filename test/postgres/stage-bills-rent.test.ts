@@ -1,4 +1,4 @@
-// postgres-suite: postgres-779 (estimate 280 s)
+// postgres-suite: postgres-624 (estimate 280 s)
 /**
  * STAGE-BILLS-1 on PostgreSQL, the rent of a hire: 270.00 that was issued before
  * a total was agreed stops the total by its number; the daily run prepares no

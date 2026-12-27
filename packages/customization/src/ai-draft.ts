@@ -589,6 +589,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.lineAccountTargets?.length
+      ? [
+          'Types that post, whose lines may say which account they go to (declareOpenItemPosting with lineAccounts, and exactly these roles):',
+          ...targets.lineAccountTargets.map(
+            (t) =>
+              `- ${t.entityId} — ${t.label}, defaultRoleId ${t.defaultRoleId}, allowedRoleIds ${t.roleIds.join(', ')}, lineChoosesAccount ${String(t.chosen)}`,
+          ),
+        ]
+      : []),
     ...(targets.postingRuleTargets?.length
       ? [
           'Record types a posting rule may post (addPostingRule, endPostingRule), with the IDs it may name:',
@@ -1201,24 +1210,30 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.popupActions?.length
       ? [
-          ...targets.popupActions.map((o) =>
-            JSON.stringify({
-              option: popupOptionId(o),
-              page: o.page,
-              operation: o.label,
-              inputs: o.fields.map((f) => ({
-                binding: f.id,
-                label: f.label,
-                sources: f.automatic
-                  ? ['entry', 'constant', 'record']
-                  : ['entry'],
-              })),
-              recordFields: o.sources.map((s) => ({
-                fieldId: s.id,
-                label: s.label,
-              })),
-            }),
-          ),
+          ...targets.popupActions
+            .filter(({ idle }) => !idle)
+            .map((o) =>
+              JSON.stringify({
+                option: popupOptionId(o),
+                page: o.page,
+                operation: o.label,
+                ...(o.engine && {
+                  does: o.engine.button.does,
+                  on: o.engine.button.on,
+                }),
+                inputs: o.fields.map((f) => ({
+                  binding: f.id,
+                  label: f.label,
+                  sources: f.automatic
+                    ? ['entry', 'constant', 'record']
+                    : ['entry'],
+                })),
+                recordFields: o.sources.map((s) => ({
+                  fieldId: s.id,
+                  label: s.label,
+                })),
+              }),
+            ),
         ]
       : []),
     'Map collections (list surface, collection, direct Address fields, route-order fields, group fields, day fields, saved views):',

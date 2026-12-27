@@ -1,4 +1,4 @@
-// postgres-suite: postgres-777 (estimate 260 s)
+// postgres-suite: postgres-625 (estimate 260 s)
 /**
  * STAGE-BILLS-1 on PostgreSQL, a repair shop: the credit limit of 300.00 and
  * "everything taken is billed" ask the same question as the bill, so 150.00

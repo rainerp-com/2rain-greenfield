@@ -664,7 +664,14 @@ function scanForBypass(
     // LINK-SET-LATER-S3: the "Change customer" page of a record's link, imported
     // by surface-runtime.ts (app-server.ts takes only its parameter's name); no
     // surface authority of its own.
+    // BUTTON-ACTS-1: the one form and review of every act behind a company's own
+    // button, drawn by the kind of part.
+    'apps/web/src/step-button.ts',
     'apps/web/src/link-change.ts',
+    // IMPORT-FILE-1: the page that brings a file into a list and the line that
+    // names the file on a record's page, imported only by surface-runtime.ts and
+    // component-registry.ts; no surface authority of its own.
+    'apps/web/src/file-import-page.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface

@@ -53,6 +53,7 @@ import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
+import { staffImportField } from '../../../packages/postgres-provider/src/staff-import-field.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { bankDepositTaskInputReview } from '../../../packages/postgres-provider/src/bank-deposit-review.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
@@ -255,12 +256,13 @@ export async function createPilotApplication(options: {
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
+      fileImports,
       pressTold,
       recordMerges,
-      lineCostMoves,
       linkChanges,
-      recordNumbers,
+      stepButtons,
     } = composeServingGateways(
       pool,
       evidence,
@@ -516,12 +518,24 @@ export async function createPilotApplication(options: {
         dueAgain: dueAgain as never,
         stepLate: stepLate as never,
         heldRoles: heldRoles as never,
+        ownResult: ownResult as never,
         recordChanges: recordChanges as never,
+        // IMPORT-FILE-1: a missing column goes through the Builder's own draft
+        // and review, for whoever may propose changes.
+        fileImport: fileImports(
+          options.rateKey,
+          options.drafting &&
+            staffImportField(pool, {
+              key: options.rateKey,
+              write: options.drafting.draftStaffPreview,
+              submit: options.drafting.requestStaffReview,
+              withheld: options.drafting.staffReviewWithheld,
+            }),
+        ),
         pressTold,
         recordMerges: recordMerges as never,
-        lineCostMoves: lineCostMoves as never,
         linkChanges: linkChanges as never,
-        recordNumbers: recordNumbers as never,
+        stepButtons,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

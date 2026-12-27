@@ -144,6 +144,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'read once when goods are taken and kept with the taking; a later change counts for the next one (SHOP-RESULT-2, 0330 stock_marks_fixed)',
   },
+  'ledgerDimensions[].personLink': {
+    class: 'emit',
+    reason:
+      'read at every question: who is moved to another shop reads that one from the next press on (ONE-SHOP-ROLE-1, ledger_own_result)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:

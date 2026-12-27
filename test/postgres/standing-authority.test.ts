@@ -1095,6 +1095,20 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "north_star_internal.tax_granted($1,'northstar.tax:permission.registration_write','company') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_write','tenant') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_read','any')",
         [w.west],
       ],
+      // JOURNAL-READY-1: who asks that a journal is prepared by itself.
+      'platform.ledger_repeat_prepare': [
+        'platform.ledger_repeat_prepare($1,$2,$1,1,true)',
+        [some, w.west],
+      ],
+      // SOLE-GIVER-1: who else may give roles, and who may give themself one.
+      'north_star_internal.staff_role_givers': [
+        'nullif(EXISTS (SELECT FROM north_star_internal.staff_role_givers($1,$2,NULL,$4) g WHERE g=$3),false)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.staff_self_grant_check': [
+        'north_star_internal.staff_self_grant_check($1,$2,$3,$4,$5)',
+        [tenantId, environmentId, p, w.west, some],
+      ],
       'north_star_internal.schedule_member': [
         'north_star_internal.schedule_member($1)',
         [w.west],
@@ -1114,7 +1128,9 @@ test('every place that asks whether somebody is a person answers no for a robot'
       assert.ok(
         answer === false ||
           (typeof answer === 'string' &&
-            /refused|ownerOnly|issuanceRefused|unavailable/u.test(answer)),
+            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson/u.test(
+              answer,
+            )),
         `${name} took a robot for a person: ${String(answer)}`,
       );
     }
@@ -1134,6 +1150,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
       // Rights reads: they need the caller's own role, which no robot has.
       'platform.ledger_stock_setup_read',
       'platform.open_item_receipt_cost',
+      'platform.booking_moments_for_records',
       'platform.time_seconds_for_records',
       // They read the definition of a workflow, not who is calling.
       'north_star_internal.workflow_condition_source',

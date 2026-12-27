@@ -40,6 +40,7 @@ import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
 import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
+import type { FileImportOffer } from './change-kinds/declare-file-import.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
 import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
@@ -232,7 +233,7 @@ import {
   type RecordTemplateOffer,
 } from '@north-star/canonical-model';
 import {
-  popupOptions,
+  allPopupOptions,
   type PopupOption,
 } from '../../canonical-model/src/popup-actions.js';
 import type {
@@ -530,6 +531,7 @@ export interface CustomizationTargets {
   readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
   readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
+  readonly fileImportOffers?: readonly FileImportOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
@@ -599,6 +601,15 @@ export interface CustomizationTargets {
     spreadable?: true;
     /** DEFERRED-REVENUE-1: links a lined credit may name as the deferred invoice it credits. */
     creditLinks?: readonly { relationId: string; label: string }[];
+  }[];
+  /** BILL-ACCOUNT-1: types that post, whose lines may say their account and
+   * do not yet, with the roles as they stand. */
+  readonly lineAccountTargets?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly defaultRoleId: string;
+    readonly roleIds: readonly string[];
+    readonly chosen: boolean;
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   /**
@@ -2228,6 +2239,40 @@ export function customizationTargets(definition: {
       },
     ];
   });
+  const lineAccountTargets = (definition.openItemPostings ?? []).flatMap(
+    (rule) => {
+      const entityId = rule.openItemEntityId;
+      const { counterRole } = rule as unknown as {
+        readonly counterRole: {
+          readonly defaultRoleId: string;
+          readonly allowedRoleIds: readonly string[];
+          readonly lineRoleFieldId?: string;
+          readonly lineAccountFieldId?: string;
+        };
+      };
+      const item = definition.openItems?.find(
+        (i) => i.entityId === entityId,
+      ) as Json | undefined;
+      return !item?.lines ||
+        item.credits ||
+        item.returned ||
+        counterRole.lineAccountFieldId ||
+        !eligible(entityId) ||
+        !definition.entities.some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        )
+        ? []
+        : [
+            {
+              entityId,
+              label: entityLabel.get(entityId) ?? entityId,
+              defaultRoleId: counterRole.defaultRoleId,
+              roleIds: counterRole.allowedRoleIds,
+              chosen: counterRole.lineRoleFieldId !== undefined,
+            },
+          ];
+    },
+  );
   const taxed = new Set(
     (definition.documentTaxes ?? []).map((tax) => String(tax.entityId)),
   );
@@ -2268,6 +2313,7 @@ export function customizationTargets(definition: {
       : {}),
     ...(costTargets.length ? { costObjectTargets: costTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
+    ...(lineAccountTargets.length ? { lineAccountTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
     bookableResources: bookableResourceTargets(definition),
@@ -2306,9 +2352,7 @@ export function customizationTargets(definition: {
     presentation: presentationTargets(
       definition as unknown as Parameters<typeof presentationTargets>[0],
     ),
-    popupActions: definition.surfaces.flatMap((s) =>
-      popupOptions(definition, s),
-    ),
+    popupActions: allPopupOptions(definition),
     // CHANGE-KIND-SCAFFOLD-1: the offers of every descriptor kind.
     ...changeKindTargets(
       CHANGE_KINDS,

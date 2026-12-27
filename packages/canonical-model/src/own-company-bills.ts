@@ -15,7 +15,7 @@ import { active, rows, target } from './record-fact.js';
  */
 
 /** A lower runtime does not know the key and would do nothing with it. */
-export const OWN_COMPANY_BILLS_OPERATION_READER = 268;
+export const OWN_COMPANY_BILLS_OPERATION_READER = 273;
 
 export interface CopiedCell {
   readonly from: string;

@@ -5,7 +5,7 @@
     {
       "name": "own-bill-once",
       "claim": "Money: an invoice whose bill stands makes no second one. The mutant forgets the first.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "    'standing', made.bill_record_id IS NOT NULL\n",
       "replacement": "    'standing', false AND made.bill_record_id IS NOT NULL\n",
       "test": {
@@ -37,7 +37,7 @@
     {
       "name": "own-bill-replaced-stays",
       "claim": "Money: a removed bill that another one replaced cannot be restored beside it.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "  RETURN EXISTS (SELECT FROM platform.intercompany_bills b\n    WHERE (b.tenant_id, b.environment_id, b.bill_record_id) = (t, e, record) AND b.replaced_at IS NULL);",
       "replacement": "  RETURN true;",
       "test": {
@@ -54,7 +54,7 @@
     {
       "name": "own-bill-taxed",
       "claim": "Money: a registration for sales tax in either company, or an assessment, stops the bill.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "coalesce(north_star_internal.companies_taxed(company, buyer, entity, record),",
       "replacement": "coalesce(NULL::text,",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "own-bill-currency",
       "claim": "Money: an invoice in another currency than the books of the two companies makes no bill.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "    'otherCurrency', EXISTS (",
       "replacement": "    'otherCurrency', false AND EXISTS (",
       "test": {
@@ -88,7 +88,7 @@
     {
       "name": "own-bill-compared",
       "claim": "Money: the database links only a draft with the lines, the total, the supplier and the company of the invoice.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "  IF same IS NOT TRUE THEN RAISE EXCEPTION 'intercompany.billDiffers'; END IF;",
       "replacement": "",
       "test": {
@@ -139,7 +139,7 @@
     {
       "name": "own-bill-links-whole",
       "claim": "Money: what linked papers owe is told of all links or not at all: a type that left the part gives no answer, never a smaller one.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "      WHERE NOT north_star_internal.intercompany_pair_may(released, seller, k.invoice_entity_id, buyer, k.bill_entity_id)) THEN RETURN NULL;",
       "replacement": "      WHERE false) THEN RETURN NULL;",
       "test": {
@@ -156,7 +156,7 @@
     {
       "name": "own-bill-pairs-more",
       "claim": "Money: pairs that are left out are said.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "AND (bool_or(NOT k.ok) OR (SELECT count(*)",
       "replacement": "AND ((SELECT count(*)",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "own-bill-create-right",
       "claim": "Permission: who may not create such a bill in the buying company is offered nothing.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "intercompany_may(released, buyer, bill, true)",
       "replacement": "intercompany_may(released, buyer, bill, false)",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "own-company-named-by-right",
       "claim": "Permission: only who may set up the books of a company says which record is which company.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "counterparty IS NULL OR company = counterparty\n     OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books')\n",
       "replacement": "counterparty IS NULL OR company = counterparty\n",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "own-company-not-told",
       "claim": "Company separation: who works in one company is not told that there is another.",
-      "file": "db/migrations/0364_intercompany_bills.sql",
+      "file": "db/migrations/0380_intercompany_bills.sql",
       "original": "    WHERE north_star_internal.ledger_may_read(x.id) AND north_star_internal.ledger_company_live(x.id, false) IS NOT NULL)",
       "replacement": "    )",
       "test": {

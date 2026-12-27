@@ -1,14 +1,17 @@
 import { VOID_REFUSALS } from '../../../packages/canonical-model/src/open-item-void.js';
+import { lineAccountSentence } from '../../../packages/canonical-model/src/said-account.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   lateStockSentence,
+  ruleReadSentence,
   supplyRefusalSentence,
 } from '../../../packages/runtime/src/refusal-sentences.js';
 import { followsRefusalSentence } from '../../../packages/runtime/src/record-follows.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
+import { refusalWords } from './refusal-words.js';
 
 /**
  * UI-GAPS-1: the one place the page turns a provider refusal that already
@@ -65,8 +68,9 @@ import { documentTaxRefusal } from './document-tax-refusals.js';
  *   cannot be worked out. Two fixed sentences.
  *
  * Anything else -- a refusal named only by a key, a database message, a
- * failure with no refusal identity -- returns null and keeps the page's
- * ordinary diagnostic, so no other message text reaches the page.
+ * failure with no refusal identity -- returns null, so no other message text
+ * reaches the page. Where the page then has nothing better to say it asks
+ * `refusalSentence` below, which knows every key (refusal-words.ts).
  */
 export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_STOCK_ACCOUNTING_REFUSED',
@@ -135,6 +139,10 @@ export function plainRefusalSentence(error: unknown): string | null {
   // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
+  // ROLE-LINE-1: what a rule needed and this person may not see. It names the
+  // field and the link of the record they are writing, never a value.
+  const kept = ruleReadSentence(error);
+  if (kept) return kept;
   // SHOP-STOCK-1: stock typed in later than the company allows: days only.
   // RECORD-FOLLOWS-1: a record that follows. Its sentences name only records
   // the person may read; what the follower itself refused is told as ever.
@@ -162,6 +170,9 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (error instanceof Error && error.message === 'PROGRESS_QUANTITY_EXCEEDED')
     return PROGRESS_EXCEEDED;
   // PREPAID-SPREAD-1: a cost over several months, by the database's own names.
+  // BILL-ACCOUNT-1: an account a line said, refused after its review.
+  const account = error instanceof Error && lineAccountSentence(error.message);
+  if (account) return account;
   const spread = error instanceof Error && costSpreadSentence(error.message);
   if (spread) return spread;
   // FREIGHT-COST-1: a bill whose cost is in stock is not voided first.
@@ -231,7 +242,10 @@ export function plainRefusalSentence(error: unknown): string | null {
     return message;
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    code === 'MODULE_POSTED_VALUE_FROZEN'
+    (code === 'MODULE_POSTED_VALUE_FROZEN' ||
+      // APPROVED-AMOUNT-1: the approver, the way back, and the figure only
+      // where this person's own read of the record shows it.
+      code === 'MODULE_APPROVED_AMOUNT_KEPT')
   )
     return message;
   if (
@@ -319,6 +333,14 @@ export function plainRefusalSentence(error: unknown): string | null {
   return null;
 }
 
+/**
+ * CLOSED-WORDS-1: the same, and for a refusal named only by a key the sentence
+ * of that key. Only for a place that would otherwise say nothing of the reason:
+ * a page that has words of its own for a missing right asks for those first.
+ */
+export const refusalSentence = (error: unknown): string | null =>
+  plainRefusalSentence(error) ?? refusalWords(error)?.sentence ?? null;
+
 const dependentOf = (error: unknown) =>
   error instanceof Error &&
   (error as { code?: unknown }).code === 'MODULE_ARCHIVE_RESTRICTED'
@@ -327,6 +349,79 @@ const dependentOf = (error: unknown) =>
 /** The record type that still names a record whose archive is refused. */
 export const dependentEntity = (error: unknown): string | null =>
   dependentOf(error).dependentEntityId ?? null;
+
+export interface BlockingLink {
+  readonly entityId: string;
+  readonly relationId: string;
+  /** Lines of the record itself, not records of their own. */
+  readonly line: boolean;
+}
+/** CLOSED-WORDS-1: every link by which something still names the record. */
+export function blockingLinks(error: unknown): readonly BlockingLink[] {
+  const { dependents } = dependentOf(error);
+  return dependents === undefined
+    ? []
+    : (JSON.parse(dependents) as readonly BlockingLink[]);
+}
+
+/**
+ * CLOSED-WORDS-1: the kinds of record that stand in the way of an archive, and
+ * the first three of each. `found` is null for a kind the person may not read:
+ * it is not named, only that something is there. Null when none may be read.
+ */
+export function blockedBySentence(
+  inTheWay: readonly {
+    readonly label: string;
+    readonly line: boolean;
+    readonly found: {
+      readonly names: readonly string[];
+      readonly more: boolean;
+      readonly unnamed: boolean;
+    } | null;
+  }[],
+): string | null {
+  const seen = inTheWay.filter(
+    ({ found, label }) => found !== null && label !== 'unit',
+  );
+  if (!seen.length) return null;
+  const kinds = new Map<
+    string,
+    { names: string[]; more: boolean; unnamed: boolean }
+  >();
+  for (const { label, found } of seen) {
+    const kind = kinds.get(label) ?? {
+      names: [],
+      more: false,
+      unnamed: false,
+    };
+    const fresh = found!.names.filter((name) => !kind.names.includes(name));
+    kinds.set(label, {
+      names: [...kind.names, ...fresh].slice(0, 3),
+      more: kind.more || found!.more || kind.names.length + fresh.length > 3,
+      unnamed: kind.unnamed || found!.unnamed,
+    });
+  }
+  const said = [...kinds]
+    .map(
+      ([label, { names, more, unnamed }]) =>
+        label +
+        [
+          names.length ? ` ${names.join(', ')}` : '',
+          unnamed
+            ? `${names.length ? ' and one' : ''} without a number yet`
+            : '',
+          more ? ' and more' : '',
+        ].join(''),
+    )
+    .join('; ');
+  const hidden =
+    seen.length < inTheWay.length
+      ? ' Something that you may not see is in the way too.'
+      : '';
+  return seen.every(({ line }) => line)
+    ? `This record still has lines: ${said}.${hidden} Archive its lines first, then the record. Nothing was changed.`
+    : `This record is still used by: ${said}.${hidden} Archive those first. If one of them has to stay, because it was issued, posted or finished, this record stays too: close or void it instead. Nothing was changed.`;
+}
 
 /**
  * HIRE-RIGHT-1: a record that is still named by another one, in words: the

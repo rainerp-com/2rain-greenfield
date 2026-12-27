@@ -25,13 +25,17 @@ export async function withResultMarks(
   body: (world: MarksWorld) => Promise<void>,
   plain = false,
   options?: Parameters<typeof withJobMonths>[5],
+  /** ONE-SHOP-ROLE-1: what the owner adds to the design. */
+  added = (authored: Record<string, unknown>) => authored,
+  counterparty?: string,
 ) {
+  const { authored, bindings } = markedDesign(papers, plain, counterparty);
   await withJobMonths(
     tenantSlug,
     papers === 'bill' ? 'bill' : 'invoice',
     async (world) => body({ ...world, ...(await marks(world)) }),
     undefined,
-    applicationFromFixture(markedDesign(papers, plain) as never),
+    applicationFromFixture({ authored: added(authored), bindings } as never),
     options,
   );
 }

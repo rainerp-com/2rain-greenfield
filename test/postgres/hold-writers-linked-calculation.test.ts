@@ -19,114 +19,22 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { LogicBlockDefinitionSchema } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
+import { h, l, rentalApplication } from '../helpers/line-totals-fixture.js';
+import { linkedCalculationAuthored } from '../helpers/linked-calculation-fixture.js';
 import {
-  h,
-  l,
-  rentalApplication,
-  type Authored,
-} from '../helpers/line-totals-fixture.js';
-import {
-  CONTRACT,
-  MEMBERS,
   PARENT,
   QUANTITY,
   QUANTITY_PER,
   REQUIRED,
-  linkedReadsAuthored,
 } from '../helpers/linked-reads-s2-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const NS = 'northstar.app';
-const DISPATCH = `${NS}:entity.custom_dispatch`;
-const STEP = `${NS}:derived_state_field.machine.custom_rental_contract`;
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
-
-const STEP_BLOCK = LogicBlockDefinitionSchema.parse({
-  logicBlockId: 'quantity-at-step',
-  label: 'Quantity at a step',
-  description:
-    'Sets the quantity to one before the record has a step and to four once it has one.',
-  inputs: [{ key: 'step', label: 'Step', type: 'text', optional: true }],
-  outputs: [
-    { key: 'quantity', label: 'Quantity (hundredths)', type: 'integer' },
-  ],
-  body: 'return { quantity: input.step ? 400 : 100 };',
-  examples: [
-    { label: 'A step', input: { step: 'x' }, output: { quantity: 400 } },
-    { label: 'No step yet', input: { step: null }, output: { quantity: 100 } },
-  ],
-  uses: [
-    {
-      entityId: CONTRACT,
-      inputs: [{ port: 'step', fieldId: STEP }],
-      sets: [
-        {
-          port: 'quantity',
-          fieldId: QUANTITY,
-          when: 'always',
-          decimals: 2,
-          minimum: 0,
-        },
-      ],
-      guards: [],
-    },
-  ],
-});
-
-function linkedCalculationAuthored(): Authored {
-  const authored = linkedReadsAuthored([
-    {
-      kind: 'declareLifecycle',
-      entity: CONTRACT,
-      initial: 'Draft',
-      states: [{ label: 'Draft' }, { label: 'Released' }],
-      transitions: [{ label: 'Release', from: 'Draft', to: 'Released' }],
-    },
-    {
-      kind: 'changeSet',
-      patches: [
-        {
-          kind: 'addRecordType',
-          label: 'Dispatch',
-          companyOwnership: 'entityOwned',
-          fields: [{ label: 'Name', type: 'text', required: true }],
-        },
-        {
-          kind: 'addLink',
-          entity: DISPATCH,
-          label: 'Job',
-          target: CONTRACT,
-        },
-        {
-          kind: 'declareLifecycle',
-          entity: DISPATCH,
-          initial: 'Open',
-          states: [{ label: 'Open' }, { label: 'Started' }],
-          transitions: [{ label: 'Go', from: 'Open', to: 'Started' }],
-        },
-      ],
-    },
-    {
-      kind: 'addLinkedStep',
-      entity: DISPATCH,
-      action: 'Go',
-      link: `${NS}:relation.custom_dispatch_job`,
-      operation: `${NS}:operation.custom_rental_contract_action_release`,
-    },
-    ...MEMBERS,
-  ]);
-  // By hand: Customize refuses a calculation that reads the step.
-  return {
-    ...authored,
-    logicBlocks: [{ ...STEP_BLOCK, compiled: compileLogicBlock(STEP_BLOCK) }],
-  } as Authored;
-}
 
 test(
   'review M1: a linked move whose calculation sets a header value re-derives the lines as the by-hand press does',

@@ -65,6 +65,7 @@ async function runRecordWriterAttempt<T>(
   attemptId: string,
   work: Write<T>,
   whole?: WriterAttemptLimits,
+  limits = whole,
 ): Promise<T> {
   if (held.getStore()) throw new Error('Nested record writer transaction');
   return withTrustedWriterAttempt(
@@ -81,7 +82,7 @@ async function runRecordWriterAttempt<T>(
       await checkDeferredWriterConstraints(client, mode);
       return value;
     },
-    whole,
+    limits,
   );
 }
 
@@ -645,8 +646,17 @@ export function rehearseRecordWrites<T>(
   context: TrustedRequestContext,
   attemptId: string,
   work: Write<T>,
+  limits?: WriterAttemptLimits,
 ): Promise<T> {
-  return runRecordWriterAttempt('rehearsal', pool, context, attemptId, work);
+  return runRecordWriterAttempt(
+    'rehearsal',
+    pool,
+    context,
+    attemptId,
+    work,
+    undefined,
+    limits,
+  );
 }
 
 export function commitRecordWrites<T>(
@@ -654,9 +664,26 @@ export function commitRecordWrites<T>(
   context: TrustedRequestContext,
   attemptId: string,
   work: Write<T>,
+  limits?: WriterAttemptLimits,
 ): Promise<T> {
-  return runRecordWriterAttempt('commit', pool, context, attemptId, work);
+  return runRecordWriterAttempt(
+    'commit',
+    pool,
+    context,
+    attemptId,
+    work,
+    undefined,
+    limits,
+  );
 }
+
+/** IMPORT-FILE-1: a file of a hundred rows takes some four seconds here, so a
+ * busy server gets more time for it than an import job has (five seconds), and
+ * half of what a confirmed list may take. One statement waits no longer. */
+export const FILE_IMPORT_ATTEMPT_LIMITS: WriterAttemptLimits = {
+  statementMs: 1_000,
+  totalMs: 15_000,
+};
 
 /** CREDIT-PART-1: one person's confirmed steps take row locks other people
  * may hold for a moment, so they wait longer than an import's rows do. */

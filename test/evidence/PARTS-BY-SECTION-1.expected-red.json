@@ -196,8 +196,8 @@
       "name": "pbs-agreed-again",
       "claim": "What was agreed to, the revision of the work order with it, is read again under the locks before the cost moves.",
       "file": "packages/postgres-provider/src/line-cost-move.ts",
-      "original": "return now !== null && agreedDigest(now, ask) === ask.digest;",
-      "replacement": "return now !== null;",
+      "original": "                return again !== null && stillAgreed(agreedTo(again, ask));",
+      "replacement": "                return again !== null;",
       "test": {
         "files": ["test/postgres/parts-by-section-button.test.ts"]
       },
@@ -280,7 +280,7 @@
     {
       "name": "pbs-through-line-closed",
       "claim": "A condition that looks through a line stays closed in the real sign-in until its own review (a permission).",
-      "file": "db/migrations/0362_stage_bills.sql",
+      "file": "db/migrations/0378_engine_buttons_closed.sql",
       "original": "      ('guardMove','$.**.throughLines'),\n",
       "replacement": "      ('guardMove','$.**.throughLines_'),\n",
       "test": {

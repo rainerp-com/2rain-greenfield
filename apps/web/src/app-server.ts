@@ -53,8 +53,6 @@ import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runt
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
   renderBudgetPaste,
-  renderGiveNumbers,
-  renderLineMove,
   renderLinkChange,
   renderRecordMerge,
   returnShown,
@@ -63,6 +61,7 @@ import {
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
+import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
 import {
@@ -73,10 +72,8 @@ import {
 import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
-import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
 import { LINK_CHANGE_PARAMETER } from './link-change.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
-import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
 import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -143,10 +140,10 @@ import {
   renderLate,
   renderTaxSettings,
   loadShellMenu,
+  renderMyResult,
   renderOpenAccounts,
   renderMyTime,
   clockInNamed,
-  timeCorrectionPage,
   recordApprovalWarnings,
   renderStockNumberPage,
   renderRecordApprovals,
@@ -158,6 +155,7 @@ import {
   renderSurfaceRuntimeWithData,
   mapFragment,
   isRecordImportSurface,
+  renderFileImport,
   submitSurfaceRuntimeFragment,
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
@@ -413,7 +411,13 @@ export function createSurfaceRuntimeServer(
               )
             )
               throw new Error();
-            const form = await readFormSubmission(request, importUpload);
+            const form = await readFormSubmission(
+              request,
+              importUpload,
+              gateways?.fileImport && url.searchParams.has('importFile')
+                ? FILE_IMPORT_FORM_BYTES
+                : undefined,
+            );
             if (
               (request.headers['x-erp-csrf'] ?? form._csrf) !==
                 transport.csrf ||
@@ -895,6 +899,53 @@ async function handleRequest(
         failedPage(error, 'customize', () =>
           renderApplicationDiagnostic(403, {
             code: 'OPERATION_PERMISSION_DENIED',
+          }),
+        ),
+      );
+    writeHtml(response, result);
+    return;
+  }
+  // IMPORT-FILE-1: the import page, before any other reader of a posted form.
+  if (
+    gateways?.fileImport &&
+    url.pathname === '/' &&
+    url.searchParams.has('importFile')
+  ) {
+    const posted = request.method === 'POST';
+    // A signed-in host has read it with its token; the local demo reads it here.
+    const sent =
+      posted && sameOriginRequest(request)
+        ? (form ??
+          (await readFormSubmission(
+            request,
+            await acceptsImportMultipart(request, entry, gateways, url),
+            FILE_IMPORT_FORM_BYTES,
+          ).catch(() => null)))
+        : null;
+    if (posted && !sent) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const fileImport = gateways.fileImport;
+    const result = await entry
+      .run({ headers: request.headers }, (view) =>
+        renderFileImport(
+          view,
+          url.href,
+          fileImport,
+          gateways.queryGateway,
+          sent,
+        ),
+      )
+      .catch((error: unknown) =>
+        failedPage(error, 'import from a file', () =>
+          renderApplicationDiagnostic(500, {
+            code: 'REQUEST_RUNTIME_VIEW_UNAVAILABLE',
           }),
         ),
       );
@@ -1563,6 +1614,27 @@ async function handleRequest(
       );
       return;
     }
+    // ONE-SHOP-ROLE-1.
+    if (
+      gateways?.ownResult &&
+      request.method === 'GET' &&
+      url.searchParams.has(MY_RESULT_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderMyResult(view, url, gateways),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     // MERGE-RECORDS-1: choose, preview and confirm; a POST is the confirmation.
     if (
       gateways?.recordMerges &&
@@ -1586,42 +1658,6 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderRecordMerge(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // PARTS-BY-SECTION-1: choose, read what moves and say yes (the POST).
-    if (
-      gateways?.lineCostMoves &&
-      url.searchParams.has(LINE_MOVE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.lineMoveToken ||
-          !submission.lineMoveDigest ||
-          !submission.lineMoveKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLineMove(view, url, gateways, submission),
       );
       writeHtml(
         response,
@@ -1769,39 +1805,6 @@ async function handleRequest(
       // PICK-LIST-1: lines, stock and lots of one list are of one moment.
       const page =
         readSnapshot && !submission ? await readSnapshot(daily) : await daily();
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // NUMBER-OWN-1: what a press gives, and the press itself.
-    if (
-      gateways?.recordNumbers &&
-      url.searchParams.has(GIVE_NUMBERS_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) || !submission.numbersKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderGiveNumbers(view, url, gateways, submission),
-      );
       writeHtml(
         response,
         withLocalDemoIdentity(
@@ -1966,30 +1969,6 @@ async function handleRequest(
         ),
       );
       return;
-    }
-    // CLOCK-FIX-1: correct or remove one time entry; only on the page's own
-    // form, and only for a person named for it.
-    if (gateways?.timeClock && url.searchParams.has('correctTime')) {
-      if (submission && !sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      if (!submission || !Object.hasOwn(submission, 'localDemoActAs')) {
-        const result = await entry.run({ headers: request.headers }, (view) =>
-          timeCorrectionPage(view, gateways, url, submission ?? null),
-        );
-        writeHtml(
-          response,
-          withLocalDemoIdentity(
-            result,
-            demoActors,
-            (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-              'buyer',
-            workflowApprovals && WORKFLOW_APPROVALS_HREF,
-          ),
-        );
-        return;
-      }
     }
     // LOT-SERIAL-2 part C: where one lot or serial number went.
     if (
@@ -3211,6 +3190,14 @@ async function acceptsImportMultipart(
   gateways: SurfaceRuntimeGateways | undefined,
   url: URL,
 ) {
+  if (
+    gateways?.fileImport &&
+    url.pathname === '/' &&
+    url.searchParams.has('importFile') &&
+    (request.headers['content-type'] ?? '').startsWith('multipart/form-data;')
+  )
+    // Signed in first: nothing is read from someone who is not.
+    return entry.run({ headers: request.headers }, () => true);
   return Boolean(
     gateways?.recordImports &&
     url.pathname === '/' &&
@@ -3223,9 +3210,14 @@ async function acceptsImportMultipart(
   );
 }
 
+/** IMPORT-FILE-1: a 256 KB file in base64, form-encoded, and its choices. */
+const FILE_IMPORT_FORM_BYTES = 640 * 1024;
+
 async function readFormSubmission(
   request: IncomingMessage,
   importUpload = false,
+  // NUMBERS-MANY-1: 200 saved lines with a number each are about 80 KB.
+  maximumBytes = 256 * 1024,
 ): Promise<Readonly<Record<string, string>>> {
   const prepared = staffForms.get(request);
   if (prepared) return prepared;
@@ -3259,6 +3251,7 @@ async function readFormSubmission(
     return {
       importAction: 'upload',
       artifact: Buffer.from(await file.arrayBuffer()).toString('base64'),
+      ...(maximumBytes === FILE_IMPORT_FORM_BYTES && { fileName: file.name }),
       _csrf: String(form.get('_csrf') ?? ''),
     };
   }
@@ -3274,7 +3267,7 @@ async function readFormSubmission(
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += buffer.byteLength;
-    if (bytes > 64 * 1024) return Object.freeze({});
+    if (bytes > maximumBytes) return Object.freeze({});
     chunks.push(buffer);
   }
   const values = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));

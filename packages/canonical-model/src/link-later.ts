@@ -257,11 +257,21 @@ export function laterLinkOf(
     pathsOf,
   );
   const { parties, own, into, targetOf } = knownOf(definition as object);
+  // ONE-SHOP-ROLE-1: the links that say whose shop, department or place it is.
+  // Not kept with the rest: a set of changes may choose one after this was asked.
+  const persons = new Set(
+    rows(definition, 'ledgerDimensions').map((one) => String(one.personLink)),
+  );
   const asked = new Set<LinkRest>();
   const reached = new Set([relationId]);
   // What it is copied into, or starts, goes with it: so does what that asks.
   for (const id of reached) {
-    for (const one of parties.has(targetOf.get(id) ?? '') ? ALL : own(id))
+    // ONE-SHOP-ROLE-1: a bill names the shop, not the person who runs it. Such
+    // a link asks what its own uses ask, and no more for being a person's: else
+    // the first bill of a shop would keep its manager for ever.
+    for (const one of parties.has(targetOf.get(id) ?? '') && !persons.has(id)
+      ? ALL
+      : own(id))
       asked.add(one);
     for (const next of into.get(id) ?? []) reached.add(next);
   }

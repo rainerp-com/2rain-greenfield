@@ -176,7 +176,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('buyer', buyer, 'billEntity', bill->>'entity', 'supplierEntity', bill->>'partyEntity', 'supplier', supplier,
     'revision', said->'revision', 'number', said->'number', 'currency', said->'currency', 'total', said->'total', 'lines', said->'lines',
     'issued', coalesce(said->>'state' IN (invoice#>>'{item,states,open}', invoice#>>'{item,states,partiallySettled}', invoice#>>'{item,states,settled}'), false),
-    -- How tax applies between two own companies is not decided (0363): any registration, any assessment,
+    -- How tax applies between two own companies is not decided (companies_taxed): any registration, any assessment,
     -- also of 0.00, or an amount beside the lines, whatever release worked it out.
     'taxed', coalesce(north_star_internal.companies_taxed(company, buyer, entity, record),
       CASE WHEN (said->>'total')::numeric IS DISTINCT FROM (said->>'subtotal')::numeric THEN 'document' END),

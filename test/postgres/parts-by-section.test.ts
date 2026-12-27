@@ -1,4 +1,4 @@
-// postgres-suite: postgres-616 (estimate 200 s)
+// postgres-suite: postgres-626 (estimate 200 s)
 /**
  * PARTS-BY-SECTION-1 on PostgreSQL: one work order for two sections, and the
  * cost of each part under the section its line names. Set up by the changes of

@@ -161,6 +161,7 @@ import {
 } from '@north-star/canonical-model';
 import type { RecordTemplateBinding } from '@north-star/canonical-model';
 import {
+  billedWithTime,
   hasBillingPriceReached,
   type BillingPlan,
   type BillingSchedule,
@@ -171,6 +172,7 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import { engineButtonSentences } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
@@ -217,7 +219,9 @@ import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
+import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
+import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
@@ -273,6 +277,7 @@ import {
   combinationWords,
   monthCountWords,
   PERCENTAGES_REMADE_WORDS,
+  FIRST_TIME_BILL_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -377,6 +382,7 @@ export interface DiffDefinition extends LayoutDefinition {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
           lineRoleFieldId?: string | undefined;
+          lineAccountFieldId?: string | undefined;
           recognition?:
             | {
                 startFieldId?: string | undefined;
@@ -474,6 +480,36 @@ export interface RenderedReleaseDiff {
 /** LINK-DAYS-1: what the approver says yes to when a link lasts for days. */
 const LINK_DAYS_WORDS =
   'What the company risks: the customer can accept the amount as it was sent until the last day, and whoever holds the customer’s unlocked device while the page is open can read it and answer until midnight. Until the link ends, the customer can open it again with the same passkey, as often as they need, and answers once. The page stays open at most 24 hours at a time, and an answer on a later day asks for the passkey again. The company can withdraw it at any time. When the record or the company’s own details change after it was sent, the earlier version can no longer be approved or declined. A newer link for the same record and person ends the earlier one, and so does every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.';
+/** READ-LINK-90-1: what the approver reads of a link that stays readable. */
+const linkReadWords = (link: {
+  readonly maximumLifetimeHours: number;
+  readonly readableDays: number;
+  readonly purpose: { readonly kind: string };
+}): string => {
+  const decides = link.purpose.kind === 'decide';
+  const answers = staysOpenForDays(link)
+    ? counted(link.maximumLifetimeHours / 24, 'day')
+    : counted(link.maximumLifetimeHours, 'hour');
+  const reads = counted(link.readableDays, 'day');
+  return [
+    decides
+      ? `What the company risks: the customer can accept the amount as it was sent for ${answers} from the sending. After that nobody can approve or decline it any more, and the customer can still read it, with their own answer and its day, until ${reads} from the sending.`
+      : `The customer can read it for ${reads} from the sending.`,
+    'What they read is always the document as it was sent, also when the record has changed since.',
+    `They open it with their own passkey, as often as they need, one page at a time and at most 24 hours at a time, and whoever holds their unlocked device while the page is open can read it${decides ? ' and answer until midnight' : ''}.`,
+    ...(decides
+      ? [
+          'An answer on a later day asks for the passkey again. When the record or the company’s own details change after it was sent, it can no longer be approved or declined.',
+        ]
+      : []),
+    `When a newer document is sent to the same person, the earlier one says so${decides ? ', takes no answer any more' : ''} and stays readable.`,
+    'It ends for good when the company withdraws it, which it can do at any time, when the same document is sent again, when the customer on the record is changed, when that contact gets a new passkey, and with every change published in Customize or rolled back: the list of these records then shows “Links to send again”, and nothing is sent by itself.',
+    'It stops, and works again when that is undone within its days, when the record or the contact is archived, and when the person who sent it is closed or may no longer send it.',
+    'Whoever holds the passkey of that contact can read it to the last day, also after they have left the customer; a new passkey for the contact, or archiving the contact, ends that.',
+  ].join(' ');
+};
+const counted = (n: number, unit: string) =>
+  `${String(n)} ${unit}${n === 1 ? '' : 's'}`;
 const customerLinkAccess = (label: string, fields: readonly string[]) =>
   `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
     fields.length
@@ -835,7 +871,7 @@ export function renderReleaseDiff(input: {
         const fee = c.occurrence;
         terms =
           fee.kind === 'oneOff'
-            ? `One charge from “${c.amount}” at ${fee.at}.`
+            ? `One charge from “${c.amount}” at ${fee.at}.${billedWithTime(plan) ? ` ${FIRST_TIME_BILL_WORDS}` : ''}`
             : `Charge “${c.amount}” ${billingScheduleText(fee.cadence)}. Proration ${fee.feeProration}, pause policy ${fee.fixedFeeDuringPause}.` +
               (c.minimumTerm
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
@@ -1017,6 +1053,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // IMPORT-FILE-1: which lists take a file of records.
+  lines.push(
+    ...fileImportSentences(from as unknown as Json, to as unknown as Json),
+  );
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(
     from as unknown as Json,
@@ -1219,6 +1259,15 @@ export function renderReleaseDiff(input: {
         `Each ${entityLabel(to, String(entityId))} record can collect costs and shows its own profit and loss. No cost already posted to another record moves.`,
       );
   lines.push(...resultMarkSentences(from, to));
+  for (const { id, openItemEntityId, counterRole } of to.openItemPostings ?? [])
+    if (
+      counterRole.lineAccountFieldId &&
+      !from.openItemPostings?.find((old) => old.id === id)?.counterRole
+        .lineAccountFieldId
+    )
+      lines.push(
+        `Each line of ${entityLabel(to, openItemEntityId)} can say in "${fieldLabel(to, counterRole.lineAccountFieldId)}" which account it goes to, by the account's number: one that is in use, of the kind the line posts to (${counterRole.allowedRoleIds.map(postingRoleLabel).join(', ')}), in the document's own company. A line that says none goes where it went until now; where the company has several such accounts and none chosen for the kind, the document is not issued before the line says one. Who may issue it reads the numbers and names of these accounts. Documents issued already keep their entries.`,
+      );
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;
@@ -1654,10 +1703,16 @@ export function renderReleaseDiff(input: {
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
-        (staysOpenForDays(link)
-          ? String(link.maximumLifetimeHours / 24) + ' days.'
-          : link.maximumLifetimeHours + ' hours.'),
-      ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
+        (link.readableDays !== undefined
+          ? counted(link.readableDays, 'day') + '.'
+          : staysOpenForDays(link)
+            ? String(link.maximumLifetimeHours / 24) + ' days.'
+            : link.maximumLifetimeHours + ' hours.'),
+      ...(link.readableDays !== undefined
+        ? [linkReadWords({ ...link, readableDays: link.readableDays })]
+        : staysOpenForDays(link)
+          ? [LINK_DAYS_WORDS]
+          : []),
       'The PDF shows the company name and ' +
         printedLabels(to, purpose.disclosedFieldIds, publication).join(', ') +
         '. The Record records each authorized read.',
@@ -1903,7 +1958,7 @@ export function renderReleaseDiff(input: {
         continue;
       }
       lines.push(
-        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”.${papersSentence(to, body)} One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
           .filter((f) => f.kind === 'dateRange')
           .map((f) => f.fieldId + ', ')
           .join('')}record ID.`,
@@ -2866,8 +2921,13 @@ export function renderReleaseDiff(input: {
       );
       if (prior?.revisionId === revision.revisionId) continue;
       lines.push(
-        `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}". It opens ${revision.target.operationId}.`,
+        `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}".${revision.target.kind === 'engineAction' ? '' : ` It opens ${revision.target.operationId}.`}`,
       );
+      if (revision.target.kind === 'engineAction') {
+        if (revision.status === 'active')
+          lines.push(...engineButtonSentences(to, revision));
+        continue;
+      }
       for (const input of revision.inputs)
         lines.push(
           `${input.binding}: ${input.source.kind === 'userEntry' ? 'entered by the person' : input.source.kind === 'constant' ? JSON.stringify(input.source.value) : input.source.fieldId}.`,
@@ -3619,7 +3679,9 @@ function billingScheduleText(schedule: BillingSchedule): string {
     return `${billingScheduleText({ ...schedule, orWhen: undefined })}, and as soon as the price of that period is reached`;
   switch (schedule.kind) {
     case 'onServiceEnd':
-      return 'at service end';
+      return schedule.orWith
+        ? 'at service end, or sooner with the first bill of the time it belongs to'
+        : 'at service end';
     case 'anniversary':
       return `every ${schedule.months} month(s) from the original anniversary`;
     case 'fixedDays':
@@ -3690,10 +3752,33 @@ function describeV2(
       ? `approved measure ${m.measureId} at contract ${m.contractDigest.slice(0, 12)}`
       : `${m.label} (${m.operator.kind}${'fieldId' in m.operator ? ' of ' + at(m.operator) : 'via' in m.operator ? ' of ' + m.operator.via.join(' › ') : ''})`,
   );
-  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}.${papersSentence(definition, body)} Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
     .filter((f) => f.kind === 'dateRange')
     .map((f) => f.fieldId + ', ')
     .join('')}record ID.`;
+}
+
+/** REPORT-OPENS-1: what a report of money does with void papers. */
+function papersSentence(
+  definition: object,
+  body: ReportRevision['body'],
+): string {
+  const { source } = body;
+  const paper =
+    'parentRelationId' in source && source.parentRelationId
+      ? (
+          (definition as { relations?: readonly Json[] }).relations?.find(
+            (r) => r.relationId === source.parentRelationId,
+          )?.targetEntity as { targetId?: string } | undefined
+        )?.targetId
+      : source.entityId;
+  if ('voidPapers' in body && body.voidPapers)
+    return ' Void papers are left out of every figure, unless the reader asks for them on the page; the page says which.';
+  return paper &&
+    voidPapersOf(definition, paper) &&
+    body.operands.some((o) => o.currency)
+    ? ' Void papers are counted in its figures, and the page says so.'
+    : '';
 }
 
 /** What a report comes as. A chart says what it draws and that it adds no

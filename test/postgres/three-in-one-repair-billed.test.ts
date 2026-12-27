@@ -130,8 +130,8 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
       });
       mark('books agree');
 
-      // The technician's role opens no invoice. The menu names the list; the
-      // list and the invoice's own address both answer with a refusal page.
+      // The technician's role opens no invoice. Their menu leaves the list out;
+      // the list and the invoice's own address both say that it is not theirs.
       await ownList(o, 'Customer invoices');
       const list = o.address();
       await shop.unwatched(async () => {
@@ -144,7 +144,10 @@ test('a repair job is billed for its lines and its clocked time, and paid', asyn
             /INV-0|165\.00/u,
             'the technician was shown the invoices',
           );
-          assert.match(shown, /Company access required/u);
+          assert.match(
+            shown,
+            /You may not open [^.]+\. Ask who gives out roles here\./u,
+          );
         }
       }, false);
     },

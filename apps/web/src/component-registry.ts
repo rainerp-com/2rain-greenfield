@@ -233,29 +233,25 @@ import {
   type RecordMergeStanding,
 } from './record-merge.js';
 import {
-  LINE_MOVE_REFUSALS,
-  lineMoveEffects,
-  lineMoveHref,
-  type LineMoveAnswer,
-  type LineMoveAsk,
-} from './line-cost-move.js';
-import {
   calledByNumber,
   labelOrName,
 } from '../../../packages/canonical-model/src/called-by-number.js';
 import {
-  AFTER_NEWER_WORDS,
-  giveNumbersHref,
-  givenWords,
-  leftOutWords,
-  offerWords,
-  records as recordsWord,
-  sumFields,
-  type GiveNumbersAsk,
-  type NumberingDone,
-  type NumberingOfferNow,
-  type NumberingSum,
-} from './give-numbers.js';
+  COSTS_NOT_SHOWN,
+  entryKindWords,
+  minorAmount,
+  MY_RESULT_PARAMETER,
+  MY_RESULT_TITLE,
+  myResultHref,
+  noOwnResult,
+  NOT_SHOWN,
+  ONLY_ITS_OWN,
+  SHARED_ENTRY,
+  type MyResultAsk,
+  type OwnResultEntries,
+  type OwnResultOffer,
+  type OwnResultPage,
+} from './my-result.js';
 import {
   currencyName,
   groupedAmount,
@@ -295,6 +291,8 @@ import {
 } from './tax-report.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
+import type { RecordFileOrigin } from '../../../packages/runtime/src/record-file-import.js';
+import { fileOriginPanel } from './file-import-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import { PRICE_DIFFERENCE_ROLE } from '../../../packages/canonical-model/src/open-item-returned-goods.js';
@@ -329,17 +327,26 @@ import {
   effectiveMeasures,
   filterParameterId,
   reportColumnFor,
+  reportDimensionLabel,
   type RegisteredReport,
 } from '../../../packages/canonical-model/src/declared-report.js';
 import type { GroupedCell, GroupedRow } from '@north-star/canonical-model';
 import {
   displayGroupKey,
   partitionLabel,
+  displayColumnKey,
+  type ReportFigure,
   type ReportPage,
+  type ReportRecordsResult,
   type ReportResult,
   reportHash,
   REPORT_READER_POLICY,
 } from '../../../packages/runtime/src/declared-report.js';
+import {
+  figureLink,
+  reportAddress,
+  type OpenedRecord,
+} from './report-records.js';
 import { dateTimeZones } from './date-time-zones.js';
 import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
@@ -796,6 +803,8 @@ export type SurfaceDataRenderState =
       /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
       readonly invoiced?: RecordInvoiced;
       readonly raisedFrom?: RaisedFromRecords;
+      /** BILL-ACCOUNT-1: the lines of this draft that must say an account. */
+      readonly accountsAsked?: string;
       /** LINE-HOST-1: the record this line belongs to. */
       readonly lineOf?: LineRecord;
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
@@ -843,6 +852,10 @@ export type SurfaceDataRenderState =
       readonly recordNoteExpiry?: string;
       readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
+      /** IMPORT-FILE-1: this List's record type can be filled from a file. */
+      readonly fileImportHref?: string;
+      /** IMPORT-FILE-1: the file this record came from. */
+      readonly fileOrigin?: RecordFileOrigin;
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
@@ -996,6 +1009,7 @@ export type SurfaceDataRenderState =
       readonly books?: readonly {
         readonly href: string;
         readonly label: string;
+        readonly note?: string;
       }[];
       /** MADE-PLAN-1: what open orders still need, beside it. */
       readonly planForMade?: string;
@@ -1017,12 +1031,12 @@ export type SurfaceDataRenderState =
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
-      readonly unnumbered?: NumberingOfferNow;
+      readonly stepButtons?: string;
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
     }
-  | { readonly status: 'EMPTY' }
+  | { readonly status: 'EMPTY'; readonly fileImportHref?: string }
   | {
       /** A launcher Task's tiles and scan box (WAREHOUSE-MODE). */
       readonly launcher: LauncherRenderData;
@@ -1716,9 +1730,17 @@ function renderListTitle(context: SurfaceComponentContext): string {
       ? `<a data-budget-paste-link href="${escapeHtml(budgetPasteHref({ company: context.legalEntitySelection[0]! }))}">Paste rows</a>`
       : '';
 
+  const fileHref =
+    create && context.data && 'fileImportHref' in context.data
+      ? context.data.fileImportHref
+      : undefined;
+  const fileLink = fileHref
+    ? `<a class="secondary-action" data-file-import-link href="${escapeHtml(fileHref)}">Import from a file</a>`
+    : '';
+
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${pasteLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${pasteLink}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -1857,7 +1879,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${dueListLink(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${dueListLink(context)}${renderDeclaredList(
         {
           base: declaredListBase(context),
           ...(context.data?.status === 'READY' && context.data.places
@@ -3261,7 +3283,8 @@ function priceRuleForm(
           '',
           'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; a fixed amount that repeats, when each period has ended; else once, when it has ended',
         ],
-        ...PRICE_SCHEDULES.map(
+        // FEE-AT-28-1: not open in the real sign-in, whose form this is.
+        ...PRICE_SCHEDULES.filter((key) => key !== 'withTime').map(
           (key) => [key, PRICE_SCHEDULE_WORDS[key]] as const,
         ),
       ],
@@ -4086,10 +4109,16 @@ function roleTicks(role: StaffRoleScreen): string {
   return (
     '<fieldset><legend>What this role may see and do beside its permissions</legend>' +
     (role.ticksOpen
-      ? ROLE_CHOICE_ORDER.map(
+      ? ROLE_CHOICE_ORDER.filter(
           (tick) =>
-            `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
-        ).join('') +
+            ticked.includes(tick) ||
+            (role.ticksOffered ?? ROLE_CHOICE_ORDER).includes(tick),
+        )
+          .map(
+            (tick) =>
+              `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
+          )
+          .join('') +
         `<p>${escapeHtml(ROLE_CHOICES_BESIDE)}</p>` +
         (role.ownFields ? `<p>${escapeHtml(role.ownFields)}</p>` : '')
       : `<p>${escapeHtml(ROLE_CHOICES_CLOSED)}</p>`) +
@@ -6120,19 +6149,6 @@ function withStandInNames(
   });
 }
 
-/** NUMBER-OWN-1: from a type's list to its records without a number. */
-function unnumberedNote(context: SurfaceComponentContext): string {
-  const offer =
-    context.data?.status === 'READY' ? context.data.unnumbered : undefined;
-  const entityId = surfaceSourceEntityId(context.view, context.surface);
-  if (!offer || !entityId) return '';
-  const company =
-    context.legalEntitySelection?.length === 1
-      ? context.legalEntitySelection[0]!
-      : null;
-  return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
-}
-
 /** BUDGET-CHARTS-1: what stands on "Paste rows", from the text to the yes. */
 export type BudgetPasteState =
   | { readonly kind: 'notAllowed' }
@@ -6233,90 +6249,6 @@ export function budgetPasteBody(
     );
   return page(
     `${changed}${notes}<p>Nothing is added yet. Compare the rows with your spreadsheet. An account code the company does not have is named on the income statement and left out of its budget.</p>${table}${addForm(`Add ${amounts(rows.length)}`)}<h2>Something wrong?</h2>${form}`,
-  );
-}
-
-/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
-export function giveNumbersBody(
-  ask: GiveNumbersAsk,
-  offer: NumberingOfferNow | 'notAllowed' | null,
-  /** The part just done, and the sum of all parts of this yes. */
-  after: {
-    readonly done: NumberingDone | 'notAllowed' | 'changed';
-    readonly sum: NumberingSum;
-  } | null,
-  listHref: string | null,
-  requestKey: string,
-  releaseId: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Give numbers';
-  const back = listHref
-    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
-    : '';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}${back}`,
-  });
-  const done = after?.done;
-  if (done === 'notAllowed' || offer === 'notAllowed')
-    return page(
-      '<p role="alert" data-numbers-refused="notAllowed">You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.</p>',
-    );
-  const did =
-    after && (done !== 'changed' || after.sum.given > 0)
-      ? `<p role="status" data-numbers-given="${String(after.sum.given)}">${escapeHtml(givenWords(after.sum))}</p>${leftOutWords(
-          after.sum.leftOut,
-        )
-          .map(
-            (sentence) =>
-              `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
-          )
-          .join('')}`
-      : '';
-  const halted =
-    done === 'changed'
-      ? '<p role="alert" data-numbers-changed>The application was changed since you pressed, so nothing more was given. Read below what comes now, and press again if you want it.</p>'
-      : done?.stopped
-        ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
-        : '';
-  if (!offer)
-    return page(
-      `${did}${halted}<p data-numbers-none>Every record has its number.</p>`,
-    );
-  const next = done && done !== 'changed' ? done.next : undefined;
-  const goesOn = next !== undefined && !halted;
-  const hidden = (name: string, value: string) =>
-    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const form = (button: string, carried = '') =>
-    `<form method="post"${goesOn ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${carried}${hidden('numbersKey', requestKey)}${hidden('numbersRelease', releaseId)}<button type="submit" class="primary-action">${button}</button></form>`;
-  // The end is reached: what is left are records it had to leave out.
-  if (after && !next && !halted)
-    return page(
-      `${did}<p data-numbers-still="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” still ${offer.count === 1 ? 'has' : 'have'} no number.</p>${form('Try these again')}`,
-    );
-  return page(
-    `${did}${halted}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
-      goesOn
-        ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
-        : offer.count > 100 || next
-          ? '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
-          : ''
-    }${form(
-      after ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers',
-      after
-        ? [
-            ...sumFields(after.sum),
-            ...(next
-              ? [
-                  ['numbersMade', next.made] as const,
-                  ['numbersAfter', next.recordId] as const,
-                ]
-              : []),
-          ]
-            .map(([name, value]) => hidden(name, value))
-            .join('')
-        : '',
-    )}`,
   );
 }
 
@@ -7081,6 +7013,15 @@ export function taxSettingsBody(
       )}<p><button class="primary-action" type="submit" name="taxStep" value="confirm">${escapeHtml(shown.yes)}</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">No, go back</a></p></form></section>`;
   }
   return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxProofs(page)}${taxHistory(page)}`;
+}
+
+/** BILL-ACCOUNT-1: said on the draft, above its lines, before Issue. */
+export function renderAccountsAsked(context: SurfaceComponentContext): string {
+  const asked =
+    context.data?.status === 'READY' ? context.data.accountsAsked : undefined;
+  return asked
+    ? `<section class="panel" role="status" data-line-accounts-asked><h2>Choose the account first</h2><p>${escapeHtml(asked)}</p></section>`
+    : '';
 }
 
 /** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
@@ -8024,6 +7965,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderReversalsWaiting(context, context.data.reversalsWaiting) +
         renderDueBooked(context) +
         renderDuePanel(context) +
+        renderAccountsAsked(context) +
         renderRaisedFrom(context) +
         renderCreditsWaiting(context) +
         renderBookedStock(context.data.bookedStock) +
@@ -8052,6 +7994,7 @@ function renderSections(context: SurfaceComponentContext): string {
           context.data.invoiced,
           context.data.composition?.clocked,
         ) +
+        fileOriginPanel(context.data.fileOrigin) +
         renderRecordChanges(context)
       : '';
   const layout =
@@ -8709,7 +8652,7 @@ function dataDiagnostic(
   return diagnostic({ code });
 }
 
-function fieldLabel(
+export function fieldLabel(
   fieldId: string,
   entityId: string,
   surface?: CompiledSurfaceDefinition,
@@ -10837,8 +10780,14 @@ export function renderDocumentSection(
   const fieldBlocks = blocks
     ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
     : '';
-  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
+  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>${FILES_TAKEN_OFF}`;
 }
+
+/** FILE-OFF-1: the question for the reason, what was taken off, and the two
+ * buttons. Inert: the script takes them out only where the list of files says
+ * that files are taken off here, so a page asks the database nothing for it. */
+const FILES_TAKEN_OFF =
+  '<template data-files-off-parts><section class="panel" data-files-off hidden><h2>Taken off</h2><form data-files-off-ask hidden><label><span data-files-off-question></span> <input type="text" name="reason" required maxlength="500" autocomplete="off"></label> <button type="submit">Take off</button> <button type="button" class="secondary-action" data-files-off-keep>Keep it</button></form><p role="status" data-files-off-status></p><ul data-files-off-list></ul></section><button type="button" class="files-tile__action" data-file-take-off>Take off</button><button type="button" class="files-tile__action" data-file-put-back>Put back</button></template>';
 
 function renderAddressField(name: string, value: unknown, attributes: string) {
   const context = addressEditor.getStore();
@@ -11408,6 +11357,111 @@ export function openAccountsBody(
   };
 }
 
+/* ONE-SHOP-ROLE-1: the result of one's own shop. Its words are in `my-result.ts`. */
+function myResultFigures(
+  page: Extract<OwnResultPage, { state: 'own' }>,
+  ask: MyResultAsk,
+): string {
+  const at = { ...ask, from: page.from, through: page.through };
+  return [...Map.groupBy(page.rows, (row) => row.currency)]
+    .map(([currency, rows]) => {
+      const money = (value: bigint | null) =>
+        value === null
+          ? `<em>${NOT_SHOWN}</em>`
+          : escapeHtml(
+              groupedAmount(minorAmount(value.toString(), rows[0]!.minorUnit)),
+            );
+      const line = (label: string, value: bigint | null) =>
+        `<tr><th scope="row" colspan="3">${escapeHtml(label)}</th><td class="print-amount">${money(value)}</td></tr>`;
+      const side = (type: 'income' | 'expense', label: string) => {
+        const of = rows.filter((row) => row.class === type);
+        return {
+          total: of.some((row) => row.amount === null)
+            ? null
+            : of.reduce((sum, row) => sum + BigInt(row.amount!), 0n),
+          html: of
+            .map(
+              (row) =>
+                `<tr><td>${label}</td><td>${escapeHtml(row.code)}</td><th scope="row">${escapeHtml(row.label)}</th><td class="print-amount">${
+                  row.amount === null
+                    ? money(null)
+                    : `<a href="${escapeHtml(myResultHref({ ...at, account: row.account, currency, after: undefined }))}">${money(BigInt(row.amount))}</a>`
+                }</td></tr>`,
+            )
+            .join(''),
+        };
+      };
+      const income = side('income', 'Income');
+      const costs = side('expense', 'Cost');
+      return `<section class="print-section" data-currency="${escapeHtml(currency)}"><h2>${escapeHtml(currency)}</h2><div class="print-table"><table><thead><tr><th scope="col">Type</th><th scope="col">Account code</th><th scope="col">Account name</th><th scope="col" class="print-amount">${escapeHtml(page.name)}</th></tr></thead><tbody>${income.html}${line('Total income', income.total)}${costs.html}${line('Total costs', costs.total)}</tbody><tfoot>${line(
+        'Result',
+        income.total === null || costs.total === null
+          ? null
+          : income.total - costs.total,
+      )}</tfoot></table></div></section>`;
+    })
+    .join('');
+}
+
+function myResultLines(found: OwnResultEntries, ask: MyResultAsk): string {
+  if (found.state !== 'own') return '';
+  const back = `<p><a href="${escapeHtml(myResultHref({ company: ask.company, kind: ask.kind, from: ask.from, through: ask.through }))}">Back to ${MY_RESULT_TITLE.toLowerCase()}</a></p>`;
+  if ('costHidden' in found)
+    return `${back}<p role="note">${COSTS_NOT_SHOWN}</p>`;
+  if (!('total' in found)) return `${back}<p>Nothing is booked there.</p>`;
+  const money = (value: string) =>
+    escapeHtml(groupedAmount(minorAmount(value, found.minorUnit)));
+  return `${back}<h2>${escapeHtml(`${found.code} ${found.accountLabel}`)}</h2><p>${escapeHtml(ask.from!)} to ${escapeHtml(ask.through!)}: ${escapeHtml(ask.currency!)} ${money(found.total)}</p><div class="print-table"><table><thead><tr><th scope="col">Date</th><th scope="col">Kind</th><th scope="col">Paper</th><th scope="col" class="print-amount">Amount</th><th scope="col">Note</th></tr></thead><tbody>${found.rows
+    .map(
+      (row) =>
+        `<tr><td>${escapeHtml(row.day)}</td><td>${escapeHtml(entryKindWords(row.kind))}</td><td>${escapeHtml(row.paper ?? '')}</td><td class="print-amount">${money(row.amount)}</td><td>${row.others ? SHARED_ENTRY : ''}</td></tr>`,
+    )
+    .join(
+      '',
+    )}</tbody></table></div>${found.next ? `<p><a href="${escapeHtml(myResultHref({ ...ask, after: found.next }))}">More</a></p>` : ''}`;
+}
+
+export function myResultBody(
+  ask: MyResultAsk,
+  offers: readonly OwnResultOffer[],
+  /** The companies this person may read by name. */
+  companies: ReadonlyMap<string, string>,
+  found: OwnResultPage | OwnResultEntries | null,
+): { readonly title: string; readonly html: string } {
+  const title =
+    found?.state === 'own'
+      ? `${MY_RESULT_TITLE}: ${found.name}`
+      : MY_RESULT_TITLE;
+  const others = offers.length > 1 ? offers : [];
+  const choice = others.length
+    ? `<nav aria-label="${MY_RESULT_TITLE}"><ul>${others
+        .map(({ company, kind }) => {
+          const name = [
+            kind.state === 'own' ? kind.name : kind.label,
+            companies.get(company),
+          ]
+            .filter(Boolean)
+            .join(', ');
+          return `<li>${company === ask.company && kind.id === ask.kind ? `<strong>${escapeHtml(name)}</strong>` : `<a href="${escapeHtml(myResultHref({ company, kind: kind.id }))}">${escapeHtml(name)}</a>`}</li>`;
+        })
+        .join('')}</ul></nav>`
+    : '';
+  const head = `<header><h1>${escapeHtml(title)}</h1></header>${choice}`;
+  if (!found) return { title, html: `${head}<p>Choose one.</p>` };
+  if (found.state !== 'own')
+    return {
+      title,
+      html: `${head}<p role="note" data-my-result="${found.state}">${escapeHtml(noOwnResult(found.state, found.label))}</p>`,
+    };
+  if (!('from' in found))
+    return { title, html: head + myResultLines(found, ask) };
+  const hidden = found.rows.some((row) => row.amount === null);
+  return {
+    title,
+    html: `${head}<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${MY_RESULT_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}"><input type="hidden" name="kind" value="${escapeHtml(ask.kind ?? '')}"><label>From <input type="date" name="from" value="${escapeHtml(found.from)}"></label><label>Through <input type="date" name="through" value="${escapeHtml(found.through)}"></label><button type="submit">Show</button></form><p>${escapeHtml(ONLY_ITS_OWN(found.name))}</p>${hidden ? `<p role="note">${COSTS_NOT_SHOWN}</p>` : ''}${found.rows.length ? myResultFigures(found, ask) : `<p>Nothing is booked for ${escapeHtml(found.name)} in this period.</p>`}`,
+  };
+}
+
 /* SALES-TAX-T8: the tax report. Its words are in `tax-report.ts`. */
 type TaxReportLinks = {
   /** The name of a type of document, and the page of one of them. */
@@ -11783,61 +11837,6 @@ export function linePutBackForm(
   )}</p>${rows.join('')}<p>One yes puts it back and saves the line. If one of the two cannot be done, neither is.</p></div>`;
 }
 
-/** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */
-export function lineMoveBody(
-  ask: LineMoveAsk,
-  answer: LineMoveAnswer,
-  link: (entityId: string, recordId: string) => string | null,
-  requestKey: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Move a line';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}`,
-  });
-  const again = `<p><a href="${escapeHtml(lineMoveHref({ ...ask, to: null }))}">Choose another one</a></p>`;
-  if (answer.kind === 'refused')
-    return page(
-      `<p role="alert" data-line-move-refused="${escapeHtml(answer.reason)}">${escapeHtml(answer.sentence ?? LINE_MOVE_REFUSALS[answer.reason] ?? LINE_MOVE_REFUSALS.unavailable!)}</p>${
-        answer.reason === 'changed'
-          ? `<p><a href="${escapeHtml(lineMoveHref(ask))}">Check it again</a></p>`
-          : ask.to
-            ? again
-            : ''
-      }`,
-    );
-  const named = (entityId: string, side: MergeSide) => {
-    const href = link(entityId, side.recordId);
-    return href
-      ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
-      : escapeHtml(side.label);
-  };
-  const record = named(answer.record.entityId, answer.record);
-  const line = answer.line ? `Line ${escapeHtml(answer.line)}` : 'The line';
-  const from = answer.from ? named(answer.partEntity, answer.from) : 'none yet';
-  if (answer.kind === 'moved')
-    return page(
-      `<p role="status" data-line-moved>${line} of ${record} counts for ${named(answer.partEntity, answer.to)} now.</p>`,
-    );
-  if (answer.kind === 'choose')
-    return page(
-      `<p>${line} of ${record} counts for: ${from}. Which one are its parts for?</p>${
-        answer.choices.length
-          ? `<ul data-line-move-choices>${answer.choices.map((one) => `<li><a href="${escapeHtml(lineMoveHref({ ...ask, to: one.recordId }))}">${escapeHtml(one.label)}</a></li>`).join('')}</ul>`
-          : `<p>There is no other one that belongs to the same record and that you can open.</p>`
-      }`,
-    );
-  return page(
-    `<dl class="record-fields"><div><dt>Line</dt><dd>${line} of ${record}</dd></div><div><dt>From</dt><dd>${from}</dd></div><div><dt>To</dt><dd>${named(answer.partEntity, answer.to)}</dd></div></dl><h2>What happens</h2><ul data-line-move-effects>${lineMoveEffects(
-      answer,
-    )
-      .map((effect) => `<li>${escapeHtml(effect)}</li>`)
-      .join(
-        '',
-      )}</ul><form method="post" action="${escapeHtml(lineMoveHref(ask))}"><input type="hidden" name="lineMoveToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="lineMoveDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="lineMoveKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Move the line</button></form>${again}`,
-  );
-}
-
 /** Probable duplicates: names or codes equal but for how they are written. */
 function mergeAlikeHtml(
   ask: RecordMergeAsk,
@@ -11919,9 +11918,12 @@ export function groupedReportHtml(
   company: string,
   answer: Exclude<ReportResult, { kind: 'csv' }>,
   canExport: boolean,
+  /** REPORT-OPENS-1: what the report does with void papers, in words. */
+  note = '',
 ) {
   const base = new URLSearchParams(url.search);
-  for (const key of ['after', 'export', 'result']) base.delete(key);
+  for (const key of ['after', 'export', 'result', 'open', 'openFrom'])
+    base.delete(key);
   const href = (params: URLSearchParams) =>
     '/?' + escapeHtml(params.toString());
   // A filter's parameter is named by its path and field, as the request reads it.
@@ -12054,7 +12056,13 @@ export function groupedReportHtml(
           escapeHtml(m.label) +
           '">' +
           // Tagged absence (an empty min, max or average) is never zero.
-          escapeHtml(c.value ?? 'No value') +
+          (c.value === null
+            ? 'No value'
+            : figureLink(
+                url,
+                { partition: r.partition, keys: total ? [] : r.keys },
+                c.value,
+              )) +
           (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
           (c.exact
             ? ' <small>exact ' +
@@ -12071,7 +12079,7 @@ export function groupedReportHtml(
     '</tr>';
   const pivot = answer.pivot;
   const table = pivot
-    ? renderPivotTable(report, { ...answer, pivot })
+    ? renderPivotTable(report, { ...answer, pivot }, url)
     : '<table class="grouped-report-table"><caption>' +
       escapeHtml(report.label) +
       '</caption><thead><tr>' +
@@ -12101,6 +12109,7 @@ export function groupedReportHtml(
     ' · Read at ' +
     escapeHtml(answer.horizon.readInstant) +
     '</p>' +
+    note +
     (answer.chart ? reportChartHtml(answer.chart, table) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
     (answer.next
@@ -12108,6 +12117,71 @@ export function groupedReportHtml(
       : '') +
     (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '')
   );
+}
+
+/** REPORT-OPENS-1: the records a figure adds up, and that figure. */
+export function reportRecordsHtml(
+  report: RegisteredReport,
+  url: URL,
+  asked: { figure: ReportFigure; offset: number } | null,
+  answer: ReportRecordsResult,
+  names: readonly OpenedRecord[],
+  note: string,
+): string {
+  const back = `<p><a href="${escapeHtml(reportAddress(url, {}))}">Back to ${escapeHtml(report.label)}</a></p>`;
+  if (!asked || answer.kind !== 'records')
+    return `${back}<p role="status">${
+      answer.kind === 'recordsHidden'
+        ? 'You may read this figure, but not the records it adds up.'
+        : answer.kind === 'narrow'
+          ? 'These records cannot be listed as asked. Go back and narrow the filter.'
+          : 'View not available'
+    }</p>`;
+  const { figure, offset } = asked;
+  const measures = effectiveMeasures(report);
+  // Only what a record adds has a column: a count adds one for each row.
+  const shown = measures.flatMap((m, i) =>
+    ['sum', 'average', 'min', 'max'].includes(m.operator.kind) ? [i] : [],
+  );
+  const groups = [
+    ...figure.keys.map(
+      (value, i) =>
+        `${reportDimensionLabel(report, i)}: ${displayGroupKey(report, i, value, answer.keyLabels[i])}`,
+    ),
+    ...(figure.column === undefined
+      ? []
+      : [displayColumnKey(report, figure.column)]),
+  ];
+  const currency = partitionLabel({
+    partition: figure.partition,
+    keys: [],
+    cells: [],
+  });
+  const count = answer.recordCount;
+  const what = (report.links ?? []).some((l) => l.required) ? 'line' : 'record';
+  const cell = (label: string, text: string) =>
+    `<td data-label="${escapeHtml(label)}">${text}</td>`;
+  const total = answer.figure
+    .map((c, i) =>
+      shown.includes(i)
+        ? ''
+        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(c.value ?? 'No value')}</p>`,
+    )
+    .join('');
+  const next = offset + answer.records.length;
+  return `${back}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
+    .map((r, at) => {
+      const name = names[at];
+      const text = escapeHtml(name?.title ?? 'Not shown');
+      return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${escapeHtml(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, escapeHtml(r.values[i] ?? 'No value'))).join('')}</tr>`;
+    })
+    .join(
+      '',
+    )}</tbody><tfoot><tr>${cell('Record', escapeHtml(`${String(count)} ${what}${count === 1 ? '' : 's'}`))}${shown.map((i) => cell(measures[i]!.label, escapeHtml(answer.figure[i]!.value ?? 'No value'))).join('')}</tr></tfoot></table>${total}${
+    next < count && answer.records.length
+      ? `<a rel="next" href="${escapeHtml(reportAddress(url, { open: JSON.stringify(figure), openFrom: String(next) }))}">Next page</a>`
+      : ''
+  }`;
 }
 
 export function renderRecordImportSlot(
@@ -12413,6 +12487,7 @@ export function statementAccountActionsHtml(
 function renderPivotTable(
   report: RegisteredReport,
   answer: ReportPage & { pivot: NonNullable<ReportPage['pivot']> },
+  url: URL,
 ) {
   const { pivot } = answer;
   const measures = effectiveMeasures(report);
@@ -12428,7 +12503,12 @@ function renderPivotTable(
       ? measureHeads('Total')
       : measures.map((m) => m.label)),
   ];
-  const value = (label: string, c: GroupedCell, i: number) => {
+  const value = (
+    label: string,
+    c: GroupedCell,
+    i: number,
+    figure: ReportFigure,
+  ) => {
     const m = measures[i]!;
     const coverage =
       c.recordsWithoutMeasure > 0 &&
@@ -12447,7 +12527,7 @@ function renderPivotTable(
       escapeHtml(label) +
       '">' +
       // Tagged absence (an empty min, max or average) is never zero.
-      escapeHtml(c.value ?? 'No value') +
+      (c.value === null ? 'No value' : figureLink(url, figure, c.value)) +
       (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
       coverage +
       '</td>'
@@ -12456,12 +12536,16 @@ function renderPivotTable(
   const figures = (
     columns: readonly (readonly GroupedCell[])[],
     total: readonly GroupedCell[],
+    row: ReportFigure,
   ) =>
     columns
       .map((cells, c) =>
         cells
           .map((cell, i) =>
-            value(measureHeads(pivot.columns[c]!.label)[i]!, cell, i),
+            value(measureHeads(pivot.columns[c]!.label)[i]!, cell, i, {
+              ...row,
+              column: pivot.columns[c]!.key,
+            }),
           )
           .join(''),
       )
@@ -12472,9 +12556,14 @@ function renderPivotTable(
           pivot.columns.length ? measureHeads('Total')[i]! : measures[i]!.label,
           cell,
           i,
+          row,
         ),
       )
       .join('');
+  const under = (r: GroupedRow, keys = r.keys): ReportFigure => ({
+    partition: r.partition,
+    keys,
+  });
   const keyCells = (r: GroupedRow, shown: number, first?: string) =>
     answer.dimensionLabels
       .map(
@@ -12508,7 +12597,7 @@ function renderPivotTable(
       const line =
         '<tr>' +
         keyCells(r, r.keys.length) +
-        figures(pivot.rows[i] ?? [], r.cells) +
+        figures(pivot.rows[i] ?? [], r.cells, under(r)) +
         '</tr>';
       const next = answer.groups[i + 1];
       if (next && sameFirst(r, next)) return line;
@@ -12526,7 +12615,7 @@ function renderPivotTable(
                 sub.keyLabels?.[0],
               ) + ' subtotal',
             ) +
-            figures(sub.columns, sub.cells) +
+            figures(sub.columns, sub.cells, under(sub, sub.keys.slice(0, 1))) +
             '</tr>'
         : line;
     })
@@ -12536,7 +12625,7 @@ function renderPivotTable(
       (t, i) =>
         '<tr>' +
         keyCells(t, 0, 'All groups') +
-        figures(pivot.columnTotals[i] ?? [], t.cells) +
+        figures(pivot.columnTotals[i] ?? [], t.cells, under(t, [])) +
         '</tr>',
     )
     .join('');

@@ -128,7 +128,7 @@
       "claim": "A code that is no income or cost account is named and not counted.",
       "file": "packages/postgres-provider/src/ledger-budget.ts",
       "original": "      outside.push(`${code} (${formatMinor(line.amount, exponent)})`);\n      continue;",
-      "replacement": "      outside.push(`${code} (${formatMinor(line.amount, exponent)})`);\n      sums.income = { amount: line.amount, partly: false, without: 0 };\n      continue;",
+      "replacement": "      outside.push(`${code} (${formatMinor(line.amount, exponent)})`);\n      known.set(code, line);\n      added.push({\n        currency_code: currency,\n        minor_unit: exponent,\n        class: 'income',\n        group: 'northstar.ledger:role.revenue',\n        account_id: null,\n        code,\n        label: '',\n        current: '0',\n        prior: '0',\n      });\n      continue;",
       "test": {
         "files": ["test/unit/company-budget.test.ts"]
       },
@@ -136,7 +136,12 @@
         {
           "file": "test/unit/company-budget.test.ts",
           "name": "what has no budget and what names no account is said, and never added",
-          "expected": "77\\.00|3\\.00"
+          "expected": "10\\.00"
+        },
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "no budget is never a budget of 0.00, and a sum says what has none",
+          "expected": "notShown|falsy|false"
         }
       ]
     },
@@ -466,8 +471,8 @@
       "name": "budget-sum-says-what-has-none",
       "claim": "A sum in which a posted account has no budget says so.",
       "file": "packages/postgres-provider/src/ledger-budget.ts",
-      "original": "        (total.without\n",
-      "replacement": "        (total.without > 99\n",
+      "original": "        (total.without.codes.length\n",
+      "replacement": "        (total.without.codes.length > 99\n",
       "test": {
         "files": ["test/unit/company-budget.test.ts"]
       },
@@ -475,7 +480,7 @@
         {
           "file": "test/unit/company-budget.test.ts",
           "name": "no budget is never a budget of 0.00, and a sum says what has none",
-          "expected": "no budget"
+          "expected": "without a budget"
         }
       ]
     },
@@ -483,8 +488,8 @@
       "name": "budget-none-is-not-zero",
       "claim": "A side nobody budgeted is never shown as a budget of 0.00.",
       "file": "packages/postgres-provider/src/ledger-budget.ts",
-      "original": "    totals: {\n      ...sums,\n",
-      "replacement": "    totals: {\n      income: { amount: '0', partly: false, without: 0 },\n      ...sums,\n",
+      "original": "if (!budgeted(added) || (minus.length && !budgeted(minus))) return [];",
+      "replacement": "if (!budgeted([...added, ...minus]) && !known.size) return [];",
       "test": {
         "files": ["test/unit/company-budget.test.ts"]
       },
@@ -497,6 +502,11 @@
         {
           "file": "test/unit/company-budget.test.ts",
           "name": "a period with a budget and nothing posted at all still has its result",
+          "expected": "0\\.00"
+        },
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "what has no budget and what names no account is said, and never added",
           "expected": "0\\.00"
         }
       ]
@@ -607,8 +617,8 @@
       "name": "chart-closed-in-the-worker",
       "claim": "A signed-in owner cannot choose a chart until it is opened.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addReportRevision: ['kind=chart'],\n",
-      "replacement": "",
+      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked'],\n",
+      "replacement": "    addReportRevision: ['raised', 'booked'],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },
@@ -628,7 +638,7 @@
     {
       "name": "chart-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0362_stage_bills.sql",
+      "file": "db/migrations/0378_engine_buttons_closed.sql",
       "original": "      ('addReportRevision','$.**.kind ? (@ == \"chart\")'),\n",
       "replacement": "",
       "test": {

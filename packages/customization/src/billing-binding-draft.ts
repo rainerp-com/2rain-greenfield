@@ -495,6 +495,7 @@ export function ratePlanBindingTargets(
           const counterRole = item.posting?.counterRole;
           const classifying = [
             counterRole?.lineRoleFieldId,
+            counterRole?.lineAccountFieldId,
             ...taxLineFieldIds(binding.tax),
           ];
           const lineTexts = fields

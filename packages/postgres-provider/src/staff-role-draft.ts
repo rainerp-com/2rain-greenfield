@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
+  OWN_RESULT_GRANT,
   SHARED_NAMES_PERMISSION_ID,
   STOCK_COST_UNSEEN_PERMISSION_ID,
   canonicalize,
@@ -12,6 +13,7 @@ import {
 import {
   ROLE_CHOICE_LABELS,
   composeStaffRole,
+  offeredRoleChoices,
   ownFieldsNotShown,
   rolesMissingRead,
   staffRoleChoices,
@@ -71,6 +73,7 @@ export type StaffRoleDraftResult =
       readonly saved?: StaffRoleDraftRequest;
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
+      readonly ticksOffered?: readonly RoleChoice[];
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
@@ -85,6 +88,7 @@ export type StaffRoleDraftResult =
       };
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
+      readonly ticksOffered?: readonly RoleChoice[];
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
@@ -193,19 +197,23 @@ function lossesOfTicks(
   const words = (id: string) =>
     id === STOCK_COST_UNSEEN_PERMISSION_ID
       ? ROLE_CHOICE_LABELS.takeStock
-      : choiceOfRecordMark(id)
-        ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
-        : id.startsWith('northstar.documents:permission.')
-          ? ROLE_CHOICE_LABELS[
-              id.endsWith('.upload') ? 'addFiles' : 'openFiles'
-            ]
-          : id.includes(':permission.document_attach_')
-            ? ROLE_CHOICE_LABELS.addFiles
-            : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
-                  id,
-                )
-              ? ROLE_CHOICE_LABELS.reportFigures
-              : undefined;
+      : id === OWN_RESULT_GRANT[0]
+        ? ROLE_CHOICE_LABELS.ownResult
+        : choiceOfRecordMark(id)
+          ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
+          : id.includes(':permission.document_paper_')
+            ? ROLE_CHOICE_LABELS.makePapers
+            : id.startsWith('northstar.documents:permission.')
+              ? ROLE_CHOICE_LABELS[
+                  id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                ]
+              : id.includes(':permission.document_attach_')
+                ? ROLE_CHOICE_LABELS.addFiles
+                : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                      id,
+                    )
+                  ? ROLE_CHOICE_LABELS.reportFigures
+                  : undefined;
   const shown = new Map<
     string,
     { permissionId: string; people: number; label?: string }
@@ -343,8 +351,20 @@ export function staffRoleDraft(
     );
     // ROLE-CHOICES-1: the boxes wait for a yes of their own. A role is never
     // drafted here with a tick while they are closed.
-    const ticksOpen =
-      (await drafts.openedKinds?.(context))?.has('roleChoices') === true;
+    const opened = await drafts.openedKinds?.(context);
+    const ticksOpen = opened?.has('roleChoices') === true;
+    // ROLE-PDF-1 and ONE-SHOP-ROLE-1: two boxes wait for a yes of their own
+    // beside theirs, each by its own name.
+    const ownYes: Partial<Record<RoleChoice, string>> = {
+      makePapers: 'rolePapers',
+      ownResult: 'ownResult',
+    };
+    const shut = (tick: RoleChoice) =>
+      ownYes[tick] !== undefined && opened?.has(ownYes[tick]) !== true;
+    const waits = (ticks: readonly RoleChoice[] | undefined) =>
+      ticks !== undefined &&
+      ticks.length > 0 &&
+      (!ticksOpen || ticks.some(shut));
     const ticked = new Set(
       (
         (
@@ -356,6 +376,9 @@ export function staffRoleDraft(
     );
     const beside = {
       ticksOpen,
+      ticksOffered: offeredRoleChoices(definition).filter(
+        (tick) => !shut(tick),
+      ),
       anyTicked: ticked.size > 0,
       ownFields: ownFieldsNotShown(definition),
       // Who was not given a role's newer version yet, for a role with a tick: a
@@ -367,7 +390,7 @@ export function staffRoleDraft(
           )
         : [],
     };
-    if (request?.ticks?.length && !ticksOpen)
+    if (waits(request?.ticks))
       return {
         status: 'invalid',
         entityLabel: paired.label,
@@ -401,7 +424,7 @@ export function staffRoleDraft(
             ticks: role.choices as RoleChoice[],
           }),
         };
-        if (choice.ticks && !ticksOpen) continue;
+        if (waits(choice.ticks)) continue;
         const rebuilt = composeStaffRole(
           definition,
           source.held.within(choice.permissionIds, choice.sharedNames === true),

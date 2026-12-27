@@ -1,0 +1,250 @@
+/**
+ * BUTTON-ACTS-1: the one form and the one review of everything a company's own
+ * button starts: what it is now, what it becomes, what follows, and one yes.
+ * Heading, button and yes are the company's words. What stands here is drawn by
+ * the kind of part alone; this file knows no engine and no entry by name.
+ */
+import type {
+  StepAnswer,
+  StepAskShown,
+  StepButtonGateway,
+  StepButtonShown,
+  StepConfirm,
+  StepPart,
+  StepPress,
+  StepValue,
+} from '../../../packages/postgres-provider/src/step-engines.js';
+import { escapeHtml as h } from './html.js';
+
+export type { StepButtonGateway, StepButtonShown };
+
+const ANSWER = 'ask:';
+const SEARCH = 'find:';
+const hidden = (name: string, value: string) =>
+  `<input type="hidden" name="${name}" value="${h(value)}">`;
+
+/** The button, wherever it stands; `rowId` is the row it stands beside. */
+export function stepButton(
+  url: string,
+  { actionId, label, count }: StepButtonShown,
+  beside: {
+    readonly rowId?: string;
+    readonly described?: string | null | undefined;
+  } = {},
+): string {
+  return `<form method="post" class="step-button" action="${h(url)}">${hidden('stepButton', actionId)}${beside.rowId ? hidden('stepRow', beside.rowId) : ''}<button class="secondary-action" data-action-id="${h(actionId)}"${beside.described ? ` aria-label="${h(`${label}: ${beside.described}`)}"` : ''}>${h(label)}${count === undefined ? '' : ` (${String(count)})`}</button></form>`;
+}
+
+export interface StepSubmission {
+  readonly actionId: string;
+  readonly rowId: string | null;
+  readonly step: 'open' | 'review' | 'edit' | 'confirm';
+  readonly answers: Readonly<Record<string, string>>;
+  readonly search: Readonly<Record<string, string>>;
+  readonly yes: StepConfirm;
+}
+
+/** What the page's own form sent; null for anything else. */
+export function readStepSubmission(
+  submission: Readonly<Record<string, string>>,
+): StepSubmission | null {
+  const {
+    stepButton: actionId,
+    stepRow,
+    stepStage = 'open',
+    stepDigest = '',
+    stepProof,
+    stepKey = '',
+    stepCarry,
+  } = submission;
+  const steps = ['open', 'review', 'edit', 'confirm'] as const;
+  const step = steps.find((one) => one === stepStage);
+  if (!actionId || !step || (step === 'confirm' && (!stepDigest || !stepKey)))
+    return null;
+  const named = (prefix: string) =>
+    Object.fromEntries(
+      Object.entries(submission).flatMap(([name, value]) =>
+        name.startsWith(prefix) ? [[name.slice(prefix.length), value]] : [],
+      ),
+    );
+  return {
+    actionId,
+    rowId: stepRow || null,
+    step,
+    answers: named(ANSWER),
+    search: named(SEARCH),
+    yes: {
+      digest: stepDigest,
+      proof: stepProof || null,
+      requestKey: stepKey,
+      carry: stepCarry || null,
+    },
+  };
+}
+
+const statusOf = (answer: StepAnswer): number =>
+  answer.kind === 'ask'
+    ? answer.problem
+      ? 422
+      : 200
+    : answer.kind !== 'refused'
+      ? 200
+      : answer.reason === 'notAllowed'
+        ? 403
+        : answer.reason === 'notFound' || answer.reason === 'unavailable'
+          ? 404
+          : answer.reason === 'changed'
+            ? 409
+            : 422;
+
+type Said = (value: StepValue) => string;
+/** One part of what is read, by its kind. */
+function drawn(part: StepPart, said: Said): string {
+  switch (part.kind) {
+    case 'facts':
+      return `<dl class="record-fields">${part.rows.map(({ label, value }) => `<div><dt>${h(label)}</dt><dd>${said(value)}</dd></div>`).join('')}</dl>`;
+    case 'changes':
+      return `<table data-step-changes><thead><tr><th scope="col"></th><th scope="col">Now</th><th scope="col">Becomes</th></tr></thead><tbody>${part.rows.map((one) => `<tr><th scope="row">${h(one.label)}</th><td>${said(one.now)}</td><td>${said(one.becomes)}</td></tr>`).join('')}</tbody></table>`;
+    case 'table':
+      return `<table data-step-table>${part.title ? `<caption>${h(part.title)}</caption>` : ''}<thead><tr>${part.columns.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${part.rows.map((row) => `<tr>${row.map((value, at) => `<td${part.columns[at]?.figures ? ' class="numeric"' : ''}>${said(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    case 'totals':
+      return `<dl class="record-fields" data-step-totals>${part.rows.map(({ label, amount, currency }) => `<div><dt>${h(label)}</dt><dd>${h(`${currency} ${amount}`)}</dd></div>`).join('')}</dl>`;
+    case 'follows':
+      return `<h2>What happens</h2><ul data-step-follows>${part.sentences.map((one) => `<li>${h(one)}</li>`).join('')}</ul>`;
+    case 'withheld':
+      return `<p data-step-withheld>${h(part.says)}</p>`;
+  }
+}
+
+function control(ask: StepAskShown, search: string): string {
+  const name = `name="${h(ANSWER + ask.id)}"${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
+  const options = (choices: readonly { id: string; label: string }[]) =>
+    choices
+      .map(
+        (one) =>
+          `<option value="${h(one.id)}"${one.id === ask.value ? ' selected' : ''}>${h(one.label)}</option>`,
+      )
+      .join('');
+  const plain = (type: string, more = '') =>
+    `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
+  switch (ask.type) {
+    case 'record':
+      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+    case 'choice':
+    case 'company':
+      return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+    case 'yesNo':
+      return `<select ${name}><option value="">Choose</option>${options([
+        { id: 'yes', label: 'Yes' },
+        { id: 'no', label: 'No' },
+      ])}</select>`;
+    case 'minute':
+      return plain('datetime-local', 'step="60" ');
+    case 'day':
+      return plain('date');
+    case 'quantity':
+    case 'amount':
+      return plain('', 'inputmode="decimal" ');
+    case 'text':
+      return plain(
+        '',
+        ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : '',
+      );
+  }
+}
+
+export function stepPage(
+  answer: StepAnswer,
+  from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'>,
+  page: {
+    /** The page the button stands on; its form comes back to it. */
+    readonly url: string;
+    readonly link: (entityId: string, recordId: string) => string | null;
+    readonly requestKey: string;
+  },
+): { readonly title: string; readonly html: string; readonly status: number } {
+  const { button } = answer;
+  const said: Said = (value) => {
+    if (typeof value === 'string') return h(value);
+    const href = page.link(value.entityId, value.recordId);
+    return href ? `<a href="${h(href)}">${h(value.label)}</a>` : h(value.label);
+  };
+  /** The stage stands before the rest: a button of the form that names another
+   * one is sent after it, and the last one counts. */
+  const form = (stage: string, inner: string, mark = '') =>
+    `<form method="post"${mark} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${inner}</form>`;
+  const typed = Object.entries(from.answers)
+    .map(([id, value]) => hidden(ANSWER + id, value))
+    .join('');
+  const paragraphs = (sentences: readonly string[], mark: string) =>
+    sentences.map((one) => `<p ${mark}>${h(one)}</p>`).join('');
+  const parts = (all: readonly StepPart[]) =>
+    all.map((part) => drawn(part, said)).join('');
+  const whole = (html: string) => ({
+    title: button.title,
+    status: statusOf(answer),
+    html: `<header><h1>${h(button.title)}</h1></header>${html}<p><a href="${h(page.url)}" data-step-back>Back</a></p>`,
+  });
+  switch (answer.kind) {
+    case 'refused':
+      return whole(
+        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h(answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${
+          answer.reason === 'notAllowed' || answer.reason === 'notFound'
+            ? ''
+            : form(
+                'edit',
+                `${typed}<button class="secondary-action">Look again</button>`,
+              )
+        }`,
+      );
+    case 'nothing':
+      return whole(`<p role="status" data-step-nothing>${h(answer.says)}</p>`);
+    case 'ask': {
+      const field = (ask: StepAskShown) =>
+        control(ask, from.search[ask.id] ?? '');
+      return whole(
+        `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${form(
+          '',
+          `${answer.asks
+            .map((ask) =>
+              ask.type === 'lines'
+                ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}" aria-label="${h(`${one.label}, line ${String(at + 1)}`)}">${field(one)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
+                : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
+            )
+            .join(
+              '',
+            )}${answer.hints.map((hint) => `<small class="form-hint">${h(hint)}</small>`).join('')}<button class="primary-action" name="stepStage" value="review">Review</button>`,
+          ' data-step-ask',
+        )}`,
+      );
+    }
+    case 'review':
+      return whole(
+        `${parts(answer.parts)}${form(
+          'confirm',
+          `${typed}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${hidden('stepKey', page.requestKey)}<button class="primary-action">${h(button.yes)}</button>`,
+          ' data-step-review',
+        )}${Object.keys(from.answers).length ? form('edit', `${typed}<button class="secondary-action">Edit</button>`) : ''}`,
+      );
+    case 'done':
+      return whole(
+        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
+          answer.goesOn
+            ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${form(
+                'confirm',
+                `${typed}${hidden('stepDigest', answer.digest)}${hidden('stepCarry', answer.goesOn)}${hidden('stepKey', page.requestKey)}<button class="primary-action">Go on</button>`,
+                ' data-step-go-on',
+              )}`
+            : answer.more
+              ? `<p data-step-more>${h(answer.more)}</p>${stepButton(page.url, button)}`
+              : ''
+        }`,
+      );
+  }
+}
+
+/** The press this submission is, on the page it was sent to. */
+export const pressOf = (
+  { actionId, rowId }: StepSubmission,
+  at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'>,
+): StepPress => ({ ...at, actionId, rowId });

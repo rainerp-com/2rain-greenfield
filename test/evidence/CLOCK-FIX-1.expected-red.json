@@ -149,9 +149,9 @@
     {
       "name": "clock-fix-page-asks-the-right",
       "claim": "The page to correct an entry answers only somebody who holds the right now.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "      [operation.operationId],\n      company,\n    )) !== 'eligible'\n  )\n    return gone();",
-      "replacement": "      [operation.operationId],\n      company,\n    )) === undefined\n  )\n    return gone();",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        )) === 'eligible'\n      )\n        return engine.may(",
+      "replacement": "        )) !== null\n      )\n        return engine.may(",
       "test": {
         "files": ["test/postgres/clock-corrections.test.ts"],
         "namePattern": "^the page: who may correct sees the way, reads old and new before the yes, and everybody who sees the time sees what was changed$"
@@ -689,7 +689,7 @@
     {
       "name": "clock-fix-credit-waits-in-sql",
       "claim": "A set that brings a credit for corrected time is refused by the database, whatever was opened.",
-      "file": "db/migrations/0362_stage_bills.sql",
+      "file": "db/migrations/0375_line_accounts.sql",
       "original": " || @.kind == \"correctedTime\"",
       "replacement": "",
       "test": {

@@ -1,4 +1,4 @@
-import type { LineCostMoveGateway } from './line-cost-move.js';
+import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
@@ -21,12 +21,14 @@ import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.j
 import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
+import type { OwnResultGateway } from './own-result-read.js';
 import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
-import type { RecordNumberingGateway } from './give-numbers.js';
+import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -189,6 +191,8 @@ import { returnCreditRead } from './docgen-credit.js';
 import { kindShortRead } from './kind-short-read.js';
 import { bookingPlacesRead, type BookingPlaces } from './booking-places.js';
 import { whoHasRead } from './who-has-read.js';
+import { storageOf } from './charge-so-far.js';
+import { lineStockPositionRead } from './line-stock-position-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
 import {
   documentEmailReader,
@@ -349,16 +353,21 @@ export interface ComposedApplicationRuntime {
   readonly dueAgain: DueAgainGateway;
   readonly stepLate: StepLateGateway;
   readonly heldRoles: HeldRolesGateway;
+  /** ONE-SHOP-ROLE-1: the result of the one shop that names a person. */
+  readonly ownResult: OwnResultGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
+  /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
+  readonly fileImport: RecordFileImportGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
-  /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
-  readonly lineCostMoves: LineCostMoveGateway;
   readonly linkChanges: LinkChangeGateway;
-  readonly recordNumbers: RecordNumberingGateway;
+  /** BUTTON-ACTS-1: every engine action behind a company's own button. */
+  readonly stepButtons: StepButtonGateway;
+  /** The same halves, for whoever runs an act over many things. */
+  readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -385,6 +394,8 @@ export interface ComposedApplicationRuntime {
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
+  /** LINE-OWED-1, without what bills say of the lines. */
+  readonly lineStockPosition: ReturnType<typeof lineStockPositionRead>;
   /** SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person. */
   readonly journalReversals: JournalReversals;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
@@ -680,12 +691,14 @@ export async function createComposedApplicationRuntime(
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
+      fileImports,
       pressTold,
       recordMerges,
-      lineCostMoves,
       linkChanges,
-      recordNumbers,
+      engines,
+      stepButtons,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -747,12 +760,14 @@ export async function createComposedApplicationRuntime(
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
+      fileImport: fileImports(randomBytes(32)),
       pressTold,
       recordMerges,
-      lineCostMoves,
       linkChanges,
-      recordNumbers,
+      engines,
+      stepButtons,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
@@ -788,6 +803,11 @@ export async function createComposedApplicationRuntime(
       recordOrdered: recordOrderedRead(queryGateway),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
+      lineStockPosition: lineStockPositionRead(
+        queryGateway,
+        undefined,
+        (view) => storageOf(runtimePool!, view),
+      ),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
       buyingOrders: buyingOrders(

@@ -235,8 +235,8 @@
       "name": "one-linked-snapshot-per-save",
       "claim": "(a, review L1, ruling 2) Every save of a draft re-reads every linked value together: no two formulas of one record hold different values of the same linked field.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (prior && !posted && !totalsOnly)",
-      "replacement": "  if (false && prior && !posted && !totalsOnly)",
+      "original": "  if (\n    prior &&\n    !posted &&\n    !totalsOnly &&\n    !(await keepsApprovedSnapshot(",
+      "replacement": "  if (\n    false &&\n    prior &&\n    !posted &&\n    !totalsOnly &&\n    !(await keepsApprovedSnapshot(",
       "test": {
         "files": ["test/postgres/universal-calculations-2.test.ts"]
       },

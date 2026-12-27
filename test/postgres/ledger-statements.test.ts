@@ -231,7 +231,7 @@ test(
                 [
                   [
                     'CAD',
-                    'Revenue',
+                    'Income',
                     '4000',
                     'revenue',
                     '300.00',
@@ -240,7 +240,7 @@ test(
                   ],
                   [
                     'CAD',
-                    'Expense',
+                    'Operating expenses',
                     '6000',
                     'expense',
                     '50.00',
@@ -251,9 +251,9 @@ test(
                 "another company's postings reached the statement",
               );
               assert.deepEqual(cells(is.tables[1]), [
-                ['CAD', 'Revenue', '300.00', '500.00', '-200.00'],
-                ['CAD', 'Expenses', '50.00', '200.00', '-150.00'],
-                ['CAD', 'Net result', '250.00', '300.00', '-50.00'],
+                ['CAD', 'Income', '300.00', '500.00', '-200.00'],
+                ['CAD', 'Operating expenses', '50.00', '200.00', '-150.00'],
+                ['CAD', 'Result', '250.00', '300.00', '-50.00'],
               ]);
               assert.equal(
                 is.tables[0]!.rows[0]!.drill?.queryId,
@@ -274,9 +274,9 @@ test(
               assert.deepEqual(
                 cells(narrowed.tables[1]),
                 [
-                  ['CAD', 'Revenue', '500.00', '0.00', '500.00'],
-                  ['CAD', 'Expenses', '200.00', '0.00', '200.00'],
-                  ['CAD', 'Net result', '300.00', '0.00', '300.00'],
+                  ['CAD', 'Income', '500.00', '0.00', '500.00'],
+                  ['CAD', 'Operating expenses', '200.00', '0.00', '200.00'],
+                  ['CAD', 'Result', '300.00', '0.00', '300.00'],
                 ],
                 'the record filter let other lines in',
               );
@@ -312,7 +312,7 @@ test(
                 [
                   [
                     'CAD',
-                    'Asset',
+                    'Current assets',
                     '1000',
                     'cash',
                     '1550.00',
@@ -343,7 +343,9 @@ test(
               assert.deepEqual(
                 cells(bs.tables[1]),
                 [
+                  ['CAD', 'Current assets', '1550.00', '1300.00', ''],
                   ['CAD', 'Assets', '1550.00', '1300.00', ''],
+                  ['CAD', 'Equity', '1550.00', '1300.00', ''],
                   ['CAD', 'Liabilities and equity', '1550.00', '1300.00', ''],
                   ['CAD', 'Difference', '0.00', '0.00', 'Balanced'],
                 ],

@@ -2,7 +2,7 @@
  * INTERCO-BILL-1: an issued invoice to one of our own companies becomes a DRAFT
  * bill there, once. The bill and each of its lines are made by their own create,
  * with the person's own rights in the buying company; the link is written by the
- * database after it compared the draft with the invoice line by line (0364). All
+ * database after it compared the draft with the invoice line by line (0380). All
  * of it is one transaction. The review a person reads is that very press, undone.
  *
  * Whoever may not read the invoice whole, or may not make and read such a bill in
@@ -76,7 +76,7 @@ const MONEY_ROLES: ReadonlySet<string> = new Set([
   'northstar.ledger:role.undeposited_funds',
 ]);
 
-/** What the database answers of one invoice (0364 `intercompany_bill_facts`). */
+/** What the database answers of one invoice (0380 `intercompany_bill_facts`). */
 interface Facts {
   readonly buyer: string;
   readonly billEntity: string;
@@ -881,7 +881,7 @@ export function ownCompanyBills(
     }
     return { pairs: found, more: found.length < links.length };
   };
-  /** One answer of the database about links (0364), or null. */
+  /** One answer of the database about links (0380), or null. */
   const answerOf = <T>(
     view: RequestRuntimeView,
     call:
