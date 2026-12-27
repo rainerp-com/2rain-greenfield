@@ -152,7 +152,9 @@ registerEngineSourceReader({
             : null;
         return waiting === 'withheld'
           ? notTold(CREDIT_EXPECTED_SOURCE, 'withheld')
-          : waiting && creditAnswer(waiting);
+          : waiting
+            ? creditAnswer(waiting)
+            : null;
       }),
     ]);
     return answers.flatMap((one) => one ?? []);
