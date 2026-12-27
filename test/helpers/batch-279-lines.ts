@@ -18,39 +18,42 @@ import {
 } from './part-for-record-designs.js';
 import { normalized } from './three-in-one-setup.js';
 
-/** The design with that button on a record type. */
-export const moving = (design: Json, type: string): Json => {
+/** What the form of Customize sends for lines of this type. */
+export function movingDraft(design: unknown, record: string, lines: string) {
   const targets = lineMoveTargets(normalized(design as never) as never);
   const own = targets.find(
-    (one) =>
-      one.entity === entity(type) &&
-      one.lines === relation(`${type}_lines_parent`),
+    (one) => one.entity === record && one.lines === lines,
   );
-  assert.ok(own, `lines of ${type} are not offered`);
-  return changed(
+  assert.ok(own, `lines of ${record} are not offered`);
+  return draftLineMove(targets, 'Move chosen lines', {
+    lines: own.lines,
+    whenStates: own.stages.map((stage) => stage.id),
+  });
+}
+/** The design with that button on a record type. */
+export const moving = (design: Json, type: string): Json =>
+  changed(
     design,
-    draftLineMove(targets, 'Move chosen lines', {
-      lines: own.lines,
-      whenStates: own.stages.map((stage) => stage.id),
-    }),
+    movingDraft(design, entity(type), relation(`${type}_lines_parent`)),
   );
-};
-
+/** The action of that button. */
+export function movingButton(authored: unknown, type: string): string {
+  const found = (
+    authored as { operations: readonly { operationId: string }[] }
+  ).operations.find(({ operationId }) =>
+    new RegExp(`${type}_move_.*_generate$`, 'u').test(operationId),
+  );
+  assert.ok(found, 'no such button');
+  return found.operationId;
+}
 /** Reads what the button does, then says yes to exactly that. */
-export function moverOf(
+export const moverOf = (
   w: Awaited<ReturnType<typeof linesFollowWorld>>,
   authored: Json,
   type: string,
-) {
-  const button = (
-    authored.operations as readonly { operationId: string }[]
-  ).find(({ operationId }) =>
-    new RegExp(`${type}_move_.*_generate$`, 'u').test(operationId),
-  );
-  assert.ok(button, 'no such button');
-  return linesMover(
+) =>
+  linesMover(
     w.runtime,
-    button.operationId,
+    movingButton(authored, type),
     async (id) => (await w.world.read(type, id)).revision,
   );
-}

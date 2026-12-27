@@ -6530,10 +6530,10 @@ export class SemanticOperationGateway {
                   throw new StepActionRefusal(
                     'stale',
                     step,
-                    new StepOutcomeChanged(operation.label ?? 'A step'),
+                    new StepOutcomeChanged(nameOf(step)),
                   );
                 done.push({
-                  label: operation.label ?? 'A step',
+                  label: nameOf(step),
                   result: said(own.done ?? []).capabilityResult,
                 });
                 return;
