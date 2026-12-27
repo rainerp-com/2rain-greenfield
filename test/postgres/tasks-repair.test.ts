@@ -1,4 +1,4 @@
-// postgres-suite: postgres-812 (estimate 480 s)
+// postgres-suite: postgres-822 (estimate 480 s)
 /**
  * TASKS-REPAIR: tasks 7, 15, 17, 19, 20, 21, 24, 26, 27 and 29 of the forty,
  * one after the other in one company that starts blank, each done, undone and

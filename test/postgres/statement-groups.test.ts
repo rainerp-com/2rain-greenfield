@@ -1,4 +1,4 @@
-// postgres-suite: postgres-780 (estimate 60 s)
+// postgres-suite: postgres-790 (estimate 60 s)
 /**
  * BUDGET-GROUPS-1: a line for each group of accounts over the served
  * application: in the statement, beside its budget and the period before, by

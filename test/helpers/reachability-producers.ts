@@ -533,6 +533,7 @@ export const reachabilityProducers = [
     'test/unit/work-plan-times.test.ts',
     'test/unit/ledger-groups.test.ts',
     'test/unit/bill-line-words.test.ts',
+    'test/unit/bill-rules-draft.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -618,6 +619,7 @@ export const reachabilityProducers = [
     'test/unit/line-move.test.ts',
     'test/unit/report-offers-saved.test.ts',
     'test/unit/said-account.test.ts',
+    'test/unit/bill-rules.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-801 (estimate 200 s)
+// postgres-suite: postgres-811 (estimate 200 s)
 /**
  * NUMBERS-MANY-1 on the application's own pages: goods received with a first
  * number and how many, two hundred of them in one press, and numbers found in

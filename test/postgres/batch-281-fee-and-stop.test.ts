@@ -1,4 +1,4 @@
-// postgres-suite: postgres-792 (estimate 150 s)
+// postgres-suite: postgres-802 (estimate 150 s)
 /**
  * BATCH-281: FEE-AT-28-1 where it meets RENT-STOPS-1. A delivery of 30.00,
  * charged once, goes with the first bill of the time it belongs to. When the
@@ -52,50 +52,60 @@ test(
   'BATCH-281: the charge stops on day 18: one bill, the fee on it once, nothing on the next run',
   { timeout: 900_000 },
   async (t) => {
-    await withHires('batch-281-fee-stop', [HIRES, VANS], false, async (w) => {
-      const { pool, world, hire } = w;
-      const f = await feeWorld(w, [
-        [HIRES, HIRES.rule, HIRES.prices],
-        [HIRES, HIRES.fee, ['30']],
-        [VANS, VANS.rule, VANS.prices],
-        [VANS, VANS.fee, ['30']],
-      ]);
-      const scene = async (
-        type: typeof HIRES | typeof VANS,
-        total: RegExp,
-        bills: readonly (readonly string[])[],
-      ) => {
-        const { step, stop, collect } = pauseSteps({ pool, world }, type);
-        const on = await hire(type, AGREED, 60);
-        await on.out(null);
-        await on.elapsed(15 * DAY - HOUR);
-        assert.deepEqual(await f.press(on), [], 'billed before it was due');
-        await on.elapsed(18 * DAY);
-        await stop(on);
-        assert.match(await on.generate(), total);
-        assert.deepEqual(await f.bills(on), bills);
-        assert.deepEqual(await f.press(on), bills, 'the next run bills again');
-        await on.elapsed(19 * DAY);
-        await collect(on);
-        await on.elapsed(20 * DAY);
-        await step(on, 'return');
-        await on.elapsed(40 * DAY);
-        assert.deepEqual(
-          await f.press(on),
-          bills,
-          `the fee or the time is billed again: ${words(await on.get()).slice(0, 400)}`,
+    await withHires(
+      'batch-281-fee-stop',
+      [HIRES, VANS],
+      false,
+      async (w) => {
+        const { pool, world, hire } = w;
+        const f = await feeWorld(w, [
+          [HIRES, HIRES.rule, HIRES.prices],
+          [HIRES, HIRES.fee, ['30']],
+          [VANS, VANS.rule, VANS.prices],
+          [VANS, VANS.fee, ['30']],
+        ]);
+        const scene = async (
+          type: typeof HIRES | typeof VANS,
+          total: RegExp,
+          bills: readonly (readonly string[])[],
+        ) => {
+          const { step, stop, collect } = pauseSteps({ pool, world }, type);
+          const on = await hire(type, AGREED, 60);
+          await on.out(null);
+          await on.elapsed(15 * DAY - HOUR);
+          assert.deepEqual(await f.press(on), [], 'billed before it was due');
+          await on.elapsed(18 * DAY);
+          await stop(on);
+          assert.match(await on.generate(), total);
+          assert.deepEqual(await f.bills(on), bills);
+          assert.deepEqual(
+            await f.press(on),
+            bills,
+            'the next run bills again',
+          );
+          await on.elapsed(19 * DAY);
+          await collect(on);
+          await on.elapsed(20 * DAY);
+          await step(on, 'return');
+          await on.elapsed(40 * DAY);
+          assert.deepEqual(
+            await f.press(on),
+            bills,
+            `the fee or the time is billed again: ${words(await on.get()).slice(0, 400)}`,
+          );
+        };
+        await t.test('the 28-day price was reached: 1,230.00', () =>
+          scene(HIRES, /Total CAD 1230\.00/u, [
+            ['delivery 3000', 'time_rates 120000'],
+          ]),
         );
-      };
-      await t.test('the 28-day price was reached: 1,230.00', () =>
-        scene(HIRES, /Total CAD 1230\.00/u, [
-          ['delivery 3000', 'time_rates 120000'],
-        ]),
-      );
-      await t.test('it was not: three weeks, 930.00', () =>
-        scene(VANS, /Total CAD 930\.00/u, [
-          ['van_delivery 3000', 'van_rates 90000'],
-        ]),
-      );
-    });
+        await t.test('it was not: three weeks, 930.00', () =>
+          scene(VANS, /Total CAD 930\.00/u, [
+            ['van_delivery 3000', 'van_rates 90000'],
+          ]),
+        );
+      },
+      { onTestClock: true },
+    );
   },
 );

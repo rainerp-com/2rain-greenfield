@@ -1,4 +1,4 @@
-// postgres-suite: postgres-779 (estimate 300 s)
+// postgres-suite: postgres-789 (estimate 300 s)
 /**
  * STEP-REQUIRED-1: an action that does a step on a record that must be named
  * goes live, whatever the step and however new the types; the record of the
