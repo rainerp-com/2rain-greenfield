@@ -30,7 +30,16 @@ export const taskId = (local: string) => ns + 'surface.' + local + '_import';
 export const field = (local: string, key: string) =>
   ns + 'field.' + local + '_' + key;
 
-export function importApplication({ isolateReader = false } = {}) {
+export function importApplication({
+  isolateReader = false,
+  /** More changes of the design, and more columns for the customers. */
+  also = [],
+  columns = [],
+}: {
+  isolateReader?: boolean;
+  also?: readonly unknown[];
+  columns?: readonly string[];
+} = {}) {
   const composed = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   );
@@ -78,6 +87,7 @@ export function importApplication({ isolateReader = false } = {}) {
         required: false,
         zoneSource: { kind: 'perRecordIana', version: 'v1' },
       },
+      ...also,
     ].map((p) => CustomizationPatchSchema.parse(p)),
   );
   assert.equal(
@@ -125,7 +135,7 @@ export function importApplication({ isolateReader = false } = {}) {
     dataSource: unknown;
   }[];
   for (const [local, fields] of [
-    [customer, ['customer_code', 'trading_name']],
+    [customer, ['customer_code', 'trading_name', ...columns]],
     [shared, ['description']],
     [keyless, ['description', 'destination', 'arrival']],
   ] as const) {

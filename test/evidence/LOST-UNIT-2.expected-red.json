@@ -114,7 +114,7 @@
       "name": "lu2-who-was-first-under-own-read",
       "claim": "Permissions: who changed a record since is told only to a person who may read that record.",
       "file": "packages/postgres-provider/src/press-told.ts",
-      "original": "      if (!seen?.records.some(({ recordId }) => recordId === record.recordId))\n        return null;\n",
+      "original": "      if (!(await recordSeen(view, company, record))) return null;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/lost-unit-pages.test.ts"],

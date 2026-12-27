@@ -6,8 +6,8 @@
       "name": "lsl2-c9-collector",
       "claim": "C9: a reference under a key the registry does not name is unclassified, so no set operation is emitted for that link.",
       "file": "packages/canonical-model/src/link-set-dependents.ts",
-      "original": "        : 'unclassified',\n",
-      "replacement": "        : 'emit',\n",
+      "original": "      : 'unclassified',\n",
+      "replacement": "      : 'emit',\n",
       "test": {
         "files": ["test/unit/link-set-dependents.test.ts"],
         "namePattern": "^(?:a\\ declaration\\ naming\\ the\\ link\\ under\\ a\\ new\\ key\\ blocks\\ emission\\ \\(C9\\,\\ C20\\))$"

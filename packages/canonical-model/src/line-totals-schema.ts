@@ -229,6 +229,8 @@ export interface DerivedDecimalDeclaration {
         readonly value: string;
       }[]
     | undefined;
+  /** PRICE-LIST-ANY-1: `KeepsSaved`. */
+  readonly keepsSaved?: true | undefined;
   /** BILLING-RULES-REDO-1: the line's pricing rules (line-pricing.ts). */
   readonly pricing?:
     | {
@@ -325,7 +327,15 @@ export interface CreateOnlyFieldDeclaration {
   readonly schemaVersion: 'v6';
   readonly fieldId: string;
   readonly entityId: string;
+  /** PRICE-LIST-ANY-1: `KeepsSaved`. */
+  readonly keepsSaved?: true | undefined;
 }
+/**
+ * PRICE-LIST-ANY-1 (ADR-0094, amendment on gap b): the owner said, and the
+ * approver read, that records saved before the rule keep what a person typed
+ * on them. Only with it may such a rule begin or end over saved records.
+ */
+const keepsSaved = z.literal(true).optional();
 
 export function rankedSourceSchemas(id: z.ZodType<string>) {
   /**
@@ -710,6 +720,7 @@ export function lineTotalsSchemas(
     entityId: canonicalId,
     expression: term,
     rounding: z.enum(['halfAwayFromZero', 'halfEven']),
+    keepsSaved,
     absentAs: z
       .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
       .min(1)
@@ -762,6 +773,7 @@ export function lineTotalsSchemas(
     schemaVersion: z.literal('v6'),
     fieldId: canonicalId,
     entityId: canonicalId,
+    keepsSaved,
   });
   return {
     resolvedValues: z

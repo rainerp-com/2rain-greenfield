@@ -1,3 +1,4 @@
+import { companyDayWords } from '../../../packages/runtime/src/company-time.js';
 /**
  * MERGE-RECORDS-1: "Merge duplicate", the page's address and words. Its markup
  * is in the component registry (`recordMergeBody`); what may be merged is the
@@ -13,6 +14,8 @@ export interface RecordMergeStanding {
   readonly typeLabel: string;
   readonly record: MergeSide & { readonly archived: boolean };
   readonly company: string | null;
+  /** LOST-SAYS-1: the zone of that company's own calendar. */
+  readonly zone?: string | null;
   readonly into:
     (MergeSide & { readonly at: string; readonly stockMoved: boolean }) | null;
   readonly from: readonly (MergeSide & { readonly at: string })[];
@@ -286,8 +289,10 @@ export function mergeReason(
     .join('; ');
 }
 
-/** "2026-12-22" of a stored instant. */
-export const mergeDay = (at: string) => at.slice(0, 10);
+/** "22 December 2026", in the record's company; one that all companies share
+ * has none, and says so. */
+export const mergeDay = (at: string, zone: string | null) =>
+  companyDayWords(at, zone);
 
 /** The records named one by one; the rest are counted. */
 const OWED_SHOWN = 5;

@@ -139,6 +139,13 @@ import {
 import { draftPressUndo } from '../../../packages/customization/src/press-undo-draft.js';
 import { pressUndoForms } from './customize-press-undo-form.js';
 import {
+  starterSections,
+  starterSubmission,
+  starterWords,
+  type CustomizeStarters,
+  type StarterDraftWords,
+} from './customize-starter.js';
+import {
   bookingSlotTasksSentence,
   draftBookingSlotTasksChoice,
   type BookingSlotTasksTarget,
@@ -187,6 +194,11 @@ import {
   slotExchangeSentence,
   type SlotExchangeTarget,
 } from '../../../packages/customization/src/booking-slot-exchange.js';
+import {
+  draftSlotKind,
+  slotKindSentence,
+  type SlotKindTarget,
+} from '../../../packages/customization/src/booking-slot-kind.js';
 import {
   draftSlotPause,
   slotPauseSentence,
@@ -288,6 +300,7 @@ import {
   draftCustomerUploadLink,
   type CustomerUploadTarget,
 } from '../../../packages/customization/src/customer-link.js';
+import { placeToken } from '../../../packages/canonical-model/src/linked-names.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import {
   FILL_COST_WORDS,
@@ -411,6 +424,7 @@ interface CustomizationTargets {
   readonly bookingSlotLosses?: ServiceTargets['bookingSlotLosses'];
   readonly lifecycleActions?: ServiceTargets['lifecycleActions'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
+  readonly bookingSlotKinds?: ServiceTargets['bookingSlotKinds'];
   readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
@@ -798,6 +812,18 @@ export interface CustomizeScreenService {
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
+  /** STARTER-2: the ready-made companies, for a person who may customize. */
+  starters?(actor?: TrustedRequestContext): Promise<CustomizeStarters | null>;
+  /** The ticked steps of one as one drafted change, each step in words. */
+  draftStarter?(
+    id: string,
+    requests: ReturnType<typeof starterSubmission>,
+    signal: AbortSignal | undefined,
+    actor: TrustedRequestContext | undefined,
+  ): Promise<{
+    readonly outcome: DraftOutcome;
+    readonly steps: readonly StarterDraftWords[];
+  }>;
   /** SANDBOXED-LOGIC-1: run a calculation's examples; nothing is recorded. */
   checkLogicBlock?(
     block: unknown,
@@ -1998,6 +2024,27 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (submission.kind === 'addBookingSlotTasks' && submission.kindAction)
+          return drafted(
+            await service.draft(
+              draftSlotKind((await loadTargets()).bookingSlotKinds ?? [], {
+                slotId: String(submission.slotId ?? ''),
+                ...(submission.kindAction === 'stopByKind'
+                  ? { action: 'stopByKind' }
+                  : {
+                      action: 'askByKind',
+                      kind: String(submission.kindOf ?? ''),
+                      short: askedShort(submission.kindShort),
+                      ...(submission.kindDay && {
+                        countsFrom: String(submission.kindDay),
+                      }),
+                    }),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -2716,6 +2763,18 @@ export async function renderCustomizeScreen(
             actor,
           ),
         );
+      case 'starter': {
+        // The signed-in server hands in neither: the steps are not open there.
+        if (!service.draftStarter || service.review)
+          return failure(NOT_AN_ACTION);
+        const { outcome, steps } = await service.draftStarter(
+          submission.starter ?? '',
+          starterSubmission(submission),
+          undefined,
+          actor,
+        );
+        return drafted(outcome, starterWords(steps));
+      }
       case 'ask':
         if (!service.draftFromRequest) {
           return failure('Asking in plain English is not set up here.');
@@ -2978,6 +3037,7 @@ async function overview(
       };
     });
   const groups = overviewGroups(service, targets);
+  const starters = await service.starters?.(actor);
   return [
     pageHeading('Customize this application'),
     `<nav class="customize-index" aria-label="Customize sections"><ul>${groups.map(({ id, title }) => `<li><a href="#${id}">${title}</a></li>`).join('')}</ul></nav>`,
@@ -3001,6 +3061,7 @@ async function overview(
           ? '<p>Recorded changes are unavailable.</p>'
           : '<p>No changes yet.</p>'
     }</section>`,
+    starters ? starterSections(starters) : '',
     `<section class="customize-editors"><h2>Describe a change</h2>
     ${groups.map(({ id, title, content }) => `<section class="customize-group" id="${id}"><h3>${title}</h3>${content}</section>`).join('')}</section>`,
   ].join('');
@@ -3091,6 +3152,7 @@ function overviewGroups(
         bookingSlotLossesForms(targets.bookingSlotLosses ?? []),
         lifecycleActionForms(targets.lifecycleActions ?? []),
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
+        bookingSlotKindForms(targets.bookingSlotKinds ?? []),
         bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
@@ -3335,6 +3397,21 @@ async function signedInOverview(
 }
 
 /** SIGNIN-PAGE-1: a signed-in person who may not author changes. */
+/** PICK-LIST-1: one line at the end of the Customize page. */
+export const withPickChoice = (
+  href: string | null,
+  response: CustomizeScreenResponse,
+): CustomizeScreenResponse =>
+  href === null
+    ? response
+    : {
+        ...response,
+        html: response.html.replace(
+          '</main>',
+          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What the pick list is made of</a></p></main>`,
+        ),
+      };
+
 export function renderCustomizeUnavailable(
   stylesheetHref: string,
 ): CustomizeScreenResponse {
@@ -5303,7 +5380,7 @@ function renderPage(
     ? `<link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${body.includes('role="status" hidden') ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone customize-page"><main data-customize-screen ${attributes}>${body}</main>${body.includes('role="status" hidden') ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}</body></html>`,
     statusCode,
   });
 }
@@ -5972,6 +6049,19 @@ function documentTemplateForm(
         ] as const,
     ),
   );
+  // PAPER-NAMES-1: then the fields of the records this one links to.
+  const headerPlaces = [
+    ...headerOptions,
+    ...target.queries.flatMap((query) =>
+      (query.names ?? []).map(
+        ({ fieldId, label }) =>
+          [
+            query.queryId + '/' + fieldId,
+            label + ' (' + queryTitle(query.queryId) + ')',
+          ] as const,
+      ),
+    ),
+  ];
   const firstTable =
     current?.layout.findIndex(
       ({ kind }) =>
@@ -5986,7 +6076,7 @@ function documentTemplateForm(
     { length: Math.max(6, fields.length) },
     (_, index) =>
       `<label>Field ${index + 1} <select name="field_${index}"><option value="">Leave empty</option>
-      ${options(headerOptions, fields[index] ? current?.headerQueryId + '/' + fields[index].fieldId : undefined)}</select></label>`,
+      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + placeToken(fields[index]) : undefined)}</select></label>`,
   ).join('');
   const table = current?.layout.find((block) => block.kind === 'table');
   const tableOptions = target.tables.flatMap(
@@ -5999,16 +6089,28 @@ function documentTemplateForm(
           ] as const,
       ),
   );
+  const tablePlaces = [
+    ...tableOptions,
+    ...target.tables.flatMap(({ queryId, relationId, label, names }) =>
+      (names ?? []).map(
+        ({ fieldId, label: fieldLabel }) =>
+          [
+            queryId + '/' + relationId + '/' + fieldId,
+            label + ' · ' + fieldLabel,
+          ] as const,
+      ),
+    ),
+  ];
   const tableSlots = tableOptions.length
     ? Array.from(
         { length: 6 },
         (_, index) =>
           `<label>Column ${index + 1} <select name="column_${index}"><option value="">Leave empty</option>
-      ${options(tableOptions, table?.columns[index] ? [table.queryId, table.parentRelationId, table.columns[index].fieldId].join('/') : undefined)}
+      ${options(tablePlaces, table?.columns[index] ? [table.queryId, table.parentRelationId, placeToken(table.columns[index])].join('/') : undefined)}
     </select></label>`,
       ).join('')
     : '';
-  const linkedPart = linkedTemplateFields(target, current, headerOptions);
+  const linkedPart = linkedTemplateFields(target, current, headerPlaces);
   const heading = current?.layout.find((block) => block.kind === 'heading');
   const text = current?.layout.find((block) => block.kind === 'text');
   const value = (value: string | undefined) => escapeHtml(value ?? '');
@@ -6027,6 +6129,7 @@ function documentTemplateForm(
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
     ${fieldSlots}
+    ${headerPlaces.length > headerOptions.length || tablePlaces.length > tableOptions.length ? NAMES_WORDS : ''}
     <label>Currency field <select name="currencyField"><option value="">None</option>${options(headerOptions, current?.currencyFieldId ? current.headerQueryId + '/' + current.currencyFieldId : undefined)}</select></label>
     ${
       tableSlots
@@ -6045,6 +6148,10 @@ function documentTemplateForm(
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
     <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
 }
+
+/** PAPER-NAMES-1. */
+const NAMES_WORDS =
+  '<p>A choice such as “Customer · Name” prints a field of the record that link names, as the person who makes the paper may see it. What they may not see stays empty, and they are told so first. An issued invoice or bill prints it as it was when it was issued.</p>';
 
 /** PAPERS-LINKED-1: records that link here, and what stands under the tables. */
 function linkedTemplateFields(
@@ -6075,6 +6182,36 @@ function linkedTemplateFields(
       ),
     ),
   );
+  /** PAPER-NAMES-1: the same choices, with fields of the records these name. */
+  const linkedPlaces = [
+    ...linkedOptions,
+    ...(target.linked ?? []).flatMap((entry) =>
+      (entry.names ?? []).map(
+        ({ fieldId, label }) =>
+          [
+            `${entry.queryId}/${entry.relationId}/${fieldId}`,
+            `${entry.label} · ${label}`,
+          ] as const,
+      ),
+    ),
+  ];
+  const linePlaces = [
+    ...lineOptions,
+    ...(target.linked ?? []).flatMap((entry) =>
+      entry.lines.flatMap((line) =>
+        (line.names ?? []).map(
+          ({ fieldId, label }) =>
+            [
+              `${entry.queryId}/${entry.relationId}/${line.queryId}/${line.relationId}/${fieldId}`,
+              `${entry.label} · ${line.label} · ${label}`,
+            ] as const,
+        ),
+      ),
+    ),
+  ];
+  const token = (
+    column: Parameters<typeof placeToken>[0] | undefined,
+  ): string | undefined => column && placeToken(column);
   const own = (fieldId: string | undefined) =>
     at(table?.queryId, table?.relationId, fieldId);
   const line = (fieldId: string | undefined) =>
@@ -6157,14 +6294,16 @@ function linkedTemplateFields(
           .slice(start)
           .flatMap((block) =>
             block.kind === 'field' || block.kind === 'worked'
-              ? [`${current!.headerQueryId}/${block.fieldId}`]
+              ? [
+                  `${current!.headerQueryId}/${block.kind === 'field' ? placeToken(block) : block.fieldId}`,
+                ]
               : [],
           );
   const linked = linkedOptions.length
     ? `<details${table ? ' open' : ''}><summary>Records that link here</summary>
       <p>Prints every record that links to this one through the link you choose. A person who may not see them is told so before the paper is made.</p>
       <label>Table heading <input name="linkedLabel" maxlength="80" value="${escapeHtml(table?.label ?? '')}"></label>
-      ${slots('Column', 'linked_', (index) => select('@@', '##', 'Leave empty', linkedOptions, own(table?.columns[index]?.fieldId)))}
+      ${slots('Column', 'linked_', (index) => select('@@', '##', 'Leave empty', linkedPlaces, own(token(table?.columns[index]))))}
       ${select('In order of', 'linkedOrder', 'The first column', linkedOptions, own(table?.order?.fieldId))}
       ${direction('Order', 'linkedOrderDirection', table?.order?.direction)}
       ${leaveOut('linkedLeave_', leaveOptions, (table?.leaveOut ?? []).map(own))}
@@ -6173,7 +6312,7 @@ function linkedTemplateFields(
       ${
         lineOptions.length
           ? `<fieldset><legend>Under each of them</legend>
-      ${slots('Line column', 'linkedLine_', (index) => select('@@', '##', 'Leave empty', lineOptions, line(table?.lines?.columns[index]?.fieldId)))}
+      ${slots('Line column', 'linkedLine_', (index) => select('@@', '##', 'Leave empty', linePlaces, line(token(table?.lines?.columns[index]))))}
       ${select('Lines in order of', 'linkedLineOrder', 'The line number, or the first column', lineOptions, line(table?.lines?.order?.fieldId))}
       ${leaveOut('linkedLineLeave_', lineLeaveOptions, (table?.lines?.leaveOut ?? []).map(line))}
       ${direction('Order of the lines', 'linkedLineOrderDirection', table?.lines?.order?.direction)}</fieldset>`
@@ -8944,6 +9083,59 @@ function bookingSlotDatesForms(targets: readonly SlotDatesTarget[]): string {
     .join('');
 }
 
+/** KIND-COUNT-1: the company says it; nothing is chosen for it. */
+function askedShort(value: unknown): 'stop' | 'warn' {
+  if (value === 'stop' || value === 'warn') return value;
+  throw new Error(
+    'Choose what happens when more are booked than there are: it is refused, or it is only said.',
+  );
+}
+
+/** KIND-COUNT-1: whether a role also asks for some of a kind. */
+function bookingSlotKindForms(targets: readonly SlotKindTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const form = (
+        action: string,
+        legend: string,
+        words: string,
+        button: string,
+        fields = '',
+      ) =>
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="kindAction" value="${action}">${fields}<button>${button}</button></fieldset></form>`;
+      if (t.problem && !t.byKind)
+        return `<fieldset class="panel"><legend>Ask for ${name} by kind</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const option = (id: string, label: string, chosen: boolean) =>
+        `<option value="${escapeHtml(id)}"${chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+      const fields = [
+        `<label>The kinds are the records of <select name="kindOf" required><option value="">Choose a record type</option>${t.kinds.map((k) => option(k.id, k.label, k.id === t.byKind?.kind)).join('')}</select></label>`,
+        `<label>When more are booked than there are <select name="kindShort" required><option value="">Choose</option>${option('stop', 'Refuse the booking', t.byKind?.short === 'stop')}${option('warn', 'Say so, and make it all the same', t.byKind?.short === 'warn')}</select></label>`,
+        t.days.length
+          ? `<label>It counts from <select name="kindDay"><option value="">Today: each one is here</option>${t.days.map((d) => option(d.id, d.label, d.id === t.byKind?.countsFrom)).join('')}</select></label>`
+          : '',
+      ].join('');
+      return (
+        form(
+          'askByKind',
+          `Ask for ${name} by kind`,
+          slotKindSentence(t),
+          'Review asking by kind',
+          fields,
+        ) +
+        (t.byKind
+          ? form(
+              'stopByKind',
+              `Stop asking for ${name} by kind`,
+              'Nothing more can be asked for by kind. What was asked for already stays, is counted, and can still be picked, changed or cancelled.',
+              'Review removal',
+            )
+          : '')
+      );
+    })
+    .join('');
+}
+
 /** PAUSE-RENT-1: whether it is recorded when a role's booked record is down. */
 function bookingSlotPauseForms(targets: readonly SlotPauseTarget[]): string {
   return targets
@@ -9095,7 +9287,7 @@ export function formulaForm(
     )
     .concat(totalSamples)
     .join('');
-  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><fieldset><legend>Where a new value is shown</legend>${boxesFor(input)}</fieldset><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
+  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><fieldset><legend>Where a new value is shown</legend>${boxesFor(input)}</fieldset><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><label class="checkbox"><input type="checkbox" name="saved" value="keep"${input.saved === 'keep' ? ' checked' : ''}> Records that are saved already keep what was typed, until something in the formula is changed on them. Without this the formula cannot go live while there are records.</label><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
 }
 
 export type FormulaSubmission =
@@ -9219,6 +9411,9 @@ export function formulaSubmission(
             kind: 'derived' as const,
             fieldId: fill.fieldId,
             expression: parsed.term,
+            ...(submission.saved === 'keep'
+              ? { savedRecords: 'keep' as const }
+              : {}),
           },
         },
       ];

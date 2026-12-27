@@ -43,6 +43,12 @@ export interface ChangeKindApplyContext {
     patch: PatchOf<'addField'>,
     previous: readonly SingleCustomizationPatch[],
   ) => Outcome | null;
+  /** PRICE-LIST-ANY-1: whole changes a kind brings with it (a record type it
+   * needs), one after the other. Handed over for the same reason. */
+  readonly make: (
+    authored: Json,
+    patches: readonly SingleCustomizationPatch[],
+  ) => Outcome | null;
   /** CLOCK-FIX-1: the button writer of `apply/document-generation.ts`. Handed
    * in, because that module needs every kind loaded before it. */
   readonly correctedTimeCredit?: typeof declareCorrectedTimeCredit;

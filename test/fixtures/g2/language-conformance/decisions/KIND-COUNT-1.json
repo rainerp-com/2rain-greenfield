@@ -1,0 +1,14 @@
+{
+  "packet": "KIND-COUNT-1",
+  "rationale": {
+    "unobserved": "What a role that asks by kind says on its pick: the role by name it books in, whether a shortage is refused or said, the day from which a thing counts, and that nothing more is asked for. No first-party application asks by kind; the generic designs of test/helpers/kind-count-steps.ts do, on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].booking.countsFrom.$presence",
+    "authoredLanguage:$.operations[].booking.ended",
+    "authoredLanguage:$.operations[].booking.ended.$presence",
+    "authoredLanguage:$.operations[].booking.names.$presence",
+    "authoredLanguage:$.operations[].booking.short",
+    "authoredLanguage:$.operations[].booking.short.$presence"
+  ]
+}

@@ -62,7 +62,7 @@
     {
       "name": "le271-merge-loses-billable-time",
       "claim": "Time the button can still bill keeps its customer from being merged away (silent harm: an hour nobody billed is lost).",
-      "file": "db/migrations/0307_loose_ends.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "            AND (NOT n.t ? 'approved' OR north_star_internal.time_approved(h,entered.since))\n",
       "replacement": "            AND NOT n.t ? 'approved'\n",
       "test": {

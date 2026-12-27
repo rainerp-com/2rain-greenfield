@@ -200,7 +200,7 @@ test('it is offered only where the action makes such a record; the words say who
 
 test('the yes binds every figure, the day and the posted record, and nothing that only the press can know', () => {
   const figures = {
-    summary: 'Issue stock effective 2026-12-23T10:00:00.000Z. Total CAD 5.00.',
+    summary: 'Issue stock effective 23 December 2026, 10:00. Total CAD 5.00.',
     columns: ['Item', 'Quantity'],
     rows: [
       ['Filter', '2'],
@@ -212,7 +212,7 @@ test('the yes binds every figure, the day and the posted record, and nothing tha
     figuresDigest(
       {
         ...figures,
-        summary: figures.summary.replace('10:00:00.000Z', '10:07:31.120Z'),
+        summary: figures.summary.replace('10:00', '10:07'),
         rows: figures.rows.toReversed(),
       },
       '2026-12-23',

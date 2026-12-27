@@ -35,6 +35,7 @@ import {
   cancelledOnlyStates,
   compiledStateField,
 } from '../../canonical-model/src/cancel-effects.js';
+import { followsRole } from '../../canonical-model/src/booking-kind.js';
 import { BOOKING_LIMITED_COMMANDS } from '../../canonical-model/src/booking.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -170,8 +171,19 @@ const callKeys = {
     'reason',
   ],
   releaseUnit: ['bookingId', 'bookingRevision', 'resourceId', 'reason'],
-  addMember: ['resourceId', 'membershipRevision', 'reason'],
-  removeMember: ['resourceId', 'membershipRevision', 'reason'],
+  // KIND-COUNT-1: `asNow`, whatever else joined or left the kind meanwhile.
+  addMember: ['resourceId', 'membershipRevision', 'reason', 'asNow'],
+  removeMember: ['resourceId', 'membershipRevision', 'reason', 'asNow'],
+  changeCount: ['bookingId', 'bookingRevision', 'quantity', 'reason'],
+  // KIND-COUNT-1: the picked one, and the record that takes it by name when
+  // that is not the one that asked.
+  chooseUnit: [
+    'bookingId',
+    'bookingRevision',
+    'resourceId',
+    'intoRecordId',
+    'reason',
+  ],
   recordOutage: ['resourceId', 'interval', 'reason'],
 } as const;
 const records = (booking: object | undefined): unknown =>
@@ -215,6 +227,7 @@ interface BookingDecision {
   unitId?: string;
   placesNamed?: number;
   shortPlaces?: number;
+  stillAsked?: number;
   releasedPlaces?: number;
   conflictPlaces?: number;
   limit?: boolean;
@@ -235,6 +248,7 @@ export function bookingDecision(result: BookingDecision) {
     'unitId',
     'placesNamed',
     'shortPlaces',
+    'stillAsked',
     'releasedPlaces',
     'conflictPlaces',
     'limit',
@@ -358,6 +372,15 @@ async function refuseSecondPossession(
           ? args.sourceKey
           : null,
     });
+  // KIND-COUNT-1: a pick makes a booking by name, on the record that takes it.
+  if (booking.bindingVersion === 'booking.class/v1' && booking.names)
+    creates.push({
+      operationId: booking.names.holdOperationId,
+      ownerEntity: booking.ownerEntity,
+      recordId: String(args.intoRecordId || input.recordId),
+      slotId: booking.names.slotId,
+      sourceKey: null,
+    });
   if (
     booking.operation === 'hold' &&
     (booking.bindingVersion === 'booking.kit/v1' ||
@@ -442,6 +465,49 @@ async function refuseSecondPossession(
   }
 }
 
+/** KIND-COUNT-1: the pick of the slot this booking by kind belongs to. */
+const pickOf = ({ definition: { booking }, view }: Execution) =>
+  parsePinnedOperationCatalog(view.projections.operation.payload)
+    .flatMap((op) =>
+      op.lifecycle === 'active' &&
+      'booking' in op &&
+      op.booking?.operation === 'chooseUnit' &&
+      op.booking.slotId === booking?.slotId
+        ? [op.booking]
+        : [],
+    )
+    .at(0);
+/**
+ * KIND-COUNT-1: nothing new where the company has ended it. And a record keeps
+ * one booking by name in a role, so a record that is no line can hand over one picked thing only. More than one asked for there
+ * could never be served, and would be kept from everybody else.
+ */
+function refuseAsking(request: Execution, storage: StorageTargetPayloadV1) {
+  const { booking } = request.definition;
+  const { input } = request;
+  if (
+    booking?.kind === 'class' &&
+    booking.operation === 'hold' &&
+    pickOf(request)?.ended
+  )
+    return refused('booking.kindEnded');
+  if (
+    booking?.kind !== 'class' ||
+    !['hold', 'changeCount'].includes(booking.operation) ||
+    !object(input) ||
+    !object(input.arguments) ||
+    !(Number(input.arguments.quantity) > 1) ||
+    !followsRole(request.view.projections.operation.payload, booking) ||
+    storage.relations.some(
+      (r) =>
+        r.sourceEntityId === booking.ownerEntity &&
+        r.ownership === 'parentScopedChild',
+    )
+  )
+    return;
+  refused('booking.kindNeedsLines');
+}
+
 /**
  * CANCEL-EFFECTS-1 review fix (ruling 6). A record in a state that only
  * cancelling moves reach (every active generic move into it is marked
@@ -467,11 +533,21 @@ async function refuseCancelledOwner(
     !booking ||
     !object(input) ||
     typeof input.recordId !== 'string' ||
-    ![...BOOKING_LIMITED_COMMANDS, 'swap'].includes(booking.operation)
+    ![
+      ...BOOKING_LIMITED_COMMANDS,
+      'swap',
+      'chooseUnit',
+      'changeCount',
+    ].includes(booking.operation)
   )
     return;
   const catalog = request.view.projections.operation.payload;
   const owners = [{ entity: booking.ownerEntity, recordId: input.recordId }];
+  if (object(input.arguments) && input.arguments.intoRecordId)
+    owners.push({
+      entity: booking.ownerEntity,
+      recordId: String(input.arguments.intoRecordId),
+    });
   if (object(input.arguments) && Array.isArray(input.arguments.members)) {
     const operations = parsePinnedOperationCatalog(catalog);
     for (const m of input.arguments.members) {
@@ -812,6 +888,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
+    refuseAsking(
+      request,
+      this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .payload as StorageTargetPayloadV1,
+    );
     // BOOKING-EDGES-1: the record that booked has the other one from now on.
     const settle =
       (await this.#settleExchange(request, command)) ??
@@ -908,6 +989,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
           throw error instanceof ExchangeMoveRefused ? error.cause : error;
         });
     if (result.refused) return refused(result.refused);
+    const missing = await this.#missingNow(request, command);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
       const read = await this.service.queryGateway.invoke(request.view, {
@@ -930,7 +1012,14 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       operationId: request.definition.operationId,
       outcome: 'succeeded',
       readBack: record,
-      ...(record ? { capabilityResult: bookingDecision(result) } : {}),
+      ...(record
+        ? {
+            capabilityResult: {
+              ...bookingDecision(result),
+              ...(missing === undefined ? {} : { missingOfKind: missing }),
+            },
+          }
+        : {}),
       trust: {
         changeDocumentId: result.changeDocumentId,
         domainEventId: result.domainEventId,
@@ -1026,6 +1115,46 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       },
       unsupportedReason: null,
     };
+  }
+
+  /**
+   * KIND-COUNT-1: where a company wants to be told and not stopped, the answer
+   * of the press says how many are missing for the record's own booking now;
+   * its page names them. Undefined for every other booking.
+   */
+  async #missingNow(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+  ): Promise<number | undefined> {
+    const { booking } = request.definition;
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    if (booking?.kind !== 'class' || !company) return undefined;
+    if (pickOf(request)?.short !== 'warn') return undefined;
+    // Only told: a read that fails takes nothing back from a press that is made.
+    return withTrustedRequestRead(
+      this.service.pool,
+      request.context,
+      async (client) => {
+        const { rows } = await client.query<{
+          answer: {
+            short: { missing: number }[];
+            hidden: number;
+            unsure: number;
+            closed: number;
+          } | null;
+        }>(`SELECT platform.booking_kind_short($1,$2,$3,$4,NULL) AS answer`, [
+          request.view.release.releaseId,
+          request.view.pointer.fence,
+          company,
+          command.recordId,
+        ]);
+        const answer = rows[0]?.answer;
+        // Nothing is said that is not known, or not for this person to know.
+        if (!answer || answer.hidden || answer.unsure || answer.closed)
+          return undefined;
+        return answer.short.reduce((sum, one) => sum + one.missing, 0);
+      },
+    ).catch(() => undefined);
   }
 
   /**

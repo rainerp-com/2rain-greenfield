@@ -9,8 +9,12 @@ import {
 } from './monthly-books.js';
 import {
   declaresMarkedUpValues,
+  declaresPricedStarts,
   declaresStartingValues,
+  declaresStartPlaces,
+  START_PLACES_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
+  PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
 } from './starting-value-schema.js';
 import {
@@ -200,7 +204,12 @@ import {
   hasClockStages,
 } from './clock-stages.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
-import { hasStockCosts, STOCK_COST_OPERATION_READER } from './stock-cost.js';
+import {
+  BILL_PRICE_OPERATION_READER,
+  hasBillPrice,
+  hasStockCosts,
+  STOCK_COST_OPERATION_READER,
+} from './stock-cost.js';
 import {
   declaresDivision,
   DIVISION_OPERATION_READER,
@@ -216,12 +225,14 @@ import {
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
+  BOOKING_KIND_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
   hasStockedCorrection,
   hasBookingLosses,
   hasBookingPauses,
+  hasBookingKindChoice,
   hasLaterBookings,
   hasStockedExchange,
   hasBookingRelease,
@@ -281,6 +292,10 @@ import {
   SET_RELATION_OPERATION_READER,
   SET_STOCK_PLACE_OPERATION_READER,
 } from './link-set.js';
+import {
+  declaresLaterLink,
+  LINK_LATER_OPERATION_READER,
+} from './link-later.js';
 import {
   INVENTORY_DOCUMENT_POSTING_ENGINE,
   STOCK_ISSUE_OPERATION_READER,
@@ -469,6 +484,13 @@ export function postingOperationReaderFloors(
   // percentage out, and compares no currencies.
   if (declaresMarkedUpValues(revision))
     declared.push(MARKED_UP_OPERATION_READER);
+  // PRICE-LIST-ANY-1: a lower runtime would find no price and say nothing.
+  if (declaresPricedStarts(revision))
+    declared.push(PRICED_START_OPERATION_READER);
+  // LINK-START-1: a lower runtime fills no link, asks one place only, and does
+  // not ask whether the writer may read it.
+  if (declaresStartPlaces(revision))
+    declared.push(START_PLACES_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))
@@ -516,6 +538,7 @@ export function postingOperationReaderFloors(
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
   if (hasStockCosts(revision)) declared.push(STOCK_COST_OPERATION_READER);
+  if (hasBillPrice(revision)) declared.push(BILL_PRICE_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(design)) declared.push(LINKED_STEP_OPERATION_READER);
   // LINKED-STEP-MOVE: a runtime below rung 127 would read a move step as a
@@ -550,6 +573,8 @@ export function postingOperationReaderFloors(
   // and not ask about its stock.
   if (declaresStockPlaceSet(revision))
     declared.push(SET_STOCK_PLACE_OPERATION_READER);
+  // LINK-SET-LATER S3: a runtime below that rung would not ask what rests on it.
+  if (declaresLaterLink(revision)) declared.push(LINK_LATER_OPERATION_READER);
   // FAB-GAPS-2: a runtime below rung 107 cannot read a quotient.
   if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);
   // G16-LINKED-READS-S2: a runtime below rung 114 would write a header
@@ -606,6 +631,8 @@ export function postingOperationReaderFloors(
     declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
+  if (hasBookingKindChoice(revision))
+    declared.push(BOOKING_KIND_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))

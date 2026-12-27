@@ -1,4 +1,4 @@
-// postgres-suite: postgres-602 (estimate 150 s)
+// postgres-suite: postgres-623 (estimate 150 s)
 /**
  * SHOP-RESULT-2: goods sold, used and back carry their shop, by hand:
  *

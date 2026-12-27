@@ -141,6 +141,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareKeptWhile',
   'declareLabourCost',
   'declareLineFill',
+  'declareLinkLater',
   'declareLineStock',
   'declareNumbering',
   'declareOpenItem',
@@ -204,7 +205,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * themselves (BATCH-268). */
   untilOwnReview: {
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
-    addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked'],
+    // PAPER-NAMES-1: and a field of a linked record.
+    addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
@@ -221,6 +223,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'above',
     ],
     declareLineStock: ['beforeApproval'],
+    // BILL-PRICE-1: a bill at another price than its goods came in at.
+    declareStockCosts: ['billPrice'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
     declareDocumentGeneration: [
       'perLinked',
@@ -274,18 +278,20 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // put right after the fact.
     // EXCHANGE-ASKS-1: and what an exchange asks and is written down as.
     // MOVE-IN-BOOKS-1: the place of booked stock, changed on a saved record.
-    // LOST-UNIT-1B: and what is lost.
+    // LOST-UNIT-1B: and what is lost. KIND-COUNT-1: and what is asked for by kind.
     addBookingSlotTasks: [
       'corrections',
       'dates',
       'losses',
       'asks',
       'placeChanges',
+      'byKind',
     ],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
-    addDerivedValue: ['kind=made'],
+    // PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
+    addDerivedValue: ['kind=made', 'savedRecords'],
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
     declareOpenItem: ['eachAccount'],
@@ -416,6 +422,8 @@ const onNoForm = (change: unknown): boolean => {
             'asks',
             'placeChanges',
             'losses',
+            // KIND-COUNT-1: what is booked by name asked for by kind too.
+            'byKind',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
@@ -504,6 +512,9 @@ export function readyFormMember(member: SingleCustomizationPatch): boolean {
       return (at.requires as { kind?: unknown } | undefined)?.kind === 'signed';
     case 'addDocumentField':
       return at.type === 'signature';
+    // BILL-PRICE-1: a bill at another price waits for its own review.
+    case 'declareStockCosts':
+      return !Object.hasOwn(at, 'billPrice');
     // What is exchanged and what is stock, never dates or corrections.
     case 'addBookingSlotTasks': {
       const choices = at.choices as Readonly<Record<string, unknown>>;

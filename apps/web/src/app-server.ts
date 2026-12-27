@@ -55,6 +55,7 @@ import {
   renderBudgetPaste,
   renderGiveNumbers,
   renderLineMove,
+  renderLinkChange,
   renderRecordMerge,
   returnShown,
   withLandingNotice,
@@ -64,11 +65,16 @@ import {
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
-import { LOT_EXPIRY_PARAMETER, PICK_LIST_PARAMETER } from './daily-stock.js';
+import {
+  LOT_EXPIRY_PARAMETER,
+  PICK_LIST_PARAMETER,
+  pickChoiceFor,
+} from './daily-stock.js';
 import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
+import { LINK_CHANGE_PARAMETER } from './link-change.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
 import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
@@ -110,6 +116,7 @@ import { MAXIMUM_LIFECYCLE_STATES } from '../../../packages/canonical-model/src/
 import { PLANNED_STAGE_LABELS } from '../../../packages/customization/src/bill-stage-words.js';
 import {
   renderCustomizeScreen,
+  withPickChoice,
   renderCustomizeUnavailable,
   renderStaffActivationSettings,
   renderStockTrackingSettings,
@@ -1627,6 +1634,43 @@ async function handleRequest(
       );
       return;
     }
+    // LINK-SET-LATER S3: choose, read what changes and say yes (the POST).
+    if (
+      gateways?.linkChanges &&
+      url.searchParams.has(LINK_CHANGE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (
+        submission &&
+        (!sameOriginRequest(request) ||
+          !submission.linkChangeToken ||
+          !submission.linkChangeDigest ||
+          !submission.linkChangeRevision ||
+          !submission.linkChangeKey)
+      ) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          }),
+        );
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderLinkChange(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     // SALES-TAX-T8: reads only; its print and its spreadsheet too.
     if (
       gateways?.taxReport &&
@@ -1717,9 +1761,13 @@ async function handleRequest(
         writeHtml(response, { statusCode: 403, html: '' });
         return;
       }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderDailyStock(view, url, gateways, submission ?? null),
-      );
+      const daily = () =>
+        entry.run({ headers: request.headers }, (view) =>
+          renderDailyStock(view, url, gateways, submission ?? null),
+        );
+      // PICK-LIST-1: lines, stock and lots of one list are of one moment.
+      const page =
+        readSnapshot && !submission ? await readSnapshot(daily) : await daily();
       writeHtml(
         response,
         withLocalDemoIdentity(
@@ -2151,12 +2199,21 @@ async function handleRequest(
         async (view) => {
           const service = await customize(view);
           return service
-            ? renderCustomizeScreen(
-                service,
-                url.href,
-                submission,
-                SURFACE_STYLESHEET.href,
-                trustedContextForRequestRuntimeView(view),
+            ? withPickChoice(
+                // Its first page alone, and never after a press.
+                submission || url.searchParams.size > 1
+                  ? null
+                  : pickChoiceFor(
+                      (await gateways?.dailyStock?.shown(view as never)) ??
+                        null,
+                    ),
+                await renderCustomizeScreen(
+                  service,
+                  url.href,
+                  submission,
+                  SURFACE_STYLESHEET.href,
+                  trustedContextForRequestRuntimeView(view),
+                ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
         },

@@ -69,6 +69,7 @@ export const doesOn =
       const found = listedSteps(target).filter(
         (one) =>
           (one.operationLabel === what || one.words === what) &&
+          (!one.onlyAfter || one.onlyAfter.includes(action)) &&
           (!of || one.makerLabel === of),
       );
       assert.equal(

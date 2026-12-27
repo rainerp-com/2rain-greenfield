@@ -60,6 +60,11 @@ export function changedStoredComputations(
       const old = before.get(fieldId);
       const next = after.get(fieldId);
       if (old && next && JSON.stringify(old) === JSON.stringify(next)) continue;
+      if (
+        (!old && keepsWhatWasTyped(key, next!, parentDefinition)) ||
+        (!next && keepsWhatWasTyped(key, old!, candidateDefinition))
+      )
+        continue;
       for (const [entry, definition] of [
         [old, parentDefinition],
         [next, candidateDefinition],
@@ -75,6 +80,35 @@ export function changedStoredComputations(
     }
   }
   return [...entities].sort();
+}
+
+/**
+ * PRICE-LIST-ANY-1 (ADR-0094, amendment on gap b): a rule that begins, or ends
+ * again, on a field people type on the other side of the change, and that says
+ * what happens to saved records: they keep what they have. `other` is the
+ * definition without the rule. A changed formula, a total, a price of a list
+ * and a priced line are never such a rule: what is saved was worked out.
+ */
+function keepsWhatWasTyped(
+  key: string,
+  entry: Readonly<Record<string, unknown>>,
+  other: unknown,
+): boolean {
+  if (
+    entry.keepsSaved !== true ||
+    entry.pricing !== undefined ||
+    !['derivedDecimals', 'createOnlyFields'].includes(key)
+  )
+    return false;
+  const rowsOf = (name: string) =>
+    ((other as Record<string, unknown> | null)?.[name] ??
+      []) as readonly Readonly<Record<string, unknown>>[];
+  return rowsOf('fields').some(
+    (field) =>
+      field.fieldId === entry.fieldId &&
+      field.lifecycle !== 'retired' &&
+      !field.numbering,
+  );
 }
 
 /**

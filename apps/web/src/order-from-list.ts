@@ -4,6 +4,8 @@ import {
   itemFlowFigureIds,
   orderLineAmount,
   proposedQuantity,
+  type AnsweredPrice,
+  type AskedPrice,
   type BuyingFacts,
   type BuyingPress,
   type BuyingRead,
@@ -36,6 +38,8 @@ export interface BuyingOrdersGateway {
     /** Null when the order names no place to deliver to. */
     readonly placeEntityId: string | null;
     readonly priced: boolean;
+    /** PRICE-LIST-ANY-1: the line works its amount out, and rounds it. */
+    readonly amountByLine?: boolean;
     readonly currency: boolean;
     readonly expected: boolean;
     readonly createOperationIds: readonly string[];
@@ -45,6 +49,13 @@ export interface BuyingOrdersGateway {
     company: string,
     items: BuyingRead['items'],
   ): Promise<BuyingRead['answer']>;
+  /** PRICE-LIST-ANY-1: what each line would start from; null when the order's
+   * price starts from no price, or this person may not see it. */
+  asked?(
+    view: RequestRuntimeView,
+    company: string,
+    asks: readonly AskedPrice[],
+  ): Promise<readonly AnsweredPrice[] | null>;
   /** The orders this very form made already, or null. */
   made(
     view: RequestRuntimeView,
@@ -210,6 +221,8 @@ export interface TypedLine {
   readonly quantity: string;
   readonly price: string;
   readonly basis: string;
+  /** The quantity, the price proposed for it and its currency: "50 2.5 CAD". */
+  readonly asked: string;
 }
 export interface TypedOrder {
   readonly supplierId: string;
@@ -246,7 +259,7 @@ export function typedOrders(submission: Submission) {
     for (const [match, value] of matching(
       submission,
       new RegExp(
-        `^${kind}(${ID})_(supplier|quantity|price|basis|name|currency|place|expected)$`,
+        `^${kind}(${ID})_(supplier|quantity|price|basis|asked|name|currency|place|expected)$`,
         'u',
       ),
     ))
@@ -260,6 +273,7 @@ export function typedOrders(submission: Submission) {
     quantity: line.quantity ?? '',
     price: line.price ?? '',
     basis: line.basis ?? '',
+    asked: line.asked ?? '',
   }));
   const heads: TypedOrder[] = [...orders].map(([supplierId, order]) => ({
     supplierId,
@@ -274,6 +288,29 @@ export function typedOrders(submission: Submission) {
     ? { lines: typed, orders: heads }
     : null;
 }
+
+/** PRICE-LIST-ANY-1: what was proposed for a quantity in a currency, kept on
+ * the form. */
+export const askedFor = (quantity: string, price: string, currency: string) =>
+  `${quantity} ${price} ${currency}`;
+/** Whether the proposed price still stands beside another quantity, or on an
+ * order in another currency: nobody typed over it, so it is asked for those
+ * before anything is made. An amount in one currency is none in another. */
+export const priceToAsk = (
+  { asked, quantity, price }: TypedLine,
+  currency: string,
+): boolean => {
+  const [before = '', proposed = '', inCurrency = ''] = asked.split(' ');
+  return (
+    QUANTITY.test(before) &&
+    QUANTITY.test(quantity) &&
+    exactUnits(quantity) !== 0n &&
+    (exactUnits(before) !== exactUnits(quantity) || inCurrency !== currency) &&
+    (proposed === ''
+      ? price === ''
+      : PRICE.test(price) && exactUnits(price) === exactUnits(proposed))
+  );
+};
 
 const QUANTITY = /^\d{1,20}(?:\.\d{1,9})?$/u;
 const PRICE = /^\d{1,15}(?:\.\d{1,18})?$/u;
@@ -292,6 +329,8 @@ export interface ReviewedOrder {
     readonly price: string;
     /** Where the price comes from, in words. */
     readonly priceNote: string;
+    /** For which quantity it was proposed, and what. */
+    readonly asked?: string;
   }[];
 }
 
@@ -363,20 +402,29 @@ export const ordersToMake = (
   }));
 
 /** The currency total of an order, or null when a line cannot be read. */
-export function orderTotal(order: ReviewedOrder): string | null {
+export function orderTotal(
+  order: ReviewedOrder,
+  byTheLine = false,
+): string | null {
   let cents = 0n;
   for (const { quantity, price } of order.lines) {
     if (!QUANTITY.test(quantity)) return null;
     if (exactUnits(quantity) === 0n) continue;
     if (!PRICE.test(price)) return null;
-    cents += BigInt(orderLineAmount(quantity, price).replace('.', ''));
+    cents += BigInt(
+      orderLineAmount(quantity, price, byTheLine).replace('.', ''),
+    );
   }
   const digits = String(cents).padStart(3, '0');
   return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
 /** The amount of a line as it is typed, or null when it cannot be read. */
-export const typedAmount = (quantity: string, price: string): string | null =>
+export const typedAmount = (
+  quantity: string,
+  price: string,
+  byTheLine = false,
+): string | null =>
   QUANTITY.test(quantity) && PRICE.test(price)
-    ? orderLineAmount(quantity, price)
+    ? orderLineAmount(quantity, price, byTheLine)
     : null;

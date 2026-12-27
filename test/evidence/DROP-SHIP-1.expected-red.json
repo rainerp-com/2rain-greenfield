@@ -207,7 +207,7 @@
     },
     {
       "name": "direct-undo-under-an-invoice",
-      "file": "db/migrations/0311_direct_delivery.sql",
+      "file": "db/migrations/0348_bill_price.sql",
       "claim": "A delivery that the customer was billed for is not taken back in one step: the invoice would stand for goods the customer does not have.",
       "original": "    THEN RETURN 'customer'; END IF;",
       "replacement": "    THEN NULL; END IF;",

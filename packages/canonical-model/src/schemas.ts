@@ -3117,6 +3117,9 @@ const operationEffect = z.discriminatedUnion('kind', [
   z.strictObject({
     entity: CanonicalReferenceSchema,
     kind: z.literal('setRelationEffect'),
+    // LINK-SET-LATER S3: the owner lets it change on a saved record. What
+    // rests on it is asked first, and a required link may go to another record.
+    later: z.literal(true).optional(),
     relationId: CanonicalIdSchema,
     schemaVersion: nodeVersion,
   }),
@@ -3537,15 +3540,20 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
 const assistantConfirmation = {
   requiresAssistantConfirmation: z.literal(true).optional(),
 };
+// PRICE-LIST-ANY-1: it tells the value of this other field of its record type:
+// whoever may not see that one does not see this one either (`role-reads.ts`).
+const sameAmount = { tellsFieldId: CanonicalIdSchema.optional() };
 const normalizedV6FieldDefinition = normalizedV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  ...sameAmount,
   businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });
 const authoredV6FieldDefinition = authoredV3FieldDefinition.extend({
   fieldType: FieldTypeSchema,
   ...assistantConfirmation,
+  ...sameAmount,
   businessKey: scopedBusinessKey,
   numbering: FieldNumberingSchema.optional(),
 });

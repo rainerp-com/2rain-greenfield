@@ -32,6 +32,7 @@ import { monthlyBooksKind } from './declare-monthly-books.js';
 import { startingValueKind } from './declare-starting-value.js';
 import { keptWhileKind } from './declare-kept-while.js';
 import { keptLinksKind } from './declare-kept-links.js';
+import { linkLaterKind } from './declare-link-later.js';
 import { documentEmailKind } from './declare-document-email.js';
 import { workPlanKind } from './add-work-plan.js';
 import { meterReadingKind } from './add-meter-reading.js';
@@ -67,6 +68,7 @@ export { preparedBillsKind } from './declare-prepared-bills.js';
 export { monthlyBooksKind } from './declare-monthly-books.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
+export { linkLaterKind } from './declare-link-later.js';
 export { documentEmailKind } from './declare-document-email.js';
 export { workPlanKind } from './add-work-plan.js';
 export { meterReadingKind } from './add-meter-reading.js';
@@ -118,6 +120,7 @@ export const CHANGE_KINDS = Object.freeze([
   stepDeadlineKind,
   dueTermsKind,
   followerKind,
+  linkLaterKind,
   resultMarkKind,
 ] as const);
 

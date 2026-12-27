@@ -25,6 +25,8 @@ export function placeChangeOf(
     (op) =>
       op.lifecycle === 'active' &&
       op.effect.kind === 'setRelationEffect' &&
+      // LINK-SET-LATER S3: such a link has a page of its own.
+      !op.effect.later &&
       op.effect.entity.targetId === entityId &&
       places.has(String(op.effect.relationId)),
   );
