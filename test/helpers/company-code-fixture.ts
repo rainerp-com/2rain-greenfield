@@ -144,3 +144,92 @@ export const IDLE_LOADERS: LogicBlockDefinition =
       },
     },
   });
+
+const ref = (targetId: string) => ({ targetId });
+const field = (
+  entity: string,
+  name: string,
+  label: string,
+  fieldType: Readonly<Record<string, unknown>>,
+  presence = 'optional',
+) => ({
+  fieldId: `${ID}:field.${name}`,
+  entity: ref(`${ID}:entity.${entity}`),
+  label,
+  fieldType,
+  presence,
+});
+const listQuery = (entity: string, fields: readonly string[]) => ({
+  queryId: `${ID}:query.${entity}_list`,
+  tier: 'q0',
+  queryType: 'list',
+  sourceEntity: ref(`${ID}:entity.${entity}`),
+  selections: fields.map((name) => ({ field: ref(`${ID}:field.${name}`) })),
+});
+const text = { kind: 'textFieldType' };
+
+/** Two record types a company made, as a design holds them. */
+export const idleDesign = (
+  logicBlocks: readonly unknown[] = [IDLE_LOADERS],
+) => ({
+  entities: [
+    { entityId: `${ID}:entity.machine`, label: 'Machine' },
+    {
+      entityId: `${ID}:entity.request`,
+      label: 'Request',
+      reportSource: {
+        amounts: [
+          {
+            fieldId: `${ID}:field.request_worth`,
+            currency: {
+              kind: 'stored',
+              fieldId: `${ID}:field.request_currency`,
+            },
+          },
+        ],
+      },
+    },
+  ],
+  fields: [
+    field('machine', 'machine_name', 'Name', text, 'required'),
+    field('machine', 'machine_sort', 'Kind', text),
+    field('machine', 'machine_back', 'Last back', { kind: 'dateFieldType' }),
+    field('request', 'request_name', 'Request', text, 'required'),
+    field('request', 'request_sort', 'Kind', text),
+    field('request', 'request_day', 'Day', { kind: 'dateFieldType' }),
+    field('request', 'request_worth', 'Worth', {
+      kind: 'exactDecimalFieldType',
+      precision: 12,
+      scale: 2,
+    }),
+    field('request', 'request_currency', 'Currency', text),
+    field('request', 'request_answer', 'Answer', {
+      kind: 'enumFieldType',
+      options: [
+        { optionId: `${ID}:option.refused`, label: 'Refused' },
+        { optionId: `${ID}:option.given`, label: 'Given' },
+      ],
+    }),
+  ],
+  relations: [
+    {
+      relationId: `${ID}:relation.request_machine`,
+      sourceEntity: ref(`${ID}:entity.request`),
+      targetEntity: ref(`${ID}:entity.machine`),
+      cardinality: 'manyToOne',
+    },
+  ],
+  stateMachines: [],
+  queries: [
+    listQuery('machine', ['machine_name', 'machine_sort', 'machine_back']),
+    listQuery('request', [
+      'request_name',
+      'request_sort',
+      'request_day',
+      'request_worth',
+      'request_currency',
+      'request_answer',
+    ]),
+  ],
+  logicBlocks,
+});

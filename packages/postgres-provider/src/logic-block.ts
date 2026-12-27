@@ -42,7 +42,7 @@ function compiled(
  * and only typed values come back.
  */
 export async function evaluateLogicBlock(
-  block: Pick<LogicBlockDefinition, 'inputs' | 'outputs' | 'body'>,
+  block: Pick<LogicBlockDefinition, 'inputs' | 'outputs' | 'body' | 'looksUp'>,
   readable: Readonly<Record<string, unknown>>,
   options: LogicBlockOptions = {},
 ): Promise<LogicBlockEvaluation> {
