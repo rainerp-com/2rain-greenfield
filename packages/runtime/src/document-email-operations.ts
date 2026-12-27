@@ -63,7 +63,7 @@ export function documentEmailOperations(
       )
         throw new Error('the action a document email relies on is missing');
       const schemaVersion = gate?.effect.schemaVersion ?? 'v6';
-      const send = Object.freeze({
+      const press = {
         confirmation: 'humanRequired',
         documentEmail: Object.freeze(documentEmail),
         effect: Object.freeze({
@@ -75,7 +75,6 @@ export function documentEmailOperations(
           kind: 'registeredCapabilityEffect',
           schemaVersion,
         }),
-        ...(excludedRoleKeys ? { excludedRoleKeys } : {}),
         inputContract: Object.freeze({
           ...inputContract,
           closedArgumentKeys: Object.freeze([
@@ -95,17 +94,18 @@ export function documentEmailOperations(
         }),
         readBackQueryId,
         tier: 'o1',
-      } satisfies DocumentEmailOperation);
+      } satisfies DocumentEmailOperation;
+      const send = Object.freeze({
+        ...press,
+        ...(excludedRoleKeys ? { excludedRoleKeys } : {}),
+      });
       if (statementSurfaceId) return [send];
       // ROLE-SEND-1: the same press under the right that the tick of a role
       // brings, as an action of its own, so the history says which right it was.
-      const { excludedRoleKeys: _, ...rest } = send as typeof send & {
-        readonly excludedRoleKeys?: unknown;
-      };
       return [
         send,
         Object.freeze({
-          ...rest,
+          ...press,
           emailByRole: true,
           operationId: documentEmail.operationId + PAPER_EMAIL_SUFFIX,
           permissionId: documentSendPermission(documentEmail.entityId),
