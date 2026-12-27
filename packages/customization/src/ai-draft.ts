@@ -52,6 +52,7 @@ import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftSlotKind } from './booking-slot-kind.js';
 import { draftSlotPause } from './booking-slot-pause.js';
+import { draftSlotMoments } from './booking-slot-moments.js';
 import { draftSlotStop } from './booking-slot-stop.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
@@ -905,6 +906,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that book one thing by its name, for asking for some of a kind as well (addBookingSlotTasks with action askByKind or stopByKind): the record types that can be the kinds (kinds), the dates of the thing from which it can count (days), what is chosen today (byKind), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotKinds.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotMoments?.length
+      ? [
+          'Booking roles that track hand-over and return, for recording that the booked record was collected and is on its way back, and for putting right when its charge stopped or it was collected (addBookingSlotTasks with action allowCollection, with placeOut, placeOnTheWay and placeHome for the company’s own names of where it is, or removeCollection): the names it has today (allowed), how many days back a moment can be put right (days), the right that asks (right), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotMoments.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -2662,6 +2669,11 @@ function convertMember(
         return [draftSlotStop(local().bookingSlotChargeStop ?? [], setting)];
       if (setting.action === 'askByKind' || setting.action === 'stopByKind')
         return [draftSlotKind(local().bookingSlotKinds ?? [], setting)];
+      if (
+        setting.action === 'allowCollection' ||
+        setting.action === 'removeCollection'
+      )
+        return [draftSlotMoments(local().bookingSlotMoments ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
         : setting.action === 'takePeriod' || setting.action === 'leavePeriod'

@@ -103,6 +103,30 @@ const dayCell = (
     )) ||
   cell(entity, alias, id);
 
+/** RENT-STOPS-1: the day of a first record: that of the stop of what it booked,
+ * where the rule asks for it, else its own date. */
+const sourceDay = (
+  entity: Entity,
+  alias: string,
+  entry: BoundFollower,
+): string => {
+  const { date } = entry;
+  const own = dayCell(entity, alias, date?.from, entry);
+  if (date?.stopOf === undefined) return own;
+  return `COALESCE((${stopOf(alias, entry, own)}).day, ${own})`;
+};
+const stopOf = (
+  alias: string,
+  { date, moment, sourceEntityId }: BoundFollower,
+  own: string,
+) =>
+  `north_star_internal.booking_stop_day(${literal(sourceEntityId)}, ${alias}.record_id, ${literal(date!.stopOf!)}, ${date!.from === undefined ? 'false' : `${own} IS NOT NULL`}, ${String(moment === 'time')})`;
+/** An ID of the release inside a statement: canonical IDs have no quote. */
+const literal = (id: string): string => {
+  if (!/^[a-z0-9._:-]+$/iu.test(id)) throw new Error(`follows: ${id}`);
+  return `'${id}'`;
+};
+
 /** The column of a type's stage. A type that only engines move (an invoice) has
  * no action of its own to read it from; its state field is stored all the same. */
 const stageColumn = (scope: FollowScope, entity: Entity) => {
@@ -163,7 +187,9 @@ async function sourceIds(
     const column = stageColumn(scope, source);
     const matters = [
       ...(entry.date
-        ? [`${cell(source, 's', entry.date.from)} IS NOT NULL`]
+        ? [
+            `${entry.date.stopOf === undefined ? cell(source, 's', entry.date.from) : sourceDay(source, 's', entry)} IS NOT NULL`,
+          ]
         : []),
       ...(entry.stateIds
         ? [column ? `s.${column}::text = ANY($2::text[])` : 'false']
@@ -212,15 +238,19 @@ export async function followSources(
         state: string | null;
         above_state: string | null;
         here: boolean;
+        of_stop: boolean | null;
+        fetched: boolean | null;
       }>(
         `SELECT s.record_id::text AS id, s.revision::text AS revision,
                 s.${identifier(source.legalEntity!.column)}::text AS company,
-                ${dayCell(source, 's', entry.date?.from, entry)} AS day,
+                ${sourceDay(source, 's', entry)} AS day,
                 ${cell(source, 's', entry.sourceTitleFieldId)} AS title,
                 ${stage(source, 's')} AS state,
                 ${above ? stage(above, 'a') : 'NULL::text'} AS above_state,
-                s.archived_at IS NULL AS here
+                s.archived_at IS NULL AS here,
+                ${entry.date?.stopOf === undefined ? 'NULL::boolean AS of_stop, NULL::boolean AS fetched' : 'stop.day IS NOT NULL AS of_stop, stop.fetched AS fetched'}
            FROM ${fulfillmentTable(source)} s
+           ${entry.date?.stopOf === undefined ? '' : `LEFT JOIN LATERAL ${stopOf('s', entry, dayCell(source, 's', entry.date.from, entry))} stop ON true`}
            ${
              above
                ? `LEFT JOIN ${fulfillmentTable(above)} a
@@ -243,6 +273,8 @@ export async function followSources(
             day: row.day,
             title: row.title,
             ...(row.here ? {} : { gone: true as const }),
+            ...(row.of_stop ? { dayOfStop: true as const } : {}),
+            ...(row.fetched ? { fetched: true as const } : {}),
             needed:
               row.here &&
               (!entry.date || row.day !== null) &&

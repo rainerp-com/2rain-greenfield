@@ -414,6 +414,7 @@ export async function startComposedApplication(
         }),
         whoHas: runtime.whoHas,
         kindShort: runtime.kindShort,
+        bookingPlaces: runtime.bookingPlaces,
         stockTracking: runtime.stockTracking,
         dailyStock: runtime.dailyStock as never,
         // SALES-TAX-T2 and T8: the local demo only; closed in the real sign-in.

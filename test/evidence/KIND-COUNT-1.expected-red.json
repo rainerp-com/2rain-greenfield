@@ -389,9 +389,9 @@
     {
       "name": "kc1-open-in-sign-in",
       "claim": "Asking by kind stays closed in the real sign-in until it is opened.",
-      "file": "db/migrations/0352_kind_count.sql",
-      "original": "|| exists(@.losses) || exists(@.byKind))",
-      "replacement": "|| exists(@.losses))",
+      "file": "db/migrations/0356_rent_stops.sql",
+      "original": "|| exists(@.losses) || exists(@.byKind) || exists(@.moments))",
+      "replacement": "|| exists(@.losses) || exists(@.moments))",
       "test": {
         "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
         "namePattern": "^(?:finished\\ goods\\ are\\ refused\\ in\\ words\\ until\\ the\\ installer\\ opens\\ them\\ by\\ name\\,\\ with\\ a\\ ruling)$"

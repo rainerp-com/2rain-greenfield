@@ -351,6 +351,7 @@ export const reachabilityProducers = [
     'test/unit/cost-home-sources.test.ts',
     'test/unit/opened-fills.test.ts',
     'test/unit/link-later-counted.test.ts',
+    'test/unit/rent-stops-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

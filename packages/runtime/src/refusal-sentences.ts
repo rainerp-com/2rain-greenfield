@@ -256,6 +256,18 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    // RENT-STOPS-1: the order of the four moments, and a unit on its way back.
+    'booking.momentOrder': {
+      sentence: () =>
+        'The order is out, stopped, collected, back, and that time does not fit it. Look at what is recorded on this booking, and correct the other one first if it is the wrong one. Nothing was changed.',
+      returnsToEntry: false,
+      ofStatedTime: true,
+    },
+    'booking.collectedAlready': {
+      sentence: (w) =>
+        `${w.unit} is recorded as collected and is on its way back. Record its return, or take the collection back first. Nothing was changed.`,
+      returnsToEntry: false,
+    },
     'booking.staleEvidence': {
       sentence: () =>
         'That entry was changed or taken off since you opened this. Open the record again. Nothing was changed.',

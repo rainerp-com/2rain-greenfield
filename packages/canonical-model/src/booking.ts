@@ -106,6 +106,10 @@ export const BOOKING_LOSS_OPERATION_READER = 254;
  * needs migration 0352; an older runtime would refuse the command unnamed, and
  * would count things that have not arrived. */
 export const BOOKING_KIND_OPERATION_READER = 260;
+/** RENT-STOPS-1: a role whose unit is collected before it is back. The key and
+ * the reason need migration 0356; an older runtime would refuse the key
+ * unnamed, and could not read that reason in a charge. */
+export const BOOKING_MOMENTS_OPERATION_READER = 262;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -198,7 +202,17 @@ export function hasBookingPauses(value: unknown): boolean {
       record(op) &&
       record(op.booking) &&
       op.booking.records !== undefined &&
-      op.booking.records !== 'losses',
+      op.booking.records !== 'losses' &&
+      op.booking.records !== 'moments',
+  );
+}
+
+/** RENT-STOPS-1: any that records a collection, or puts a moment right. */
+export function hasBookingMoments(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) && record(op.booking) && op.booking.records === 'moments',
   );
 }
 
@@ -993,17 +1007,22 @@ export function bookingDeclarationProblem(
           !(
             b.records === 'losses'
               ? ['return', 'correctActuals']
-              : [
-                  'pause',
-                  'resume',
-                  ...(b.records === 'pauses' ? ['correctActuals'] : []),
-                ]
+              : b.records === 'moments'
+                ? ['pause', 'correctActuals']
+                : [
+                    'pause',
+                    'resume',
+                    ...(b.records === 'pauses' ? ['correctActuals'] : []),
+                  ]
           ).includes(b.operation)) ||
         // LOST-UNIT-1B: one named unit, whose stock leaves by another step.
-        (b.records === 'losses' &&
+        // RENT-STOPS-1: and one that is collected moves no stock either.
+        ((b.records === 'losses' || b.records === 'moments') &&
           (b.kind !== 'unit' ||
             b.fulfilmentMode !== 'tracked' ||
             b.stock !== undefined)) ||
+        (b.places !== undefined &&
+          (b.records !== 'moments' || b.operation !== 'pause')) ||
         (b.operation === 'swap' && b.kind !== 'unit') ||
         // EXCHANGE-ASKS-1: `exchangeAsksProblem` says the rest in words.
         (b.asks !== undefined && b.operation !== 'swap') ||

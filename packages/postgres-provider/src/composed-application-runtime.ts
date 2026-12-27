@@ -185,6 +185,7 @@ import { preparedBills } from './prepared-bills.js';
 import { stockDifferenceRead } from './stock-difference.js';
 import { returnCreditRead } from './docgen-credit.js';
 import { kindShortRead } from './kind-short-read.js';
+import { bookingPlacesRead, type BookingPlaces } from './booking-places.js';
 import { whoHasRead } from './who-has-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
 import {
@@ -395,6 +396,7 @@ export interface ComposedApplicationRuntime {
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** KIND-COUNT-1: bookings by kind that can no longer be served. */
   readonly kindShort: ReturnType<typeof kindShortRead>;
+  readonly bookingPlaces: BookingPlaces;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
@@ -811,6 +813,7 @@ export async function createComposedApplicationRuntime(
       ),
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),
+      bookingPlaces: bookingPlacesRead(runtimePool, queryGateway),
       linkedFigures: recordLinkedFiguresRead(
         queryGateway,
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),

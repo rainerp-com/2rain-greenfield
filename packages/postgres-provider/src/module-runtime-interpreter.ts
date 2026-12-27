@@ -55,7 +55,7 @@ import {
 } from '../../canonical-model/src/starting-value.js';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { passOn } from './waiting-stock.js';
-import { datedOwner } from '../../runtime/src/booking-dates.js';
+import { datedOwner, followedStop } from '../../runtime/src/booking-dates.js';
 import { exchangeAsksOf } from '../../canonical-model/src/exchange-asks.js';
 import { ownerDatesKey } from './booking-capability-executor.js';
 import {
@@ -778,6 +778,7 @@ import {
   isReviewedLinkedMove,
   stillHeldBy,
 } from '../../canonical-model/src/linked-step.js';
+import { actsOnTarget } from '../../canonical-model/src/step-catalog.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
 import {
   carryFault,
@@ -1723,8 +1724,13 @@ export class PostgresModuleRuntimeInterpreter
     read: PressStepRead,
     request: Parameters<NonNullable<SemanticOperationExecutor['pressStep']>>[0],
   ): Promise<PressStepAnswer> {
-    const owner = this.#pressedType(request.view, request.press.operationId);
-    const answer = await pressStep(read, request.step, {
+    const { step } = request;
+    // RENT-STOPS-1: a step on a record linked to it is that record's company.
+    const owner =
+      step.acts && actsOnTarget(step.acts)
+        ? step.targetEntityId
+        : this.#pressedType(request.view, request.press.operationId);
+    const answer = await pressStep(read, step, {
       recordId: request.recordId,
       company: await this.#pressCompany(
         read,
@@ -3015,10 +3021,26 @@ export class PostgresModuleRuntimeInterpreter
         ],
       );
       if (before.rowCount) return 'done';
+      // RENT-STOPS-1: a press on a booking alone leaves the booking's receipt.
+      if (
+        definition &&
+        followedStop(view, definition, false) &&
+        (
+          await withModuleRuntimeRole(client, () =>
+            client.query<{ done: boolean }>(
+              'SELECT north_star_internal.booking_pressed($1) AS done',
+              [press.idempotencyKey],
+            ),
+          )
+        ).rows[0]!.done
+      )
+        return 'done';
       const booked =
         own &&
         definition &&
-        (datedOwner(view, definition) || exchangeAsksOf(definition)?.record)
+        (datedOwner(view, definition) ||
+          followedStop(view, definition, false) ||
+          exchangeAsksOf(definition)?.record)
           ? bookedStep(view, definition, own)
           : undefined;
       if (
@@ -5124,7 +5146,7 @@ export class PostgresModuleRuntimeInterpreter
               if (
                 isReviewedLinkedAction(reviewed) &&
                 !compiled.madeBy &&
-                (!compiled.acts || compiled.acts === 'billTime')
+                (!compiled.acts || actsOnTarget(compiled.acts))
               )
                 await checkActionStep(
                   client,

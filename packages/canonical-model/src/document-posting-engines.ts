@@ -35,6 +35,7 @@ import {
   RECORD_FOLLOWER_OPERATION_READER,
   RECORDS_APART_OPERATION_READER,
   declaresRecordFollowers,
+  declaresFollowedStop,
   declaresRecordsApart,
 } from './record-follower.js';
 import {
@@ -224,6 +225,7 @@ import {
   BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
+  BOOKING_MOMENTS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
   BOOKING_KIND_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
@@ -231,6 +233,7 @@ import {
   hasBookingPlan,
   hasStockedCorrection,
   hasBookingLosses,
+  hasBookingMoments,
   hasBookingPauses,
   hasBookingKindChoice,
   hasLaterBookings,
@@ -633,6 +636,9 @@ export function postingOperationReaderFloors(
   if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
   if (hasBookingKindChoice(revision))
     declared.push(BOOKING_KIND_OPERATION_READER);
+  // RENT-STOPS-1: also a record that follows the stop of a charge.
+  if (hasBookingMoments(revision) || declaresFollowedStop(revision))
+    declared.push(BOOKING_MOMENTS_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))

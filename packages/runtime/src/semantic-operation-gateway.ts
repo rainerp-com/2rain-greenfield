@@ -5,7 +5,7 @@ import {
 } from '../../canonical-model/src/starting-value-schema.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
-import { datedOwner, ownerDatesInput } from './booking-dates.js';
+import { datedOwner, followedStop, ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
@@ -1441,7 +1441,8 @@ export interface PressCarriedOut {
   readonly takenBack?: string;
 }
 export interface PressStepAnswer {
-  readonly input: Record<string, ImmutableJsonValue>;
+  /** Null: it is done already, so its button is not pressed (RENT-STOPS-1). */
+  readonly input: Record<string, ImmutableJsonValue> | null;
   /** Of what the person read; the yes binds it. */
   readonly digest: string;
   /** In the review. A record stands as `‹type ID›`; the page names it to who
@@ -4445,8 +4446,15 @@ export class SemanticOperationGateway {
       const target = generationTarget(view, operationId);
       return target ? [target] : [];
     };
-    const dated = datedOwner(view, definition);
-    return entriesReached(entries, [
+    const dated =
+      datedOwner(view, definition) ?? followedStop(view, definition, false);
+    // RENT-STOPS-1: the button of a rule that goes by a stop gives its day too.
+    const stops = entries.filter(
+      (entry) =>
+        entry.operationId === definition.operationId &&
+        entry.date?.stopOf !== undefined,
+    );
+    const reached = entriesReached(entries, [
       ...('entity' in definition.effect
         ? [definition.effect.entity.targetId]
         : 'lineFill' in definition && definition.lineFill
@@ -4463,6 +4471,7 @@ export class SemanticOperationGateway {
           ])
         : []),
     ]);
+    return stops.length ? [...new Set([...stops, ...reached])] : reached;
   }
 
   /** The entries whose answer a posting of this very record may change: it is
@@ -4472,7 +4481,7 @@ export class SemanticOperationGateway {
     definition: RegisteredOperationDefinition,
   ): readonly BoundFollower[] {
     const entries = boundFollowersOf(view.projections.surface.payload);
-    const own = postedType(definition);
+    const own = postedType(definition) ?? followedStop(view, definition, true);
     if (
       !entries.length ||
       !own ||
@@ -4514,16 +4523,22 @@ export class SemanticOperationGateway {
     if (typeof input.recordId === 'string') {
       const { recordId } = input;
       const fills = 'lineFill' in definition ? definition.lineFill : undefined;
+      const stopOwner =
+        followedStop(view, definition, false) ??
+        followedStop(view, definition, true);
       const entityId =
         'entity' in definition.effect
           ? definition.effect.entity.targetId
           : (fills?.targetEntity ??
             postedType(definition) ??
             datedOwner(view, definition) ??
+            stopOwner ??
             exchangeOwner(definition));
       const change: FollowChange | undefined = fills
         ? { kind: 'lines' }
-        : (datedOwner(view, definition) ?? exchangeOwner(definition))
+        : (datedOwner(view, definition) ??
+            stopOwner ??
+            exchangeOwner(definition))
           ? { kind: 'values' }
           : followChange(definition);
       if (entityId)
@@ -5841,6 +5856,29 @@ export class SemanticOperationGateway {
                 }),
               );
               if (!own) return;
+              if (own.input === null) {
+                const stands: StepDraft = {
+                  ...nothingToDo(step.stepId),
+                  digest: own.digest,
+                };
+                const said = (notes: readonly string[]) => ({
+                  ...NOTHING_DONE,
+                  capabilityResult: { notes: [...notes] },
+                });
+                drafts.set(step.stepId, stands);
+                if (rehearse) await rehearse(step, said(own.notes), stands);
+                else if (stands.digest !== told.shown)
+                  throw new StepActionRefusal(
+                    'stale',
+                    step,
+                    new StepOutcomeChanged(operation.label ?? 'A step'),
+                  );
+                done.push({
+                  label: operation.label ?? 'A step',
+                  result: said(own.done ?? []).capabilityResult,
+                });
+                return;
+              }
             }
             const input =
               own?.input ??

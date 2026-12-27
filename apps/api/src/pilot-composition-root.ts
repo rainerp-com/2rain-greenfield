@@ -16,6 +16,7 @@ import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-
 import { buyingOrders } from '../../../packages/postgres-provider/src/buying-orders.js';
 import { openingBills } from '../../../packages/postgres-provider/src/opening-bills.js';
 import { kindShortRead } from '../../../packages/postgres-provider/src/kind-short-read.js';
+import { bookingPlacesRead } from '../../../packages/postgres-provider/src/booking-places.js';
 import { whoHasRead } from '../../../packages/postgres-provider/src/who-has-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
@@ -367,6 +368,7 @@ export async function createPilotApplication(options: {
         whoHas: whoHasRead(pool, queryGateway),
         // KIND-COUNT-1: bookings by kind that can no longer be served.
         kindShort: kindShortRead(pool, queryGateway),
+        bookingPlaces: bookingPlacesRead(pool, queryGateway),
         // COST-MANY-1: linked records' own figures beside this record's.
         linkedFigures: recordLinkedFiguresRead(
           queryGateway,

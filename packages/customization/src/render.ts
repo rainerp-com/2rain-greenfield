@@ -103,6 +103,7 @@ import {
 } from './booking-slot-exchange.js';
 import { slotKindChangeSentences } from './booking-slot-kind.js';
 import { slotPauseChangeSentences } from './booking-slot-pause.js';
+import { slotMomentsChangeSentences } from './booking-slot-moments.js';
 import { slotStopChangeSentences } from './booking-slot-stop.js';
 import { relationLabels } from './relation-labels.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
@@ -904,6 +905,7 @@ export function renderReleaseDiff(input: {
     ...slotPauseChangeSentences(from, to),
     ...slotKindChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
+    ...slotMomentsChangeSentences(from, to),
   ])
     lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
