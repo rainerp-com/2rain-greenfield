@@ -11113,8 +11113,9 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
       .map((match) => match[1]!)
       .sort();
   const withheldMark = '<span class="muted">—</span>';
+  // It stands before the figure, so the column's figures end on one line.
   const shortMark =
-    ' <span class="status-pill" data-status-role="blocked" data-short-mark="true"><span aria-hidden="true">!</span><span class="sr-only">Short of stock</span></span>';
+    '<span class="status-pill" data-status-role="blocked" data-short-mark="true"><span aria-hidden="true">!</span><span class="sr-only">Short of stock</span></span> ';
 
   // Stock as the providers keep it: posted balances by item and location,
   // reservations with what their balances still hold. Free stock of the valve
@@ -11274,8 +11275,8 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
     [salesView('cancelled')]: 0,
   });
   // Short is the order's, marked where anything is short.
-  assert.equal(cell(sales.html, short.orderId, 'short'), `6${shortMark}`);
-  assert.equal(cell(sales.html, draft.orderId, 'short'), `2${shortMark}`);
+  assert.equal(cell(sales.html, short.orderId, 'short'), `${shortMark}6`);
+  assert.equal(cell(sales.html, draft.orderId, 'short'), `${shortMark}2`);
   for (const order of [elsewhere, bolts, closed])
     assert.equal(cell(sales.html, order.orderId, 'short'), '0');
   assert.equal(cell(sales.html, short.orderId, 'open'), '14');
