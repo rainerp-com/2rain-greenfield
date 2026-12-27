@@ -225,6 +225,11 @@
           "file": "test/postgres/workflow-proposals-told.test.ts",
           "name": "a technician who may not see outings is told that, and no more",
           "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/workflow-proposals-told.test.ts",
+          "name": "nobody may do it: who may stop a run is told so, and may say no",
+          "expected": "It ran more than 250 hours."
         }
       ]
     }
