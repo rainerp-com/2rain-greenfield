@@ -19,6 +19,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { plainQuery } from './shared-names-page.js';
 import {
   workspaceList,
   type resolveWorkspaceEntry,
@@ -41,7 +42,15 @@ export async function openCompanies(
   const policy = surfaces.find(
     (surface) => surface.lifecycle === 'active' && surface.workspace?.entry,
   )?.workspace?.entry;
-  if (!policy) return null;
+  // Asked first: for whoever may not read the companies nothing is read, and
+  // nothing is written down as denied.
+  if (
+    !policy ||
+    (await gateway
+      .previewEligibility(view as never, policy.companyQueryId, null)
+      .catch(() => 'ineligible')) !== 'eligible'
+  )
+    return null;
   return workspaceList(view, gateway, policy.companyQueryId, null).then(
     (rows) =>
       rows
@@ -192,18 +201,23 @@ export async function closedLists(
         (await gateway.previewEligibility(view, queryId, company)) ===
         'eligible';
       if (definition.legalEntityScope) {
-        companies ??= await openCompanies(view, gateway, surfaces);
+        // Once for all lists, also when the answer is that nobody can say.
+        if (companies === undefined)
+          companies = await openCompanies(view, gateway, surfaces);
         if (!companies?.length || companies.length > MOST_COMPANIES) continue;
         let open = false;
         for (const company of companies) open ||= await opens(company);
         if (!open) closed.add(surface.surfaceId);
-      } else if (
-        !(await opens(null)) &&
-        // Whoever sees the names, or the record by a tick, has a page there.
-        (await gateway.previewNamesOnly(view, queryId)) === null &&
-        (await gateway.previewSharedRecord(view, queryId)) === null
-      )
-        closed.add(surface.surfaceId);
+      } else if (!(await opens(null))) {
+        // Whoever sees the names, or the record by a tick, has a page there:
+        // it asks by the type's plain list, and so does the menu.
+        const plain = plainQuery(view, definition)?.queryId ?? queryId;
+        if (
+          (await gateway.previewNamesOnly(view, plain)) === null &&
+          (await gateway.previewSharedRecord(view, plain)) === null
+        )
+          closed.add(surface.surfaceId);
+      }
     } catch {
       // It cannot be told now: the menu keeps it, and its page answers.
     }
