@@ -28,14 +28,14 @@ import {
   type ReportTarget,
 } from '../../packages/customization/src/report-revision.js';
 import { entity } from '../helpers/proof-names.js';
-import { STATE, targetOn } from '../helpers/report-opens-world.js';
+import { STATE, targetOn } from '../helpers/report-opens-design.js';
 import {
   INVOICE,
   ORDER,
   price,
   UNIT,
   UNIT_STEPS,
-} from '../helpers/several-units.js';
+} from '../helpers/several-units-steps.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 
 const { authored } = composeSteps([...UNIT_STEPS, price]);
