@@ -515,6 +515,12 @@ import {
   requesterNarrowing,
   withOwnApproval,
 } from './move-approval.js';
+import {
+  approvedOperands,
+  keepApprovedAmount,
+  requireAmountLinkKept,
+  type AmountScope,
+} from './approved-amount.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import {
   finishedLinks,
@@ -2883,7 +2889,7 @@ export class PostgresModuleRuntimeInterpreter
               line,
               expandedInput(line, prepared.input),
               request.parentGuards,
-              view.projections.operation.payload,
+              view,
               this.#documentNumbers,
             );
             generated.push(id);
@@ -5032,7 +5038,7 @@ export class PostgresModuleRuntimeInterpreter
                       // X7: a derived date-time is expanded into its columns.
                       expandedInput(line, derivedSeed.input),
                       request.parentGuards,
-                      request.view.projections.operation.payload,
+                      request.view,
                       this.#documentNumbers,
                     );
                     if (!verifier)
@@ -9823,7 +9829,12 @@ async function refillRecord(
   );
   // The evidence said it already.
   if (!Object.keys(prepared.input.patch).length) return null;
-  await updateRecord(client, entity, expandedInput(entity, prepared.input));
+  await updateRecord(
+    client,
+    { view: request.view, storage },
+    entity,
+    expandedInput(entity, prepared.input),
+  );
   await keepPartsOut();
   return {
     asEdit,
@@ -10540,7 +10551,22 @@ async function deriveStoredDecimals(
   // Ruling 3: likewise every draft save re-reads every total it reads; a
   // posted or issued document's totals are never re-read (frozen with it).
   if (!posted && prior) for (const total of totals) changed.add(total.fieldId);
-  if (prior && !posted && !totalsOnly)
+  // APPROVED-AMOUNT-1: but what an approved amount was worked out from stays as
+  // it was approved, the whole snapshot with it, until the approval is taken
+  // back. A link this write itself follows is read, and refused if it counts.
+  if (
+    prior &&
+    !posted &&
+    !totalsOnly &&
+    !(await keepsApprovedSnapshot(
+      client,
+      { view, storage },
+      entity,
+      input,
+      derived,
+      headerReads,
+    ))
+  )
     for (const [relationId, fieldIds] of headerReads)
       if (
         storage.relations.some(
@@ -10632,6 +10658,31 @@ async function deriveStoredDecimals(
     overflow,
     zoneMismatch,
   };
+}
+
+/** Whether the record stands on an approval of an amount that was worked out
+ * through one of its links, none of which this write changes. */
+async function keepsApprovedSnapshot(
+  client: PoolClient,
+  scope: AmountScope,
+  entity: StorageEntity,
+  input: MutationInput,
+  derived: readonly CompiledDerivedField[],
+  headerReads: ReturnType<typeof derivedHeaderReads>,
+): Promise<boolean> {
+  if (!headerReads.size || Object.keys(input.startedLinks ?? {}).length)
+    return false;
+  const operands = await approvedOperands(
+    client,
+    scope,
+    entity,
+    input.recordId,
+    input.editCompany,
+    derived,
+  );
+  return [...headerReads].some(([relationId, fieldIds]) =>
+    [...fieldIds].some((id) => operands.has(pathOperandKey(relationId, id))),
+  );
 }
 
 /**
@@ -11209,6 +11260,7 @@ async function refreshStoredTotals(
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(
     client,
+    { view: request.view, storage },
     header,
     expandDateTimeInputs(header, prepared.input),
   );
@@ -11798,8 +11850,26 @@ async function keepIssuedCalculatedValues(
     entity,
     postedRulesFor(request.view, entity.entityId),
   );
-  if (!rules.length) return;
-  const frozen = frozenValuesFor(request.view, storage);
+  // APPROVED-AMOUNT-1: what an approved amount is worked out from stays too.
+  const approved = await approvedOperands(
+    client,
+    { view: request.view, storage },
+    entity,
+    input.recordId,
+    input.editCompany,
+    logicBlockCatalog(request.view.projections.operation.payload).flatMap(
+      (one) =>
+        one.effect.kind === 'updateRecordEffect' &&
+        one.effect.entity?.targetId === entity.entityId
+          ? ((one as Partial<RegisteredRecordOperationDefinition>).inputContract
+              ?.derivedFields ?? [])
+          : [],
+    ),
+  );
+  if (!rules.length && !approved.size) return;
+  const frozen = rules.length
+    ? frozenValuesFor(request.view, storage)
+    : new Set<string>();
   const changes = (fieldId: string) =>
     fieldId === stateFieldId ||
     (Object.hasOwn(input.patch, fieldId) &&
@@ -11809,7 +11879,7 @@ async function keepIssuedCalculatedValues(
       ));
   const stale = Object.keys(added).filter(
     (fieldId) =>
-      frozen.has(fieldId) &&
+      (frozen.has(fieldId) || approved.has(fieldId)) &&
       !sameStoredOperand(prior.values[fieldId] ?? null, added[fieldId]) &&
       !bound.some(
         ({ use }) =>
@@ -11818,7 +11888,10 @@ async function keepIssuedCalculatedValues(
       ),
   );
   if (!stale.length) return;
-  if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
+  if (
+    !stale.some((fieldId) => approved.has(fieldId)) &&
+    !(await documentIsPosted(client, storage, entity, input, prior, rules))
+  )
     return;
   // POSTING-RULES-2 (POSTED-FREEZE-1 review M-b): a calculation whose
   // frozen value is kept keeps EVERY value it sets, so a record never shows
@@ -12445,7 +12518,12 @@ async function rederiveLine(
     verifying,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
-  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
+  await updateRecord(
+    client,
+    { view: request.view, storage },
+    line,
+    expandDateTimeInputs(line, prepared.input),
+  );
   await keepPartsOut();
   await settleReturnedLine(client, storage, line, request, input);
   if (written) written.push(input);
@@ -15340,7 +15418,12 @@ async function applyDeclaredChangeWriter(
           'The amendment operation attempted to write twice.',
           writer.operationId,
         );
-      await updateRecord(client, entity, input);
+      await updateRecord(
+        client,
+        { view: request.view, storage },
+        entity,
+        input,
+      );
       written = true;
     },
   });
@@ -15732,7 +15815,7 @@ async function executeMutationOnClient(
         entity,
         input,
         lineGuards,
-        request.view.projections.operation.payload,
+        request.view,
         mode,
       );
       break;
@@ -15771,7 +15854,13 @@ async function executeMutationOnClient(
           effectKind: definition.effect.kind,
         });
         if (move) await moveLine(client, storage, entity, request, input, move);
-        else await updateRecord(client, entity, input);
+        else
+          await updateRecord(
+            client,
+            { view: request.view, storage },
+            entity,
+            input,
+          );
       }
       break;
     case 'archiveRecordEffect':
@@ -15785,6 +15874,7 @@ async function executeMutationOnClient(
       );
       await setArchiveState(
         client,
+        request.view,
         storage,
         entity,
         input,
@@ -15815,7 +15905,7 @@ async function executeMutationOnClient(
         request.parentGuards,
         input.editCompany,
       );
-      await setRecordLink(client, storage, entity, input);
+      await setRecordLink(client, request.view, storage, entity, input);
       break;
     case 'restoreRecordEffect':
       await requireExistingParentGuards(
@@ -15828,6 +15918,7 @@ async function executeMutationOnClient(
       );
       await setArchiveState(
         client,
+        request.view,
         storage,
         entity,
         input,
@@ -16586,9 +16677,10 @@ async function insertRecord(
   entity: StorageEntity,
   input: MutationInput,
   parentGuards: readonly SemanticOperationParentGuard[],
-  catalog: unknown,
+  view: SemanticOperationExecutionRequest['view'],
   mode: DocumentNumberMode,
 ): Promise<void> {
+  const catalog: unknown = view.projections.operation.payload;
   const columns = ['tenant_id', 'environment_id', entity.recordIdentity.column];
   const values: unknown[] = [];
   const parameters = [
@@ -16692,12 +16784,29 @@ async function insertRecord(
       entity.entityId,
     );
   }
+  // APPROVED-AMOUNT-1: a line written into a record that was approved.
+  const amountKept = await keepApprovedAmount(
+    client,
+    { view, storage },
+    entity,
+    {
+      recordId: input.recordId,
+      company: writerCompany(entity, input),
+      into: relations.flatMap(({ ownership, relationId }) =>
+        ownership === 'parentScopedChild'
+          ? (input.relations[relationId] ?? [])
+          : [],
+      )[0],
+      creating: true,
+    },
+  );
   await client.query(
     `INSERT INTO north_star_module.${quoted(entity.physicalTableName)}
        (${columns.map(quoted).join(', ')})
      VALUES (${parameters.join(', ')})`,
     values,
   );
+  await amountKept();
   await requireStays(
     client,
     storage,
@@ -17029,7 +17138,7 @@ async function moveLine(
     company,
     true,
   );
-  await updateRecord(client, entity, input, {
+  await updateRecord(client, { view: request.view, storage }, entity, input, {
     column: relation.relationColumn.physicalName,
     from: move.from,
     to: move.to,
@@ -17063,6 +17172,7 @@ async function moveLine(
 
 async function updateRecord(
   client: PoolClient,
+  scope: AmountScope,
   entity: StorageEntity,
   input: MutationInput,
   parent?: {
@@ -17074,6 +17184,13 @@ async function updateRecord(
   if (Object.keys(input.patch).length === 0 && !parent) {
     throw failure('MODULE_PATCH_EMPTY', 'update patch must not be empty');
   }
+  // APPROVED-AMOUNT-1: every writer of a stored value asks this here.
+  // A line that goes to another record changes both of them.
+  const amountKept = await keepApprovedAmount(client, scope, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+    into: parent?.to,
+  });
   const values: unknown[] = [];
   const assignments = columnAssignments(entity, input, values);
   for (const { column, target } of Object.values(input.startedLinks ?? {}))
@@ -17098,6 +17215,7 @@ async function updateRecord(
     values,
   );
   requireMutation(result.rowCount);
+  await amountKept();
 }
 
 /**
@@ -17685,6 +17803,7 @@ async function requireLineMoveAgreed(
  */
 async function setRecordLink(
   client: PoolClient,
+  view: SemanticOperationExecutionRequest['view'],
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   input: MutationInput,
@@ -17699,6 +17818,28 @@ async function setRecordLink(
       'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
       'a link change names a link of its own record type',
     );
+  await requireAmountLinkKept(
+    client,
+    { view, storage },
+    entity,
+    { recordId: input.recordId, company: input.editCompany },
+    relation.relationId,
+  );
+  // APPROVED-AMOUNT-1: a line that goes to another record changes both.
+  const amountKept = await keepApprovedAmount(
+    client,
+    { view, storage },
+    entity,
+    {
+      recordId: input.recordId,
+      company: input.editCompany,
+      into:
+        relation.ownership === 'parentScopedChild'
+          ? input.linkSet.target
+          : null,
+      ownValuesStay: true,
+    },
+  );
   const values: unknown[] = [];
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
@@ -17710,6 +17851,7 @@ async function setRecordLink(
     values,
   );
   requireMutation(result.rowCount);
+  await amountKept();
 }
 
 /**
@@ -17745,6 +17887,18 @@ async function transitionRecordState(
       `state field ${effect.stateFieldId} has no column`,
     );
   }
+  // APPROVED-AMOUNT-1: a move that writes values, also the approved one itself.
+  const amountKept = await keepApprovedAmount(
+    client,
+    { view, storage },
+    entity,
+    {
+      recordId: input.recordId,
+      company: input.editCompany,
+      pressing: definition.operationId,
+      ownValuesStay: Object.keys(input.patch).length === 0,
+    },
+  );
   const values: unknown[] = [];
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
@@ -17817,9 +17971,11 @@ async function transitionRecordState(
       effect.cancels === true &&
         !effect.linkedSteps?.some((step) => step.operationKind === 'move'),
     );
+    await amountKept();
     // LINKED-STEP S1 (A3): the company this UPDATE returned.
     return company;
   }
+  await amountKept();
   return null;
 }
 
@@ -18499,6 +18655,7 @@ async function holderTitles(
 
 async function setArchiveState(
   client: PoolClient,
+  view: SemanticOperationExecutionRequest['view'],
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   input: MutationInput,
@@ -18530,6 +18687,17 @@ async function setArchiveState(
   const values: unknown[] = [];
   const recordParameter = parameter(values, input.recordId);
   const revisionParameter = parameter(values, input.expectedRevision);
+  // APPROVED-AMOUNT-1: a line taken off, or put back.
+  const amountKept = await keepApprovedAmount(
+    client,
+    { view, storage },
+    entity,
+    {
+      recordId: input.recordId,
+      company: input.editCompany,
+      ownValuesStay: Object.keys(input.patch).length === 0,
+    },
+  );
   const clears = entity.columns
     .filter((column) => Object.hasOwn(input.patch, column.canonicalFieldId))
     .map((column) => `, ${quoted(column.physicalName)} = NULL`)
@@ -18544,6 +18712,7 @@ async function setArchiveState(
     values,
   );
   requireMutation(result.rowCount);
+  await amountKept();
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */

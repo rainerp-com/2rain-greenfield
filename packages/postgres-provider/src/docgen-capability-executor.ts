@@ -3,6 +3,7 @@ import {
   dueAgainOf,
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
+import { requireAmountAsApproved } from './approved-amount.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { dateWrite } from '../../canonical-model/src/copied-moment.js';
 import { copiedMoment, dateTimeCheck } from './date-time-storage.js';
@@ -1177,6 +1178,13 @@ function docgenExecutor(
           );
           if (Number(current.rows[0]?.revision) !== expectedRevision)
             refused(STALE);
+          await requireAmountAsApproved(
+            client,
+            { view: r.view, storage },
+            source,
+            sourceId,
+            company,
+          );
           // I2 (am. 3): each planned line still live at its planned revision.
           if (linked) {
             if (
