@@ -133,25 +133,6 @@ const recognizedDispatches: Readonly<Record<string, readonly PredicateKind[]>> =
       'allPredicate',
       'notPredicate',
     ]),
-    'packages/domain/src/purchasing/definition.ts': signature([
-      'notPredicate',
-      'fieldComparisonPredicate',
-      'allPredicate',
-      'notPredicate',
-    ]),
-    // SALES-PARITY's lifecycle and receivables guards add constructed
-    // any/not/all terms; the file still builds predicates and evaluates none.
-    'packages/domain/src/sales/definition.ts': signature([
-      'allPredicate',
-      'anyPredicate',
-      'notPredicate',
-      'allPredicate',
-      'fieldComparisonPredicate',
-      'allPredicate',
-      'fieldComparisonPredicate',
-      'allPredicate',
-      'notPredicate',
-    ]),
     // STOCK-COUNTS: the count guard's all(not(...)) arms, the stock documents
     // List's any(type) filter, the commands' any(state) preconditions and
     // Return to counting's all(state, not(reversal)) -- constructed, never

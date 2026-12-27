@@ -1,3 +1,4 @@
+import { builtInOrderOver } from './built-in-order-over.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import {
   orderReceiptOrigins,
@@ -670,6 +671,18 @@ export async function readCommercialFigures(
           (rule) => rule.fieldId === unitPrice,
         )
       : undefined;
+  // CANCELLED-ASKS-1: nothing more is to arrive on a cancelled order.
+  const over =
+    model.binding === COMMERCIAL_READ_MODEL_BINDINGS.purchaseLine &&
+    model.resultFields.received !== undefined &&
+    (await builtInOrderOver(
+      gateway,
+      view,
+      scopeId,
+      ns,
+      'purchase_order',
+      result,
+    ));
   const rows: SemanticRecordDto[] = [];
   for (const row of result.records) {
     const values: Record<string, ImmutableJsonValue> = { ...row.values };
@@ -698,7 +711,9 @@ export async function readCommercialFigures(
           'open_to_receive',
           received === null || ordered === null
             ? null
-            : quantityText(ordered - received),
+            : over
+              ? '0'
+              : quantityText(ordered - received),
         );
       }
       // The three-way match (PAYABLES, PY-G): ordered and received beside

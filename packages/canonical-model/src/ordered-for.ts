@@ -79,6 +79,8 @@ export type RecordSupply = {
       readonly status: 'ready';
       /** What is free on the shelf was read and taken off `toOrder`. */
       readonly shelfRead: boolean;
+      /** CANCELLED-ASKS-1: the record is cancelled, so no line asks for more. */
+      readonly cancelled?: true;
       /** Lines of some record wait: what is over may be held for them. */
       readonly waits?: true;
       readonly lines: readonly RecordSupplyLine[];
@@ -355,6 +357,8 @@ export interface OrderLineToSave {
 /** A line that would order more for a record's line than it still needs. */
 export interface ExtraOrdered {
   readonly record: string;
+  /** CANCELLED-ASKS-1: the record is cancelled; `needs` is then not said. */
+  readonly cancelled?: true;
   readonly lineNumber: number;
   readonly item: string | null;
   readonly fromStock: boolean;
@@ -536,6 +540,9 @@ export interface HeldInPart {
   /** What of it nobody holds for the line. */
   readonly open: string;
 }
+/** LINES-FOLLOW-1: a line in words alone, by its name (`Line 2 'a seal'`). */
+export const withoutItemSentence = (line: string): string =>
+  `${line}: choose its item first. Until then nothing is held or taken for it, and no bill takes it.`;
 export const heldInPartSentence = (line: HeldInPart): string => {
   const count = (quantity: string) =>
     `${quantity}${line.unit ? ` ${line.unit}` : ''}`;

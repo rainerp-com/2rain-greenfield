@@ -228,6 +228,10 @@ const NEVER_A_STEP = {
   // DROP-SHIP-1.
   MODULE_DIRECT_ORDER_REFUSED: 'a step writes no line',
   MODULE_ARCHIVE_BOOKED: 'a step archives nothing',
+  // LINES-FOLLOW-1.
+  MODULE_LINK_SET_LINE: 'a step chooses no item',
+  MODULE_LINK_SET_STATE: 'a step sets no link',
+  MODULE_LINK_SET_TARGET_UNAVAILABLE: 'a step sets no link',
   // MADE-UNIT-1.
   MODULE_PIECE_STAYS: 'a finish and its undo are no steps of an action',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:

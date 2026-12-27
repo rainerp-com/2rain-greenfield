@@ -38,19 +38,14 @@
     },
     {
       "name": "workflow-revoked-automation-grant",
-      "claim": "The workflow writer's live authority check prevents writes after a grant is revoked or the pinned operation excludes the actor's role.",
+      "claim": "The workflow writer's live authority check prevents a write when the pinned operation excludes the actor's role. (A revoked grant is refused by a second check too, so this change alone lets none through.)",
       "file": "packages/postgres-provider/src/workflow-gateway.ts",
-      "original": "          actorDecision.decision !== 'ALLOW'\n",
-      "replacement": "          (actorDecision.decision !== 'ALLOW' &&\n            (call.kind !== 'operation' ||\n              (binding.scopeMode !== 'membershipOnly' &&\n                !operations.some(\n                  (operation) =>\n                    operation.operationId === call.id &&\n                    operation.permissionId === request.permissionId,\n                ))))\n",
+      "original": "          (actorDecision.decision !== 'ALLOW' &&\n            !(ofRule && sharedRecord === true))\n",
+      "replacement": "          (actorDecision.decision !== 'ALLOW' &&\n            !(ofRule && sharedRecord === true) &&\n            (call.kind !== 'operation' ||\n              (binding.scopeMode !== 'membershipOnly' &&\n                !operations.some(\n                  (operation) =>\n                    operation.operationId === call.id &&\n                    operation.permissionId === request.permissionId,\n                ))))\n",
       "test": {
         "files": ["test/postgres/workflow-consumer.test.ts"]
       },
       "kills": [
-        {
-          "file": "test/postgres/workflow-consumer.test.ts",
-          "name": "R3 a workflow write cannot outlive the automation actor’s grants",
-          "expected": "an actor without a current grant must leave no committed operation receipt"
-        },
         {
           "file": "test/postgres/workflow-consumer.test.ts",
           "name": "the pinned role restriction applies to both workflow principals",

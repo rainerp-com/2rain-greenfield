@@ -232,6 +232,31 @@ interface AgreedRecord {
   readonly state: string | null;
   readonly live: boolean;
   readonly parts: { readonly id: string; readonly amount: string | null }[];
+  /** STAGE-BILLS-1: every live line with what it says it is, also those that
+   * are no part because the customer does not owe them (`owedParts`). */
+  readonly lines: readonly MarkedLine[];
+}
+interface MarkedLine {
+  readonly id: string;
+  readonly amount: string | null;
+  readonly mark: string | null;
+}
+/** STAGE-BILLS-1: the lines the customer owes. Not one that is never billed,
+ * nor, beside an agreed total, one that this total stands for. */
+function owedParts(
+  { marks }: Work,
+  lines: readonly MarkedLine[],
+): { readonly id: string; readonly amount: string | null }[] {
+  const is = (kind: 'agreed' | 'extra' | 'never', { mark }: MarkedLine) =>
+    mark !== null && !!marks?.[kind].includes(mark);
+  const total = lines.some((line) => is('agreed', line));
+  return lines
+    .filter(
+      (line) =>
+        !is('never', line) &&
+        (!total || is('agreed', line) || is('extra', line)),
+    )
+    .map(({ id, amount }) => ({ id, amount }));
 }
 
 /** The live records of one type, each with the amounts it consists of. */
@@ -276,12 +301,14 @@ async function readRecords(
     live: boolean;
     part: string | null;
     amount: string | null;
+    mark: string | null;
   }>(
     `SELECT ${of.id}::text AS id, ${of.company} AS company, ${customer}::text AS customer,
             ${currencySql(of, work.currency, next)} AS currency,
             ${of.column(work.stateFieldId)}::text AS state, ${of.live} AS live,
             ${lines ? `${line(lines.id)}::text` : `${of.id}::text`} AS part,
-            ${lines ? line(lines.column(fieldId)) : of.column(fieldId)}::text AS amount
+            ${lines ? line(lines.column(fieldId)) : of.column(fieldId)}::text AS amount,
+            ${lines && work.marks ? `${line(lines.column(work.marks.fieldId))}::text` : 'NULL::text'} AS mark
        FROM ${of.table} t
        ${
          lines
@@ -296,13 +323,19 @@ async function readRecords(
     values,
   );
   if (rows.length > MAX_AGREED_LINES) return null;
-  const records = new Map<string, AgreedRecord>();
-  for (const { part, amount, ...row } of rows) {
-    const record = records.get(keyOf(row)) ?? { ...row, parts: [] };
-    if (part !== null) record.parts.push({ id: part, amount });
+  const records = new Map<
+    string,
+    Omit<AgreedRecord, 'parts' | 'lines'> & { readonly lines: MarkedLine[] }
+  >();
+  for (const { part, amount, mark, ...row } of rows) {
+    const record = records.get(keyOf(row)) ?? { ...row, lines: [] };
+    if (part !== null) record.lines.push({ id: part, amount, mark });
     records.set(keyOf(row), record);
   }
-  return [...records.values()];
+  return [...records.values()].map((record) => ({
+    ...record,
+    parts: owedParts(work, record.lines),
+  }));
 }
 
 /**
@@ -456,6 +489,8 @@ export interface RecordAfter {
   /** Its parts by id; null where the amount is not filled in, undefined where
    * the part is taken off. */
   readonly parts?: ReadonlyMap<string, string | null | undefined>;
+  /** STAGE-BILLS-1: what a written part says it is, as it will stand. */
+  readonly marks?: ReadonlyMap<string, string | null>;
 }
 export interface OwnAmount {
   readonly customer: string | null;
@@ -486,17 +521,26 @@ export async function ownAmount(
     record: recordOf,
   });
   const stored = records?.[0];
-  const parts = new Map(stored?.parts.map(({ id, amount }) => [id, amount]));
+  // What is owed is worked out from the lines as they will stand: a mark that
+  // changes, or a total that goes, changes what the others count for.
+  const lines = new Map(stored?.lines.map((one) => [one.id, one]));
   for (const [id, amount] of after.parts ?? [])
-    if (amount === undefined) parts.delete(id);
-    else parts.set(id, amount);
+    if (amount === undefined) lines.delete(id);
+    else
+      lines.set(id, {
+        id,
+        amount,
+        mark: after.marks?.has(id)
+          ? after.marks.get(id)!
+          : (lines.get(id)?.mark ?? null),
+      });
   const partKey = (id: string) => keyOf({ id, company: recordOf.company });
   const rests = new Map<string, bigint | null>();
   let amount: bigint | null = null;
   if (stored) {
     const record = {
       ...stored,
-      parts: [...parts].map(([id, one]) => ({ id, amount: one })),
+      parts: owedParts(work, [...lines.values()]),
     };
     const { parts: billed, whole } = await billedOf(
       client,

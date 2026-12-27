@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "packet": "BATCH-279",
+  "entries": [
+    {
+      "name": "b279-undo-leaves-the-collection",
+      "claim": "The undo of a list that recorded a collection never leaves it behind without a word: collected on day 9 by mistake, home on day 14, 420.00 is owed and not 270.00.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "  for (const one of steps.filter(({ acts }) => acts === 'collect')) {",
+      "replacement": "  for (const one of steps.filter(({ acts }) => acts === 'takeBack')) {",
+      "test": {
+        "files": ["test/postgres/batch-279-collected-by-mistake.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-collected-by-mistake.test.ts",
+          "name": "the undo of the driver’s press is refused in words while the collection stands: 420.00, not 270.00",
+          "expected": "the undo leaves the collection behind"
+        }
+      ]
+    },
+    {
+      "name": "b279-stop-of-the-first-time",
+      "claim": "A stop planned for a hand-over that was taken back never counts again: the mistaken collection of the second time can be taken back, and 240.00 is owed.",
+      "file": "db/migrations/0356_rent_stops.sql",
+      "original": "  SELECT north_star_internal.booking_stop_came_off(p)\n    AND EXISTS",
+      "replacement": "  SELECT north_star_internal.booking_stop_came_off(p) OR north_star_internal.booking_stop_came_off(p)\n    AND EXISTS",
+      "test": {
+        "files": ["test/postgres/batch-279-collected-by-mistake.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-collected-by-mistake.test.ts",
+          "name": "after the hand-over itself was taken back, no stop of the first time comes back",
+          "expected": "booking."
+        }
+      ]
+    },
+    {
+      "name": "b279-hours-until-the-return",
+      "claim": "The hours that come with a hire count until its charge ended: out on 3 June, stopped on 13 July, back on 20 July is 224 hours, not 264.",
+      "file": "db/migrations/0357_booking_moments.sql",
+      "original": "CASE WHEN c.ended <= north_star_internal.booking_now() THEN c.ended ELSE coalesce(u.effective_end,'infinity') END AS charged_until",
+      "replacement": "coalesce(u.effective_end,'infinity') AS charged_until",
+      "test": {
+        "files": ["test/postgres/batch-279-charged-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-charged-time.test.ts",
+          "name": "stopped on 13 July, back on 20 July: 224 hours, not 264; the stop put right moves them",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-279-charged-time.test.ts",
+          "name": "collected on 10 July without a stop: until then, 160 + 40",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-279-charged-time.test.ts",
+          "name": "time that was stopped and went on is not taken out",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b279-item-fills-then-the-price",
+      "claim": "Work a person only named is charged by nobody, also where its item fills itself in from the job and brings a price.",
+      "file": "packages/canonical-model/src/clock-starts.ts",
+      "original": "        links.add(fieldId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/batch-279-named-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-279-named-work.test.ts",
+          "name": "an item that fills itself in from the job, and a price from that item: refused, in either order",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/unit/batch-279-named-work.test.ts",
+          "name": "the same where the price comes from the price lists: refused",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "b279-price-from-a-further-place",
+      "claim": "The same where the job is only the second place that a price starts from.",
+      "file": "packages/canonical-model/src/clock-starts.ts",
+      "original": "          rows(rule, 'next').some((one) => behind(one.relationId)) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/batch-279-named-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-279-named-work.test.ts",
+          "name": "a price whose second place is the job: refused",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "b279-a-left-record-holds-on",
+      "claim": "Stock: a record whose last held line went to another record goes on holding: a line of 2 added there later is held.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      await rememberHolding(client, cols, scope, company, from, mine[0]!);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-279-lines-move-follow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-lines-move-follow.test.ts",
+          "name": "custom_jobs: the line of 6 goes with its hold; 2 more on the old record are held",
+          "expected": "the record that was left forgot that it holds"
+        },
+        {
+          "file": "test/postgres/batch-279-lines-move-follow.test.ts",
+          "name": "custom_counter_sales: the line of 6 goes with its hold; 2 more on the old record are held",
+          "expected": "the record that was left forgot that it holds"
+        }
+      ]
+    },
+    {
+      "name": "b279-covered-line-is-lowered",
+      "claim": "Money: a line that an agreed total stands for is lowered, put back or given another item, though it is billed with that total.",
+      "file": "packages/postgres-provider/src/line-put-back.ts",
+      "original": "  if (standing.lines.get(write.recordId)?.covered)\n",
+      "replacement": "  if (standing.lines.get('')?.covered)\n",
+      "test": {
+        "files": ["test/postgres/batch-279-total-holds-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-total-holds-lines.test.ts",
+          "name": "BATCH-279: a line an agreed total stands for is held as billed work is",
+          "expected": "the agreed total of its record stands for it"
+        }
+      ]
+    },
+    {
+      "name": "b279-total-in-words-is-never-billed",
+      "claim": "Money: an agreed total written in words alone waits for an item it never gets: it covers the work and is billed nowhere.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "  (line.mark === 'agreed' || line.mark === 'never' || line.covered);\n",
+      "replacement": "  (line.mark === 'never' || line.covered);\n",
+      "test": {
+        "files": ["test/postgres/batch-279-total-holds-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-total-holds-lines.test.ts",
+          "name": "BATCH-279: a line an agreed total stands for is held as billed work is",
+          "expected": "the total and the extra"
+        }
+      ]
+    }
+  ]
+}

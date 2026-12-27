@@ -321,7 +321,7 @@ function collectedFrom(
         ? target.sources.filter((source) => source.entityId === entityId)
         : [],
     );
-    const lines = generations.flatMap(({ target }) => {
+    const lines = generations.flatMap(({ target, rules }) => {
       const billed =
         target.kind === 'bill' && target.lines.kind === 'relation'
           ? target.lines.relationId
@@ -331,7 +331,7 @@ function collectedFrom(
         storage?.relations.some(
           (r) => r.relationId === billed && r.sourceEntityId === entityId,
         )
-        ? [billedFromIds(target)]
+        ? [billedFromIds(target, rules)]
         : [];
     });
     known.set(

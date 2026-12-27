@@ -1095,9 +1095,28 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "north_star_internal.tax_granted($1,'northstar.tax:permission.registration_write','company') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_write','tenant') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_read','any')",
         [w.west],
       ],
+      // JOURNAL-READY-1: who asks that a journal is prepared by itself.
+      'platform.ledger_repeat_prepare': [
+        'platform.ledger_repeat_prepare($1,$2,$1,1,true)',
+        [some, w.west],
+      ],
+      // SOLE-GIVER-1: who else may give roles, and who may give themself one.
+      'north_star_internal.staff_role_givers': [
+        'nullif(EXISTS (SELECT FROM north_star_internal.staff_role_givers($1,$2,NULL,$4) g WHERE g=$3),false)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.staff_self_grant_check': [
+        'north_star_internal.staff_self_grant_check($1,$2,$3,$4,$5)',
+        [tenantId, environmentId, p, w.west, some],
+      ],
       'north_star_internal.schedule_member': [
         'north_star_internal.schedule_member($1)',
         [w.west],
+      ],
+      // FACTS-OF-DATES-1: when a booked thing went out and came back.
+      'platform.booking_moments_for_records': [
+        'nullif(EXISTS (SELECT FROM platform.booking_moments_for_records($1,$2,$2,ARRAY[$3::uuid],ARRAY[$4::uuid])),false)',
+        [CREATE.permission, CREATE.resource, some, w.west],
       ],
     };
     for (const [name, [question, values]] of Object.entries(asked)) {
@@ -1109,7 +1128,9 @@ test('every place that asks whether somebody is a person answers no for a robot'
       assert.ok(
         answer === false ||
           (typeof answer === 'string' &&
-            /refused|ownerOnly|issuanceRefused|unavailable/u.test(answer)),
+            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson/u.test(
+              answer,
+            )),
         `${name} took a robot for a person: ${String(answer)}`,
       );
     }
@@ -1179,6 +1200,9 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'document_match_evaluations.principal_id',
   'document_tolerances.principal_id',
   'document_upload_staging.principal_id',
+  // IMPORT-FILE-1: who brought a file in, as for the jobs of an import; the
+  // yes stands in the confirmation of the press.
+  'file_imports.principal_id',
   'fixed_asset_runs.principal_id',
   'ledger_intercompany_reversals.principal_id',
   'ledger_intercompany_transactions.principal_id',

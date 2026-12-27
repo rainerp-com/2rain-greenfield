@@ -24,10 +24,14 @@ import {
   hasBillingTiming,
   type BillingEvidenceQuery,
 } from '../../canonical-model/src/billing.js';
-import type { PlannedUse } from '../../canonical-model/src/billing-running-charge.js';
+import type {
+  DatesPriceRequest,
+  PlannedUse,
+} from '../../canonical-model/src/billing-running-charge.js';
 import {
   engagementsWithUse,
   SERVICE_USE_EARLIEST,
+  type PauseReason,
   serviceUseProvider,
 } from '../../canonical-model/src/service-evidence.js';
 import {
@@ -43,6 +47,7 @@ import {
   BillingQuoteEvidenceSchema,
   BillingReviewRefusal,
   type BillingQuoteEvidence,
+  type FeeTurn,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   beforeTakeBack,
@@ -251,6 +256,8 @@ export interface BillingPriorCoverage {
   readonly billedFrom?: readonly BilledStart[] | undefined;
   /** REPEAT-BILL-1: the quantity each invoiced day was charged for. */
   readonly billedQuantities?: readonly BilledQuantity[] | undefined;
+  /** FEE-AT-28-1: what the bills of its time say to a fee that goes with them. */
+  readonly withTime?: FeeTurn | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -364,6 +371,8 @@ export interface PlannedDates {
   readonly booked: { readonly start: string; readonly end: string } | null;
   /** The last use as a correction would leave it; null when none is left. */
   readonly use?: PlannedUse | null;
+  /** RENT-STOPS-1: one stop or collection of it as it would be put right. */
+  readonly moment?: DatesPriceRequest['dates'][number]['moment'];
   /** What was billed before this change of the record was for a booking whose
    * every hand-over was taken back (`ofEarlierBooking`). */
   readonly since?: string | undefined;
@@ -863,6 +872,7 @@ async function reviewService(
       // a service-use review names the owner cursor it read (fix 2).
       const sideOf = (billedFrom: ReviewSide['billedFrom']): ReviewSide => ({
         checkpoint: prior !== undefined,
+        ...(prior?.withTime && { withTime: prior.withTime }),
         ...(billedFrom && { billedFrom }),
         ...(issuedFrom !== undefined && { issuedFrom }),
         ...(comesTo.getStore() && { soFar: 'asked' as const }),
@@ -1108,6 +1118,7 @@ export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
   readonly billedFrom?: readonly BilledStart[];
+  readonly withTime?: FeeTurn;
   use?: BillingUseFence;
   /** BOOKING-EDGES-1 (N5): when it was really out, for the words only. */
   period?: BilledUse;
@@ -1420,6 +1431,53 @@ async function readServiceUse(
   return { snapshot, usage, fence, owner, binding: provider.binding };
 }
 
+/** RENT-STOPS-1: the time that is not charged with one moment put right, or
+ * taken back; down time that it had ended ends with it, or with the next. */
+function putRight<
+  T extends {
+    readonly id: string;
+    readonly revision: string;
+    readonly start: string;
+    readonly end: string | null;
+    readonly reason?: PauseReason | undefined;
+  },
+>(
+  pauses: readonly T[],
+  { id, start, stop }: NonNullable<PlannedDates['moment']>,
+): T[] {
+  const was = pauses.find((p) => p.id === id);
+  if (!was) return [...pauses];
+  const other = pauses.find(
+    (p) =>
+      p.id !== id &&
+      p.end === was.end &&
+      (p.reason === 'collected' || p.reason === 'operatorRequested'),
+  );
+  const until = start ?? stop ?? other?.start ?? was.end;
+  const standing = pauses.flatMap((p) =>
+    p.id === id
+      ? start === null
+        ? []
+        : [{ ...p, start }]
+      : p.reason === 'serviceInterrupted' && p.end === was.start
+        ? [{ ...p, end: until !== null && until < p.start ? p.start : until }]
+        : [p],
+  );
+  // The stop that this moment, or a return, had taken off.
+  return stop === undefined
+    ? standing
+    : [
+        ...standing,
+        {
+          ...was,
+          id: 'planned.stop',
+          revision: '1',
+          start: stop,
+          reason: 'operatorRequested' as const,
+        },
+      ];
+}
+
 /** The whole price of a service as it is planned (`PlannedDates`). */
 async function plannedPrice(
   reads: Pick<
@@ -1433,7 +1491,11 @@ async function plannedPrice(
   ) => BillingQuoteEvidence,
   row: SemanticRecordDto,
   source: BillingEvidenceQuery | null,
-  { booked, use: planned }: Pick<PlannedDates, 'booked' | 'use'>,
+  {
+    booked,
+    use: planned,
+    moment,
+  }: Pick<PlannedDates, 'booked' | 'use' | 'moment'>,
   billed: ReturnType<typeof pricesOfBilled>,
   issuedFrom: string | undefined,
   waived: WaivedAsk | undefined,
@@ -1495,7 +1557,7 @@ async function plannedPrice(
                   )
                   .map((leg) => ({ ...leg, end: ends(leg) })),
                 pauses: [
-                  ...e.pauses,
+                  ...(moment ? putRight(e.pauses, moment) : e.pauses),
                   // The stop that the corrected return had taken off.
                   ...(planned?.stop
                     ? [

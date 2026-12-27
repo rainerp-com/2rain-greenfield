@@ -7,10 +7,7 @@ import {
   CUSTOMER_DECISION_STOCK_REFUSAL,
   customerDecisionStaffOnly,
 } from '../../../canonical-model/src/line-stock.js';
-import {
-  LINK_DAYS_REFUSAL,
-  staysOpenForDays,
-} from '../../../canonical-model/src/documents.js';
+import { customerLinkLifeRefusal } from '../../../canonical-model/src/documents.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { customerDecisionBookingRefusal } from '../../../canonical-model/src/cancel-effects.js';
 import { recordFollowerProblem } from '../../../canonical-model/src/record-follower.js';
@@ -378,8 +375,8 @@ export function applyCustomerLink(
         });
     }
   }
-  if (staysOpenForDays(patch) && patch.purpose.kind !== 'decide')
-    return refusal('CUSTOMIZE_TARGET_NOT_FOUND', LINK_DAYS_REFUSAL);
+  const life = customerLinkLifeRefusal(patch);
+  if (life) return refusal('CUSTOMIZE_TARGET_NOT_FOUND', life);
   if (patch.purpose.kind === 'decide') {
     // HOLD-WRITERS-1 (review H1): the same sentence compile gives.
     for (const operationId of [
@@ -423,6 +420,9 @@ export function applyCustomerLink(
       entityId: patch.entityId,
       contactRelationId: patch.contactRelationId,
       maximumLifetimeHours: patch.maximumLifetimeHours,
+      ...(patch.readableDays === undefined
+        ? {}
+        : { readableDays: patch.readableDays }),
       purpose: patch.purpose,
     },
   ];

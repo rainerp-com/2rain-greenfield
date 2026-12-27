@@ -19,7 +19,7 @@
 //   postgres-package    package.json test:postgres:<n> scripts and aggregates,
 //   postgres-run-matrix scripts/run-matrix.sh shard lines, and
 //   postgres-ci-matrix  the ci.yml PostgreSQL matrices (longest first; the job
-//                       `postgres-b` and `postgres-c` are `postgres` with their share) and the
+//                       `postgres-b`, `-c` and `-d` are `postgres` with their share) and the
 //                       shard that builds for the production smoke: all from
 //                       the file tags (scripts/postgres-shards.mjs, CI-SPEED-1)
 //   unit-ci-matrix      the ci.yml `unit` matrix: one part per `unit-<n>`

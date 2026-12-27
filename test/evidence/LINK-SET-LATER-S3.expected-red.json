@@ -219,9 +219,9 @@
     {
       "name": "old-paper-offered",
       "claim": "Signing and money: a paper made for the customer of before is not offered to the new one.",
-      "file": "db/migrations/0353_link_rests.sql",
-      "original": "      AND NOT platform.contact_paper_ended(v)\n      AND platform.document_fields(",
-      "replacement": "      AND platform.document_fields(",
+      "file": "db/migrations/0379_role_sends.sql",
+      "original": "      AND NOT platform.contact_paper_ended(v)\n      AND ((platform.document_fields(",
+      "replacement": "      AND ((platform.document_fields(",
       "test": {
         "files": ["test/postgres/link-later-papers.test.ts"]
       },
@@ -241,7 +241,7 @@
     {
       "name": "old-paper-opened",
       "claim": "Signing and money: nor does a link that is open go on showing it.",
-      "file": "db/migrations/0353_link_rests.sql",
+      "file": "db/migrations/0379_role_sends.sql",
       "original": "    AND NOT platform.contact_paper_ended(v)\n    AND link #>",
       "replacement": "    AND link #>",
       "test": {
@@ -286,8 +286,8 @@
       "name": "link-later-asks-by-its-own-uses",
       "claim": "Signing and money (C3): a link to somebody the company deals with asks for everything, whatever uses it has itself.",
       "file": "packages/canonical-model/src/link-later.ts",
-      "original": "    for (const one of parties.has(targetOf.get(id) ?? '') ? ALL : own(id))\n",
-      "replacement": "    for (const one of own(id))\n",
+      "original": "    for (const one of parties.has(targetOf.get(id) ?? '') && !persons.has(id)\n      ? ALL\n      : own(id))",
+      "replacement": "    for (const one of own(id))",
       "test": {
         "files": ["test/postgres/link-later.test.ts"]
       },

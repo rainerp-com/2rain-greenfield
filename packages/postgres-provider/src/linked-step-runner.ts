@@ -26,6 +26,7 @@ import {
   type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
+  actsOnTarget,
   outcomeActs,
   STEP_CATALOG,
   stepFamily,
@@ -758,9 +759,11 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_DRAFT_REFUSED':
     case 'LINE_STOCK_PARTS_OUT': // TAKEN-LINE-1: parts are out for B's line; says how many.
     case 'LINE_COST_OTHER_RECORD': // PARTS-BY-SECTION-1: B's line would be for a record of another one.
+    case 'MODULE_NOT_OWN_LINE': // LINES-FOLLOW-1: another person made B, and this role moves only its own lines.
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
     case 'MODULE_RECORD_KEPT': // JOB-RIGHT-1: B stays as it was agreed; says so.
+    case 'MODULE_APPROVED_AMOUNT_KEPT': // APPROVED-AMOUNT-1: a calculation on B's move.
     case 'MODULE_BOOKED_DATE_KEPT': // HIRE-RIGHT-1: it would part a date of B from its booking; says so.
     case 'MODULE_ARCHIVE_BOOKED': // HIRE-RIGHT-1: B is booked, and stays.
     case 'DOCGEN_LINE_INVOICED': // BILLED-CHARGE-1: B is on an issued invoice; says which.
@@ -1500,7 +1503,7 @@ export async function previewLinkedSteps(
     }
     // LOST-UNIT-1B: what it acts on and writes is found when its turn comes;
     // the rehearsal reads it, and its digest binds it.
-    if (step.acts && step.acts !== 'billTime') {
+    if (step.acts && !actsOnTarget(step.acts)) {
       const own = await withModuleRole(() =>
         readActionTarget(
           client,

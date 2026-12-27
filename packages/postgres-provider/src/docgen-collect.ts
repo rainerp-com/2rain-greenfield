@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import { requireAmountAsApproved } from './approved-amount.js';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
@@ -1443,6 +1444,14 @@ export async function executeCollect(
             held.rows.some((row) => read.get(row.record_id) !== row.revision)
           )
             refused(STALE);
+          for (const row of held.rows)
+            await requireAmountAsApproved(
+              client,
+              { view: r.view, storage },
+              plan.entity,
+              row.record_id,
+              company,
+            );
         }
         const header = await client.query(
           `SELECT 1 FROM ${fulfillmentTable(invoice)}

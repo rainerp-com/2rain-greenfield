@@ -1,7 +1,7 @@
 # LOST-SAYS-1 — a list of steps says what happened, in the company's own day
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394
 Branch `packet/LOST-SAYS-1` from `packet/BATCH-276` 45ab775a9 (all 17 pieces joined), later heads merged. Migration 0354 on this tree. Critical: money, stock, bookings (part 7). No new role, permission, ledger role, account or tax rule. No question is open.
 
 ## What it does, by part

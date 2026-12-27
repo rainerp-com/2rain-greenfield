@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "SHOP-PLAN-2",
+  "entries": [
+    {
+      "name": "sp2-crew-held",
+      "claim": "Nobody a piece of work needs is planned elsewhere meanwhile. Red: only its first machine is held, and the helper is given to other work in the same hour.",
+      "file": "packages/canonical-model/src/work-plan-times.ts",
+      "original": "    for (const one of found.chosen) take(one.id, timeOf(one, found.run));",
+      "replacement": "    for (const one of found.chosen.slice(0, 1)) take(one.id, timeOf(one, found.run));",
+      "test": {
+        "files": ["test/unit/work-plan-times.test.ts"],
+        "namePattern": "^the helper only for the first hour is free for other work after it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-times.test.ts",
+          "name": "the helper only for the first hour is free for other work after it",
+          "expected": "11-02 08:00 to 11-02 11:00"
+        }
+      ]
+    },
+    {
+      "name": "sp2-booking-holds-crew",
+      "claim": "Those an agreed booking needs are held for its time before anything else is placed. Red: other work of one of them is planned into the booking.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "      if (w.phase !== 'quoted' && w.booked?.length && !refused.has(w.id))",
+      "replacement": "      if (w.phase === 'started' && w.booked?.length && !refused.has(w.id))",
+      "test": {
+        "files": ["test/unit/work-plan-times.test.ts"],
+        "namePattern": "^a booking stands, and those the work needs then are held for it first$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-times.test.ts",
+          "name": "a booking stands, and those the work needs then are held for it first",
+          "expected": "11-02 08:00 to 11-03 12:00"
+        }
+      ]
+    },
+    {
+      "name": "sp2-further-booking-once",
+      "claim": "A booking of a further person by the work itself counts once. Red: it stands there as other work beside the work.",
+      "file": "packages/canonical-model/src/work-plan-times.ts",
+      "original": "              booked: mine(c.id, timeOf(c, found.run)),",
+      "replacement": "              booked: [],",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^booked and hidden work holds people too: nobody is planned twice, and nothing is told$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "booked and hidden work holds people too: nobody is planned twice, and nothing is told",
+          "expected": "other 3"
+        }
+      ]
+    },
+    {
+      "name": "sp2-people-need-their-right",
+      "claim": "A plan that needs people is shown only to who may read people. Red: only the machines are asked for.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "          ? planPlaces(intervalSource)",
+      "replacement": "          ? planPlaces({ ...intervalSource, also: undefined })",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^without the right to read the people there is no plan of the work they do$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "without the right to read the people there is no plan of the work they do",
+          "expected": "a plan was shown"
+        }
+      ]
+    },
+    {
+      "name": "sp2-elsewhere-unnamed",
+      "claim": "Machines that only another plan names are counted and never shown. Red: they stand on the page by name.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "      r.elsewhere",
+      "replacement": "      r.elsewhere === undefined && false",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^a plan of the same people alone counts the work on the machines, and names no machine$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "a plan of the same people alone counts the work on the machines, and names no machine",
+          "expected": "HIDDEN-BOOTH"
+        }
+      ]
+    },
+    {
+      "name": "sp2-behind-booking-all-places",
+      "claim": "Whoever was not free during a booking of the work is needed behind it with all his hours. Red: the work ends without the booth, whose six hours stand on no day.",
+      "file": "packages/canonical-model/src/work-plan-times.ts",
+      "original": "      ...h.missing.map((p): Place => ({",
+      "replacement": "      ...h.missing.slice(0, 0).map((p): Place => ({",
+      "test": {
+        "files": ["test/unit/work-plan-times.test.ts"],
+        "namePattern": "^behind a booking the work needs all its places again, with all their hours$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-times.test.ts",
+          "name": "behind a booking the work needs all its places again, with all their hours",
+          "expected": "11-03 08:00 to 11-03 10:00"
+        }
+      ]
+    },
+    {
+      "name": "sp2-money-date-held",
+      "claim": "A date by which an amount goes is never written by the plan. Red: one press makes an amount of 90.00.",
+      "file": "packages/postgres-provider/src/work-plan-dates.ts",
+      "original": "      if (held.has(fieldId)) return 'held';",
+      "replacement": "      if (held.has(fieldId) && fieldId === '') return 'held';",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^a date that decides an amount is never written, and says so; nor one in a closed stage$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "a date that decides an amount is never written, and says so; nor one in a closed stage",
+          "expected": "90"
+        }
+      ]
+    },
+    {
+      "name": "sp2-fee-behind-follower",
+      "claim": "A date handed on to one by which a fee goes is never written by the plan. Red: one press makes the pickup and its fee.",
+      "file": "packages/canonical-model/src/work-plan-binding.ts",
+      "original": "if (held.has(to)) held.add(from);",
+      "replacement": "if (held.has(to) && to === '') held.add(from);",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^a date handed on to one that decides a fee is never written, and says so$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "a date handed on to one that decides a fee is never written, and says so",
+          "expected": "the press made a fee"
+        }
+      ]
+    },
+    {
+      "name": "sp2-unseen-first",
+      "claim": "Who may not see the time of begun work writes no end for it. Red: the hours used count as none and a right end is replaced.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (timed.has(w.entityId) && seconds === undefined)\n",
+      "replacement": "    if (w.phase !== 'started' && timed.has(w.entityId) && seconds === undefined)\n",
+      "test": {
+        "files": ["test/postgres/shop-several.test.ts"],
+        "namePattern": "^work that has begun keeps its start; only its end is compared and written$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-several.test.ts",
+          "name": "work that has begun keeps its start; only its end is compared and written",
+          "expected": "unseen"
+        }
+      ]
+    }
+  ]
+}

@@ -1081,6 +1081,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/inventory-posting-service.ts',
     // PRICE-LIST-ANY-1: which order was made last, for the last price paid.
     'packages/postgres-provider/src/last-paid-price.ts',
+    // LINES-FOLLOW-1: whether a person made a line, yes or no; see below.
+    'packages/postgres-provider/src/line-maker.ts',
     // SMALL-GAPS-275: the highest number of a series that was written over.
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
     'packages/postgres-provider/src/open-accounts.ts',
@@ -1107,6 +1109,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/verification-leftovers.ts',
     // WAITING-STOCK-1: when a line was made, for “the one that waits longest”.
     'packages/postgres-provider/src/waiting-stock.ts',
+    // SHOP-PLAN-2: whether the plan's own press left a date; see below.
+    'packages/postgres-provider/src/work-plan-dates.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
@@ -1145,6 +1149,26 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     /`SELECT 1 FROM platform\.trust_business_change_documents d\n/u,
     'the correction of a bill returns something of a change document',
   );
+  // SHOP-PLAN-2: it compares the last value of a date with the one the person's
+  // own plan read, and answers with the revision and the ID of that change.
+  const planned = source('work-plan-dates');
+  assert.deepEqual(
+    [planned.match(/\bt\.changes\b[^\n]*/gu), planned.match(/\bc->[^\n]*/gu)],
+    [
+      ['t.changes) c'],
+      [
+        "c->'newState'->>'value' = asked.date AS stands",
+        "c->>'fieldId' = asked.field",
+        "c->'oldState' IS DISTINCT FROM c->'newState'",
+      ],
+    ],
+    'the dates of a plan read a change document’s values elsewhere',
+  );
+  assert.match(
+    planned,
+    /`SELECT asked\.at::text AS at, d\.revision::text AS revision,\n\s+d\.change_document_id::text AS document\n\s+FROM unnest/u,
+    'the dates of a plan return something of a change document but its number',
+  );
   // FIRST-PAGE-1: it compares the stage field, chosen by a parameter, with the
   // stage the record is in now, and answers with a day and the record's ID.
   const late = source('step-late-read');
@@ -1174,6 +1198,16 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     held,
     /about\.length && about\.every\(\(one\) => told\.has\(one\)\)\n\s+\? rows\[0\]\.said/u,
     'what a hold says is told before asking for the right',
+  );
+  // LINES-FOLLOW-1: it asks whether a document is there and selects nothing.
+  const maker = source('line-maker');
+  assert.deepEqual(
+    [
+      maker.match(/\bd\.changes\b|\b(?:oldState|newState)\b/gu),
+      maker.match(/SELECT[^\n]*/gu),
+    ],
+    [null, ['SELECT FROM platform.trust_business_change_documents d']],
+    'who made a line is told as more than yes or no',
   );
   // WAITING-STOCK-1: the day and hour a line or its record was made, no more.
   const waiting = source('waiting-stock');

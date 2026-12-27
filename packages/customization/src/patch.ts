@@ -46,6 +46,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
 import { ResultMarkPatch } from './change-kinds/declare-result-mark.js';
@@ -56,6 +57,7 @@ import { FirstPagePatch } from './change-kinds/declare-first-page.js';
 import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
 import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
+import { FileImportPatch } from './change-kinds/declare-file-import.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
 import { MadePlanPatch } from './change-kinds/declare-made-plan.js';
@@ -388,13 +390,32 @@ const extendLifecycle = z
          * only where a move holds.
          */
         waitsFrom: label.nullable().optional(),
+        /**
+         * LINES-FOLLOW-1: what happens when a line changes after its stock was
+         * held or taken. All three answers at once; three times no takes the
+         * choice off.
+         */
+        linesFollow: z
+          .strictObject({
+            held: z.boolean(),
+            putBack: z.boolean(),
+            help: z.boolean(),
+          })
+          .optional(),
+        /**
+         * LINES-FOLLOW-1: a line may be written in words alone, and a person
+         * chooses its item later. Said once; it is not taken back.
+         */
+        itemLater: z.literal(true).optional(),
       })
       .refine(
         (value) =>
           value.moves !== undefined ||
           value.takeIn !== undefined ||
           value.beforeApproval !== undefined ||
-          value.waitsFrom !== undefined,
+          value.waitsFrom !== undefined ||
+          value.linesFollow !== undefined ||
+          value.itemLater !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
@@ -943,6 +964,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   WorkPlanPatch,
   StockCostsPatch,
   ChangeHistoryPatch,
+  FileImportPatch,
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
@@ -961,6 +983,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   StepDeadlinePatch,
   DueTermsPatch,
   FollowerPatch,
+  ClockStartPatch,
   ResultMarkPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
@@ -1109,6 +1132,9 @@ const singlePatchKinds = [
       id: canonicalId,
     }),
     roleKey: OperationRoleKeySchema,
+    /** LINES-FOLLOW-1: the action that edits lines; the role keeps it for the
+     * lines it made itself, with everything else that touches such a line. */
+    own: z.literal(true).optional(),
   }),
   // ROLE-PUBLISH-SIGNED-1: compose a company staff role from permissions the
   // definition declares. A new role key adds a role; an existing selectable
@@ -1163,11 +1189,15 @@ const validationPatch: z.ZodObject<
   {
     kind: z.ZodLiteral<'addValidation'>;
     rule: z.ZodType<FormulaValidationRule>;
+    whenThen: z.ZodOptional<z.ZodLiteral<true>>;
   },
   z.core.$strict
 > = z.strictObject({
   kind: z.literal('addValidation'),
   rule: FormulaValidationRuleDefinitionSchema,
+  /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
+   * record behind one, so whoever admits a change sees it without reading it. */
+  whenThen: z.literal(true).optional(),
 });
 const calculatedDisplayPatch: z.ZodObject<
   {

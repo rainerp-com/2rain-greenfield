@@ -14,6 +14,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { askingStagesIn } from './first-stage.js';
 import { resolveReservationOrderLine } from './reservation-order-line.js';
 
 /**
@@ -333,9 +334,12 @@ export async function readReservationOrderLine(
   if (line.links[host.lines]?.toLowerCase() !== input.orderId)
     refuse('order', 'This line belongs to another order.');
   if (
-    !storage!.openStates.includes(
-      String(order.record.values[flow!.stateFieldId]),
-    )
+    !askingStagesIn(
+      view,
+      release.storage,
+      host.entity,
+      storage!.openStates,
+    ).includes(String(order.record.values[flow!.stateFieldId]))
   )
     refuse('state', 'The order is not open for stock.');
 

@@ -18,6 +18,9 @@ import type { z } from 'zod';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import { agreedOptions } from '../../canonical-model/src/bill-rules.js';
+import { billKeyOrder, coversKey } from './bill-rules-read.js';
+import { timeBillingKey } from './docgen-time.js';
 import {
   dueAgainOf,
   dueRulesBehind,
@@ -31,7 +34,10 @@ import {
 import { DueTermsRefusal } from './due-terms.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { linkableBooking } from '../../canonical-model/src/linked-step.js';
-import { stepFamily } from '../../canonical-model/src/step-catalog.js';
+import {
+  actsOnTarget,
+  stepFamily,
+} from '../../canonical-model/src/step-catalog.js';
 import { documentGenerationSchemas } from '../../canonical-model/src/document-generation.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -88,6 +94,9 @@ export function stepKeyTexts(
   scope: Scope,
   steps: readonly (ListedStep & { readonly company: string })[],
   due: ReturnType<typeof dueAgainOf> = { readings: [], rules: [] },
+  /** LINES-MOVE-1: the type of the record that chosen lines go into, when the
+   * move makes it: its series comes before the rows, as in every create. */
+  opens: string | null = null,
 ): {
   readonly engines: readonly string[];
   readonly sequences: readonly string[];
@@ -98,6 +107,21 @@ export function stepKeyTexts(
   const sequences = new Set<string>();
   let creates = false;
   const at = [scope.tenantId, scope.environmentId];
+  const seriesOf = (types: readonly (string | undefined)[]) => {
+    for (const operation of operations)
+      if (
+        operation.lifecycle === 'active' &&
+        operation.effect.kind === 'createRecordEffect' &&
+        types.includes(operation.effect.entity.targetId)
+      )
+        for (const { sequenceId } of operation.inputContract?.assignedFields ??
+          [])
+          sequences.add([...at, sequenceId].join(':'));
+  };
+  if (opens !== null) {
+    creates = true;
+    seriesOf([opens]);
+  }
   for (const { compiled, reviewed, company } of steps) {
     // SMALL-GAPS-275: a move that gives a number takes its series first too.
     const moves = operations.find(
@@ -110,6 +134,17 @@ export function stepKeyTexts(
     const generation = generations.find(
       ({ operationId }) => operationId === compiled.operationId,
     );
+    // STAGE-BILLS-1: whatever bills a record with an agreed total, by a button
+    // or by its charges, and what takes such a bill back.
+    const billed = generation?.sourceEntityId ?? compiled.targetEntityId;
+    if (
+      reviewed.targetRecordId &&
+      generations.some(
+        ({ sourceEntityId, rules }) =>
+          sourceEntityId === billed && agreedOptions(rules).length,
+      )
+    )
+      engines.add(coversKey(at, billed, reviewed.targetRecordId));
     if (!generation) continue;
     const { target, sourceEntityId } = generation;
     const recordId = reviewed.targetRecordId;
@@ -119,7 +154,9 @@ export function stepKeyTexts(
       engines.add(
         `northstar.due:${[...at, company, done.relationId, recordId].join('|')}`,
       );
-    if (target.kind === 'bill' && target.lines.kind === 'relation')
+    if (target.kind === 'bill' && target.lines.kind === 'time')
+      engines.add(timeBillingKey(at, sourceEntityId, recordId));
+    else if (target.kind === 'bill' && target.lines.kind !== 'time')
       engines.add(
         `northstar.docgen.bill:${JSON.stringify([
           ...at,
@@ -146,21 +183,12 @@ export function stepKeyTexts(
     engines.add(
       `northstar.docgen:${JSON.stringify([...at, company, recordId])}`,
     );
-    const made = [
+    seriesOf([
       target.entityId,
       storage.relations.find(
         ({ relationId }) => relationId === target.lines?.toRelationId,
       )?.sourceEntityId,
-    ];
-    for (const operation of operations)
-      if (
-        operation.lifecycle === 'active' &&
-        operation.effect.kind === 'createRecordEffect' &&
-        made.includes(operation.effect.entity.targetId)
-      )
-        for (const { sequenceId } of operation.inputContract?.assignedFields ??
-          [])
-          sequences.add([...at, sequenceId].join(':'));
+    ]);
   }
   return {
     engines: [...engines].sort(),
@@ -474,7 +502,7 @@ export async function lockStepKeys(
     ...engines,
     ...drafts,
     ...customers.map((id) => counterpartyLockText(scope, company, id)),
-  ].sort();
+  ].sort(billKeyOrder);
   await take(turns);
   await lockCharges?.();
   await lockDiaries(client, [
@@ -590,7 +618,7 @@ export async function billedLineRecords(
     const target = generationsOf(view).find(
       ({ operationId }) => operationId === compiled.operationId,
     )?.target;
-    if (target?.kind !== 'bill' || target.lines.kind !== 'relation') continue;
+    if (target?.kind !== 'bill' || target.lines.kind === 'time') continue;
     const { relationId } = target.lines;
     const relation = storage.relations.find((r) => r.relationId === relationId);
     const entity = storage.entities.find(
@@ -620,7 +648,7 @@ export async function stepLockRecords(
   const records: StepLockRecord[] = [own];
   for (const { compiled, reviewed } of steps) {
     // LOST-UNIT-1B: it acts on what the record has booked (`bookedByList`).
-    if (compiled.acts && compiled.acts !== 'billTime') continue;
+    if (compiled.acts && !actsOnTarget(compiled.acts)) continue;
     records.push({
       entityId: compiled.targetEntityId,
       recordId: reviewed.targetRecordId,

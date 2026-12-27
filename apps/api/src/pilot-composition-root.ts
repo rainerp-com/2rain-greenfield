@@ -16,6 +16,7 @@ import { orderedForRead } from '../../../packages/postgres-provider/src/ordered-
 import { buyingOrders } from '../../../packages/postgres-provider/src/buying-orders.js';
 import { openingBills } from '../../../packages/postgres-provider/src/opening-bills.js';
 import { kindShortRead } from '../../../packages/postgres-provider/src/kind-short-read.js';
+import { bookingPlacesRead } from '../../../packages/postgres-provider/src/booking-places.js';
 import { whoHasRead } from '../../../packages/postgres-provider/src/who-has-read.js';
 import { recordLinkedFiguresRead } from '../../../packages/postgres-provider/src/record-linked-figures-read.js';
 import { bookedStockRead } from '../../../packages/postgres-provider/src/booked-stock-read.js';
@@ -52,6 +53,7 @@ import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
 import { staffStarterInvite } from '../../../packages/postgres-provider/src/staff-starter.js';
+import { staffImportField } from '../../../packages/postgres-provider/src/staff-import-field.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { bankDepositTaskInputReview } from '../../../packages/postgres-provider/src/bank-deposit-review.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
@@ -253,7 +255,9 @@ export async function createPilotApplication(options: {
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
+      fileImports,
       pressTold,
       recordMerges,
       lineCostMoves,
@@ -366,6 +370,7 @@ export async function createPilotApplication(options: {
         whoHas: whoHasRead(pool, queryGateway),
         // KIND-COUNT-1: bookings by kind that can no longer be served.
         kindShort: kindShortRead(pool, queryGateway),
+        bookingPlaces: bookingPlacesRead(pool, queryGateway),
         // COST-MANY-1: linked records' own figures beside this record's.
         linkedFigures: recordLinkedFiguresRead(
           queryGateway,
@@ -513,7 +518,20 @@ export async function createPilotApplication(options: {
         dueAgain: dueAgain as never,
         stepLate: stepLate as never,
         heldRoles: heldRoles as never,
+        ownResult: ownResult as never,
         recordChanges: recordChanges as never,
+        // IMPORT-FILE-1: a missing column goes through the Builder's own draft
+        // and review, for whoever may propose changes.
+        fileImport: fileImports(
+          options.rateKey,
+          options.drafting &&
+            staffImportField(pool, {
+              key: options.rateKey,
+              write: options.drafting.draftStaffPreview,
+              submit: options.drafting.requestStaffReview,
+              withheld: options.drafting.staffReviewWithheld,
+            }),
+        ),
         pressTold,
         recordMerges: recordMerges as never,
         lineCostMoves: lineCostMoves as never,

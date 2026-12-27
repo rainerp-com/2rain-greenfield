@@ -1914,6 +1914,18 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  // IMPORT-FILE-1: a retired record type identifies it.
+  declareFileImport: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareFileImport',
+      entity: id('entity.custom_repair_order'),
+      take: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {
     source: buyableOrders,
@@ -2093,6 +2105,21 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // CLOCKS-1: a retired record type identifies it.
+  declareClockStart: {
+    source: applied(withWorkDays, [
+      { kind: 'declareDayClock', entity: id('entity.custom_work_day') },
+    ]) as Base,
+    conflict: retiredWorkDays,
+    change: {
+      kind: 'declareClockStart',
+      entity: id('entity.custom_work_day'),
+      wordsField: id('field.custom_work_day_name'),
+      jobAtEnd: 'ends',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_work_day'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

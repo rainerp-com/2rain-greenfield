@@ -592,6 +592,11 @@ export interface OpenItemOptions {
    * lines wait on this asset role and are booked in equal months.
    */
   readonly spreadCosts?: 'prepaid_expense' | 'other_current_asset';
+  /** BILL-ACCOUNT-1: the lines of the fee note say their account, and those
+   * of the credit note of a customer. */
+  readonly lineAccounts?: true;
+  /** BATCH-281 (with `payable`): a bill's line may also be a machine. */
+  readonly machines?: true;
   /**
    * ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note's rule declares
    * `stockLines` (a Part link, a Delivery link and a Quantity on its lines).
@@ -921,7 +926,11 @@ export function openItemAuthored(
                 lineRoleFieldId:
                   local === 'fee_note' ? line('item') : creditLine('item'),
                 defaultRoleId: role('expense'),
-                allowedRoleIds: [role('expense'), role('other_expense')],
+                allowedRoleIds: [
+                  role('expense'),
+                  ...(options.machines ? [role('fixed_asset')] : []),
+                  role('other_expense'),
+                ],
               }
             : local === 'fee_note'
               ? {
@@ -982,6 +991,27 @@ export function openItemAuthored(
             holdingRoleId: `northstar.ledger:role.${options.spreadCosts}`,
           },
         };
+  if (options.lineAccounts) {
+    // BILL-ACCOUNT-1: as Customize adds it to a type that posts already.
+    const said = customization.applyCustomizationPatches(
+      authored,
+      (options.payable ? [NOTE] : [NOTE, CREDIT]).map((type) => {
+        const { counterRole } = authored.openItemPostings.find(
+          (rule: Authored) => rule.openItemEntityId === type,
+        );
+        return customization.CustomizationPatchSchema.parse({
+          kind: 'declareOpenItemPosting',
+          entity: type,
+          defaultRoleId: counterRole.defaultRoleId,
+          allowedRoleIds: counterRole.allowedRoleIds,
+          lineChoosesAccount: counterRole.lineRoleFieldId !== undefined,
+          lineAccounts: true,
+        });
+      }),
+    );
+    assert.ok(said.status === 'applied', JSON.stringify(said));
+    authored = said.authored as Authored;
+  }
   if (options.stockLineMember)
     for (const rule of authored.openItemPostings ?? [])
       if (rule.openItemEntityId === NOTE)

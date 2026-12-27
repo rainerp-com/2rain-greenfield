@@ -163,9 +163,11 @@ test(
               const without = await arrive([[drill, '1', null]]);
               assert.match(
                 await refused(
-                  w.post(await w.review(without, RECEIVE), RECEIVE),
+                  w
+                    .review(without, RECEIVE)
+                    .then((read) => w.post(read, RECEIVE)),
                 ),
-                /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+                /goes into stock with its own number/u,
               );
               assert.deepEqual(await held(drill), {});
             },

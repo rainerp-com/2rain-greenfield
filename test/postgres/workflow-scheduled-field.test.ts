@@ -38,6 +38,9 @@ import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workfl
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { datesHeldElsewhere } from '../../packages/canonical-model/src/index.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { payloadOf } from '../../packages/postgres-provider/src/charge-so-far.js';
 import { ScheduledOnFieldTriggerSchema } from '../../packages/canonical-model/src/schemas.js';
 import { resolveScheduleInstant } from '../../packages/canonical-model/src/workflow-schedule.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -339,6 +342,19 @@ test(
               },
             ],
             'the approval binds the record type, the field and the schedule',
+          );
+          // SHOP-PLAN-2: a work plan never writes a date an automation starts
+          // by; before it was approved the release had none to read.
+          const heldBy = async (one: typeof view) =>
+            datesHeldElsewhere(
+              await payloadOf(runtimePool, one, PROJECTION_FAMILY_IDS.workflow),
+            ).has(jobDate);
+          assert.deepEqual(
+            [
+              await heldBy(view),
+              await heldBy(await gateways.loadView(operator)),
+            ],
+            [false, true],
           );
 
           const home = await schedule(COMPANY, 'Roof', day(10));

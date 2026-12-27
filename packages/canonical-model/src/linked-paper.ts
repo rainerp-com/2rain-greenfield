@@ -22,6 +22,7 @@ import {
   bindLineTotals,
   currencyBindingOf,
   derivedOperandIds,
+  isBookedTimeRollup,
   isMadeRollup,
   isTimeEntryRollup,
   readsRollups,
@@ -131,11 +132,13 @@ export const countsClockedTime = (
         isTimeEntryRollup(total.aggregandTotal)),
   );
 
-/** What a button made or billed (MADE-PLAN-1): no link leads to it. */
+/** What a button made or billed (MADE-PLAN-1), or the time of a booking
+ * (FACTS-OF-DATES-1): no link leads to it. */
 const countsWhatWasMade = (figures: WorkedFigures, fieldId: string): boolean =>
   (totalsBehind(figures, fieldId) ?? []).some(
     (total) =>
       isMadeRollup(total) ||
+      isBookedTimeRollup(total) ||
       (total.aggregandTotal !== undefined &&
         isMadeRollup(total.aggregandTotal)),
   );

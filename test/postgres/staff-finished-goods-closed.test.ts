@@ -147,6 +147,8 @@ test('finished goods are refused in words until the installer opens them by name
         { kind: 'declareDocumentGeneration', target: { kind: 'unusedTime' } },
         // SMALL-GAPS-275: the list of what is ready to bill.
         { kind: 'declareDocumentGeneration', target: { kind: 'ready' } },
+        // STAGE-BILLS-1: what the lines of a bill button are.
+        { kind: 'declareDocumentGeneration', target: { kind: 'rules' } },
         // SEVERAL-UNITS-1: a price on a line, and a later version of it.
         { kind: 'bindRatePlan', within: { record: 'r' } },
         { kind: 'addRatePlanVersion', ratePlan: { drafts: { within: {} } } },
@@ -157,6 +159,11 @@ test('finished goods are refused in words until the installer opens them by name
         {
           kind: 'addRatePlanVersion',
           ratePlan: { schedule: { closingDay: 5 } },
+        },
+        // FEE-AT-28-1: a fee charged once that goes with the first bill of its time.
+        {
+          kind: 'addRatePlanVersion',
+          ratePlan: { schedule: { orWith: 'firstTimeBill' } },
         },
         // CLOCK-FIX-1
         {
@@ -189,6 +196,7 @@ test('finished goods are refused in words until the installer opens them by name
         // BATCH-272: income over months.
         { kind: 'declareOpenItemPosting', recognizeOverTime: 'periods' },
         { kind: 'declareOpenItemPosting', recognizeOverTime: 'endDate' },
+        { kind: 'declareOpenItemPosting', lineAccounts: true },
         // BATCH-276: a credit on the accounts its lines were billed to.
         { kind: 'declareOpenItem', creditsLines: { eachAccount: true } },
       ]) {
