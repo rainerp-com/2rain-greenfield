@@ -1,37 +1,61 @@
 # INTERCO-BILL-1 — An invoice to one of your own companies becomes its draft bill
 
-Status: BUILDING
+Status: ENGINE BUILT, the screen waits for ENGINE_ACTIONS (BUTTON-ACTS-1) and ENGINE-SOURCES (SMART-LIST-1)
 CI tier: pending full
-Branch `packet/INTERCO-BILL-1` from `origin/packet/BATCH-279` d6b4d353a. Critical by content: money and two companies. No new role, permission, ledger role, account or tax rule.
 
-## STOP on one point, for the owner: the accounts of the pair
-An invoice always books what is owed on an account of the kind receivable, a bill on one of the kind payable (`open_item_post_account_plan`, 0238: `control_role`; the account must be of that kind). The accounts of a pair (`ledger_intercompany_accounts`, 0189) must be of the kinds other current asset and other current liability, and 0226 refuses them on a paper. So the pair's accounts cannot be used **without a new posting rule**: "a paper whose customer or supplier is our own company books what is owed on the pair's account". It would also touch payments, credits, voids, ageing and the check of receivables against the books. **Question: may that rule be made, as a packet of its own?** Until then 314.00 stands on receivable in one company and on payable in the other. "All companies together" does not take it out by itself: INTERCO-REPORT-1 can find both papers in `platform.intercompany_bills`. Everything else is built.
+**Which blocks make this, and can a company build the same in Customize without us?** The button block with the general form and review, a fact on the record page, and an ordinary list with a filter: yes, as soon as those blocks carry what is named below. Until then no: so only the ENGINE is built, and the hand-made page, panel and list the brief asked for are taken out again (RULE ZERO, 27 December).
 
-## What exists and is reused
-- The pair of companies, who may set it (`books_configure` here, journal read in the other: 0189 `ledger_intercompany_designate`), and that both are live.
-- The bill's own `create` and its lines' `create`, with the person's own rights in the buying company, all in one transaction (`commitConfirmedSteps`, as "Pay several bills").
-- Remove, Issue, Void and Pay of the bill, credit notes and supplier credits: unchanged. Nothing is posted by this packet.
+Branch `packet/INTERCO-BILL-1` from `packet/BATCH-279`, all pieces joined (84d8e8e21). Critical: money and two companies. No new role, permission, ledger role, account, posting or tax rule. **Nothing of it is to be seen in the app yet.**
 
-## What is new
-1. **A part the owner adds** in Customize, `declareOwnCompanyBills`: this invoice type becomes that bill type in our other companies, and which cells of a line are copied (a text, a quantity, the link to the item; same kind of cell, same target). A bill type with something else that must be filled in is refused by the field's name. Without the part a release keeps every byte, and every address answers 404.
-2. **Which record is which company.** "Our own companies", beside the list of those invoices: in the company chosen, for each other company, its customer record and its supplier record. A person picks both by name, reads them, and says yes. Nothing is proposed from a name. One record stands for one company. A wrong one is replaced; the old row stays, ended.
-3. **"Make the bill in South"** on an issued invoice: preview (supplier, reference, dates, every line, total), one yes, a DRAFT in South. The invoice's number is the bill's Name, as for opening bills: the bill's own number is given at Issue.
-4. **Both papers are linked** and each page shows the other: billed, credited, paid, still owed, and what does not match.
+## Questions
+- **Owner (A):** may a person who holds only the buying company read that the invoice was voided or credited? Until the answer: no, only who holds both.
+- **Accountant:** how is sales tax treated between two own companies? Until the answer a taxed invoice, or a registration in either company, makes no bill.
 
-## Rules
-- **Who:** may read the invoice, its lines and copied cells whole in the selling company, and may create the bill and its lines and read bills in the buying one. Anybody else sees no button, no panel and no name, and an address made by hand answers as if there were nothing. The same for the comparison on both pages.
-- **Once:** a lock on the invoice, then its row, then the live link (a unique index is the floor). The second person is shown the bill that stands. When the draft was removed or the bill voided, and the invoice stands, it can be made again.
-- **Changed since it was read** (invoice, naming, cells): refused, read again.
-- **Refused in words:** a draft or void invoice; one with tax on it (the treatment waits for the accountant); a currency other than the one either company's books hold; no supplier record named in South; an invoice that was brought in as an opening bill (it has no lines).
-- **Goods:** the item is named on the draft. No stock moves in either company, and the preview says so.
-- **Later:** invoice void, bill a draft: "remove this draft"; bill issued: "void it there, or ...". Credited 114.00 here and not there: named on both pages with the amount and the way out. A bill whose amount was changed, or that was voided alone: named. Nothing is done by itself.
+## What the engine offers, and to which catalogue
+`ownCompanyBills` (provider) answers with figures, reasons and records; the sentences are in the canonical `own-company-bills.ts` (`ownBillStopWords`, `paperDifferences`). It knows no page, block or address, and nothing in the web app calls it.
+| Catalogue | Entry | From the engine |
+|---|---|---|
+| can be DONE | "Make the bill at the other company", on an issued invoice | `offer`; `review` (the draft as it will stand, a digest); `make` (the same digest or nothing) |
+| can be DONE | "This record is our company …", on a customer or supplier; right: `books_configure` | `companies` (the choices and what stands named), `name` |
+| is KNOWN | of either paper: the other one, its state, total, credited, still owed, and what does not match | `papers` + `paperDifferences` |
+| can be LISTED | the pairs of a company; filter "does not match" | `pairs` (200) |
+| a figure | what linked papers still owe, for each pair and day | `owedOnDay`; the join puts it into "All companies together" (ruling B) |
 
-## Doors and numbers (provisional; the join gives the last ones)
-Migration 0362: tables `platform.intercompany_parties`, `platform.intercompany_bills` (no login has a grant on them); functions `intercompany_parties_read`, `intercompany_party_name`, `intercompany_bill_facts`, `intercompany_bill_open`, `intercompany_bill_link`, `intercompany_bill_links`; The kind is closed in the real sign-in by the list of kinds that wait for a review of their own, so the two staff functions are not stated again. No kernel or posting function changes. Operation reader: the next free one. New code: `own-company-bills.ts` in canonical-model, postgres-provider and web; small calls in `surface-runtime.ts`.
+**Blocks to widen, for every engine:**
+1. `ENGINE_ACTIONS` (BUTTON-ACTS-1, design fffff7b6b): (a) a right asked in ANOTHER company than the record's, by the engine's own `offered`; (b) an entry that is offered or not by the record itself, silently, since a refusal would tell that another company exists; (c) a review with a record that does not exist yet: head cells and lines, in the other company; (d) an ask that chooses a company the person holds, and a result that links to a record there.
+2. Facts (`record-fact.ts`): only a move asks them today. A record page, and the yes to Issue, must be able to show an entry as a sentence, here of TWO records in two companies, with both rights.
+3. `ENGINE-SOURCES` (SMART-LIST-1): a source whose row stands for two records in two companies, and a filter on a yes/no figure of the engine.
+
+## How
+1. **A part in Customize**, `declareOwnCompanyBills`: which invoice type becomes which bill type, and which cells of a line are copied. Any two types with lines, never by name. Never offered: tax, account, shop and job of a line. Without the part a release keeps every byte.
+2. **Who is who** is said by a person, never guessed; one record for one company; changed names stay, ended.
+3. **The press**: the bill and each line by their own `create`, with the person's rights there, then the link, in one transaction. The database compares supplier, currency, draft state, every line and the total first (`intercompany_bill_link`). What is read before the yes is that very press, undone. A DRAFT: nothing is posted, paid or moved.
+4. **Later:** void, credit, payment or another amount on one side only is named with the amount and the way out; nothing is undone by itself.
+
+## The design read (e747ae865 on c48eef588: REVISE, right shape, four cures) and the rulings
+- **P1, one standing bill:** a voided bill is over (`intercompany_bill_over`; an open item has no ordinary moves). A replaced bill never comes back, also not alone (`intercompany_bill_back`, asked at restore): stricter than asked. **P2, tax:** the one shared question `companies_taxed` (0363, verbatim from INTERCO-STOCK-1). **P3:** the review is read back from the draft's own rows, with what the design worked out itself.
+- **P4, locks:** both companies before the invoice, the lower ID first. Different from its words: the BUYER's row is taken FOR NO KEY UPDATE at once, because the bill's own create takes it so; two shares of it deadlocked in the test.
+- **Ruling B** (fbece3a1a): invoice on receivable, bill on payable; the pair's accounts are not used (0189 and 0226 refuse them on a paper), and no posting rule is made.
 
 ## Meets
-- **BILL-ACCOUNT-1:** the draft leaves each line's account empty; a bill with several expense accounts asks for it there. Nothing is copied from the seller's accounts.
-- **ASSET-LINES-1:** lines stay apart (200.00 and 114.00), so an asset line keeps its own. **INTERCO-REPORT-1:** above.
+- INTERCO-STOCK-1 has the same 0363; its next one is also 0364: one gets another number. Goods moved there and also invoiced here are owed twice: the act's review has to say it.
+- INTERCO-REPORT-1: reads `owedOnDay`; it answers nothing above 1000 links. STAGE-BILLS-1: whatever restates `docgen_restore_raised` keeps the question beside it. BILL-ACCOUNT-1, ASSET-LINES-1: the draft names no account; Issue asks for it as for every bill.
 
-## Figures
-Repair shop to rental company: 200.00 + 114.00 = 314.00; draft 314.00; issued: owed 314.00 on both; paid: 0.00 on both; credit 114.00 in the shop: 200.00 against 314.00, named on both pages, gone when the rental company enters its own credit.
+## Numbers (provisional)
+Migrations 0363, 0364; operation reader 268; shards 787 to 790.
+
+## Proof
+GATES
+
+## Not held, not run
+- Not run here: the whole suites (GitHub). Red on the base too, not mine: `link-start` 1 (`declareClockStart`).
+- No control of its own, because two walls hold it (provider and database): reading the invoice, reading the bill. Two presses at one moment: the lock, the buyer's row and a unique index. "May not read every invoice" cannot be tested: Customize refuses such a role for a type with open amounts.
+- The test rows "assessed at 0.00", "registered" and "total above its lines" are written past the forms.
+
+## Filed
+- Where no books hold any currency yet, any one passes. A bill typed by hand for the same invoice is not found. A draft whose supplier was changed stays linked.
+
+## Test it yourself
+Nothing can be clicked yet: that comes with the two blocks. What will be there then: name Quayside as your own company, issue it an invoice of 314.00, press your button, read the bill, say yes; one draft of 314.00 stands in Quayside, and pressed again it says so.
+
+Reviewer and SHA: design read e747ae865; code read pending.
