@@ -30,6 +30,7 @@ import {
   FILE_IMPORT_LIMITS,
   FileImportUnavailable,
   type FileImportFile,
+  type FileImportFilled,
   type FileImportGivenBack,
   type FileImportState,
   type FileImportTarget,
@@ -653,12 +654,16 @@ export function recordFileImport(
     refused.sort((a, b) => a.row - b.row);
     // The file's own cells against what the records hold, read back through
     // the ordinary query, row for row: a figure that changed on the way is
-    // never silent. A row in neither sum is refused above or stops Confirm.
+    // never silent. A row whose cell is empty is in neither sum: what the
+    // design fills in there is told beside them.
+    const filled: FileImportFilled[] = [];
     const inFile = sumAmounts(plan.amounts, new Set(stored.keys()));
-    const totals = plan.amounts.flatMap(({ fieldId, header }) => {
+    const totals = plan.amounts.flatMap(({ fieldId, header, rows: cells }) => {
       const field = t.fields.find((f) => f.fieldId === fieldId)!;
       const records = new Map<string | null, ExactDecimal>();
-      for (const values of stored.values()) {
+      const changed = new Set<string | null>();
+      const own = new Map<string | null, ExactDecimal[]>();
+      for (const [row, values] of stored) {
         const value = values[fieldId];
         if (value === null || value === undefined || value === '') continue;
         const number = parseStoredNumber(String(value));
@@ -669,8 +674,26 @@ export function recordFileImport(
           (typeof named === 'string' && named
             ? currencyStored(t, field.currencyFieldId!, named)
             : null);
+        const cell = cells.get(row);
+        if (!cell) {
+          own.set(currency, [...(own.get(currency) ?? []), number]);
+          continue;
+        }
+        // Each by itself too: two that changed never make up for each other.
+        if (cell.currency !== currency || !equal(cell.value, number))
+          changed.add(currency);
         records.set(currency, add(records.get(currency) ?? ZERO, number));
       }
+      for (const [currency, numbers] of own)
+        filled.push({
+          label: field.label,
+          currency,
+          records: numbers.length,
+          each: numbers.every((one) => equal(one, numbers[0]!))
+            ? toDecimalString(numbers[0]!)
+            : null,
+          sum: toDecimalString(numbers.reduce(add, ZERO)),
+        });
       const file = new Map<string | null, ExactDecimal>(
         inFile.flatMap((sum) =>
           sum.fieldId === fieldId ? [[sum.currency, sum.sum] as const] : [],
@@ -688,6 +711,7 @@ export function recordFileImport(
           file: toDecimalString(said ?? ZERO),
           records: toDecimalString(held ?? ZERO),
           agrees:
+            !changed.has(currency) &&
             (said === undefined) === (held === undefined) &&
             equal(said ?? ZERO, held ?? ZERO),
         };
@@ -711,6 +735,7 @@ export function recordFileImport(
       ...(repeats && repeated.length ? { repeats } : {}),
       ignored: headers.filter((_, i) => !choices[i]),
       totals,
+      ...(filled.length ? { filled } : {}),
     };
     return {
       state,
@@ -1092,13 +1117,14 @@ export function recordFileImport(
           return matching(t, csv, file, jobProblem(again));
         }
       }
-      const { already, leftOut, totals, refused } = committed.state;
+      const { already, leftOut, totals, filled, refused } = committed.state;
       const done = {
         ...companyOf(t),
         stage: 'done' as const,
         already: already.length,
         leftOut,
         totals,
+        ...(filled ? { filled } : {}),
         refused,
         ...refusedFile(csv, file, refused),
         importId: attempt,

@@ -91,8 +91,8 @@
       "name": "import-unchecked-confirm",
       "claim": "Confirm adds only what this person was shown for this file, company and matching.",
       "file": "packages/postgres-provider/src/record-file-import.ts",
-      "original": "                  token(view, t, now.terms),\n                )\n              )",
-      "replacement": "                  token(view, t, now.terms),\n                ) &&\n                supplied === ''\n              )",
+      "original": "                    token(view, t, now.terms),\n                  )\n                )",
+      "replacement": "                    token(view, t, now.terms),\n                  ) &&\n                  supplied === ''\n                )",
       "test": {
         "files": ["test/postgres/file-import-rights.test.ts"]
       },
@@ -113,8 +113,8 @@
       "name": "import-return-uses",
       "claim": "A record that anything names, also by a stored ID that no link declares, is never archived with its import.",
       "file": "packages/postgres-provider/src/file-import-return.ts",
-      "original": "                const use = uses.get(one.recordId);",
-      "replacement": "                const use = undefined as Use | undefined;",
+      "original": "uses.get(one.recordId) ?? sinceWords([one, ...beside], since);",
+      "replacement": "sinceWords([one, ...beside], since);",
       "test": {
         "files": ["test/postgres/file-import-rights.test.ts"]
       },
@@ -179,6 +179,28 @@
           "file": "test/postgres/file-import-rights.test.ts",
           "name": "the doors refuse what no press of this person made",
           "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "import-return-hold",
+      "claim": "A credit hold or a limit somebody set after the import is never archived with it, also when it is set while the import goes back.",
+      "file": "packages/postgres-provider/src/file-import-return.ts",
+      "original": "    ...what.filter((one) => one === 'changed'),",
+      "replacement": "    ...what.filter((one) => one === 'never'),",
+      "test": {
+        "files": ["test/postgres/file-import-changed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-import-changed.test.ts",
+          "name": "a customer put on credit hold after the import stays, with the hold",
+          "expected": "Taken back: 2 records archived"
+        },
+        {
+          "file": "test/postgres/file-import-changed.test.ts",
+          "name": "what is written while the import goes back keeps its record",
+          "expected": "Taken back: 30 records archived"
         }
       ]
     }

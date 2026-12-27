@@ -55,6 +55,7 @@ const HAPPENED: Readonly<Record<string, string>> = {
   approval: 'An approval was asked for it.',
   billed: 'It was billed.',
   booking: 'It was booked.',
+  changed: 'It was changed after the import.',
   clock: 'Time was clocked on it.',
   custody: 'It was handed over.',
   made: 'Another record was made from it.',
@@ -83,8 +84,10 @@ interface Use {
  * the ordinary archive of each record the import made and nothing uses, in the
  * person's own right to archive it. What is used is found by the same walk a
  * merge of two records makes: every link and every stored ID, on any live
- * record of any company. It is asked again after the archive, on the locks the
- * archive took, so a record named in that moment stays too.
+ * record of any company. So does what somebody changed or worked on since: a
+ * credit hold is not archived in silence. Both are asked inside each part, and
+ * again after its archives, on the locks those took; the revisions are read
+ * before the question, so that a change in between is refused by the archive.
  */
 export function fileImportReturns(options: {
   readonly pool: Pool;
@@ -158,6 +161,22 @@ export function fileImportReturns(options: {
         owned ? input.company : null,
       )) === 'eligible'
     );
+  }
+
+  /** What happened with each record of the import since, if anything. */
+  async function happened(
+    client: PoolClient,
+    asked: readonly unknown[],
+    working: string,
+  ): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+    const { rows } = await client.query<{ id: string; what: string }>(
+      'SELECT record_id::text AS id, what FROM platform.file_import_worked_on($1,$2,$3,$4,$5)',
+      [...asked, working],
+    );
+    const found = new Map<string, Set<string>>();
+    for (const { id, what } of rows)
+      found.set(id, (found.get(id) ?? new Set()).add(what));
+    return found;
   }
 
   /** The live records that name any of these, the ones that open. */
@@ -254,7 +273,7 @@ export function fileImportReturns(options: {
       const company = t.owned ? input.company : null;
       const storage = await options.storage(view.release.releaseId);
       const asked = [permissionId, input.entityId, company, importId];
-      const { made, worked, fileName } = await read(view, async (client) => ({
+      const { made, fileName } = await read(view, async (client) => ({
         made: (
           await client.query<{ e: string; r: string; n: number }>(
             'SELECT entity_id AS e, record_id::text AS r, file_row AS n FROM platform.file_import_rows($1,$2,$3,$4)',
@@ -265,14 +284,6 @@ export function fileImportReturns(options: {
           recordId: r,
           row: n,
         })),
-        worked: new Map(
-          (
-            await client.query<{ id: string; what: string }>(
-              'SELECT record_id::text AS id, what FROM platform.file_import_worked_on($1,$2,$3,$4,$5)',
-              [...asked, input.company],
-            )
-          ).rows.map(({ id, what }) => [id, what]),
-        ),
         fileName: (
           await client.query<{ name: string }>(
             'SELECT file_name AS name FROM platform.file_import_list($1,$2,$3) WHERE import_id=$4',
@@ -301,14 +312,30 @@ export function fileImportReturns(options: {
         const { outcome, records } = await reader(one.recordId);
         if (outcome !== 'exact') why.set(one.recordId, 'You may not open it.');
         else if (records[0]!.archived) before++;
-        else if (worked.has(one.recordId))
-          why.set(
-            one.recordId,
-            HAPPENED[worked.get(one.recordId)!] ??
-              'Something has happened with it since.',
-          );
         else open.push(one);
       }
+
+      const revisions = async (client: PoolClient, some: readonly Made[]) => {
+        const standing = new Map<
+          string,
+          { revision: string; archived: boolean }
+        >();
+        for (const entityId of new Set(some.map((one) => one.entityId))) {
+          const entity = storage.entities.find((e) => e.entityId === entityId)!;
+          const { rows } = await withModuleRuntimeRole(client, () =>
+            client.query<{ id: string; revision: string; archived: boolean }>(
+              `SELECT ${quoted(entity.recordIdentity.column)}::text AS id,
+                      ${quoted(entity.optimisticRevision.column)}::text AS revision,
+                      ${quoted(entity.archive.archivedAtColumn)} IS NOT NULL AS archived
+                 FROM north_star_module.${quoted(entity.physicalTableName)}
+                WHERE ${quoted(entity.recordIdentity.column)} = ANY($1::uuid[])`,
+              [some.map((one) => one.recordId)],
+            ),
+          );
+          for (const { id, ...row } of rows) standing.set(id, row);
+        }
+        return standing;
+      };
 
       /** One part, whole or not at all; what stays is noted with its reason. */
       const part = (some: readonly Made[]) => {
@@ -353,24 +380,34 @@ export function fileImportReturns(options: {
                 for (const id of ids) await lockForMerge(client, id);
                 return usesOf(client, storage, input.entityId, ids);
               });
+              const besideOf = (one: Made) =>
+                made.filter(
+                  (other) =>
+                    other.row === one.row && other.entityId !== one.entityId,
+                );
+              // First as they stand, then whether anything happened: a change
+              // that comes after the question meets another revision.
+              const standing = await revisions(
+                client,
+                some.flatMap((one) => [one, ...besideOf(one)]),
+              );
+              const since = await happened(client, asked, input.company);
               const done: Made[] = [];
               for (const [index, one] of some.entries()) {
-                const use = uses.get(one.recordId);
+                const beside = besideOf(one);
+                const use =
+                  uses.get(one.recordId) ?? sinceWords([one, ...beside], since);
                 if (use) {
                   stays.set(one.recordId, use);
                   continue;
                 }
-                const beside = made.filter(
-                  (other) =>
-                    other.row === one.row && other.entityId !== one.entityId,
-                );
                 await client.query('SAVEPOINT import_return_row');
                 const refused = await (async () => {
                   // A role stands on its customer: it goes first.
                   for (const [step, row] of [...beside, one].entries()) {
                     const answer = await archive(
-                      client,
                       row,
+                      standing.get(row.recordId),
                       recordWriterRequestKey(
                         'commit',
                         attempt,
@@ -398,7 +435,17 @@ export function fileImportReturns(options: {
                   done.map((one) => one.recordId),
                 ),
               );
-              if (late.size) throw new NamedMeanwhile();
+              // Our own archives are changes; anything else came in between.
+              const after = await happened(client, asked, input.company);
+              if (
+                late.size ||
+                done.some((one) =>
+                  [...(after.get(one.recordId) ?? [])].some(
+                    (what) => what !== 'changed',
+                  ),
+                )
+              )
+                throw new NamedMeanwhile();
               if (done.length)
                 await client.query(
                   'SELECT platform.return_file_import($1,$2)',
@@ -421,28 +468,16 @@ export function fileImportReturns(options: {
 
       /** Null: archived. Otherwise why the ordinary archive refuses it. */
       const archive = async (
-        client: PoolClient,
         one: Made,
+        standing: { revision: string; archived: boolean } | undefined,
         idempotencyKey: string,
       ): Promise<string | null> => {
         const definition = archiveOf(view, one.entityId)!;
-        const entity = storage.entities.find(
-          (e) => e.entityId === one.entityId,
-        )!;
-        const { rows } = await withModuleRuntimeRole(client, () =>
-          client.query<{ revision: string; archived: boolean }>(
-            `SELECT ${quoted(entity.optimisticRevision.column)}::text AS revision,
-                    ${quoted(entity.archive.archivedAtColumn)} IS NOT NULL AS archived
-               FROM north_star_module.${quoted(entity.physicalTableName)}
-              WHERE ${quoted(entity.recordIdentity.column)} = $1`,
-            [one.recordId],
-          ),
-        );
-        if (!rows[0]) return 'It is no longer there.';
-        if (rows[0].archived) return 'Somebody archived a part of it by hand.';
+        if (!standing) return 'It is no longer there.';
+        if (standing.archived) return 'Somebody archived a part of it by hand.';
         const request = {
           recordId: one.recordId,
-          expectedRevision: Number(rows[0].revision),
+          expectedRevision: Number(standing.revision),
         };
         try {
           const result = await withRecordWriterChildRequest(view, (child) =>
@@ -482,6 +517,8 @@ export function fileImportReturns(options: {
             return error.details.dependentKind === 'line'
               ? 'Lines or addresses were added to it.'
               : 'Another record uses it.';
+          if (error.code === 'MODULE_REVISION_CONFLICT')
+            return HAPPENED.changed!;
           return error.code === 'MODULE_ARCHIVE_BOOKED'
             ? error.message.replace(/ Nothing was changed\.$/u, '')
             : 'It is no longer as the import left it, and its own rules keep it.';
@@ -497,6 +534,7 @@ export function fileImportReturns(options: {
           for (let at = 0; at < open.length; at += AT_ONCE) {
             const some = open.slice(at, at + AT_ONCE);
             const result = await part(some).catch((error: unknown) => {
+              // Named or worked on meanwhile: asked again from the start.
               if (error instanceof NamedMeanwhile) return part(some);
               throw error;
             });
@@ -616,7 +654,22 @@ export function fileImportReturns(options: {
   };
 }
 
-/** Somebody stored one of these IDs while they were being archived. */
+/** The reason of a record, or of what was made with it; the plainest last. */
+function sinceWords(
+  records: readonly Made[],
+  since: ReadonlyMap<string, ReadonlySet<string>>,
+): string | undefined {
+  const what = records.flatMap((one) => [...(since.get(one.recordId) ?? [])]);
+  const [first] = [
+    ...what.filter((one) => one !== 'changed').sort(),
+    ...what.filter((one) => one === 'changed'),
+  ];
+  return first === undefined
+    ? undefined
+    : (HAPPENED[first] ?? 'Something has happened with it since.');
+}
+
+/** Somebody named one of these, or worked on it, while they were archived. */
 class NamedMeanwhile extends Error {}
 
 function typeLabel(view: RequestRuntimeView, entityId: string) {

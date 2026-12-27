@@ -15,6 +15,7 @@ import { rentalApplication } from './line-totals-fixture.js';
 import { visibleText } from './visible-text.js';
 
 export const PUMP = `${NS}:entity.custom_pump`;
+export const PART = `${NS}:entity.custom_part`;
 export const PARTY = `${NS}:entity.party`;
 export const pumpField = (name: string) => `${NS}:field.custom_pump_${name}`;
 export const SUPPLIER = `${NS}:relation.custom_pump_supplier`;
@@ -44,6 +45,32 @@ export const shopTypes = (): Record<string, unknown>[] => [
     required: false,
   },
   type('Job', [{ label: 'Name', type: 'text', required: true }]),
+  // A part's price starts from the standard price of its maker.
+  type('Maker', [
+    { label: 'Name', type: 'text', required: true },
+    {
+      label: 'Standard price',
+      type: 'money',
+      currency: { kind: 'fixed', code: 'CAD' },
+    },
+  ]),
+  type('Part', [
+    { label: 'Name', type: 'text', required: true },
+    { label: 'Price', type: 'money', currency: { kind: 'fixed', code: 'CAD' } },
+  ]),
+  {
+    kind: 'addLink',
+    entity: PART,
+    label: 'Maker',
+    target: `${NS}:entity.custom_maker`,
+    required: false,
+  },
+  {
+    kind: 'declareStartingValue',
+    entity: PART,
+    fieldId: `${NS}:field.custom_part_price`,
+    from: `${NS}:relation.custom_part_maker ${NS}:field.custom_maker_standard_price`,
+  },
   {
     kind: 'addLink',
     entity: `${NS}:entity.custom_job`,
@@ -56,6 +83,7 @@ export function shopRelease(
   parts: Record<string, unknown>[] = [
     takesFile(PUMP),
     takesFile(PARTY),
+    takesFile(PART),
     takesFile(`${NS}:entity.item`),
     takesFile(`${NS}:entity.location`),
   ],

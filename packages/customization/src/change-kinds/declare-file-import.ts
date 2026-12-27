@@ -56,7 +56,7 @@ export function fileImportSentences(
       .filter((id) => !before.includes(id))
       .map(
         (id) =>
-          `The list of “${label(to, id)}” takes a file of records: whoever may add one of them by hand can add up to 100 from one file, after reading what the file holds. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted. Whoever may also archive these records can take an import back in one press: what something already uses stays. The page of each record names the file it came from, who brought it in and when. Nothing is posted, issued, signed or sent by it.`,
+          `The list of “${label(to, id)}” takes a file of records: whoever may add one of them by hand can add up to 100 from one file, after reading what the file holds. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted. Whoever may also archive these records can take an import back in one press: a record that something uses, or that somebody changed since, stays and is named. The page of each record names the file it came from, who brought it in and when. Nothing is posted, issued, signed or sent by it.`,
       ),
     ...before
       .filter((id) => !after.includes(id))

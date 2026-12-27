@@ -159,19 +159,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND north_star_internal.file_import_reader(permission,entity,company)
 $$;
 -- What has happened with the records of this import since it made them, asked of every table that names a record
--- (press_touched, 0340): time, a file, a booking, stock, a bill, a message, another step. A changed field alone
--- is no use of a record. `working`: the company the person works in, where every company shares the records.
+-- (press_touched, 0340): a change, time, a file, a booking, stock, a bill, a message, another step. Every answer
+-- for every record, a customer's role included. `working`: the company the person works in, where every company
+-- shares the records.
 CREATE FUNCTION platform.file_import_worked_on(permission text,entity text,company uuid,import uuid,working uuid) RETURNS TABLE(record_id uuid,what text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT p.record,min(p.what) FROM (SELECT d.writer_xid::text AS press,array_agg(r.entity_id) AS entities,array_agg(r.record_id) AS records
+  SELECT DISTINCT p.record,p.what FROM (SELECT d.writer_xid::text AS press,array_agg(r.entity_id) AS entities,array_agg(r.record_id) AS records
       FROM platform.file_imports f JOIN platform.file_import_records r USING (tenant_id,environment_id,import_id)
       JOIN platform.trust_business_change_documents d USING (tenant_id,environment_id,change_document_id)
-      WHERE (f.tenant_id,f.environment_id,f.import_id,f.entity_id,r.entity_id)=(north_star_internal.trusted_tenant_id(),
-          north_star_internal.trusted_environment_id(),import,entity,entity)
+      WHERE (f.tenant_id,f.environment_id,f.import_id,f.entity_id)=(north_star_internal.trusted_tenant_id(),
+          north_star_internal.trusted_environment_id(),import,entity)
         AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)
       GROUP BY d.writer_xid) made
     CROSS JOIN LATERAL platform.press_touched(coalesce(company,working),made.press,made.entities,made.records) p
-    WHERE p.what<>'changed' GROUP BY p.record
 $$;
 REVOKE ALL ON FUNCTION platform.record_file_import(uuid,text,uuid,text,text,jsonb),platform.return_file_import(uuid,jsonb),
   platform.file_import_list(text,text,uuid),platform.file_import_rows(text,text,uuid,uuid),

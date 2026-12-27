@@ -46,6 +46,16 @@ export interface FileImportTotal {
   readonly agrees: boolean;
 }
 
+/** Rows without a figure in the file, where the design fills one in. */
+export interface FileImportFilled {
+  readonly label: string;
+  readonly currency: string | null;
+  readonly records: number;
+  /** The one figure all of them start at, when it is the same. */
+  readonly each: string | null;
+  readonly sum: string;
+}
+
 export interface FileImportRefusedRow {
   /** The row of the file, its headings being row 1. */
   readonly row: number;
@@ -103,6 +113,7 @@ export type FileImportState = {
       readonly stops: readonly string[];
       readonly ignored: readonly string[];
       readonly totals: readonly FileImportTotal[];
+      readonly filled?: readonly FileImportFilled[];
       /** Rows that are the same in every cell and not all added before. */
       readonly repeated: readonly (readonly number[])[];
       /** What the person said they are; unanswered, nothing can be added. */
@@ -122,6 +133,7 @@ export type FileImportState = {
         readonly kind: string;
       }[];
       readonly totals: readonly FileImportTotal[];
+      readonly filled?: readonly FileImportFilled[];
       readonly refused?: readonly FileImportRefusedRow[];
       readonly givenBack?: FileImportGivenBack;
       /** What was made, for "Take this import back". */

@@ -139,13 +139,19 @@ export function renderFileImportPage(page: FileImportPage): string {
             )
             .join(
               '',
-            )}</tbody></table>${earlier.mayReturn ? '<p>Taking an import back archives, in one press, the records of that file that nothing uses yet, and names the ones that stay.</p>' : ''}</section>`
+            )}</tbody></table>${earlier.mayReturn ? '<p>Taking an import back archives, in one press, the records of that file that nothing uses and nobody changed since, and names the ones that stay.</p>' : ''}</section>`
         : ''
     }`;
   if (state.stage === 'match') return heading + matchStep(state);
   const totals = state.totals.length
-    ? `<table><caption>Totals</caption><thead><tr><th scope="col">Column</th><th scope="col">Field</th><th scope="col">In the file, rows to save</th><th scope="col">In the records</th></tr></thead><tbody>${state.totals.map((t) => `<tr data-import-total="${t.agrees ? 'agrees' : 'differs'}"><th scope="row">${h(t.header)}</th><td>${h(t.label)}</td><td class="cell-numeric">${h(t.file)}${t.currency ? ' ' + h(t.currency) : ''}</td><td class="cell-numeric">${h(t.records)}${t.currency ? ' ' + h(t.currency) : ''}${t.agrees ? '' : ' · differs'}</td></tr>`).join('')}</tbody></table>`
+    ? `<table><caption>Totals</caption><thead><tr><th scope="col">Column</th><th scope="col">Field</th><th scope="col">In the file, rows to save</th><th scope="col">In the records</th></tr></thead><tbody>${state.totals.map((t) => `<tr data-import-total="${t.agrees ? 'agrees' : 'differs'}"><th scope="row">${h(t.header)}</th><td>${h(t.label)}</td><td class="cell-numeric">${h(t.file)}${t.currency ? ' ' + h(t.currency) : ''}</td><td class="cell-numeric">${h(t.records)}${t.currency ? ' ' + h(t.currency) : ''}${t.agrees ? '' : ' · differs'}</td></tr>`).join('')}</tbody></table>${state.totals.some((t) => !t.agrees) ? '<p role="alert" data-import-differs>Nothing can be saved: these records would hold another amount than the file says. Correct the file, or leave that column out.</p>' : ''}`
     : '';
+  const filled = (state.filled ?? [])
+    .map(
+      (one) =>
+        `<p data-import-filled>${h(count(one.records))} ${one.records === 1 ? 'has' : 'have'} no ${h(one.label)} in the file and ${one.each ? `${one.records === 1 ? 'starts' : 'start'} at ${h(one.each)}` : `${one.records === 1 ? 'starts' : 'start'} at an amount of the design, together ${h(one.sum)}`}${one.currency ? ' ' + h(one.currency) : ''}.</p>`,
+    )
+    .join('');
   const into = !shared && company ? ` to ${h(company)}` : '';
   const leftOut = h(
     state.leftOut.map((r) => `row ${String(r.row)}, ${r.kind}`).join('; '),
@@ -157,7 +163,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       : '';
     return state.before
       ? `${heading}<section class="panel" role="status" data-import-done><h2>Already added${into}: ${count(state.already)}</h2><p>Every good row of this file has its record. This press added nothing more.</p>${refused}${list}</section>${again}`
-      : `${heading}<section class="panel" role="status" data-import-done><h2>Added ${count(state.added)}${into}</h2>${state.uncounted ? '<p>They are saved, but could not be read back to be counted just now. Open the list to see them.</p>' : ''}${leftOut ? `<p>Left out: ${leftOut}.</p>` : ''}${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${totals}${refused}${list}${state.importId && earlier?.mayReturn ? back(state.importId) + '<p>This archives the records of this file that nothing uses yet, and names the ones that stay.</p>' : ''}</section>${again}`;
+      : `${heading}<section class="panel" role="status" data-import-done><h2>Added ${count(state.added)}${into}</h2>${state.uncounted ? '<p>They are saved, but could not be read back to be counted just now. Open the list to see them.</p>' : ''}${leftOut ? `<p>Left out: ${leftOut}.</p>` : ''}${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${totals}${filled}${refused}${list}${state.importId && earlier?.mayReturn ? back(state.importId) + '<p>This archives the records of this file that nothing uses and nobody changed since, and names the ones that stay.</p>' : ''}</section>${again}`;
   }
   return heading + checkStep(state);
 
@@ -263,7 +269,7 @@ export function renderFileImportPage(page: FileImportPage): string {
             ? `${String(check.toAdd)} of ${String(check.toAdd + refusedRows)} rows are good`
             : `Ready to add ${count(check.toAdd)}${into}`
           : 'Nothing to add';
-    return `${check.changed ? problem('Something changed since you checked the file, so nothing was added. This is the check as it stands now.') : ''}<section class="panel" data-import-check><h2>${title}</h2><p>Nothing has been saved.</p>${stops.map((stop) => `<p role="alert" data-import-stop>${h(stop)}</p>`).join('')}<dl><dt>Rows ready to add</dt><dd>${String(check.toAdd)}</dd><dt>Rows that are wrong</dt><dd>${String(refusedRows)}</dd><dt>Added before, not added again</dt><dd>${String(check.already.length)}${check.already.length ? ` (rows ${h(some(check.already))})` : ''}</dd><dt>Left out</dt><dd>${leftOut || 'none'}</dd><dt>Columns left out</dt><dd>${h(check.ignored.join(', ') || 'none')}</dd></dl>${check.refused.length ? refusedTable(check.refused) + givenBackLink(check.givenBack) : ''}${repeats}${totals}${check.token ? `<form method="post">${carried('confirm')}${matched}${check.repeats ? hidden('repeats', check.repeats) : ''}${hidden('confirmToken', check.token)}<button class="primary-action" type="submit">${good}${into}</button></form>` : ''}<form method="post">${carried('match')}${matched}<button class="secondary-action" type="submit">Change the columns</button></form></section>${again}`;
+    return `${check.changed ? problem('Something changed since you checked the file, so nothing was added. This is the check as it stands now.') : ''}<section class="panel" data-import-check><h2>${title}</h2><p>Nothing has been saved.</p>${stops.map((stop) => `<p role="alert" data-import-stop>${h(stop)}</p>`).join('')}<dl><dt>Rows ready to add</dt><dd>${String(check.toAdd)}</dd><dt>Rows that are wrong</dt><dd>${String(refusedRows)}</dd><dt>Added before, not added again</dt><dd>${String(check.already.length)}${check.already.length ? ` (rows ${h(some(check.already))})` : ''}</dd><dt>Left out</dt><dd>${leftOut || 'none'}</dd><dt>Columns left out</dt><dd>${h(check.ignored.join(', ') || 'none')}</dd></dl>${check.refused.length ? refusedTable(check.refused) + givenBackLink(check.givenBack) : ''}${repeats}${totals}${filled}${check.token ? `<form method="post">${carried('confirm')}${matched}${check.repeats ? hidden('repeats', check.repeats) : ''}${hidden('confirmToken', check.token)}<button class="primary-action" type="submit">${good}${into}</button></form>` : ''}<form method="post">${carried('match')}${matched}<button class="secondary-action" type="submit">Change the columns</button></form></section>${again}`;
   }
 }
 
