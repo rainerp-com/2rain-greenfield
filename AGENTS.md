@@ -47,6 +47,9 @@ blocks and engines". It is kept with that company, seen by it alone, changed and
 off by it, runs in the sandbox and reads only what the person may read. It only
 proposes, through the shared safe actions. It never posts, pays, sends, signs or
 approves by itself, and has no network access. The limits of plan 10.4 stand.
+Owner, 27 December: it may look up data, run special workflows, and draw a company's
+own screen with "what ever visual" and links to records, but "not actually able to
+change anything". Such a screen shows only what the person looking may read.
 
 **We build with the same things.** Owner: pre-made screens, features and modules are
 fine, "but we too will use those same blocks, engines and AI code within sandbox". No
