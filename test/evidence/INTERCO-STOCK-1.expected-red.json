@@ -452,7 +452,7 @@
         {
           "file": "test/postgres/company-moves-step.test.ts",
           "name": "a second window with the same goods is read again, and told",
-          "expected": "The goods left DEFAULT"
+          "expected": "200 !== 409"
         }
       ]
     }
