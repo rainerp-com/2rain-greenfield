@@ -1,7 +1,7 @@
 # TASKS-REPAIR — the ten repair tasks of the forty, in one company that starts blank
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/TASKS-REPAIR` from `packet/BATCH-277` 3d865036a. Tests and records only: no product code, migration, role, permission, account or tax rule. No question for the owner beyond the closed parts below. No amount, stock figure or entry was found wrong.
 
 ## Result

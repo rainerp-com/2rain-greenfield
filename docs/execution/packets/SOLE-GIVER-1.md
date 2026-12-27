@@ -1,7 +1,7 @@
 # SOLE-GIVER-1 — the only person who can give rights may give themself "Correct … time"
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/SOLE-GIVER-1` from `origin/packet/BATCH-277` `774fe8f18`. Critical: rights. Owner's yes of 26 December, exactly this right and this case. Open questions: none.
 
 ## Claims

@@ -201,6 +201,11 @@
           "file": "test/postgres/file-import-changed.test.ts",
           "name": "what is written while the import goes back keeps its record",
           "expected": "Taken back: 30 records archived"
+        },
+        {
+          "file": "test/postgres/file-import-changed.test.ts",
+          "name": "BATCH-281: a record whose link was changed later stays when its import goes back",
+          "expected": "Taken back: 2 records archived"
         }
       ]
     }

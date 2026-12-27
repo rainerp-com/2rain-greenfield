@@ -658,6 +658,42 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
           assert.equal(await w.open(sent), null);
         },
       );
+
+      // Last: the published change ends every link that stands.
+      await t.test(
+        'how many links to send again is told only to who may send them',
+        async () => {
+          await w.clock(Date.now());
+          const q = await w.quote('Ended by a change');
+          await w.send(q.record, q.version, LOOK);
+          await f.live({
+            kind: 'addRecordType',
+            label: 'Unrelated Note',
+            companyOwnership: 'entityOwned',
+            fields: [{ label: 'Name', type: 'text', required: true }],
+          });
+          const count = () =>
+            f.app.runtime.entry.run({}, (view) =>
+              f.app.runtime.documents!.contactLinksEndedCount!(view, {
+                companyId: company,
+                entityId: id('entity.' + TYPE),
+              }),
+            );
+          const all = await count();
+          assert.ok(all && all > 0, 'the change ended no link');
+          const right = await f.pool.query(
+            `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
+            w.scope,
+          );
+          assert.equal(
+            await count(),
+            0,
+            'a person who may not send these links read how many there are',
+          );
+          await putBack(right.rows);
+          assert.equal(await count(), all);
+        },
+      );
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

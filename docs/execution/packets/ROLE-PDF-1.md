@@ -1,7 +1,7 @@
 # ROLE-PDF-1 — A company ticks that a role may make and open papers of records it reads whole
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Lane 2026-12-26, `packet/ROLE-PDF-1` from `packet/BATCH-277` 074177a8d. Critical: migration `0364_role_papers` (rights). Operation reader 268 (261 in the lane). The owner's yes of 26 December: "a role may make PDFs of records it can already see", off until the company ticks it. Trades: a hire clerk's quote, a repair technician's job sheet. No question for the owner is open. Full review by `claude/review-ROLE-PDF-1`: **ACCEPT at 4305736a3**, no blocking point. Product code final at 05ab22513; every later commit is tests, controls and this record.
 
 ## Claims

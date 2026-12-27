@@ -188,11 +188,15 @@ test(
             3,
             'an upload retry changed the version count',
           );
-          assert.equal(
-            admitted?.audit,
-            3,
-            'published attachments missed their audit rows',
-          );
+          // Parts of their own: what comes after them still runs, so a control on
+          // one of them reddens only what it breaks.
+          await t.test('every published version has its audit row', () => {
+            assert.equal(
+              admitted?.audit,
+              3,
+              'published attachments missed their audit rows',
+            );
+          });
 
           const preview = await fetch(byteUrl(itemUrl, attachment, 'preview'));
           assert.equal(preview.status, 200);
@@ -245,7 +249,7 @@ test(
             (await upload(itemUrl, Buffer.alloc(20 * 1024 * 1024 + 1))).status,
             413,
           );
-          assert.deepEqual(await counts(), { blobs: 2, versions: 3, audit: 3 });
+          assert.deepEqual(await counts(), admitted, 'a refusal wrote a file');
 
           await t.test(
             'publication requires scanner evidence before writing a version or audit',
@@ -728,10 +732,15 @@ test(
             [tenantId, environmentId, DOCUMENT_TENANT_MAX_BYTES / 5],
           );
           const overQuota = await upload(itemUrl, pixel, { headers: manager });
-          assert.equal(
-            overQuota.status,
-            413,
-            'the stored-byte quota allowed publication',
+          await t.test(
+            'a full store refuses even a file it already holds',
+            () => {
+              assert.equal(
+                overQuota.status,
+                413,
+                'the stored-byte quota allowed publication',
+              );
+            },
           );
           await t.test(
             'refusals leave attachment counts unchanged',

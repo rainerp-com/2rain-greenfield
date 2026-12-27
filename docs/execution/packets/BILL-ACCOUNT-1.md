@@ -1,7 +1,7 @@
 # BILL-ACCOUNT-1 — A line of a bill or an invoice says which account it goes to
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/BILL-ACCOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, and one reader rung, **261**, both provisional (ASSET-LINES-1 takes a 0353 too). No new account, role, right, ledger role, tax rule or table grant. **Joined in BATCH-281: 0353 is `0375_line_accounts`, operation reader 270; the counter plan it states is `open_item_post_marked_plan`.**
 
 ## The read of the accounts

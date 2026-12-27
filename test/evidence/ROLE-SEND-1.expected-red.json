@@ -270,7 +270,7 @@
         {
           "file": "test/postgres/role-choices-role.test.ts",
           "name": "a box on a role waits for its own yes, and gives and takes exactly what it says",
-          "expected": "sending came with the papers"
+          "expected": "sendPapers came with the others"
         }
       ]
     },
