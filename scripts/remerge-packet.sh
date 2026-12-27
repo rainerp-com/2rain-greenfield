@@ -19,6 +19,9 @@ protected_path() {
 
 tier_line='^CI tier: ((quick|full) https://github\.com/(arpabove/arp|(AnserBeg|rainerp-com)/2rain-greenfield)/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?|pending (quick|full))$'
 
+# CI-SMALL-CHANGES-1: final as it stands; there is no run to cite.
+pull_request_line='^CI tier: pull request$'
+
 replace_tier_line() {
   sed -E "s~$tier_line~CI tier: full $1~"
 }
@@ -211,7 +214,7 @@ find_record() {
   ' "$root/scripts/packet-citation.mjs" "$branch")
   [[ -n $record && ! -L $record ]] && ! protected_path "$record" ||
     die "Expected a regular packet record for $branch"
-  [[ $(grep -c '^CI tier:' "$record") == 1 ]] && grep -Eq "$tier_line" "$record" ||
+  [[ $(grep -c '^CI tier:' "$record") == 1 ]] && grep -Eq -e "$tier_line" -e "$pull_request_line" "$record" ||
     die "Expected one CI tier declaration in $record"
 }
 
@@ -286,8 +289,10 @@ main() {
   if [[ $(git rev-parse HEAD) != "$published" ]]; then push_head; fi
   refresh_snapshots
   full_ci
-  update_record
-  full_ci
+  if ! grep -Eq "$pull_request_line" "$record"; then
+    update_record
+    full_ci
+  fi
   assert_remote_head "$branch" "$published"
   assert_remote_head main "$base"
   check_pr
