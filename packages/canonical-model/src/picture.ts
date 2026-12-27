@@ -120,8 +120,13 @@ export const PICTURE_TAGS: readonly string[] = Object.freeze(
 );
 const ROOT = BLOCK;
 const VOID = new Set(['br', 'hr']);
-/** Parts a link stands AROUND; in every other it stands around what is in it. */
+/** The parts of a drawing of lines. */
 const DRAWN = new Set([...SHAPES, 'tspan']);
+/** Parts a link stands IN: around them a browser would move it. It stands
+ * around every other, so that a part keeps the layout it was given. */
+const LINK_WITHIN = new Set(list('li dt dd th td caption figcaption svg'));
+/** Parts that stand on a line of their own; so does the link around them. */
+const ON_ITS_OWN = new Set(list('div section p h1 h2 h3 h4 figure'));
 /** Parts that only hold others in order: a link has no place in them. */
 const NO_LINK = new Set(
   list('ul ol dl table thead tbody tfoot tr br hr tspan'),
@@ -499,7 +504,7 @@ export function writePicture(
     }
     return [name];
   };
-  const linkOf = (record: string | undefined): string | null => {
+  const linkOf = (record: string | undefined, tag: string): string | null => {
     if (record === undefined) return null;
     const name = records.get(record);
     if (name === undefined) {
@@ -511,7 +516,11 @@ export function writePicture(
     const called = name
       ? ` title="${escapePictureText(name)}" aria-label="${escapePictureText(name)}"`
       : '';
-    return `<a href="${escapePictureText(href(record))}" target="_top"${called}>`;
+    const block =
+      ON_ITS_OWN.has(tag) || (LINK_WITHIN.has(tag) && tag !== 'svg')
+        ? ' class="on"'
+        : '';
+    return `<a${block} href="${escapePictureText(href(record))}" target="_top"${called}>`;
   };
   const write = (node: PictureNode, within: string | null): string => {
     const may = within === null ? ROOT : CHILDREN[within]!;
@@ -539,16 +548,16 @@ export function writePicture(
         return ` ${name}="${escapePictureText(value)}"`;
       })
       .join('');
-    const link = linkOf(node.record);
+    const link = linkOf(node.record, tag);
     const opening = `<${tag}${classes.length ? ` class="${classes.join(' ')}"` : ''}${attributes}>`;
     if (VOID.has(tag)) return opening;
     const inner = (node.children ?? [])
       .map((child) => write(child, tag))
       .join('');
     if (link === null) return `${opening}${inner}</${tag}>`;
-    return DRAWN.has(tag)
-      ? `${link}${opening}${inner}</${tag}></a>`
-      : `${opening}${link}${inner}</a></${tag}>`;
+    return LINK_WITHIN.has(tag)
+      ? `${opening}${link}${inner}</a></${tag}>`
+      : `${link}${opening}${inner}</${tag}></a>`;
   };
   const html = picture.children.map((node) => write(node, null)).join('');
   // A rule wins over a style on the part itself, so that dark and hover count.

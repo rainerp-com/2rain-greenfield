@@ -55,7 +55,7 @@ test('a drawing is written by the platform: parts, styles as classes, and a link
       tag: 'ul',
       children: [{ tag: 'li', record: 'm-2', children: ['x'] }],
     }).html,
-    '<ul><li><a href="/?record=m-2&amp;surface=x" target="_top" title="A &quot;2&quot; &lt;b&gt;" aria-label="A &quot;2&quot; &lt;b&gt;">x</a></li></ul>',
+    '<ul><li><a class="on" href="/?record=m-2&amp;surface=x" target="_top" title="A &quot;2&quot; &lt;b&gt;" aria-label="A &quot;2&quot; &lt;b&gt;">x</a></li></ul>',
   );
 });
 

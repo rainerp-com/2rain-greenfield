@@ -113,10 +113,10 @@ function expected(node: PictureNode): Read {
   const own = joined((node.children ?? []).map(expected));
   const linked = node.record !== undefined && NAMES.has(node.record);
   if (!linked) return { t: node.tag, c: own };
-  const around = 'g path rect circle ellipse line polyline polygon text'
+  const within = 'li dt dd th td caption figcaption svg'
     .split(' ')
     .includes(node.tag);
-  return around
+  return !within
     ? { t: 'a', r: node.record!, c: [{ t: node.tag, c: own }] }
     : { t: node.tag, c: [{ t: 'a', r: node.record!, c: own }] };
 }

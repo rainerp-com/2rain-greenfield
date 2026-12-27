@@ -199,7 +199,7 @@ test('a place first, then the reading, then the program with nothing open, and t
   assert.deepEqual(steps, ['place', 'read', 'draw', 'left']);
   assert.match(
     answer.html,
-    /<div id="drawing"><p><a href="\/\?record=m-1" target="_top" title="Loader" aria-label="Loader">L<\/a><\/p><\/div>/u,
+    /<div id="drawing"><a class="on" href="\/\?record=m-1" target="_top" title="Loader" aria-label="Loader"><p>L<\/p><\/a><\/div>/u,
   );
   // The platform's line stands above and below it.
   assert.equal(answer.html.split('<p>The line.</p>').length, 3);

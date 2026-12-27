@@ -214,7 +214,9 @@ body{margin:0;font:16px/1.4 system-ui,sans-serif}
 body>p{margin:0;padding:6px 8px;font-size:13px}
 #drawing{position:relative;overflow:hidden;contain:paint;isolation:isolate}
 #drawing *{unicode-bidi:isolate}
-#drawing a{color:inherit;text-decoration-color:currentcolor}
+#drawing{overflow-wrap:anywhere}
+#drawing a{color:inherit}
+#drawing a.on{display:grid;text-decoration:none}
 #drawing a:focus-visible{outline:3px solid Highlight;outline-offset:2px}
 table{border-collapse:collapse}td,th{padding:4px 12px 4px 0;text-align:start;border-bottom:1px solid GrayText}
 @media (prefers-reduced-motion:reduce){#drawing *{transition:none!important}}
