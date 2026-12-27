@@ -528,9 +528,8 @@ export async function quoteToBooking(r: Rental, d: Days) {
     );
     ok(await theo.move(HIRE, h1, 'approve'));
     assert.match(await theo.move(HIRE, h1, 'contract'), /signature/u);
-    // TODAY MISSING: no role of a company can make a PDF, so the desk cannot
-    // make the contract it sends; the owner makes and sends it.
-    assert.notEqual(await d.papers.deskPrints(h1), 'made');
+    // ROLE-PDF-1: the desk makes the contract by its tick.
+    assert.equal(await d.papers.deskPrints(h1), 'made');
     await d.papers.signed(h1, d.aldo);
     ok(await theo.move(HIRE, h1, 'contract'));
     assert.equal(await r.amount(HIRE, h1, 'agreed_price'), '270.00');
@@ -1023,13 +1022,8 @@ async function emailed(r: Rental, d: Days, invoice: string) {
     );
     return post(formOf(shown.html, 'confirm'));
   };
-  // TODAY MISSING: Theo may issue the invoice and so may send it, but no role
-  // can make the PDF that goes with it. Right: he sends it; today Nora does.
-  await assert.rejects(
-    send(r.theo),
-    /The PDF of this document cannot be made or read now\./u,
-  );
-  await send(r.nora);
+  // ROLE-PDF-1 and ROLE-SEND-1: Theo makes the PDF and sends it.
+  await send(r.theo);
   const { sender, handed } = testSender();
   const { host, port, database, user } = r.pool.options;
   const worker = rolePool(

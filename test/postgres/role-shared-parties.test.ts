@@ -502,6 +502,13 @@ test('a role adds customers and suppliers for its own company', async (t) => {
     await t.test(
       'where the design sends emails to the contact text, it is filled once',
       async () => {
+        // BATCH-281: also for who sends papers by the tick of ROLE-SEND-1.
+        role = await w.giveRole(north, RIGHTS, [
+          'addParties',
+          'customers',
+          'makePapers',
+          'sendPapers',
+        ]);
         const mailed = party('C-303', 'Mailed Contact');
         await w.press(
           PRIYA,
