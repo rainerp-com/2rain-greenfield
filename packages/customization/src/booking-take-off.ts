@@ -16,9 +16,9 @@ type Row = Record<string, unknown>;
  * live design, so a removal can no longer count on the whole chain being made
  * again without that declaration.
  *
- * Where the chain IS made again (a platform upgrade), the declaration was
- * never written, and nothing here finds anything to take off: a design made
- * so keeps its bytes.
+ * Where the chain IS made again (a platform upgrade), the declaration is made
+ * too and taken off here. Only on a base that no longer carries what it names
+ * is it passed over (`madeAsRecorded`); then there is nothing to take off.
  */
 const target = (value: unknown) => String((value as Row | undefined)?.targetId);
 const same = (left: unknown, right: unknown) =>

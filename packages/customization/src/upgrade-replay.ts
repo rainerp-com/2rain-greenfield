@@ -990,6 +990,8 @@ export function replayCustomizationPatches(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
       original = original && structuredClone(original);
+      // Made as recorded, or passed over where that is no longer possible
+      // (`madeAsRecorded`): here it only never is a conflict.
       const retiredBooking =
         (patch.kind === 'declareBookingClass' &&
           (retiredClasses.has(patch) || !patch.choices)) ||
@@ -1118,7 +1120,9 @@ export function replayCustomizationPatches(
             });
         }
         for (const id of created) {
+          // One taken off later is passed over where its place is taken.
           if (
+            !retiredBooking &&
             target.has(id) &&
             !(
               patch.kind === 'addRecordType' &&

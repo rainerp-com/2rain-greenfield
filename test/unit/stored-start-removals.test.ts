@@ -112,6 +112,15 @@ const noPlan = (design: Row): unknown =>
     note('Afterwards'),
   );
 
+/** A restriction for the role Office on an action, or taking it off again. */
+const restricted =
+  (kind: 'narrowPermission' | 'unNarrowPermission', operationId: string) =>
+  () => ({
+    kind,
+    target: { kind: 'operation', id: operationId },
+    roleKey: 'office',
+  });
+
 const pairs: Record<string, () => CustomizationPatch[]> = {
   'a status that stops bookings': () =>
     grown(
@@ -214,6 +223,16 @@ const pairs: Record<string, () => CustomizationPatch[]> = {
       plan({ overbook: true }),
       plan({}),
       noBlock,
+    ),
+  'a restriction on overbooking, and then a changed plan': () =>
+    grown(
+      [...booked, units],
+      plan({ overbook: true }),
+      restricted('narrowPermission', holdId + '_overbook'),
+      plan({
+        overbook: true,
+        calendar: { days: [1, 2, 3], from: '08:00', to: '17:00' },
+      }),
     ),
   'a plan beside a status and a condition': () =>
     grown(
@@ -401,6 +420,23 @@ const limit = (bookingStates: Row) => (design: Row) =>
     kind: 'limitBookingStates',
     bookingStates: { ...bookingStates, slotId: reserved(design) },
   })[0];
+test('a restriction lifted and then the class taken off gives the same design both ways', () => {
+  const chain = reservedByType();
+  const { choices } = chain.at(-1) as unknown as {
+    choices: { operationIds: { hold: string } };
+  };
+  const { hold } = choices.operationIds;
+  assertSameBothWays(
+    'a restriction on a class',
+    base,
+    grown(
+      chain,
+      restricted('narrowPermission', hold),
+      restricted('unNarrowPermission', hold),
+      classOff,
+    ),
+  );
+});
 /** Each kind that can be taken off again: written on the class, taken off. */
 const onTheClass: Record<
   string,

@@ -236,36 +236,6 @@ export function retiredBookingClasses(chain: readonly CustomizationPatch[]) {
   return retired;
 }
 
-/**
- * WRITTEN-AT-APPLY-1: limits to a stage that were opened again before the
- * class of their role was taken off. The class is passed over when the chain
- * is made again (a platform upgrade), so they are too: they left nothing.
- */
-export function openedClassLimits(
-  chain: readonly CustomizationPatch[],
-  retired: ReadonlySet<SingleCustomizationPatch>,
-): ReadonlySet<SingleCustomizationPatch> {
-  const declared = new Map<string, Patch>();
-  const limits = new Map<string, SingleCustomizationPatch>();
-  const passed = new Set<SingleCustomizationPatch>();
-  for (const change of chain)
-    for (const p of change.kind === 'changeSet' ? change.patches : [change]) {
-      if (p.kind === 'declareBookingClass')
-        declared.set(
-          `${ns(p.classEntity)}:slot.${stem(p.classEntity)}_reservation`,
-          p,
-        );
-      if (p.kind !== 'limitBookingStates') continue;
-      const limit = limits.get(p.slotId);
-      const of = declared.get(p.slotId);
-      if (!p.choices && limit && of && retired.has(of))
-        passed.add(limit).add(p);
-      if (p.choices) limits.set(p.slotId, p);
-      else limits.delete(p.slotId);
-    }
-  return passed;
-}
-
 const ref = (kind: string, targetId: string) => ({
   kind,
   targetId,

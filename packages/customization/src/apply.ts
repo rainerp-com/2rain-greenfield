@@ -17,7 +17,7 @@ import {
   undecidedSteps,
 } from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
-import { openedClassLimits, retiredBookingClasses } from './booking-class.js';
+import { retiredBookingClasses } from './booking-class.js';
 import { retiredBookableResources } from './booking-slot.js';
 import { supersededReports } from './report-revision.js';
 import {
@@ -321,9 +321,7 @@ export function applyCustomizationPatches(
         ? rebindArchivedPopup(authored, patch)
         : patch;
       if (applier) applier.work.patchApplications += 1;
-      // WRITTEN-AT-APPLY-1: a removal that takes nothing off is never "done".
       const standing =
-        takesOff.includes(patch.kind) &&
         REMOVALS[patch.kind] === 'takesOff' &&
         'choices' in patch &&
         patch.choices === null
@@ -345,9 +343,13 @@ export function applyCustomizationPatches(
           ...memberOf(change, memberIndex),
         });
       if (standing !== undefined) {
+        // WRITTEN-AT-APPLY-1: a removal that takes nothing off is never
+        // "done"; in a chain made again it may have been passed over.
         const problem =
           JSON.stringify(authored) === standing
-            ? removalSentence
+            ? takesOff.includes(patch.kind)
+              ? removalSentence
+              : null
             : stillStands(
                 JSON.parse(standing) as Json,
                 authored,
@@ -600,7 +602,7 @@ const REMOVALS: Readonly<
       | 'takesOff'
       /** The later revision stands in its place; only its checks are passed. */
       | 'replaces'
-      /** It left nothing in the design. */
+      /** The declaration writes nothing into the design. */
       | 'wroteNothing'
     >
   >
@@ -618,8 +620,6 @@ const REMOVALS: Readonly<
   addTimelineViewRevision: 'replaces',
   addWorkPlan: 'replaces',
   declareBookableResource: 'wroteNothing',
-  // Opened again before the class of its role is taken off.
-  limitBookingStates: 'wroteNothing',
 });
 const removalSentence =
   'This would take off something that stands in your live design, and the change does not take it out. Nothing was changed.';
@@ -640,8 +640,6 @@ const DROPPED = {
  * condition, a limit to a stage. No list of kinds: the declaration is made
  * again on the design without it, and whatever is dropped may say no more
  * than that gives. Our own words may differ: they may be older ones.
- * Where the whole chain is made again, the later change finds nothing to
- * stand on and refuses by itself.
  */
 function stillStands(
   before: Json,
@@ -807,6 +805,28 @@ export function customPermissionBindings(
   );
 }
 
+/**
+ * WRITTEN-AT-APPLY-1: a booking rule or a reservable class that a later change
+ * takes off is MADE as it was recorded, both where a chain is applied and
+ * where a platform upgrade replays it. What was drafted on it in between (a
+ * limit, a restriction) finds it, and its removal takes off what it wrote.
+ * False, with nothing written: this base no longer carries what it names, and
+ * it is passed over.
+ */
+function madeAsRecorded(
+  authored: Json,
+  patch: SingleCustomizationPatch,
+  previous: readonly SingleCustomizationPatch[],
+): boolean {
+  if (!(isBookingRule(patch) || patch.kind === 'declareBookingClass'))
+    return false;
+  if (!patch.choices) return false;
+  const made = structuredClone(authored);
+  if (applyOne(made, patch, previous)) return false;
+  Object.assign(authored, made);
+  return true;
+}
+
 export function applyOne(
   authored: Json,
   patch: SingleCustomizationPatch,
@@ -816,13 +836,15 @@ export function applyOne(
     check: 'authoring',
   },
   /**
-   * Replay a superseded report or presentation revision, or a retired booking
-   * class declaration, by identity only (rule 10).
+   * Replay a superseded report or presentation revision by identity only
+   * (rule 10); a booking rule or class taken off later only where it can no
+   * longer be made (`madeAsRecorded`).
    */
   identityOnly = false,
   /** The members of the same change set applied before `patch`. */
   changeSetBefore: readonly SingleCustomizationPatch[] = [],
 ): Outcome | null {
+  if (identityOnly && madeAsRecorded(authored, patch, previous)) return null;
   // CHANGE-KIND-SCAFFOLD-1: every descriptor kind dispatches to its apply.
   if (isDescribedPatch(patch))
     return applyDescribed(authored, patch, {
@@ -908,10 +930,7 @@ export function applyOne(
       return addBookingSlotTasks(authored, patch, previous);
     case 'limitBookingStates': {
       // BOOKING-SLOT-UI slice 3 (§3.6): the role's state limit.
-      if (identityOnly && patch.choices) return null;
       const problem = applyBookingStates(authored, patch, previous);
-      // Opened, and its class taken off since: made again, neither is there.
-      if (identityOnly && problem?.cause === 'slotUnknown') return null;
       return problem
         ? refusal(
             'CUSTOMIZE_BOOKING_STATES_CONFLICT',
@@ -1009,7 +1028,6 @@ function chainDecisions(
   const retiredRules = retiredBookingRules(patches);
   const retiredClasses = retiredBookingClasses(patches);
   const retiredResources = retiredBookableResources(patches);
-  const openedLimits = openedClassLimits(patches, retiredClasses);
   return patches.map((change, index) =>
     (change.kind === 'changeSet' ? change.patches : [change]).map(
       (patch): MemberDecision => {
@@ -1031,8 +1049,7 @@ function chainDecisions(
           (isBookingRule(patch) && retiredRules.has(patch)) ||
           (patch.kind === 'declareBookingClass' && retiredClasses.has(patch)) ||
           (patch.kind === 'declareBookableResource' &&
-            retiredResources.has(patch)) ||
-          openedLimits.has(patch);
+            retiredResources.has(patch));
         return check ? { check, identityOnly } : { identityOnly };
       },
     ),

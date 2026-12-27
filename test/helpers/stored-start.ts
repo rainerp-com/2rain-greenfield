@@ -17,6 +17,7 @@ import {
   CustomizationPatchSchema,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -30,7 +31,11 @@ export const storedBytes = (
 /** Bound and normalized below; the header reads are asked at a save. */
 const unasked = () => ({ status: 'bound' }) as never;
 
-function applied(result: ReturnType<typeof applyCustomizationPatches>) {
+function applied(
+  result: ReturnType<
+    typeof applyCustomizationPatches | typeof replayCustomizationPatches
+  >,
+) {
   assert.ok(result.status === 'applied', JSON.stringify(result));
   return {
     definition: normalizeApplicationPackage(result.authored),
@@ -59,7 +64,10 @@ export function appliedToStored(
   );
 }
 
-/** Every step of `chain`, both ways: the same design and the same rights. */
+/**
+ * Every step of `chain`, both ways: the same design and the same rights. And
+ * the whole of it as a platform upgrade makes it, which is another function.
+ */
 export function assertSameBothWays(
   name: string,
   source: Json,
@@ -91,5 +99,11 @@ export function assertSameBothWays(
     assert.deepEqual(stored.bindings, replayed.bindings, step);
     parent = replayed.definition;
   }
+  const upgraded = applied(replayCustomizationPatches(source, chain));
+  assert.ok(
+    canonicalizeNormalized(upgraded.definition) ===
+      canonicalizeNormalized(parent),
+    `${name}: another design from a platform upgrade than from the chain`,
+  );
   return chain.length;
 }
