@@ -167,6 +167,11 @@
           "file": "test/postgres/opening-bills.test.ts",
           "name": "nothing is booked that nobody read",
           "expected": "booked without a yes to it"
+        },
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "stopped halfway: what is in, what is not",
+          "expected": "200 !== 409"
         }
       ]
     },

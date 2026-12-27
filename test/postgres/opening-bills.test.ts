@@ -380,7 +380,8 @@ test(
             await w.party('E-0', 'Elm', '00000000-0000-4000-8000-000000000001');
             for (let at = 0; at < 120; at += 1)
               await w.party(`E-${String(at + 1)}`, `Elm ${String(at + 1)}`);
-            await w.party('E-Z', 'Elm', 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+            // Other capitals: only the walk of the whole list finds it.
+            await w.party('E-Z', 'ELM', 'ffffffff-ffff-4fff-bfff-ffffffffffff');
             const page = await w.read(INVOICE, [
               ['Elm', 'E-1', '2025-11-01', '', '1'],
             ]);
