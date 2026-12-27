@@ -1,6 +1,6 @@
 # ROLE-SEND-1 — A company ticks that a role may send customers the papers it can open
 
-Status: BUILDING (code final again after the review; gates and controls running, see below)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Lane 2026-12-27, `packet/ROLE-SEND-1` from `packet/ROLE-PDF-1` 4e4942a3c. Critical: migration `0354_role_sends` (rights, what leaves the company). Operation reader 262. The owner's yes of 26 December, off until the company ticks it. Trades: a rental desk's contract and invoice, a repair desk's work sheet. Design read ACCEPT at 8f4f8051f with six binding points; each is in the code. Code read at 9b41f2d9f: REVISE, one blocking point (427d55e01), cured by claim 5. Cure read at d44ad9326: ACCEPT (f73c58822), with one small cure, made: who opens the paper without the tick too, but may not issue, was always refused by email.
 
@@ -50,10 +50,16 @@ This piece draws no page of its own. It adds lines and one hidden field to two h
 - The confirmation page for links refuses in one sentence without the reason, as for everybody.
 
 ## Controls (`test/evidence/ROLE-SEND-1.expected-red.json`, 20)
-RUNNING.
+Each run red for its declared reason and green again when restored, `role-sends-` before each name: hidden-by-email, compiled-list, own-records, typed-address, changed-unseen, limit, right-of-the-tick, address-to-the-passkey, address-in-the-history, read-and-sign-alone, links-ask-the-tick, withdraws-its-own-kind, to-whom, wait-in-sql, wait-in-the-worker, old-price-signed, link-asks-what-opens, signature-asks-what-opens, email-asks-what-opens, opened-otherwise-asks-too. Five of them first failed as written and were corrected, not the code: two named a test that another check guards as well, one left out a test that also fails, one named the wrong failure text, one broke the SQL by itself.
+Older controls follow the functions restated in 0354; two whose text changed were run red and restored (`x14-sign-source-current`, `papers-linked-figure-undisclosed`). The others are only proven to name live text, once each: the orchestrator's run proves their reds.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-RUNNING.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`: clean. Schema snapshot written from 354 migrations.
+- PostgreSQL, tests passed, none failed. Mine: role-sends-email 11, role-sends-links 8, role-sends-prices 4, role-choices-role 1. On the final code also role-papers 9, role-papers-later 1, document-attachments 24, document-emails 13, document-email-kinds 8, document-email-reminders 9, contract-draft 4, migrations 10, role-reads 12, staff-finished-goods-closed 1, staff-owner-document-grants 1, signature-slot-consent-floor 12, customer-link-browser 1, contract-sign-browser 1, linked-paper-clicks 1, starting-values-withheld 7, owner-clicks-contract-money 1.
+- Before the last small cure, which changes only the opening of a file: contract-signatures 28, customer-link-views 1, -decisions 30, -days 10, -uploads 1, linked-paper 12, linked-paper-signed 6, role-papers-email 1, role-choices 12, role-choices-files 9, document-sends 17, document-sends-carried 5, document-send-back 7, document-templates 9.
+- Unit 5836 passed, 1 failed (`merge-points-at`: the new table had no answer; given, 5 of 5). Integration 483 passed. Part pairs 1439 passed.
+- Architecture 449 passed, 8 failed: the lock, lease and stale-container tests, which need real Docker; the same 8 fail on 4e4942a3c without this piece. Compiler 246 passed; its 2 compile budget tests refuse to measure on a busy machine and passed on an idle one (1.3 s and 0.7 s of 5 s).
+- Not run: the other PostgreSQL files, a real mail provider, a real passkey device.
 
 ## Test it yourself
 1. As the installer: `staff open-kinds --ruling "<whose yes, where, when>" roleChoices rolePapers roleSends`. As the owner: Customize, "Staff role", tick "May make and open papers of records it reads whole" and "May send customers the papers it can open"; approve, and give the role on Decisions.
