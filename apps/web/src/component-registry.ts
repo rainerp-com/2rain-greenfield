@@ -82,10 +82,7 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
-import type {
-  DueAnswer,
-  DueRow,
-} from '../../../packages/canonical-model/src/due-again.js';
+import type {} from '../../../packages/canonical-model/src/due-again.js';
 import {
   engineNotesOf,
   engineNumbers,
@@ -120,8 +117,6 @@ import {
   type TaxPage,
   type TaxUse,
 } from './tax-settings.js';
-import { dueWords } from '../../../packages/canonical-model/src/due-again-words.js';
-import { DUE_REFUSALS } from './due-again.js';
 import {
   boundCompanyBudget,
   type BoundCompanyBudget,
@@ -6016,11 +6011,6 @@ function recordPageOf(
       surfaceSourceEntityId(context.view, surface) === entityId,
   );
 }
-
-type DueLinks = Pick<
-  SurfaceComponentContext,
-  'surfaces' | 'view' | 'legalEntitySelection'
->;
 
 /** NUMBER-OWN-1: in the list of a type called by its number, a record without
  * one is called, and opened, by the name it had. */
