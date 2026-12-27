@@ -8,7 +8,8 @@ Branch `packet/TICK-ACT-1` from `packet/BATCH-281` 8ff7509bb. Critical by conten
 ## Where this stands
 - **Done:** the block, its runner and its pages; made again from it, with the hand-made page deleted and its tests moved: Pay several bills, Ready to check, Reminders to send, Order from this list, Plan for made parts.
 - **Merged:** BUTTON-ACTS-1 106e1f7c9 (built), SMART-LIST-1 c1122b140 (accepted at 7573d72eb).
-- **Review (REVISE at 7e02a6143, two points on ticked moves):** both answered at 29228d879, see "Answer to the review". Code changed since that review: `surface-runtime.ts`, `tick-actions.ts` (web and canonical), `ticked-button.ts`, `tick-run.ts`, `tick-engine.ts`, and SMART-LIST-1's merge. After 29228d879 only tests, controls and this record.
+- **Review (REVISE at 7e02a6143, two points on ticked moves):** both answered at 29228d879, see "Answer to the review". Code changed since that review: `surface-runtime.ts`, `tick-actions.ts` (web and canonical), `ticked-button.ts`, `tick-run.ts`, `tick-engine.ts`, and SMART-LIST-1's merge. After 29228d879 only `tick-actions.ts` (canonical), at 5d0eb0549, for the points of the short read.
+- **Nothing is left to do in this lane.** The join cures the red below and writes the last text of `staff_member_closed_part`.
 - **Red, not ours:** `customization-two-stage-draft` "size" (red on the base already); `semantic-gateways` "no prohibited capability seam": the word `source` in `semantic-query-gateway.ts` (2119, 2180), there on SMART-LIST-1's own branch as well. It has to be cured before the join.
 
 ## The contract
@@ -63,7 +64,7 @@ Tests: `ticked-moves` (types no code names: 2 entries, 80.00 each side; a warnin
 
 ## Gates
 On PostgreSQL, in this container. On the final code (SMART-LIST-1 merged): ticked-moves 4, ticked-rows 6, open-documents 6 (three rows ticked on page 2 of a source list, 3.00 paid), payment-run 13, board-held-money 1, ready-to-check 14, source-lists 12. On the code of the cure, before that last merge: ticked-rows-clicks 3, step-buttons-clicks 8, made-plan-edges 10, buying-orders 7, -safety 11, document-email-reminders 12, prepared-bills-safety 10, batch-271-joined 2. Before the cure: buying-orders-counting 12, -clicks 1, made-plan 6, -yard 5, -clicks 1, line-prices-buying 6, starter-complete-trades 10, batch-270-joined 6, document-emails 13, document-email-kinds 8, staff-open-kinds 1, prepared-bills 5, monthly-books-clicks 1, owner-clicks-ready-to-check 1.
-Unit: every file ran once before the cure; the 98 files that touch what changed ran on the final code, 1,141 green. Compiler 249 (the time budget alone on an idle machine), integration 486 less the red named above. Typecheck, eslint, prettier, `regen-shared --check`, the list of controls: clean. No full CI run was made.
+Unit: every file ran once before the cure; the 98 files that touch what changed ran on the final code, 1,141 green. Compiler 249 (the time budget alone on an idle machine), integration 486 less the red named above. After the short read: ticked-moves 4, ticked-rows-clicks 3, board-held-money 1, eight unit files 326, ta1-posting-move-unsaid red and restored. Typecheck, eslint, prettier, `regen-shared --check`, the list of controls: clean. No full CI run was made.
 
 ## Test it yourself
 1. Local demo, Customize: "Save a list view", "New list: What must be ordered", press "Draft “What to order”", Approve, Activate now.
