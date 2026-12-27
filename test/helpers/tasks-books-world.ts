@@ -253,6 +253,8 @@ export async function openTasksWorld(
     actor: DemoActor = OWNER,
     /** Money given back names the payment or credit it comes out of. */
     source?: string,
+    /** The company page's own press, opened by a tick of the role. */
+    tick?: 'tick',
   ) => {
     const operationId = `${N}operation.${operation}`;
     return runtime.entry.run(as(actor), async (view) => {
@@ -273,7 +275,9 @@ export async function openTasksWorld(
           confirmationGrant: grant,
           idempotencyKey: randomUUID(),
         },
-        runtime.operationMediation.issueInvocation(view, 'UI'),
+        tick
+          ? runtime.operationMediation.issueTickPress(view, COMPANY)
+          : runtime.operationMediation.issueInvocation(view, 'UI'),
       );
       assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       return review;

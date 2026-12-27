@@ -1129,7 +1129,7 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     const share = { '1400': '-120.00', '6000': '120.00' };
     await w.grant(STAFF, PRIYA);
     await s.test(
-      'TODAY MISSING: the right to book the month is on the office role, and the company page stays closed to it',
+      'the right to book the month opens no company page; the box “May book the month’s due costs” does, and the office books 120.00',
       async () => {
         assert.match(
           await said(w.post('bookkeeping_recognition_run', COMPANY, STAFF)),
@@ -1140,6 +1140,39 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
           /Access denied/u,
         );
         assert.deepEqual(await w.books(), before);
+        // ROLE-SHARED-1.
+        await w.grant(STAFF, {
+          ...PRIYA,
+          ticks: [...PRIYA.ticks, 'prepareMonth'],
+        });
+        const own = await w.visit(w.urlOf('legal_entity', COMPANY), STAFF);
+        assert.match(own.text, /Recognize revenue/u);
+        assert.doesNotMatch(own.text, /Close books through|Reopen books/u);
+        const { summary } = await w.post(
+          'bookkeeping_recognition_run',
+          COMPANY,
+          STAFF,
+          undefined,
+          'tick',
+        );
+        assert.match(summary, /2026-01 \(1 of 12\): 120\.00\./u);
+        assert.deepEqual(changes(before, await w.books()), share);
+        // Taking a run back is not hers.
+        assert.match(
+          await said(
+            w.post(
+              'bookkeeping_recognition_reverse',
+              COMPANY,
+              STAFF,
+              undefined,
+              'tick',
+            ),
+          ),
+          DENIED,
+        );
+        await w.post('bookkeeping_recognition_reverse', COMPANY);
+        assert.deepEqual(await w.books(), before);
+        await w.grant(STAFF, PRIYA);
       },
     );
     const { summary } = await w.post('bookkeeping_recognition_run', COMPANY);
