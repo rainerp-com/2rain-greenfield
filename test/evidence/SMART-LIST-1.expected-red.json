@@ -109,7 +109,7 @@
       "claim": "Who may not read the lines of the bills is not told that work billed in full is still open (silent harm: it is billed twice).",
       "file": "packages/canonical-model/src/ready-source.ts",
       "original": "            readQueryIds: billedBy(revision, button),\n",
-      "replacement": "            readQueryIds: billedBy(revision, button).slice(0, 4),\n",
+      "replacement": "            readQueryIds: billedBy(revision, button).slice(0, 6),\n",
       "test": {
         "files": ["test/postgres/ready-lines.test.ts"]
       },
