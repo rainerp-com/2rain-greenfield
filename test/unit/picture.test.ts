@@ -83,7 +83,7 @@ test('a part, attribute or place outside the lists refuses the whole drawing', (
       faults({ tag, children: ['kept'] }),
       faults({ tag: 'svg', children: [{ tag }] }),
     ]) {
-      assert.equal(found.length, 1, tag);
+      assert.equal(found.length, 1, `a part let through: ${tag}`);
       // A fault names the part, and never a text of the drawing.
       assert.doesNotMatch(found[0]!, /kept/u);
     }
@@ -142,7 +142,7 @@ test('a part, attribute or place outside the lists refuses the whole drawing', (
     assert.equal(
       faults({ tag: 'div', attributes: { [name]: '1' } }).length,
       1,
-      name,
+      `an attribute let through: ${name}`,
     );
   for (const [name, value] of [
     ['transform', 'url(x)'],
@@ -169,7 +169,11 @@ test('a link is a record of the rows; another is left off and the shape stays; l
     'm-1 ',
   ]) {
     const drawn = page({ tag: 'p', record, children: ['open'] });
-    assert.equal(drawn.html, '<p>open</p>', record);
+    assert.equal(
+      drawn.html,
+      '<p>open</p>',
+      `a link nobody was handed: ${record}`,
+    );
     assert.deepEqual([drawn.links, drawn.linksLeftOff], [[], 1]);
   }
   assert.deepEqual(
@@ -211,7 +215,7 @@ test('a style is written anew from numbers, colours and known words; nothing els
     'x'.repeat(401),
     'calc('.repeat(9) + '1' + ')'.repeat(9),
   ])
-    assert.equal(pictureValue(value), null, value);
+    assert.equal(pictureValue(value), null, `a style let through: ${value}`);
   for (const [value, written] of [
     ['#0A7', '#0a7'],
     ['rgb(1 2 3 / 50%)', 'rgb(1 2 3 / 50%)'],

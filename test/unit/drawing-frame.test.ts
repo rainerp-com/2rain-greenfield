@@ -104,7 +104,11 @@ test('only our own page, putting the drawing into its frame, is answered with on
     ['GET', { ...ours, 'sec-fetch-dest': 'document' }],
     ['GET', { 'sec-fetch-dest': 'iframe' }],
   ] as const)
-    assert.equal(asksFromOurFrame(method, headers), false);
+    assert.equal(
+      asksFromOurFrame(method, headers),
+      false,
+      'a drawing for somebody else than our own page',
+    );
 });
 
 test('a value kept from the person is told apart from an empty one, or the drawing is not made', async () => {
@@ -133,9 +137,14 @@ test('a value kept from the person is told apart from an empty one, or the drawi
       ]),
     ),
     hidden,
+    'a value kept from the person was handed on as empty',
   );
   // The state is needed: without it there is no drawing, only the table.
-  assert.equal(rowsFor([record('m-1', {})], without(YARD.state)), 'notShown');
+  assert.equal(
+    rowsFor([record('m-1', {})], without(YARD.state)),
+    'notShown',
+    'drawn without what it needs',
+  );
   assert.equal(
     rowsFor([record('m-1', {}, { withheldFieldIds: ['f:state'] })]),
     'notShown',
@@ -201,6 +210,12 @@ test('a place first, then the reading, then the program with nothing open, and t
     answer.html,
     /<div id="drawing"><a class="on" href="\/\?record=m-1" target="_top" title="Loader" aria-label="Loader"><p>L<\/p><\/a><\/div>/u,
   );
+  // The frame may run nothing, load nothing and send nothing.
+  assert.match(
+    answer.policy,
+    /^default-src 'none'; style-src 'sha256-[^']+'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-top-navigation-by-user-activation$/u,
+    'the frame may do more than show',
+  );
   // The platform's line stands above and below it.
   assert.equal(answer.html.split('<p>The line.</p>').length, 3);
 });
@@ -263,10 +278,11 @@ test('a program that gives what no drawing holds, or not what was read, shows no
     { children: [{ tag: 'p', attributes: { onclick: 'x' } }] },
     '<p>',
   ])
-    assert.deepEqual(await gives({ yard }), {
-      outcome: 'refused',
-      reason: 'wrong',
-    });
+    assert.deepEqual(
+      await gives({ yard }),
+      { outcome: 'refused', reason: 'wrong' },
+      'a picture outside the lists was shown',
+    );
   // A picture, and more of it than one may be: that is said as it is.
   for (const yard of [
     { children: Array.from({ length: 5_001 }, () => 'x') },

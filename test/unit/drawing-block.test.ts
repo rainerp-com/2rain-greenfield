@@ -142,8 +142,9 @@ test('a drawing draws and does nothing else: no use, no other output, no column 
   assert.match(
     problem({
       body: `${source.body}\n// 3f2b8c1e-5d47-4a90-8b11-2c9d0e7f6a55`,
-    })!,
+    }) ?? '',
     /the ID of a record/u,
+    'a record of this company would travel with a copy',
   );
   assert.match(
     problem({ draws: { ...source.draws, today: undefined } })!,

@@ -69,6 +69,30 @@ test('nothing we ship draws: every finished design of the product holds no progr
   }
 });
 
+test('the signed-in server runs no drawing: it is given none until a company’s programs have a process without logins', () => {
+  for (const file of execFileSync('git', ['ls-files', '--', 'apps/api/src'], {
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .filter((one) => one.endsWith('.ts')))
+    if (file !== 'apps/api/src/composition-root.ts')
+      assert.doesNotMatch(
+        readFileSync(file, 'utf8'),
+        /drawingGateway|\bdrawings\b/u,
+        `${file} runs a company's drawings`,
+      );
+  // The demo's own root names it once, for the local demo alone.
+  const root = readFileSync('apps/api/src/composition-root.ts', 'utf8');
+  const at = root.indexOf('drawings: runtime.drawings');
+  assert.ok(at > 0 && at === root.lastIndexOf('drawings: runtime.drawings'));
+  const block = root.lastIndexOf('...(', at);
+  assert.match(
+    root.slice(block, at),
+    /^\.\.\.\(runtime\.identityMode === 'LOCAL_DEMO' && \{/u,
+    'drawings run outside the local demo',
+  );
+});
+
 test('a planted drawing is found, however it stands in the design', () => {
   const block = {
     logicBlockId: 'a-nice-yard',
