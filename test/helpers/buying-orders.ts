@@ -83,3 +83,42 @@ export function ordersInAnyStage(): Json {
     ),
   );
 }
+
+/** PRICE-LIST-ANY-1: the price of one starts from what the supplier asks, else
+ * from the last price paid; the line works its amount out itself. */
+export const SUPPLIER_PRICED = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity(ORDER),
+      value: { kind: 'createOnly', fieldId: field(`${ORDER}_currency`) },
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(`${ORDER}_lines`),
+      fieldId: field(`${ORDER}_lines_unit_rate`),
+      from: `supplierPrices ${relation(`${ORDER}_lines_product`)}`,
+      quantityField: field(`${ORDER}_lines_requested`),
+      whose: relation(`${ORDER}_supplier`),
+      day: 'today',
+      lastPrice: 'yes',
+    },
+  ],
+};
+export const AMOUNT_WORKED_OUT = {
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity: entity(`${ORDER}_lines`),
+  value: {
+    kind: 'derived',
+    fieldId: field(`${ORDER}_lines_amount`),
+    expression: {
+      kind: 'arithmetic',
+      operator: 'multiply',
+      left: { kind: 'field', fieldId: field(`${ORDER}_lines_requested`) },
+      right: { kind: 'field', fieldId: field(`${ORDER}_lines_unit_rate`) },
+    },
+  },
+};

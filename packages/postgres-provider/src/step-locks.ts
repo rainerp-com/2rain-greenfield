@@ -404,6 +404,22 @@ export async function sharedDraftOf(
 }
 
 /**
+ * BATCH-278: the diaries of all things of a list, with the kinds they count
+ * for, in one statement by key: one after the other could cross a hand-over,
+ * which takes its thing and the kind by key as well (0355).
+ */
+export async function lockDiaries(
+  client: PoolClient,
+  things: readonly { readonly entityId: string; readonly recordId: string }[],
+): Promise<void> {
+  if (things.length)
+    await client.query('SELECT platform.lock_records_allocations($1,$2)', [
+      things.map(({ entityId }) => entityId),
+      things.map(({ recordId }) => recordId),
+    ]);
+}
+
+/**
  * Before the rows: the engines' keys, then the booked units' diaries (which
  * Hand over and Return lock before their records), then, for a list that makes
  * a record, its company (`lockCompany`) and the sequences, in the order every
@@ -425,6 +441,11 @@ export async function lockStepKeys(
   drafts: readonly string[] = [],
   /** LOST-UNIT-2: the coverage of the charges a step generates. */
   lockCharges?: () => Promise<unknown>,
+  /** LOST-SAYS-1: the booked units the list ends or brings back: their diaries
+   * come before the company, as a list with followers takes them. */
+  unitsOf?: () => Promise<
+    readonly { readonly entityId: string; readonly recordId: string }[]
+  >,
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -456,15 +477,15 @@ export async function lockStepKeys(
   ].sort();
   await take(turns);
   await lockCharges?.();
-  const booked = steps
-    .filter(({ compiled }) => stepFamily(compiled) === 'booking')
-    .map(({ compiled, reviewed }) => [
-      compiled.targetEntityId,
-      reviewed.targetRecordId,
-    ])
-    .sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
-  for (const owner of booked)
-    await client.query('SELECT platform.lock_record_allocations($1,$2)', owner);
+  await lockDiaries(client, [
+    ...steps
+      .filter(({ compiled }) => stepFamily(compiled) === 'booking')
+      .map(({ compiled, reviewed }) => ({
+        entityId: compiled.targetEntityId,
+        recordId: reviewed.targetRecordId,
+      })),
+    ...((await unitsOf?.()) ?? []),
+  ]);
   if (creates) await lockCompany();
   await take(sequences);
 }
@@ -496,6 +517,9 @@ export async function lockStepRecords(
    * same one order, and no more than the engines take, so two lists for one
    * customer still go on beside each other. */
   named: readonly StepLockRecord[] = [],
+  /** LOST-SAYS-1: `never`: a row that is not held yet and that somebody else
+   * has is not waited for with other rows in hand (55P03: try again). */
+  waits: 'may' | 'never' = 'may',
 ): Promise<void> {
   const at = [scope.tenantId, scope.environmentId] as const;
   const wanted = new Map<string, StepLockRecord>();
@@ -544,7 +568,7 @@ export async function lockStepRecords(
   for (const { entityId, recordId } of ordered.rows)
     await client.query(
       `SELECT 1 FROM ${fulfillmentTable(storage.entities.find((e) => e.entityId === entityId)!)}
-        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR ${shared.has(`${entityId}\u0000${recordId}`) ? 'SHARE' : 'UPDATE'}`,
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR ${shared.has(`${entityId}\u0000${recordId}`) ? 'SHARE' : 'UPDATE'}${waits === 'never' ? ' NOWAIT' : ''}`,
       [...at, recordId],
     );
 }

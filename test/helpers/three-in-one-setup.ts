@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  builderStarter,
   bookableResourceTargets,
   bookingOwnerTargets,
   bookingStatesTargets,
@@ -138,34 +139,36 @@ export const normalized = (authored: Row) =>
 /** Purchases and sales: the shipped starter, step by step. */
 function goodsSteps(): Step[] {
   const live = new Map<string, readonly string[]>();
-  const starter = DISTRIBUTION_STARTER.steps.map((step): Step => ({
-    name: step.name,
-    draft(authored) {
-      const choice = starterChoices(NS, step, starterNames(step), live);
-      assert.ok(choice, step.id);
-      const { document, charge, receipt } = choice;
-      const change = receipt
-        ? draftSettlement(authored, choice.label, receipt)
-        : charge
-          ? draftReceiptPayable(authored, choice.label, {
-              ...charge,
-              prefix: charge.prefix!,
-              product: charge.product!,
-            })
-          : draftLinkedDocument(
-              authored,
-              entity('location'),
-              choice.label,
-              choice.fieldType,
-              document!,
-            );
-      live.set(
-        step.id,
-        createdRecordTypes(NS, change).map((one) => one.entityId),
-      );
-      return change;
-    },
-  }));
+  const starter = builderStarter(DISTRIBUTION_STARTER).steps.map(
+    (step): Step => ({
+      name: step.name,
+      draft(authored) {
+        const choice = starterChoices(NS, step, starterNames(step), live);
+        assert.ok(choice, step.id);
+        const { document, charge, receipt } = choice;
+        const change = receipt
+          ? draftSettlement(authored, choice.label, receipt)
+          : charge
+            ? draftReceiptPayable(authored, choice.label, {
+                ...charge,
+                prefix: charge.prefix!,
+                product: charge.product!,
+              })
+            : draftLinkedDocument(
+                authored,
+                entity('location'),
+                choice.label,
+                choice.fieldType,
+                document!,
+              );
+        live.set(
+          step.id,
+          createdRecordTypes(NS, change).map((one) => one.entityId),
+        );
+        return change;
+      },
+    }),
+  );
   return [
     ...starter,
     {

@@ -89,23 +89,27 @@ test('ledger refusals are said in plain words', () => {
 
 test('a run review names each unfinished run of the month and how to finish it', () => {
   assert.equal(
-    shownUnfinished('2026-09', [
-      {
-        runId: 'r1',
-        confirmedAt: '2026-10-02 09:15 UTC',
-        byViewer: true,
-        count: 1,
-        assetNumbers: [3],
-      },
-      {
-        runId: 'r2',
-        confirmedAt: '2026-10-03 10:00 UTC',
-        byViewer: false,
-        count: 2,
-        assetNumbers: [4, null],
-      },
-    ]),
-    'A run of 2026-09 confirmed 2026-10-02 09:15 UTC by you left 1 asset not posted (#3); confirming this review posts them. A run of 2026-09 confirmed 2026-10-03 10:00 UTC by another person left 2 assets not posted (#4, unnumbered); confirming this review posts them.',
+    shownUnfinished(
+      '2026-09',
+      [
+        {
+          runId: 'r1',
+          confirmedAt: '2026-10-02 09:15 UTC',
+          byViewer: true,
+          count: 1,
+          assetNumbers: [3],
+        },
+        {
+          runId: 'r2',
+          confirmedAt: '2026-10-03 10:00 UTC',
+          byViewer: false,
+          count: 2,
+          assetNumbers: [4, null],
+        },
+      ],
+      'America/Toronto',
+    ),
+    'A run of 2026-09 confirmed 2 October 2026, 05:15 by you left 1 asset not posted (#3); confirming this review posts them. A run of 2026-09 confirmed 3 October 2026, 06:00 by another person left 2 assets not posted (#4, unnumbered); confirming this review posts them.',
   );
   assert.equal(shownUnfinished('2026-09', []), null);
   assert.equal(shownUnfinished('2026-09', undefined), null);

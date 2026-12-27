@@ -57,7 +57,7 @@ test(
           const { html } = await page({ type: VISITS });
           const [row] = pickRows(html);
           assert.deepEqual(row?.slice(0, 4), ['YARD', '1', 'S-1', 'Visit 9']);
-          assert.match(row[6]!, /^Booked from \d{4}-/u);
+          assert.match(row[6]!, /^Booked from \d{1,2} \w+ \d{4}, \d\d:\d\d$/u);
           await visit.handOver();
           assert.deepEqual(pickRows((await page({ type: VISITS })).html), []);
         },

@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "LOST-SAYS-1",
+  "entries": [
+    {
+      "name": "ls1-the-diary-before-the-unit",
+      "claim": "Bookings: an undo takes the diary of its unit before a row of it, so a later booking that is cancelled at that moment is not ended.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          return [...booked.map(({ unit }) => unit), ...undone.units];\n",
+      "replacement": "          return [...booked.map(({ unit }) => unit)];\n",
+      "test": {
+        "files": ["test/postgres/lost-says-locks.test.ts"],
+        "namePattern": "^(?:an undo takes the diary of the unit before the unit: beside a later booking that is cancelled nobody is ended)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says-locks.test.ts",
+          "name": "an undo takes the diary of the unit before the unit: beside a later booking that is cancelled nobody is ended",
+          "expected": "done \\|"
+        }
+      ]
+    },
+    {
+      "name": "ls1-charged-drafts-first",
+      "claim": "Money: a report takes the open draft that its charges stand on before the rows of the hire, as Issue does.",
+      "file": "packages/postgres-provider/src/step-charges-lock.ts",
+      "original": "    for (const { plan, draft } of rows)\n",
+      "replacement": "    for (const { plan, draft } of rows.slice(rows.length))\n",
+      "test": {
+        "files": ["test/postgres/lost-says-locks.test.ts"],
+        "namePattern": "^(?:report beside issue on one hire: nobody is ended, and each is done once)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says-locks.test.ts",
+          "name": "report beside issue on one hire: nobody is ended, and each is done once",
+          "expected": "\"passing\":\"busy\""
+        }
+      ]
+    },
+    {
+      "name": "ls1-charges-before-diaries",
+      "claim": "Bookings: a list with followers takes the coverage of the charges before the first diary, as every other list.",
+      "file": "packages/postgres-provider/src/record-follows-host.ts",
+      "original": "    await lockCharges?.();\n    await lockDiaries(client, [\n      ...listed\n        .filter(({ compiled }) => stepFamily(compiled) === 'booking')\n        .map(({ compiled, reviewed }) => ({\n          entityId: compiled.targetEntityId,\n          recordId: reviewed.targetRecordId,\n        })),\n      ...made,\n      ...((await unitsOf?.()) ?? []),\n    ]);\n",
+      "replacement": "    await lockDiaries(client, [\n      ...listed\n        .filter(({ compiled }) => stepFamily(compiled) === 'booking')\n        .map(({ compiled, reviewed }) => ({\n          entityId: compiled.targetEntityId,\n          recordId: reviewed.targetRecordId,\n        })),\n      ...made,\n      ...((await unitsOf?.()) ?? []),\n    ]);\n    await lockCharges?.();\n",
+      "test": {
+        "files": ["test/postgres/lost-says-locks.test.ts"],
+        "namePattern": "^(?:a list with followers and one without take the charges before the diaries: at once, and nobody is ended)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says-locks.test.ts",
+          "name": "a list with followers and one without take the charges before the diaries: at once, and nobody is ended",
+          "expected": "deadlock"
+        }
+      ]
+    },
+    {
+      "name": "ls1-stored-notes-for-their-readers",
+      "claim": "Permissions: a note that was stored is told again only to who may read what it is about today.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      if (company && (await this.#mayReadType(view, type, company)))\n        readable.add(type);\n    return {\n      ...found,",
+      "replacement": "      if (company)\n        readable.add(type);\n    return {\n      ...found,",
+      "test": {
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:who may not read invoices any more reads the plain words of a press sent again, without its number and amount)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "who may not read invoices any more reads the plain words of a press sent again, without its number and amount",
+          "expected": "More is billed than the time costs"
+        }
+      ]
+    },
+    {
+      "name": "ls1-the-unit-before-the-company",
+      "claim": "Bookings: a list that makes a record takes the diary of its unit before the company, as a list with followers does.",
+      "file": "packages/postgres-provider/src/step-locks.ts",
+      "original": "    ...((await unitsOf?.()) ?? []),\n  ]);\n  if (creates) await lockCompany();\n",
+      "replacement": "  ]);\n  if (creates) await lockCompany();\n  await lockDiaries(client, (await unitsOf?.()) ?? []);\n",
+      "test": {
+        "files": ["test/postgres/lost-says-locks.test.ts"],
+        "namePattern": "^(?:a list that makes a record takes the diary of its unit before the company, as one with followers does: at once, and nobody is ended)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says-locks.test.ts",
+          "name": "a list that makes a record takes the diary of its unit before the company, as one with followers does: at once, and nobody is ended",
+          "expected": "40P01"
+        }
+      ]
+    },
+    {
+      "name": "ls1-an-undo-leaves-no-machine-out",
+      "claim": "Bookings: an undo that would put a job back without its machine is refused, so nobody else can free that machine meanwhile.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "  const [step] = endsBooking\n    ? []\n",
+      "replacement": "  const [step] = endsBooking || steps.length\n    ? []\n",
+      "test": {
+        "files": ["test/postgres/lost-says.test.ts"],
+        "namePattern": "^(?:an undo that would leave a machine out of its job is refused before the yes, with what to do by hand)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says.test.ts",
+          "name": "an undo that would leave a machine out of its job is refused before the yes, with what to do by hand",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ls1-a-step-gone-since-counts",
+      "claim": "Bookings: a step that moved a machine and was taken off the list since stops the undo, so no machine is left free without a word.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "        outcome !== 'started' &&\n",
+      "replacement": "        outcome === 'started' &&\n",
+      "test": {
+        "files": ["test/postgres/lost-says.test.ts"],
+        "namePattern": "^(?:a step that moved a machine and was taken off the list since the press stops the undo, and nothing is made void)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says.test.ts",
+          "name": "a step that moved a machine and was taken off the list since the press stops the undo, and nothing is made void",
+          "expected": "is made void, dated today"
+        }
+      ]
+    },
+    {
+      "name": "ls1-a-loss-can-always-be-taken-back",
+      "claim": "Bookings: a loss whose press also moved a linked record can be taken back, for nobody can do that by hand.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "  const [step] = endsBooking\n    ? []\n",
+      "replacement": "  const [step] = endsBooking && !steps.length\n    ? []\n",
+      "test": {
+        "files": ["test/postgres/lost-says.test.ts"],
+        "namePattern": "^(?:a loss whose press also called off a visit is taken back, and the visit that stays is named before the yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says.test.ts",
+          "name": "a loss whose press also called off a visit is taken back, and the visit that stays is named before the yes",
+          "expected": "is not taken back in one press"
+        }
+      ]
+    },
+    {
+      "name": "ls1-a-step-gone-stops-no-loss",
+      "claim": "Bookings: a loss can be taken back also where the owner took the step that moved a linked record off the list since.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "        !(endsBooking && MOVES.has(outcome)),\n",
+      "replacement": "        !(endsBooking && !steps.length),\n",
+      "test": {
+        "files": ["test/postgres/lost-says.test.ts"],
+        "namePattern": "^(?:a loss is taken back also where the step that called off its visit was taken off the list since, and the visit is named all the same)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-says.test.ts",
+          "name": "a loss is taken back also where the step that called off its visit was taken off the list since, and the visit is named all the same",
+          "expected": "changed in Customize"
+        }
+      ]
+    }
+  ]
+}

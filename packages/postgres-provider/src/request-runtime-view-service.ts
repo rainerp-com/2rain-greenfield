@@ -179,6 +179,10 @@ import {
   printsLinkedRecords,
 } from '../../canonical-model/src/linked-paper.js';
 import {
+  LINKED_NAME_SURFACE_READER,
+  printsLinkedNames,
+} from '../../canonical-model/src/linked-names.js';
+import {
   DocumentsProjectionSchema,
   WorkflowProjectionSchema,
 } from '../../canonical-model/src/schemas.js';
@@ -1187,6 +1191,10 @@ function definitionFromSnapshotRows(
       (parsed.data.templates?.revisions.some(printsLinkedRecords) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           LINKED_PAPER_SURFACE_READER) ||
+      // PAPER-NAMES-1: and fields of linked records.
+      (parsed.data.templates?.revisions.some(printsLinkedNames) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          LINKED_NAME_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',

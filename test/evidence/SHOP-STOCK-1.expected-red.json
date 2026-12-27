@@ -279,8 +279,8 @@
       "name": "ss1-unit-out-still-listed",
       "claim": "A unit that is out is not to be taken again. The mutant lists it.",
       "file": "packages/postgres-provider/src/pick-list-read.ts",
-      "original": "if (booking.state === 'inUse' || !unitType || !link) continue;",
-      "replacement": "if (!unitType || !link) continue;",
+      "original": "            booking.state !== 'inUse' &&",
+      "replacement": "            (booking.state as string) !== 'none' &&",
       "test": {
         "files": ["test/postgres/shop-stock-pick-units.test.ts"]
       },

@@ -84,7 +84,12 @@ test('a ready form writes the same kinds in the worker and in SQL, and never a p
   );
   assert.deepEqual(
     [...body.split('ELSE')[0]!.matchAll(/WHEN '(\w+)'/gu)].map((m) => m[1]),
-    ['guardMove', 'addDocumentField', 'addBookingSlotTasks'],
+    [
+      'guardMove',
+      'addDocumentField',
+      'addBookingSlotTasks',
+      'declareStockCosts',
+    ],
     'SQL asks for the shape of another kind',
   );
   const member = (kind: string, more: object = {}) =>
@@ -100,6 +105,12 @@ test('a ready form writes the same kinds in the worker and in SQL, and never a p
     member('declarePreparedBills', { prepare: 'whenDue' }),
     false,
     'drafts that prepare themselves are taken',
+  );
+  assert.equal(member('declareStockCosts'), true);
+  assert.equal(
+    member('declareStockCosts', { billPrice: true }),
+    false,
+    'a bill at another price is taken',
   );
   assert.equal(member('guardMove', { requires: { kind: 'signed' } }), true);
   assert.equal(member('guardMove', { requires: { kind: 'linkedIn' } }), false);
@@ -201,6 +212,7 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     'asks',
     'placeChanges',
     'losses',
+    'byKind',
   ])
     assert.equal(
       waits(

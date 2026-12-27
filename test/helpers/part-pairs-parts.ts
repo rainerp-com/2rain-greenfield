@@ -594,6 +594,17 @@ part(
   },
 );
 part(
+  'link.changes',
+  'The customer of a job may be changed later',
+  'declareLinkLater',
+  {
+    kind: 'declareLinkLater',
+    entity: entity(JOB),
+    links: [relation(`${JOB}_customer`)],
+    change: 'yes',
+  },
+);
+part(
   'rule.clocksStopped',
   'A job finishes when nobody is clocked in',
   'guardMove',
@@ -2727,6 +2738,35 @@ part(
       entity: entity(JOB),
       fieldId: field(`${JOB}_rate`),
       from: `${relation(`${JOB}_unit`)} ${field(`${UNIT}_usual_rate`)}`,
+    },
+  ]),
+);
+
+// LINK-START-1: a job's supervisor, a link that is only a name.
+part(
+  'record.links',
+  'A supervisor of a job starts as the one of its unit',
+  ['addLink', 'declareStartingValue'],
+  set([
+    {
+      kind: 'addLink',
+      entity: entity(UNIT),
+      target: entity('party'),
+      label: 'Supervisor',
+      required: false,
+    },
+    {
+      kind: 'addLink',
+      entity: entity(JOB),
+      target: entity('party'),
+      label: 'Supervisor',
+      required: false,
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(JOB),
+      fieldId: relation(`${JOB}_supervisor`),
+      from: `${relation(`${JOB}_unit`)} ${relation(`${UNIT}_supervisor`)}`,
     },
   ]),
 );

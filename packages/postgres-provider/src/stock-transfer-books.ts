@@ -98,7 +98,7 @@ export function transferRefusal(error: unknown): unknown {
     error.code !== 'INVENTORY_PERIOD_CLOSED'
   )
     return error;
-  const through = error.details.closedThrough?.slice(0, 10);
+  const through = error.details.closedThroughWords;
   return new InventoryPostingError(
     'INVENTORY_STOCK_ACCOUNTING_REFUSED',
     `Stock is closed${through ? ` through ${through}` : ' for this day'}, and this transfer is dated before that. ${NOTHING} Set its date and time to an open day, or reopen the stock period.`,

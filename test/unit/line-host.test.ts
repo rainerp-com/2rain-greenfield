@@ -8,10 +8,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
+import { LINK_LATER_OPERATION_READER } from '../../packages/canonical-model/src/link-later.js';
 import {
   FINISHED_PIECE_OPERATION_READER,
   OPENING_CONFIRM_OPERATION_READER,
 } from '../../packages/canonical-model/src/opened-record-schema.js';
+import { START_PLACES_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
@@ -26,11 +28,13 @@ import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/l
 import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
+import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/linked-names.js';
 import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
 import {
   HELD_PRICE_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
+import { BILL_PRICE_OPERATION_READER } from '../../packages/canonical-model/src/stock-cost.js';
 import {
   RECORD_FOLLOWER_OPERATION_READER,
   RECORDS_APART_OPERATION_READER,
@@ -46,6 +50,7 @@ import {
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import {
+  BOOKING_KIND_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
@@ -89,6 +94,7 @@ import {
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
   MARKED_UP_OPERATION_READER,
+  PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
 } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { STAYS_FINISHED_OPERATION_READER } from '../../packages/canonical-model/src/record-stays.js';
@@ -361,6 +367,16 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,
+    // BILL-PRICE-1, in the family of operations.
+    BILL_PRICE_OPERATION_READER,
+    // PAPER-NAMES-1.
+    LINKED_NAME_SURFACE_READER,
+    // PRICE-LIST-ANY-1, in the family of operations.
+    PRICED_START_OPERATION_READER,
+    START_PLACES_OPERATION_READER,
+    BOOKING_KIND_OPERATION_READER,
+    // LINK-SET-LATER S3, in the family of operations.
+    LINK_LATER_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

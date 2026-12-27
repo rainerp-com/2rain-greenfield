@@ -54,6 +54,7 @@ export const BLOCKS = {
       'guardMove',
       'declareKeptWhile',
       'declareKeptLinks',
+      'declareLinkLater',
     ],
     engines: [],
   },

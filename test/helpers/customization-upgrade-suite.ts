@@ -8,6 +8,7 @@ import {
   openComposedApplicationRuntime,
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
+import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import {
   narrowAcknowledgementToDeclared,
   readUnboundPermissionAcknowledgementFor,
@@ -486,6 +487,14 @@ export async function assertCycleRejected(
         true,
         'verified rollback survives unreadable replay metadata',
       );
+      const page = await renderCustomizeScreen(
+        service.service,
+        '/?customize',
+        null,
+      );
+      assert.match(page.html, /customization history is unavailable/u);
+      assert.match(page.html, /Roll back the latest change/u);
+      assert.match(page.html, /data-starter-unreadable/u);
       const rolled = await service.service.rollback(
         status.activeReleaseId,
         String(status.activeFence),

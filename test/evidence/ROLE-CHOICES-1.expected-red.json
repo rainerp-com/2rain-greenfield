@@ -81,7 +81,7 @@
     },
     {
       "name": "role-choices-wait-in-sql",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "claim": "The database refuses a role with ticks until its own yes is recorded: were it not asked, the boxes would be open in the real sign-in before their review.",
       "original": "('roleChoices',jsonb_path_exists(change,'$.role.choices'))",
       "replacement": "('roleChoices',false)",
@@ -332,10 +332,10 @@
     },
     {
       "name": "role-choices-paper-asks-every-source",
-      "file": "db/migrations/0301_role_choices.sql",
+      "file": "db/migrations/0349_paper_names.sql",
       "claim": "A signed paper, its name and its signer are given only to who may read every record type it was made from: were it not asked, \"Opens files\" would show the prices in a contract.",
-      "original": "  SELECT source IS NULL OR coalesce((\n",
-      "replacement": "  SELECT true OR coalesce((\n",
+      "original": "  SELECT source IS NULL OR (coalesce((\n",
+      "replacement": "  SELECT true OR (coalesce((\n",
       "test": {
         "files": ["test/postgres/role-choices-files.test.ts"],
         "namePattern": "the ticks for files open"

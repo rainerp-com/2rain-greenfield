@@ -7,6 +7,7 @@ import {
   type MadeTotal,
   type MadeTotalPlan,
 } from './made-totals-read.js';
+import { companyDayWords } from '../../runtime/src/company-time.js';
 import type {
   CompiledMadeSource,
   UnreadTotal,
@@ -17,19 +18,35 @@ import {
 } from '../../canonical-model/src/role-reads.js';
 import {
   pricedValues,
+  LEFT_EMPTY_INPUT,
+  mayBeLeftEmpty,
+  suggestedStarts,
+  startingEvidence,
   startingValueFields,
   startingValues,
   type CompiledStartingValue,
+  type StartingPrices,
   type StartingCurrency,
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
   inAnotherCurrency,
   namesOf,
   notTypedOver,
+  chosenByPerson,
+  couldNotFollow,
+  LEFT_EMPTY,
+  ONLY_SUGGESTED,
+  nothingInPlaces,
   sameStartingValue,
+  samePlaceValue,
+  saysChosen,
+  saysStays,
+  type PlaceAnswer,
+  type PlaceRefusal,
   saysSince,
   sinceThen,
   startingValueOf,
+  staysFilled,
   StartingValueRefusal,
   TYPED_ONLY,
   typedOver,
@@ -178,6 +195,14 @@ import {
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
+import {
+  findStartingPrice,
+  mustBeFilled,
+  rankedPriceSql,
+  startingPriceOf,
+  type StartingFound,
+} from './starting-prices.js';
+import { baseUnitOf, lastPaidPrice } from './last-paid-price.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
@@ -328,6 +353,7 @@ import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
   insideRecordWrite,
+  rehearsingRecordWrite,
   rehearsedForApproval,
   actionLineOwner,
   letActionTakeNumber,
@@ -488,6 +514,12 @@ import {
   LINE_COST_OTHER_RECORD,
   newLineCostFor,
 } from './line-cost-for.js';
+import {
+  activeLinkChange,
+  followingLinkChange,
+  PAPERS_ENDED,
+} from './link-change.js';
+import { linkRestsNow } from './link-rests.js';
 import { ownClockOuts } from './record-finish.js';
 import {
   asRuntime,
@@ -501,8 +533,13 @@ import {
   throughRefusal,
 } from './credit-limit-fact.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
+import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
 import { countsOthersRecords, creditLimitRules } from './credit-exposure.js';
-import { requireAgreedWithinLimit } from './credit-limit-kept.js';
+import {
+  requireAgreedWithinLimit,
+  countedWork,
+  requireCountedWithinLimit,
+} from './credit-limit-kept.js';
 import {
   CREDIT_AMOUNTS,
   FIGURES_SEEN,
@@ -593,6 +630,7 @@ import type {
   SemanticOperationExecutionRequest,
   OwnedRecordsRequest,
   SemanticOperationExecutor,
+  SuggestedLink,
   SemanticOperationNonAcceptedRequest,
   SemanticOperationParentGuard,
   SemanticOperationResultEnvelope,
@@ -743,13 +781,17 @@ import {
   stillHeldBy,
 } from '../../canonical-model/src/linked-step.js';
 import { documentSendOf } from '../../runtime/src/document-send-operations.js';
-import { carryFault } from '../../runtime/src/operation-fault.js';
+import {
+  carryFault,
+  passingCauseOf,
+} from '../../runtime/src/operation-fault.js';
 import { actionKind, stepRequestId } from '../../runtime/src/step-actions.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import {
   bookedByList,
   planTakeBack,
   pressedBefore,
+  carriedOut,
   pressStep,
   keysOfTakeBack,
   takeBackPlan,
@@ -848,6 +890,40 @@ interface MutationInput {
     target: string | null;
     targetReadable?: boolean;
   }>;
+  /**
+   * LINK-START-1: the links of a saved record that start from a linked record
+   * and are filled, or follow it, in this write. Set only by
+   * `resolveStartingValues`; never parsed from a caller.
+   */
+  startedLinks?: Readonly<Record<string, StartedLink>>;
+  /** LINK-START-1: the link a person has just changed on this record. */
+  relinked?: string;
+  /** LINK-START-1: what a person left empty on purpose on the form of a new
+   * record: blank means "fill it in", this means "none". */
+  leftEmpty?: readonly string[];
+}
+
+interface StartedLink {
+  readonly column: string;
+  readonly target: string | null;
+  readonly before: string | null;
+}
+
+/** LINK-START-1: whether the writer may read this record, and these fields of
+ * it, as a page of it would show them to them. */
+interface StartReads {
+  readonly may: (
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    read: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly fieldIds: readonly string[];
+      readonly company: string | null;
+    },
+  ) => Promise<boolean>;
+  /** The linked records read so far in this press, by type and ID. */
+  readonly records: Map<string, QueryResultRow | null>;
 }
 
 interface MutationPreparation {
@@ -1015,7 +1091,14 @@ export interface RaisedCreateLines {
    * while waiting for another, and the key lives exactly as long as the
    * create's transaction.
    */
-  readonly serialize?: ((client: PoolClient) => Promise<void>) | undefined;
+  readonly serialize?:
+    | ((
+        client: PoolClient,
+        /** BATCH-278: the company it is made in, before the row it is made
+         * from, as a list of steps takes the two. */
+        lockCompany: (company: string) => Promise<unknown>,
+      ) => Promise<void>)
+    | undefined;
 }
 
 export class PostgresModuleRuntimeInterpreter
@@ -1547,8 +1630,9 @@ export class PostgresModuleRuntimeInterpreter
     context: TrustedRequestContext,
     attemptId: string,
     work: () => Promise<T>,
+    patient = false,
   ): Promise<T> {
-    return rehearseConfirmedSteps(this.pool, context, attemptId, work);
+    return rehearseConfirmedSteps(this.pool, context, attemptId, work, patient);
   }
 
   /** STEPS-1: one engine action of the list, under a request of its own. */
@@ -1664,6 +1748,37 @@ export class PostgresModuleRuntimeInterpreter
       if (answer.takes) letActionTakeNumber(line, answer.takes);
     }
     return answer;
+  }
+  /** LOST-SAYS-1: `carriedOut`, read in the list's own transaction. */
+  async carriedOut(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['carriedOut']>
+    >[0],
+  ): ReturnType<NonNullable<SemanticOperationExecutor['carriedOut']>> {
+    const { press, recordId, steps, view } = request;
+    return this.#pressRead(request, async (read) => {
+      if (!(await pressedBefore(read, press))) return null;
+      const entityId = this.#pressedType(view, press.operationId);
+      const company =
+        (
+          await read.under(() =>
+            readActionTarget(
+              read.client,
+              read.storage,
+              { stepId: press.operationId, targetEntityId: entityId },
+              recordId,
+            ),
+          )
+        )?.company ?? null;
+      const found = await carriedOut(
+        read,
+        press,
+        steps,
+        { entityId, recordId },
+        company,
+      );
+      return found && { ...found, company };
+    });
   }
   async takeBackPlan(
     request: Parameters<
@@ -2141,6 +2256,66 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
+  /**
+   * LINK-START-1: each place a value starts from is read by the writer's own
+   * right: the record type and its company as a get of the record is, the
+   * fields as the page withholds them, and whose record it is.
+   */
+  #startReads(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+  ): StartReads {
+    // One press asks once per type, field and company, and reads a linked
+    // record once, whatever number of lines it makes.
+    const rights = new Map<string, Promise<readonly OwnRecordsPlan[] | null>>();
+    const may: StartReads['may'] = async (
+      client,
+      storage,
+      { entityId, recordId, fieldIds, company },
+    ) => {
+      if (this.#documentNumbers === 'verificationSentinel') return true;
+      const { view, context } = request;
+      const companies = company === null ? [] : [company];
+      const key = JSON.stringify([entityId, fieldIds, company]);
+      const decided = rights.get(key);
+      const asked =
+        decided ??
+        this.#decideOnWrite(client, context, async () => {
+          if (
+            !this.#validationReadPolicy ||
+            !(await this.#authorizeLinkTargetRead(
+              { view, policyVersion: null },
+              company,
+              entityId,
+            ))
+          )
+            return null;
+          const policy = await this.#validationReadPolicy(
+            view.release.releaseId,
+          );
+          const hidden = await fieldsWithheldFrom(
+            policy,
+            view,
+            fieldIds,
+            undefined,
+            companies,
+          );
+          if (fieldIds.some((id) => hidden.has(id))) return null;
+          return hasOwnRecords(view)
+            ? ((await ownRecordsFor(policy, view, companies)).get(entityId) ??
+                [])
+            : [];
+        });
+      rights.set(key, asked);
+      const own = await asked;
+      return (
+        own !== null &&
+        (own.length === 0 ||
+          (await isOwnRecord(client, storage, recordId, own)))
+      );
+    };
+    return { may, records: new Map() };
+  }
+
   #quantityGrant(
     context: SemanticOperationExecutionRequest['context'],
     view: SemanticOperationExecutionRequest['view'],
@@ -2195,6 +2370,67 @@ export class PostgresModuleRuntimeInterpreter
     };
     return (client, queryId, company) =>
       this.#decideOnWrite(client, context, () => decide(queryId, company));
+  }
+
+  /** LINK-START-1: read in the places the owner named, by this person's own
+   * right, in the company of the new record. Nothing is written. */
+  async suggestLinks({
+    definition,
+    relations,
+    company,
+    ...request
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['suggestLinks']>
+  >[0]): Promise<readonly SuggestedLink[]> {
+    // What is no ID suggests nothing; the save that follows refuses it.
+    const links = Object.fromEntries(
+      Object.entries(relations).filter(([, id]) => uuidPattern.test(id)),
+    );
+    if (company !== null && !uuidPattern.test(company)) return [];
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const entity = requiredEntity(
+          storage,
+          definition.effect.entity.targetId,
+        );
+        const contract = definition.inputContract?.systemInput;
+        const input: MutationInput = {
+          recordId: randomUUID(),
+          expectedRevision: null,
+          patch: {},
+          relations: links,
+          systemInput:
+            contract && company !== null ? { contract, value: company } : null,
+        };
+        const reads = this.#startReads(request);
+        return withModuleRuntimeRole(client, async () => {
+          const found: SuggestedLink[] = [];
+          for (const rule of suggestedStarts(definition.inputContract)) {
+            if (relations[rule.fieldId]) continue;
+            const { value, basis } = await readPlaces(
+              client,
+              storage,
+              entity,
+              rule,
+              input,
+              links,
+              0,
+              reads,
+            );
+            if (typeof value === 'string' && basis !== null)
+              found.push({
+                relationId: rule.fieldId,
+                recordId: value,
+                from: basis,
+              });
+          }
+          return found;
+        });
+      },
+    );
   }
 
   async previewLineFill(request: LineFillRequest): Promise<LineFillPreview> {
@@ -2443,6 +2679,7 @@ export class PostgresModuleRuntimeInterpreter
             );
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
           const generated: string[] = [];
+          const startReads = this.#startReads({ view, context });
           for (const row of preview.rows) {
             const id = randomUUID();
             const seed = parseMutationInput(
@@ -2480,6 +2717,10 @@ export class PostgresModuleRuntimeInterpreter
                 request.create,
                 view,
                 numbered,
+                {
+                  verifying: this.#documentNumbers === 'verificationSentinel',
+                  reads: startReads,
+                },
               ),
             );
             await lockTotalledParents(
@@ -2512,7 +2753,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               scope.storage,
               line,
-              prepared.input,
+              expandedInput(line, prepared.input),
               request.parentGuards,
               view.projections.operation.payload,
               this.#documentNumbers,
@@ -2805,70 +3046,53 @@ export class PostgresModuleRuntimeInterpreter
             )
           : null);
       const also: StepLockRecord[] = [];
+      const shared: StepLockRecord[] = [];
+      const chargedDrafts: StepLockRecord[] = [];
+      const undone =
+        own && definition
+          ? await this.#keysOfTakeBack(
+              client,
+              {
+                view,
+                context,
+                definition:
+                  definition as SemanticOperationExecutionRequest['definition'],
+              },
+              press.steps,
+              own.recordId,
+              company,
+            )
+          : null;
       await lockFollows(
         scope,
         {
           ...press,
           company,
           ...(booked ? { booked } : {}),
-          customers: own
-            ? (
-                await this.#keysOfTakeBack(
-                  client,
-                  {
-                    view,
-                    context,
-                    definition:
-                      definition as SemanticOperationExecutionRequest['definition'],
-                  },
-                  press.steps,
-                  own.recordId,
-                  company,
-                )
-              ).customers
-            : [],
+          customers: undone?.customers ?? [],
         },
         (id) => lockActiveCompany(client, storage, id),
         // SEVERAL-UNITS-1: what the removal of a line takes by itself comes
         // before its row here too, as in Generate and a booking; the draft it
         // comes off is taken after the company, as by whoever types a line.
         async () => {
-          const none = () => Promise.resolve();
-          // LOST-UNIT-2: what a list that ends a booking or generates charges
-          // takes before its rows, here too.
-          if (own && company && press.steps.length) {
-            also.push(
-              ...(await lockStepCharges(
-                client,
-                storage,
-                view,
-                context,
-                company,
-                press.steps,
-              )),
-            );
-            const booked = (
-              await this.#bookedByList(
-                client,
-                {
-                  view,
-                  context,
-                  definition:
-                    definition as SemanticOperationExecutionRequest['definition'],
-                },
-                press.steps,
-                own.recordId,
-              )
-            ).of
-              .map(({ unit }) => unit)
-              .sort((a, b) => (a.recordId < b.recordId ? -1 : 1));
-            for (const unit of booked)
-              await client.query(
-                'SELECT platform.lock_record_allocations($1,$2)',
-                [unit.entityId, unit.recordId],
+          // LOST-SAYS-1: the open drafts of the list, first of all rows.
+          const none = async () => {
+            if (company && press.steps.length)
+              shared.push(
+                ...(
+                  await lockOpenDrafts(
+                    client,
+                    storage,
+                    view,
+                    context,
+                    company,
+                    press.steps.filter(({ compiled }) => !compiled.madeBy),
+                    chargedDrafts,
+                  )
+                ).filter(({ entityId }) => !entityId.endsWith(':entity.item')),
               );
-            also.push(...booked);
-          }
+          };
           if (!own || definition?.effect.kind !== 'archiveRecordEffect')
             return none;
           const { surface, operation } = view.projections;
@@ -2889,6 +3113,42 @@ export class PostgresModuleRuntimeInterpreter
           return holdDrafts;
         },
         also,
+        // LOST-SAYS-1: the coverage of the charges before the first diary, as
+        // a list without followers takes it (`lockStepKeys`).
+        async () => {
+          if (own && company && press.steps.length) {
+            const { records, drafts } = await lockStepCharges(
+              client,
+              storage,
+              view,
+              context,
+              company,
+              [...press.steps, ...(undone?.charges ?? [])],
+            );
+            also.push(...records);
+            chargedDrafts.push(...drafts);
+          }
+        },
+        shared,
+        // LOST-UNIT-2: the diaries of a list that ends a booking, here too.
+        async () => {
+          if (!own || !company || !press.steps.length) return [];
+          const booked = (
+            await this.#bookedByList(
+              client,
+              {
+                view,
+                context,
+                definition:
+                  definition as SemanticOperationExecutionRequest['definition'],
+              },
+              press.steps,
+              own.recordId,
+            )
+          ).of.map(({ unit }) => unit);
+          also.push(...booked, ...(undone?.records ?? []));
+          return [...booked, ...(undone?.units ?? [])];
+        },
       );
       return 'new';
     });
@@ -3891,6 +4151,7 @@ export class PostgresModuleRuntimeInterpreter
       null,
       this.#quantityGrant(request.context, request.view, policyVersion),
     );
+    const startReads = this.#startReads(request);
     const args = [
       request.view.release.releaseId,
       request.view.pointer.fence,
@@ -4235,7 +4496,9 @@ export class PostgresModuleRuntimeInterpreter
                     request.context.principalId,
                     surfacePayload,
                     authorizeOverride,
+                    verifier,
                     fill,
+                    startReads,
                   ),
                 );
                 await lockTotalledParents(
@@ -4243,7 +4506,8 @@ export class PostgresModuleRuntimeInterpreter
                   currentStorage,
                   currentEntity,
                   request.definition,
-                  entered,
+                  // LINK-START-1: a link that was filled in counts too.
+                  { ...entered, relations: derived.input.relations },
                 );
                 const input = derived.input;
                 const preparation = await prepareMutation(
@@ -4359,6 +4623,15 @@ export class PostgresModuleRuntimeInterpreter
                         verifier,
                         this.#boundWriteInvariants(currentStorage),
                         fill,
+                        startReads,
+                        (edit, started) =>
+                          this.#decideOnWrite(client, request.context, () =>
+                            this.#authorizeValidationReads(
+                              { ...request, definition: edit },
+                              started,
+                              started.editCompany ?? null,
+                            ),
+                          ),
                       )
                     : null;
                 if (refilled) mutationResult = await readBackNow();
@@ -4512,6 +4785,9 @@ export class PostgresModuleRuntimeInterpreter
                         request.context.principalId,
                         surfacePayload,
                         authorizeOverride,
+                        verifier,
+                        undefined,
+                        startReads,
                       ),
                     );
                     const derivedSeed = await prepareMutation(
@@ -4536,7 +4812,7 @@ export class PostgresModuleRuntimeInterpreter
                       currentStorage,
                       line,
                       // X7: a derived date-time is expanded into its columns.
-                      expandDateTimeInputs(line, derivedSeed.input),
+                      expandedInput(line, derivedSeed.input),
                       request.parentGuards,
                       request.view.projections.operation.payload,
                       this.#documentNumbers,
@@ -4709,7 +4985,12 @@ export class PostgresModuleRuntimeInterpreter
             naming(raised?.label, () =>
               acceptCreate(request, parsedInput, raised, selection, fill),
             );
-          let accepted = await fillingWhatMayChange(client, request, accept);
+          let accepted = await fillingWhatMayChange(
+            client,
+            request,
+            accept,
+            () => startReads.records.clear(),
+          );
           // X5-DOCGEN-3 (batch, design note §Batch): a per-line Raise's
           // further records, each through this same create path in this one
           // transaction; each is persisted as its own accepted command (its
@@ -4950,6 +5231,46 @@ export class PostgresModuleRuntimeInterpreter
                 );
             }
           }
+          // LINK-SET-LATER S3: after all that the write did. The limit is
+          // asked once, of what will stand; what was done is held against
+          // what the person read by the door that carries the yes.
+          const changeOfLink =
+            request.definition.effect.kind === 'setRelationEffect' &&
+            request.definition.effect.later &&
+            parsedInput.linkSet
+              ? activeLinkChange({
+                  operationId: request.definition.operationId,
+                  recordId: parsedInput.recordId,
+                  target: parsedInput.linkSet.target,
+                })
+              : undefined;
+          if (changeOfLink) {
+            changeOfLink.following = false;
+            await requireLimitOfLinked(
+              client,
+              currentStorage,
+              request,
+              currentEntity,
+              parsedInput.recordId,
+              changeOfLink.counted ?? [],
+              recordCompany,
+              authorizedValidationReads,
+            );
+            changeOfLink.done = {
+              ...changeOfLink.found!,
+              changes: [
+                accepted.command,
+                ...furtherCommands,
+                ...linkedCommands,
+              ].flatMap(({ change }) =>
+                change.changes.map((one) => ({
+                  ...one,
+                  entityId: change.recordType,
+                  recordId: change.recordId,
+                })),
+              ),
+            };
+          }
           return {
             command: accepted.command,
             mutationResult: accepted.mutationResult,
@@ -5041,7 +5362,15 @@ export class PostgresModuleRuntimeInterpreter
             ),
           };
         },
-        raised?.serialize ??
+        (raised?.serialize &&
+          (async (client) =>
+            raised.serialize!(client, async (company) =>
+              lockActiveCompany(
+                client,
+                await this.#loadPinnedStorageTarget(client, request),
+                company,
+              ),
+            ))) ??
           (request.definition.effect.kind === 'archiveRecordEffect'
             ? async (client) => {
                 const surface = request.view.projections.surface.payload;
@@ -5285,7 +5614,12 @@ export class PostgresModuleRuntimeInterpreter
           ? [...linkedPlan.steps, ...(linkedPlan.left ?? [])]
           : [];
         if (first && lockConflict(error))
-          throw new LinkedStepRefusalError('tryAgain', first.compiled.stepId);
+          throw new LinkedStepRefusalError(
+            'tryAgain',
+            first.compiled.stepId,
+            null,
+            { passing: passingCauseOf(error) },
+          );
         // COMPANY-RULES-1: the rule answered about the record as it was.
         if (
           first &&
@@ -5522,7 +5856,8 @@ export class PostgresModuleRuntimeInterpreter
     company: string | null | undefined,
   ): ReturnType<typeof keysOfTakeBack> {
     const undoing = steps.filter(({ compiled }) => compiled.undoes);
-    if (!undoing.length || !company) return { stock: [], customers: [] };
+    if (!undoing.length || !company)
+      return { stock: [], customers: [], units: [], records: [], charges: [] };
     return keysOfTakeBack(
       {
         client,
@@ -5622,6 +5957,17 @@ export class PostgresModuleRuntimeInterpreter
       (await under(() => readActionTarget(client, storage, own, recordId)))
         ?.company;
     const charged: StepLockRecord[] = [];
+    const chargedDrafts: StepLockRecord[] = [];
+    const booked: Awaited<ReturnType<typeof bookedByList>>[number][] = [];
+    // LOST-SAYS-1: what a list that takes back a press will change, told by
+    // that press's own receipts: each in its place of the one order.
+    const undone = await this.#keysOfTakeBack(
+      client,
+      request,
+      all,
+      recordId,
+      company,
+    );
     if (company)
       await lockStepKeys(
         client,
@@ -5642,9 +5988,7 @@ export class PostgresModuleRuntimeInterpreter
               all,
             ),
           )),
-          ...(
-            await this.#keysOfTakeBack(client, request, all, recordId, company)
-          ).customers,
+          ...undone.customers,
         ],
         await under(() =>
           sharedDrafts(
@@ -5658,29 +6002,26 @@ export class PostgresModuleRuntimeInterpreter
         ),
         // LOST-UNIT-2: after every key and before the first diary and row.
         async () => {
-          charged.push(
-            ...(await lockStepCharges(
-              client,
-              storage,
-              request.view,
-              request.context,
-              company,
-              steps,
-            )),
+          const { records, drafts } = await lockStepCharges(
+            client,
+            storage,
+            request.view,
+            request.context,
+            company,
+            [...steps, ...undone.charges],
           );
+          charged.push(...records);
+          chargedDrafts.push(...drafts);
+        },
+        // LOST-UNIT-1B: the diary of each booked one, before its record, as
+        // the booking engine takes them.
+        async () => {
+          booked.push(
+            ...(await this.#bookedByList(client, request, all, recordId)).of,
+          );
+          return [...booked.map(({ unit }) => unit), ...undone.units];
         },
       );
-    // LOST-UNIT-1B: the diary of each booked one, before its record, as the
-    // booking engine takes them.
-    const booked = (await this.#bookedByList(client, request, all, recordId))
-      .of;
-    for (const { unit } of [...booked].sort((a, b) =>
-      a.unit.recordId < b.unit.recordId ? -1 : 1,
-    ))
-      await client.query('SELECT platform.lock_record_allocations($1,$2)', [
-        unit.entityId,
-        unit.recordId,
-      ]);
     const records = await stepLockRecords(
       client,
       request.view.release.releaseId,
@@ -5708,22 +6049,24 @@ export class PostgresModuleRuntimeInterpreter
     const isItem = ({ entityId }: { readonly entityId: string }) =>
       entityId.endsWith(':entity.item');
     // The open draft a bill of the list goes onto comes first of all rows.
-    const drafted =
-      entries && company
-        ? await lockOpenDrafts(
-            client,
-            storage,
-            request.view,
-            request.context,
-            company,
-            steps,
-          )
-        : [];
+    // LOST-SAYS-1: in every list, and those its charges stand on too: Issue
+    // holds such a draft and then wants the records.
+    const drafted = company
+      ? await lockOpenDrafts(
+          client,
+          storage,
+          request.view,
+          request.context,
+          company,
+          steps,
+          chargedDrafts,
+        )
+      : [];
     // DELIVER-UNIT-1: and the places a unit of the list moves between.
     const others = [
       ...[...drafted, ...(await under(named))].filter((one) => !isItem(one)),
       ...(entries ? plannedUnitStock(storage, all).places : []),
-      ...booked.flatMap(({ locationId }) =>
+      ...[...booked, ...undone.stock].flatMap(({ locationId }) =>
         locationId
           ? [
               {
@@ -5744,6 +6087,7 @@ export class PostgresModuleRuntimeInterpreter
         [
           ...records,
           ...charged,
+          ...undone.records,
           ...booked.map(({ unit }) => unit),
           ...(await billedLineRecords(
             client,
@@ -5873,7 +6217,9 @@ export class PostgresModuleRuntimeInterpreter
         return 'new';
       } catch (error) {
         throw lockConflict(error)
-          ? new LinkedStepRefusalError('tryAgain', first)
+          ? new LinkedStepRefusalError('tryAgain', first, null, {
+              passing: passingCauseOf(error),
+            })
           : error;
       }
     });
@@ -6182,7 +6528,10 @@ export class PostgresModuleRuntimeInterpreter
    * (review N2).
    */
   async #authorizeLinkTargetRead(
-    request: SemanticOperationExecutionRequest,
+    request: Pick<SemanticOperationExecutionRequest, 'view'> & {
+      /** Null: as decided now. */
+      readonly policyVersion: string | null;
+    },
     company: string | null,
     targetEntityId: string | null,
   ): Promise<boolean> {
@@ -6228,7 +6577,8 @@ export class PostgresModuleRuntimeInterpreter
     const policy = await this.#validationReadPolicy(view.release.releaseId);
     const current = (decision: { decision: string; policyVersion: string }) =>
       decision.decision === 'ALLOW' &&
-      decision.policyVersion === request.policyVersion;
+      (request.policyVersion === null ||
+        decision.policyVersion === request.policyVersion);
     for (const definition of definitions) {
       if (!definition) return false;
       const scope = definition.legalEntityScope?.operand.parameterId;
@@ -7460,13 +7810,6 @@ export async function readResolvedValue(
     ' END';
   const policy = rule.selectionPolicy;
   const asOf = policy && headerValue(policy.frozenDateFieldId);
-  const inRange = (
-    entity: StorageEntity,
-    alias: string,
-    range: NonNullable<typeof policy>['rowRange'],
-  ) =>
-    `AND ${asOf} BETWEEN COALESCE(${alias}.${column(entity, range.fromFieldId)},'-infinity'::date)
-      AND COALESCE(${alias}.${column(entity, range.toFieldId)},'infinity'::date)`;
   const owner = policy && requiredEntity(storage, policy.companyEntityId);
   if (owner && !owner.legalEntityMaster) throw unreadable();
   const ownerJoin =
@@ -7477,9 +7820,6 @@ export async function readResolvedValue(
     policy && owner
       ? 'c.' + column(owner, policy.restrictFallbackFieldId) + ' IS TRUE'
       : 'false';
-  const ordering = policy
-    ? `t.${column(table, rule.tables.rankFieldId)} DESC, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, policy.rowRange.fromFieldId)} DESC NULLS LAST FETCH FIRST 1 ROW WITH TIES`
-    : `t.${column(table, rule.tables.rankFieldId)} DESC, t.${pk(table)}, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, rule.rows.valueFieldId)}, r.${pk(rows)} LIMIT 1`;
   // Re-check at price resolution, even for an existing header. The
   // customer may have lost the qualifying role since the last save.
   const customer = pricedCustomer(rule, pinnedSurface);
@@ -7500,18 +7840,27 @@ export async function readResolvedValue(
       FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector)}
       ${ownerJoin}
       LEFT JOIN LATERAL (
-        SELECT r.${column(rows, rule.rows.valueFieldId)} AS value, r.${pk(rows)} AS source_id, r.${quoted(rows.optimisticRevision.column)}::text AS source_revision, t.${pk(table)} AS table_id
-          FROM ${from(table)} t JOIN ${from(rows)} r ON r.${fk(rule.rows.relationId)} = t.${pk(table)}
-         WHERE ${live(table, 't')} AND ${live(rows, 'r')}
-           ${matches.map((m) => 'AND ' + m).join(' ')}
-           AND r.${column(rows, rule.rows.referenceFieldId)} = f.${pk(ref)}::text
-           AND r.${column(rows, rule.rows.minimumFieldId)} <= ${bind(quantity)}::numeric
-           ${policy ? inRange(rows, 'r', policy.rowRange) : ''}
-           AND EXISTS (SELECT 1 FROM ${from(assigned)} a WHERE ${live(assigned, 'a')}
-                 ${policy ? inRange(assigned, 'a', policy.assignmentRange) : ''}
-                 AND a.${fk(rule.tables.assignment.relationId)} = t.${pk(table)}
-                 AND a.${column(assigned, rule.tables.assignment.fieldId)} = ${headerValue(rule.tables.assignment.headerFieldId)})
-         ORDER BY ${ordering}
+        ${rankedPriceSql({
+          sql: { live, column, table: from, key: pk, link: fk },
+          rows,
+          valueFieldId: rule.rows.valueFieldId,
+          minimumFieldId: rule.rows.minimumFieldId,
+          isItem: `r.${column(rows, rule.rows.referenceFieldId)} = f.${pk(ref)}::text`,
+          quantity: `${bind(quantity)}::numeric`,
+          ...(policy && {
+            dated: { asOf: asOf!, range: policy.rowRange },
+          }),
+          list: {
+            entity: table,
+            relationId: rule.rows.relationId,
+            rankFieldId: rule.tables.rankFieldId,
+            matches,
+            assigned,
+            assignedRelationId: rule.tables.assignment.relationId,
+            isAssigned: `a.${column(assigned, rule.tables.assignment.fieldId)} = ${headerValue(rule.tables.assignment.headerFieldId)}`,
+            ...(policy && { assignedRange: policy.assignmentRange }),
+          },
+        })}
       ) candidate ON true`;
   let found: QueryResultRow[];
   try {
@@ -7594,7 +7943,7 @@ function withoutUnseen(
         ({ entityId }) =>
           entityId === request.definition.effect.entity.targetId,
       )
-      .flatMap((rule) => [rule.basisFieldId, rule.referenceValueFieldId]),
+      .flatMap(startingEvidence),
   ]);
   if (!left.size) return input;
   const patch = Object.fromEntries(
@@ -7616,7 +7965,8 @@ function formerEvidenceOf(
   const former = (request.view.formerStarts ?? []).filter(
     (rule) =>
       rule.entityId === entity.entityId &&
-      [rule.fieldId, rule.basisFieldId, rule.referenceValueFieldId].every(
+      // A link is no column of its own here; its evidence says enough.
+      (rule.places ? startingEvidence(rule) : startingValueFields(rule)).every(
         (id) => entity.columns.some((column) => column.canonicalFieldId === id),
       ),
   );
@@ -7635,9 +7985,26 @@ interface StartingFill {
   readonly allowed: boolean;
   /** A decided change is written: no amount is added to what was approved. */
   readonly staged?: true;
+  /** PRICE-LIST-ANY-1: the second try. The price stays, and its note says what
+   * it would be: a rule of the owner refused the new one. */
+  readonly says?: true;
   /** Set when a value was filled into a saved record. */
   made: boolean;
+  /** Set when no other try may be made: the prices themselves gave no one
+   * answer, or what will stand is above a customer's limit. */
+  refused?: boolean;
+  /** LINK-START-1: which fields and links that were. */
+  readonly filled: Set<string>;
+  /** These could not follow a changed link and keep what they hold. */
+  readonly stay?: ReadonlySet<string>;
+  /** The page may not say so either: the record takes no write of it. */
+  readonly unsaid?: true;
 }
+const filledIn = (fill: StartingFill | undefined, fieldId: string): void => {
+  if (!fill) return;
+  fill.made = true;
+  fill.filled.add(fieldId);
+};
 
 /**
  * D1: filling in is the platform's own addition to a save, so it never costs
@@ -7646,39 +8013,94 @@ interface StartingFill {
  * rule refuses it, everything is taken back to where it began and the same
  * write is made without it, which is what the platform did before a field
  * could start from another record. That one's answer is the answer.
+ *
+ * LINK-START-1: where a link was changed, one value that cannot follow does
+ * not hold back the others. Each is tried, and the one that stays says so.
  */
 async function fillingWhatMayChange<T>(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   accept: (fill?: StartingFill) => Promise<T>,
+  /** What was read under a lock that the way back gave up. */
+  forget: () => void,
 ): Promise<T> {
   const { effect } = request.definition;
   if (
     (effect.kind !== 'updateRecordEffect' &&
       effect.kind !== 'setRelationEffect') ||
-    !startingUpdateOf(request, effect.entity.targetId)
+    (!startingUpdateOf(request, effect.entity.targetId) &&
+      !(
+        effect.kind === 'setRelationEffect' &&
+        effect.relationId !== undefined &&
+        linesPricedBy(request, effect.relationId).length
+      ))
   )
     return accept();
   // Review B3: a decided change is written as it was read and approved, and
   // nothing is added to it.
   if (stagedChangeApplication.getStore())
-    return accept({ allowed: false, staged: true, made: false });
-  const fill: StartingFill = { allowed: true, made: false };
-  await client.query('SAVEPOINT starting_values');
-  let done: T;
-  try {
-    done = await accept(fill);
-  } catch (error) {
-    const { code } = error as { readonly code?: unknown };
-    if (
-      !fill.made ||
-      !(error instanceof ModuleRuntimeInterpreterError) ||
-      code === 'MODULE_REVISION_CONFLICT'
-    )
-      throw error;
+    return accept({
+      allowed: false,
+      staged: true,
+      made: false,
+      filled: new Set(),
+    });
+  const back = async () => {
     await client.query('ROLLBACK TO SAVEPOINT starting_values');
-    done = await accept({ allowed: false, made: false });
+    forget();
+  };
+  /** Null: refused with what was filled in, and taken back. */
+  const tried = async (
+    how: Pick<StartingFill, 'stay' | 'unsaid' | 'says'> = {},
+    filled = new Set<string>(),
+  ): Promise<{ readonly done: T } | null> => {
+    const fill: StartingFill = {
+      ...how,
+      allowed: !how.says,
+      made: false,
+      filled,
+    };
+    try {
+      return { done: await accept(fill) };
+    } catch (error) {
+      const { code } = error as { readonly code?: unknown };
+      if (
+        fill.refused ||
+        !(fill.made || how.stay || how.says) ||
+        !(error instanceof ModuleRuntimeInterpreterError) ||
+        code === 'MODULE_REVISION_CONFLICT'
+      )
+        throw error;
+      await back();
+      return null;
+    }
+  };
+  const without = () =>
+    accept({ allowed: false, made: false, filled: new Set() });
+  await client.query('SAVEPOINT starting_values');
+  const filled = new Set<string>();
+  let accepted = await tried({}, filled);
+  if (!accepted && effect.kind === 'setRelationEffect') {
+    // The link itself may be refused: then that is the answer.
+    await without();
+    await back();
+    const stay = new Set(filled);
+    if (filled.size > 1)
+      for (const fieldId of filled) {
+        const others = new Set(stay);
+        others.delete(fieldId);
+        if (!(await tried({ stay: others, unsaid: true }))) continue;
+        stay.delete(fieldId);
+        await back();
+      }
+    accepted =
+      (await tried({ stay })) ??
+      (stay.size < filled.size ? await tried({ stay, unsaid: true }) : null);
   }
+  // PRICE-LIST-ANY-1: the price stays, and its note says what it would be;
+  // where not even that may be written, the save is made without it.
+  else if (!accepted) accepted = await tried({ says: true });
+  const { done } = accepted ?? { done: await without() };
   await client.query('RELEASE SAVEPOINT starting_values');
   return done;
 }
@@ -7688,19 +8110,116 @@ function startingUpdateOf(
   request: Pick<SemanticOperationExecutionRequest, 'view'>,
   entityId: string,
 ): RegisteredRecordOperationDefinition | undefined {
-  return parsePinnedOperationCatalog(
+  return updatesOf(request, entityId).find(
+    (op) => startingValues(op.inputContract?.resolvedValues).length > 0,
+  );
+}
+const anyUpdateOf = (
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  entityId: string,
+) => updatesOf(request, entityId)[0];
+const updatesOf = (
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  entityId: string,
+) =>
+  parsePinnedOperationCatalog(
     request.view.projections.operation.payload,
-  ).find(
+  ).filter(
     (op): op is RegisteredRecordOperationDefinition =>
       op.lifecycle === 'active' &&
       op.effect.kind === 'updateRecordEffect' &&
-      op.effect.entity.targetId === entityId &&
-      startingValues(
-        (op as RegisteredRecordOperationDefinition).inputContract
-          ?.resolvedValues,
-      ).length > 0,
+      op.effect.entity.targetId === entityId,
   );
+
+/** PRICE-LIST-ANY-1: the edits of the lines whose price is the one of the
+ * customer this link of their record names. LINK-SET-LATER S3: and of those
+ * with a field of their own that starts from what the link names. */
+function linesPricedBy(
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  relationId: string,
+): readonly {
+  readonly update: RegisteredRecordOperationDefinition;
+  readonly parentRelationId: string;
+  readonly otherParty: boolean;
+}[] {
+  return parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).flatMap((op) => {
+    if (op.lifecycle !== 'active' || op.effect.kind !== 'updateRecordEffect')
+      return [];
+    const update = op as RegisteredRecordOperationDefinition;
+    const rules = startingValues(update.inputContract?.resolvedValues);
+    const priced = new Set(
+      rules.flatMap(({ prices }) =>
+        prices?.party.relationId === relationId ? prices.party.via : [],
+      ),
+    );
+    const started = rules.flatMap(({ places }) =>
+      (places ?? []).flatMap((place) =>
+        place.through === relationId ? [place.relationId] : [],
+      ),
+    );
+    return [...new Set([...priced, ...started])].map((parentRelationId) => ({
+      update,
+      parentRelationId,
+      otherParty: priced.has(parentRelationId),
+    }));
+  });
 }
+
+/** The same for several links of one record: every line table once, with all
+ * the links its values go by. */
+function linesFollowing(
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  relationIds: readonly string[],
+) {
+  const found = new Map<
+    string,
+    Omit<ReturnType<typeof linesPricedBy>[number], 'otherParty'> & {
+      otherParty: boolean;
+      readonly relationIds: Set<string>;
+    }
+  >();
+  for (const relationId of relationIds)
+    for (const { update, parentRelationId, otherParty } of linesPricedBy(
+      request,
+      relationId,
+    )) {
+      const key = `${update.operationId} ${parentRelationId}`;
+      const one = found.get(key) ?? {
+        update,
+        parentRelationId,
+        otherParty: false,
+        relationIds: new Set<string>(),
+      };
+      found.set(key, one);
+      one.otherParty ||= otherParty;
+      one.relationIds.add(relationId);
+    }
+  return [...found.values()];
+}
+
+/** What was changed that the values of a record may follow. */
+interface LinkFollowed {
+  /** A link of the record itself. */
+  readonly relinked?: string;
+  /** The record these lines belong to has another customer. */
+  readonly otherParty?: true;
+  /** Links of the record these lines belong to. */
+  readonly above?: {
+    readonly parentRelationId: string;
+    readonly relationIds: ReadonlySet<string>;
+  };
+}
+
+/** What a price is asked for that stands on the record itself. */
+const askedOf = ({ prices }: CompiledStartingValue): readonly string[] =>
+  prices
+    ? [
+        prices.quantityFieldId,
+        ...(prices.unitFieldId === undefined ? [] : [prices.unitFieldId]),
+      ]
+    : [];
 
 /** A read of more rows than this is no mark-up table. */
 const MAXIMUM_MARK_UP_ROWS = 1_000;
@@ -7734,10 +8253,19 @@ async function resolveStartingValues(
   input: MutationInput,
   {
     relinked = null,
+    otherParty = false,
+    above,
     fill,
+    reads,
+    verifying = false,
   }: {
     readonly relinked?: string | null;
+    /** The record these lines belong to has another customer. */
+    readonly otherParty?: boolean;
+    readonly above?: LinkFollowed['above'];
     readonly fill?: StartingFill | undefined;
+    readonly reads?: StartReads | undefined;
+    readonly verifying?: boolean;
   } = {},
 ): Promise<MutationInput> {
   const rules = startingValues(definition.inputContract?.resolvedValues);
@@ -7757,8 +8285,13 @@ async function resolveStartingValues(
     : null;
   if (update && !prior)
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+  const reader = { view, verifying };
   const old = prior?.values;
-  const patch = { ...input.patch };
+  const given = input.patch;
+  const patch = { ...given };
+  /** The links changed in this transaction, by a person or because they start
+   * from one that was. */
+  const relinks = new Set(relinked === null ? [] : [relinked]);
   /** D1: a record or a line that stands on an invoice is not filled in. */
   let mayFill: boolean | undefined;
   const fillable = async () =>
@@ -7787,9 +8320,33 @@ async function resolveStartingValues(
     return { ...old, ...written };
   };
   for (const rule of rules) {
-    const { fieldId, basisFieldId, referenceValueFieldId } = rule;
-    delete patch[basisFieldId];
-    delete patch[referenceValueFieldId];
+    for (const id of startingEvidence(rule)) delete patch[id];
+    // A price that stays says what it would be, further down.
+    const stays = fill?.stay?.has(rule.fieldId) === true;
+    if (stays && (!rule.prices || fill.unsaid)) {
+      // What the person changed by hand has words of its own.
+      if (!fill!.unsaid && rule.fieldId !== relinked)
+        patch[rule.basisFieldId] = couldNotFollow(
+          movedPlace(rule, relinks),
+          namesOf(rule),
+        );
+      continue;
+    }
+    if (rule.places) {
+      input = await startFromPlaces(client, storage, entity, rule, input, {
+        prior,
+        given,
+        patch,
+        relinks,
+        above,
+        fill,
+        fillable,
+        reads,
+      });
+      continue;
+    }
+    const { fieldId, basisFieldId } = rule;
+    const referenceValueFieldId = rule.referenceValueFieldId!;
     const own =
       rule.relationId === undefined
         ? await image([
@@ -7797,6 +8354,16 @@ async function resolveStartingValues(
             ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
           ])
         : null;
+    // PRICE-LIST-ANY-1: a price is asked again for another quantity.
+    const { prices } = rule;
+    const asked = prices ? await image(askedOf(rule)) : null;
+    const askedAgain =
+      !!old &&
+      !!asked &&
+      (askedOf(rule).some(
+        (id) => !sameStartingValue(asked[id] ?? null, old[id] ?? null),
+      ) ||
+        (otherParty && !!prices?.party.via.length));
     const wanted = Object.hasOwn(patch, fieldId)
       ? patch[fieldId]
       : (old?.[fieldId] ?? null);
@@ -7804,13 +8371,16 @@ async function resolveStartingValues(
     const kept = old?.[referenceValueFieldId] ?? null;
     // Only the link the value came from: a change of the other one is no
     // reason to read a price again that nobody touched.
+    const moved =
+      askedAgain ||
+      (rule.relationId !== undefined && relinks.has(rule.relationId)) ||
+      (prices?.party.via.length === 0 && relinks.has(prices.party.relationId));
     const otherwiseMoved =
-      relinked !== null &&
-      rule.relationId !== relinked &&
+      !moved &&
       rule.otherwise?.kind === 'linked' &&
-      rule.otherwise.relationId === relinked &&
-      notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;
-    const moved = relinked !== null && rule.relationId === relinked;
+      relinks.has(rule.otherwise.relationId) &&
+      (notTypedOver(old?.[basisFieldId]) === rule.names.otherwise ||
+        saysStays(old?.[basisFieldId]));
     if (old && !moved && !otherwiseMoved && current !== null) {
       // Nothing is looked up again: only what the evidence says can change.
       // It is also put right where it was left behind: the value was edited
@@ -7842,6 +8412,7 @@ async function resolveStartingValues(
             basis,
             current,
             fill?.staged === true,
+            reader,
           );
           if (
             !sameStartingValue(
@@ -7849,7 +8420,7 @@ async function resolveStartingValues(
               old[basisFieldId] ?? null,
             )
           ) {
-            if (fill) fill.made = true;
+            filledIn(fill, fieldId);
             Object.assign(patch, said);
           }
           continue;
@@ -7862,7 +8433,7 @@ async function resolveStartingValues(
           sameStartingValue(basis, old[basisFieldId] ?? null)
         )
           continue;
-        if (fill) fill.made = true;
+        filledIn(fill, fieldId);
       }
       patch[basisFieldId] = basis;
       continue;
@@ -7870,25 +8441,57 @@ async function resolveStartingValues(
     const follows =
       current === null ||
       (old && kept !== null && sameStartingValue(current, kept));
+    const cleared =
+      current === null &&
+      old?.[fieldId] != null &&
+      Object.hasOwn(input.patch, fieldId);
+    // PRICE-LIST-ANY-1 (review 1): on a saved record an empty price is found
+    // only for another quantity, item or customer, or when a person empties it
+    // in this very save. Filled in at an edit of a remark it would move an
+    // amount somebody typed.
+    if (prices && old && current === null && !moved && !cleared) continue;
     // MARKUP-1 (B1): emptied by the person in this very write: it is worked out
     // again wherever they may write it, on a drafted bill too, or the write is
     // refused. Left blank it would come off that bill.
-    const emptied =
-      current === null &&
-      old?.[fieldId] != null &&
-      Object.hasOwn(input.patch, fieldId) &&
-      !fill?.staged;
-    if (follows && !emptied && !(await fillable())) {
+    const emptied = cleared && !fill?.staged;
+    if (follows && !emptied && (stays || !(await fillable()))) {
       // Emptied by the person all the same: nothing is left to explain.
       if (current === null && old?.[fieldId] != null) {
         patch[basisFieldId] = null;
         patch[referenceValueFieldId] = null;
+      }
+      // It stays at what a bill or an approval says of it; the note tells
+      // what it would be for the new quantity.
+      else if (
+        prices &&
+        moved &&
+        (stays
+          ? !fill!.unsaid
+          : fill?.allowed !== false || fill.staged || fill.says)
+      ) {
+        filledIn(fill, fieldId);
+        Object.assign(
+          patch,
+          await sinceSaid(
+            client,
+            storage,
+            entity,
+            rule,
+            input,
+            asked,
+            basisOfTyped(rule, old!, current),
+            current,
+            fill?.staged === true,
+            reader,
+          ),
+        );
       }
       continue;
     }
     let found: {
       readonly value: StartingValue['value'];
       readonly basis: string | null;
+      readonly refusal?: string;
     };
     try {
       found = await readStartingValue(
@@ -7896,15 +8499,33 @@ async function resolveStartingValues(
         storage,
         entity,
         rule,
-        input,
+        // LINK-START-1: a currency that was just filled in is read as typed.
+        { ...input, patch },
         update,
         otherwiseMoved,
-        own,
+        own ?? asked,
+        reader,
       );
     } catch (error) {
       if (!(error instanceof StartingValueRefusal)) throw error;
       // A person's own amount needs no answer from the owner's table.
       if (!follows) found = { value: null, basis: null };
+      // Two prices equally close: nobody can say which, so nothing is saved
+      // at a price of before (the first try must not become a silent second).
+      else if (prices && moved) {
+        if (fill) fill.refused = true;
+        throw failure('MODULE_STARTING_VALUE_REFUSED', error.message, fieldId);
+      }
+      // LINK-START-1: a changed link never stops at one value of many: that
+      // one stays as it was and says so, whatever the order of the rules.
+      else if (old && (moved || otherwiseMoved)) {
+        filledIn(fill, fieldId);
+        patch[basisFieldId] = couldNotFollow(
+          movedPlace(rule, relinks),
+          namesOf(rule),
+        );
+        continue;
+      }
       // Nor does an edit of something else wait for one.
       else if (old && !moved && !otherwiseMoved && old[fieldId] == null)
         continue;
@@ -7919,12 +8540,27 @@ async function resolveStartingValues(
       entity.columns.some(
         (column) => column.canonicalFieldId === fieldId && !column.nullable,
       )
-    )
+    ) {
+      // BATCH-277: a person who changes the quantity can type the price, so
+      // the old one is not kept for them; one who changes a link cannot.
+      const typeable = prices && relinked === null && !otherParty;
+      if (typeable && fill) fill.refused = true;
+      if (old && (moved || otherwiseMoved) && !typeable) {
+        filledIn(fill, fieldId);
+        patch[basisFieldId] = staysFilled(
+          found.basis,
+          namesOf(rule),
+          rule,
+          current as StartingValue['value'],
+        );
+        continue;
+      }
       throw failure(
         'MODULE_STARTING_VALUE_REFUSED',
-        `${found.basis ?? 'Nothing was found'}, and this field must be filled. Type the value yourself.`,
+        mustBeFilled(found),
         fieldId,
       );
+    }
     patch[referenceValueFieldId] = found.value;
     if (follows) {
       patch[fieldId] = found.value;
@@ -7946,15 +8582,487 @@ async function resolveStartingValues(
         )
           delete patch[id];
       if (
-        fill &&
         follows &&
         !emptied &&
         !sameStartingValue(patch[fieldId] ?? null, input.patch[fieldId] ?? null)
       )
-        fill.made = true;
+        filledIn(fill, fieldId);
     }
   }
   return { ...input, patch };
+}
+
+interface PlacesWrite {
+  readonly prior: RawRecord | null;
+  /** What the person wrote. */
+  readonly given: MutationInput['patch'];
+  /** The patch of this write; the value and its evidence are put in it. */
+  readonly patch: Record<string, ImmutableJsonValue>;
+  readonly relinks: Set<string>;
+  readonly above: LinkFollowed['above'];
+  readonly fill: StartingFill | undefined;
+  readonly fillable: () => Promise<boolean>;
+  readonly reads: StartReads | undefined;
+}
+
+/**
+ * LINK-START-1: one link, choice, text and the like, or a value from several
+ * places. The same promises as above; what differs is said here.
+ *
+ * - Whether a person chose it is told by the evidence alone.
+ * - An amount (it keeps what was looked up) is filled and withheld as today:
+ *   an empty one also at a later save, whoever saves.
+ * - Everything else is filled when the record is made and when the link it
+ *   came through is changed, never by another edit, and only from what the
+ *   writer may read. What a person left or made empty stays empty.
+ * - The link it came through was changed: what nobody chose follows, from that
+ *   place on, also to empty. A place after the one it came from moves nothing.
+ */
+async function startFromPlaces(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  input: MutationInput,
+  { prior, given, patch, relinks, above, fill, fillable, reads }: PlacesWrite,
+): Promise<MutationInput> {
+  const { fieldId, basisFieldId, referenceValueFieldId, linkTo } = rule;
+  const places = rule.places!;
+  const isAmount = referenceValueFieldId !== undefined;
+  // Fixed when the record was made: nobody writes it afterwards.
+  if (prior && rule.once) return input;
+  const old = prior?.values;
+  const links = prior
+    ? await storedLinks(client, storage, entity, input, [
+        ...places.map(({ relationId }) => relationId),
+        ...(linkTo === undefined ? [] : [fieldId]),
+      ])
+    : input.relations;
+  const before =
+    linkTo === undefined ? (old?.[fieldId] ?? null) : (links[fieldId] ?? null);
+  const typed = linkTo === undefined && Object.hasOwn(given, fieldId);
+  const wanted: ImmutableJsonValue = typed ? (given[fieldId] ?? null) : before;
+  const current = wanted === '' ? null : wanted;
+  const said = old?.[basisFieldId] ?? null;
+  const names = namesOf(rule);
+  /** A string: what is there does not fit this field, and why. */
+  const look = async (from: number) => {
+    try {
+      return await readPlaces(
+        client,
+        storage,
+        entity,
+        rule,
+        input,
+        links,
+        from,
+        reads,
+      );
+    } catch (error) {
+      if (error instanceof StartingValueRefusal) return error.message;
+      throw error;
+    }
+  };
+  const say = (basis: string | null, value: ImmutableJsonValue) => {
+    patch[basisFieldId] = basis;
+    if (referenceValueFieldId !== undefined)
+      patch[referenceValueFieldId] = value;
+  };
+  const required =
+    linkTo === undefined
+      ? entity.columns.some(
+          (column) => column.canonicalFieldId === fieldId && !column.nullable,
+        )
+      : !resolvedRelation(storage, fieldId).relationColumn.nullable;
+  const mustBeFilled = (why: string) =>
+    failure(
+      'MODULE_STARTING_VALUE_REFUSED',
+      `${why}, and this must be filled in. Choose it yourself.`,
+      fieldId,
+    );
+  // A person has just set or taken away this very link.
+  const setNow = linkTo !== undefined && relinks.has(fieldId);
+  // Left empty, or emptied, by a person: that is an answer too.
+  // So is one that was approved: nothing is added to it but these words.
+  const emptied =
+    current === null &&
+    !(fill?.staged && isAmount) &&
+    (prior
+      ? setNow || (typed && before !== null)
+      : isLeftEmpty(input, fieldId));
+  if (emptied && !isAmount) {
+    if (required) throw mustBeFilled('It was left empty');
+    if (setNow) filledIn(fill, fieldId);
+    say(LEFT_EMPTY, null);
+    return input;
+  }
+  if (rule.suggest) {
+    if (
+      current === null ? !prior : !prior || !samePlaceValue(current, before)
+    ) {
+      if (current === null && required) throw mustBeFilled(ONLY_SUGGESTED);
+      say(current === null ? ONLY_SUGGESTED : chosenByPerson(null, []), null);
+    }
+    return input;
+  }
+  const cameFrom = places.findIndex(({ name }) => name === said);
+  const movedAt = setNow
+    ? -1
+    : places.findIndex(
+        ({ relationId, through }) =>
+          relinks.has(relationId) ||
+          (above !== undefined &&
+            relationId === above.parentRelationId &&
+            through !== undefined &&
+            above.relationIds.has(through)),
+      );
+  const follows =
+    prior !== null &&
+    movedAt >= 0 &&
+    !(saysChosen(said) || (said === null && current !== null)) &&
+    samePlaceValue(current, before) &&
+    (cameFrom < 0 || movedAt <= cameFrom);
+  if (current !== null && !follows) {
+    if (prior && !setNow && samePlaceValue(current, before)) return input;
+    // A person's own value needs no answer from the places.
+    const asked = await look(0);
+    const found =
+      typeof asked === 'string' ? { value: null, basis: null } : asked;
+    if (setNow) filledIn(fill, fieldId);
+    const same = found.value !== null && samePlaceValue(found.value, current);
+    say(
+      same
+        ? found.basis
+        : chosenByPerson(found.value === null ? null : found.basis, names),
+      isAmount ? found.value : null,
+    );
+    return input;
+  }
+  if (prior && !follows && (!isAmount || (!emptied && !(await fillable())))) {
+    if (before !== null && current === null) say(null, null);
+    return input;
+  }
+  if (prior && follows && !(await fillable())) return input;
+  const found = await look(follows && cameFrom >= 0 ? movedAt : 0);
+  if (typeof found === 'string') {
+    // An edit of something else does not wait for an amount that is empty.
+    if (prior && !follows && !emptied && before === null) return input;
+    if (!follows)
+      throw failure('MODULE_STARTING_VALUE_REFUSED', found, fieldId);
+    filledIn(fill, fieldId);
+    patch[basisFieldId] = couldNotFollow(movedPlace(rule, relinks), names);
+    return input;
+  }
+  if (found.value === null && required) {
+    // On a saved record nobody can leave it empty: what stands there stays.
+    if (!follows || before === null)
+      throw mustBeFilled(found.basis ?? 'Nothing was found');
+    const stays = staysFilled(
+      found.basis,
+      names,
+      rule,
+      before as StartingValue['value'],
+    );
+    if (stays !== said) {
+      filledIn(fill, fieldId);
+      // What was looked up stays with it: nobody typed it.
+      patch[basisFieldId] = stays;
+    }
+    return input;
+  }
+  // A person who changes something else is told nothing new.
+  if (
+    prior &&
+    !emptied &&
+    samePlaceValue(found.value, before) &&
+    found.basis === said
+  )
+    return input;
+  if (prior && !emptied) filledIn(fill, fieldId);
+  say(found.basis, isAmount ? found.value : null);
+  if (linkTo === undefined) {
+    patch[fieldId] = found.value;
+    return input;
+  }
+  const target = found.value as string | null;
+  if (!prior)
+    return target === null
+      ? input
+      : {
+          ...input,
+          relations: Object.freeze({ ...input.relations, [fieldId]: target }),
+        };
+  if (samePlaceValue(target, before)) return input;
+  const relation = resolvedRelation(storage, fieldId);
+  if (target !== null)
+    await requireRelationTarget(
+      client,
+      storage,
+      relation,
+      target,
+      [],
+      await startCompany(client, entity, input),
+    );
+  relinks.add(fieldId);
+  return {
+    ...input,
+    startedLinks: Object.freeze({
+      ...input.startedLinks,
+      [fieldId]: Object.freeze({
+        column: relation.relationColumn.physicalName,
+        target,
+        before: before as string | null,
+      }),
+    }),
+  };
+}
+
+/** What the place is called whose link was changed. */
+const movedPlace = (
+  { names, otherwise, places }: CompiledStartingValue,
+  relinks: ReadonlySet<string>,
+): string =>
+  places?.find(({ relationId }) => relinks.has(relationId))?.name ??
+  (otherwise?.kind === 'linked' && relinks.has(otherwise.relationId)
+    ? names.otherwise
+    : undefined) ??
+  names.source;
+
+const isLeftEmpty = (input: MutationInput, fieldId: string) =>
+  input.leftEmpty?.includes(fieldId) === true;
+
+/** The company of the record that is written; null on a shared one. */
+const startCompany = async (
+  client: PoolClient,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<string | null> =>
+  !entity.legalEntity
+    ? null
+    : (input.editCompany ??
+      writerCompany(entity, input) ??
+      (definitionCreates(input)
+        ? null
+        : await readRecordCompany(client, entity, input.recordId)));
+
+/** The links of a saved record, as this write leaves them. */
+async function storedLinks(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  relationIds: readonly string[],
+): Promise<Readonly<Record<string, string | null>>> {
+  const wanted = [...new Set(relationIds)];
+  const values: unknown[] = [input.recordId];
+  const ofCompany = editCompanyClause(entity, values, input.editCompany);
+  const { rows } = await client.query<Record<string, string | null>>(
+    `SELECT ${wanted
+      .map(
+        (id, at) =>
+          `${quoted(resolvedRelation(storage, id).relationColumn.physicalName)}::text AS l${String(at)}`,
+      )
+      .join(', ')}
+       FROM ${resolvedTable(entity)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(entity.recordIdentity.column)} = $1::uuid
+        ${ofCompany}`,
+    values,
+  );
+  return Object.fromEntries(
+    wanted.map((id, at) => {
+      const started = input.startedLinks?.[id];
+      return [
+        id,
+        started ? started.target : (rows[0]?.[`l${String(at)}`] ?? null),
+      ];
+    }),
+  );
+}
+
+/** What the places give, asked in the owner's order from `from` on. */
+async function readPlaces(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  input: MutationInput,
+  links: Readonly<Record<string, string | null>>,
+  from: number,
+  reads: StartReads | undefined,
+): Promise<{
+  readonly value: ImmutableJsonValue;
+  readonly basis: string | null;
+}> {
+  const company = await startCompany(client, entity, input);
+  const asked: { name: string; why?: PlaceRefusal }[] = [];
+  const amount = (source: ImmutableJsonValue) =>
+    rule.decimal
+      ? startingValueOf(rule, { source: source as string | number }).value
+      : source;
+  for (const place of rule.places!.slice(from)) {
+    const answer = await readPlace(
+      client,
+      storage,
+      rule,
+      place,
+      links[place.relationId] ?? null,
+      company,
+      reads,
+    );
+    if (answer.value !== null && answer.value !== '')
+      return {
+        value: amount(answer.value as ImmutableJsonValue),
+        basis: place.name,
+      };
+    asked.push({
+      name: place.name,
+      ...(answer.why === undefined ? {} : { why: answer.why }),
+    });
+    // The next place is only for where this one has nothing, and that is not
+    // known to this person.
+    if (answer.why === 'unseen')
+      return { value: null, basis: nothingInPlaces(asked, namesOf(rule)) };
+  }
+  return rule.otherwise?.kind === 'fixed'
+    ? {
+        value: startingValueOf(rule, {
+          source: null,
+          otherwise: rule.otherwise.value,
+        }).value,
+        basis: rule.names.otherwise ?? null,
+      }
+    : { value: null, basis: nothingInPlaces(asked, namesOf(rule)) };
+}
+
+/** One place: the linked record, or the one it links to in turn. */
+async function readPlace(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rule: CompiledStartingValue,
+  place: NonNullable<CompiledStartingValue['places']>[number],
+  linked: string | null,
+  company: string | null,
+  reads: StartReads | undefined,
+): Promise<PlaceAnswer> {
+  const { linkTo } = rule;
+  // An amount is read whoever writes, and withheld from who may not see it.
+  const asks = rule.referenceValueFieldId === undefined;
+  const open = async (
+    entityId: string,
+    recordId: string,
+    fieldIds: readonly string[],
+    lock: 'FOR KEY SHARE' | 'FOR NO KEY UPDATE' | 'FOR SHARE',
+  ): Promise<
+    | { readonly why: PlaceRefusal }
+    | { readonly record: RawRecord; readonly row: QueryResultRow }
+  > => {
+    const entity = requiredEntity(storage, entityId);
+    if (
+      asks &&
+      !(await reads?.may(client, storage, {
+        entityId,
+        recordId,
+        fieldIds,
+        company,
+      }))
+    )
+      return { why: 'unseen' };
+    const key = `${entityId} ${recordId} ${lock} ${String(company)}`;
+    let row = reads?.records.get(key);
+    if (row === undefined) {
+      const values: unknown[] = [recordId];
+      const predicates = [
+        'tenant_id = north_star_internal.trusted_tenant_id()',
+        'environment_id = north_star_internal.trusted_environment_id()',
+        `${quoted(entity.recordIdentity.column)} = $1::uuid`,
+      ];
+      if (entity.legalEntity)
+        predicates.push(
+          `${quoted(entity.legalEntity.column)} = ${parameter(values, company)}::uuid`,
+        );
+      const { rows } = await client.query<QueryResultRow>(
+        selectSql(
+          entity,
+          predicates,
+          entity.confirmedFact ? 'LIMIT 1' : `LIMIT 1 ${lock}`,
+          storage.relations
+            .filter(
+              ({ sourceEntityId, relationColumn }) =>
+                sourceEntityId === entityId &&
+                relationColumn.origin !== 'field',
+            )
+            .map(({ relationColumn }) => relationColumn.physicalName),
+        ),
+        values,
+      );
+      row = rows[0] ?? null;
+      // The record a line stands on changes with its lines.
+      if (lock !== 'FOR NO KEY UPDATE') reads?.records.set(key, row);
+    }
+    return row === null
+      ? { why: 'company' }
+      : { record: rawRecord(entity, row), row };
+  };
+  const linkOf = (row: QueryResultRow, relationId: string) => {
+    const value: unknown =
+      row[resolvedRelation(storage, relationId).relationColumn.physicalName];
+    return typeof value === 'string' ? value : null;
+  };
+  if (linked === null) return { value: null };
+  const fieldIds = linkTo === undefined ? [place.fieldId] : [];
+  let at = await open(
+    place.viaEntityId,
+    linked,
+    place.through === undefined ? fieldIds : [],
+    // As a linked record a formula reads, and as the record a line stands on.
+    resolvedRelation(storage, place.relationId).ownership ===
+      'parentScopedChild'
+      ? 'FOR NO KEY UPDATE'
+      : 'FOR KEY SHARE',
+  );
+  if ('why' in at) return { value: null, why: at.why };
+  if (place.through !== undefined) {
+    const further = linkOf(at.row, place.through);
+    if (further === null) return { value: null };
+    at = await open(place.entityId, further, fieldIds, 'FOR KEY SHARE');
+    if ('why' in at) return { value: null, why: at.why };
+  }
+  if (linkTo !== undefined) {
+    const target = linkOf(at.row, place.fieldId);
+    if (target === null) return { value: null };
+    // Held as the insert holds it: nobody archives it in between.
+    const named = await open(linkTo, target, [], 'FOR SHARE');
+    if ('why' in named) return { value: null, why: named.why };
+    return named.record.archivedAt === null
+      ? { value: target }
+      : { value: null, why: 'archived' };
+  }
+  const value = at.record.values[place.fieldId] ?? null;
+  if (value === null) return { value: null };
+  if (place.options) return { value: place.options[String(value)] ?? null };
+  if (
+    rule.longest !== undefined &&
+    typeof value === 'string' &&
+    [...value].length > rule.longest
+  )
+    return { value: null, why: 'long' };
+  const moment = SavedDateTimeSchema.safeParse(value);
+  if (moment.success) {
+    const { zoneSource } = moment.data;
+    return zoneSource.kind === 'companyBusinessCalendar' &&
+      company !== null &&
+      zoneSource.companyId !== company
+      ? { value: null, why: 'company' }
+      : { value: value as PlaceAnswer['value'] };
+  }
+  const address = SavedAddressSchema.safeParse(value);
+  return {
+    value: (address.success
+      ? addressJson({ ...address.data, revision: randomUUID() })
+      : value) as PlaceAnswer['value'],
+  };
 }
 
 /**
@@ -7969,10 +9077,11 @@ async function sinceSaid(
   entity: StorageEntity,
   rule: CompiledStartingValue,
   input: MutationInput,
-  own: Readonly<Record<string, ImmutableJsonValue>>,
+  own: Readonly<Record<string, ImmutableJsonValue>> | null,
   basis: string | null,
   current: ImmutableJsonValue,
   staged: boolean,
+  reader: PriceReader,
 ): Promise<Readonly<Record<string, ImmutableJsonValue>>> {
   const now = await readStartingValue(
     client,
@@ -7983,6 +9092,7 @@ async function sinceSaid(
     true,
     false,
     own,
+    reader,
   ).catch((error: unknown): StartingValue => {
     if (error instanceof StartingValueRefusal)
       return { value: null, basis: error.message };
@@ -7991,7 +9101,7 @@ async function sinceSaid(
   if (now.value !== null && sameStartingValue(now.value, current))
     return {
       [rule.basisFieldId]: now.basis,
-      [rule.referenceValueFieldId]: now.value,
+      [rule.referenceValueFieldId!]: now.value,
     };
   return {
     [rule.basisFieldId]: sinceThen(
@@ -8019,6 +9129,7 @@ async function withSinceSaid(
   update: RegisteredRecordOperationDefinition,
   input: MutationInput,
   prior: RawRecord,
+  reader: PriceReader,
 ): Promise<MutationInput> {
   const patch = { ...input.patch };
   const own = { ...prior.values, ...input.patch };
@@ -8026,8 +9137,8 @@ async function withSinceSaid(
     const { fieldId, basisFieldId, sourceFieldId, atLeastFieldId } = rule;
     const kept = prior.values[basisFieldId] ?? null;
     if (
-      rule.relationId !== undefined ||
-      ![sourceFieldId, atLeastFieldId].some(
+      (rule.relationId !== undefined && !rule.prices) ||
+      !(rule.prices ? askedOf(rule) : [sourceFieldId, atLeastFieldId]).some(
         (id) =>
           id !== undefined &&
           !sameStartingValue(own[id] ?? null, prior.values[id] ?? null),
@@ -8049,6 +9160,7 @@ async function withSinceSaid(
         : basisOfTyped(rule, prior.values, current),
       current,
       false,
+      reader,
     );
     if (!sameStartingValue(said[basisFieldId] ?? null, kept))
       Object.assign(patch, said);
@@ -8061,14 +9173,25 @@ async function withSinceSaid(
  * looked-up one again when it is the same amount, else typed over it.
  */
 function basisOfTyped(
-  rule: Pick<CompiledStartingValue, 'basisFieldId' | 'referenceValueFieldId'>,
+  rule: Pick<
+    CompiledStartingValue,
+    'fieldId' | 'basisFieldId' | 'referenceValueFieldId'
+  > & { readonly places?: unknown },
   old: RawRecord['values'],
   current: ImmutableJsonValue,
 ): string | null {
-  const kept = old[rule.referenceValueFieldId] ?? null;
+  if (rule.places) {
+    const said = old[rule.basisFieldId];
+    if (current === null) return null;
+    if (samePlaceValue(current, old[rule.fieldId]))
+      return typeof said === 'string' ? said : null;
+    return chosenByPerson(null, []);
+  }
+  const kept = old[rule.referenceValueFieldId!] ?? null;
   const before = notTypedOver(old[rule.basisFieldId]);
   if (current === null) return null;
-  if (kept === null) return TYPED_ONLY;
+  if (kept === null || (saysStays(before) && !sameStartingValue(current, kept)))
+    return TYPED_ONLY;
   return sameStartingValue(current, kept)
     ? before
     : typedOver({ value: null, basis: before });
@@ -8097,7 +9220,11 @@ async function evidenceOfMoved(
         )
       : []),
     ...former,
-  ].filter((rule) => Object.hasOwn(input.patch, rule.fieldId));
+  ].filter(
+    (rule) =>
+      Object.hasOwn(input.patch, rule.fieldId) ||
+      input.relinked === rule.fieldId,
+  );
   if (!written.length) return {};
   const old = (
     prior ??
@@ -8115,12 +9242,14 @@ async function evidenceOfMoved(
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   return Object.fromEntries(
     written.flatMap((rule) => {
-      const basis = basisOfTyped(rule, old, input.patch[rule.fieldId]!);
+      const basis =
+        input.relinked === rule.fieldId
+          ? chosenByPerson(null, [])
+          : basisOfTyped(rule, old, input.patch[rule.fieldId]!);
       // Nothing was ever looked up for this record: nothing to explain.
       if (
         former.some(({ fieldId }) => fieldId === rule.fieldId) &&
-        old[rule.referenceValueFieldId] == null &&
-        old[rule.basisFieldId] == null
+        startingEvidence(rule).every((id) => old[id] == null)
       )
         return [];
       return sameStartingValue(basis, old[rule.basisFieldId] ?? null)
@@ -8148,12 +9277,185 @@ async function refillAfterLinkSet(
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
   fill: StartingFill | undefined,
+  reads: StartReads,
+  rulesRead: RulesRead,
 ): Promise<{
   readonly changes: readonly BusinessFieldChangeInput[];
 } | null> {
-  const update = startingUpdateOf(request, entity.entityId);
-  if (!update) return null;
+  const relinked = written.linkSet!.relationId;
+  // LINK-START-1: while the rule is off, what the evidence says of a link a
+  // person changes is put right all the same: put on again, it would follow.
+  const evidence = formerEvidenceOf(request, entity).some(
+    (rule) => rule.fieldId === relinked,
+  );
+  const update =
+    startingUpdateOf(request, entity.entityId) ??
+    (evidence ? anyUpdateOf(request, entity.entityId) : undefined);
   const { recordId, editCompany } = written;
+  const again = (
+    of: StorageEntity,
+    definition: RegisteredRecordOperationDefinition,
+    id: string,
+    company: string | null | undefined,
+    how: LinkFollowed,
+  ) =>
+    refillRecord(
+      client,
+      storage,
+      request,
+      prepare,
+      of,
+      definition,
+      id,
+      company,
+      how,
+      verifying,
+      writeInvariants,
+      fill,
+      reads,
+      rulesRead,
+      evidence && of === entity,
+    );
+  const prepared = update
+    ? await again(entity, update, recordId, editCompany, { relinked })
+    : null;
+  const lines = prepared
+    ? await rederiveHeaderLines(
+        client,
+        storage,
+        prepared.asEdit,
+        prepare,
+        entity,
+        recordId,
+        prepared.patch,
+        verifying,
+        writeInvariants,
+      )
+    : [];
+  // PRICE-LIST-ANY-1: another customer has other prices. The lines are taken
+  // as a change of the record takes them: held without waiting, in one order.
+  // LINK-SET-LATER S3: whichever link prices them or starts a field of theirs,
+  // also one that itself followed the one that was changed; each line once.
+  const repriced: BusinessFieldChangeInput[] = [];
+  for (const one of linesFollowing(request, [
+    relinked,
+    ...(prepared?.links ?? []),
+  ])) {
+    const { update: edit, parentRelationId, otherParty, relationIds } = one;
+    // A record that reads this one further on is no line of it.
+    if (
+      resolvedRelation(storage, parentRelationId).ownership !==
+      'parentScopedChild'
+    )
+      continue;
+    const line = requiredEntity(storage, edit.effect.entity.targetId);
+    const company = line.legalEntity
+      ? (editCompany ?? (await readRecordCompany(client, entity, recordId)))
+      : null;
+    for (const id of await heldLines(
+      client,
+      line,
+      resolvedRelation(storage, parentRelationId),
+      recordId,
+      company,
+    )) {
+      const done = await again(line, edit, id, company, {
+        ...(otherParty && { otherParty: true as const }),
+        above: { parentRelationId, relationIds },
+      });
+      if (done)
+        repriced.push(
+          ...done.changes.map((change) =>
+            Object.freeze({
+              ...change,
+              fieldId: auditFieldId(`line.${id}.${change.fieldId}`),
+            }),
+          ),
+        );
+    }
+  }
+  if (!prepared && !repriced.length) return null;
+  const own =
+    lines.length || repriced.length
+      ? await refreshOwnTotals(
+          client,
+          storage,
+          prepared?.asEdit ?? request,
+          prepare,
+          entity,
+          written,
+          verifying,
+          writeInvariants,
+        )
+      : [];
+  return {
+    changes: [
+      ...mergeFieldChanges(prepared?.changes ?? [], own),
+      ...lines,
+      ...repriced,
+    ],
+  };
+}
+
+/** The live lines of a record, held for this write without waiting: a line
+ * somebody else is saving refuses it by name. */
+async function heldLines(
+  client: PoolClient,
+  line: StorageEntity,
+  relation: StorageTargetPayloadV1['relations'][number],
+  headerRecordId: string,
+  company: string | null,
+): Promise<readonly string[]> {
+  const values: unknown[] = [headerRecordId];
+  try {
+    const rows = await client.query<{ id: string }>(
+      `SELECT ${quoted(line.recordIdentity.column)}::text AS id
+           FROM north_star_module.${quoted(line.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(relation.relationColumn.physicalName)} = $1${approvalCompanyPredicate(line, company, values)}
+            AND ${quoted(line.archive.archivedAtColumn)} IS NULL
+          ORDER BY ${quoted(line.recordIdentity.column)}
+          FOR UPDATE NOWAIT`,
+      values,
+    );
+    return rows.rows.map((row) => row.id);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === '55P03')
+      throw failure(
+        HEADER_LINES_BUSY,
+        'A line of this record is being changed by someone else. Try again.',
+        line.entityId,
+      );
+    throw error;
+  }
+}
+
+/** The reads a rule of the record type's edit takes, for this person. */
+type RulesRead = (
+  edit: RegisteredRecordOperationDefinition,
+  input: MutationInput,
+) => Promise<ReadonlySet<string>>;
+
+/** One record whose link, or whose customer, was changed: its values follow as
+ * its own edit would write them. Null: nothing follows. */
+async function refillRecord(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: Parameters<typeof rederiveHeaderLines>[3],
+  entity: StorageEntity,
+  update: RegisteredRecordOperationDefinition,
+  recordId: string,
+  editCompany: string | null | undefined,
+  how: LinkFollowed,
+  verifying: boolean,
+  writeInvariants: BoundWriteInvariants,
+  fill: StartingFill | undefined,
+  reads: StartReads,
+  rulesRead: RulesRead,
+  evidence: boolean,
+) {
   const prior = await loadRawRecord(
     client,
     entity,
@@ -8177,11 +9479,12 @@ async function refillAfterLinkSet(
       patch: {},
       relations: {},
       systemInput: null,
+      ...(how.relinked === undefined ? {} : { relinked: how.relinked }),
       ...(editCompany ? { editCompany } : {}),
     },
-    { relinked: written.linkSet!.relationId, fill },
+    { ...how, fill, reads, verifying },
   );
-  if (!Object.keys(started.patch).length) return null;
+  if (!Object.keys(started.patch).length && !evidence) return null;
   const derived = await deriveStoredDecimals(
     client,
     storage,
@@ -8203,7 +9506,9 @@ async function refillAfterLinkSet(
     entity,
     derived.input,
     verifying,
-    new Set(),
+    derived.input.startedLinks
+      ? await rulesRead(update, derived.input)
+      : new Set(),
     writeInvariants,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
@@ -8215,36 +9520,23 @@ async function refillAfterLinkSet(
     prepared.input,
     verifying,
   );
-  await updateRecord(
-    client,
-    entity,
-    expandDateTimeInputs(entity, prepared.input),
-  );
+  // The evidence said it already.
+  if (!Object.keys(prepared.input.patch).length) return null;
+  await updateRecord(client, entity, expandedInput(entity, prepared.input));
   await keepPartsOut();
-  const lines = await rederiveHeaderLines(
-    client,
-    storage,
+  return {
     asEdit,
-    prepare,
-    entity,
-    recordId,
-    prepared.input.patch,
-    verifying,
-    writeInvariants,
-  );
-  const own = lines.length
-    ? await refreshOwnTotals(
-        client,
-        storage,
-        asEdit,
-        prepare,
-        entity,
-        written,
-        verifying,
-        writeInvariants,
-      )
-    : [];
-  return { changes: [...mergeFieldChanges(prepared.changes, own), ...lines] };
+    patch: prepared.input.patch,
+    changes: prepared.changes,
+    /** The links that followed with it. */
+    links: Object.keys(prepared.input.startedLinks ?? {}),
+  };
+}
+
+/** Who a price is read for: a request, or the check of a release. */
+interface PriceReader {
+  readonly view: SemanticOperationExecutionRequest['view'];
+  readonly verifying: boolean;
 }
 
 /** What the field starts as, from the linked records of the writer's company. */
@@ -8259,7 +9551,20 @@ async function readStartingValue(
   otherwiseOnly: boolean,
   /** The record itself, where the source stands on it. */
   own: Readonly<Record<string, ImmutableJsonValue>> | null,
-): Promise<StartingValue> {
+  reader: PriceReader,
+): Promise<StartingFound> {
+  if (rule.prices)
+    return readStartingPrice(
+      client,
+      storage,
+      entity,
+      rule,
+      rule.prices,
+      input,
+      update,
+      own ?? {},
+      reader,
+    );
   const reads = new Map<string, Set<string>>(
     rule.relationId === undefined
       ? []
@@ -8327,6 +9632,186 @@ async function readStartingValue(
 }
 
 /**
+ * PRICE-LIST-ANY-1: the price a line starts from. The record its lines belong
+ * to is held as for any value read there, so a line never takes the price of a
+ * customer who is being changed at that moment. What is missing leaves the
+ * price empty, and the note says what it is.
+ */
+async function readStartingPrice(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  prices: StartingPrices,
+  input: MutationInput,
+  update: boolean,
+  own: Readonly<Record<string, ImmutableJsonValue>>,
+  reader: PriceReader,
+): Promise<StartingFound> {
+  const nothing = (basis: string): StartingValue => ({ value: null, basis });
+  const parents = new Set([
+    ...prices.party.via,
+    ...(prices.day?.via ?? []),
+    ...('via' in prices.currency ? prices.currency.via : []),
+  ]);
+  const { day: dayAt } = prices;
+  const held = await readHeaderOperands(
+    client,
+    storage,
+    entity,
+    input,
+    update,
+    new Map(
+      [...parents].map((relationId) => [
+        relationId,
+        new Set(dayAt && dayAt.via[0] === relationId ? [dayAt.fieldId] : []),
+      ]),
+    ),
+  );
+  const linked = (via: readonly string[], relationId: string) =>
+    linkedAt(client, storage, entity, via, relationId, input, update);
+  const itemId = await linked([], rule.relationId!);
+  if (itemId === null) return nothing('No item yet, so no price');
+  const quantity = own[prices.quantityFieldId] ?? null;
+  if (quantity === null || quantity === '')
+    return nothing('No quantity yet, so no price');
+  const company =
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (definitionCreates(input)
+      ? null
+      : await readRecordCompany(client, entity, input.recordId));
+  const currency = await currencyAt(
+    client,
+    storage,
+    entity,
+    prices.currency,
+    input,
+    update,
+  );
+  if (currency === null) return nothing('No currency yet, so no price');
+  if (
+    prices.unitFieldId !== undefined &&
+    (await inAnotherUnit(
+      client,
+      storage,
+      rule,
+      itemId,
+      own[prices.unitFieldId],
+    ))
+  )
+    return nothing('Counted in another unit than the item, so no price');
+  let day: unknown;
+  if (dayAt === null) {
+    const { rows } = await client.query<{ day: string }>(
+      // The check of a release writes sample records in a company whose
+      // calendar it may not read.
+      reader.verifying
+        ? "SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date::text AS day"
+        : 'SELECT day::text FROM north_star_internal.module_civil_days($1::uuid, statement_timestamp(), ARRAY[0])',
+      reader.verifying ? [] : [company],
+    );
+    day = rows[0]?.day;
+  } else if (dayAt.via.length)
+    day = held[pathOperandKey(dayAt.via[0]!, dayAt.fieldId)];
+  else
+    day = Object.hasOwn(input.patch, dayAt.fieldId)
+      ? input.patch[dayAt.fieldId]
+      : own[dayAt.fieldId];
+  if (typeof day !== 'string' || !isValidIsoDate(day))
+    return nothing('No day yet, so no price');
+  const ask = {
+    itemId,
+    partyId: await linked(prices.party.via, prices.party.relationId),
+    currency,
+    day,
+    quantity: String(quantity),
+    company,
+  };
+  const found = await findStartingPrice(client, storage, rule, prices, ask);
+  const last =
+    'none' in found && prices.source.kind === 'offers' && prices.source.lastPaid
+      ? await lastPaidPrice(
+          client,
+          storage,
+          reader.view,
+          rule,
+          ask,
+          definitionCreates(input) ? null : input.recordId,
+        )
+      : null;
+  return startingPriceOf(rule, last ?? found);
+}
+
+/** Whether a line counts in something else than one of the item. */
+async function inAnotherUnit(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rule: CompiledStartingValue,
+  itemId: string,
+  unit: ImmutableJsonValue | undefined,
+): Promise<boolean> {
+  const entered = typeof unit === 'string' ? unit.trim() : '';
+  const item = requiredEntity(
+    storage,
+    resolvedRelation(storage, rule.relationId!).targetEntityId,
+  );
+  const counted = item.columns.find(
+    (one) => one.canonicalFieldId === baseUnitOf(storage, rule),
+  );
+  if (!entered || !counted) return false;
+  const { rows } = await client.query<{ unit: string | null }>(
+    `SELECT ${quoted(counted.physicalName)}::text AS unit FROM ${resolvedTable(item)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${quoted(item.recordIdentity.column)} = $1::uuid`,
+    [itemId],
+  );
+  return rows[0]?.unit?.trim().toLowerCase() !== entered.toLowerCase();
+}
+
+/** The record a link names, of this record or of the one its lines are on. */
+async function linkedAt(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  via: readonly string[],
+  relationId: string,
+  input: MutationInput,
+  update: boolean,
+): Promise<string | null> {
+  let of = entity;
+  let recordId: string | null = null;
+  let found: string | null = null;
+  for (const id of [...via, relationId]) {
+    const relation = resolvedRelation(storage, id);
+    // LINK-START-1: one that follows in this very write is read as it will be.
+    const started: StartedLink | undefined =
+      recordId === null ? input.startedLinks?.[id] : undefined;
+    if (started && started.target === null) return null;
+    found =
+      recordId === null
+        ? (started?.target ?? input.relations[id] ?? null)
+        : null;
+    if (found === null && (recordId !== null || update)) {
+      const stored: QueryResult<{ id: string | null }> = await client.query(
+        `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS id
+           FROM ${resolvedTable(of)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(of.recordIdentity.column)} = $1::uuid`,
+        [recordId ?? input.recordId],
+      );
+      found = stored.rows[0]?.id ?? null;
+    }
+    if (found === null) return null;
+    recordId = found;
+    of = requiredEntity(storage, relation.targetEntityId);
+  }
+  return found;
+}
+
+/**
  * MARKUP-1: the currency a record names for its money, through the links from
  * this one. It is read without a lock: only whether two are the same is asked.
  * Null: not known, which is never the same as another.
@@ -8357,7 +9842,11 @@ async function currencyAt(
   };
   for (const relationId of where.via) {
     const relation = resolvedRelation(storage, relationId);
+    const started: StartedLink | undefined =
+      recordId === null ? input.startedLinks?.[relationId] : undefined;
+    if (started && started.target === null) return null;
     const next: string | null =
+      started?.target ??
       (recordId === null ? input.relations[relationId] : null) ??
       (await stored(quoted(relation.relationColumn.physicalName)));
     if (next === null) return null;
@@ -8437,7 +9926,9 @@ async function resolveStoredValues(
     permission: string,
     company: string | null,
   ) => Promise<void>,
+  verifying: boolean,
   fill?: StartingFill,
+  reads?: StartReads,
 ): Promise<MutationInput> {
   input = await resolveStartingValues(
     client,
@@ -8446,7 +9937,7 @@ async function resolveStoredValues(
     definition,
     view,
     input,
-    { fill },
+    { fill, reads, verifying },
   );
   const rules: readonly CompiledPricedValue[] | undefined = pricedValues(
     definition.inputContract?.resolvedValues,
@@ -9385,6 +10876,7 @@ async function refreshStoredTotals(
         update,
         derived.input,
         prior,
+        { view: request.view, verifying },
       )),
       totalsOnly: true,
     },
@@ -10317,7 +11809,8 @@ async function readHeaderOperands(
             ${editCompanyClause(entity, rowValues, input.editCompany)}`,
         rowValues,
       );
-      const value = row.rows[0]?.parent_record_id;
+      const started = input.startedLinks?.[relationId];
+      const value = started ? started.target : row.rows[0]?.parent_record_id;
       parentId = typeof value === 'string' ? value : null;
       const owner = row.rows[0]?.owner;
       company = typeof owner === 'string' ? owner : null;
@@ -10454,30 +11947,13 @@ async function rederiveHeaderLines(
     const company = header.legalEntity
       ? await readRecordCompany(client, header, headerRecordId)
       : null;
-    const values: unknown[] = [headerRecordId];
-    let ids: string[];
-    try {
-      const rows = await client.query<{ id: string }>(
-        `SELECT ${quoted(line.recordIdentity.column)}::text AS id
-           FROM north_star_module.${quoted(line.physicalTableName)}
-          WHERE tenant_id = north_star_internal.trusted_tenant_id()
-            AND environment_id = north_star_internal.trusted_environment_id()
-            AND ${quoted(relation.relationColumn.physicalName)} = $1${approvalCompanyPredicate(line, company, values)}
-            AND ${quoted(line.archive.archivedAtColumn)} IS NULL
-          ORDER BY ${quoted(line.recordIdentity.column)}
-          FOR UPDATE NOWAIT`,
-        values,
-      );
-      ids = rows.rows.map((row) => row.id);
-    } catch (error) {
-      if ((error as { code?: unknown }).code === '55P03')
-        throw failure(
-          HEADER_LINES_BUSY,
-          'A line of this record is being changed by someone else. Try again.',
-          line.entityId,
-        );
-      throw error;
-    }
+    const ids = await heldLines(
+      client,
+      line,
+      relation,
+      headerRecordId,
+      company,
+    );
     for (const id of ids)
       changes.push(
         ...(await rederiveLine(
@@ -10646,6 +12122,7 @@ async function rederiveLine(
       lineUpdate,
       derived.input,
       prior,
+      { view: request.view, verifying },
     ),
     verifying,
     new Set(),
@@ -10896,7 +12373,7 @@ async function prepareMutationOnClient(
   let kept: KeptAfter | null = null;
   let billed: KeptAfter | null = null;
   let dropped: BusinessFieldChangeInput | null = null;
-  const prepared = await prepareMutationBody(
+  let prepared = await prepareMutationBody(
     grant,
     client,
     request,
@@ -10908,6 +12385,23 @@ async function prepareMutationOnClient(
     writeInvariants,
     authorizeAggregate,
   );
+  // LINK-START-1: a link that starts is told in the history as a chosen one.
+  const started = Object.entries(prepared.input.startedLinks ?? {});
+  if (started.length)
+    prepared = {
+      ...prepared,
+      changes: [
+        ...prepared.changes,
+        ...started.sort(compareEntry).map(([relationId, link]) =>
+          Object.freeze({
+            classification: 'INTERNAL' as const,
+            fieldId: auditFieldId(relationId),
+            newState: valueState(link.target),
+            oldState: valueState(link.before),
+          }),
+        ),
+      ],
+    };
   if (!verifying && entity.legalEntity) {
     const { effect } = request.definition;
     // SERVICE-DUE-1: an automation waits as the button does: while one
@@ -11136,75 +12630,40 @@ async function prepareMutationOnClient(
       (effect.kind === 'createRecordEffect'
         ? null
         : await readRecordCompany(client, entity, prepared.input.recordId));
-    await requireAgreedWithinLimit(
-      client,
-      storage,
-      request.view.projections.operation.payload,
-      {
-        effectKind: effect.kind,
-        entityId: entity.entityId,
-        recordId: prepared.input.recordId,
-        patch: prepared.input.patch,
-        relations: prepared.input.relations,
-        linkSet: prepared.input.linkSet,
-        company: writtenIn,
-        ...(effect.kind === 'transitionStateEffect'
-          ? {
-              move: {
-                from: effect.fromStateId,
-                to: effect.toStateId,
-                asks: rowsOfConditions(effect).some(
-                  (one) => one.kind === 'creditLimit',
-                ),
-              },
-            }
-          : {}),
-      },
-      async (rule, entityId, recordId, after) => {
-        const company = await writtenIn();
-        const reads = new Map(
-          recordFactReads(rule, entityId, factCatalogs(request.view)).map(
-            (read) => [read.of, read.queryId],
-          ),
-        );
-        const names = recordNames(
+    // LINK-SET-LATER S3: what follows a link is asked once, at its end.
+    if (!followingLinkChange())
+      await requireAgreedWithinLimit(
+        client,
+        storage,
+        request.view.projections.operation.payload,
+        {
+          effectKind: effect.kind,
+          entityId: entity.entityId,
+          recordId: prepared.input.recordId,
+          patch: prepared.input.patch,
+          relations: prepared.input.relations,
+          linkSet: prepared.input.linkSet,
+          company: writtenIn,
+          ...(effect.kind === 'transitionStateEffect'
+            ? {
+                move: {
+                  from: effect.fromStateId,
+                  to: effect.toStateId,
+                  asks: rowsOfConditions(effect).some(
+                    (one) => one.kind === 'creditLimit',
+                  ),
+                },
+              }
+            : {}),
+        },
+        askedLimit(
           client,
           storage,
-          reads,
+          request,
           authorizedValidationReads,
-          company,
-        );
-        const answer = await creditLimitAnswer(
-          {
-            client,
-            storage,
-            given: {
-              view: request.view,
-              releaseId: request.view.release.releaseId,
-              principalId: request.view.principalId,
-              entityId,
-              recordId,
-              company,
-              subject:
-                (await names.own(entityId, recordId)) || names.type(entityId),
-            },
-            condition: { ...rule, otherwise: 'refuse' },
-            names,
-          },
-          false,
-          after,
-        );
-        if (answer?.over)
-          throw failure(
-            RECORD_KEPT,
-            MOVE_CONDITION_SENTENCES.refused(
-              request.definition.label ?? 'This change',
-              answer.fact.sentence,
-            ),
-            request.definition.operationId,
-          );
-      },
-    );
+          writtenIn,
+        ),
+      );
     await requirePostingRuleUnlocked(
       client,
       request.view.projections.query.payload,
@@ -11707,6 +13166,17 @@ async function prepareMutationBody(
         input.recordId,
       ])
       .catch((error: unknown) => {
+        // KIND-COUNT-1: a kind and its things belong together until they are parted.
+        const ofKind =
+          error instanceof Error &&
+          {
+            'booking.kindHasThings':
+              'Things are still counted under this one. Take them out on its page first, then archive it. Nothing was changed.',
+            'booking.classMemberActive':
+              'This one is still counted under its kind. Take it out on the page of the kind first, then archive it. Nothing was changed.',
+          }[error.message];
+        if (ofKind)
+          throw failure('MODULE_ARCHIVE_BOOKED', ofKind, entity.entityId);
         if (
           !(error instanceof Error) ||
           error.message !== 'booking.activeAllocation'
@@ -12100,8 +13570,10 @@ function validationBindingsFor(
         (Object.keys(binding.watchedFields).some((field) =>
           Object.hasOwn(input.patch, field),
         ) ||
-          (binding.watchedRelationIds ?? []).some((id) =>
-            Object.hasOwn(input.relations, id),
+          (binding.watchedRelationIds ?? []).some(
+            (id) =>
+              Object.hasOwn(input.relations, id) ||
+              Object.hasOwn(input.startedLinks ?? {}, id),
           ))
       );
     },
@@ -12722,7 +14194,9 @@ async function loadFormulaPaths(
     const recordId =
       prior && input.linkSet?.relationId === relationId
         ? input.linkSet.target
-        : stored;
+        : prior && input.startedLinks?.[relationId]
+          ? input.startedLinks[relationId].target
+          : stored;
     relationKeys[relationId] = recordId;
     const target = requiredEntity(storage, relation.targetEntityId);
     // G16: RLS fences only the tenant and environment, so a company-owned
@@ -14454,6 +15928,13 @@ export async function resolveDateTimeInput(
   }
 }
 
+/** Whole moments and addresses, as the columns that hold them. */
+const expandedInput = (
+  entity: StorageEntity,
+  input: MutationInput,
+): MutationInput =>
+  expandDateTimeInputs(entity, expandAddressInputs(entity, input));
+
 function expandAddressInputs(
   entity: StorageEntity,
   input: MutationInput,
@@ -14890,6 +16371,8 @@ async function updateRecord(
   }
   const values: unknown[] = [];
   const assignments = columnAssignments(entity, input, values);
+  for (const { column, target } of Object.values(input.startedLinks ?? {}))
+    assignments.push(`${quoted(column)} = ${parameter(values, target)}::uuid`);
   assignments.push(
     `${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1`,
   );
@@ -14967,6 +16450,23 @@ export const LINK_SET_REFUSALS = Object.freeze({
   company: {
     code: 'MODULE_LINK_SET_COMPANY_REQUIRED',
     message: 'Open this record from its company before changing its links.',
+  },
+  // LINK-SET-LATER S3: from any door but the page of the record.
+  door: {
+    code: 'MODULE_LINK_SET_DOOR',
+    message:
+      'A link of a saved record is changed only on the page of the record, where a person reads what changes with it and says yes. Nothing was changed.',
+  },
+  // S3: what stands there is told with its way out by that page.
+  rests: {
+    code: 'MODULE_LINK_SET_RESTS',
+    message:
+      'Something was done for this record already that goes by this link. Nothing was changed.',
+  },
+  moved: {
+    code: 'MODULE_LINK_SET_MOVED',
+    message:
+      'Something changed since you looked. Nothing was changed. Look at it again.',
   },
   // MOVE-IN-BOOKS-1: what rests on the place a booked record names.
   placeOut: {
@@ -15115,11 +16615,27 @@ async function prepareLinkSet(
   // put right and never left empty.
   const operations = request.view.projections.operation.payload;
   const stockPlace = isStockPlace(operations, relation.relationId);
+  // LINK-SET-LATER S3: nor for a link the owner lets change later; it goes to
+  // another record and is never left empty.
+  const later =
+    definition.effect.kind === 'setRelationEffect' && definition.effect.later
+      ? { asks: definition.effect.asks ?? [] }
+      : null;
   if (
     !relation.relationColumn.nullable &&
-    (!stockPlace || linkSet.target === null)
+    ((!stockPlace && !later) || linkSet.target === null)
   )
     throw linkSetRefusal('required', relation.relationId);
+  const change = activeLinkChange({
+    operationId: definition.operationId,
+    recordId: input.recordId,
+    target: linkSet.target,
+  });
+  if (later && !change && !verifying)
+    throw linkSetRefusal('door', relation.relationId);
+  // A look is never written: it runs only where no commit can follow.
+  if (change?.look && !rehearsingRecordWrite())
+    throw linkSetRefusal('door', relation.relationId);
   await requireLineMoveAgreed(client, request, storage, entity, input);
   // Step 2 (P1, A6) and step 4 (A4, B1): the record type's ACTIVE update
   // operations in the pinned release, read now, not a copy made when the set
@@ -15221,6 +16737,64 @@ async function prepareLinkSet(
   // as unavailable), a set to the stored value writes nothing.
   if ((priorLink?.toLowerCase() ?? null) === (target?.toLowerCase() ?? null))
     throw linkSetRefusal('unchanged', relation.relationId);
+  // LINK-SET-LATER S3: does something really stand on it? Asked with the
+  // record's row held, so nothing is made, billed, shipped or booked beside it.
+  if (later && change) {
+    const { rests, waits, agreed } = await linkRestsNow(
+      client,
+      storage,
+      request.view,
+      request.context,
+      {
+        entityId: entity.entityId,
+        recordId: input.recordId,
+        company: input.editCompany ?? null,
+        values: prior.values,
+      },
+      later.asks,
+      {
+        relationId: relation.relationId,
+        targetEntityId: relation.targetEntityId,
+        now: priorLink?.toLowerCase() ?? null,
+      },
+    );
+    change.rests = rests;
+    if (rests.length) throw linkSetRefusal('rests', relation.relationId);
+    // Another customer: his predecessor's papers and links stop with it.
+    const stop = later.asks.includes('sent');
+    const [stops, papers] = input.editCompany
+      ? await asTrustedRuntimeLogin(client, async () => {
+          const { rows } = await client.query<{
+            links: number;
+            papers: number;
+          }>(
+            stop
+              ? 'SELECT links, papers FROM platform.contact_change_stops($1,$2,$3)'
+              : 'SELECT platform.contact_open_link_count($1,$2,$3,$4) AS links, 0 AS papers',
+            [
+              input.editCompany,
+              entity.entityId,
+              input.recordId,
+              ...(stop ? [] : [relation.relationId]),
+            ],
+          );
+          return [rows[0]?.links ?? 0, rows[0]?.papers ?? 0];
+        })
+      : [0, 0];
+    change.found = {
+      from: priorLink?.toLowerCase() ?? null,
+      waits,
+      agreed,
+      stops: stops!,
+      papers: papers!,
+    };
+    change.counted = await countedWork(client, storage, operations, {
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      company: input.editCompany ?? null,
+    });
+    change.following = true;
+  }
   // MOVE-IN-BOOKS-1: the place and the stock never disagree.
   if (stockPlace) {
     const rests = await stockPlaceRest(
@@ -15236,6 +16810,12 @@ async function prepareLinkSet(
       },
       request.context,
     );
+    if (rests && typeof rests === 'object')
+      throw failure(
+        'MODULE_LINK_SET_PLACE_LOST',
+        `This was reported lost on ${companyDayWords(rests.lostOn, 'UTC')}, so it lies nowhere and its place cannot change. Nothing was changed. Take that report back where it was made; its place can then be changed again.`,
+        relation.relationId,
+      );
     if (rests)
       throw linkSetRefusal(STOCK_PLACE_REASONS[rests], relation.relationId);
   }
@@ -15267,6 +16847,17 @@ async function prepareLinkSet(
         newState: valueState(target),
         oldState: valueState(priorLink),
       }),
+      // B5: a paper made before this names the one it named then.
+      ...(later && later.asks.includes('sent')
+        ? [
+            Object.freeze({
+              classification: 'INTERNAL' as const,
+              fieldId: PAPERS_ENDED,
+              newState: valueState(true),
+              oldState: valueState(null),
+            }),
+          ]
+        : []),
     ],
     expectedRevision: input.expectedRevision,
     input,
@@ -15624,6 +17215,85 @@ function recordNames(
       ),
   };
 }
+
+/** CREDIT-LIMIT-2: refuses a write with which agreed work goes above a limit,
+ * in the words this person may read. */
+const askedLimit =
+  (
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    request: SemanticOperationExecutionRequest,
+    authorizedValidationReads: ReadonlySet<string>,
+    writtenIn: () => Promise<string | null>,
+  ): Parameters<typeof requireAgreedWithinLimit>[4] =>
+  async (rule, entityId, recordId, after) => {
+    const company = await writtenIn();
+    const reads = new Map(
+      recordFactReads(rule, entityId, factCatalogs(request.view)).map(
+        (read) => [read.of, read.queryId],
+      ),
+    );
+    const names = recordNames(
+      client,
+      storage,
+      reads,
+      authorizedValidationReads,
+      company,
+    );
+    const answer = await creditLimitAnswer(
+      {
+        client,
+        storage,
+        given: {
+          view: request.view,
+          releaseId: request.view.release.releaseId,
+          principalId: request.view.principalId,
+          entityId,
+          recordId,
+          company,
+          subject:
+            (await names.own(entityId, recordId)) || names.type(entityId),
+        },
+        condition: { ...rule, otherwise: 'refuse' },
+        names,
+      },
+      false,
+      after,
+    );
+    if (answer?.over)
+      throw failure(
+        RECORD_KEPT,
+        MOVE_CONDITION_SENTENCES.refused(
+          request.definition.label ?? 'This change',
+          answer.fact.sentence,
+        ),
+        request.definition.operationId,
+      );
+  };
+
+/** LINK-SET-LATER S3: the limit, once prices and totals have followed. */
+const requireLimitOfLinked = (
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  entity: StorageEntity,
+  recordId: string,
+  before: Awaited<ReturnType<typeof countedWork>>,
+  company: string | null,
+  authorizedValidationReads: ReadonlySet<string>,
+): Promise<void> =>
+  withModuleRuntimeRole(client, () =>
+    requireCountedWithinLimit(
+      client,
+      storage,
+      request.view.projections.operation.payload,
+      { entityId: entity.entityId, recordId, company },
+      before,
+      askedLimit(client, storage, request, authorizedValidationReads, () =>
+        Promise.resolve(company),
+      ),
+    ),
+  );
 
 /** CREDIT-LIMIT-2: the reads that decide whether whoever writes a record that
  * may count as agreed work, or a line of one, may be told the figures. */
@@ -21270,6 +22940,13 @@ async function listSharedRecords(
       )}::uuid`,
     );
   }
+  if (list.query.recordIds)
+    predicates.push(
+      `${qualified(sourceAlias, entity.recordIdentity.column)} = ANY(${parameter(
+        values,
+        [...list.query.recordIds],
+      )}::uuid[])`,
+    );
   if (relatedFilter) {
     // Ahead of the count and the page window, like the parent scope: a page of
     // customers is a page of the eligible set, never a filtered broader page.
@@ -24892,10 +26569,14 @@ export function parseMutationInput(
   const recordId = requiredUuid(input.recordId, 'recordId');
   switch (definition.effect.kind) {
     case 'createRecordEffect':
-      assertAllowedKeys(input, contract.closedArgumentKeys);
+      assertAllowedKeys(input, [
+        ...contract.closedArgumentKeys,
+        ...(mayBeLeftEmpty(contract).length ? [LEFT_EMPTY_INPUT] : []),
+      ]);
       return validateMutationInput(
         contract,
         {
+          ...leftEmptyOf(contract, input),
           expectedRevision: null,
           patch: immutableRecord(input.values, 'values'),
           recordId,
@@ -24997,6 +26678,26 @@ export function parseMutationInput(
         systemInput: null,
       });
   }
+}
+
+/** The fields and links left empty on purpose; a name that no rule fills in is
+ * refused, not passed over. */
+function leftEmptyOf(
+  contract: RegisteredOperationInputContract,
+  input: Readonly<Record<string, ImmutableJsonValue>>,
+): Pick<MutationInput, 'leftEmpty'> {
+  const named = input[LEFT_EMPTY_INPUT];
+  if (named === undefined) return {};
+  const known = new Set(mayBeLeftEmpty(contract));
+  if (
+    !Array.isArray(named) ||
+    named.some((id) => typeof id !== 'string' || !known.has(id))
+  )
+    throw failure(
+      'MODULE_INPUT_MALFORMED',
+      'what is left empty on purpose is not a field that is filled in',
+    );
+  return { leftEmpty: Object.freeze([...(named as string[])]) };
 }
 
 /** A typed price without the zeros that say nothing, read once from its end. */

@@ -42,12 +42,13 @@ import {
   billedLineRecords,
   creditedCustomers,
   generationsOf,
+  type ListedStep,
+  lockDiaries,
   lockStepRecords,
   sharedDrafts,
   stepKeyTexts,
-  stepLockRecords,
-  type ListedStep,
   type StepLockRecord,
+  stepLockRecords,
 } from './step-locks.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -574,6 +575,13 @@ export async function lockFollows(
   lockFirst?: () => Promise<() => Promise<unknown>>,
   /** LOST-UNIT-2: filled by `lockFirst`: what it found is locked with the rows. */
   also: readonly StepLockRecord[] = [],
+  /** LOST-SAYS-1: the coverage of the charges a list drafts: after every key
+   * and before the first diary, the one order of all lists. */
+  lockCharges?: () => Promise<unknown>,
+  /** What the drafts of the list only name: shared, among the same rows. */
+  shared: readonly StepLockRecord[] = [],
+  /** The booked units the list ends or brings back, as `lockStepKeys` has it. */
+  unitsOf?: () => Promise<readonly FollowRecord[]>,
 ): Promise<void> {
   const { client, storage, view } = scope;
   const { company, records, entries, operationId } = press;
@@ -648,20 +656,17 @@ export async function lockFollows(
         `northstar.docgen:${JSON.stringify([view.tenantId, view.environmentId, company, recordId])}`,
     );
     await take([...new Set([...engines, ...turns, ...sources])].sort());
-    const booked = [
+    await lockCharges?.();
+    await lockDiaries(client, [
       ...listed
         .filter(({ compiled }) => stepFamily(compiled) === 'booking')
-        .map(({ compiled, reviewed }) => [
-          compiled.targetEntityId,
-          reviewed.targetRecordId,
-        ]),
-      ...made.map(({ entityId, recordId }) => [entityId, recordId]),
-    ].sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
-    for (const owner of booked)
-      await client.query(
-        'SELECT platform.lock_record_allocations($1,$2)',
-        owner,
-      );
+        .map(({ compiled, reviewed }) => ({
+          entityId: compiled.targetEntityId,
+          recordId: reviewed.targetRecordId,
+        })),
+      ...made,
+      ...((await unitsOf?.()) ?? []),
+    ]);
     // After every key: no other press asks for one of these keys while it
     // holds a coverage row (Generate takes none), so the two never cross.
     lockThen = await lockFirst?.();
@@ -682,12 +687,18 @@ export async function lockFollows(
         )
       : [];
   await under(async () =>
-    lockStepRecords(client, storage, view, [
-      ...rows,
-      ...press.named,
-      ...acted,
-      ...also,
-      ...(await billedLineRecords(client, storage, view, view, listed)),
-    ]),
+    lockStepRecords(
+      client,
+      storage,
+      view,
+      [
+        ...rows,
+        ...press.named,
+        ...acted,
+        ...also,
+        ...(await billedLineRecords(client, storage, view, view, listed)),
+      ],
+      shared,
+    ),
   );
 }

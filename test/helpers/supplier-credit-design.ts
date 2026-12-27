@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 
 import {
   applyCustomizationPatches,
+  builderStarter,
   createChainApplier,
   createdRecordTypes,
   customPermissionBindings,
@@ -87,7 +88,7 @@ export function supplierCreditDesign(
     authored = attempt(patch);
     patches.push(patch);
   };
-  for (const step of DISTRIBUTION_STARTER.steps) {
+  for (const step of builderStarter(DISTRIBUTION_STARTER).steps) {
     const choice = starterChoices(NS, step, starterNames(step), live);
     assert.ok(choice, step.id);
     const { document, charge, receipt } = choice;

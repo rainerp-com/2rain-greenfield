@@ -1,0 +1,11 @@
+{
+  "packet": "PAPER-NAMES-1",
+  "rationale": {
+    "unobserved": "A template may print a field of a record one or two links away (via). The first-party release declares no such template; test/unit/paper-names.test.ts and test/postgres/paper-names*.test.ts exercise it through the form, the drafter, the compiler's refusals, the installed release, the PDF, an issued invoice and a customer's link."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].columns[].via.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].lines.columns[].via.$presence",
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].via.$presence"
+  ]
+}
