@@ -258,6 +258,32 @@ export interface EngineSourceProvider {
   sources?(revision: unknown): readonly EngineSourceDeclaration[];
 }
 
+/**
+ * What is kept from a person, with the figures that go by it: an amount without
+ * its currency, or a quantity without its unit, would tell half of what is kept,
+ * and two currencies would be added together. For a list and for a report.
+ */
+export function keptWithTheirUnits(
+  columns: readonly EngineColumnDeclaration[],
+  kept: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const all = new Set(kept);
+  for (const { columnId, value } of columns) {
+    const beside =
+      value.kind === 'money'
+        ? value.currency
+        : value.kind === 'quantity'
+          ? value.unit
+          : null;
+    if (typeof beside === 'object' && beside && kept.has(beside.columnId))
+      all.add(columnId);
+  }
+  return all;
+}
+/** Said wherever a person may read only some parts of a source. */
+export const NOT_ALL_COUNTED =
+  'Something else can count here too, but it is not shown: you may not see all it is worked out from.';
+
 /** A declaration, and the provider whose reading half answers it. */
 export type ProvidedFigure = EngineFigureDeclaration & {
   readonly provider: string;
@@ -455,6 +481,8 @@ export function engineSourceIndex(
   let names: readonly EngineSourceName[] | undefined;
   const all = () => (read ??= catalogue()).sources;
   const worked = new Map<string, ProvidedSource | undefined>();
+  const ofCompany = (sourceId: string) =>
+    [...providers.values()].some((one) => one.ofCompany?.(sourceId));
   const named = (sourceId: string): ProvidedSource | undefined => {
     for (const provider of providers.values()) {
       const one = provider.named?.(revision, sourceId);
@@ -478,12 +506,13 @@ export function engineSourceIndex(
       ]);
     },
     of(sourceId) {
-      const own = all().get(sourceId);
-      if (own) return own;
+      if (!ofCompany(sourceId)) {
+        const own = all().get(sourceId);
+        if (own) return own;
+      }
       if (!worked.has(sourceId)) worked.set(sourceId, named(sourceId));
       return worked.get(sourceId);
     },
-    ofCompany: (sourceId) =>
-      [...providers.values()].some((one) => one.ofCompany?.(sourceId)),
+    ofCompany,
   };
 }

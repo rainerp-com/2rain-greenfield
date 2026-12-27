@@ -207,7 +207,17 @@ export const booksSources = (
   const parties = listsOf(definition, [
     ...new Set(papers.flatMap((p) => (p.partyTypeId ? [p.partyTypeId] : []))),
   ]);
-  const jobs = rows(definition, 'costObjects').length > 0;
+  const jobTypes = rows(definition, 'costObjects').map((one) =>
+    String(one.entityId),
+  );
+  // What a line came from, and its job, are told with the right to the lists
+  // that name them: without it a condition on them would find nothing, and
+  // their money would stand somewhere else without a word.
+  const paperLists = listsOf(
+    definition,
+    papers.map(({ id }) => id),
+  );
+  const jobLists = listsOf(definition, [...new Set(jobTypes)]);
   const parts = [
     {
       partId: `${BOOKS_PROVIDER}:part.books`,
@@ -245,6 +255,7 @@ export const booksSources = (
               { optionId: NOT_SHOWN, label: 'Not shown to you' },
             ],
           },
+          ...(paperLists.length && { rests: wholeLists(paperLists) }),
         },
         ...(parties.length
           ? [
@@ -257,13 +268,14 @@ export const booksSources = (
               },
             ]
           : []),
-        ...(jobs
+        ...(jobTypes.length
           ? [
               {
                 columnId: BOOKS_COLUMNS.job,
                 label: 'Job',
                 empty: true as const,
                 value: { kind: 'text' as const },
+                ...(jobLists.length && { rests: wholeLists(jobLists) }),
               },
             ]
           : []),

@@ -130,24 +130,35 @@ export function recordSource(
         ]
       : [];
   });
+  /** The lists a field of a linked record is named by: every link on the way,
+   * for who may not see the customer may not learn whose salesperson it is. */
+  const onTheWay = (via: readonly string[]) =>
+    via.map((_, i) => {
+      const path = via.slice(0, i + 1).join(' ');
+      return offer.links.find(({ link }) => link.via.join(' ') === path)?.link
+        .queryId;
+    });
   const linked = offer.links
     .filter(({ link }) => !link.raised && !link.booked)
-    .flatMap(({ link, fields }) =>
-      fields.flatMap((field) => {
+    .flatMap(({ link, fields }) => {
+      const lists = onTheWay(link.via).filter((one) => one !== undefined);
+      // A link nobody lists cannot be asked for, so nothing beyond it is told.
+      if (lists.length < link.via.length) return [];
+      return fields.flatMap((field) => {
         const column = columnOf(field);
         return column
           ? [
               {
                 ...column,
                 rests: {
-                  ...wholeLists([link.queryId]),
+                  ...wholeLists([...new Set(lists)]),
                   fieldIds: [field.operand.fieldId],
                 },
               },
             ]
           : [];
-      }),
-    );
+      });
+    });
   const columns = [...direct, ...linked];
   const known = new Set(columns.map((c) => c.columnId));
   const typeLabel = String(

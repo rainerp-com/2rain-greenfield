@@ -5,7 +5,11 @@
 import type { EngineSourceDeclaration as EngineSource } from './engine-sources.js';
 import { reportColumns, type SourceReportChoices } from './source-report.js';
 import type { BoundCondition } from './condition.js';
-import { answersThereAre, sourceConditionWords } from './source-condition.js';
+import {
+  answersThereAre,
+  daysOf,
+  sourceConditionWords,
+} from './source-condition.js';
 
 const quoted = (text: string) => `“${text}”`;
 const listed = (parts: readonly string[], last: string) =>
@@ -95,6 +99,9 @@ export function sourceReportWords(
     choices.keep
       ? `Counts rows where ${conditions(choices.keep)}.`
       : 'Counts every row.',
+    ...(daysOf(choices.keep) === null
+      ? []
+      : ['The reader may look within other days than these.']),
     ...lines,
     ...(choices.day === undefined
       ? []

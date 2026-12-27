@@ -164,6 +164,57 @@
           "expected": "a part of a list is enough for "
         }
       ]
+    },
+    {
+      "name": "br1-paper-type-as-zero",
+      "claim": "Who may not read a kind of paper is told so when a line asks for it. The mutant counts it as 0.00 and its money elsewhere.",
+      "file": "packages/canonical-model/src/books-sources.ts",
+      "original": "          ...(paperLists.length && { rests: wholeLists(paperLists) }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/source-report-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-report-books.test.ts",
+          "name": "who may not read a kind of paper is told so, never 0.00",
+          "expected": "a kind of paper that may not be read counted as 0.00"
+        }
+      ]
+    },
+    {
+      "name": "br1-two-currencies-as-one",
+      "claim": "An amount whose currency is kept from a person is kept too. The mutant adds two currencies together.",
+      "file": "packages/postgres-provider/src/source-report-run.ts",
+      "original": "    kept: keptWithTheirUnits(source.columns, kept),\n",
+      "replacement": "    kept,\n",
+      "test": {
+        "files": ["test/postgres/source-report-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-report-stock.test.ts",
+          "name": "two currencies are never added when the currency is kept, and a part is not told as the whole",
+          "expected": "two currencies were added, or an amount told without its own"
+        }
+      ]
+    },
+    {
+      "name": "br1-last-link-alone",
+      "claim": "A field two links away is told with the right to every list on the way. The mutant asks the last one.",
+      "file": "packages/canonical-model/src/record-sources.ts",
+      "original": "...wholeLists([...new Set(lists)])",
+      "replacement": "...wholeLists(lists.slice(-1))",
+      "test": {
+        "files": ["test/unit/source-report-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/source-report-rights.test.ts",
+          "name": "a field two links away asks every list on the way",
+          "expected": "is told without the right to the list it goes by"
+        }
+      ]
     }
   ]
 }

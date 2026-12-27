@@ -90,7 +90,49 @@ const sources: readonly EngineSourceDeclaration[] = [
     speaksOf: 'day',
   },
 ];
-registerEngineSourceProvider({ provider: KILN, sources: () => sources });
+/** What was sold: an amount goes with a currency that has a right of its own,
+ * and one of its two parts has the same. */
+export const SOLD = `${KILN}:source.sold`;
+export const SOLD_COLUMNS = {
+  taken: `${NS}taken`,
+  money: `${NS}money`,
+} as const;
+export const KILN_KEEPS_BY = 'northstar.app:query.party_list';
+const kept = {
+  queryIds: [KILN_KEEPS_BY],
+  wholeQueryIds: [KILN_KEEPS_BY],
+  fieldIds: [],
+};
+const sold: EngineSourceDeclaration = {
+  ...shared,
+  sourceId: SOLD,
+  label: 'Pots sold',
+  row: 'one pot sold',
+  columns: [
+    columns[0]!,
+    {
+      columnId: SOLD_COLUMNS.money,
+      label: 'Currency',
+      value: { kind: 'text' },
+      rests: kept,
+    },
+    {
+      columnId: SOLD_COLUMNS.taken,
+      label: 'Taken',
+      value: { kind: 'money', currency: { columnId: SOLD_COLUMNS.money } },
+      adds: true,
+    },
+  ],
+  parts: [
+    ...shared.parts,
+    { partId: `${KILN}:part.market`, label: 'Market', rests: kept },
+  ],
+  speaksOf: 'now',
+};
+registerEngineSourceProvider({
+  provider: KILN,
+  sources: () => [...sources, sold],
+});
 
 const row = ([day, glaze, pieces]: (typeof MOVES)[number]): EngineRow => ({
   [C.day]: day,
@@ -99,30 +141,53 @@ const row = ([day, glaze, pieces]: (typeof MOVES)[number]): EngineRow => ({
 });
 registerEngineSourceReader({
   provider: KILN,
-  source: (at, sourceId) =>
+  source: (at, sourceId, partIds) =>
     Promise.resolve(
-      sourceId === FIRED
-        ? // Rows it worked out itself.
-          {
+      sourceId === SOLD
+        ? {
             kind: 'rows',
-            said: ['The kiln was cold on Sunday.'],
-            rows: MOVES.filter(
-              ([day]) => day >= at.period!.from && day <= at.period!.to,
-            ).map((move, i) => ({ rowId: String(i), values: row(move) })),
+            rows: (
+              [
+                ['shop', 'blue', '100.00', 'CAD'],
+                ['shop', 'blue', '100.00', 'USD'],
+                ['market', 'white', '7.00', 'CAD'],
+              ] as const
+            )
+              .filter(
+                ([where]) =>
+                  where === 'shop' || partIds.includes(`${KILN}:part.market`),
+              )
+              .map(([, glaze, taken, money], i) => ({
+                rowId: String(i),
+                values: {
+                  [C.glaze]: glaze,
+                  [SOLD_COLUMNS.taken]: taken,
+                  [SOLD_COLUMNS.money]: money,
+                },
+              })),
           }
-        : // And a statement, for the same block.
-          {
-            kind: 'statement',
-            text: `SELECT glaze AS row_id,glaze,sum(pieces) AS pieces
+        : sourceId === FIRED
+          ? // Rows it worked out itself.
+            {
+              kind: 'rows',
+              said: ['The kiln was cold on Sunday.'],
+              rows: MOVES.filter(
+                ([day]) => day >= at.period!.from && day <= at.period!.to,
+              ).map((move, i) => ({ rowId: String(i), values: row(move) })),
+            }
+          : // And a statement, for the same block.
+            {
+              kind: 'statement',
+              text: `SELECT glaze AS row_id,glaze,sum(pieces) AS pieces
               FROM jsonb_to_recordset($1::jsonb) AS m(day date,glaze text,pieces numeric)
               WHERE day<=$2::date GROUP BY glaze`,
-            values: [
-              JSON.stringify(
-                MOVES.map(([day, glaze, pieces]) => ({ day, glaze, pieces })),
-              ),
-              at.day,
-            ],
-            columns: { glaze: C.glaze, pieces: C.pieces },
-          },
+              values: [
+                JSON.stringify(
+                  MOVES.map(([day, glaze, pieces]) => ({ day, glaze, pieces })),
+                ),
+                at.day,
+              ],
+              columns: { glaze: C.glaze, pieces: C.pieces },
+            },
     ),
 });

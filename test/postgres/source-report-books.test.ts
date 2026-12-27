@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { BOOKS_COLUMNS as C } from '../../packages/canonical-model/src/books-sources.js';
+import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   baseAuthored,
@@ -23,6 +24,7 @@ import {
 } from '../helpers/monthly-books-world.js';
 import {
   booksReportUrl,
+  cashFlowReport,
   sourceReportPatch,
 } from '../helpers/source-report-designs.js';
 import { withoutTags } from '../helpers/visible-text.js';
@@ -77,6 +79,23 @@ const BALANCE = sourceReportPatch(
     compare: 'before',
   },
 );
+const FROM = sourceReportPatch(
+  // The books of the design the reports run in, whose papers post.
+  booksAuthored([supplierTypes()]),
+  LIST,
+  LINES,
+  {
+    label: 'What it came from',
+    rows: 'lines',
+    'line0.label': 'From office payments',
+    'line0.when0.column': C.from,
+    'line0.when0.answers': 'Office payment',
+    rest: 'Other',
+    'figure0.column': C.debit,
+    'figure0.label': 'Debit',
+  },
+);
+const CASH = cashFlowReport();
 const EXPENSES = 120;
 
 test(
@@ -85,7 +104,7 @@ test(
   async (t) => {
     await withMonthlyBooks(
       'source-books',
-      [supplierTypes(), INCOME, PARTIES, BALANCE],
+      [supplierTypes(), INCOME, PARTIES, BALANCE, FROM, CASH],
       async (w) => {
         const write = (
           day: string,
@@ -218,6 +237,41 @@ test(
           w.accounts.get(`${COMPANY} 1010`)!,
         );
 
+        await t.test(
+          'what is posted while a report is read does not part its start from its end',
+          async () => {
+            const reader = engineSourceReader('northstar.ledger');
+            const { source } = reader;
+            let posted = 0;
+            // Between the lines and what the accounts hold, somebody posts.
+            Object.assign(reader, {
+              source: async (
+                ...asked: Parameters<NonNullable<typeof source>>
+              ) => {
+                if (asked[1].endsWith('account_balances') && !posted++)
+                  await write(inside, [
+                    ['1010', 'D', 33_00],
+                    ['4000', 'C', 33_00],
+                  ]);
+                return source!(...asked);
+              },
+            });
+            try {
+              const page = await read(CASH);
+              assert.equal(page.status, 200, page.text.slice(0, 400));
+              assert.equal(posted, 2);
+              assert.match(page.html, /data-report-ties="yes"/u);
+              assert.doesNotMatch(
+                page.html,
+                /data-report-ties="no"/u,
+                'a posting in between was told as figures that do not agree',
+              );
+            } finally {
+              Object.assign(reader, { source });
+            }
+          },
+        );
+
         const without = async (permissionId: string) => {
           await w.pool.query(
             `UPDATE platform.current_policy_permission_grants SET revoked_at = transaction_timestamp()
@@ -247,6 +301,23 @@ test(
               'a name was told, or its amount left out',
             );
             assert.doesNotMatch(kept.html, /Supplier A/u);
+          },
+        );
+
+        await t.test(
+          'who may not read a kind of paper is told so, never 0.00',
+          async () => {
+            const [, first] = (await read(FROM)).rows.map((row) => row[1]);
+            assert.equal((await read(FROM)).rows[0]?.[1], '175.00');
+            assert.ok(first);
+            await without(`${NS}:permission.custom_office_payment_read`);
+            const page = await read(FROM);
+            assert.deepEqual(
+              page.rows,
+              [],
+              'a kind of paper that may not be read counted as 0.00',
+            );
+            assert.match(page.text, /you may not read it/u);
           },
         );
 

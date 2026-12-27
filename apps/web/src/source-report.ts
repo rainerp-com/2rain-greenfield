@@ -12,7 +12,10 @@ import type {
   SourceReportRow,
 } from '../../../packages/canonical-model/src/source-report-read.js';
 import { hasPeriod } from '../../../packages/canonical-model/src/source-report.js';
-import { sourceColumnLabel } from '../../../packages/canonical-model/src/source-report-words.js';
+import {
+  sourceColumnLabel,
+  sourceReportWords,
+} from '../../../packages/canonical-model/src/source-report-words.js';
 import type {
   ReportRequest,
   ReportResult,
@@ -20,6 +23,7 @@ import type {
 import type { SourceReport } from '../../../packages/canonical-model/src/source-report-body.js';
 import {
   daysAskedBy,
+  saidWith,
   type SourceReportPage,
 } from '../../../packages/runtime/src/source-report.js';
 import { escapeHtml as h } from './html.js';
@@ -353,14 +357,19 @@ export function sourceReportHtml(
   );
   return panel(
     `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(
-      `${page.times.length ? page.times.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. ${page.said.join(' ')}`,
-    )}${[...kept.keys()].some((name) => /^only\d$/u.test(name)) ? ' Only what was chosen is listed; what is said here speaks of all of it.' : ''}</p>${
+      `${page.times.length ? page.times.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. Made ${page.made}. ${saidWith(page).join(' ')}`,
+    )}</p>${
       empty
         ? '<p>There is nothing to list for this.</p>'
         : page.parts
             .map((part) => partHtml(engine, page, part, report.label, hrefOf))
             .join('')
-    }</div>${
+    }<details><summary>How it is made</summary><ul>${sourceReportWords(
+      engine.source,
+      engine.choices,
+    )
+      .map((one) => `<li>${h(one)}</li>`)
+      .join('')}</ul></details></div>${
       canExport
         ? `<a download href="/?${h(csv.toString())}">Export CSV</a>`
         : ''

@@ -2029,8 +2029,8 @@ function sourceReportLines(
             id: r.revision.reportId,
             label: r.label,
             sourceId:
-              'sourceId' in r.revision.body
-                ? r.revision.body.sourceId
+              'engine' in r.revision.body
+                ? r.revision.body.engine.sourceId
                 : undefined,
           })),
       }),

@@ -85,9 +85,7 @@ export function toTakeSaid(sheet: PickSheet): readonly string[] {
   ).length;
   const unknown = items.filter(({ short }) => short === null).length;
   const units = sheet.groups.some((group) => group.units.length);
-  const { made } = sheet;
   return [
-    `Made ${made.day} ${made.time} (${made.zone}).`,
     !items.length &&
       !units &&
       !sheet.unitsUnread.length &&

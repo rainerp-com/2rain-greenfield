@@ -35,20 +35,26 @@ export function resolveSourceReport(
   host: ReportBodyV5['source'],
   choices: SourceReportChoices,
 ): ReportBodyV5 | string {
-  const problem = sourceReportProblem(choices, sources.of);
-  if (problem) return problem;
-  return ReportBodyV5Schema.parse({
-    version: SOURCE_REPORT_VERSION,
-    source: host,
-    engine: choices,
-    dimensions: [],
-    filters: [],
-    measures: [],
-    outputs: [{ kind: 'table' }, ...(choices.csv ? [{ kind: 'csv' }] : [])],
-    links: [],
-    operands: [],
-  });
+  return (
+    sourceReportProblem(choices, sources.of) ??
+    ReportBodyV5Schema.parse(bodyOf(host, choices))
+  );
 }
+/** The body holds the choices and nothing that was read for them. */
+const bodyOf = (
+  host: ReportBodyV5['source'],
+  choices: SourceReportChoices,
+) => ({
+  version: SOURCE_REPORT_VERSION,
+  source: host,
+  engine: choices,
+  dimensions: [],
+  filters: [],
+  measures: [],
+  outputs: [{ kind: 'table' }, ...(choices.csv ? [{ kind: 'csv' }] : [])],
+  links: [],
+  operands: [],
+});
 
 /**
  * A stored body on another base: the same list, and choices that still hold.
@@ -62,14 +68,16 @@ export function sourceReportBindingProblem(
   body: ReportBodyV5,
   sources: EngineSourceIndex = engineSourceIndex(definition),
 ): string | null {
-  if (!host || canonicalize(host) !== canonicalize(body.source))
+  if (
+    !host ||
+    canonicalize(host) !== canonicalize(body.source) ||
+    canonicalize(bodyOf(host, body.engine)) !== canonicalize(body)
+  )
     return body.source.queryId;
-  const bound = resolveSourceReport(sources, host, body.engine);
-  if (typeof bound === 'string')
-    return sources.ofCompany(body.engine.sourceId) ? bound : null;
-  return canonicalize(bound) === canonicalize(body)
-    ? null
-    : body.source.queryId;
+  // No engine is asked: what its source is today does not matter here.
+  return sources.ofCompany(body.engine.sourceId)
+    ? sourceReportProblem(body.engine, sources.of)
+    : null;
 }
 
 /** The columns a report uses, and those their figures cannot do without. */

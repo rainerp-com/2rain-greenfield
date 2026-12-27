@@ -1501,6 +1501,8 @@ export class PostgresModuleRuntimeInterpreter
       input.parameters,
     );
     if (answer.kind !== 'source') return answer;
+    // The minute it was made is no part of what it says: a file asked for a
+    // little later holds the same.
     const resultDigest = reportHash([
       view.principalId,
       view.tenantId,
@@ -1511,7 +1513,7 @@ export class PostgresModuleRuntimeInterpreter
       view.entryPolicyVersion,
       report.revision.revisionId,
       input.parameters,
-      answer,
+      { ...answer, made: null },
     ]);
     const page = { ...answer, resultDigest };
     if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)

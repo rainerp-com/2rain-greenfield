@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { ROWS_COLUMN } from '../../packages/canonical-model/src/source-report.js';
 import { STOCK_COLUMNS as K } from '../../packages/canonical-model/src/stock-sources.js';
 import {
   managerIsOwner,
@@ -21,6 +22,8 @@ import {
   FIRED,
   KILN_COLUMNS,
   KILN_RESTS_ON,
+  SOLD,
+  SOLD_COLUMNS,
 } from '../helpers/invented-engine.js';
 import {
   lotsReport,
@@ -98,6 +101,20 @@ const FIRINGS = sourceReportPatch(
     balanceBy0: KILN_COLUMNS.glaze,
     total: 'Together',
     compare: 'before',
+  },
+);
+
+const TILL = sourceReportPatch(
+  baseAuthored(),
+  STOCK_LIST,
+  { reads: SOLD },
+  {
+    label: 'Pots sold',
+    'by0.column': KILN_COLUMNS.glaze,
+    'figure0.column': ROWS_COLUMN,
+    'figure0.label': 'Pots',
+    'figure1.column': SOLD_COLUMNS.taken,
+    'figure1.label': 'Taken',
   },
 );
 
@@ -281,6 +298,67 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
         },
       );
 
+      await t.test(
+        'a file asked for a minute later holds the same report',
+        async () => {
+          const page = await open(TILL);
+          const [, result] = /[?&;]result=([0-9a-f]+)/u.exec(page.html)!;
+          const made = /Made (\S+ \d\d:\d\d)/u.exec(words(page.html))![1];
+          // The clock of the report goes on to its next minute.
+          await new Promise((done) =>
+            setTimeout(done, 60_500 - (Date.now() % 60_000)),
+          );
+          const later = await open(TILL);
+          assert.notEqual(
+            /Made (\S+ \d\d:\d\d)/u.exec(words(later.html))![1],
+            made,
+          );
+          const file = await open(TILL, { export: 'csv', result: result! });
+          assert.equal(file.status, 200, 'a minute later it had changed');
+          assert.match(file.html, /"Row",[^\n]*"Cobalt blue","2"/u);
+        },
+      );
+
+      await t.test(
+        'two currencies are never added when the currency is kept, and a part is not told as the whole',
+        async () => {
+          const whole = await open(TILL);
+          assert.deepEqual(whole.rows, [
+            ['Cobalt blue', '2', '100.00 CAD100.00 USD'],
+            ['Tin white', '1', '7.00 CAD'],
+            ['Total', '3', '107.00 CAD100.00 USD'],
+          ]);
+          assert.doesNotMatch(words(whole.html), /Something else can count/u);
+          const { rowCount } = await f.pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at=transaction_timestamp()
+              WHERE tenant_id=$1 AND permission_id=$2 AND revoked_at IS NULL`,
+            [scope.tenantId, `${NS}:permission.party_read`],
+          );
+          assert.ok(rowCount);
+          await f.pool.query(
+            'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE tenant_id=$1',
+            [scope.tenantId],
+          );
+          const part = await open(TILL);
+          assert.deepEqual(
+            part.rows,
+            [
+              ['Cobalt blue', '2', 'Not shown to you'],
+              ['Total', '2', 'Not shown to you'],
+            ],
+            'two currencies were added, or an amount told without its own',
+          );
+          assert.match(
+            words(part.html),
+            /Something else can count here too, but it is not shown/u,
+          );
+          const [, result] = /[?&;]result=([0-9a-f]+)/u.exec(part.html)!;
+          const file = await open(TILL, { export: 'csv', result: result! });
+          assert.match(file.html, /"Note",[^\n]*"Something else can count/u);
+          assert.doesNotMatch(file.html, /200/u);
+        },
+      );
+
       await t.test('another company sees none of it', async () => {
         const other = await f.create(
           'legal_entity',
@@ -303,6 +381,6 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
     'demo',
     0,
     0,
-    servedWith(LOTS, MOVED, DAY, FREE, FIRINGS),
+    servedWith(LOTS, MOVED, DAY, FREE, FIRINGS, TILL),
   );
 });

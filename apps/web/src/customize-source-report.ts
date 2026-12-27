@@ -24,12 +24,16 @@ import {
   SourceReportChoicesSchema,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
-import { answersThereAre } from '../../../packages/canonical-model/src/source-condition.js';
+import {
+  answersThereAre,
+  conditionColumns,
+} from '../../../packages/canonical-model/src/source-condition.js';
 import {
   CONDITION_HINT,
   conditionIn,
   conditionInputs,
   listOf,
+  listText,
 } from './customize-source-condition.js';
 import { escapeHtml as h } from './html.js';
 
@@ -120,6 +124,43 @@ export function sourceReportLinks(
   }</section>`;
 }
 
+/** Columns the report was saved with that its source has no more: their boxes
+ * stand on None below, and saving leaves them out. */
+function goneWords(
+  source: EngineSource,
+  choices: SourceReportChoices | undefined,
+): string {
+  if (!choices) return '';
+  const there = new Set(source.columns.map((c) => c.columnId));
+  const { rows, figures, keep, balance, day } = choices;
+  const names = [
+    ...figures.filter((f) => !there.has(f.columnId)).map((f) => f.label),
+    ...[
+      ...(rows.kind === 'by'
+        ? rows.columns.map((c) => c.columnId)
+        : [
+            ...rows.lines.flatMap((l) =>
+              l.kind === 'sorted' ? conditionColumns(l.when) : [],
+            ),
+            ...(rows.restBy ? [rows.restBy] : []),
+          ]),
+      ...conditionColumns(keep),
+      ...(balance?.by ?? []),
+      ...(day ? [day] : []),
+    ]
+      .filter((id) => !there.has(id))
+      .map(
+        (id) =>
+          (rows.kind === 'by' &&
+            rows.columns.find((c) => c.columnId === id)?.label) ||
+          id.slice(id.lastIndexOf('.') + 1).replaceAll('_', ' '),
+      ),
+  ];
+  return names.length
+    ? `<p role="alert">${h(`Not there any more, and left out when you save: ${[...new Set(names)].join(', ')}.`)}</p>`
+    : '';
+}
+
 export function sourceReportEditor(
   target: SourceReportHost,
   source: EngineSource,
@@ -147,14 +188,14 @@ export function sourceReportEditor(
     const when = one?.kind === 'sorted' ? one.when : undefined;
     const adds =
       one?.kind === 'sum'
-        ? one.of
-            .map((id) => lines.find((l) => l.lineId === id)?.label ?? id)
-            .join(', ')
+        ? listText(
+            one.of.map((id) => lines.find((l) => l.lineId === id)?.label ?? id),
+          )
         : '';
-    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
+    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}<label>Place <input type="number" name="line${String(i)}.place" value="${one ? String(i + 1) : ''}" min="0" step="any"></label>${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
   };
   return `<form class="panel" method="post" data-source-report-form>${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', source.sourceId)}${hidden('reportId', start.reportId ?? '')}${hidden('prior', start.revisionId ?? '')}<p>Reads “${h(source.label)}”: one row is ${h(source.row)}. It stands beside the list “${h(target.label)}”.</p><label>Report name <input name="label" value="${h(start.label)}" required maxlength="240"></label>
-<fieldset class="panel"><legend>Which rows count</legend>${conditionInputs(source, 'keep', choices?.keep, KEEP)}<small class="form-hint">${h(CONDITION_HINT)}</small>${
+${goneWords(source, choices)}<fieldset class="panel"><legend>Which rows count</legend>${conditionInputs(source, 'keep', choices?.keep, KEEP)}<small class="form-hint">${h(CONDITION_HINT)}</small>${
     answers.length
       ? `<details><summary>The answers there are</summary><dl>${answers
           .map(
@@ -286,8 +327,15 @@ export function sourceReportChoices(
     let id = wish;
     for (let n = 2; taken.has(id); n += 1) id = `${wish}_${String(n)}`;
     taken.add(id);
-    return [{ i, id, name }];
-  });
+    // An empty place is the end; the same place twice, the new line first.
+    const place = form[`line${i}.place`]?.trim();
+    const at = place ? Number(place) : Infinity;
+    if (Number.isNaN(at))
+      throw new Error(`“${name}”: give its place as a number.`);
+    return [{ i, id, name, at, kept: Boolean(form[`line${i}.id`]) }];
+  }).toSorted((a, b) =>
+    a.at === b.at ? Number(a.kept) - Number(b.kept) : a.at - b.at,
+  );
   const lines = written.map(({ i, id, name }) => {
     const adds = listOf(form[`line${i}.adds`] ?? '');
     const when = conditionIn(source, form, `line${i}.when`);

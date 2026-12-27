@@ -12,9 +12,10 @@ import {
   type BoundCondition,
   type ConditionValue,
 } from '../../canonical-model/src/condition.js';
-import type {
-  EngineColumnDeclaration,
-  ProvidedSource,
+import {
+  keptWithTheirUnits,
+  type EngineColumnDeclaration,
+  type ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
 import { knownForAll } from '../../canonical-model/src/source-list.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
@@ -145,21 +146,10 @@ export function createSourceListReader(options: {
       may.hidden.forEach((fieldId) => hidden.add(fieldId));
     }
     if (partIds.length === 0) return null;
-    const withheld = new Set<string>();
+    const asked = new Set<string>();
     for (const { columnId, rests } of source.columns)
-      if (rests && !(await ask(rests))) withheld.add(columnId);
-    // An amount without its currency, or a currency without its amount, would
-    // tell half of what is kept: both go.
-    for (const { columnId, value } of source.columns) {
-      const beside =
-        value.kind === 'money'
-          ? value.currency
-          : value.kind === 'quantity'
-            ? value.unit
-            : null;
-      if (typeof beside === 'object' && beside && withheld.has(beside.columnId))
-        withheld.add(columnId);
-    }
+      if (rests && !(await ask(rests))) asked.add(columnId);
+    const withheld = keptWithTheirUnits(source.columns, asked);
     return {
       source,
       columns: source.columns.filter(({ columnId }) => !withheld.has(columnId)),

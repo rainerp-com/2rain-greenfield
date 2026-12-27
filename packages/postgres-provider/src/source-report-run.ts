@@ -7,7 +7,11 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
-import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
+import {
+  keptWithTheirUnits,
+  NOT_ALL_COUNTED,
+  type ProvidedSource,
+} from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   hasPeriod,
@@ -90,7 +94,13 @@ async function seen({ ask }: SourceRun, source: ProvidedSource) {
   const kept = new Set<string>();
   for (const { columnId, rests } of source.columns)
     if (rests && !(await ask(rests))) kept.add(columnId);
-  return { partIds, own, names, kept };
+  return {
+    partIds,
+    own,
+    names,
+    kept: keptWithTheirUnits(source.columns, kept),
+    partly: partIds.length < source.parts.length,
+  };
 }
 type Seen = Awaited<ReturnType<typeof seen>>;
 
@@ -208,6 +218,8 @@ export async function runSourceReport(
           : comparedPeriod(first, choices.compare),
       );
   }
+  // A part is never shown as the whole.
+  const partly = mine.partly || theirs?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
   /** What every reader is told, whichever step it is asked in. */
   const told = (of: ProvidedSource, may: Seen, time: Time) => ({
@@ -302,6 +314,10 @@ export async function runSourceReport(
           NARROW
         );
       };
+      const { rows: clock } = await client.query<{ made: string }>(
+        `SELECT to_char(clock_timestamp() AT TIME ZONE $1,'YYYY-MM-DD HH24:MI') AS made`,
+        [now.zone],
+      );
       const readings: SourceReading[] = [];
       for (const [at, before] of ready.entries()) {
         const time = times[at];
@@ -322,8 +338,9 @@ export async function runSourceReport(
         readings,
         times,
         today: now.day,
+        made: `${clock[0]!.made} (${now.zone})`,
         // The same is said once, whichever time it was said of.
-        said: [...new Set(said)],
+        said: [...new Set([...said, ...(partly ? [NOT_ALL_COUNTED] : [])])],
       } as const;
     });
   });
@@ -349,6 +366,8 @@ export async function runSourceReport(
     at: source.speaksOf === 'day' ? 'day' : 'period',
     days: asked.days,
     today: answer.today,
+    made: answer.made,
+    chosen: asked.only.size > 0,
     said: answer.said,
   };
 }

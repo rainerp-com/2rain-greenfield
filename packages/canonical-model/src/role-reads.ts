@@ -74,7 +74,11 @@ const WITHHELD: readonly RegExp[] = [
   /^orderedCosts\[\]\.quantity\.(?:billed\[\]\.)?(?:unitF|f)ieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
-  /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
+  /^surfaces\[\]\.report\.body\.(?:(?:dimensions|operands|filters)\[\]|measures\[\]\.operator)\.fieldId$/u,
+  // BOOKS-REPORT-1: over the rows of a source each column is asked for by
+  // itself: a figure reads "Not shown to you", and a report that sorts, counts
+  // or is timed by one is refused in words.
+  /^surfaces\[\]\.report\.body\.engine\./u,
   // JOB-GAPS-276: an amount a fill copies is asked for at the press, and
   // whoever may not see it adds the lines without it. What it is copied into
   // must be hidden as well (`copiedInto`).

@@ -122,6 +122,21 @@ void test('a list with a name that has a comma, a sum and days survives its form
     csv: false,
   };
   assert.deepEqual(again(statement), statement);
+  // A line is put between two others by its place, and one with a comma in
+  // its name can be added up.
+  const more = again(statement, {
+    'line2.label': 'Rent, heat',
+    'line2.place': '1.5',
+    'line2.when0.column': C.how,
+    'line2.when0.answers': 'By hand',
+    'line1.adds': 'One, "Rent, heat"',
+  });
+  assert.ok(more.rows.kind === 'lines');
+  assert.deepEqual(
+    more.rows.lines.map((line) => line.label),
+    ['One', 'Rent, heat', 'All'],
+  );
+  assert.deepEqual(again(more), more);
   // Every way a row can be asked, filled in by hand, stands there again when
   // the report is opened.
   const rows = [

@@ -28,6 +28,10 @@ export interface SourceReportPage {
   /** Within how many days, when the report asks that. */
   readonly days: number | null;
   readonly today: string;
+  /** Day and minute it was read, by the company's clock. */
+  readonly made: string;
+  /** Whether the reader chose only some answers. */
+  readonly chosen: boolean;
   readonly said: readonly string[];
   readonly resultDigest: string;
 }
@@ -111,6 +115,15 @@ export function sourceReportAsk(
   };
 }
 
+/** What stands beside the figures, on the page and in the file. */
+export const saidWith = ({ said, chosen }: SourceReportPage) => [
+  ...said,
+  ...(chosen
+    ? ['Only what was chosen is listed; what is said here speaks of all of it.']
+    : []),
+];
+export const ENDS_DISAGREE = 'The start and the movement do not make the end.';
+
 const KIND_WORDS = {
   line: 'Line',
   sum: 'Sum',
@@ -179,6 +192,14 @@ export function sourceReportCsv(
     );
   push(header);
   const blanks = (count: number) => Array.from({ length: count }, () => '');
+  const note = (words: string, period: SourcePeriod | undefined) =>
+    push([
+      'Note',
+      company,
+      ...at(period),
+      words,
+      ...blanks(names.length - 1 + choices.figures.length * 3),
+    ]);
   for (const part of page.parts) {
     const width = 4 + names.length + choices.figures.length * 3;
     const periods = page.times.length ? page.times : [undefined];
@@ -221,7 +242,10 @@ export function sourceReportCsv(
             part.per ?? '',
             ...blanks(width - 6 - names.length),
           ]);
+      if (part.balances?.[index]?.some((one) => !one.ties))
+        note(ENDS_DISAGREE, period);
     });
   }
+  for (const one of saidWith(page)) note(one, page.times[0]);
   return `${text.join('\r\n')}\r\n`;
 }
