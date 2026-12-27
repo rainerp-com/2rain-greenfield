@@ -19,8 +19,12 @@
  * |                                               | question, never rows      |
  * | rehearsal of an action                        | the person who presses    |
  * | the assistant                                 | the person who asks       |
+ * | a run of a workflow whose definition names    | the run's robot AND       |
+ * | the query (`grants.reads`)                    | whoever approved it, each |
+ * |                                               | time, live: every list    |
+ * |                                               | beneath it WHOLE for both |
  * | a paper, an e-mail, a customer's link, a      | REFUSED, by the reading   |
- * | schedule, an automation, a company rule       | function itself           |
+ * | schedule, any other automation, a company rule | function itself          |
  *
  * WHAT A CALLER MAY RELY ON:
  *
@@ -42,7 +46,9 @@
  *    most START an answer a person sees, marked as worked out by this program.
  * 7. Whoever KEEPS an answer (a workflow's journal) keeps `about` with it,
  *    shows it only to a person who may read all of `about.restsOn`, replays it
- *    and never reads anew, and deletes its rows after `keptDays`.
+ *    and never reads anew, and deletes its rows after `keptDays`. The journal of
+ *    a run is the exception: it keeps the answer as long, and under the same
+ *    right, as the run's other reads, for a run is replayed from it.
  * 8. Code that only shows something GIVES WAY (`givesWay`): it never stops an
  *    upgrade, a publish or a page. Whether it fits is asked when it is drafted
  *    and when it is approved; later it goes idle and Customize says so.
@@ -543,7 +549,7 @@ export interface CompanyAnswerAbout {
   /** The instant of the reading: "as at 10:42". */
   readonly asAt: string;
   readonly company: { readonly companyId: string; readonly day: string };
-  readonly reader: 'person';
+  readonly reader: 'person' | 'run';
   readonly restsOn: CompanyCodeRests;
   /** Worked out from the reader's own records alone. */
   readonly onlyOwn: boolean;

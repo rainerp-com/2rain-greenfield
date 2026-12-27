@@ -31,7 +31,9 @@ calls; plan 10.4 keeps queries declarative.
 6. Every limit refuses in words. A part is never given as the whole.
 7. A record a row links to must be one the program was handed. The platform writes what it is called.
 8. The reader is a person who asks, live. A paper, an e-mail, a customer's link, a schedule, an automation and a company rule are
-   refused by the reading function itself. CODE-FLOW-1 may open a line of its own, on the terms for kept answers in the contract.
+   refused by the reading function itself. One line is open (CODE-FLOW-1, ruling of 27 December): the run of a workflow that names the
+   query. Every list beneath it is asked whole, as the run's robot and as its approver, at each run; one that is not whole for both
+   stops the run in words. Its journal keeps the answer under the same right as the run's other reads.
 9. No value of an answer decides about money, stock or a right. An act reads the record again under its own locks.
 10. **Condition.** ADR-0073 says: "Before anyone outside the platform team can write guest code, it runs in a process that holds no
     login and cannot read another process's logins." Until that process exists, a program written by a customer, or by the assistant
