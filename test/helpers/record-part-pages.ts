@@ -108,6 +108,66 @@ export const drawnFrom = async (
     ),
   );
 
+/** What these sources tell a person of one record in a part its company placed,
+ * by the reads this process composed: null where a source says nothing. */
+export async function placedWords(
+  at: Pick<EngineRecordAt, 'view' | 'engines'> & {
+    readonly company: string;
+    readonly record: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly revision?: number;
+    };
+  },
+  ...sources: readonly string[]
+): Promise<Record<string, string | null>> {
+  const { view, engines, company } = at;
+  const known = await answersOfRecord(
+    {
+      view,
+      engines,
+      company,
+      companies: [company],
+      working: company,
+      record: { revision: 1, values: {}, ...at.record },
+      query: new URLSearchParams(),
+      beside: {},
+      names: {
+        own: 'Record',
+        type: () => undefined,
+        link: () => undefined,
+        title: () => 'Record',
+      },
+      page: pageForEngines(view, engines as SurfaceRuntimeGateways),
+    } as unknown as EngineRecordAt,
+    new Set(sources),
+  );
+  return Object.fromEntries(
+    sources.map((source) => {
+      const answer = known.find((one) => one.source === source);
+      const html = renderKnownPart(
+        {
+          data: { status: 'READY', records: [], known },
+          surfaces: [],
+          view: {},
+        } as unknown as Parameters<typeof renderKnownPart>[0],
+        'Part',
+        [
+          {
+            source,
+            show: 'table',
+            columns:
+              answer?.columns.map(({ columnId }) => ({ columnId })) ?? [],
+          },
+        ],
+        'part',
+        true,
+      );
+      return [source, html ? knownText(html, source) : null];
+    }),
+  );
+}
+
 /** What presses of other records did on this one, as its page says it. */
 export async function linkedStepsHtml(
   view: RequestRuntimeView,

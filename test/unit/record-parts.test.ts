@@ -1006,3 +1006,97 @@ test('a stored change is applied from its own bytes: a later word, column or eng
   );
   assert.doesNotMatch(bytes, /Notices with a button|Pictures, files/u);
 });
+
+test('a button placed in a part shows whenever the part shows, also while the part has nothing to say', () => {
+  const part: RecordPart = {
+    id: 'part/7f2ba6a0-3f1e-4d0f-9a3a-0a1b2c3d4e5f',
+    label: { schemaVersion: 'v6', text: 'Water' },
+    entries: [tides()],
+    when: { where: isStage('x:state.out') },
+  };
+  const page = (shows: 'yes' | 'no', withButton: boolean) => {
+    const at = context([], new Map([[part.id, shows]]));
+    return text(
+      renderPlacedPart(
+        {
+          ...at,
+          data: {
+            ...at.data,
+            partButtons: {
+              url: '/',
+              buttons: withButton
+                ? [
+                    {
+                      actionId: 'x:action.gate',
+                      label: 'Open the gate',
+                      place: 'part',
+                      part: part.id,
+                    },
+                  ]
+                : [],
+            },
+          },
+        } as unknown as typeof at,
+        part,
+      ),
+    );
+  };
+  assert.equal(page('yes', true), 'Water Open the gate');
+  assert.equal(page('yes', false), '');
+  assert.equal(page('no', true), '');
+});
+
+test('who approves that a part is taken off reads which button goes with it', () => {
+  const on = arranged(() => ({
+    action: 'addPart',
+    part: { label: 'Water', entries: [tides()] },
+  })) as Record<string, unknown> & { surfaces: Record<string, unknown>[] };
+  const [{ id: member }] = bodyOf(on).parts as [RecordPart];
+  // Only what the words read of a button.
+  const withButton = (definition: unknown) => ({
+    ...(definition as typeof on),
+    surfaces: (definition as typeof on).surfaces.map((surface) =>
+      surface.surfaceId === PAGE
+        ? {
+            ...surface,
+            popupActions: [
+              {
+                actionId: 'a',
+                revisionId: 'r',
+                status: 'active',
+                label: { schemaVersion: 'v6', text: 'Open the gate' },
+                part: member,
+              },
+            ],
+          }
+        : surface,
+    ),
+  });
+  const after = (command: Parameters<typeof layoutCommand>[1]) => {
+    const result = applyCustomizationPatches(
+      on as never,
+      [layoutCommand(targetIn(on), command)] as never,
+    );
+    assert.ok(result.status === 'applied', JSON.stringify(result));
+    return JSON.stringify(
+      renderReleaseDiff({
+        diff: {
+          changes: [
+            {
+              constructKind: 'surfaceDefinition',
+              changeKind: 'changed',
+              subjectId: PAGE,
+            },
+          ],
+        },
+        from: withButton(on),
+        to: withButton(result.authored),
+        storage: [],
+      } as never),
+    );
+  };
+  const goes =
+    /The button \\"Open the gate\\" stands in \\"Water\\", which is taken off/u;
+  assert.match(after({ action: 'removePart', member }), goes);
+  assert.doesNotMatch(after({ action: 'rename', member, label: 'Tide' }), goes);
+});
