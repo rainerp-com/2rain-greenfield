@@ -1,5 +1,26 @@
 Verdict: REVISE
-fffff7b6bcfef55aaa4c7deff4af128bfc6452e9
+CONTRACT: CHANGE FIRST at cd72d29bb67446b4b34c6773982d66c79f5e6787
+
+Only `step-catalog.ts`, `step-engines.ts`, `popup-actions.ts`, read against the engines of INTERCO-STOCK-1 and INTERCO-BILL-1. Reading only; nothing was run. The page code was not reviewed.
+**In it:** one catalogue and one engine half (1); rows by source ID (2); ask types, repeating lines, dependent asks, parts, results with links (3); going on in parts (5); idle buttons and the entry's version in the digest (6); three buttons for each place (7); one walk of the design for all entries, handed to each page (8); `onlyByYes` and `notAStep` (14d); the six places (18). Point 4 is in only partly: see B.
+**Named after one engine:** nothing in the general half. **Walk per button at a change:** no.
+Six small changes before anybody merges it; all but B are optional additions, so stored buttons keep their bytes.
+
+**A. Place (18).** `place` exists only on the target `engineAction`. "Close" or "Issue" over ticked rows is an ordinary operation (`move` and `issueBill` have no engine button), so TICK-ACT-1 cannot say it. Change: optional `place` on the member itself, for every kind of target; absent = record. TICK-ACT-1's part goes beside it.
+**B. Done already? (11).** `didBefore` looks for a receipt whose key IS the form's key. The company move writes under keys derived from it (`uuidV5(recordId,'company-move|make')`), the bill likewise (`openedRecordKey`). Example: 5 pumps are sent, the answer is lost, the same form is sent again: no receipt is found, the stock differs, and the page says "Something changed. Nothing was done." The person sends 5 more. Change: `did(view, thing, requestKey): Promise<StepDone | null>`, asked first; the receipt is the fallback. An act that has only derived keys must have it (unit test over the entries).
+**C. What it locks (14b).** `StepLock` can name a record only. A company move holds stock (company, item, place); a bill or payment holds a party's key and the entry's accounts. With `null` they run one at a time only, so ten ticked invoices could not go in one yes. Change: a union: `record`, `stock` (company, item, place), `key` (text), `entry` (company, for the journal plan).
+**D. Several in one act (14c).** `read` takes one thing. "One payment for three bills" cannot be said. Change: optional `readGroup(view, things: {thing, answers}[], given)` with the same answer as `read`; optional `version` on `StepThing`; the group is known by its records and company.
+**E. Where it is offered.** `byOperation` and `byField` give one record type each and see one operation or field. "Send goods" stands on an item and on a place and rests on three operations; "Make the bill" is offered by the company's own `ownCompanyBills` part and rests on the create operations of another type; a list over a source has no record type at all. Change: optional `byDesign(index): StepOffer[]`, where `index` is built in the one walk (operations by type and effect, fields by type, the design's other parts by name); a `StepOffer` names a record type or a source.
+**F. Rows and companies.** `open` refuses a row that stands for no record or whose ID is no UUID, and `buttonsOf` drops a page without a record type. `mayPress` asks the operations in the thing's own company only: on a shared item (no company) somebody with the right in company A alone is refused, since a question without a company needs the right everywhere. Change: a row's `recordId` may be null and its ID a bounded text; an entry may say `company: {ask: 'from'}`, and the rights are asked in the company answered (before that, the button shows if they hold in any of the person's companies). `may` still asks the second company.
+
+**With A to F:** TICK-ACT-1's runner, a row of an imported file (a made record, its columns as answers) and both intercompany acts fit without another change.
+**Conditions (16):** none in the member, and rightly no language of its own. An optional `when` in SMART-LIST-1's language can come later; say so in the record.
+**Say in a comment:** `run` joins an open `commitConfirmedSteps` (all or none; an import's record with its step); an `inParts` entry never does.
+**Filed:** `there` and `may` for many rows at once (30 rows are 30 questions now); a unit test that `onlyByYes` goes with `notAStep` and never with `proposable`.
+**For the orchestrator to rule:** 14(d) says no import and no step starts an act that posts. IMPORT-BOOKS-1's `then` ("bring in as an opening bill", Issue) posts under the person's yes to the import, and `takeStock` and `issueBill` post today as steps of a reviewed list. I advise: allowed where that same yes showed the figures and the entry says `posts`; never from a company rule or unattended.
+
+---
+# The earlier design read, of fffff7b6bcfef55aaa4c7deff4af128bfc6452e9 (verdict REVISE; its cures are rulings)
 
 Design read of `docs/execution/packets/BUTTON-ACTS-1.md` (39 lines, the only file added) against the code at that commit, and the records of TICK-ACT-1 f3e4643c3c, SMART-LIST-1 bbedd49c96, IMPORT-BOOKS-1 eb19fe0cdd, INTERCO-STOCK-1 528ce57784, INTERCO-BILL-1. Reading only; nothing was run or timed.
 The direction is right: the button is saved design, no new address, three pages deleted, no new right. Eight points before `contract(ENGINE-ACTIONS)` is pushed, because other lanes will build on it. Go on meanwhile with: the hand figures as red tests, the list of private doors, moving the old tests.
