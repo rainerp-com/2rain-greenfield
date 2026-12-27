@@ -194,9 +194,21 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
           const file = await (
             await fetch(new URL(href, line.app.baseUrl), MANAGER)
           ).text();
-          assert.match(
-            file,
-            /^Row,.*BOLT \(BOLT\),6 EA,Job 2,2027-05-04,,5,EA,0,2,EA,0,3,EA,0/msu,
+          assert.deepEqual(
+            file
+              .split('\r\n')
+              .slice(1, 4)
+              .map((one) =>
+                one
+                  .split(',')
+                  .map((cell) => cell.slice(1, -1))
+                  .filter((_, at) => [0, 5, 7, 10, 13, 16].includes(at)),
+              ),
+            [
+              ['Row', 'BOLT (BOLT)', 'Job 1', '4', '4', '0'],
+              ['Row', 'BOLT (BOLT)', 'Job 2', '5', '2', '3'],
+              ['Sum', 'BOLT (BOLT)', '', '9', '6', '3'],
+            ],
           );
         });
         await t.test(

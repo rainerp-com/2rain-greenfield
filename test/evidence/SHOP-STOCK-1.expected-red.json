@@ -201,6 +201,16 @@
           "file": "test/unit/pick-sheet.test.ts",
           "name": "PICK-LIST-1: 7 filters needed, 5 there, 2 short: 101 takes 4, 102 takes 1 of 3",
           "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/pick-sheet.test.ts",
+          "name": "PICK-LIST-1: a chosen lot that is expired is served to nobody, and nobody first",
+          "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/pick-sheet.test.ts",
+          "name": "PICK-LIST-1: a chosen lot that is gone is served to nobody, and nobody first",
+          "expected": "Expected values to be strictly"
         }
       ]
     },
