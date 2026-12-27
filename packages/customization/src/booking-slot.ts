@@ -56,11 +56,23 @@ import {
   slotPauseRevision,
 } from './booking-slot-pause.js';
 import {
+  applySlotMoments,
+  slotMomentsChoices,
+  slotMomentsDraft,
+  slotMomentsRevision,
+} from './booking-slot-moments.js';
+import {
   applySlotStop,
   slotStopChoices,
   slotStopDraft,
   slotStopRevision,
 } from './booking-slot-stop.js';
+import {
+  applySlotKind,
+  slotKindChoices,
+  slotKindDraft,
+  slotKindRevision,
+} from './booking-slot-kind.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 
 /**
@@ -206,7 +218,8 @@ const slotTasksChoices = z.strictObject({
  * HIRE-CORRECT-1: or lets its dates be changed from the page, or its hand-overs
  * and returns be put right (null: no more).
  * PAUSE-RENT-1: or records when it did not work, or lets its charge stop
- * before the return (null: no more). */
+ * before the return (null: no more).
+ * KIND-COUNT-1: or lets some of a kind be asked for (null: no more). */
 export const BookingSlotTasksPatch = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
   slotId: id,
@@ -221,6 +234,8 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotLossesChoices,
     slotPauseChoices,
     slotStopChoices,
+    slotKindChoices,
+    slotMomentsChoices,
   ]),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
@@ -265,6 +280,8 @@ export const BookingSlotTasksDraft = z.strictObject({
     ...slotLossesDraft,
     ...slotPauseDraft,
     ...slotStopDraft,
+    ...slotKindDraft,
+    ...slotMomentsDraft,
   ]),
 });
 export const BookingSlotDraft = z.strictObject({
@@ -714,6 +731,8 @@ export const BOOKING_SLOT_REFUSALS = {
   slotLosses: '{sentence}',
   slotPause: '{sentence}',
   slotStop: '{sentence}',
+  slotKind: '{sentence}',
+  slotMoments: '{sentence}',
   ownerNoPage:
     'The {Owner} page is built in, so it gets no booking buttons; the assistant can still book.',
 } as const;
@@ -1630,6 +1649,40 @@ export function applyBookingSlotTasks(
     return problem
       ? {
           cause: 'slotStop',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('byKind' in patch.choices) {
+    if (slotKindRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotKind(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotKind',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('moments' in patch.choices) {
+    if (slotMomentsRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotMoments(
+      authored,
+      patch.slotId,
+      patch.choices,
+      c.roleLabel,
+    );
+    return problem
+      ? {
+          cause: 'slotMoments',
           subject: problem.subject,
           words: { sentence: problem.sentence },
         }

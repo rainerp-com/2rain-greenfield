@@ -50,7 +50,9 @@ import { draftSlotCorrections } from './booking-slot-corrections.js';
 import { draftSlotLosses } from './booking-slot-losses.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
+import { draftSlotKind } from './booking-slot-kind.js';
 import { draftSlotPause } from './booking-slot-pause.js';
+import { draftSlotMoments } from './booking-slot-moments.js';
 import { draftSlotStop } from './booking-slot-stop.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
@@ -61,6 +63,7 @@ import {
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
 
+import { placeToken } from '../../canonical-model/src/linked-names.js';
 import { WorkflowDefinitionSchema } from '../../canonical-model/src/schemas.js';
 import {
   workflowTriggerDrafterLines,
@@ -151,7 +154,9 @@ import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
   oneOfSeveralValidationDraft,
+  whenThenValidationDraft,
 } from './validation-draft.js';
+import { offeredFacts, WhenThen } from './when-then.js';
 import { WorkflowDraftSchema, type WorkflowDraft } from './workflow-draft.js';
 
 /**
@@ -524,8 +529,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               headerFields,
               linkFields,
               totals,
+              facts,
             }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel }) => `${relationId} → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel, date }) => `${relationId} → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel, date }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}${offeredFacts(facts)}`,
           ),
         ]
       : []),
@@ -548,9 +554,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               creditLimit,
               signatures,
               files,
+              facts: whenThen,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -579,6 +586,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               (t.costObjectLinks?.length
                 ? `; line links to a cost-object record (costObjectLink): ${t.costObjectLinks.map((l) => `${l.relationId} (${l.label})`).join(', ')}`
                 : ''),
+          ),
+        ]
+      : []),
+    ...(targets.lineAccountTargets?.length
+      ? [
+          'Types that post, whose lines may say which account they go to (declareOpenItemPosting with lineAccounts, and exactly these roles):',
+          ...targets.lineAccountTargets.map(
+            (t) =>
+              `- ${t.entityId} — ${t.label}, defaultRoleId ${t.defaultRoleId}, allowedRoleIds ${t.roleIds.join(', ')}, lineChoosesAccount ${String(t.chosen)}`,
           ),
         ]
       : []),
@@ -751,6 +767,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.pressUndos.map((o) => JSON.stringify(o)),
         ]
       : []),
+    ...(targets.lineMoves?.length
+      ? [
+          'Lines a button can move to another open record or a new one (declareDocumentGeneration with only label and moveLines: {lines, whenStates: the stages both records must be in, required when any are listed, same?: listed choices both must have alike, copy?: listed choices a new one copies}):',
+          ...targets.lineMoves.map((o) => JSON.stringify(o)),
+        ]
+      : []),
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
     ...(billingOffers(targets).length
       ? [
@@ -789,6 +811,20 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Live billing buttons that can have a page “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes the page off):',
           ...targets.readyButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    // FACTS-OF-DATES-1: what must hold of the record for a button.
+    ...(targets.conditionButtons?.length
+      ? [
+          'Live buttons that can be there only while something holds of their record (declareDocumentGeneration with kind, the listed label and buttonWhen: {button, facts}; facts are up to three, all must hold: {kind: "choice", field, options}, {kind: "link", link, is: "filled" | "empty"}, {kind: "field", field, is} or {kind: "yes", field}, listed IDs only; none takes the condition off):',
+          ...targets.conditionButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    // STAGE-BILLS-1: what the lines of a live billing button are.
+    ...(targets.billRules?.length
+      ? [
+          'Live billing buttons whose lines can say what they are (declareDocumentGeneration with kind, the listed label and lineRules: {button, rules}; rules null takes all off, or {marks?: {fieldId: a listed choice, agreed?, extra?, never?: its option IDs, waits?: [{optionId, until: {kind: back} when books, or {kind: linked, relationId and stateIds from waitsFor}}]}, difference?: {expectedFieldId, actualFieldId: two listed costs, percent, words?}, deposit?: {fieldId, relationId?: link, currencyFieldId?: currency} from deposits, upTo?: [{stateId from stages, percent}]}; agreed only where mayTotal; everything left out is taken off):',
+          ...targets.billRules.map((t) => JSON.stringify(t)),
         ]
       : []),
     // HOURS-TO-BILL-1: the Customize screen's clocked-time button choices.
@@ -862,18 +898,23 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               entity: o.entityId,
               label: o.label,
               links: o.links.map(
-                ({ id, label, resourceLabel, hasHours, hours }) => ({
+                ({ id, label, resourceLabel, hasHours, hours, says }) => ({
                   id,
                   label,
                   resourceLabel,
                   hasHours,
                   hours,
+                  ...(says.length && {
+                    says: says.map((c) => ({ id: c.id, label: c.label })),
+                  }),
                 }),
               ),
               neededFields: o.hours,
               dates: o.dates,
               wholeNumbers: o.numbers,
               waitsFor: o.waits,
+              writtenDates: o.written.map((d) => d.id),
+              says: o.says.map((c) => ({ id: c.id, label: c.label })),
               stages: o.stages,
               plan: o.plan
                 ? {
@@ -897,6 +938,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for stopping the charge before the booked record is back (addBookingSlotTasks with action allowChargeStop or removeChargeStop): whether it can today (allowed), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotChargeStop.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotKinds?.length
+      ? [
+          'Booking roles that book one thing by its name, for asking for some of a kind as well (addBookingSlotTasks with action askByKind or stopByKind): the record types that can be the kinds (kinds), the dates of the thing from which it can count (days), what is chosen today (byKind), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotKinds.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotMoments?.length
+      ? [
+          'Booking roles that track hand-over and return, for recording that the booked record was collected and is on its way back, and for putting right when its charge stopped or it was collected (addBookingSlotTasks with action allowCollection, with placeOut, placeOnTheWay and placeHome for the company’s own names of where it is, or removeCollection): the names it has today (allowed), how many days back a moment can be put right (days), the right that asks (right), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotMoments.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.timelines?.length
@@ -967,7 +1020,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // TIME-TOTALS-1 (A9): the existing time-entries catalog, no new one.
     ...(targets.timeEntries?.some((offer) => offer.declared && !offer.day)
       ? [
-          'Record types with clock-in time a total may add up (addDerivedValue total source { kind: "timeEntries" }: hours or a count of entries; open clocks are not counted):',
+          'Record types with clock-in time a total may add up (addDerivedValue total source { kind: "timeEntries" }: hours, with a running clock up to now, or a count of ended entries):',
           ...targets.timeEntries
             .filter((offer) => offer.declared && !offer.day)
             .map((offer) => `- ${offer.entityId} — ${offer.label}`),
@@ -989,6 +1042,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               })),
             }),
           ),
+        ]
+      : []),
+    ...(targets.bookedTimes?.length
+      ? [
+          'Booking roles whose real time can be counted (addDerivedValue total source { kind: "booking", slotId, count }):',
+          ...targets.bookedTimes.map((offer) => JSON.stringify(offer)),
         ]
       : []),
     // LINE-HOST-1: the hours people clock on the lines of a record.
@@ -2336,6 +2395,35 @@ function guardMoveMember(
     typeof req.message === 'string' && req.message.trim()
       ? { message: req.message.trim() }
       : {};
+  if (req.then !== undefined) {
+    if (
+      !target?.facts ||
+      !move ||
+      [
+        'link',
+        'states',
+        'whenEmpty',
+        'notBooked',
+        'signature',
+        'filesGiven',
+      ].some((key) => req[key] !== undefined) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type, one of its listed actions and listed facts for when and then, with nothing else to wait for and no warning.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: {
+        kind: 'whenThen',
+        ...(req.when === undefined ? {} : { when: req.when }),
+        then: req.then,
+      },
+      ...message,
+    };
+  }
   if (req.filesGiven !== undefined) {
     const files = target?.files?.find((one) => one.fieldId === req.filesGiven);
     if (
@@ -2652,6 +2740,13 @@ function convertMember(
         setting.action === 'removeChargeStop'
       )
         return [draftSlotStop(local().bookingSlotChargeStop ?? [], setting)];
+      if (setting.action === 'askByKind' || setting.action === 'stopByKind')
+        return [draftSlotKind(local().bookingSlotKinds ?? [], setting)];
+      if (
+        setting.action === 'allowCollection' ||
+        setting.action === 'removeCollection'
+      )
+        return [draftSlotMoments(local().bookingSlotMoments ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
         : setting.action === 'takePeriod' || setting.action === 'leavePeriod'
@@ -2871,6 +2966,17 @@ function validationMember(
   const choice = selection as Record<string, unknown>;
   const fieldId = String(choice.fieldId ?? '');
   const message = String(choice.message ?? '');
+  if (choice.check === 'whenThen') {
+    const rule = WhenThen.safeParse({
+      ...(choice.when === undefined ? {} : { when: choice.when }),
+      then: choice.then,
+    });
+    if (!rule.success)
+      throw new Error('Choose listed facts for when and then.');
+    return whenThenValidationDraft(target, { rule: rule.data, message });
+  }
+  if (!message)
+    throw new Error('Write the message a person reads when it is refused.');
   if (choice.check === 'atLeastOne')
     return oneOfSeveralValidationDraft(target, {
       fieldIds: ((choice.fieldIds ?? []) as unknown[]).map(String),
@@ -3528,7 +3634,20 @@ export function documentTemplatePromptLines(
     choices
       .map(({ fieldId, label }) => `${fieldId} ${JSON.stringify(label)}`)
       .join(', ');
-  return [
+  // PAPER-NAMES-1: every link a paper can follow, once. The fields at its end
+  // stand with their own record type.
+  const links = new Map<string, string>();
+  for (const { queries, tables, linked = [] } of listed)
+    for (const { names = [] } of [
+      ...queries,
+      ...tables,
+      ...linked,
+      ...linked.flatMap(({ lines }) => lines),
+    ])
+      for (const { place } of names)
+        for (const { relationId, queryId } of place.via)
+          links.set(relationId, queryId);
+  const targetsLines = [
     'Document template targets (addDocumentTemplateRevision, retireDocumentTemplate); the columns of linked records, and of what stands under each, are the fields listed with their own record type:',
     ...listed.flatMap((target) => [
       `- ${target.entityId} — ${JSON.stringify(target.label)}`,
@@ -3559,18 +3678,26 @@ export function documentTemplatePromptLines(
         const layout = revision.layout
           .map((block) =>
             block.kind === 'field'
-              ? `field ${block.fieldId}`
+              ? `field ${placeToken(block)}`
               : block.kind === 'table'
-                ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]`
+                ? `table ${block.parentRelationId} [${block.columns.map(placeToken).join(', ')}]`
                 : block.kind === 'worked'
                   ? `worked-out figure ${block.fieldId}`
                   : block.kind === 'linkedTable'
-                    ? `linked records ${block.relationId} [${block.columns.map((c) => c.fieldId).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map((c) => c.fieldId).join(', ')}] under each` : ''}`
+                    ? `linked records ${block.relationId} [${block.columns.map(placeToken).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map(placeToken).join(', ')}] under each` : ''}`
                     : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');
         return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;
       }),
     ]),
+  ];
+  return [
+    ...targetsLines,
+    ...(links.size
+      ? [
+          `A paper may print a field of a linked record: write link>field, or link>link>field, where a header field or a column is asked for; never an amount. The fields are those listed with the record type the link leads to. Links: ${[...links].map(([relation, query]) => `${relation} → ${query}`).join(', ')}`,
+        ]
+      : []),
   ];
 }

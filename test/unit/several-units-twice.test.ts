@@ -391,6 +391,7 @@ test('no step of another press agrees a price; the one that generates charges ta
     'billTime',
     'clockIn',
     'clockOut',
+    'collect',
     'endLost',
     'handOver',
     'issueBill',

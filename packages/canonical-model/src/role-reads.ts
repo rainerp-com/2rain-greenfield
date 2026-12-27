@@ -30,6 +30,11 @@ import { takenTitles } from './taken-titles.js';
  *   download, and the assistant, read through the same gateway as a page. A
  *   kind of declaration added later is refused here until somebody rules on it.
  *
+ * ROLE-PDF-1: a paper of the record's own fields and lines is the one printed
+ * part that may stand beside a role: whoever makes or opens it is asked what
+ * their roles show them (`document-attachments.ts`). One that reaches other
+ * records, or takes its number from the hidden field, is refused as before.
+ *
  * A part that chooses the text it shows by itself names no field: those are
  * listed in `taken-titles.ts` and count as anything else that shows it.
  */
@@ -48,7 +53,7 @@ const active = (row: Json): boolean => row.lifecycle !== 'retired';
 /** Where a field may stand and is taken out when this person reads. */
 const WITHHELD: readonly RegExp[] = [
   // The declaration itself, and what it is made of.
-  /^fields\[\]\.fieldId$/u,
+  /^fields\[\]\.(?:tellsF|f)ieldId$/u,
   /^(?:dateTimeFields|logicalFields|createOnlyFields)\[\]\.fieldId$/u,
   /^(?:calculatedDisplayFields|derivedDecimals|derivedTotals|rollups)\[\]\.fieldId$/u,
   /^queries\[\]\.selections\[\]\.field\.targetId$/u,
@@ -232,6 +237,76 @@ function refusedByPlace(
   return null;
 }
 
+/** ROLE-PDF-1: whether a paper prints its own record and its lines alone. */
+const printsOnlyOwn = (row: Json): boolean =>
+  row.statementSource === undefined &&
+  rowsOf(row, 'layout').every(
+    (block) =>
+      ['heading', 'text'].includes(String(block.kind)) ||
+      (block.kind === 'field' && block.via === undefined) ||
+      (block.kind === 'table' &&
+        rowsOf(block, 'columns').every(({ via }) => via === undefined)),
+  );
+
+/** Whether a paper names this field only where it prints it of its own record. */
+function printsOwn(row: Json, fieldId: string): boolean {
+  const fields = new Set<string>();
+  for (const block of rowsOf(row, 'layout'))
+    for (const place of block.kind === 'table'
+      ? rowsOf(block, 'columns')
+      : block.kind === 'field'
+        ? [block]
+        : [])
+      if (place.via === undefined) fields.add(String(place.fieldId));
+  const others = rowsOf(row, 'layout').map((block) =>
+    block.kind === 'table'
+      ? {
+          ...block,
+          columns: rowsOf(block, 'columns').filter(
+            ({ via }) => via !== undefined,
+          ),
+        }
+      : block.kind === 'field' && block.via === undefined
+        ? {}
+        : block,
+  );
+  return (
+    fields.has(fieldId) &&
+    !JSON.stringify({ ...row, layout: others }).includes(`"${fieldId}"`)
+  );
+}
+
+/** Those of `fieldIds` that some paper of the design prints of its own record. */
+export const printedOwn = (
+  definition: unknown,
+  fieldIds: readonly string[],
+): readonly string[] =>
+  fieldIds.filter((id) =>
+    rowsOf(definition, 'documentTemplateRevisions').some((paper) =>
+      printsOwn(paper, id),
+    ),
+  );
+
+/**
+ * Whether a paper prints what some role of the design does not see, or a type
+ * of which it sees only its own records. An older runtime opens such a paper
+ * without asking.
+ */
+export function papersBesideRoleReads(definition: unknown): boolean {
+  const papers = rowsOf(definition, 'documentTemplateRevisions');
+  return (
+    papers.length > 0 &&
+    roleReadsOf(definition).some(
+      ({ roleKey, entityId, ownRelationId }) =>
+        (ownRelationId !== undefined &&
+          papers.some((paper) => paper.entityId === entityId)) ||
+        [...roleSees(definition, roleKey).hidden].some((id) =>
+          papers.some((paper) => printsOwn(paper, id)),
+        ),
+    )
+  );
+}
+
 /** What an owner calls each part of the application. */
 const PART_WORDS: Readonly<Record<string, string>> = {
   billingPlans: 'a price or billing rule',
@@ -353,6 +428,13 @@ export function hiddenWith(
         fieldId: String(fieldId),
         text: JSON.stringify(from),
       })),
+    ),
+    // PRICE-LIST-ANY-1: a field that says of itself which one it tells, for as
+    // long as it is there, also when no rule fills it any more.
+    ...rowsOf(definition, 'fields').flatMap(({ fieldId, tellsFieldId }) =>
+      typeof tellsFieldId === 'string'
+        ? [{ fieldId: String(fieldId), text: JSON.stringify([tellsFieldId]) }]
+        : [],
     ),
     ...startsOf(definition).flatMap((rule) =>
       startTells(
@@ -843,6 +925,8 @@ function ownRecordsProblem(
         !OWN_EXCEPT.some((except) => except.test(path))
       )
         continue;
+      if (section === 'documentTemplateRevisions' && printsOnlyOwn(row))
+        continue;
     } else if (OWN_NAMED_BY_OTHERS.some((allowed) => allowed.test(path)))
       continue;
     return ownRefusal(definition, mention, type, role);
@@ -903,6 +987,11 @@ function hidingProblem(
       if (WITHHELD.some((path) => path.test(mention.path))) continue;
       // What starts from it is hidden with it, and the server alone reads it.
       if (isStart(mention)) continue;
+      if (
+        mention.section === 'documentTemplateRevisions' &&
+        printsOwn(mention.row, id)
+      )
+        continue;
       if (
         (WORKED_OUT as readonly string[]).includes(mention.section) &&
         mention.row.fieldId !== id

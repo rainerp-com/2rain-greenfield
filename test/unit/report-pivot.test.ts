@@ -643,9 +643,11 @@ test('RB-1: the Customize form offers finite columns and submits the axis and su
     await import('../../apps/web/src/customize-report.js');
   const target = { ...offer, reports: [], namedMeasures: [] } as never;
   const offered = columnChoices(target, '30,60');
+  // REPORT-OPENS-1: Size has more choices than columns can show. It was
+  // offered and then refused; what cannot be saved is not offered.
   assert.deepEqual(
     offered.map((c) => c.label),
-    ['Status', 'Size', 'Paid', 'Invoiced by month', 'Invoiced age'],
+    ['Status', 'Paid', 'Invoiced by month', 'Invoiced age'],
   );
   const patch = reportSubmission([target], {
     surface: source.listSurfaceId,

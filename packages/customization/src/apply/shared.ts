@@ -51,6 +51,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_TIME_CLOCK_INVALID'
   | 'CUSTOMIZE_WORK_LOG_INVALID'
   | 'CUSTOMIZE_GUARD_MOVE_INVALID'
+  | 'CUSTOMIZE_LINK_LATER_INVALID'
+  | 'CUSTOMIZE_CLOCK_START_INVALID'
   | 'CUSTOMIZE_DUE_TERMS_INVALID'
   | 'CUSTOMIZE_FOLLOWER_INVALID'
   | 'CUSTOMIZE_RESULT_MARK_INVALID'
@@ -61,6 +63,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_STEP_DEADLINE_INVALID'
   | 'CUSTOMIZE_HELD_MONEY_INVALID'
   | 'CUSTOMIZE_CHANGE_HISTORY_INVALID'
+  | 'CUSTOMIZE_FILE_IMPORT_INVALID'
   | 'CUSTOMIZE_BUYING_ORDERS_INVALID'
   | 'CUSTOMIZE_OPEN_BILLS_INVALID'
   | 'CUSTOMIZE_MONTHLY_BOOKS_INVALID'
@@ -87,6 +90,8 @@ export type CustomizationRefusalCode =
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
   readonly message: string;
+  /** REPORT-OPENS-1: the ID the sentence is about, for an upgrade. */
+  readonly subject?: string;
   readonly patchIndex: number;
   /** PUBLISH-SET-1: inside a change set, the refused member and its title. */
   readonly memberIndex?: number;

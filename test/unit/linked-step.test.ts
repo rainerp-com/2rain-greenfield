@@ -683,6 +683,7 @@ test('the page tells not started, ended, not confirmed, not recorded and no book
     targetName: 'Order A',
     unitName: 'U-7',
     unitRole: 'vehicle',
+    zone: 'America/Toronto',
     source: 'delivery',
     move: 'complete',
   };
@@ -713,7 +714,7 @@ test('the page tells not started, ended, not confirmed, not recorded and no book
   assert.equal(new Set(sentences).size, sentences.length);
   assert.equal(
     line('notStarted'),
-    "The booking on Visit Order A starts at 2031-03-04 09:00 UTC; it can't be handed over before then.",
+    "The booking on Visit Order A starts at 4 March 2031, 04:00; it can't be handed over before then.",
   );
   assert.equal(
     line('notRecorded'),
@@ -734,12 +735,12 @@ test('the page tells not started, ended, not confirmed, not recorded and no book
       handedOverAt: '2031-03-04T09:12:00Z',
       viewerName: 'Sam',
     }),
-    'U-7 was already handed over on Visit Order A by Kim at 2031-03-04 09:12 UTC. Confirming records that, as Sam; nothing is handed over again.',
+    'U-7 was already handed over on Visit Order A by Kim at 4 March 2031, 04:12. Confirming records that, as Sam; nothing is handed over again.',
   );
   // D2: no staff display name for the hand-over person reads "someone".
   assert.equal(
     line('alreadyOut', { handedOverAt: '2031-03-04T09:12:00Z' }),
-    'U-7 was already handed over on Visit Order A by someone at 2031-03-04 09:12 UTC. Confirming records that, as you; nothing is handed over again.',
+    'U-7 was already handed over on Visit Order A by someone at 4 March 2031, 04:12. Confirming records that, as you; nothing is handed over again.',
   );
   assert.equal(
     line('handOver', {}, { targetName: null }),
@@ -765,8 +766,9 @@ test("B's record shows each linked run: which record moved, who and when", () =>
       { ...run, outcome: 'handedOver' },
       'Delivery D-33',
       'Complete',
+      'America/Toronto',
     ),
-    'Handed over by Kim at 2031-03-04 09:12 UTC, from Delivery D-33.',
+    'Handed over by Kim at 4 March 2031, 04:12, from Delivery D-33.',
   );
   // D2: the move's own label, not a hard-coded "completed".
   assert.equal(
@@ -774,8 +776,9 @@ test("B's record shows each linked run: which record moved, who and when", () =>
       { ...run, outcome: 'alreadyOut' },
       'Delivery D-33',
       'Dispatch',
+      'America/Toronto',
     ),
-    'Delivery D-33 (Dispatch) on 2031-03-04 10:00 UTC; already handed over by Kim at 2031-03-04 09:12 UTC.',
+    'Delivery D-33 (Dispatch) on 4 March 2031, 05:00; already handed over by Kim at 4 March 2031, 04:12.',
   );
   // D2: no staff display name on the run line reads "someone".
   const nameless = { ...run, handedOverByName: null, humanName: null };
@@ -784,14 +787,16 @@ test("B's record shows each linked run: which record moved, who and when", () =>
       { ...nameless, outcome: 'handedOver' },
       'Delivery D-33',
       'Complete',
+      'America/Toronto',
     ),
-    'Handed over by someone at 2031-03-04 09:12 UTC, from Delivery D-33.',
+    'Handed over by someone at 4 March 2031, 04:12, from Delivery D-33.',
   );
   assert.match(
     linkedStepRunLine(
       { ...nameless, outcome: 'alreadyOut' },
       'Delivery D-33',
       'Complete',
+      'America/Toronto',
     ),
     /already handed over by someone at /u,
   );

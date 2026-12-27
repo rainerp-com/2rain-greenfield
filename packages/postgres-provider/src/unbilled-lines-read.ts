@@ -1,3 +1,9 @@
+import {
+  BILL_RULE_WORDS,
+  differenceOwed,
+  withPercent,
+} from '../../canonical-model/src/bill-rules.js';
+import { standingOf } from './bill-rules-read.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -27,6 +33,7 @@ import { timeSupplyKeyPrefix } from '../../canonical-model/src/time-billing.js';
 import {
   billButtonsOf,
   collectButtonsOf,
+  billStop,
   stageFieldOf,
 } from '../../runtime/src/bill-stages.js';
 import {
@@ -47,7 +54,11 @@ import {
 } from './billed-shares-read.js';
 import type { RestAsked } from '../../canonical-model/src/billed-moves.js';
 import { agreedPriceOf, opensEach, restAsked } from './billed-stands.js';
-import { liveStagesIn } from './first-stage.js';
+import {
+  cancelledStagesIn,
+  firstStageOf,
+  liveStagesIn,
+} from './first-stage.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -73,6 +84,11 @@ import {
   readRecord,
 } from './record-invoiced-read.js';
 import { withTrustedRequestCheck } from './request-context.js';
+import {
+  itemLaterOf,
+  linesWithoutItem,
+  lineWithoutItemName,
+} from './line-item-later.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 
 interface RecordKey {
@@ -435,7 +451,12 @@ export interface ReadyLine {
   readonly customer: string | null;
   /** The instant it came into the stages that mean done, where it is known. */
   readonly since: string | null;
-  readonly amount: string;
+  /** Null: only lines whose item is not chosen are left. */
+  readonly amount: string | null;
+  /** LINES-FOLLOW-1: the lines no bill takes before their item is chosen. */
+  readonly unchosen?: readonly string[];
+  /** STAGE-BILLS-1: what of it waits, and for what. */
+  readonly waits?: readonly string[];
 }
 export type ReadyLines =
   | { readonly status: 'withheld' }
@@ -547,12 +568,33 @@ async function unbilledTaken(
   );
 }
 
+const withoutItem = (
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  company: string,
+  lineEntityId: string,
+  recordId: string,
+) =>
+  withModuleRuntimeRole(client, () =>
+    linesWithoutItem(
+      client,
+      storage,
+      view.projections.operation.payload,
+      lineEntityId,
+      company,
+      recordId,
+    ),
+  );
+
 /** Their amount at the prices this person may read. */
 function openTaken(
   currency: string | null,
   lines: Awaited<ReturnType<typeof readLines>>,
   units: readonly TakenUnit[],
   priceFieldId: string,
+  /** STAGE-BILLS-1: why lines wait, those left out that owe nothing now. */
+  waitsOf: (ids: ReadonlySet<string>) => readonly string[],
 ): UnbilledLines {
   let cents = 0n;
   for (const unit of units) {
@@ -564,9 +606,18 @@ function openTaken(
     cents += amount;
   }
   if (cents === 0n) return { status: 'none' };
-  return currency === null
-    ? { status: 'withheld' }
-    : { status: 'open', amount: `${currency} ${centsText(cents)}` };
+  if (currency === null) return { status: 'withheld' };
+  const open = new Set(units.map(({ lineId }) => lineId));
+  const waits = waitsOf(
+    new Set(
+      lines.flatMap(({ recordId }) => (open.has(recordId) ? [] : [recordId])),
+    ),
+  );
+  return {
+    status: 'open',
+    amount: `${currency} ${centsText(cents)}`,
+    ...(waits.length ? { waits } : {}),
+  };
 }
 
 /**
@@ -719,6 +770,28 @@ export function unbilledLinesRead(
           lines,
         );
         if (!billed) return null;
+        const storage = await storageOf(pool, view);
+        const stateFieldId = stageFieldOf(view, sourceEntityId);
+        const stage = stateFieldId && record.values[stateFieldId];
+        const cancelled =
+          typeof stage === 'string' &&
+          cancelledStagesIn(view, storage, sourceEntityId).includes(stage) &&
+          // Every button that bills these lines, as each is asked by itself.
+          billButtonsOf(view, sourceEntityId).every(
+            (one) =>
+              one.target.kind !== 'bill' ||
+              one.target.lines.kind !== 'relation' ||
+              one.target.lines.relationId !== relationId ||
+              billStop(
+                view,
+                one,
+                stage,
+                firstStageOf(
+                  storage.entities.find((e) => e.entityId === sourceEntityId),
+                  stateFieldId,
+                ),
+              ) !== null,
+          );
         const number = docgenLineNumberFieldId(lineEntityId);
         return lines.map((line, index) => {
           const deposit =
@@ -743,6 +816,7 @@ export function unbilledLinesRead(
             depositMinor: deposit === null ? null : minorOf(deposit),
             bills: billed.bills.get(line.recordId) ?? [],
             whole: billed.whole.get(line.recordId) ?? [],
+            ...(cancelled && { cancelled: true as const }),
           };
         });
       } catch {
@@ -757,6 +831,50 @@ export function unbilledLinesRead(
      * slips took; clocked time is `withheld`, because it has no amount here.
      */
     async lines(
+      view: RequestRuntimeView,
+      company: string,
+      button: DocumentGenerationDeclaration,
+      recordId: string,
+    ): Promise<UnbilledLines> {
+      const left = await this.billable(view, company, button, recordId);
+      const { target, sourceEntityId } = button;
+      if (
+        left.status === 'withheld' ||
+        target.kind !== 'bill' ||
+        target.lines.kind === 'time'
+      )
+        return left;
+      // LINES-FOLLOW-1: a line without its item is in no amount, and is named.
+      const lineEntityId = target.lines.relationId
+        .replace(':relation.', ':entity.')
+        .replace(/_parent$/u, '');
+      try {
+        if (!itemLaterOf(view.projections.operation.payload, lineEntityId))
+          return left;
+        if (
+          !(await mayRead(view, company, [
+            getOf(sourceEntityId),
+            listOf(lineEntityId),
+          ]))
+        )
+          return { status: 'withheld' };
+        const unchosen = (
+          await reading(view, (client, storage) =>
+            withoutItem(client, view, storage, company, lineEntityId, recordId),
+          )
+        ).map(lineWithoutItemName);
+        if (!unchosen.length) return left;
+        // STAGE-BILLS-1: what waits stays named beside it.
+        return left.status === 'open'
+          ? { ...left, unchosen }
+          : { status: 'open', amount: null, unchosen };
+      } catch {
+        return { status: 'withheld' };
+      }
+    },
+
+    /** The amount alone; `lines` says what it leaves out. */
+    async billable(
       view: RequestRuntimeView,
       company: string,
       button: DocumentGenerationDeclaration,
@@ -810,7 +928,7 @@ export function unbilledLinesRead(
           'code' in target.currency
             ? target.currency.code
             : cell(record, target.currency.fieldId);
-        const lines = await readLines(
+        const every = await readLines(
           queries,
           view,
           company,
@@ -818,17 +936,55 @@ export function unbilledLinesRead(
           relationId,
           recordId,
         );
+        // STAGE-BILLS-1: what the press leaves out, by the one answer it asks.
+        const { rules } = button;
+        const standing = rules?.marks
+          ? await reading(view, (client, storage) =>
+              withModuleRuntimeRole(client, () =>
+                standingOf({ client, storage, view, company }, source),
+              ),
+            )
+          : null;
+        // Not filled in, or two of them: what is owed is not known.
+        if (
+          standing &&
+          (standing.totals.length > 1 ||
+            standing.totals.some(
+              ({ id }) => !standing.lines.get(id)?.amount?.trim(),
+            ))
+        )
+          return { status: 'withheld' };
+        const lines = every.filter((line) => {
+          const is = standing?.lines.get(line.recordId);
+          return !is || (!is.covered && is.mark !== 'never');
+        });
+        const waitsOf = (ids: ReadonlySet<string>) =>
+          lines.flatMap((line) => {
+            const is = standing?.lines.get(line.recordId);
+            return is?.waits && !ids.has(line.recordId)
+              ? [BILL_RULE_WORDS.waits(is.name, null, is.waits)]
+              : [];
+          });
         if (taken)
           return openTaken(
             currency,
             lines,
             await reading(view, (client, storage) =>
               unbilledTaken(client, view, storage, company, source, taken),
+            ).then((units) =>
+              // Of a line the rules leave out nothing is owed; one that is
+              // gone is still not known.
+              units.filter(({ lineId }) => {
+                const is = standing?.lines.get(lineId);
+                return !is || (!is.covered && is.mark !== 'never');
+              }),
             ),
             taken.priceFieldId,
+            waitsOf,
           );
         const { amountFieldId, share } =
           target.lines as DocumentGenerationRelationLines;
+        if (!lines.length) return { status: 'none' };
         // Also where the button bills whole lines now and shares are left.
         if (share || (await anyInShares(view, company, lines))) {
           const billed = await linesInShares(view, company, source, lines);
@@ -854,31 +1010,92 @@ export function unbilledLinesRead(
               };
         }
         const prefix = billKeyPrefix(button, target, recordId);
-        const billed = new Set(
-          (
-            await reading(view, (client, storage) =>
-              billedNow(client, view, storage, company, source),
-            )
+        const standingRows = (
+          await reading(view, (client, storage) =>
+            billedNow(client, view, storage, company, source),
           )
-            .filter(
-              (row) =>
-                row.supply_key?.startsWith(prefix) && (row.issued || row.on),
-            )
+        ).filter(
+          (row) => row.supply_key?.startsWith(prefix) && (row.issued || row.on),
+        );
+        const differenceOn = (row: (typeof standingRows)[number]) =>
+          (row.sources[0] as { difference?: { cents: string } } | undefined)
+            ?.difference;
+        const billed = new Set(
+          standingRows
+            .filter((row) => !differenceOn(row))
             .map((row) => row.sources[0]!.recordId),
         );
+        // LINES-FOLLOW-1: a line without its item owes nothing yet, neither its
+        // amount nor a difference.
+        const unchosen = new Set(
+          (itemLaterOf(view.projections.operation.payload, lineEntityId)
+            ? await reading(view, (client, storage) =>
+                withoutItem(
+                  client,
+                  view,
+                  storage,
+                  company,
+                  lineEntityId,
+                  recordId,
+                ),
+              )
+            : []
+          ).map(({ id }) => id),
+        );
+        // STAGE-BILLS-1: what costs came in higher and is on no bill yet.
+        const more = lines.reduce((sum, line) => {
+          const { difference } = rules ?? {};
+          if (
+            !difference ||
+            unchosen.has(line.recordId) ||
+            standing?.lines.get(line.recordId)?.waits
+          )
+            return sum;
+          const of = (id: string) => {
+            const value = cell(line, id);
+            return value === null ? null : minorOf(value);
+          };
+          const expected = of(difference.expectedFieldId);
+          const price = of(amountFieldId);
+          if (
+            !price ||
+            expected === null ||
+            price !== withPercent(expected, difference.percent)
+          )
+            return sum;
+          const owed = differenceOwed(
+            expected,
+            of(difference.actualFieldId),
+            difference.percent,
+          );
+          const done = standingRows.reduce(
+            (cents, row) =>
+              row.sources[0]!.recordId === line.recordId
+                ? cents + BigInt(differenceOn(row)?.cents ?? '0')
+                : cents,
+            0n,
+          );
+          return owed !== null && owed > done ? sum + owed - done : sum;
+        }, 0n);
         // The press skips a blank or zero line and refuses a negative one.
         const open = lines
-          .filter((line) => !billed.has(line.recordId))
+          .filter(
+            (line) =>
+              !billed.has(line.recordId) && !unchosen.has(line.recordId),
+          )
           .map((line) => decimalUnits(cell(line, amountFieldId) ?? '0'))
+          .concat(decimalUnits(centsText(more).replaceAll(',', '')))
           .filter((units) => units > 0n);
         if (!open.length) return { status: 'none' };
         if (currency === null) return { status: 'withheld' };
+        const waits = waitsOf(billed);
         return {
           status: 'open',
           amount: `${currency} ${money(
             open.reduce((sum, units) => sum + units, 0n),
             2,
           )}`,
+          ...(waits.length ? { waits } : {}),
         };
       } catch {
         return { status: 'withheld' };
@@ -914,29 +1131,51 @@ export function unbilledLinesRead(
         ]))
       )
         return { status: 'withheld' };
-      const { found, zone, customerEntityId } = await reading(
+      const { found, waiting, zone, customerEntityId } = await reading(
         view,
-        async (client, storage) => ({
-          found: await recordsInStages(
-            client,
-            view,
-            storage,
-            company,
-            sourceEntityId,
-            readyStateIds,
-            target.counterpartyRelationId,
-          ),
-          customerEntityId: storage.relations.find(
-            (r) => r.relationId === target.counterpartyRelationId,
-          )!.targetEntityId,
-          zone:
-            (
-              await client.query<{ zone: string }>(
-                'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
-                [company],
-              )
-            ).rows[0]?.zone ?? 'UTC',
-        }),
+        async (client, storage) => {
+          const inStages = (states: readonly string[]) =>
+            recordsInStages(
+              client,
+              view,
+              storage,
+              company,
+              sourceEntityId,
+              states,
+              target.counterpartyRelationId,
+            );
+          const done = await inStages(readyStateIds);
+          // STAGE-BILLS-1: a record with a line that waits is looked at in
+          // every live stage, so nothing that waits is ever forgotten.
+          const known = new Set(done.map(({ recordId }) => recordId));
+          const others = button.rules?.marks?.waits
+            ? (
+                await inStages(
+                  (liveStagesIn(view, storage, sourceEntityId) ?? []).filter(
+                    (state) => !readyStateIds.includes(state),
+                  ),
+                )
+              ).filter(({ recordId }) => !known.has(recordId))
+            : [];
+          return {
+            waiting: new Set(others.map(({ recordId }) => recordId)),
+            found: others.length
+              ? [...done, ...others].sort((a, b) =>
+                  placeOf(a) < placeOf(b) ? -1 : 1,
+                )
+              : done,
+            customerEntityId: storage.relations.find(
+              (r) => r.relationId === target.counterpartyRelationId,
+            )!.targetEntityId,
+            zone:
+              (
+                await client.query<{ zone: string }>(
+                  'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+                  [company],
+                )
+              ).rows[0]?.zone ?? 'UTC',
+          };
+        },
       );
       const from = readyPlace(after);
       let unread = 0;
@@ -954,9 +1193,18 @@ export function unbilledLinesRead(
         // Not this person's to read: not even that it is there.
         if (!record) return null;
         const left = await this.lines(view, company, button, one.recordId);
-        if (left.status === 'withheld') unread += 1;
-        return left.status === 'open'
-          ? { record, amount: left.amount, ...one }
+        const early = waiting.has(one.recordId);
+        if (left.status === 'withheld' && !early) unread += 1;
+        return left.status === 'open' && (!early || left.waits)
+          ? {
+              record,
+              amount: left.amount,
+              ...(left.unchosen && { unchosen: left.unchosen }),
+              waits: left.waits,
+              ...one,
+              // It is not done: it is here for what waits.
+              ...(early ? { since: null } : {}),
+            }
           : null;
       });
       const names = await readRecordLabels(
@@ -968,12 +1216,16 @@ export function unbilledLinesRead(
       );
       return {
         status: 'read',
-        rows: rows.map(({ record, amount, since, customer }) => ({
-          record,
-          customer: (customer && names.get(customer)) || null,
-          since,
-          amount,
-        })),
+        rows: rows.map(
+          ({ record, amount, unchosen, since, customer, waits }) => ({
+            ...(waits ? { waits } : {}),
+            record,
+            customer: (customer && names.get(customer)) || null,
+            since,
+            amount,
+            ...(unchosen && { unchosen }),
+          }),
+        ),
         zone,
         unread,
         later: from !== null,

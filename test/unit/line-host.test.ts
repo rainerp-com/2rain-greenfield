@@ -8,29 +8,42 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
+import { LINK_LATER_OPERATION_READER } from '../../packages/canonical-model/src/link-later.js';
 import {
   FINISHED_PIECE_OPERATION_READER,
   OPENING_CONFIRM_OPERATION_READER,
 } from '../../packages/canonical-model/src/opened-record-schema.js';
-import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
+import { START_PLACES_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
+} from '../../packages/canonical-model/src/documents.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
 } from '../../packages/canonical-model/src/field-numbering.js';
+import { CLOCK_START_OPERATION_READER } from '../../packages/canonical-model/src/clock-starts.js';
 import {
   CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
   CORRECTED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/clock-stages.js';
-import { LINE_COST_OPERATION_READER } from '../../packages/canonical-model/src/line-stock.js';
+import {
+  LINES_FOLLOW_OPERATION_READER,
+  LINE_COST_OPERATION_READER,
+} from '../../packages/canonical-model/src/line-stock.js';
 import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
+import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/linked-names.js';
+import { LINE_MOVE_SURFACE_READER } from '../../packages/canonical-model/src/line-move.js';
 import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
 import {
   HELD_PRICE_OPERATION_READER,
+  LINE_ACCOUNT_OPERATION_READER,
   RESULT_MARK_OPERATION_READER,
 } from '../../packages/canonical-model/src/open-item.js';
+import { BILL_PRICE_OPERATION_READER } from '../../packages/canonical-model/src/stock-cost.js';
 import {
   RECORD_FOLLOWER_OPERATION_READER,
   RECORDS_APART_OPERATION_READER,
@@ -38,20 +51,29 @@ import {
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
-import { GOODS_MARK_OPERATION_READER } from '../../packages/canonical-model/src/ledger-dimension.js';
+import {
+  GOODS_MARK_OPERATION_READER,
+  OWN_RESULT_OPERATION_READER,
+} from '../../packages/canonical-model/src/ledger-dimension.js';
+import { ROLE_PAPERS_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
   BILLING_STARTED_DAYS_SURFACE_READER,
+  BILLING_WITH_TIME_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
 import {
+  BOOKING_KIND_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
+  BOOKING_MOMENTS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
+import { FILE_IMPORT_OPERATION_READER } from '../../packages/canonical-model/src/file-import.js';
 import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/report-chart.js';
+import { REPORT_PAPERS_SURFACE_READER } from '../../packages/canonical-model/src/report-papers.js';
 import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/src/monthly-books.js';
 import {
@@ -65,13 +87,16 @@ import {
   blockHost,
   lineParent,
   LINE_TIME_TOTAL_NOTE,
+  WORK_PLAN_PLACES_READER,
   WORK_PLAN_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  BOOKED_TIME_QUERY_READER,
   MADE_TOTAL_QUERY_READER,
   normalizeApplicationPackage,
   timeClockEngineFacts,
-  TIME_TOTAL_OPEN_NOTE,
 } from '../../packages/canonical-model/src/index.js';
+import { LINK_CONDITION_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
+import { CALENDAR_COUNT_OPERATION_READER } from '../../packages/canonical-model/src/derived-calculation.js';
 import {
   bindLineTotals,
   parseCompiledRollups,
@@ -79,16 +104,19 @@ import {
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
 } from '../../packages/canonical-model/src/document-generation.js';
 import {
   LINKED_STEP_PRESS_OPERATION_READER,
+  LINKED_STEP_BILL_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
 } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
 import {
   MARKED_UP_OPERATION_READER,
+  PRICED_START_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
 } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { STAYS_FINISHED_OPERATION_READER } from '../../packages/canonical-model/src/record-stays.js';
@@ -253,9 +281,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
   // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, NUMBER-OWN-1, HIRE-CORRECT-1 with
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
-  // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1) stands above it, and no two of a
+  // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1, FACTS-OF-DATES-1) stands above it, and no two of a
   // family share one.
-  assert.equal(QUERY_READER_MAXIMUM, MADE_TOTAL_QUERY_READER);
+  assert.equal(QUERY_READER_MAXIMUM, BOOKED_TIME_QUERY_READER);
   const joined = [
     191,
     LINE_TIME_TOTAL_QUERY_READER,
@@ -351,6 +379,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // START-UNDO-1, in the family of pages.
     TAKE_BACK_SURFACE_READER,
     FINISHED_PIECE_OPERATION_READER,
+    // SHOP-PLAN-2: one number in two families.
+    WORK_PLAN_PLACES_READER,
     // OPENED-FILLS-1.
     OPENING_CONFIRM_OPERATION_READER,
     CLOCK_OPEN_WORK_OPERATION_READER,
@@ -361,6 +391,46 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LOST-UNIT-1B, both in the family of operations.
     BOOKING_LOSS_OPERATION_READER,
     LINKED_STEP_PRESS_OPERATION_READER,
+    // BILL-PRICE-1, in the family of operations.
+    BILL_PRICE_OPERATION_READER,
+    // FACTS-OF-DATES-1, in the family of queries.
+    BOOKED_TIME_QUERY_READER,
+    // PAPER-NAMES-1.
+    LINKED_NAME_SURFACE_READER,
+    // PRICE-LIST-ANY-1, in the family of operations.
+    PRICED_START_OPERATION_READER,
+    // LINES-MOVE-1, in the family of pages.
+    LINE_MOVE_SURFACE_READER,
+    START_PLACES_OPERATION_READER,
+    // STAGE-BILLS-1, in the family of pages.
+    DOCGEN_RULES_SURFACE_READER,
+    BOOKING_KIND_OPERATION_READER,
+    // LINK-SET-LATER S3, in the family of operations.
+    LINK_LATER_OPERATION_READER,
+    BOOKING_MOMENTS_OPERATION_READER,
+    // FACTS-OF-DATES-1, in the family of operations.
+    CALENDAR_COUNT_OPERATION_READER,
+    LINK_CONDITION_OPERATION_READER,
+    // CLOCKS-1.
+    CLOCK_START_OPERATION_READER,
+    // LINES-FOLLOW-1.
+    LINES_FOLLOW_OPERATION_READER,
+    // REPORT-OPENS-1, in the family of pages.
+    REPORT_PAPERS_SURFACE_READER,
+    // FEE-AT-28-1, in the family of pages.
+    BILLING_WITH_TIME_SURFACE_READER,
+    // BILL-ACCOUNT-1, in the family of operations.
+    LINE_ACCOUNT_OPERATION_READER,
+    // IMPORT-FILE-1.
+    FILE_IMPORT_OPERATION_READER,
+    // ROLE-PDF-1, in the family of operations.
+    ROLE_PAPERS_OPERATION_READER,
+    // ONE-SHOP-ROLE-1.
+    OWN_RESULT_OPERATION_READER,
+    // READ-LINK-90-1.
+    CUSTOMER_LINK_READ_SURFACE_READER,
+    // STAGE-BILLS-1, in the family of operations.
+    LINKED_STEP_BILL_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
@@ -505,7 +575,7 @@ test('pay rates and billing of time on a line are refused in words, whichever bl
     );
 });
 
-test('the page says that open clocks and removed lines are out of the hours of lines', () => {
+test('the page says that removed lines are out of the hours of lines', () => {
   const cells = clockedTotalCells(
     [
       { fieldId: 'lines', aggregandTotal: { source: 'timeEntries' } },
@@ -523,7 +593,7 @@ test('the page says that open clocks and removed lines are out of the hours of l
     [],
   );
   assert.equal(cells.a, `6.50 · ${LINE_TIME_TOTAL_NOTE}`);
-  assert.equal(cells.b, `1.00 · ${TIME_TOTAL_OPEN_NOTE}`);
+  assert.equal(cells.b, '1.00');
   assert.equal(
     clockedTotalCells(
       [{ fieldId: 'lines', aggregandTotal: { source: 'timeEntries' } }],

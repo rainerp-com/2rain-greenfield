@@ -13,6 +13,7 @@ import {
   AuthenticatedRequestEntryAdapter,
   type TrustedRequestContext,
   type UntrustedRequestInput,
+  standingAuthorityOf,
 } from './request-context.js';
 import { DOCUMENTS_PROJECTION_FAMILY } from '../../canonical-model/src/documents.js';
 import {
@@ -280,7 +281,10 @@ export interface FormerStart {
   readonly entityId: string;
   readonly fieldId: string;
   readonly basisFieldId: string;
-  readonly referenceValueFieldId: string;
+  /** LINK-START-1: absent where the evidence is told in words alone. */
+  readonly referenceValueFieldId?: string;
+  /** LINK-START-1: whether a person chose it stands in the words. */
+  readonly places?: true;
   /** The record types whose fields it looked at. */
   readonly sources: readonly string[];
   /** Every field the value was made from, however many steps away. */
@@ -1100,8 +1104,11 @@ export async function issueRecordWriterChildView(
   if (host !== recordWriterHost)
     throw new TypeError('Record writer host required');
   const identity = trustedContextForRequestRuntimeView(parent);
+  // JOURNAL-READY-1: a row of a run's own transaction is the run's too. Its
+  // authority is read anew for each, as for the request it belongs to.
+  const standing = standingAuthorityOf(identity);
   const context = await new AuthenticatedRequestEntryAdapter(
-    async () => identity,
+    async () => (standing ? { ...identity, standing } : identity),
     requestId === undefined ? undefined : () => requestId,
   ).enter({});
   const child = Object.freeze({ ...parent, requestId: context.requestId });

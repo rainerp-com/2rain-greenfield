@@ -95,7 +95,7 @@
     {
       "name": "booking-blocked-snapshot",
       "claim": "Admission cannot spend both a prior shortage allowance and a newly ready unit.",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0356_rent_stops.sql",
       "original": "class_check(classes,decision,class_focus,blocked_units,class_before); END IF;\n    result",
       "replacement": "class_check(classes,decision,class_focus,north_star_internal.booking_blocked_members(t,e,r,classes),class_before); END IF;\n    result",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "booking-blocked-confirm",
       "claim": "An anonymous hold cannot confirm when it contributes to the class deficiency.",
-      "file": "db/migrations/0090_booking_resource_blocks.sql",
+      "file": "db/migrations/0352_kind_count.sql",
       "original": "IF served.deficiency>others.deficiency THEN",
       "replacement": "IF false THEN",
       "test": {

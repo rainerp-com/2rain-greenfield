@@ -652,7 +652,10 @@ function applyRefusal(
               ]
             : patch.target.kind === 'words' ||
                 patch.target.kind === 'ready' ||
-                patch.target.kind === 'takeBack'
+                patch.target.kind === 'condition' ||
+                patch.target.kind === 'takeBack' ||
+                patch.target.kind === 'moveLines' ||
+                patch.target.kind === 'rules'
               ? []
               : patch.target.sources.flatMap((src) => [
                   src.entity,
@@ -1144,6 +1147,8 @@ export function replayCustomizationPatches(
             members.slice(0, memberIndex),
           );
           if (outcome) {
+            const subject =
+              ('subject' in outcome && outcome.subject) || outcome.message;
             if (board?.problem?.conflicts.length)
               conflicts.push(...board.problem.conflicts);
             else if (
@@ -1151,15 +1156,15 @@ export function replayCustomizationPatches(
               patch.kind === 'addMeasureRevision'
             )
               conflicts.push({
-                code: target.has(outcome.message)
+                code: target.has(subject)
                   ? 'INCOMPATIBLE_TYPE'
                   : 'RETIRED_TARGET',
-                subject: outcome.message,
+                subject,
                 expected:
                   patch.kind === 'addReportRevision'
                     ? patch.reportId
                     : patch.measureId,
-                observed: target.get(outcome.message) ?? null,
+                observed: target.get(subject) ?? null,
               });
             else if (
               layout &&

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 362,
+  "expectedTableCount": 369,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -317,6 +317,12 @@
     },
     {
       "schema": "platform",
+      "table": "document_link_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "document_upload_staging",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -330,6 +336,24 @@
     {
       "schema": "platform",
       "table": "environments",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_import_records",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_import_returns",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_imports",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1555,6 +1579,12 @@
     },
     {
       "schema": "platform",
+      "table": "pick_list_sources",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "stock_lot_rules",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1905,6 +1935,12 @@
     },
     {
       "schema": "platform",
+      "table": "open_item_line_accounts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "open_item_sends",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -1960,6 +1996,12 @@
     {
       "schema": "platform",
       "table": "ledger_journal_repeat_drafts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_journal_repeat_runs",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

@@ -179,7 +179,7 @@
     {
       "name": "supplier-credit-bill-voided-under-return",
       "claim": "A bill whose goods went back cannot be voided until they are in stock again.",
-      "file": "db/migrations/0248_supplier_return_books.sql",
+      "file": "db/migrations/0348_bill_price.sql",
       "original": "    THEN RAISE EXCEPTION 'billClaim.goodsReturned'; END IF;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'billClaim.goodsReturned'; END IF;",
       "test": {

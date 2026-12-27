@@ -17,8 +17,17 @@ import { z } from 'zod';
  *   cost on the line), and then a mark-up is owed. `percent` is a mark-up
  *   without a table: so many percent on top, or off.
  *
+ * - PRICE-LIST-ANY-1: `prices` makes the source a price: `relationId` is then
+ *   the link to the item, `sourceFieldId` the price on a row of the lists.
+ *
  * `referenceValueFieldId` keeps what was looked up and `basisFieldId` where
  * it came from, in words. Only the server writes either.
+ *
+ * LINK-START-1: `fieldId` may be a link of the record, and a source the link
+ * of the linked record that points to the same record type. `through` is one
+ * link further on; `next` are the places that are asked, in order, after the
+ * first and before `otherwise`. What is no number has no
+ * `referenceValueFieldId`: whether a person chose it stands in the words.
  */
 export const STARTING_VALUE_KIND = 'start' as const;
 
@@ -32,17 +41,97 @@ const PERCENT = z
   .regex(/^-?(?:0|[1-9]\d{0,3})(?:\.\d{1,4})?$/u)
   .refine((value) => Number(value) > -100 && Number(value) !== 0);
 
+/** Where a price stands: the price lists of the catalog, with the customers
+ * they are for and the item's own price where none gives one; or one record
+ * type of the company with a price for an item from a party. */
+function priceSource(id: z.ZodType<string>) {
+  const range = z.strictObject({ fromFieldId: id, toFieldId: id });
+  return z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('lists'),
+      /** From a price to its list. */
+      relationId: id,
+      itemFieldId: id,
+      minimumFieldId: id,
+      range,
+      rankFieldId: id,
+      nameFieldId: id,
+      currencyFieldId: id,
+      match: z
+        .array(z.strictObject({ fieldId: id, value: z.string().min(1) }))
+        .max(2),
+      assignment: z.strictObject({
+        /** From "this list is for" to its list. */
+        relationId: id,
+        partyFieldId: id,
+        range,
+      }),
+      /** The item's own price, by currency. */
+      own: z
+        .array(z.strictObject({ code: z.string().length(3), fieldId: id }))
+        .min(1)
+        .max(8),
+      /** The company's choice to sell at list prices only. */
+      onlyLists: z.strictObject({ entityId: id, fieldId: id }),
+    }),
+    z.strictObject({
+      kind: z.literal('offers'),
+      itemRelationId: id,
+      partyRelationId: id,
+      minimumFieldId: id,
+      range,
+      currencyFieldId: id,
+      /** The party's own number for the item, and its days to deliver. */
+      numberFieldId: id,
+      daysFieldId: id,
+      /** Where there is none: the last price on a line like this one. */
+      lastPaid: z.literal(true).optional(),
+    }),
+  ]);
+}
+/** A field of the record itself, or of the record its lines belong to. */
+const place = (id: z.ZodType<string>) => ({ via: z.array(id).max(1) });
+
+function startingPrices(id: z.ZodType<string>) {
+  return {
+    source: priceSource(id),
+    quantityFieldId: id,
+    /** The line's own unit: a price is for one of the item's. */
+    unitFieldId: id.optional(),
+    /** Whose price it is: a link to a customer or supplier. */
+    party: z.strictObject({ ...place(id), relationId: id }),
+    /** The day that counts; null: today, by the company's calendar. */
+    day: z.strictObject({ ...place(id), fieldId: id }).nullable(),
+  };
+}
+
+/** With the first and the last: four places at most. */
+export const MAXIMUM_NEXT_PLACES = 2;
+
 function shared(id: z.ZodType<string>) {
   return {
     kind: z.literal(STARTING_VALUE_KIND),
     fieldId: id,
     relationId: id.optional(),
+    through: id.optional(),
     sourceFieldId: id,
+    next: z
+      .array(
+        z.strictObject({
+          relationId: id,
+          through: id.optional(),
+          fieldId: id,
+        }),
+      )
+      .min(1)
+      .max(MAXIMUM_NEXT_PLACES)
+      .optional(),
     otherwise: z
       .discriminatedUnion('kind', [
         z.strictObject({
           kind: z.literal('linked'),
           relationId: id,
+          through: id.optional(),
           fieldId: id,
         }),
         z.strictObject({ kind: z.literal('fixed'), value: DECIMAL }),
@@ -53,11 +142,17 @@ function shared(id: z.ZodType<string>) {
       .optional(),
     percent: PERCENT.optional(),
     atLeastFieldId: id.optional(),
+    /**
+     * LINK-START-1: the form offers it, already chosen, and a person saves it;
+     * nothing is filled in without one. For a link that is more than a name.
+     */
+    suggest: z.literal(true).optional(),
     basisFieldId: id,
-    referenceValueFieldId: id,
+    referenceValueFieldId: id.optional(),
     /** The words of the evidence, as the owner's labels read when it was set. */
     names: z.strictObject({
       source: NAME,
+      next: z.array(NAME).min(1).max(MAXIMUM_NEXT_PLACES).optional(),
       otherwise: NAME.optional(),
       bands: NAME.optional(),
       upTo: NAME.optional(),
@@ -71,6 +166,13 @@ export function startingValueSchemas(id: z.ZodType<string>) {
     ...shared(id),
     schemaVersion: z.literal('v6'),
     entityId: id,
+    prices: z
+      .strictObject({
+        ...startingPrices(id),
+        /** Of a plain number, which names no currency itself. */
+        currency: z.strictObject({ ...place(id), fieldId: id }).optional(),
+      })
+      .optional(),
   });
   const currency = z.union([
     z.strictObject({ code: z.string().length(3) }),
@@ -79,6 +181,30 @@ export function startingValueSchemas(id: z.ZodType<string>) {
   ]);
   const compiled = z.strictObject({
     ...shared(id),
+    /** LINK-START-1: every linked place in the order it is asked. */
+    places: z
+      .array(
+        z.strictObject({
+          relationId: id,
+          /** The link further on, and the record type it is a link of. */
+          through: id.optional(),
+          viaEntityId: id,
+          entityId: id,
+          fieldId: id,
+          name: NAME,
+          /** A choice: which of the target's stands for each of the source's. */
+          options: z.record(z.string(), z.string()).optional(),
+        }),
+      )
+      .min(1)
+      .max(MAXIMUM_NEXT_PLACES + 2)
+      .optional(),
+    /** The record type the link points to, where the field is one. */
+    linkTo: id.optional(),
+    /** The most characters the field holds, where a place may have more. */
+    longest: z.int().min(1).optional(),
+    /** Fixed at creation: it is looked up then, and never again. */
+    once: z.literal(true).optional(),
     /**
      * MARKUP-1: money whose record names its currency. The value is looked up
      * only when the source and the table are in the currency of the field.
@@ -90,6 +216,7 @@ export function startingValueSchemas(id: z.ZodType<string>) {
         bands: currency.optional(),
       })
       .optional(),
+    prices: z.strictObject({ ...startingPrices(id), currency }).optional(),
     /** Absent when the value is copied as it is (text, a date, a yes/no). */
     decimal: z
       .strictObject({
@@ -110,6 +237,8 @@ export type StartingCurrency = NonNullable<
 export type StartingValueDeclaration = z.infer<
   ReturnType<typeof startingValueSchemas>['declared']
 >;
+export type StartingPrices = NonNullable<CompiledStartingValue['prices']>;
+export type DeclaredPrices = NonNullable<StartingValueDeclaration['prices']>;
 
 /** Whether a resolved value starts from a linked record (or is a price). */
 export function isStartingValue<T extends object>(
@@ -135,16 +264,39 @@ export function startingValues<T extends object>(
   return (rules ?? []).filter(isStartingValue);
 }
 
+/** What a price tells besides itself: whose list it stands in, from how many
+ * and since when, the item's own price, the supplier's number and days. */
+const priceReads = (
+  prices: Pick<DeclaredPrices, 'source'> | undefined,
+): readonly string[] =>
+  prices === undefined
+    ? []
+    : [
+        prices.source.minimumFieldId,
+        prices.source.range.fromFieldId,
+        ...(prices.source.kind === 'lists'
+          ? [
+              prices.source.nameFieldId,
+              prices.source.assignment.partyFieldId,
+              ...prices.source.own.map(({ fieldId }) => fieldId),
+            ]
+          : [prices.source.numberFieldId, prices.source.daysFieldId]),
+      ];
+
 /** Every field of another record a starting value reads. */
 export function startingValueReads(rule: {
   readonly sourceFieldId: string;
+  readonly next?: CompiledStartingValue['next'];
   readonly otherwise?: CompiledStartingValue['otherwise'];
   readonly bands?: CompiledStartingValue['bands'];
   readonly percent?: string | undefined;
   readonly atLeastFieldId?: string | undefined;
+  readonly prices?: Pick<DeclaredPrices, 'source'> | undefined;
 }): readonly string[] {
   return [
     rule.sourceFieldId,
+    ...priceReads(rule.prices),
+    ...(rule.next ?? []).map(({ fieldId }) => fieldId),
     ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
     ...(rule.bands ? [rule.bands.upToFieldId, rule.bands.percentFieldId] : []),
     ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
@@ -160,6 +312,10 @@ export function startingValueCopies(
 ): readonly string[] {
   return [
     ...(rule.bands || rule.percent !== undefined ? [] : [rule.sourceFieldId]),
+    ...(rule.prices?.source.kind === 'lists'
+      ? rule.prices.source.own.map(({ fieldId }) => fieldId)
+      : []),
+    ...(rule.next ?? []).map(({ fieldId }) => fieldId),
     ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
     ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
   ];
@@ -169,9 +325,76 @@ export function startingValueCopies(
 export function startingValueFields(rule: {
   readonly fieldId: string;
   readonly basisFieldId: string;
-  readonly referenceValueFieldId: string;
+  readonly referenceValueFieldId?: string | undefined;
 }): readonly string[] {
-  return [rule.fieldId, rule.basisFieldId, rule.referenceValueFieldId];
+  return [rule.fieldId, ...startingEvidence(rule)];
+}
+
+/** What only the server writes for it: where it came from, and what it was. */
+export function startingEvidence(rule: {
+  readonly basisFieldId: string;
+  readonly referenceValueFieldId?: string | undefined;
+}): readonly string[] {
+  return [
+    rule.basisFieldId,
+    ...(rule.referenceValueFieldId === undefined
+      ? []
+      : [rule.referenceValueFieldId]),
+  ];
+}
+
+/**
+ * LINK-START-1: a link, a choice, a text, an address and the like, or a value
+ * from several places or from one link further on. An older runtime would leave
+ * it empty, read one place only, or not ask whether the writer may read it.
+ */
+export function startsByPlaces(
+  rule: Pick<
+    StartingValueDeclaration,
+    'referenceValueFieldId' | 'next' | 'through' | 'otherwise' | 'suggest'
+  >,
+): boolean {
+  return (
+    rule.referenceValueFieldId === undefined ||
+    rule.next !== undefined ||
+    rule.through !== undefined ||
+    (rule.otherwise?.kind === 'linked' && rule.otherwise.through !== undefined)
+  );
+}
+/**
+ * The key of a new record's input that names what a person left empty on
+ * purpose: blank means "fill it in". Amounts keep their promise that an empty
+ * one is looked up.
+ */
+export const LEFT_EMPTY_INPUT = 'leftEmpty';
+export const mayBeLeftEmpty = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly string[] =>
+  (startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[])
+    .filter(
+      ({ places, referenceValueFieldId }) =>
+        places !== undefined && referenceValueFieldId === undefined,
+    )
+    .map(({ fieldId }) => fieldId);
+
+/** The links the form suggests and nothing fills in. */
+export const suggestedStarts = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly CompiledStartingValue[] =>
+  (
+    startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[]
+  ).filter(({ suggest }) => suggest === true);
+
+export const START_PLACES_OPERATION_READER = 259;
+export function declaresStartPlaces(definition: unknown): boolean {
+  const rules = (definition as { resolvedValues?: unknown } | null)
+    ?.resolvedValues;
+  return (
+    Array.isArray(rules) &&
+    startingValues(rules as StartingValueDeclaration[]).some(startsByPlaces)
+  );
 }
 
 export const STARTING_VALUE_OPERATION_READER = 211;
@@ -216,5 +439,29 @@ export function declaresMarkedUpValues(definition: unknown): boolean {
       rule.percent !== undefined ||
       named.has(rule.fieldId) ||
       named.has(rule.sourceFieldId),
+  );
+}
+
+/**
+ * PRICE-LIST-ANY-1: a price of a price list or of a supplier. An older runtime
+ * would look for one field of the item and find none.
+ */
+export const PRICED_START_OPERATION_READER = 258;
+export function declaresPricedStarts(definition: unknown): boolean {
+  const { resolvedValues, fields } = (definition ?? {}) as {
+    readonly resolvedValues?: unknown;
+    readonly fields?: unknown;
+  };
+  return (
+    (Array.isArray(resolvedValues) &&
+      startingValues(resolvedValues as StartingValueDeclaration[]).some(
+        ({ prices }) => prices !== undefined,
+      )) ||
+    // An older one would show it to whom the price is hidden from.
+    (Array.isArray(fields) &&
+      fields.some(
+        (one: { readonly tellsFieldId?: unknown }) =>
+          one.tellsFieldId !== undefined,
+      ))
   );
 }

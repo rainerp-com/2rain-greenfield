@@ -1,13 +1,26 @@
 import { canonicalize } from './canonicalize.js';
-import { itemAmountCurrency } from './item-costs.js';
+import { isItemEntity, itemAmountCurrency } from './item-costs.js';
+import { itemFlowsOf } from './item-flow.js';
+import { roleReadsOf } from './role-reads.js';
 import {
   pricedValues,
   startingValueFields,
   type StartingCurrency,
   startingValues,
+  startsByPlaces,
   type CompiledStartingValue,
+  type DeclaredPrices,
+  type StartingPrices,
   type StartingValueDeclaration,
 } from './starting-value-schema.js';
+import {
+  fieldIsWorkedWith,
+  saysLineAccount,
+  holdsAnId,
+  linkIsMoreThanAName,
+  moreThanAName,
+  startingLinksInOrder,
+} from './link-start.js';
 import { givesTimeBack } from './document-generation-schema.js';
 import {
   displayArithmeticType,
@@ -22,6 +35,7 @@ import {
 import {
   civilDateText,
   DURATION_INTEGER_DIGITS,
+  calendarCountBetween,
   durationBetween,
   readTemporal,
   sameTemporal,
@@ -50,6 +64,7 @@ import {
   DAY_COUNT_TYPE,
   evaluateCondition,
   parseCalculationTerm,
+  parseCalendarCount,
   parseDayCount,
   roundedType,
   roundExact,
@@ -79,6 +94,14 @@ import {
   type CompiledAggregateWindow,
 } from './filtered-aggregates.js';
 import { formulaFieldType } from './formula-validation-bindings.js';
+import {
+  BOOKED_TIME_COUNTS,
+  BOOKED_TIME_DIGITS,
+  BOOKED_TIME_SENTENCES,
+  BOOKED_TIME_SOURCE,
+  bookedTimeRoles,
+  type BookedTimeCount,
+} from './booked-time.js';
 import {
   DEFAULT_TIME_TOTAL_SCALE,
   TIME_TOTAL_SENTENCES,
@@ -166,6 +189,7 @@ export {
   TIME_TOTAL_QUERY_READER,
 } from './time-totals.js';
 export { MADE_TOTAL_QUERY_READER } from './made-totals.js';
+export { BOOKED_TIME_QUERY_READER } from './booked-time.js';
 export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
@@ -308,7 +332,13 @@ export interface CompiledRollup {
    * `relationId` is then its time block, `lineEntityId` the record type,
    * `lineQueryId` its Time list read, and a count counts entries.
    */
-  readonly source?: 'link' | 'timeEntries' | 'made';
+  readonly source?: 'link' | 'timeEntries' | 'made' | 'booking';
+  /**
+   * FACTS-OF-DATES-1: months, weeks or days of the record's own booking;
+   * `relationId` is then its booking role, `lineQueryId` its bookings read
+   * and `timePermissionId` that read's permission.
+   */
+  readonly booked?: BookedTimeCount;
   /** MADE-PLAN-1: what this record's own button made, and how it counts. */
   readonly made?: CompiledMadeSource;
   /**
@@ -376,6 +406,8 @@ function parseTerm(value: unknown, depth: number): DerivedTerm | null {
   );
   if (calculation !== undefined) return calculation;
   if (value.kind === 'dayCount') return parseDayCount(value, depth, parseTerm);
+  if (value.kind === 'calendarCount')
+    return parseCalendarCount(value, depth, parseTerm);
   // G16-LINKED-READS-S2: one hop to the line's own header.
   if (value.kind === 'path')
     return exactKeys(value, ['kind', 'relationIds', 'fieldId']) &&
@@ -968,6 +1000,7 @@ export function parseCompiledRollups(
   const optional = new Set([
     'aggregandFieldId',
     'aggregandTotal',
+    'booked',
     'filter',
     'made',
     'maximumLines',
@@ -1003,6 +1036,41 @@ export function parseCompiledRollups(
         !(AGGREGATE_OPERATORS as readonly unknown[]).includes(operator))
     )
       return null;
+    // FACTS-OF-DATES-1: the time of the record's own booking.
+    if (entry.source === BOOKED_TIME_SOURCE || entry.booked !== undefined) {
+      if (
+        entry.source !== BOOKED_TIME_SOURCE ||
+        !(BOOKED_TIME_COUNTS as readonly unknown[]).includes(entry.booked) ||
+        !isId(entry.timePermissionId) ||
+        entry.precision !== BOOKED_TIME_DIGITS ||
+        entry.scale !== 0 ||
+        operator !== undefined ||
+        [
+          'aggregandFieldId',
+          'aggregandTotal',
+          'filter',
+          'made',
+          'maximumLines',
+          'window',
+        ].some((key) => Object.hasOwn(entry, key))
+      )
+        return null;
+      seen.add(entry.fieldId);
+      out.push(
+        Object.freeze({
+          fieldId: entry.fieldId,
+          lineEntityId: entry.lineEntityId,
+          relationId: entry.relationId,
+          precision: BOOKED_TIME_DIGITS,
+          scale: 0,
+          lineQueryId: entry.lineQueryId,
+          source: BOOKED_TIME_SOURCE,
+          booked: entry.booked as BookedTimeCount,
+          timePermissionId: entry.timePermissionId,
+        }),
+      );
+      continue;
+    }
     // TIME-TOTALS-1: the time clocked on the record itself: hours (a sum,
     // spelled by omission) or entries (count), under a pinned permission,
     // reading no field, condition, window or inner total.
@@ -1161,6 +1229,9 @@ export function isMadeRollup(
 ): total is CompiledRollup & { readonly made: CompiledMadeSource } {
   return total.source === MADE_TOTAL_SOURCE && total.made !== undefined;
 }
+
+export const isBookedTimeRollup = (total: CompiledRollup): boolean =>
+  total.source === BOOKED_TIME_SOURCE;
 
 export function isTimeEntryRollup(total: CompiledRollup): boolean {
   return total.source === TIME_TOTAL_SOURCE;
@@ -1475,6 +1546,10 @@ export function evaluateDerivedField(
   };
   const temporal = (term: DerivedTerm): TemporalRead => {
     if (term.kind === 'field') return readTemporal(values[term.fieldId]);
+    if (term.kind === 'path')
+      return readTemporal(
+        values[pathOperandKey(term.relationIds[0], term.fieldId)],
+      );
     if (term.kind !== 'shift')
       throw new TypeError('a date operand is not a date or date-time');
     const from = temporal(term.from);
@@ -1555,6 +1630,16 @@ export function evaluateDerivedField(
           coefficient: BigInt(countDays(from.day, to.day, term.days)),
           scale: 0,
         };
+      }
+      case 'calendarCount': {
+        const outcome = calendarCountBetween(
+          temporal(term.from),
+          temporal(term.to),
+        );
+        if (outcome.kind === 'zoneMismatch') zoneMismatch = true;
+        return outcome.kind === 'value'
+          ? { coefficient: BigInt(outcome.count[term.count]), scale: 0 }
+          : null;
       }
       case 'duration': {
         const outcome = durationBetween(
@@ -1790,6 +1875,7 @@ export function termHasDateMaths(term: DerivedTerm): boolean {
     case 'duration':
     case 'shift':
     case 'dayCount':
+    case 'calendarCount':
       return true;
     default:
       return termChildren(term).some(termHasDateMaths);
@@ -1895,6 +1981,8 @@ export interface BoundLineTotals {
   readonly timeAggregates?: boolean;
   /** MADE-PLAN-1: some total reads what a button made (reader rung). */
   readonly madeAggregates?: boolean;
+  /** FACTS-OF-DATES-1: some total reads a booking's time (reader rung). */
+  readonly bookedTimes?: boolean;
   /** LINE-HOST-1: some total adds the clocked time of a record's lines. */
   readonly lineTimeAggregates?: boolean;
   readonly declared: boolean;
@@ -2017,7 +2105,8 @@ export function currencyBindingOf(
   if (field.fieldType.kind === 'moneyFieldType')
     return `fixed:${field.fieldType.currencyCode}`;
   const logical = logicalDecimals(revision).get(field.fieldId);
-  if (logical?.logicalType !== 'money') return null;
+  if (logical?.logicalType !== 'money')
+    return namedCurrencyOf(revision, field.fieldId);
   for (const entity of revision.entities as readonly {
     reportSource?: {
       amounts?: readonly {
@@ -2034,6 +2123,25 @@ export function currencyBindingOf(
           ? `fixed:${amount.currency.currencyCode}`
           : `stored:${[...(amount.currency.via ?? []), amount.currency.fieldId].join('>')}`;
   return undefined;
+}
+
+/**
+ * PRICE-LIST-ANY-1: a plain number that starts from a price is an amount in the
+ * currency its rule names, so quantity times it may be an amount of money.
+ */
+function namedCurrencyOf(revision: PackageV6, fieldId: string): string | null {
+  const { currency } =
+    startingValues(
+      (
+        revision as {
+          readonly resolvedValues?: readonly StartingValueDeclaration[];
+        }
+      ).resolvedValues,
+    ).find((one) => [one.fieldId, one.referenceValueFieldId].includes(fieldId))
+      ?.prices ?? {};
+  return currency
+    ? `stored:${[...currency.via, currency.fieldId].join('>')}`
+    : null;
 }
 
 function storedBindingField(binding: string | null): {
@@ -2314,6 +2422,7 @@ function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
     case 'round':
     case 'conditional':
     case 'dayCount':
+    case 'calendarCount':
       return calculationChildren(term);
     default:
       return [];
@@ -2377,6 +2486,9 @@ function termDepth(term: DerivedTerm): number {
       )
     );
   const children = termChildren(term);
+  // Its ends nest no level (`parseCalendarCount`).
+  if (term.kind === 'calendarCount')
+    return Math.max(...children.map(termDepth));
   return children.length ? 1 + Math.max(...children.map(termDepth)) : 1;
 }
 
@@ -2652,6 +2764,7 @@ export function bindLineTotals(
             generation.target.kind !== 'collect' &&
             generation.target.kind !== 'credit' &&
             generation.target.kind !== 'takeBack' &&
+            generation.target.kind !== 'moveLines' &&
             !givesTimeBack(generation.target) &&
             generation.target.lines?.toRelationId === total.relationId),
       ) ||
@@ -3131,7 +3244,17 @@ export function bindLineTotals(
   // LOOKUP-KEEP-1: a starting value and its evidence have one writer too.
   for (const start of starts)
     for (const id of startingValueFields(start)) {
-      if (owned.has(id) || createOnlyIds.has(id))
+      if (
+        owned.has(id) &&
+        // LINK-START-1: a currency may, once: `placesBinding` says which.
+        !(
+          id === start.fieldId &&
+          createOnlyIds.has(id) &&
+          startsByPlaces(start) &&
+          !derivedTargets.has(id) &&
+          !coreWritten.has(id)
+        )
+      )
         return refuse(
           '$.resolvedValues',
           id,
@@ -3182,8 +3305,16 @@ export function bindLineTotals(
   // through other stored values of its row (`headerExposed` below).
   const exposureRefusal = (
     lineEntityId: string,
-    target: Field,
-    source: Field,
+    target: Pick<Field, 'classification'> & {
+      readonly fieldId: string;
+      readonly label: string;
+    },
+    // LINK-START-1: a link has no `fieldId` here: each read of its record
+    // states it.
+    source: Pick<Field, 'classification'> & {
+      readonly fieldId?: string;
+      readonly label: string;
+    },
     header: PackageV6['entities'][number],
     // LOOKUP-KEEP-1: a total is no selected field; every read of the record
     // it is on is asked instead.
@@ -3230,9 +3361,10 @@ export function bindLineTotals(
             query.filter?.kind === 'booleanPredicate' &&
             query.filter.value &&
             'selections' in query &&
-            query.selections.some(
-              (selection) => selection.field.targetId === source.fieldId,
-            ),
+            (source.fieldId === undefined ||
+              query.selections.some(
+                (selection) => selection.field.targetId === source.fieldId,
+              )),
         )
         .map(permissionOf),
     );
@@ -3282,12 +3414,13 @@ export function bindLineTotals(
       source.classification !== 'internal'
     )
       return `${name} is restricted, so a stored value cannot read it.`;
-    const type = !temporalTypeOf(source) && decimalTypeOf(v6, source);
-    if (!type)
-      return `A stored value reads a number or quantity from a linked record; ${name} is not one.`;
+    const dated = temporalTypeOf(source) !== null;
+    const type = dated ? null : decimalTypeOf(v6, source);
+    if (!dated && !type)
+      return `A stored value reads a number, a quantity or a date from a linked record; ${name} is not one.`;
     // EXT-FIELDS-1: money that is in one currency on every record keeps its
     // currency through the link; money whose record names its own does not.
-    if (storedBindingField(type.binding))
+    if (type && storedBindingField(type.binding))
       return `A stored value reads money from a linked record only when it is always in one currency; ${name} keeps its currency in another field.`;
     written ??= directlyWrittenEntityIds(v6);
     if (written.has(entityId))
@@ -3358,12 +3491,11 @@ export function bindLineTotals(
       source.classification !== 'internal'
     )
       return `${name} is restricted, so a stored value cannot read it.`;
-    if (temporalTypeOf(source))
-      return `A stored value reads a number or quantity from its header; ${name} is a date.`;
-    const type = decimalTypeOf(v6, source);
-    if (!type)
-      return `A stored value reads a number or quantity from its header; ${name} is not one.`;
-    if (type.currency !== null)
+    const dated = temporalTypeOf(source) !== null;
+    const type = dated ? null : decimalTypeOf(v6, source);
+    if (!dated && !type)
+      return `A stored value reads a number, a quantity or a date from its header; ${name} is not one.`;
+    if (type && type.currency !== null)
       return `A stored value cannot read money from its header yet; ${name} is money. Show it as a column instead.`;
     // Amendment 3: every header writer must re-derive and every line
     // inserter read the header; a server writer does neither.
@@ -3416,6 +3548,235 @@ export function bindLineTotals(
     );
   };
   /**
+   * PRICE-LIST-ANY-1: a price looked up in the price lists or in a supplier's
+   * prices, bound to its fields, or why not. `shown` are the field and its
+   * evidence: every role that reads them reads what they were made of.
+   */
+  const priceBinding = (
+    start: StartingValueDeclaration,
+    prices: DeclaredPrices,
+    target: Field,
+    shown: readonly Field[],
+  ):
+    | string
+    | {
+        readonly compiled: StartingPrices;
+        readonly shows: ReadonlyMap<string, string>;
+      } => {
+    const { entityId } = start;
+    const { source } = prices;
+    const name = String(target.label);
+    const amount = decimalTypeOf(v6, target);
+    if (!amount || amount.unit !== null)
+      return `${name} holds no amount, so it cannot start from a price.`;
+    if (
+      start.otherwise ||
+      start.bands ||
+      start.percent !== undefined ||
+      start.atLeastFieldId !== undefined
+    )
+      return 'A price from a list is taken as it is: no mark-up, no lowest value and no other source beside it.';
+    const linkOf = (id: string | undefined) =>
+      v6.relations.find(
+        (one) => one.relationId === id && one.lifecycle === 'active',
+      );
+    const reference = (id: string | undefined, from: string) => {
+      const link = linkOf(id);
+      return link?.ownership === 'reference' &&
+        link.cardinality === 'manyToOne' &&
+        link.sourceEntity.targetId === from
+        ? link.targetEntity.targetId
+        : null;
+    };
+    const itemId = reference(start.relationId, entityId);
+    if (!itemId || !isItemEntity(itemId))
+      return `${name} starts from the price of an item, so choose a link to an item.`;
+    /** The record itself, or the one its lines belong to. */
+    const standsOn = (via: readonly string[]): string | null => {
+      if (!via.length) return entityId;
+      const parent = linkOf(via[0]);
+      return parent?.ownership === 'parentScopedChild' &&
+        parent.required &&
+        parent.sourceEntity.targetId === entityId
+        ? parent.targetEntity.targetId
+        : null;
+    };
+    const type = (owner: string | null, id: string | undefined) =>
+      owner && id ? fieldOf(owner, id)?.fieldType.kind : undefined;
+    const holder = standsOn(prices.party.via);
+    const partyId = holder && reference(prices.party.relationId, holder);
+    if (!partyId || !/:entity\.party$/u.test(partyId))
+      return `Choose whose price it is: a link to a customer or supplier.`;
+    if (
+      prices.day &&
+      type(standsOn(prices.day.via), prices.day.fieldId) !== 'dateFieldType'
+    )
+      return 'The day that counts is a date of the record or of the one its lines belong to.';
+    const quantity = fieldOf(entityId, prices.quantityFieldId);
+    const count = quantity && decimalTypeOf(v6, quantity);
+    if (
+      !quantity ||
+      (quantity.fieldType.kind !== 'integerFieldType' &&
+        (!count || count.currency !== null))
+    )
+      return 'The quantity is a number of the same record.';
+    if (worksOutFrom(quantity.fieldId, new Set(startingValueFields(start))))
+      return `${String(quantity.label)} is worked out from ${name}, so the price cannot ask for it.`;
+    if (
+      prices.unitFieldId !== undefined &&
+      type(entityId, prices.unitFieldId) !== 'textFieldType'
+    )
+      return 'The unit is a text of the same record.';
+    // Of a record that belongs to no company nobody can say whether it sells at
+    // list prices only, whose supplier price counts, or which day today is.
+    if (
+      (entities.get(entityId) as { companyOwnership?: string } | undefined)
+        ?.companyOwnership !== 'entityOwned'
+    )
+      return `${String(entities.get(entityId)!.label)} are shared by all companies, and a price is looked up for one company. Use a record type that belongs to a company.`;
+    // The currency: the one of the money, or for a plain number a named one.
+    const money =
+      v6.logicalFields?.find((one) => one.fieldId === target.fieldId)
+        ?.logicalType === 'money';
+    if (money && prices.currency) return `${name} names its currency itself.`;
+    const where = storedBindingField(amount.binding);
+    if (amount.currency === null)
+      return `${name} is a plain number, so say which field names its currency.`;
+    if (where) {
+      const owner = where.via.length > 1 ? null : standsOn(where.via);
+      const field = owner ? fieldOf(owner, where.fieldId) : undefined;
+      if (field?.fieldType.kind !== 'textFieldType')
+        return `${name} needs a currency on the record or on the one its lines belong to.`;
+      if (!createOnlyIds.has(field.fieldId) || field.presence !== 'required')
+        return 'The currency field this value reads must be declared create-only and required.';
+    }
+    const currency: StartingCurrency = where
+      ? { via: [...where.via], fieldId: where.fieldId }
+      : { code: amount.currency!.slice('fixed:'.length) };
+
+    const shows = new Map<string, string>();
+    const priceField = fields.get(start.sourceFieldId);
+    const rowId = priceField?.entity.targetId;
+    const child = (id: string, from: string | undefined, to?: string) => {
+      const link = linkOf(id);
+      return (
+        !!link &&
+        link.sourceEntity.targetId === from &&
+        (to === undefined || link.targetEntity.targetId === to)
+      );
+    };
+    const isDecimal = (owner: string, id: string) =>
+      type(owner, id) === 'exactDecimalFieldType';
+    const isRange = (
+      owner: string,
+      range: { readonly fromFieldId: string; readonly toFieldId: string },
+    ) =>
+      range.fromFieldId !== range.toFieldId &&
+      [range.fromFieldId, range.toFieldId].every(
+        (id) => type(owner, id) === 'dateFieldType',
+      );
+    const broken = 'The prices it names are not complete in this design.';
+    if (!priceField || !rowId || !activeEntity(rowId)) return broken;
+    if (
+      !isDecimal(rowId, start.sourceFieldId) ||
+      !isDecimal(rowId, source.minimumFieldId) ||
+      !isRange(rowId, source.range)
+    )
+      return broken;
+    const reads: [string, string][] = [
+      [rowId, start.sourceFieldId],
+      [rowId, source.minimumFieldId],
+      [rowId, source.range.fromFieldId],
+    ];
+    if (source.kind === 'lists') {
+      const listId = linkOf(source.relationId)?.targetEntity.targetId;
+      const assigned = linkOf(source.assignment.relationId)?.sourceEntity
+        .targetId;
+      if (
+        !listId ||
+        !assigned ||
+        !child(source.relationId, rowId, listId) ||
+        !child(source.assignment.relationId, assigned, listId) ||
+        type(rowId, source.itemFieldId) !== 'textFieldType' ||
+        type(listId, source.currencyFieldId) !== 'textFieldType' ||
+        type(listId, source.nameFieldId) !== 'textFieldType' ||
+        !fieldOf(listId, source.rankFieldId) ||
+        !source.match.every(({ fieldId }) => fieldOf(listId, fieldId)) ||
+        type(assigned, source.assignment.partyFieldId) !== 'textFieldType' ||
+        !isRange(assigned, source.assignment.range) ||
+        !source.own.every(({ fieldId }) => isDecimal(itemId, fieldId)) ||
+        type(source.onlyLists.entityId, source.onlyLists.fieldId) !==
+          'booleanFieldType'
+      )
+        return broken;
+      reads.push(
+        [listId, source.nameFieldId],
+        [assigned, source.assignment.partyFieldId],
+        ...source.own.map(({ fieldId }): [string, string] => [itemId, fieldId]),
+      );
+    } else {
+      if (
+        reference(source.itemRelationId, rowId) !== itemId ||
+        reference(source.partyRelationId, rowId) !== partyId ||
+        type(rowId, source.currencyFieldId) !== 'textFieldType' ||
+        type(rowId, source.numberFieldId) !== 'textFieldType' ||
+        type(rowId, source.daysFieldId) !== 'integerFieldType'
+      )
+        return broken;
+      const company = (id: string) =>
+        (entities.get(id) as { companyOwnership?: string } | undefined)
+          ?.companyOwnership;
+      if (
+        company(rowId) === 'entityOwned' &&
+        company(entityId) !== 'entityOwned'
+      )
+        return `${String(entities.get(rowId)!.label)} belong to one company, and ${String(entities.get(entityId)!.label)} are shared by all of them.`;
+      if (source.lastPaid) {
+        const lines = itemFlowsOf(v6).some(
+          (flow) =>
+            flow.direction === 'supply' &&
+            linkOf(flow.parentRelationId)?.sourceEntity.targetId === entityId,
+        );
+        if (!lines || !prices.party.via.length)
+          return `The last price paid is known only where the lines of ${String(entities.get(entityId)!.label)} count as on order.`;
+        // Somebody else's order would tell its price here.
+        const own = roleReadsOf(v6).find(
+          (one) =>
+            one.ownRelationId !== undefined &&
+            (one.entityId === entityId || one.entityId === holder),
+        );
+        if (own)
+          return `A role sees only its own ${String(entities.get(holder)!.label)}, and the last price paid would tell it somebody else’s. Leave the last price out.`;
+      }
+      reads.push([rowId, source.numberFieldId], [rowId, source.daysFieldId]);
+    }
+    for (const [ownerId, fieldId] of reads) {
+      for (const one of shown) {
+        const problem = exposureRefusal(
+          entityId,
+          one,
+          fields.get(fieldId)!,
+          entities.get(ownerId)!,
+        );
+        if (problem) return problem;
+      }
+      shows.set(fieldId, ownerId);
+    }
+    return {
+      shows,
+      compiled: {
+        source,
+        quantityFieldId: prices.quantityFieldId,
+        ...(prices.unitFieldId === undefined
+          ? {}
+          : { unitFieldId: prices.unitFieldId }),
+        party: prices.party,
+        day: prices.day,
+        currency,
+      },
+    };
+  };
+  /**
    * LOOKUP-KEEP-1: one starting value, bound to its fields, or why not. Every
    * amount is in the currency (and unit) of the target, on every record; every
    * role that reads the target reads each field it is made of.
@@ -3436,7 +3797,7 @@ export function bindLineTotals(
       (one as { companyOwnership?: string }).companyOwnership;
     const owner = live(entityId);
     const basis = fieldOf(entityId, start.basisFieldId);
-    const kept = fieldOf(entityId, start.referenceValueFieldId);
+    const kept = fieldOf(entityId, start.referenceValueFieldId ?? '');
     if (!owner || numbered(target))
       return 'A field that starts from a linked record is an active stored field a person may fill.';
     if (
@@ -3506,7 +3867,8 @@ export function bindLineTotals(
       );
       if (
         !relation ||
-        relation.ownership !== 'reference' ||
+        // LINK-START-1: or the record a line stands on.
+        !['reference', 'parentScopedChild'].includes(relation.ownership) ||
         relation.cardinality !== 'manyToOne' ||
         relation.sourceEntity.targetId !== entityId
       )
@@ -3549,6 +3911,28 @@ export function bindLineTotals(
       shows.set(source.fieldId, from.entityId);
       return null;
     };
+    if (start.prices) {
+      const prices = priceBinding(start, start.prices, target, [
+        target,
+        basis,
+        kept,
+      ]);
+      if (typeof prices === 'string') return prices;
+      return {
+        shows: prices.shows,
+        compiled: {
+          kind: start.kind,
+          fieldId: start.fieldId,
+          relationId: start.relationId!,
+          sourceFieldId: start.sourceFieldId,
+          basisFieldId: start.basisFieldId,
+          referenceValueFieldId: start.referenceValueFieldId,
+          names: start.names,
+          prices: prices.compiled,
+          decimal: { precision: amount!.precision, scale: amount!.scale },
+        },
+      };
+    }
     const { otherwise, bands, percent, relationId } = start;
     /** MARKUP-1: a cost on the record itself, typed or worked out from what
      * is typed, or itself looked up through a link. */
@@ -3690,8 +4074,285 @@ export function bindLineTotals(
           ? {}
           : { atLeastFieldId: start.atLeastFieldId }),
         basisFieldId: start.basisFieldId,
-        referenceValueFieldId: start.referenceValueFieldId,
+        referenceValueFieldId: start.referenceValueFieldId!,
         names: start.names,
+        ...(amount
+          ? { decimal: { precision: amount.precision, scale: amount.scale } }
+          : {}),
+      },
+    };
+  };
+
+  /**
+   * LINK-START-1: a link, a choice, a text and the like, or a value from
+   * several places or from one link further on. Every place holds the same
+   * kind of value; every role that reads the target reads each record on the
+   * way. A link starts only while it is no more than a name.
+   */
+  const placesBinding = (
+    start: StartingValueDeclaration,
+  ):
+    | string
+    | {
+        readonly compiled: CompiledStartingValue;
+        readonly shows: ReadonlyMap<string, string>;
+      } => {
+    const { entityId, fieldId, names } = start;
+    const live = (id: string) =>
+      activeEntity(id) ? entities.get(id) : undefined;
+    const link = (id: string, of: string, ownership = ['reference']) =>
+      v6.relations.find(
+        (one) =>
+          one.relationId === id &&
+          one.lifecycle === 'active' &&
+          ownership.includes(one.ownership) &&
+          one.cardinality === 'manyToOne' &&
+          one.sourceEntity.targetId === of,
+      );
+    const owned = (one: PackageV6['entities'][number]) =>
+      (one as { companyOwnership?: string }).companyOwnership === 'entityOwned';
+    const owner = live(entityId);
+    const target = fieldOf(entityId, fieldId);
+    const own = target ? undefined : link(fieldId, entityId);
+    if (!owner || (!target && !own) || (target && numbered(target)))
+      return 'A field that starts from a linked record is an active field or link a person may fill.';
+    // BILL-ACCOUNT-1: only the account a line says, which no button writes.
+    if (invoiceTypes.has(entityId) && !saysLineAccount(v6, fieldId))
+      return `${String(owner.label)} are made from what is billed; let the field start on the record that is billed.`;
+    const label = target
+      ? String(target.label)
+      : `The link to ${String(live(own!.targetEntity.targetId)?.label ?? 'another record')}`;
+    const more =
+      own && !start.suggest ? linkIsMoreThanAName(v6, fieldId) : null;
+    if (more)
+      return moreThanAName(`${label}, which starts as ${names.source}`, more);
+    if (start.suggest && !own)
+      return `${label} is no link, and only a link is suggested on the form.`;
+    const worked =
+      target && start.referenceValueFieldId === undefined
+        ? fieldIsWorkedWith(v6, fieldId)
+        : null;
+    if (worked)
+      return `${label}, which starts as ${names.source}, is given by a person and cannot be filled in by itself, because ${worked}. Take that rule off (“What a field starts as”), or leave this change out.`;
+    if (own && owned(live(own.targetEntity.targetId) ?? owner) && !owned(owner))
+      return `${label} belongs to one company, and ${String(owner.label)} is shared by all of them.`;
+    if (target && 'businessKey' in target && target.businessKey !== undefined)
+      return `${label} must be different on every record, so it cannot start as the value of another one.`;
+    const logical = (field: Field) =>
+      v6.logicalFields?.find((one) => one.fieldId === field.fieldId);
+    /** Two fields with one text hold the same kind of value. */
+    const kindOf = (field: Field): string | null => {
+      const type = decimalTypeOf(v6, field);
+      if (type === undefined || storedBindingField(type?.binding ?? null))
+        return null;
+      if (type) return `amount ${String(type.currency)} ${String(type.unit)}`;
+      if (field.fieldType.kind === 'dateTimeFieldType') {
+        const zone = dateTimeZones.get(field.fieldId);
+        return zone === undefined ? null : `dateTime ${zone}`;
+      }
+      return `${field.fieldType.kind} ${logical(field)?.logicalType ?? ''}`;
+    };
+    const currencyCode =
+      !!target && logical(target)?.logicalType === 'currencyCode';
+    const fixed = !!target && createOnlyIds.has(fieldId);
+    if (fixed && !currencyCode)
+      return 'A field that starts from a linked record is not also computed, numbered or fixed at creation.';
+    const kind = target ? kindOf(target) : `link ${own!.targetEntity.targetId}`;
+    if (kind === null)
+      return `${label} keeps its currency in another field. Let it start from one linked record, with nothing after it.`;
+    const amount = target ? decimalTypeOf(v6, target) : null;
+    const basis = fieldOf(entityId, start.basisFieldId);
+    const kept =
+      start.referenceValueFieldId === undefined
+        ? undefined
+        : fieldOf(entityId, start.referenceValueFieldId);
+    if (
+      basis?.fieldType.kind !== 'textFieldType' ||
+      basis.presence !== 'optional' ||
+      (start.referenceValueFieldId !== undefined &&
+        (!target ||
+          !kept ||
+          kept.presence !== 'optional' ||
+          canonicalize(kept.fieldType) !== canonicalize(target.fieldType) ||
+          kindOf(kept) !== kind)) ||
+      new Set(startingValueFields(start)).size !==
+        startingValueFields(start).length
+    )
+      return 'Where it came from is kept in an optional text field, and what was looked up in an optional field of the same kind.';
+    if (start.bands || start.percent !== undefined || start.atLeastFieldId)
+      return 'A mark-up or a lowest value fits a value from one record this one links to. Leave out the other places.';
+    if (start.relationId === undefined)
+      return `${label} starts from a linked record.`;
+    if (start.next && start.names.next?.length !== start.next.length)
+      return 'Every place has a name.';
+
+    const shows = new Map<string, string>();
+    const seen = new Set<string>();
+    const places: NonNullable<CompiledStartingValue['places']> = [];
+    let longer = false;
+    const words = (text: string) =>
+      text.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+    for (const [place, name] of [
+      [
+        {
+          relationId: start.relationId,
+          through: start.through,
+          fieldId: start.sourceFieldId,
+        },
+        names.source,
+      ] as const,
+      ...(start.next ?? []).map(
+        (one, at) => [one, start.names.next![at]!] as const,
+      ),
+      ...(start.otherwise?.kind === 'linked'
+        ? [[start.otherwise, names.otherwise ?? ''] as const]
+        : []),
+    ]) {
+      const { relationId, through } = place;
+      const key = `${relationId} ${through ?? ''} ${place.fieldId}`;
+      if (seen.has(key)) return `“${name}” is named twice.`;
+      seen.add(key);
+      const first = link(relationId, entityId, [
+        'reference',
+        'parentScopedChild',
+      ]);
+      const via = first && live(first.targetEntity.targetId);
+      if (!first || !via || relationId === fieldId)
+        return `${label} can only start from a record this one links to.`;
+      const second =
+        through === undefined ? undefined : link(through, via.entityId);
+      const last =
+        through === undefined
+          ? via
+          : second && live(second.targetEntity.targetId);
+      if (!last)
+        return `“${name}”: ${String(via.label)} has no such link to follow.`;
+      if ((owned(via) || owned(last)) && !owned(owner))
+        return `“${name}” belongs to one company, and ${String(owner.label)} is shared by all of them.`;
+      const from = fieldOf(last.entityId, place.fieldId);
+      const fromLink = from ? undefined : link(place.fieldId, last.entityId);
+      if (!from && !fromLink)
+        return `“${name}” is not a field of the record this link points to.`;
+      if (
+        from
+          ? kindOf(from) !== kind
+          : `link ${fromLink!.targetEntity.targetId}` !== kind
+      )
+        return own
+          ? `“${name}” does not point to the same record type as ${label}.`
+          : amount
+            ? `“${name}” is not in the currency or unit of ${label}; nothing is converted.`
+            : `“${name}” and ${label} are different kinds of field.`;
+      if (from && holdsAnId(v6, from.fieldId))
+        return `“${name}” holds the ID of a record, not a text.`;
+      if (
+        from &&
+        from.classification !== 'public' &&
+        from.classification !== 'internal'
+      )
+        return `“${name}” is restricted, so nothing can start from it.`;
+      // A list the source has and the target has not.
+      let options: Record<string, string> | undefined;
+      if (
+        from?.fieldType.kind === 'enumFieldType' &&
+        target?.fieldType.kind === 'enumFieldType'
+      ) {
+        const mine = new Map(
+          target.fieldType.options.map((one) => [
+            words(String(one.label)),
+            one.optionId as string,
+          ]),
+        );
+        options = {};
+        for (const one of from.fieldType.options) {
+          const same = mine.get(words(String(one.label)));
+          if (same === undefined)
+            return `${label} does not have the choice “${String(one.label)}” of “${name}”. Add it to ${label} first.`;
+          options[one.optionId] = same;
+        }
+      }
+      const allowed = (field: Field | undefined) =>
+        field &&
+        (logical(field) as { allowedValues?: readonly string[] })
+          ?.allowedValues;
+      const mine = allowed(target);
+      const missing = allowed(from)?.find((one) => !mine?.includes(one));
+      if (mine && (!allowed(from) || missing !== undefined))
+        return `${label} takes only some values, and “${name}” may hold another one.`;
+      const at = from ?? {
+        label: name,
+        classification: 'internal' as const,
+      };
+      // What is only suggested is read by who fills in the form.
+      for (const shown of start.suggest ? [] : [target, basis, kept]) {
+        if (!shown) continue;
+        const problem =
+          exposureRefusal(entityId, shown, at, last) ??
+          (second
+            ? exposureRefusal(
+                entityId,
+                shown,
+                { label: name, classification: 'internal' },
+                via,
+              )
+            : null);
+        if (problem) return problem;
+      }
+      // Every read of the record states its links.
+      if (own && !start.suggest) {
+        const reader = { fieldId, label, classification: 'internal' as const };
+        const problem =
+          exposureRefusal(entityId, reader, at, last, true) ??
+          (second ? exposureRefusal(entityId, reader, at, via, true) : null);
+        if (problem) return problem;
+      }
+      if (from) shows.set(from.fieldId, last.entityId);
+      longer ||=
+        from?.fieldType.kind === 'textFieldType' &&
+        target?.fieldType.kind === 'textFieldType' &&
+        from.fieldType.maximumLength > target.fieldType.maximumLength;
+      places.push({
+        relationId,
+        ...(through === undefined ? {} : { through }),
+        viaEntityId: via.entityId,
+        entityId: last.entityId,
+        fieldId: place.fieldId,
+        name,
+        ...(options ? { options } : {}),
+      });
+    }
+    if (start.otherwise?.kind === 'fixed') {
+      const literal = literalType(start.otherwise.value);
+      if (
+        !amount ||
+        !literal ||
+        literal.scale > amount.scale ||
+        literal.precision - literal.scale > amount.precision - amount.scale
+      )
+        return `The set amount does not fit ${label}.`;
+    }
+    return {
+      shows,
+      compiled: {
+        kind: start.kind,
+        fieldId,
+        relationId: start.relationId,
+        ...(start.through === undefined ? {} : { through: start.through }),
+        sourceFieldId: start.sourceFieldId,
+        ...(start.next ? { next: start.next } : {}),
+        ...(start.otherwise ? { otherwise: start.otherwise } : {}),
+        places,
+        ...(own ? { linkTo: own.targetEntity.targetId } : {}),
+        ...(currencyCode ? { once: true as const } : {}),
+        ...(start.suggest ? { suggest: true as const } : {}),
+        ...(longer && target?.fieldType.kind === 'textFieldType'
+          ? { longest: target.fieldType.maximumLength }
+          : {}),
+        basisFieldId: start.basisFieldId,
+        ...(start.referenceValueFieldId === undefined
+          ? {}
+          : { referenceValueFieldId: start.referenceValueFieldId }),
+        names,
         ...(amount
           ? { decimal: { precision: amount.precision, scale: amount.scale } }
           : {}),
@@ -3761,13 +4422,40 @@ export function bindLineTotals(
   // one shows, by field, for the formulas and totals made of it.
   const startShows = new Map<string, ReadonlyMap<string, string>>();
   // A cost may itself be looked up through a link: that one comes first.
+  // LINK-START-1: and before it a link that starts, which others look through.
+  const linksFirst = startingLinksInOrder(starts, (id) =>
+    v6.relations.some(({ relationId }) => relationId === id),
+  );
+  if ('circle' in linksFirst)
+    return refuse(
+      '$.resolvedValues',
+      linksFirst.circle[0]!.fieldId,
+      `These wait for each other, round in a circle: ${linksFirst.circle.map(({ names }) => `what starts as “${names.source}”`).join(', ')}. Take one of the rules off.`,
+    );
+  const isLink = new Set(linksFirst);
+  // A currency before the amounts that are in it.
+  const isCurrency = (one: StartingValueDeclaration) =>
+    createOnlyIds.has(one.fieldId);
   for (const start of [
-    ...starts.filter(({ relationId }) => relationId !== undefined),
+    ...linksFirst,
+    ...starts.filter((one) => !isLink.has(one) && isCurrency(one)),
+    ...starts.filter(
+      (one) =>
+        one.relationId !== undefined &&
+        !isLink.has(one) &&
+        !isCurrency(one) &&
+        !one.prices,
+    ),
+    // BATCH-277: a price is asked for a quantity, a unit and a day that may
+    // start from a record themselves, so it comes after them.
+    ...starts.filter((one) => one.prices && !isCurrency(one)),
     ...starts.filter(({ relationId }) => relationId === undefined),
   ]) {
     const { entityId } = start;
     const target = fieldOf(entityId, start.fieldId);
-    const bound = target && startBinding(start, target);
+    const bound = startsByPlaces(start)
+      ? placesBinding(start)
+      : target && startBinding(start, target);
     if (typeof bound !== 'object')
       return refuse(
         '$.resolvedValues',
@@ -3787,7 +4475,8 @@ export function bindLineTotals(
       );
     if (loose) return loose;
     startShows.set(start.fieldId, bound.shows);
-    startShows.set(start.referenceValueFieldId, bound.shows);
+    if (start.referenceValueFieldId !== undefined)
+      startShows.set(start.referenceValueFieldId, bound.shows);
     resolved.set(entityId, [...(resolved.get(entityId) ?? []), bound.compiled]);
   }
 
@@ -3906,6 +4595,15 @@ export function bindLineTotals(
             'A duration or a moved date reads a date or date-time field of the same record.';
         return type ?? null;
       }
+      // FACTS-OF-DATES-1: a date of the header or of a linked record, admitted
+      // by `headerReadRefusal` above.
+      if (term.kind === 'path') {
+        const source = fields.get(term.fieldId);
+        const type = source && temporalTypeOf(source);
+        if (!type)
+          refusal = `${source ? String(source.label) : term.fieldId} is not a date or a date with a time.`;
+        return type ?? null;
+      }
       if (term.kind !== 'shift') {
         refusal =
           'A duration or a moved date reads a date or date-time, not a number.';
@@ -3978,11 +4676,14 @@ export function bindLineTotals(
       // G16-LINKED-READS-S2: admitted by `headerReadRefusal` above.
       if (term.kind === 'path') {
         const source = fields.get(term.fieldId);
-        const type = source && decimalTypeOf(v6, source);
+        const type =
+          source && !temporalTypeOf(source) && decimalTypeOf(v6, source);
         if (!type)
           refusal =
-            'A stored value reads a number or quantity from its header.';
-        return type ?? null;
+            source && temporalTypeOf(source)
+              ? 'A date or date-time is not a number: measure it with a duration.'
+              : 'A stored value reads a number or quantity from its header.';
+        return type || null;
       }
       if (term.kind === 'field') {
         const total = provisionalTotals.get(term.fieldId);
@@ -3998,6 +4699,28 @@ export function bindLineTotals(
           refusal =
             'An operand is a decimal, money or quantity field of the same record with a declared currency.';
         return type ?? null;
+      }
+      if (term.kind === 'calendarCount') {
+        const from = temporalOf(term.from);
+        const to = temporalOf(term.to);
+        if (!from || !to) return null;
+        if (from.kind !== to.kind) {
+          refusal =
+            'Months, weeks and days are counted between two dates, or between two dates with a time; the two kinds are never mixed.';
+          return null;
+        }
+        if (
+          [from, to].some(
+            (end) =>
+              end.kind === 'dateTime' &&
+              end.zoneSource !== 'companyBusinessCalendar',
+          )
+        ) {
+          refusal =
+            'Months, weeks and days are counted on the company’s own clock, so both dates with a time use the company’s calendar.';
+          return null;
+        }
+        return DAY_COUNT_TYPE;
       }
       // UNIVERSAL-CALCULATIONS-1: a day count reads two dates.
       if (term.kind === 'dayCount') {
@@ -4369,6 +5092,7 @@ export function bindLineTotals(
   let nestedAggregates = false;
   let timeAggregates = false;
   let madeAggregates = false;
+  let bookedTimes = false;
   let lineTimeAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
@@ -4434,6 +5158,69 @@ export function bindLineTotals(
       rollups.set(declaration.entityId, [
         ...(rollups.get(declaration.entityId) ?? []),
         bound.total,
+      ]);
+      continue;
+    }
+    // FACTS-OF-DATES-1: the time of the record's own booking in one role.
+    if (declaration.source?.kind === BOOKED_TIME_SOURCE) {
+      const { slotId, count } = declaration.source;
+      if (
+        declaration.relationId !== undefined ||
+        declaration.aggregandFieldId !== undefined ||
+        declaration.filter !== undefined ||
+        declaration.window !== undefined ||
+        declaration.scale !== undefined ||
+        declaration.operator !== 'sum'
+      )
+        return refuse(path, id, BOOKED_TIME_SENTENCES.shape);
+      const read = bookedTimeRoles(v6, declaration.entityId).find(
+        (one) => one.slotId === slotId,
+      );
+      if (!read)
+        return refuse(
+          path,
+          id,
+          BOOKED_TIME_SENTENCES.none(
+            String(
+              entities.get(declaration.entityId)?.label ?? declaration.entityId,
+            ),
+          ),
+        );
+      if (
+        !v6.queries.some(
+          (query) =>
+            query.sourceEntity.targetId === declaration.entityId &&
+            readsRollups(query),
+        )
+      )
+        return refuse(
+          path,
+          id,
+          'A total is read by an active direct get of its record type.',
+        );
+      const whole: Typed = {
+        precision: BOOKED_TIME_DIGITS,
+        scale: 0,
+        currency: null,
+        unit: null,
+        binding: null,
+      };
+      bookedTimes = true;
+      rollupTypes.set(id, { entityId: declaration.entityId, ...whole });
+      totalTypes.set(id, whole);
+      rollups.set(declaration.entityId, [
+        ...(rollups.get(declaration.entityId) ?? []),
+        Object.freeze({
+          fieldId: id,
+          lineEntityId: declaration.entityId,
+          relationId: slotId,
+          precision: whole.precision,
+          scale: 0,
+          lineQueryId: read.queryId,
+          source: BOOKED_TIME_SOURCE,
+          booked: count,
+          timePermissionId: read.permissionId,
+        }),
       ]);
       continue;
     }
@@ -4620,6 +5407,8 @@ export function bindLineTotals(
           id,
           'A total of totals reads an inner total without a date window.',
         );
+      if (inner.source === BOOKED_TIME_SOURCE)
+        return refuse(path, id, BOOKED_TIME_SENTENCES.nested);
       if (inner.source === MADE_TOTAL_SOURCE)
         return refuse(path, id, MADE_TOTAL_SENTENCES.nested);
       if (inner.aggregandTotal)
@@ -4990,7 +5779,8 @@ export function bindLineTotals(
         if (
           term.kind === 'duration' ||
           term.kind === 'shift' ||
-          term.kind === 'dayCount'
+          term.kind === 'dayCount' ||
+          term.kind === 'calendarCount'
         )
           return 'A derived total reads totals and numbers; compute a duration or a moved date as a stored derived value of the record.';
         // UNIVERSAL-CALCULATIONS-1: the same calculation terms as a value.
@@ -5324,6 +6114,7 @@ export function bindLineTotals(
       ...(nestedAggregates ? { nestedAggregates } : {}),
       ...(timeAggregates ? { timeAggregates } : {}),
       ...(madeAggregates ? { madeAggregates } : {}),
+      ...(bookedTimes ? { bookedTimes } : {}),
       ...(lineTimeAggregates ? { lineTimeAggregates } : {}),
       declared: true,
       totalTypes,
@@ -5352,6 +6143,7 @@ export function lineTotalsReaderFloors(
   readonly nestedAggregates: boolean;
   readonly timeAggregates: boolean;
   readonly madeAggregates: boolean;
+  readonly bookedTimes: boolean;
   readonly lineTimeAggregates: boolean;
   readonly aggregateGates: boolean;
 } | null {
@@ -5374,6 +6166,7 @@ export function lineTotalsReaderFloors(
     nestedAggregates: binding.nestedAggregates === true,
     timeAggregates: binding.timeAggregates === true,
     madeAggregates: binding.madeAggregates === true,
+    bookedTimes: binding.bookedTimes === true,
     lineTimeAggregates: binding.lineTimeAggregates === true,
     aggregateGates,
     operation:

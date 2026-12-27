@@ -594,6 +594,17 @@ part(
   },
 );
 part(
+  'link.changes',
+  'The customer of a job may be changed later',
+  'declareLinkLater',
+  {
+    kind: 'declareLinkLater',
+    entity: entity(JOB),
+    links: [relation(`${JOB}_customer`)],
+    change: 'yes',
+  },
+);
+part(
   'rule.clocksStopped',
   'A job finishes when nobody is clocked in',
   'guardMove',
@@ -1236,8 +1247,31 @@ part(
   ]),
   { needs: ['clock'] },
 );
+part(
+  'time.dayStart',
+  'The day starts with the first clock on a job',
+  'declareClockStart',
+  {
+    kind: 'declareClockStart',
+    entity: entity('custom_work_days'),
+    wordsField: field('custom_work_days_name'),
+    jobAtEnd: 'asks',
+  },
+  { needs: ['time.day'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
+part(
+  'time.taskNamed',
+  'A person names a task while clocking in on the job',
+  'declareClockStart',
+  {
+    kind: 'declareClockStart',
+    entity: entity(TASKS),
+    wordsField: field(`${TASKS}_what`),
+  },
+  { needs: ['time.task'] },
+);
 part(
   'time.log',
   'A work log on orders',
@@ -1937,6 +1971,13 @@ part(
   { needs: ['stages', 'paper'] },
 );
 part(
+  'paper.readDays',
+  'The customer can read a paper for 90 days by a link',
+  'declareCustomerLink',
+  { ...shares('order_read_days', { kind: 'view' }), readableDays: 90 },
+  { needs: ['paper'] },
+);
+part(
   'paper.sign',
   'The customer signs by a link',
   'declareCustomerLink',
@@ -2468,6 +2509,16 @@ part(
   'declareChangeHistory',
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
+part(
+  'view.fileImport',
+  'The list of places takes a file',
+  'declareFileImport',
+  {
+    kind: 'declareFileImport',
+    entity: 'northstar.app:entity.location',
+    take: true,
+  },
+);
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(
   'view.budget',
@@ -2727,6 +2778,35 @@ part(
       entity: entity(JOB),
       fieldId: field(`${JOB}_rate`),
       from: `${relation(`${JOB}_unit`)} ${field(`${UNIT}_usual_rate`)}`,
+    },
+  ]),
+);
+
+// LINK-START-1: a job's supervisor, a link that is only a name.
+part(
+  'record.links',
+  'A supervisor of a job starts as the one of its unit',
+  ['addLink', 'declareStartingValue'],
+  set([
+    {
+      kind: 'addLink',
+      entity: entity(UNIT),
+      target: entity('party'),
+      label: 'Supervisor',
+      required: false,
+    },
+    {
+      kind: 'addLink',
+      entity: entity(JOB),
+      target: entity('party'),
+      label: 'Supervisor',
+      required: false,
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(JOB),
+      fieldId: relation(`${JOB}_supervisor`),
+      from: `${relation(`${JOB}_unit`)} ${relation(`${UNIT}_supervisor`)}`,
     },
   ]),
 );

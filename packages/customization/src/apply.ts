@@ -1,3 +1,5 @@
+import { linkNames } from './starting-value-offers.js';
+import { startedLinkProblem } from '../../canonical-model/src/link-start.js';
 import {
   pricesTellingCosts,
   roleReadsProblem,
@@ -35,6 +37,7 @@ import type {
 } from './patch.js';
 import { applyBookingStates, bookingStatesMessage } from './booking-states.js';
 import { declareBookingClass } from './apply/booking-class.js';
+import { settleKindRules } from './booking-slot-kind.js';
 import {
   declareBookableResource,
   declareBookingSlot,
@@ -65,6 +68,7 @@ import { unnamedTakenTotal } from './priced-bill-copies.js';
 import {
   addLink,
   checkCreateTimeLinks,
+  requiredLinksProblem,
   linkableLaterTypes,
 } from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
@@ -106,6 +110,8 @@ import {
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
+import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
+import { relationLabels } from './relation-labels.js';
 import { keptTotalProblem } from '../../canonical-model/src/kept-records.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { mutualWaits } from '../../canonical-model/src/record-hold.js';
@@ -321,6 +327,8 @@ export function applyCustomizationPatches(
           ...memberOf(change, memberIndex),
         });
       previous.push(effectivePatch);
+      // KIND-COUNT-1: asking by kind keeps the rules of its role.
+      settleKindRules(authored);
       // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
       // type given by name only is born given by name only.
       keepByNameFamilies(authored);
@@ -349,6 +357,10 @@ export function applyCustomizationPatches(
         message,
         patchIndex: patches.length - 1,
       });
+    // STEP-REQUIRED-1: said when it is saved, not first at go-live.
+    const links = requiredLinksProblem(authored, members);
+    if (links)
+      return Object.freeze({ ...links, patchIndex: patches.length - 1 });
   }
   applier?.[keep](
     base,
@@ -429,6 +441,18 @@ export function applyCustomizationPatches(
         message: loose.rule,
         patchIndex: patches.length - 1,
       });
+    // LINK-START-1: a link that is filled in by itself and is made to decide
+    // something, whichever came last. Both ways out are named.
+    const decides = recorded
+      ? null
+      : startedLinkProblem(authored, linkNames(authored));
+    if (decides)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_STARTING_VALUE_INVALID' as const,
+        message: decides,
+        patchIndex: patches.length - 1,
+      });
     // READ-SCOPE-1: a paper, a rule or a value that would show what a role is
     // kept from, whichever came last.
     const shown = recorded ? null : roleReadsProblem(authored, toldBefore);
@@ -469,6 +493,17 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_OPENED_STAGES_CONFLICT' as const,
         message: settled.rule,
+        patchIndex: patches.length - 1,
+      });
+    // LINK-SET-LATER S3: a part on a link that may change, whichever came last.
+    const fixed = recorded
+      ? null
+      : laterLinkProblem(authored, relationLabels(authored));
+    if (fixed)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_LINK_LATER_INVALID' as const,
+        message: fixed,
         patchIndex: patches.length - 1,
       });
   }
@@ -543,6 +578,13 @@ export function applyOne(
       identityOnly,
       changeSetBefore,
       addField,
+      make: (into, patches) => {
+        for (const one of patches) {
+          const refused = applyOne(into, one, previous);
+          if (refused) return refused;
+        }
+        return null;
+      },
       correctedTimeCredit: declareCorrectedTimeCredit,
     });
   switch (patch.kind) {

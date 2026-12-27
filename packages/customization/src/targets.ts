@@ -1,3 +1,4 @@
+import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
   documentTaxTies,
@@ -27,6 +28,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
 import type { FollowerOffer } from './change-kinds/declare-follower.js';
 import type { ResultMarkOffer } from './change-kinds/declare-result-mark.js';
@@ -37,9 +39,11 @@ import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
 import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
+import type { FileImportOffer } from './change-kinds/declare-file-import.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
 import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
+import { bookedTimeOffers, type BookedTimeOffer } from './booked-time-draft.js';
 import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
 import type { MadePlanOffer } from './change-kinds/declare-made-plan.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
@@ -51,6 +55,7 @@ import type { MonthlyBooksOffer } from './change-kinds/declare-monthly-books.js'
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
+import type { LinkLaterOffer } from './change-kinds/declare-link-later.js';
 import type { DocumentEmailOffer } from './document-email-offers.js';
 import type { WorkPlanOffer } from './work-plan-revision.js';
 import type { MeterReadingOffer } from './change-kinds/add-meter-reading.js';
@@ -68,6 +73,13 @@ import {
   workedRefusal,
   type PaperDefinition,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  linkedChoices,
+  linkedLabelOf,
+  placeToken,
+  recordNumberFieldIds,
+  type PaperVia,
+} from '../../canonical-model/src/linked-names.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
@@ -111,8 +123,19 @@ import {
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
+import {
+  billRuleButtons,
+  stageBillTargets,
+  type BillRuleButton,
+  type StageBillTarget,
+} from './bill-rules-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
+import {
+  conditionButtons,
+  type ConditionButton,
+} from './button-condition-draft.js';
 import { pressUndoTargets, type PressUndoTarget } from './press-undo-draft.js';
+import { lineMoveTargets, type LineMoveTarget } from './line-move-draft.js';
 import {
   lineBillingTargets,
   shareBillingTargets,
@@ -149,10 +172,15 @@ import {
   slotExchangeTargets,
   type SlotExchangeTarget,
 } from './booking-slot-exchange.js';
+import { slotKindTargets, type SlotKindTarget } from './booking-slot-kind.js';
 import {
   slotPauseTargets,
   type SlotPauseTarget,
 } from './booking-slot-pause.js';
+import {
+  slotMomentsTargets,
+  type SlotMomentsTarget,
+} from './booking-slot-moments.js';
 import { slotStopTargets, type SlotStopTarget } from './booking-slot-stop.js';
 import {
   bookingSlotTasksTargets,
@@ -247,6 +275,7 @@ import {
   type LinkedViewChoice,
 } from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
+import { asksMore, factOffers } from './when-then.js';
 
 /**
  * What a person may point a change at, read from the live release's own
@@ -261,11 +290,18 @@ export interface DocumentTemplateChoice {
   readonly kind: string;
 }
 
+/** PAPER-NAMES-1: a field of a linked record; `fieldId` is its whole place
+ * (`placeToken`), so the form and the drafter choose it as they do a field. */
+export interface DocumentTemplateLinkedChoice extends DocumentTemplateChoice {
+  readonly place: { readonly fieldId: string; readonly via: PaperVia };
+}
+
 export interface DocumentTemplateTable {
   readonly queryId: string;
   readonly relationId: string;
   readonly label: string;
   readonly fields: readonly DocumentTemplateChoice[];
+  readonly names?: readonly DocumentTemplateLinkedChoice[];
   /** PAPERS-LINKED-1: the stages of linked records, which may be left out. */
   readonly stages?: readonly {
     readonly stateId: string;
@@ -279,6 +315,7 @@ export interface DocumentTemplateTarget {
   readonly queries: ReadonlyArray<{
     readonly queryId: string;
     readonly fields: readonly DocumentTemplateChoice[];
+    readonly names?: readonly DocumentTemplateLinkedChoice[];
     /** PAPERS-LINKED-1: the figures this read works out, when it has any. */
     readonly worked?: readonly DocumentTemplateChoice[];
   }>;
@@ -341,6 +378,9 @@ export interface CustomizationTargets {
   readonly wordedButtons?: readonly WordedButton[];
   /** SMALL-GAPS-275: live buttons that can say what is ready to bill. */
   readonly readyButtons?: readonly ReadyButton[];
+  readonly conditionButtons?: readonly ConditionButton[];
+  readonly billRules?: readonly BillRuleButton[];
+  readonly stageBills?: readonly StageBillTarget[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
@@ -352,6 +392,8 @@ export interface CustomizationTargets {
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** START-UNDO-1: presses whose records one button can take back. */
   readonly pressUndos?: readonly PressUndoTarget[];
+  /** LINES-MOVE-1: line tables whose lines a button can move. */
+  readonly lineMoves?: readonly LineMoveTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
@@ -370,8 +412,11 @@ export interface CustomizationTargets {
   readonly bookingSlotLosses?: readonly SlotLossesTarget[];
   /** PAUSE-RENT-1: tracked booking roles, and whether each records down time. */
   readonly bookingSlotDownTime?: readonly SlotPauseTarget[];
+  /** KIND-COUNT-1: roles that can also ask for some of a kind. */
+  readonly bookingSlotKinds?: readonly SlotKindTarget[];
   /** PAUSE-RENT-1: and whether the charge can stop before the return. */
   readonly bookingSlotChargeStop?: readonly SlotStopTarget[];
+  readonly bookingSlotMoments?: readonly SlotMomentsTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -473,6 +518,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly clockStartOffers?: readonly ClockStartOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly followerOffers?: readonly FollowerOffer[];
   readonly resultMarkOffers?: readonly ResultMarkOffer[];
@@ -483,12 +529,15 @@ export interface CustomizationTargets {
   readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
   readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
+  readonly fileImportOffers?: readonly FileImportOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
   readonly costPlanOffers?: readonly CostPlanOffer[];
   /** MADE-PLAN-1: what a record's buttons make, to total on the record. */
   readonly madeTotals?: readonly MadeTotalOffer[];
+  /** FACTS-OF-DATES-1: booking roles whose real time a total can count. */
+  readonly bookedTimes?: readonly BookedTimeOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];
@@ -499,6 +548,7 @@ export interface CustomizationTargets {
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly roleReadsOffers?: readonly RoleReadsOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];
+  readonly linkLaterOffers?: readonly LinkLaterOffer[];
   readonly documentEmailOffers?: readonly DocumentEmailOffer[];
   readonly workPlans?: readonly WorkPlanOffer[];
   readonly meterReadingOffers?: readonly MeterReadingOffer[];
@@ -549,6 +599,15 @@ export interface CustomizationTargets {
     spreadable?: true;
     /** DEFERRED-REVENUE-1: links a lined credit may name as the deferred invoice it credits. */
     creditLinks?: readonly { relationId: string; label: string }[];
+  }[];
+  /** BILL-ACCOUNT-1: types that post, whose lines may say their account and
+   * do not yet, with the roles as they stand. */
+  readonly lineAccountTargets?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly defaultRoleId: string;
+    readonly roleIds: readonly string[];
+    readonly chosen: boolean;
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   /**
@@ -653,6 +712,13 @@ export interface CustomizationTargets {
   readonly permissionRestrictions?: readonly {
     readonly operationId: string;
     readonly roleKey: string;
+    readonly own?: true | undefined;
+  }[];
+  /** LINES-FOLLOW-1: line tables by the action that edits them, whose lines a
+   * role can be held to where it made them itself. */
+  readonly ownLineActions?: readonly {
+    readonly id: string;
+    readonly label: string;
   }[];
   readonly permissionActions?: readonly {
     readonly id: string;
@@ -901,6 +967,12 @@ export function documentOffers(
       )
       .map((surface) => (surface.dataSource as Json)?.targetId),
   );
+  const recordNumbers = recordNumberFieldIds(
+    definition as unknown as PaperDefinition,
+  );
+  const printedNow = JSON.stringify(
+    (definition.documentTemplateRevisions ?? []).map(({ layout }) => layout),
+  );
   const queryChoices = (query: Json) => ({
     queryId: String(query.queryId),
     fields: ((query.selections ?? []) as Json[]).flatMap(({ field }) => {
@@ -908,7 +980,11 @@ export function documentOffers(
         ({ fieldId }) => fieldId === (field as Json)?.targetId,
       );
       return member?.lifecycle === 'active' &&
-        ['public', 'internal'].includes(String(member.classification))
+        ['public', 'internal'].includes(String(member.classification)) &&
+        // PAPER-NAMES-1: another record's number says nothing on a paper; a
+        // template that already prints one can still be opened.
+        (!recordNumbers.has(String(member.fieldId)) ||
+          printedNow.includes(String(member.fieldId)))
         ? [
             {
               fieldId: String(member.fieldId),
@@ -929,6 +1005,42 @@ export function documentOffers(
       ((query.parameters ?? []) as Json[]).length ===
         (query.legalEntityScope ? 1 : 0),
   );
+  // PAPER-NAMES-1: fields of the records a record of this type links to.
+  const placesOf = new Map<string, readonly DocumentTemplateLinkedChoice[]>();
+  const linkNames = new Map<string, string>();
+  const linkName = (relationId: string) => {
+    let name = linkNames.get(relationId);
+    if (name === undefined)
+      linkNames.set(
+        relationId,
+        (name = relationLinkLabel(definition, relationId)),
+      );
+    return name;
+  };
+  const names = (
+    query: Json,
+    company: boolean,
+  ): { readonly names?: readonly DocumentTemplateLinkedChoice[] } => {
+    const entityId = String((query.sourceEntity as Json).targetId);
+    const key = `${entityId} ${String(company)}`;
+    let found = placesOf.get(key);
+    if (!found)
+      placesOf.set(
+        key,
+        (found = linkedChoices(
+          definition as unknown as PaperDefinition,
+          entityId,
+          company,
+          linkName,
+        ).map((one) => ({
+          fieldId: placeToken(one),
+          label: one.label,
+          kind: one.kind,
+          place: { fieldId: one.fieldId, via: one.via },
+        }))),
+      );
+    return found.length ? { names: found } : {};
+  };
   // PAPERS-LINKED-1: what a get works out, offered as the compiler admits it.
   const workedChoices = (query: Json): DocumentTemplateChoice[] => {
     const v6 = definition as unknown as Parameters<typeof workedFiguresOf>[0];
@@ -976,6 +1088,7 @@ export function documentOffers(
       )
       .map((query) => ({
         ...queryChoices(query),
+        ...names(query, Boolean(query.legalEntityScope)),
         relationId: String(relation.relationId),
         label: name(childId),
         ...(stages && { stages }),
@@ -1047,6 +1160,7 @@ export function documentOffers(
               const worked = workedChoices(query);
               return {
                 ...queryChoices(query),
+                ...names(query, Boolean(query.legalEntityScope)),
                 ...(worked.length && { worked }),
               };
             })
@@ -1074,6 +1188,7 @@ export function documentOffers(
               )
               .map((query) => ({
                 ...queryChoices(query),
+                ...names(query, Boolean(query.legalEntityScope)),
                 relationId: String(relation.relationId),
                 label: entityLabel.get(childId) ?? childId,
               }))
@@ -1154,7 +1269,8 @@ export function documentOffers(
           ).map((id) => ({
             id,
             label: String(
-              definition.fields.find((f) => f.fieldId === id)?.label ??
+              linkedLabelOf(t, id) ??
+                definition.fields.find((f) => f.fieldId === id)?.label ??
                 target.queries
                   .flatMap(({ worked }) => worked ?? [])
                   .find(({ fieldId }) => fieldId === id)?.label ??
@@ -1197,6 +1313,22 @@ export function readOffers(
   const targets = customizationTargets(definition);
   freezeWhole(targets, new Set());
   return { targets, whole: unreadOffers() === before };
+}
+
+/** LINES-FOLLOW-1: the tables of lines of the record types a company built. */
+function ownLineActions(
+  definition: { readonly operations?: readonly Json[] },
+  labels: ReadonlyMap<string, string>,
+): Pick<CustomizationTargets, 'ownLineActions'> {
+  const found = (definition.operations ?? []).flatMap((operation) => {
+    const id = String(operation.operationId);
+    const table =
+      operation.lifecycle === 'active' ? linesEditedBy(definition, id) : null;
+    return table !== null && isTenantId(table)
+      ? [{ id, label: labels.get(table) ?? table }]
+      : [];
+  });
+  return found.length ? { ownLineActions: found } : {};
 }
 
 export function customizationTargets(definition: {
@@ -1466,6 +1598,15 @@ export function customizationTargets(definition: {
                 : [];
             }),
           ];
+          // FACTS-OF-DATES-1: or a date of them, for a time between two dates.
+          const datedField = (field: Json): true | undefined =>
+            (field.fieldType as Json | undefined)?.kind === 'dateFieldType' ||
+            (
+              (definition as { dateTimeFields?: readonly Json[] })
+                .dateTimeFields ?? []
+            ).some(({ fieldId }) => fieldId === field.fieldId)
+              ? true
+              : undefined;
           // G16-LINKED-READS-S2: a stored value reads a number of the
           // record's own header (its parent link) and no other link.
           const computedTotals = new Set(
@@ -1503,12 +1644,14 @@ export function customizationTargets(definition: {
                   >[0],
                   field as unknown as Parameters<typeof decimalOperandType>[1],
                 );
-                return type && type.currency === null
+                const date = datedField(field);
+                return (type && type.currency === null) || date
                   ? [
                       {
                         relationId: String(relation.relationId),
                         fieldId: String(field.fieldId),
                         label: String(field.label),
+                        ...(date ? { date } : {}),
                       },
                     ]
                   : [];
@@ -1546,13 +1689,15 @@ export function customizationTargets(definition: {
                   >[0],
                   field as unknown as Parameters<typeof decimalOperandType>[1],
                 );
-                return type && type.currency === null
+                const date = datedField(field);
+                return (type && type.currency === null) || date
                   ? [
                       {
                         relationId: String(relation.relationId),
                         link,
                         fieldId: String(field.fieldId),
                         label: String(field.label),
+                        ...(date ? { date } : {}),
                       },
                     ]
                   : [];
@@ -1616,7 +1761,8 @@ export function customizationTargets(definition: {
               });
             },
           );
-          return fields.length
+          const facts = factOffers(definition, entityId, linkLabel);
+          return fields.length || asksMore(facts)
             ? [
                 {
                   ...(collections.length ? { collections } : {}),
@@ -1629,6 +1775,7 @@ export function customizationTargets(definition: {
                   ...(headerFields.length ? { headerFields } : {}),
                   ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
+                  ...(asksMore(facts) ? { facts } : {}),
                 },
               ]
             : [];
@@ -2090,6 +2237,40 @@ export function customizationTargets(definition: {
       },
     ];
   });
+  const lineAccountTargets = (definition.openItemPostings ?? []).flatMap(
+    (rule) => {
+      const entityId = rule.openItemEntityId;
+      const { counterRole } = rule as unknown as {
+        readonly counterRole: {
+          readonly defaultRoleId: string;
+          readonly allowedRoleIds: readonly string[];
+          readonly lineRoleFieldId?: string;
+          readonly lineAccountFieldId?: string;
+        };
+      };
+      const item = definition.openItems?.find(
+        (i) => i.entityId === entityId,
+      ) as Json | undefined;
+      return !item?.lines ||
+        item.credits ||
+        item.returned ||
+        counterRole.lineAccountFieldId ||
+        !eligible(entityId) ||
+        !definition.entities.some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        )
+        ? []
+        : [
+            {
+              entityId,
+              label: entityLabel.get(entityId) ?? entityId,
+              defaultRoleId: counterRole.defaultRoleId,
+              roleIds: counterRole.allowedRoleIds,
+              chosen: counterRole.lineRoleFieldId !== undefined,
+            },
+          ];
+    },
+  );
   const taxed = new Set(
     (definition.documentTaxes ?? []).map((tax) => String(tax.entityId)),
   );
@@ -2130,6 +2311,7 @@ export function customizationTargets(definition: {
       : {}),
     ...(costTargets.length ? { costObjectTargets: costTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
+    ...(lineAccountTargets.length ? { lineAccountTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
     bookableResources: bookableResourceTargets(definition),
@@ -2143,6 +2325,7 @@ export function customizationTargets(definition: {
     ...(definition.operationRoleNarrowings && {
       permissionRestrictions: definition.operationRoleNarrowings,
     }),
+    ...ownLineActions(definition, entityLabel),
     ...(definition.operations && {
       permissionActions: definition.operations
         .filter(
@@ -2371,13 +2554,18 @@ function formOffers(definition: unknown): {
   shareBilling?: readonly LineBillingTarget[];
   wordedButtons?: readonly WordedButton[];
   readyButtons?: readonly ReadyButton[];
+  conditionButtons?: readonly ConditionButton[];
+  billRules?: readonly BillRuleButton[];
+  stageBills?: readonly StageBillTarget[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   taxRules?: readonly TaxRulesTarget[];
   salesTax?: readonly SalesTaxTarget[];
   madeTotals?: readonly MadeTotalOffer[];
+  bookedTimes?: readonly BookedTimeOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   pressUndos?: readonly PressUndoTarget[];
+  lineMoves?: readonly LineMoveTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
@@ -2386,8 +2574,10 @@ function formOffers(definition: unknown): {
   lifecycleActions?: readonly LifecycleActionTarget[];
   bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  bookingSlotKinds?: readonly SlotKindTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
+  bookingSlotMoments?: readonly SlotMomentsTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -2463,9 +2653,29 @@ function formOffers(definition: unknown): {
     () => readyButtons(definition),
     [],
   );
+  const conditioned = safe(
+    'when a button is there',
+    () => conditionButtons(definition),
+    [],
+  );
+  const billRules = safe(
+    'what the lines of a bill are',
+    () => billRuleButtons(definition),
+    [],
+  );
+  const stageBills = safe(
+    'stages that prepare a bill',
+    () => stageBillTargets(definition),
+    [],
+  );
   const worded = safe(
     'words of billing buttons',
     () => wordedButtons(definition),
+    [],
+  );
+  const bookedTimes = safe(
+    'the time of a booking',
+    () => bookedTimeOffers(definition),
     [],
   );
   const madeTotals = safe(
@@ -2487,6 +2697,7 @@ function formOffers(definition: unknown): {
     [],
   );
   const pressUndos = safe('press undo', () => pressUndoTargets(definition), []);
+  const lineMoves = safe('line move', () => lineMoveTargets(definition), []);
   const bookingSlotTasks = safe(
     'booking role Tasks',
     () => bookingSlotTasksTargets(definition),
@@ -2532,9 +2743,19 @@ function formOffers(definition: unknown): {
     () => slotPauseTargets(definition),
     [],
   );
+  const bookingSlotKinds = safe(
+    'booking role down time',
+    () => slotKindTargets(definition),
+    [],
+  );
   const bookingSlotChargeStop = safe(
     'booking role charge stop',
     () => slotStopTargets(definition),
+    [],
+  );
+  const bookingSlotMoments = safe(
+    'booking role collection',
+    () => slotMomentsTargets(definition),
     [],
   );
   return {
@@ -2542,13 +2763,18 @@ function formOffers(definition: unknown): {
     ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(readied.length ? { readyButtons: readied } : {}),
+    ...(conditioned.length ? { conditionButtons: conditioned } : {}),
+    ...(billRules.length ? { billRules } : {}),
+    ...(stageBills.length ? { stageBills } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(madeTotals.length ? { madeTotals } : {}),
+    ...(bookedTimes.length ? { bookedTimes } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
     ...(taxRules.length ? { taxRules } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(pressUndos.length ? { pressUndos } : {}),
+    ...(lineMoves.length ? { lineMoves } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
@@ -2558,7 +2784,9 @@ function formOffers(definition: unknown): {
     ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
     ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
+    ...(bookingSlotKinds.length ? { bookingSlotKinds } : {}),
     ...(bookingSlotChargeStop.length ? { bookingSlotChargeStop } : {}),
+    ...(bookingSlotMoments.length ? { bookingSlotMoments } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),
     ...(openedRecords.length ? { openedRecords } : {}),

@@ -3964,6 +3964,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed links); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    declareLinkLater: {
+      since: '2026-12-26',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed links); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     declareBudget: {
       since: '2026-12-24',
       owner: 'orchestrator: live-scored eval wave',
@@ -3972,6 +3978,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     },
     declareChangeHistory: {
       since: '2026-12-24',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    declareFileImport: {
+      since: '2026-12-26',
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
@@ -4011,6 +4023,13 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed stages); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // CLOCKS-1: the same, in declare-clock-start-customize.test.ts.
+    declareClockStart: {
+      since: '2026-12-26',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type and field); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     // CLOCK-FIX-1: the same, in test/unit/time-corrections.test.ts.
     declareTimeCorrections: {

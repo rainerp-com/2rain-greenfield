@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // IMPORT-FILE-1: whoever may add one record may add several from a file.
+  declareFileImport: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
   declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
@@ -152,11 +154,13 @@ const KIND_EFFECTS: Readonly<
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareClockStages: LIFECYCLE,
+  declareClockStart: LIFECYCLE,
   declareTimeCorrections: PERMISSION,
   declareDayClock: PERMISSION,
   // MONEY-ASKS-1: more than the price is refused, or shown.
   declareHeldMoney: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
+  declareLinkLater: LIFECYCLE,
   // READ-SCOPE-1: what a role of the company does not see.
   declareRoleReads: PERMISSION,
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
@@ -260,11 +264,14 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareStartingValue: 'Says what a field starts as',
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareClockStages: 'Limits where a clock may start',
+  declareClockStart: 'Says how a clock starts',
   declareTimeCorrections: 'Lets named people correct time',
   declareDayClock: 'Adds a clock for the whole day',
   declareHeldMoney: 'Says whether held money is part of the price',
   declareKeptLinks: 'Lets a record end while old ones keep it',
+  declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
+  declareFileImport: 'Lets a list take a file of records',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',
@@ -411,6 +418,16 @@ function slotStopPhrase(member: { readonly kind: string }): string | null {
     : 'Lets a charge stop before the booked record is back';
 }
 
+/** RENT-STOPS-1: whether what a role books is collected before its return. */
+function slotMomentsPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('moments' in choices)) return null;
+  return choices.moments === null
+    ? 'No longer records that a booked record was collected'
+    : 'Records that a booked record was collected before it is back';
+}
+
 /** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
 function linkedStepPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addLinkedStep') return null;
@@ -438,12 +455,30 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     return (target as { readonly states?: readonly unknown[] }).states?.length
       ? 'Says what is ready to bill with'
       : 'Takes off the page “Ready to bill” of';
+  if (target?.kind === 'condition')
+    return (target as { readonly facts?: readonly unknown[] }).facts?.length
+      ? 'Says when a button is there on'
+      : 'Takes the condition off a button on';
+  // STAGE-BILLS-1: nor does saying what its lines are.
+  if (target?.kind === 'rules') return 'Says how the lines are billed of';
   if (target?.kind === 'takeBack')
     return 'Adds a button that undoes a press on';
+  if (target?.kind === 'moveLines')
+    return 'Adds a button that moves chosen lines of';
   if (target?.kind !== 'words') return null;
   return target.words === null
     ? 'Takes the words off the invoice lines of'
     : 'Changes the words on the invoice lines of';
+}
+
+/** KIND-COUNT-1: what a role asks for by kind, or null for its other choices. */
+function slotKindPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('byKind' in choices)) return null;
+  return choices.byKind === null
+    ? 'Stops asking for what is booked by its kind'
+    : 'Lets what is booked be asked for by its kind';
 }
 
 /** "Adds the field “Due date”", or the kind's phrase alone. */
@@ -458,6 +493,8 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotLossesPhrase(member) ??
     slotPausePhrase(member) ??
     slotStopPhrase(member) ??
+    slotKindPhrase(member) ??
+    slotMomentsPhrase(member) ??
     linkedStepPhrase(member) ??
     wordsPhrase(member) ??
     (Object.hasOwn(MEMBER_KINDS, member.kind)
@@ -497,9 +534,13 @@ export function changeMemberKindEffects(member: {
     slotStockPhrase(member) !== null ||
     slotExchangePhrase(member) !== null ||
     slotCorrectionsPhrase(member) !== null ||
-    slotLossesPhrase(member) !== null
+    slotLossesPhrase(member) !== null ||
+    // Its read of how many are free is a right of its own.
+    slotKindPhrase(member) !== null
   )
     return ['permission', 'stock'];
+  // RENT-STOPS-1: the right to correct now changes what is charged.
+  if (slotMomentsPhrase(member) !== null) return ['permission'];
   const carriesStock =
     member.kind === 'extendLifecycle' &&
     (member as { readonly stock?: unknown }).stock !== undefined;

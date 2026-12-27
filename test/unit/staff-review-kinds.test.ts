@@ -84,7 +84,12 @@ test('a ready form writes the same kinds in the worker and in SQL, and never a p
   );
   assert.deepEqual(
     [...body.split('ELSE')[0]!.matchAll(/WHEN '(\w+)'/gu)].map((m) => m[1]),
-    ['guardMove', 'addDocumentField', 'addBookingSlotTasks'],
+    [
+      'guardMove',
+      'addDocumentField',
+      'addBookingSlotTasks',
+      'declareStockCosts',
+    ],
     'SQL asks for the shape of another kind',
   );
   const member = (kind: string, more: object = {}) =>
@@ -100,6 +105,12 @@ test('a ready form writes the same kinds in the worker and in SQL, and never a p
     member('declarePreparedBills', { prepare: 'whenDue' }),
     false,
     'drafts that prepare themselves are taken',
+  );
+  assert.equal(member('declareStockCosts'), true);
+  assert.equal(
+    member('declareStockCosts', { billPrice: true }),
+    false,
+    'a bill at another price is taken',
   );
   assert.equal(member('guardMove', { requires: { kind: 'signed' } }), true);
   assert.equal(member('guardMove', { requires: { kind: 'linkedIn' } }), false);
@@ -142,9 +153,23 @@ test('prices that differ wait for a name of their own in a price rule set, and w
   assert.equal(waits(rule({ rhythm: {} }), ...all), true);
   assert.equal(waits(rule({}, { bindings: { rhythm: {} } }), ...all), true);
   assert.equal(waits(rule({}, { schedule: { closingDay: 5 } }), ...all), true);
+  // FEE-AT-28-1: a fee charged once that goes with the first bill of its time.
+  assert.equal(
+    waits(rule({}, { schedule: { orWith: 'firstTimeBill' } }), ...all),
+    true,
+    'a fee that goes with its time is taken',
+  );
   // CLOCK-FIX-1: only "Correct time" writes the credit button of its time.
   // START-UNDO-1: one yes that calls off all that a press made.
-  for (const kind of ['correctedTime', 'takeBack'])
+  // FACTS-OF-DATES-1: when a button is there.
+  // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
+  for (const kind of [
+    'correctedTime',
+    'takeBack',
+    'condition',
+    'moveLines',
+    'rules',
+  ])
     assert.equal(
       waits(
         {
@@ -201,6 +226,7 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     'asks',
     'placeChanges',
     'losses',
+    'byKind',
   ])
     assert.equal(
       waits(
@@ -239,7 +265,8 @@ test('every field of the posting of a ready form has an answer: only months wait
     );
   assert.deepEqual(
     [...names].filter(waits).sort(),
-    ['recognizeOverTime', 'spreadCosts'],
+    // BILL-ACCOUNT-1: and lines that say their account.
+    ['lineAccounts', 'recognizeOverTime', 'spreadCosts'],
     'income or costs over months are taken inside a set',
   );
   assert.deepEqual(

@@ -1,6 +1,7 @@
 import {
   aggregateScalarOverNoChildren,
   BUSINESS_DATE_FIELD_ID,
+  isDerivedStateField,
   type BoundFormulaValidation,
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
@@ -19,6 +20,9 @@ interface SynthesizedInput {
   readonly values: Values;
   readonly previousValues?: Values;
   readonly relatedValues?: ValidationRelatedValues;
+  /** FACTS-OF-DATES-1: the actions that bring a linked record from its first
+   * stage into the one its values name, in order. */
+  readonly relatedMoves?: Readonly<Record<string, readonly string[]>>;
 }
 
 interface ValidationInvocation {
@@ -42,10 +46,19 @@ function formulaFixtureOverrides(witness: ValidationWitness) {
     invocation: witness.invocation,
     values: inputValues(witness.values),
     previousValues: inputValues(witness.previousValues ?? {}),
+    relatedMoves: witness.relatedMoves ?? {},
     relatedValues: Object.fromEntries(
       Object.entries(witness.relatedValues ?? {}).map(([id, row]) => [
         id,
-        row && inputValues(row),
+        // A stage is never typed in: `relatedMoves` leads there.
+        row &&
+          inputValues(
+            Object.fromEntries(
+              Object.entries(row).filter(
+                ([fieldId]) => !isDerivedStateField(fieldId),
+              ),
+            ),
+          ),
       ]),
     ),
   };
@@ -62,6 +75,9 @@ export type JointValidationWitnesses =
       readonly status: 'proved';
       readonly satisfying: ValidationWitness;
       readonly violating: readonly ViolatingWitness[];
+      /** FACTS-OF-DATES-1: a passing create for each asked link the one above
+       * leaves empty, with that link filled in. */
+      readonly linked?: readonly ValidationWitness[];
     }
   | { readonly status: 'unproved'; readonly ruleIds: readonly string[] };
 
@@ -70,6 +86,7 @@ export function lowerFormulaVerificationFixtures(
 ) {
   return {
     satisfying: formulaFixtureOverrides(proof.satisfying),
+    linked: (proof.linked ?? []).map(formulaFixtureOverrides),
     violating: proof.violating.map((example) => ({
       ...formulaFixtureOverrides(example),
       ruleId: example.ruleId,
@@ -94,6 +111,14 @@ function readWitnessOperand(
   if (aggregate) {
     const scalar = aggregateScalarOverNoChildren(aggregate);
     return scalar ? { status: 'present', scalar } : { status: 'absent' };
+  }
+  if (operand.kind === 'link') {
+    const row = witness.relatedValues?.[operand.relationId];
+    return row === undefined
+      ? { status: 'refused', code: 'VALIDATION_OPERAND_UNREADABLE' }
+      : row === null
+        ? { status: 'absent' }
+        : { status: 'present', scalar: { kind: 'boolean', value: true } };
   }
   if (operand.kind === 'path') {
     const [relationId] = operand.relationIds;
@@ -122,6 +147,24 @@ function readWitnessOperand(
     ? UNANSWERED
     : { status: 'absent' };
 }
+
+/**
+ * FACTS-OF-DATES-1: a rule about links alone is never run by an edit, which
+ * changes no link: its own operation is the create and the change of the link.
+ */
+export const runsOnEdit = (
+  binding: Pick<BoundFormulaValidation, 'watchedFields'>,
+): boolean => Object.keys(binding.watchedFields).length > 0;
+/** Whether an example that breaks the rule is owed. The stages an example can
+ * be brought into may all be the ones a rule wants, so then it may have none. */
+export const owesViolation = (
+  binding: Pick<
+    BoundFormulaValidation,
+    'watchedFields' | 'linkedStageRelationIds'
+  >,
+  kind: 'create' | 'update',
+): boolean =>
+  !binding.linkedStageRelationIds && (kind === 'create' || runsOnEdit(binding));
 
 function changesWatchedField(
   binding: BoundFormulaValidation,
@@ -188,7 +231,11 @@ export function proveJointValidationWitnesses(
     if (
       !satisfying &&
       falseBindings.length === 0 &&
-      applicable.every((binding) => changesWatchedField(binding, witness))
+      applicable.every(
+        (binding) =>
+          (invocation.kind === 'update' && !runsOnEdit(binding)) ||
+          changesWatchedField(binding, witness),
+      )
     )
       satisfying = witness;
     const onlyFailure =
@@ -213,10 +260,15 @@ export function proveJointValidationWitnesses(
       };
     }
   }
-  return {
-    status: 'unproved',
-    ruleIds: applicable
-      .map(({ rule }) => rule.ruleId)
-      .filter((id) => !satisfying || !violations.has(id)),
-  };
+  const missing = applicable
+    .filter(
+      (binding) =>
+        !satisfying ||
+        (owesViolation(binding, invocation.kind) &&
+          !violations.has(binding.rule.ruleId)),
+    )
+    .map(({ rule }) => rule.ruleId);
+  return satisfying && !missing.length
+    ? { status: 'proved', satisfying, violating: [...violations.values()] }
+    : { status: 'unproved', ruleIds: missing };
 }

@@ -29,7 +29,8 @@ import {
 import { enrolBuilderBooks, withReceiptBooks } from './builder-stock-books.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { seedInventoryValuation } from './inventory-valuation-fixture.js';
-import { composeLost } from './lost-unit-design.js';
+import { SAYS_STEPS } from './says-steps.js';
+import { composeLost, type CustomizationPatch } from './lost-unit-design.js';
 import { TYPES, type Step } from './three-in-one-setup.js';
 import {
   LOST_AHEAD_STEPS,
@@ -74,12 +75,19 @@ export interface LostOptions {
   readonly undoLeft?: true;
   /** BATCH-276: a company of these steps, with stock in its books. */
   readonly steps?: readonly Step[];
+  /** LOST-SAYS-1: `SAYS_STEPS`, where a job's parts move at cost as well. */
+  readonly says?: true;
   /** With them: what a day and a week cost, where the rule has no more. */
   readonly daily?: true;
+  /** RENT-STOPS-1: more changes beside them. */
+  readonly more?: (authored: unknown) => readonly CustomizationPatch[];
+  /** STAGE-BILLS-1: another price of a day. */
+  readonly day?: string;
 }
 export function lostRelease(options: LostOptions = {}) {
   const company = composeLost(
     options.steps ??
+      (options.says ? SAYS_STEPS : undefined) ??
       (options.ahead
         ? LOST_AHEAD_STEPS
         : options.dates
@@ -97,7 +105,7 @@ export function lostRelease(options: LostOptions = {}) {
   return {
     company,
     release: edgesRelease(
-      [],
+      options.more?.(company.authored) ?? [],
       undefined,
       (authored) => Object.assign(authored, withReceiptBooks(authored)),
       company,
@@ -198,16 +206,21 @@ export async function lostOver(
         'SELECT north_star_internal.ledger_put_account($1,gen_random_uuid(),$2,$3,$2,true)',
         [COMPANY, code, `northstar.ledger:role.${role}`],
       );
-    const slipOps = (company.authored.operations as Record<string, unknown>[])
-      .map((one) => one.lineStock as Record<string, never> | undefined)
-      .find(
-        (one) =>
-          (one as unknown as { host: { entity: string } } | undefined)?.host
-            .entity === `${NS}:entity.${RENTAL}`,
-      ) as unknown as {
-      slip: { issueOperation: string };
-      return: { returnOperation: string };
-    };
+    const slipsOf = (type: string) =>
+      (company.authored.operations as Record<string, unknown>[])
+        .map((one) => one.lineStock as Record<string, never> | undefined)
+        .find(
+          (one) =>
+            (one as unknown as { host: { entity: string } } | undefined)?.host
+              .entity === `${NS}:entity.${type}`,
+        ) as unknown as {
+        slip: { issueOperation: string };
+        return: { returnOperation: string };
+      };
+    const slipOps = [
+      slipsOf(RENTAL),
+      ...(options.says ? [slipsOf(TYPES.job)] : []),
+    ];
     if (options.bare) {
       // One item whose cost nobody knows; the books would not take it.
       uncosted = (await w.setting('UNKNOWN')).item;
@@ -224,8 +237,10 @@ export async function lostOver(
           expense: await account('5000'),
         },
       );
-      await enrolled.enable(slipOps.slip.issueOperation);
-      await enrolled.enable(slipOps.return.returnOperation);
+      for (const { slip, return: back } of slipOps) {
+        await enrolled.enable(slip.issueOperation);
+        await enrolled.enable(back.returnOperation);
+      }
     }
   }
   const make = { ...set, ...(made as Partial<typeof set>) };
@@ -272,7 +287,7 @@ export async function lostOver(
               ? options.dates
                 ? { price: '100.00' }
                 : {
-                    day: '100.00',
+                    day: options.day ?? '100.00',
                     week: '400.00',
                     ...(!options.bare &&
                       !options.daily && { hour: '25.00', month: '1000.00' }),

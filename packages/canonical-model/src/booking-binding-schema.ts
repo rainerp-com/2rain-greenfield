@@ -145,6 +145,32 @@ const commitment = z.strictObject({
   /** On an Overbook Hold only: it may exceed the plan's capacity. */
   overbook: z.literal(true).optional(),
 });
+/** RENT-STOPS-1: where a booked thing is, in the company's own words: with the
+ * one who has it, on its way back, or where it is kept. */
+const placeName = z
+  .string()
+  .min(1)
+  .max(60)
+  .refine((name) => name.trim() === name);
+export const BookingPlaceNames = z.strictObject({
+  out: placeName,
+  onTheWay: placeName,
+  home: placeName,
+});
+export type BookingPlaceNames = z.infer<typeof BookingPlaceNames>;
+export const BOOKING_PLACES: BookingPlaceNames = Object.freeze({
+  out: 'With the customer',
+  onTheWay: 'On its way back',
+  home: 'Yard',
+});
+/** The names a binding gives, each it leaves out by the plain one. */
+export const bookingPlaceNames = (
+  booking: { readonly places?: unknown } | undefined,
+): BookingPlaceNames =>
+  BookingPlaceNames.parse({
+    ...BOOKING_PLACES,
+    ...(booking?.places as Partial<BookingPlaceNames> | undefined),
+  });
 const fulfilment = commitment.extend({
   bindingVersion: z.literal('booking.fulfilment/v1'),
   operation: z.enum([
@@ -174,8 +200,13 @@ const fulfilment = commitment.extend({
    * LOST-UNIT-1B: `losses`, on a unit role's `return` and `correctActuals`
    * only, both under its right to return: the unit is lost, so its use ends on
    * a stated day, as far back as its hand-over, and nothing comes back; and
-   * exactly that is taken back. Only a step of an action runs them. */
-  records: z.enum(['pauses', 'chargeStops', 'losses']).optional(),
+   * exactly that is taken back. Only a step of an action runs them.
+   * RENT-STOPS-1: `moments`, on a unit role's `pause` (it was collected and is
+   * on its way back) and `correctActuals` (when the charge stopped or it was
+   * collected is put right, or taken back). No unit moves with either. */
+  records: z.enum(['pauses', 'chargeStops', 'losses', 'moments']).optional(),
+  /** RENT-STOPS-1: on that `pause` only: what the company calls the places. */
+  places: BookingPlaceNames.optional(),
   /** EXCHANGE-ASKS-1: on a unit role's `swap` only: what the company wants to
    * know of an exchange, and the record it is written down as. */
   asks: ExchangeAsks.optional(),
@@ -308,10 +339,25 @@ const classCommand = commitment.extend({
     'addMember',
     'removeMember',
     'recordOutage',
+    'chooseUnit',
+    'changeCount',
   ]),
   kind: z.literal('class'),
   memberEntity: id,
   memberReadPermission: id,
+  /** KIND-COUNT-1: on `chooseUnit` only. The role by name that the picked
+   * member is booked in from then on, by its Hold: one asked for by kind less,
+   * one booked by name more, in one commit. */
+  names: z.strictObject({ slotId: id, holdOperationId: id }).optional(),
+  /** On `chooseUnit` only: more may be promised than there is. Left out, a
+   * booking that no longer fits is refused; there, it is only said. */
+  short: z.literal('warn').optional(),
+  /** On `chooseUnit` only: the day from which a member counts, one of its own
+   * date fields. Not arrived before that day; one without a day is here. */
+  countsFrom: id.optional(),
+  /** On `chooseUnit` only: the company no longer asks by kind here. What was
+   * asked for keeps its rules, is counted and can be picked; nothing new. */
+  ended: z.literal(true).optional(),
   /** UNIT-DOWN-1 (G4): a member of this class is blocked while its own field
    * has one of these values. The class record's own status stays
    * `resourceBlocks`. */
@@ -326,6 +372,17 @@ export const BookingOperationBinding = z
     classCommand,
   ])
   .refine((binding) => binding.kind === 'pool' || binding.scale === 0)
+  .refine(
+    (binding) =>
+      binding.bindingVersion !== 'booking.class/v1' ||
+      (binding.operation === 'chooseUnit') === (binding.names !== undefined),
+  )
+  .refine(
+    (binding) =>
+      binding.bindingVersion !== 'booking.class/v1' ||
+      binding.operation === 'chooseUnit' ||
+      (binding.short === undefined && binding.countsFrom === undefined),
+  )
   .refine(
     (binding) =>
       binding.operation !== 'setCapacity' ||
@@ -351,6 +408,8 @@ const liveBooking = z.object({
   deadline: z.string().nullable(),
   /** LOST-UNIT-1B: what it has booked is lost: it needs another one. */
   unitLost: z.literal(true).optional(),
+  /** KIND-COUNT-1: how many, where some of a kind are asked for. */
+  quantity: z.string().optional(),
 });
 export type LiveBooking = z.infer<typeof liveBooking>;
 /** LOST-UNIT-1B: the last booking of a role, ended because its unit is lost. */
@@ -456,6 +515,11 @@ const bookingPauses = z.object({
   bookingId: z.string(),
   revision: z.number().int().positive(),
   state: z.enum(['inUse', 'returned']),
+  /** RENT-STOPS-1: when it came back; absent while it is out. */
+  back: z.string().optional(),
+  /** A stop planned for later that was taken off, because it came back or was
+   * collected before; it counts again once that is put right. */
+  off: z.string().nullish(),
   /** The booking engine's own clock, which says whether a stop has begun. */
   now: z.string(),
   times: z.array(
@@ -557,6 +621,11 @@ export const BookingFreeAnswer = z.object({
       blocked: z.boolean().optional(),
       /** HIRE-RIGHT-1: free for these later hours, and blocked at present. */
       blockedNow: z.boolean().optional(),
+      /** KIND-COUNT-1: `class` for a kind, and how many of it are free. */
+      kind: z.string().nullable().optional(),
+      available: z.string().optional(),
+      /** Whether it is counted by a kind, whose bookings may need it. */
+      classMember: z.boolean().optional(),
     }),
   ),
   taken: z.array(

@@ -55,8 +55,14 @@ export const resultByShop = (papers: Papers) => ({
   ],
 });
 
-export function markedDesign(papers: Papers, plain = false) {
+export function markedDesign(
+  papers: Papers,
+  plain = false,
+  /** ONE-SHOP-ROLE-1: whom the papers are made out to, when no account. */
+  counterparty?: string,
+) {
   const made = openItemAuthored({
+    ...(counterparty !== undefined && { counterparty }),
     posting: true,
     ...(papers === 'bill'
       ? { payable: true, spreadCosts: 'prepaid_expense' as const }

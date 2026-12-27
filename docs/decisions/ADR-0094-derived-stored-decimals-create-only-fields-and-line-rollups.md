@@ -148,6 +148,10 @@ The nine obligations of plan §5.12, the F5 contract:
    KNOWN EXCEPTION, pre-existing and not caused here: a shared record with a dateTime field takes its own row and then
    the company (INT:2264-2278). Spun off to DATETIME-LOCK-ORDER (Critical). The s1 fixture declares no dateTime field.
    Until that packet merges the declared order is not global for such entities.
+   Keys that bill (STAGE-BILLS-1). Every door that bills a record, a bill button, "Generate charges", a list of steps
+   and the action that takes a press back, takes its keys in one order, before any row: the agreed total of the record
+   (only where its design knows one), its lines or its clocked time, its draft, the draft that shares join, then every
+   other key by its text, then the coverage of the charges. `billKeyOrder` in `bill-rules-read.ts` is that order.
 
 ### Contract 3: the declared create-only field (optional v6 key, name PROPOSED)
 
@@ -202,6 +206,14 @@ every earlier compiler refused, so no existing node changes meaning.
 - **Line moved or company crossed.** An update writes patch fields only, never a relation column. Company equality is a
   composite key when header and lines are company-owned; addLineTable copies the header's ownership; bullet 6 refuses
   mixed ownership.
+
+### Amendment PRICE-LIST-ANY-1 (2026-12-26, chartered by the orchestrator's brief, point 3): gap b, by the owner's word
+
+A line's amount that had to be typed may become quantity times price on a record type that has records, when the change
+says beforehand what happens to them: they keep their amount. `keepsSaved` on a derived decimal or a create-only field
+is that word; the approver reads the sentence. Only a declaration that BEGINS, or ENDS, on a field people type on the
+other side of the change is admitted by it. Gaps b and c stand for everything else: a declaration without the word, a
+changed formula, a total, a priced line and a catalog price are refused while records exist. No backfill is run.
 
 ### Stored totals (s3): no revision bump
 

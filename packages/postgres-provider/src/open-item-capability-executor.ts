@@ -3,10 +3,24 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
+import {
+  accountsAsked,
+  lineAccountSentence,
+  lineAccountsMissing,
+  lineOfAccountRefusal,
+  type LineAccountOffer,
+  creditsMonths,
+} from '../../canonical-model/src/said-account.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
 import { taxAnswers } from './tax-answers.js';
 import { billProofs, proofWords } from './tax-proofs.js';
+import {
+  agreedTotalOf,
+  billedBeforeTotal,
+  coveredSources,
+  type AgreedTotal,
+} from './bill-rules-read.js';
 import {
   cleanOldNumber,
   CARRY_IN_BINDING_VERSION,
@@ -17,6 +31,7 @@ import {
   isOpenItemIssue,
   isOpenItemCarryIn,
   isOpenItemIssueApply,
+  heldForRelationId,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_CARRY_IN_CAPABILITY,
@@ -167,6 +182,10 @@ import {
   type SuppliedLineProblem,
 } from './supplied-line-words.js';
 import {
+  priceDifferenceSummary,
+  type PriceDifference,
+} from './bill-price-words.js';
+import {
   creditedGoodsSummary,
   supplierCreditRefusal,
   type CreditedGoods,
@@ -179,6 +198,7 @@ import {
   recordWriterAttempt,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { fulfillmentTable, quoteFulfillmentIdentifier } from './fulfillment.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -302,6 +322,9 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   // SHOP-RESULT-1A: the invoice's lines now name another one than was booked.
   creditMarkUnknown:
     'The invoice was booked for more than one shop, department or place, and one of its lines now names another one than it was booked for. So the books do not say whose income goes back. Correct it with a journal entry instead.',
+  // BILL-PRICE-1: a part of that bill is in stock or in cost of sales, on no line of it.
+  creditOtherPrice:
+    'This bill was issued at another price than its goods came in at, and the difference is in stock and in cost of sales. So its lines cannot be taken back one by one. Send the goods back to the supplier and credit what was sent back, or enter a credit note for an amount that names no line of the bill.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   // SALES-TAX-T3A: a release from before tax was turned on, put back.
@@ -536,6 +559,25 @@ export function byLineNumber(
   );
 }
 
+/** ASSET-LINES-1: the bill line a journal line stands for, as its page counts
+ * it and by what it says; null when the qualifier is no line of this paper. */
+export function billLineWords(
+  lines: readonly {
+    readonly record_id: string;
+    readonly name: string | null;
+    readonly number: string | null;
+  }[],
+  lineId: string | null,
+): string | null {
+  const at = [...lines]
+    .sort(byLineNumber)
+    .findIndex((line) => line.record_id === lineId);
+  const line = lines.find(({ record_id }) => record_id === lineId);
+  if (!line) return null;
+  const words = `Line ${line.number?.trim() || String(at + 1)}`;
+  return line.name ? `${words}: ${line.name}` : words;
+}
+
 /** SALES-TAX-T3A: the lines Issue stops at, each by what it says, else by its
  * number, and what to do. */
 export function linesWithoutTaxCode(
@@ -606,6 +648,10 @@ function decimal(value: bigint, scale: number): string {
 }
 
 /** A drafted line as a refusal names it. */
+type LineAccountRequest = Pick<
+  IssueReviewRequest,
+  'view' | 'context' | 'definition' | 'company' | 'recordId'
+>;
 interface NamedLine {
   readonly amount?: string | null;
   readonly record_id: string;
@@ -2034,9 +2080,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         fieldId === undefined
           ? 'NULL'
           : `${this.#storage.column(lineEntity, fieldId)}::text`;
+      // ASSET-LINES-1: the review of a supplier's bill names its lines too.
+      const wordsOfLines = tax || binding.item.direction === 'payable';
       const lineNumber = lineEntity.columns.find(
         (c) =>
-          tax &&
+          wordsOfLines &&
           c.canonicalFieldId === docgenLineNumberFieldId(lineEntity.entityId),
       )?.canonicalFieldId;
       const lines = await client.query<{
@@ -2049,7 +2097,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         name: string | null;
         number: string | null;
       }>(
-        `SELECT record_id::text, revision::text, ${tax ? lineNameExpression(view, lineEntity) : 'NULL'} AS name,
+        `SELECT record_id::text, revision::text, ${wordsOfLines ? lineNameExpression(view, lineEntity) : 'NULL'} AS name,
                   ${lineText(lineNumber)} AS number, ${item.lines.amount}::text AS amount,
                   ${lineText(tax?.lineTaxCodeFieldId)} AS tax_code,
                   ${lineText(tax?.lineExemptionReasonFieldId)} AS exemption_reason,
@@ -2524,8 +2572,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const given = (
       item.posting?.counterRole.dimensionLinks ??
       item.credits?.invoice.dimensionLinks ??
-      // SHOP-RESULT-2: a price difference takes the mark of the goods.
-      (item.returned
+      // SHOP-RESULT-2, BILL-PRICE-1: a price difference takes the mark of the goods.
+      (item.returned || marked?.legs.some(({ dimensions }) => dimensions)
         ? goodsKinds(view).map((dimensionId) => ({ dimensionId }))
         : [])
     ).map(({ dimensionId }) => dimensionId);
@@ -2588,6 +2636,142 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         addsCostsToStock(view, binding.item.entityId),
       ),
     );
+  }
+
+  /** BILL-ACCOUNT-1: the accounts lines may say, under the person's own right
+   * to issue. The same database read a cash account is picked from. */
+  async lineAccounts(
+    request: Omit<LineAccountRequest, 'recordId'>,
+  ): Promise<readonly LineAccountOffer[] | null> {
+    return withTrustedRequestTransaction(
+      this.context.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ choices: LineAccountOffer[] | null }>(
+            'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
+            [
+              request.view.release.releaseId,
+              request.definition.operationId,
+              request.company,
+            ],
+          )
+        ).rows[0]?.choices ?? null,
+    );
+  }
+
+  /** BILL-ACCOUNT-1: the lines of a draft that must say their account before
+   * it can be issued, in words; null where none must, or it is no draft. */
+  async lineAccountsToChoose(
+    request: LineAccountRequest,
+  ): Promise<string | null> {
+    const bound = request.definition.openItem;
+    const issue = bound && 'issue' in bound ? bound.issue : bound;
+    // A credit note on months takes theirs; only Issue knows whether it does.
+    if (
+      !isOpenItemIssue(issue) ||
+      creditsMonths(issue.item.posting?.counterRole.recognition)
+    )
+      return null;
+    const lines = await this.#saidAccounts(request, issue);
+    return lines ? this.#accountsMissing(request, issue, lines) : null;
+  }
+
+  /** What each line of a document says of its account; null once issued. */
+  async #saidAccounts(
+    { view, context, recordId, company }: LineAccountRequest,
+    { item: type }: OpenItemIssueBinding,
+  ) {
+    const role = type.posting?.counterRole;
+    if (!role?.lineAccountFieldId || !type.lines) return null;
+    const item = this.#storage.item(type);
+    const entity = this.#storage.entity(type.lines.entityId);
+    const column = (fieldId: string | undefined) =>
+      entity.columns.some((c) => c.canonicalFieldId === fieldId)
+        ? `l.${this.#storage.column(entity, fieldId!)}::text`
+        : 'NULL';
+    const { rows } = await withTrustedRequestTransaction(
+      this.context.pool,
+      context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          client.query<
+            NamedLine & { role: string | null; said: string | null }
+          >(
+            `SELECT l.record_id::text, l.name, ${column(docgenLineNumberFieldId(entity.entityId))} AS number,
+                    ${column(role.lineRoleFieldId)} AS role, ${column(role.lineAccountFieldId)} AS said
+               FROM (SELECT *, ${lineNameExpression(view, entity)} AS name FROM ${item.lines!.table}) l
+               JOIN ${item.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${item.lines!.parent})
+              WHERE l.tenant_id=$1 AND l.environment_id=$2 AND h.record_id=$3 AND h.${item.company}=$4
+                AND h.${item.column(type.stateFieldId)}=$5 AND h.archived_at IS NULL AND l.archived_at IS NULL`,
+            [
+              context.tenantId,
+              context.environmentId,
+              recordId,
+              company,
+              type.states.draft,
+            ],
+          ),
+        ),
+    );
+    return rows
+      .sort(byLineNumber)
+      .map(({ record_id, name, number, role: own, said }) => ({
+        lineId: record_id,
+        called: number ? `line ${number}` : name ? `“${name}”` : 'a line',
+        roleId: own ?? role.defaultRoleId,
+        said: said?.trim() ?? '',
+      }));
+  }
+
+  async #accountsMissing(
+    request: LineAccountRequest,
+    { item }: OpenItemIssueBinding,
+    lines: readonly {
+      readonly called: string;
+      readonly roleId: string;
+      readonly said: string;
+    }[],
+  ): Promise<string | null> {
+    const silent = lines.filter(({ said }) => !said);
+    if (!silent.length) return null;
+    const offers = (await this.lineAccounts(request)) ?? [];
+    const missing = item.posting!.counterRole.allowedRoleIds.flatMap((kind) => {
+      const asked = accountsAsked(offers, kind);
+      const of = silent.filter(({ roleId }) => roleId === kind);
+      return asked.length && of.length
+        ? [
+            lineAccountsMissing(
+              of.map(({ called }) => called),
+              asked,
+            ),
+          ]
+        : [];
+    });
+    return missing.length ? missing.join(' ') : null;
+  }
+
+  /** BILL-ACCOUNT-1: which line the database refused, in words. */
+  async #lineAccountWords(
+    error: unknown,
+    request: IssueReviewRequest,
+    binding: OpenItemIssueBinding,
+  ): Promise<string | undefined> {
+    const role = binding.item.posting?.counterRole;
+    if (!(error instanceof Error)) return undefined;
+    // A credit note on months may have no such field of its own.
+    if (!role?.lineAccountFieldId) return lineAccountSentence(error.message);
+    const open = /^ledger\.ambiguousRole: (\S+)$/u.exec(error.message)?.[1];
+    const about = lineOfAccountRefusal(error.message);
+    if (!about && !(open && role.allowedRoleIds.includes(open)))
+      return lineAccountSentence(error.message);
+    const lines = (await this.#saidAccounts(request, binding)) ?? [];
+    return about
+      ? lineAccountSentence(
+          error.message,
+          lines.find(({ lineId }) => lineId === about)?.called,
+        )
+      : ((await this.#accountsMissing(request, binding, lines)) ?? undefined);
   }
 
   async #reviewVisibleDraft(
@@ -2690,6 +2874,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       worth?.reads ?? [],
     );
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
+    let otherPrice:
+      | { difference: PriceDifference; currency: string; minorUnit: number }
+      | undefined;
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
     // STEPS-2 (c): inside a confirmed list, on what its steps before made.
@@ -2803,6 +2990,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
                 returnedGoods?: CreditedGoods;
+                /** BILL-PRICE-1: where a bill's other price goes. */
+                priceDifference?: PriceDifference;
                 /** SALES-TAX-T7A: each tax typed as printed, and ours. */
                 printedTax?: readonly {
                   name: string;
@@ -2900,6 +3089,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               currency,
               minorUnit: plan.minorUnit,
             };
+          if (plan.priceDifference)
+            otherPrice = {
+              difference: plan.priceDifference,
+              currency,
+              minorUnit: plan.minorUnit,
+            };
           if (target && (units(total, scale) ?? 0n) <= 0n)
             return refused('openItem.amountInvalid');
           if (target && plan.disposition !== 'posted')
@@ -2947,6 +3142,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               leg.code + ' ' + leg.label,
               leg.roleId.split('.').at(-1)!.replaceAll('_', ' '),
               leg.taxName ??
+                billLineWords(draft.named, leg.qualifier) ??
                 leg.qualifier ??
                 (leg.costObject ? 'Record ' + leg.costObject.recordId : ''),
               leg.side === 'D' ? amount : '',
@@ -3138,6 +3334,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           money: { currency, total },
           columns,
           rows,
+          // LOST-SAYS-1: the code each line gets, where the rules give it.
+          ...(binding.tax?.rules && binding.tax.lineTaxCodeFieldId
+            ? {
+                lineCells: {
+                  fieldId: binding.tax.lineTaxCodeFieldId,
+                  values: Object.fromEntries(
+                    draft.taxLines.map(({ lineId, code }) => [lineId, code]),
+                  ),
+                },
+              }
+            : {}),
         };
       },
     );
@@ -3162,6 +3369,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             creditedGoods.goods,
             creditedGoods.currency,
             creditedGoods.minorUnit,
+          )}`,
+        };
+      if (otherPrice)
+        return {
+          ...reviewed,
+          summary: `${reviewed.summary} ${await priceDifferenceSummary(
+            this.context.queryGateway,
+            view,
+            company,
+            binding.item.entityId,
+            otherPrice.difference,
+            otherPrice.currency,
+            otherPrice.minorUnit,
           )}`,
         };
       if (!credits || !counted) return reviewed;
@@ -3203,6 +3423,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         const goods = supplierCreditRefusal(error);
         return goods ? refused(goods) : Promise.reject(error as Error);
       }
+      const account = await this.#lineAccountWords(error, request, binding);
+      if (account) return refused(account);
       if (error instanceof Error && error.message === CASH_ACCOUNT_OPEN) {
         const choices = await withTrustedRequestTransaction(
           this.context.pool,
@@ -3581,6 +3803,43 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * legs. The source's own posting is checked at commit (the apply leg's
    * deferred end check, once the store resolves this binding's legs).
    */
+  /**
+   * LINK-SET-LATER S3: the record money is held for, before the hold and the
+   * payment: whose it is and what it is worth stay as they were read until the
+   * hold stands, and who changes its customer meanwhile finds the hold.
+   */
+  async #holdHeldFor(
+    client: PoolClient,
+    request: Execution,
+    hold: ItemStorage,
+    prepared: Prepared,
+  ): Promise<void> {
+    const { entities, relations } = this.context.projection(
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).payload as StorageTargetPayloadV1;
+    const link = relations.find(
+      (one) =>
+        one.relationId === heldForRelationId(hold.binding.entityId) &&
+        one.sourceEntityId === hold.binding.entityId,
+    );
+    const heldFor = entities.find(
+      (one) => one.entityId === link?.targetEntityId,
+    );
+    if (!link || !heldFor) return;
+    await client.query(
+      `SELECT FROM ${fulfillmentTable(heldFor)} r
+        WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.record_id=
+          (SELECT h.${quoteFulfillmentIdentifier(link.relationColumn.physicalName)} FROM ${hold.table} h
+            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3)
+        FOR SHARE`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        prepared.recordId,
+      ],
+    );
+  }
+
   async #issueTarget(
     client: PoolClient,
     request: Execution,
@@ -3601,12 +3860,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     /** MONEY-ASKS-1: the figures of a hold above what its record bills. */
     let above: string | null | undefined;
     await withModuleRuntimeRole(client, async () => {
+      // BATCH-278: the customer's turn first, as a list of steps takes it before
+      // its rows; who changes the customer of that record never waits for it.
       const counterparty = await this.#counterparty(
         client,
         request,
         target,
         prepared,
       );
+      await this.#holdHeldFor(client, request, target, prepared);
       const ends = [
         { id: prepared.recordId, item: target },
         { id: end.recordId, item: source },
@@ -4480,6 +4742,83 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }
       const why = off.get(key);
       if (why) changed(row, why);
+    }
+    // STAGE-BILLS-1: an agreed total and the work it stands for are never both
+    // issued, whichever of the two is issued first.
+    const fencedOn = new Map(
+      fenced.rows.map((row) => [row.line_id, [...row.header_fence, row.hold]]),
+    );
+    interface Totalled {
+      readonly record: { entityId: string; recordId: string };
+      readonly total: AgreedTotal;
+      readonly sources: { line_id: string; of: string }[];
+    }
+    const totals = new Map<string, Totalled | null>();
+    const totalScope = {
+      client,
+      storage: this.#storage.target,
+      view: request.view,
+      company,
+    };
+    for (const row of rows.rows) {
+      if (!live.has(row.line_id)) continue;
+      // Every record the row names: the charge of one unit of an order names
+      // its line first, and the total stands on the order behind it.
+      for (const record of [
+        ...(fencedOn.get(row.line_id) ?? []),
+        ...row.sources,
+      ]) {
+        if (!record) continue;
+        if (!totals.has(record.recordId)) {
+          const total = await withModuleRuntimeRole(client, () =>
+            agreedTotalOf(totalScope, record),
+          );
+          totals.set(record.recordId, total && { record, total, sources: [] });
+        }
+        const found = totals.get(record.recordId);
+        if (!found) continue;
+        found.sources.push({
+          line_id: row.line_id,
+          of: row.sources[0]!.recordId,
+        });
+        break;
+      }
+    }
+    for (const found of totals.values()) {
+      if (!found) continue;
+      const { record, total, sources } = found;
+      const [coveredBy, billed, called] = await withModuleRuntimeRole(
+        client,
+        async () =>
+          [
+            await coveredSources(
+              totalScope,
+              record,
+              sources.map(({ of }) => of),
+            ),
+            sources.some(({ of }) => total.lineIds.includes(of))
+              ? await billedBeforeTotal(totalScope, record)
+              : [],
+            await recordName(totalScope, record),
+          ] as const,
+      );
+      for (const { line_id, of } of sources) {
+        const bills = total.lineIds.includes(of)
+          ? [...new Set(billed.map(({ number }) => number))]
+          : [];
+        if (coveredBy.has(of) || bills.length)
+          changed(
+            { line_id },
+            {
+              kind: 'covered',
+              entityId: record.entityId,
+              record: called,
+              total: total.name,
+              totalEntityId: total.entityId,
+              ...(bills.length && { bills }),
+            },
+          );
+      }
     }
     for (const { row, bill } of await this.#billedOnAnother(
       client,

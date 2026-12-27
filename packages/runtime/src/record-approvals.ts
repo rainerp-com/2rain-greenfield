@@ -66,6 +66,9 @@ export interface RecordApprovalRequest {
     readonly amount: string | null;
     readonly currency: string | null;
   };
+  /** APPROVED-AMOUNT-1: the approval stands, and the amount is another one now:
+   * this one (null: none). Said only to who is shown the amount. */
+  readonly amountNow?: { readonly amount: string | null };
   /** The reader is not shown the amount, so they cannot approve it. */
   readonly amountHidden?: true;
   /**

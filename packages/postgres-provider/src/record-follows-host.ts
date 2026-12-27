@@ -4,6 +4,7 @@
  * is over in the stages its design calls off (`overStates`), and started in
  * any stage in which the owner did not say that it still follows.
  */
+import { billKeyOrder } from './bill-rules-read.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -42,12 +43,13 @@ import {
   billedLineRecords,
   creditedCustomers,
   generationsOf,
+  type ListedStep,
+  lockDiaries,
   lockStepRecords,
   sharedDrafts,
   stepKeyTexts,
-  stepLockRecords,
-  type ListedStep,
   type StepLockRecord,
+  stepLockRecords,
 } from './step-locks.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -101,6 +103,30 @@ const dayCell = (
       (name) => `${alias}.${identifier(name)}`,
     )) ||
   cell(entity, alias, id);
+
+/** RENT-STOPS-1: the day of a first record: that of the stop of what it booked,
+ * where the rule asks for it, else its own date. */
+const sourceDay = (
+  entity: Entity,
+  alias: string,
+  entry: BoundFollower,
+): string => {
+  const { date } = entry;
+  const own = dayCell(entity, alias, date?.from, entry);
+  if (date?.stopOf === undefined) return own;
+  return `COALESCE((${stopOf(alias, entry, own)}).day, ${own})`;
+};
+const stopOf = (
+  alias: string,
+  { date, moment, sourceEntityId }: BoundFollower,
+  own: string,
+) =>
+  `north_star_internal.booking_stop_day(${literal(sourceEntityId)}, ${alias}.record_id, ${literal(date!.stopOf!)}, ${date!.from === undefined ? 'false' : `${own} IS NOT NULL`}, ${String(moment === 'time')})`;
+/** An ID of the release inside a statement: canonical IDs have no quote. */
+const literal = (id: string): string => {
+  if (!/^[a-z0-9._:-]+$/iu.test(id)) throw new Error(`follows: ${id}`);
+  return `'${id}'`;
+};
 
 /** The column of a type's stage. A type that only engines move (an invoice) has
  * no action of its own to read it from; its state field is stored all the same. */
@@ -162,7 +188,9 @@ async function sourceIds(
     const column = stageColumn(scope, source);
     const matters = [
       ...(entry.date
-        ? [`${cell(source, 's', entry.date.from)} IS NOT NULL`]
+        ? [
+            `${entry.date.stopOf === undefined ? cell(source, 's', entry.date.from) : sourceDay(source, 's', entry)} IS NOT NULL`,
+          ]
         : []),
       ...(entry.stateIds
         ? [column ? `s.${column}::text = ANY($2::text[])` : 'false']
@@ -211,15 +239,19 @@ export async function followSources(
         state: string | null;
         above_state: string | null;
         here: boolean;
+        of_stop: boolean | null;
+        fetched: boolean | null;
       }>(
         `SELECT s.record_id::text AS id, s.revision::text AS revision,
                 s.${identifier(source.legalEntity!.column)}::text AS company,
-                ${dayCell(source, 's', entry.date?.from, entry)} AS day,
+                ${sourceDay(source, 's', entry)} AS day,
                 ${cell(source, 's', entry.sourceTitleFieldId)} AS title,
                 ${stage(source, 's')} AS state,
                 ${above ? stage(above, 'a') : 'NULL::text'} AS above_state,
-                s.archived_at IS NULL AS here
+                s.archived_at IS NULL AS here,
+                ${entry.date?.stopOf === undefined ? 'NULL::boolean AS of_stop, NULL::boolean AS fetched' : 'stop.day IS NOT NULL AS of_stop, stop.fetched AS fetched'}
            FROM ${fulfillmentTable(source)} s
+           ${entry.date?.stopOf === undefined ? '' : `LEFT JOIN LATERAL ${stopOf('s', entry, dayCell(source, 's', entry.date.from, entry))} stop ON true`}
            ${
              above
                ? `LEFT JOIN ${fulfillmentTable(above)} a
@@ -242,6 +274,8 @@ export async function followSources(
             day: row.day,
             title: row.title,
             ...(row.here ? {} : { gone: true as const }),
+            ...(row.of_stop ? { dayOfStop: true as const } : {}),
+            ...(row.fetched ? { fetched: true as const } : {}),
             needed:
               row.here &&
               (!entry.date || row.day !== null) &&
@@ -567,6 +601,8 @@ export async function lockFollows(
     readonly made?: readonly FollowRecord[] | undefined;
     /** LOST-UNIT-2: whose turn a list that takes back a press needs. */
     readonly customers: readonly string[];
+    /** LINES-MOVE-1: the type of a record the press makes for its lines. */
+    readonly opens?: string | undefined;
   },
   lockCompany: (company: string) => Promise<unknown>,
   /** What the press itself takes before the company; what it returns is taken
@@ -574,6 +610,13 @@ export async function lockFollows(
   lockFirst?: () => Promise<() => Promise<unknown>>,
   /** LOST-UNIT-2: filled by `lockFirst`: what it found is locked with the rows. */
   also: readonly StepLockRecord[] = [],
+  /** LOST-SAYS-1: the coverage of the charges a list drafts: after every key
+   * and before the first diary, the one order of all lists. */
+  lockCharges?: () => Promise<unknown>,
+  /** What the drafts of the list only name: shared, among the same rows. */
+  shared: readonly StepLockRecord[] = [],
+  /** The booked units the list ends or brings back, as `lockStepKeys` has it. */
+  unitsOf?: () => Promise<readonly FollowRecord[]>,
 ): Promise<void> {
   const { client, storage, view } = scope;
   const { company, records, entries, operationId } = press;
@@ -615,6 +658,7 @@ export async function lockFollows(
       view,
       steps.map((step) => ({ ...step, company })),
       dueAgainOf(view.projections.surface.payload),
+      press.opens,
     );
     const creates = operations.find((op) => op.operationId === operationId);
     const ownSeries =
@@ -647,21 +691,20 @@ export async function lockFollows(
       ({ recordId }) =>
         `northstar.docgen:${JSON.stringify([view.tenantId, view.environmentId, company, recordId])}`,
     );
-    await take([...new Set([...engines, ...turns, ...sources])].sort());
-    const booked = [
+    await take(
+      [...new Set([...engines, ...turns, ...sources])].sort(billKeyOrder),
+    );
+    await lockCharges?.();
+    await lockDiaries(client, [
       ...listed
         .filter(({ compiled }) => stepFamily(compiled) === 'booking')
-        .map(({ compiled, reviewed }) => [
-          compiled.targetEntityId,
-          reviewed.targetRecordId,
-        ]),
-      ...made.map(({ entityId, recordId }) => [entityId, recordId]),
-    ].sort((a, b) => (a.join(' ') < b.join(' ') ? -1 : 1));
-    for (const owner of booked)
-      await client.query(
-        'SELECT platform.lock_record_allocations($1,$2)',
-        owner,
-      );
+        .map(({ compiled, reviewed }) => ({
+          entityId: compiled.targetEntityId,
+          recordId: reviewed.targetRecordId,
+        })),
+      ...made,
+      ...((await unitsOf?.()) ?? []),
+    ]);
     // After every key: no other press asks for one of these keys while it
     // holds a coverage row (Generate takes none), so the two never cross.
     lockThen = await lockFirst?.();
@@ -682,12 +725,18 @@ export async function lockFollows(
         )
       : [];
   await under(async () =>
-    lockStepRecords(client, storage, view, [
-      ...rows,
-      ...press.named,
-      ...acted,
-      ...also,
-      ...(await billedLineRecords(client, storage, view, view, listed)),
-    ]),
+    lockStepRecords(
+      client,
+      storage,
+      view,
+      [
+        ...rows,
+        ...press.named,
+        ...acted,
+        ...also,
+        ...(await billedLineRecords(client, storage, view, view, listed)),
+      ],
+      shared,
+    ),
   );
 }

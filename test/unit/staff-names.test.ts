@@ -51,6 +51,11 @@ test('a company role is said for the IDs the terms hold, or not named at all', (
     roleSentence({ kind: 'revoke', company: ID, targets: [staff] }, null),
     `Remove the company role of Ann (Staff ID ${OTHER}) in the company with ID ${ID} (chosen by ID, so its name is not shown).`,
   );
+  // SOLE-GIVER-1: about oneself, with the sentence before the yes.
+  assert.equal(
+    roleSentence({ ...grant, principal: OTHER }, COMPANY),
+    `Give yourself, Ann (Staff ID ${OTHER}), the role Clerk in the company Harbour (HB · ID ${ID}). You are the only one who can give rights here. This is written in the history.`,
+  );
   assert.throws(() => roleSentence({ ...grant, company: OTHER }, COMPANY));
   assert.throws(() => roleSentence(grant, { ...COMPANY, kind: 'contact' }));
   assert.equal(roleSentence({ kind: 'customize', targets: [] }, null), null);

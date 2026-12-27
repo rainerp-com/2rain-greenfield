@@ -46,7 +46,11 @@ async function accountsOf(
     seek: readonly unknown[] | null,
     pageSize: number,
   ) => Promise<unknown>,
+  /** The kind of each account by its ID, or null when it cannot be read. */
+  kindsOf: () => Promise<ReadonlyMap<string, string> | null>,
 ): Promise<ReadonlyMap<string, BudgetAccount> | null> {
+  const kinds = await kindsOf();
+  if (!kinds) return null;
   const accounts = new Map<string, BudgetAccount>();
   let seek: readonly unknown[] | null = null;
   // The function itself refuses more than 500 accounts.
@@ -57,7 +61,11 @@ async function accountsOf(
     if (!page.success) return null;
     const rows = page.data.rows.slice(0, ACCOUNT_PAGE);
     for (const row of rows)
-      if (row.account_id !== null) accounts.set(row.code, row);
+      if (row.account_id !== null) {
+        const group = kinds.get(row.account_id);
+        if (!group) return null;
+        accounts.set(row.code, { ...row, group });
+      }
     const last = rows.at(-1);
     if (page.data.rows.length <= ACCOUNT_PAGE || !last) return accounts;
     seek = [
@@ -76,6 +84,7 @@ export async function budgetBeside(
   page: StatementPage,
   askedCurrency: string | undefined,
   trialBalance: Parameters<typeof accountsOf>[2],
+  kindsOf: Parameters<typeof accountsOf>[3],
   pause: () => void,
 ): Promise<BudgetAnswer> {
   const { meta } = page;
@@ -135,7 +144,14 @@ export async function budgetBeside(
           meta.booksStart,
           budget.currencyCode,
           trialBalance,
-        )) ?? (await accountsOf(meta.from, budget.currencyCode, trialBalance)));
+          kindsOf,
+        )) ??
+        (await accountsOf(
+          meta.from,
+          budget.currencyCode,
+          trialBalance,
+          kindsOf,
+        )));
   if (!accounts)
     return {
       notShown:

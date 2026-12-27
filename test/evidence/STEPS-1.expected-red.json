@@ -414,8 +414,8 @@
       "name": "step-edges-diaries-first",
       "claim": "A list locks a booked unit’s diary before its records, as Return does. The mutant leaves it to the step.",
       "file": "packages/postgres-provider/src/step-locks.ts",
-      "original": "  for (const owner of booked)\n",
-      "replacement": "  for (const owner of booked.slice(0, 0))\n",
+      "original": "      .filter(({ compiled }) => stepFamily(compiled) === 'booking')\n      .map(({ compiled, reviewed }) => ({\n        entityId: compiled.targetEntityId,\n        recordId: reviewed.targetRecordId,\n      })),\n    ...((await",
+      "replacement": "      .filter(() => false)\n      .map(({ compiled, reviewed }) => ({\n        entityId: compiled.targetEntityId,\n        recordId: reviewed.targetRecordId,\n      })),\n    ...((await",
       "test": {
         "files": ["test/postgres/step-edges-locks.test.ts"],
         "namePattern": "^(?:K5:\\ Return\\ pressed\\ on\\ the\\ booking\\ while\\ a\\ list\\ returns\\ the\\ same\\ unit:\\ no\\ deadlock,\\ returned\\ once)$"

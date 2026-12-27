@@ -235,7 +235,7 @@ test('an open clock on a line is not counted, and one person has one clock at a 
   assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
 });
 
-test('SMALL-GAPS-271: hours that still run are said beside the total, of the line, of the record and of a figure made of them', async () => {
+test('CLOCKS-1: a sum of hours counts a running clock on the page, of the line, of the record and of a figure made of them; what is billed, paid or booked keeps what has ended', async () => {
   const at = await world();
   const { w } = at;
   const job = await w.record(JOB, 'J-RUNNING');
@@ -252,15 +252,18 @@ test('SMALL-GAPS-271: hours that still run are said beside the total, of the lin
     await at.at(30);
     const shown = await read(w, 'manager', JOB, job);
     assert.equal(shown.values[JOB_LINES], '2.25', 'a running clock was added');
-    const half = { clocks: 1, hours: '0.50' };
+    const half = { clocks: 1, hours: '0.50', with: '2.75' };
     assert.deepEqual(
       shown.running,
       // "All hours" is worked out from the hours of the lines.
-      { [JOB_LINES]: half, [JOB_ALL]: null },
-      'the total left out a running clock without a word',
+      {
+        [JOB_LINES]: half,
+        [JOB_ALL]: { clocks: 1, hours: null, with: '2.75' },
+      },
+      'the total left out a running clock',
     );
     assert.deepEqual(await running('manager', TASK, weld), {
-      [TASK_HOURS]: half,
+      [TASK_HOURS]: { ...half, with: '2.00' },
     });
     assert.equal(await running('manager', TASK, grind), undefined);
     const restore = await withoutPermission(w, w.ben, ENTRIES_PERMISSION(TASK));

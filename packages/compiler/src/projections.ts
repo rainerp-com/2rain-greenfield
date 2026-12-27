@@ -1,14 +1,21 @@
-import { lineCostSetters } from '../../canonical-model/src/line-stock.js';
+import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
+import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
 } from '../../canonical-model/src/monthly-books.js';
 import {
   bindChangeHistories,
+  bindLinkChangeTypes,
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
 import {
+  bindFileImports,
+  declaresFileImport,
+} from '../../canonical-model/src/file-import.js';
+import {
   pricedValues,
+  startingEvidence,
   startingValues,
 } from '../../canonical-model/src/starting-value-schema.js';
 import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
@@ -50,6 +57,10 @@ import {
   LINKED_PAPER_SURFACE_READER,
   printsLinkedRecords,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  LINKED_NAME_SURFACE_READER,
+  printsLinkedNames,
+} from '../../canonical-model/src/linked-names.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -70,6 +81,7 @@ import {
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_PER_LINKED_SURFACE_READER,
@@ -87,6 +99,11 @@ import {
   isTakeBack,
   TAKE_BACK_SURFACE_READER,
 } from '../../canonical-model/src/press-undo.js';
+import {
+  boundLineMoves,
+  isLineMove,
+  LINE_MOVE_SURFACE_READER,
+} from '../../canonical-model/src/line-move.js';
 import { CORRECTED_TIME_SURFACE_READER } from '../../canonical-model/src/clock-stages.js';
 import { BILLING_UNUSED_TIME_SURFACE_READER } from '../../canonical-model/src/billing.js';
 import { declaresLineWords } from '../../canonical-model/src/line-words.js';
@@ -154,6 +171,11 @@ import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
+import {
+  declaresLaterLink,
+  laterLinkOf,
+  laterLinks,
+} from '../../canonical-model/src/link-later.js';
 import {
   CAPABILITY_MOVE_OPERATION_READER,
   compiledCapabilityDeclarations,
@@ -253,6 +275,10 @@ import {
   REPORT_CHART_SURFACE_READER,
 } from '../../canonical-model/src/report-chart.js';
 import {
+  readsPapers,
+  REPORT_PAPERS_SURFACE_READER,
+} from '../../canonical-model/src/report-papers.js';
+import {
   billingReleaseTerms,
   RUNNING_CHARGE_SURFACE_READER,
 } from '../../canonical-model/src/billing.js';
@@ -345,8 +371,10 @@ import { requiredFormulaValidationOperationReader } from '../../canonical-model/
 import {
   CUSTOMER_DECISION_SURFACE_READER,
   CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
   staysOpenForDays,
+  staysReadableForDays,
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
@@ -886,6 +914,7 @@ export function lowerBaseProjectionPayloads(
         ? REPORT_PIVOT_SURFACE_READER
         : 0,
       declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
+      readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1067,6 +1096,9 @@ export function lowerBaseProjectionPayloads(
               documents.customerLinks?.some(staysOpenForDays)
                 ? CUSTOMER_LINK_DAYS_SURFACE_READER
                 : 0,
+              documents.customerLinks?.some(staysReadableForDays)
+                ? CUSTOMER_LINK_READ_SURFACE_READER
+                : 0,
               documents.templates?.revisions.some(
                 (revision) => revision.documentKind === 'customerStatement',
               )
@@ -1075,6 +1107,10 @@ export function lowerBaseProjectionPayloads(
               // PAPERS-LINKED-1: an older reader knows neither block.
               documents.templates?.revisions.some(printsLinkedRecords)
                 ? LINKED_PAPER_SURFACE_READER
+                : 0,
+              // PAPER-NAMES-1: nor whose field a printed one is.
+              documents.templates?.revisions.some(printsLinkedNames)
+                ? LINKED_NAME_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates
@@ -1339,6 +1375,30 @@ export function lowerBaseProjectionPayloads(
       changeHistories: bindChangeHistories(verificationPackageRevision),
     };
   }
+  // LINK-SET-LATER S3: the types whose link may change, with every name what
+  // follows from it can need.
+  if (declaresLaterLink(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      linkChangeTypes: bindLinkChangeTypes(
+        verificationPackageRevision,
+        laterLinks(verificationPackageRevision).map((one) => one.entityId),
+      ),
+    };
+  }
+  // IMPORT-FILE-1: the types whose list takes a file of records.
+  if (declaresFileImport(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      fileImports: bindFileImports(verificationPackageRevision),
+    };
+  }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
   // asks for a runtime that has their pages.
   if (declaresMonthlyBooks(verificationPackageRevision)) {
@@ -1359,9 +1419,12 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      documentGenerations: boundTakeBacks(
+      documentGenerations: boundLineMoves(
         verificationPackageRevision,
-        namedDrafts(verificationPackageRevision, generations),
+        boundTakeBacks(
+          verificationPackageRevision,
+          namedDrafts(verificationPackageRevision, generations),
+        ),
       ),
     };
     surface.requiredRuntimeCapability = {
@@ -1460,6 +1523,10 @@ export function lowerBaseProjectionPayloads(
         generations.some(isTakeBack)
           ? TAKE_BACK_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // LINES-MOVE-1: a runtime without it would not know what moves.
+        generations.some(isLineMove)
+          ? LINE_MOVE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // PRICED-SUPPLY-1: a runtime without it would bill a priced line's
         // amount before its discount.
         generations.some(
@@ -1475,6 +1542,10 @@ export function lowerBaseProjectionPayloads(
         // SMALL-GAPS-275: a button that names what is ready to bill.
         generations.some((g) => g.readyStateIds !== undefined)
           ? DOCGEN_READY_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // STAGE-BILLS-1: a button whose lines say how they are billed.
+        generations.some((g) => g.rules !== undefined)
+          ? DOCGEN_RULES_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
@@ -1855,6 +1926,11 @@ function resolvedEffect(
       );
     return { ...effect, keeps };
   }
+  // LINK-SET-LATER S3: the kinds of thing asked of a record before its link
+  // changes, worked out from the whole design at each compile, so a part that
+  // came later is asked too.
+  if (effect.kind === 'setRelationEffect' && effect.later)
+    return { ...effect, asks: laterLinkOf(original, effect.relationId).asks };
   if (effect.kind !== 'transitionStateEffect') return effect;
   const machine = packageRevision.stateMachines.find((candidate) =>
     candidate.transitions.some(
@@ -2016,10 +2092,11 @@ function operationCatalogPayload(
   const progress = bindProgress(original);
   const excludedRoles = groupBy(
     'operationRoleNarrowings' in original
-      ? (original.operationRoleNarrowings ?? [])
+      ? (original.operationRoleNarrowings ?? []).filter(({ own }) => !own)
       : [],
     (restriction) => restriction.operationId,
   );
+  const ownLines = ownLineRoles(original);
   return {
     kind: 'operationCatalogPayload',
     operations: packageRevision.operations.map((operation) => {
@@ -2129,6 +2206,9 @@ function operationCatalogPayload(
                 .get(operation.operationId)!
                 .map((restriction) => restriction.roleKey),
             }
+          : {}),
+        ...(ownLines.has(operation.operationId)
+          ? { ownRoleKeys: ownLines.get(operation.operationId) }
           : {}),
         permissionId: operation.permission.targetId,
         precondition: operation.precondition,
@@ -3434,7 +3514,8 @@ export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
  * agent discovery, so the assistant is never offered a dead action. The
  * declared carry-in is withheld until OO-2b registers its executor.
  * PARTS-BY-SECTION-1: so does the action that puts a saved line on another
- * record its parts are for: only the page of the line's record runs it.
+ * record its parts are for, or chooses its item (LINES-FOLLOW-1): only the
+ * page of the line's record runs it.
  */
 function notYetExecutable(
   revision: VersionedNormalizedApplicationPackage,
@@ -3444,7 +3525,7 @@ function notYetExecutable(
       ([operationId, binding]) =>
         isOpenItemCarryIn(binding) ? [operationId] : [],
     ),
-    ...lineCostSetters(revision).keys(),
+    ...lineLinkSetters(revision).keys(),
   ]);
 }
 
@@ -4119,10 +4200,7 @@ function operationInputContract(
   );
   // LOOKUP-KEEP-1: where a starting value came from is nobody's input.
   const startEvidence = new Set(
-    startingValues(lineTotals.resolved).flatMap((rule) => [
-      rule.basisFieldId,
-      rule.referenceValueFieldId,
-    ]),
+    startingValues(lineTotals.resolved).flatMap(startingEvidence),
   );
   // A move that asks for such a field looks nothing up.
   const looked = moveArgumentFields
@@ -4284,7 +4362,12 @@ function operationInputContract(
         ? relations.map((relation) => ({
             archiveBehavior: relation.archiveBehavior,
             relationId: relation.relationId,
-            required: relation.required,
+            // LINK-START-1: one that starts by itself may be left out.
+            required:
+              relation.required &&
+              !lineTotals.resolved?.some(
+                (r) => r.fieldId === relation.relationId,
+              ),
             ...(relationTargets
               ? { targetEntityId: relation.targetEntity.targetId }
               : {}),

@@ -60,7 +60,7 @@
       "name": "reserve-read-state",
       "file": "packages/postgres-provider/src/reservation-line-read.ts",
       "claim": "The order must be in a state the release counts as open.",
-      "original": "!storage!.openStates.includes(\n      String(order.record.values[flow!.stateFieldId]),\n    )",
+      "original": "!askingStagesIn(\n      view,\n      release.storage,\n      host.entity,\n      storage!.openStates,\n    ).includes(String(order.record.values[flow!.stateFieldId]))",
       "replacement": "false",
       "test": {
         "files": ["test/unit/reservation-line-read.test.ts"],

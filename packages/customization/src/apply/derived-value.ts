@@ -8,6 +8,7 @@ import {
   DEFAULT_MAXIMUM_LINES,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
+import { BOOKED_TIME_SENTENCES } from '../../../canonical-model/src/booked-time.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../../canonical-model/src/time-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
 import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
@@ -147,6 +148,7 @@ export function addDerivedValue(
           schemaVersion: 'v6',
           fieldId: value.fieldId,
           entityId: patch.entity,
+          ...(value.savedRecords ? { keepsSaved: true } : {}),
         });
         return null;
       }
@@ -173,6 +175,11 @@ export function addDerivedValue(
       const before = readsHeader(value.expression)
         ? bindStatus(authored)
         : null;
+      // PRICE-LIST-ANY-1: an amount that had to be typed is empty while what it
+      // is made of is; the buying list, which wrote it, leaves it to the line.
+      if (target?.presence === 'required' && !target.numbering)
+        target.presence = 'optional';
+      leaveToTheLine(authored, value.fieldId);
       append(name, {
         schemaVersion: 'v6',
         fieldId: value.fieldId,
@@ -180,6 +187,7 @@ export function addDerivedValue(
         expression,
         // BILLING-RULES-REDO-1: a priced line rounds once, half to even.
         rounding: value.pricing ? 'halfEven' : 'halfAwayFromZero',
+        ...(value.savedRecords ? { keepsSaved: true } : {}),
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
         ...(value.pricing ? { pricing: value.pricing } : {}),
       });
@@ -228,6 +236,34 @@ export function addDerivedValue(
             ? { aggregandFieldId: value.aggregandFieldId }
             : {}),
           maximumLines: value.maximumLines ?? DEFAULT_MAXIMUM_LINES,
+          materialize: 'onRead',
+        });
+        return place(fieldId, value.label);
+      }
+      // FACTS-OF-DATES-1: the time of the record's own booking. The compiler
+      // refuses a role that is not there, by name.
+      if (value.kind === 'total' && value.source?.kind === 'booking') {
+        if (
+          value.relationId !== undefined ||
+          value.aggregandFieldId !== undefined ||
+          value.where ||
+          value.stages ||
+          value.window ||
+          value.scale !== undefined ||
+          (value.operator ?? 'sum') !== 'sum'
+        )
+          return refusal(
+            'CUSTOMIZE_TARGET_NOT_FOUND',
+            BOOKED_TIME_SENTENCES.shape,
+          );
+        append('rollups', {
+          schemaVersion: 'v6',
+          fieldId,
+          entityId: patch.entity,
+          label: value.label,
+          source: { ...value.source },
+          operator: 'sum',
+          maximumLines: DEFAULT_MAXIMUM_LINES,
           materialize: 'onRead',
         });
         return place(fieldId, value.label);
@@ -354,6 +390,21 @@ export function addDerivedValue(
   }
 }
 
+/** The buying list no longer names an amount the line now works out itself. */
+function leaveToTheLine(authored: Json, fieldId: string): void {
+  authored.surfaces = list(authored, 'surfaces').map((surface) => {
+    const into = (surface.list as Json | undefined)?.ordersInto as
+      Json | undefined;
+    if (into?.amount !== fieldId) return surface;
+    const rest = { ...into };
+    delete rest.amount;
+    return {
+      ...surface,
+      list: { ...(surface.list as Json), ordersInto: rest },
+    };
+  });
+}
+
 function readsHeader(term: DerivedValueTerm): boolean {
   switch (term.kind) {
     case 'path':
@@ -370,6 +421,7 @@ function readsHeader(term: DerivedValueTerm): boolean {
     case 'round':
       return readsHeader(term.operand);
     case 'dayCount':
+    case 'calendarCount':
       return readsHeader(term.from) || readsHeader(term.to);
     case 'conditional':
       return (
@@ -658,6 +710,7 @@ export function placeDerivedTerm(
       case 'round':
         return { ...term, operand: resolve(term.operand, false, term.scale) };
       case 'dayCount':
+      case 'calendarCount':
         return { ...term, from: resolve(term.from), to: resolve(term.to) };
       case 'conditional':
         return {

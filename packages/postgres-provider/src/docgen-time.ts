@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { lockCovers } from './bill-rules-read.js';
+import { inActionList } from './record-writer-transaction.js';
 import {
   BAND_TABLE_ROW_CAP,
   billableCents,
@@ -136,11 +138,23 @@ type TimeBill = DocumentGenerationBillTarget & {
   readonly lines: DocumentGenerationTimeLines;
 };
 
-function refused(reason: string): never {
+function refused(
+  reason: string,
+  /** STAGE-BILLS-1: nothing went wrong, and this is why nothing was billed. */
+  nothingLeft: readonly string[] = [],
+): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    ...(nothingLeft.length && { nothingLeft }),
   });
 }
+/** The key of one press at a time on the clocked time of a record. */
+export const timeBillingKey = (
+  scope: readonly string[],
+  entityId: string,
+  recordId: string,
+): string =>
+  `northstar.docgen.time:${JSON.stringify([...scope, entityId, recordId])}`;
 const STALE = 'Something changed while you were billing; try again.';
 const SENTENCES = 4;
 const some = (
@@ -430,10 +444,12 @@ export async function executeBillTime(
         }))
       )
         throw unbound();
+      // STAGE-BILLS-1: as the button that bills lines, in the same order.
+      await lockCovers(client, r.view, scope, source.entityId, sourceId);
       // 1. One press at a time on this record's time, whichever button.
       await client.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen.time:' || $1, 0))",
-        [JSON.stringify([...scope, source.entityId, sourceId])],
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [timeBillingKey(scope, source.entityId, sourceId)],
       );
       // MANY-MAKERS-1: and the key of the draft the record's buttons share.
       await lockRecordDraft(
@@ -468,7 +484,10 @@ export async function executeBillTime(
           ? bill.currency.code
           : blank(head.cells[`fence:${bill.currency.fieldId}`]);
       if (party === null || currency === null)
-        refused(`${recordName} has no customer or currency to bill.`);
+        refused(
+          `${recordName} has no customer or currency to bill.`,
+          party === null ? [`${recordName} names nobody to bill.`] : [],
+        );
       // BILLED-STANDS-1: nor without the work it was started for, or beside
       // an agreed price.
       const first = firstStageOf(source, stateFieldId);
@@ -1202,6 +1221,13 @@ export async function executeBillTime(
               : [`No new time to bill on ${recordName}.`]),
             ...sayFor(notes, readable).map(({ text }) => text),
           ]),
+          // STAGE-BILLS-1: an answer, whatever else there is to say.
+          !refusals.length
+            ? [
+                `No new time to bill on ${recordName}.`,
+                ...sayFor(notes, readable).map(({ text }) => text),
+              ]
+            : [],
         );
 
       // 4. Onto the record's open draft: its time's, or its lines'.
@@ -1218,6 +1244,7 @@ export async function executeBillTime(
               recordId: sourceId,
               counterpartyId: party,
               currency,
+              besideCharges: inActionList(),
             })
           : undefined);
       const claims = suppliedClaims(r.view, undecided);

@@ -66,6 +66,11 @@ export const LINE_STOCK_DIRECT_OPERATION_READER = 229;
  * said is held for the lines that wait from this step on.
  */
 export const LINE_STOCK_WAITS_OPERATION_READER = 230;
+/**
+ * LINES-FOLLOW-1: a runtime below this rung parses the binding strictly and
+ * would refuse the whole catalog; it knows no hold that follows its line.
+ */
+export const LINES_FOLLOW_OPERATION_READER = 266;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -230,6 +235,28 @@ export const LineStockBinding = z.strictObject({
           .optional(),
       })
       .optional(),
+    /**
+     * LINES-FOLLOW-1: what the company chose for a line that changes after its
+     * stock was held or taken. `held`: a hold that a move placed follows its
+     * line, as every other hold does; without it the hold is released first.
+     * `putBack`: a line lowered below what is out asks which of it goes back,
+     * and one yes does both. `help`: the lines of one record serve each other,
+     * never another record's. Nothing of it when absent.
+     */
+    linesFollow: z
+      .strictObject({
+        held: z.literal(true).optional(),
+        putBack: z.literal(true).optional(),
+        help: z.literal(true).optional(),
+      })
+      .refine((said) => Object.values(said).includes(true))
+      .optional(),
+    /**
+     * LINES-FOLLOW-1: a line may be written without its item, in the words of
+     * the field `words`; until a person chooses the item with `setBy` it has
+     * no stock, no cost and is on no bill.
+     */
+    itemLater: z.strictObject({ setBy: id, words: id }).optional(),
     /**
      * MADE-PLAN-1: the stages in which the record counts as opened. The move
      * into one keeps what its lines were planned to cost then (migration
@@ -1066,6 +1093,42 @@ export function hasLineStockWaits(value: unknown): boolean {
   );
 }
 
+/** LINES-FOLLOW-1: stock and parts follow a changed line. */
+export function hasLinesFollow(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      (Object.hasOwn(lineStock.host, 'linesFollow') ||
+        Object.hasOwn(lineStock.host, 'itemLater')),
+  );
+}
+
+/**
+ * LINES-FOLLOW-1: what a choice needs of the same setting, or null. A hold can
+ * follow only where a move holds; a part can be put back only where the return
+ * has lines of its own; and lines help each other only where a move holds.
+ */
+export function linesFollowProblem(
+  host: Pick<LineStockBinding['host'], 'linesFollow' | 'hold'>,
+  partReturns: boolean,
+): 'held' | 'putBack' | 'putBackAlone' | 'help' | null {
+  const said = host.linesFollow;
+  if (said?.held && !host.hold) return 'held';
+  // What is held beside the parts that are out would still refuse the line.
+  if (said?.putBack && !said.held) return 'putBackAlone';
+  if (said?.putBack && !partReturns) return 'putBack';
+  return said?.help && !host.hold ? 'help' : null;
+}
+
+/** Whether the return of this binding names what came back line by line. */
+export function returnsByLine(value: unknown, returnOperation: string) {
+  const post = rows(value, 'operations').find(
+    (o) => o.operationId === returnOperation,
+  )?.documentPosting;
+  return record(post) && record(post.lines);
+}
+
 /** MADE-PLAN-1: an older runtime would open a record and keep no plan. */
 export const COST_PLAN_OPERATION_READER = 231;
 export function hasCostPlan(value: unknown): boolean {
@@ -1092,6 +1155,23 @@ export function lineCostSetters(value: unknown): ReadonlyMap<string, string> {
     }),
   );
 }
+/** LINES-FOLLOW-1: the actions that choose the item of a saved line, by the
+ * link they change. */
+export function lineItemSetters(value: unknown): ReadonlyMap<string, string> {
+  return new Map(
+    rows(value, 'operations').flatMap(({ lineStock }) => {
+      const host = record(lineStock) && lineStock.host;
+      const later = record(host) && host.itemLater;
+      return record(later) && typeof later.setBy === 'string'
+        ? [[later.setBy, String((host as Row).item)] as const]
+        : [];
+    }),
+  );
+}
+/** The links of a line that one action of its own changes on a saved line
+ * (LINK-SET-LATER, A9: lifted for these only). */
+export const lineLinkSetters = (value: unknown): ReadonlyMap<string, string> =>
+  new Map([...lineCostSetters(value), ...lineItemSetters(value)]);
 export function hasLineCostFor(value: unknown): boolean {
   return rows(value, 'operations').some(
     ({ lineStock }) =>
@@ -1925,6 +2005,13 @@ export function lineStockDeclarationProblem(
           return fail('lineStock.direct');
       }
     }
+    if (
+      linesFollowProblem(
+        b.host,
+        returnsByLine(revision, b.return.returnOperation),
+      )
+    )
+      return fail('lineStock.linesFollow');
     // MADE-PLAN-1: stages of this record's own lifecycle, never the one it
     // starts in, which no move opens.
     if (b.host.costPlan !== undefined) {
@@ -1941,6 +2028,25 @@ export function lineStockDeclarationProblem(
       )
         return fail('lineStock.costPlan');
     }
+    // An action of a line's own changes one link of it and asks for no other
+    // right than the lines' own edit.
+    const setsAsEdit = (setBy: string, names: string) => {
+      const of = (kind: string) => (o: Row) => {
+        const effect = o.effect as Row | undefined;
+        return (
+          effect?.kind === kind && target(effect.entity) === b.host.lineEntity
+        );
+      };
+      const setter = operations.find((o) => o.operationId === setBy);
+      const edit = operations.find(of('updateRecordEffect'));
+      return (
+        setter !== undefined &&
+        edit !== undefined &&
+        of('setRelationEffect')(setter) &&
+        (setter.effect as Row).relationId === names &&
+        target(setter.permission) === target(edit.permission)
+      );
+    };
     // PARTS-BY-SECTION-1: the line names a record of its own company that
     // belongs to this record, or to the one this record belongs to.
     if (b.host.costFor !== undefined) {
@@ -1960,25 +2066,21 @@ export function lineStockDeclarationProblem(
         (above !== undefined && !link(above, b.host.entity, shared))
       )
         return fail('lineStock.costFor');
-      // The action changes this link of these lines and asks for no other
-      // right than the lines' own edit.
-      const of = (kind: string) => (o: Row) => {
-        const effect = o.effect as Row | undefined;
-        return (
-          effect?.kind === kind && target(effect.entity) === b.host.lineEntity
-        );
-      };
-      const setter = operations.find((o) => o.operationId === setBy);
-      const edit = operations.find(of('updateRecordEffect'));
-      if (
-        setBy !== undefined &&
-        (!setter ||
-          !edit ||
-          !of('setRelationEffect')(setter) ||
-          (setter.effect as Row).relationId !== names ||
-          target(setter.permission) !== target(edit.permission))
-      )
+      if (setBy !== undefined && !setsAsEdit(setBy, names))
         return fail('lineStock.costFor');
+    }
+    // LINES-FOLLOW-1: an item can be chosen later only where a line may stand
+    // without one, and then by words a person reads.
+    if (b.host.itemLater !== undefined) {
+      const { setBy, words } = b.host.itemLater;
+      const says = rows(revision, 'fields').find((f) => f.fieldId === words);
+      if (
+        relation(b.host.item)?.required === true ||
+        !setsAsEdit(setBy, b.host.item) ||
+        target(says?.entity) !== b.host.lineEntity ||
+        (says?.fieldType as Row | undefined)?.kind !== 'textFieldType'
+      )
+        return fail('lineStock.itemLater');
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.
@@ -2445,6 +2547,10 @@ export type LineStockFigures = {
   | {
       readonly status: 'ready';
       readonly lines: readonly LineStockFigure[];
+      /** CANCELLED-ASKS-1: the record is cancelled: nothing more is to be taken
+       * for it, what is out is to be put back. `billing`: a button still bills
+       * it there. The lines keep the Take step's own figures. */
+      readonly cancelled?: { readonly billing: boolean };
       /** RETURN-PART-2: the button that bills these lines as ordered. */
       readonly billsAsOrdered?: string;
       /** A slip or return that waits for a person to confirm it. */

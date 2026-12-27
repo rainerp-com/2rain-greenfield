@@ -32,6 +32,8 @@ export interface CreditWrite {
   readonly company: () => Promise<string | null>;
   readonly linkSet?:
     { readonly relationId: string; readonly target: string | null } | undefined;
+  /** LINES-MOVE-1: a line that leaves one record for another. */
+  readonly moved?: { readonly from: string; readonly to: string } | undefined;
   readonly move?:
     | {
         readonly from: string;
@@ -70,15 +72,22 @@ export async function requireAgreedWithinLimit(
       if (!change) continue;
       const { recordId, after, entering } = change;
       const company = await write.company();
-      const read = (as: RecordAfter) =>
-        ownAmount(
-          client,
-          storage,
-          rule,
-          work.entityId,
-          { id: recordId, company },
-          as,
-        );
+      const read = (as: RecordAfter, id = recordId) =>
+        ownAmount(client, storage, rule, work.entityId, { id, company }, as);
+      // A line between two records that both count for one customer raises
+      // nothing: the old one lets go of what the new one takes.
+      if (write.moved) {
+        const [left, there] = [
+          await read({}, write.moved.from),
+          await read({}),
+        ];
+        if (
+          left.agreed &&
+          left.customer === there.customer &&
+          left.currency === there.currency
+        )
+          continue;
+      }
       const now = await read({});
       // One that is brought back begins to count only where its stage does.
       const begins = entering === 'move' || (entering === 'back' && now.counts);
@@ -86,6 +95,62 @@ export async function requireAgreedWithinLimit(
       if (begins || raises(now, await read(after)))
         await asks(rule, work.entityId, recordId, after);
     }
+}
+
+/** What one record counts for against a limit, by its own rule. */
+export interface CountedWork {
+  readonly rule: CompiledCreditLimit;
+  readonly entityId: string;
+  readonly amount: OwnAmount;
+}
+/** LINK-SET-LATER S3: what this record counts for as it is stored now. */
+export async function countedWork(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  catalog: unknown,
+  record: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly company: string | null;
+  },
+): Promise<readonly CountedWork[]> {
+  const { entityId, recordId: id, company } = record;
+  const found: CountedWork[] = [];
+  for (const rule of creditLimitRules(catalog))
+    for (const work of rule.works)
+      if (work.entityId === entityId)
+        found.push({
+          rule,
+          entityId,
+          amount: await ownAmount(
+            client,
+            storage,
+            rule,
+            entityId,
+            { id, company },
+            {},
+          ),
+        });
+  return found;
+}
+/**
+ * LINK-SET-LATER S3: whatever link was changed, and all that followed it, is
+ * written: the limit is asked once, of what stands, where the customer is
+ * another one or the record counts for more than before. Never line by line on
+ * the way there, and never of the old prices.
+ */
+export async function requireCountedWithinLimit(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  catalog: unknown,
+  record: Parameters<typeof countedWork>[3],
+  before: readonly CountedWork[],
+  asks: Asks,
+): Promise<void> {
+  const now = await countedWork(client, storage, catalog, record);
+  for (const [at, { rule, entityId, amount }] of now.entries())
+    if (amount.agreed && raises(before[at]!.amount, amount))
+      await asks(rule, entityId, record.recordId, {});
 }
 
 /** Whether what will stand counts for more than what stands. */
@@ -158,15 +223,22 @@ async function lineChange(
   const company = await write.company();
   const creating = effectKind === 'createRecordEffect';
   const written = Object.hasOwn(patch, fieldId);
+  // STAGE-BILLS-1: what a line says it is decides what is owed as well.
+  const markField = work.marks?.fieldId;
+  const marked = markField !== undefined && Object.hasOwn(patch, markField);
   const back = effectKind === 'restoreRecordEffect';
   const gone = effectKind === 'archiveRecordEffect';
-  if (!creating && !written && !back && !gone) return null;
-  const line = creating
+  if (!creating && !written && !marked && !back && !gone && !write.moved)
+    return null;
+  const stored = creating
     ? {
         parent: write.relations[relationId!] ?? null,
         amount: null,
+        mark: null,
       }
     : await storedLine(client, storage, work, lineId, company);
+  const line =
+    (stored && write.moved && { ...stored, parent: write.moved.to }) || stored;
   if (!line?.parent) return null;
   // The record is held still before its stage is read, as a kept record is: an
   // action that is agreeing it at this moment is waited for, and then the line
@@ -182,6 +254,9 @@ async function lineChange(
           gone ? undefined : written ? text(patch[fieldId]) : line.amount,
         ],
       ]),
+      ...(markField !== undefined && {
+        marks: new Map([[lineId, marked ? text(patch[markField]) : line.mark]]),
+      }),
     },
     entering: null,
   };
@@ -193,18 +268,29 @@ async function storedLine(
   work: Work,
   lineId: string,
   company: string | null,
-): Promise<{ parent: string | null; amount: string | null } | undefined> {
+): Promise<
+  | {
+      parent: string | null;
+      amount: string | null;
+      mark: string | null;
+    }
+  | undefined
+> {
   const { lineEntityId, relationId, fieldId } = work.amount;
   const entity = storage.entities.find((e) => e.entityId === lineEntityId)!;
   const link = storage.relations.find(
     (r) => r.relationId === relationId && r.sourceEntityId === lineEntityId,
   )!.relationColumn.physicalName;
-  const column = entity.columns.find(
-    (c) => c.canonicalFieldId === fieldId,
-  )!.physicalName;
+  const columnOf = (id: string) =>
+    entity.columns.find((c) => c.canonicalFieldId === id)!.physicalName;
   return (
-    await client.query<{ parent: string | null; amount: string | null }>(
-      `SELECT "${link}"::text AS parent, "${column}"::text AS amount
+    await client.query<{
+      parent: string | null;
+      amount: string | null;
+      mark: string | null;
+    }>(
+      `SELECT "${link}"::text AS parent, "${columnOf(fieldId)}"::text AS amount,
+              ${work.marks ? `"${columnOf(work.marks.fieldId)}"::text` : 'NULL::text'} AS mark
          FROM north_star_module."${entity.physicalTableName}"
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()

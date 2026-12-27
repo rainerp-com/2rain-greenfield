@@ -89,6 +89,7 @@ import {
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  BOOKED_TIME_QUERY_READER,
   MADE_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
@@ -163,8 +164,10 @@ import { createHash } from 'node:crypto';
 import { canonicalize } from '@north-star/canonical-model';
 import {
   CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
   CUSTOMER_LINK_SURFACE_READER,
   staysOpenForDays,
+  staysReadableForDays,
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
@@ -178,6 +181,10 @@ import {
   LINKED_PAPER_SURFACE_READER,
   printsLinkedRecords,
 } from '../../canonical-model/src/linked-paper.js';
+import {
+  LINKED_NAME_SURFACE_READER,
+  printsLinkedNames,
+} from '../../canonical-model/src/linked-names.js';
 import {
   DocumentsProjectionSchema,
   WorkflowProjectionSchema,
@@ -1183,10 +1190,18 @@ function definitionFromSnapshotRows(
       (parsed.data.customerLinks?.some(staysOpenForDays) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           CUSTOMER_LINK_DAYS_SURFACE_READER) ||
+      // READ-LINK-90-1: and one that stays readable for days.
+      (parsed.data.customerLinks?.some(staysReadableForDays) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          CUSTOMER_LINK_READ_SURFACE_READER) ||
       // PAPERS-LINKED-1: so do linked tables and worked-out figures.
       (parsed.data.templates?.revisions.some(printsLinkedRecords) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           LINKED_PAPER_SURFACE_READER) ||
+      // PAPER-NAMES-1: and fields of linked records.
+      (parsed.data.templates?.revisions.some(printsLinkedNames) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          LINKED_NAME_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',
@@ -1476,6 +1491,7 @@ function definitionFromSnapshotRows(
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
     lineTotals.madeAggregates ? MADE_TOTAL_QUERY_READER : 0,
+    lineTotals.bookedTimes ? BOOKED_TIME_QUERY_READER : 0,
     lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,

@@ -75,6 +75,7 @@ import {
 } from './record-merge-stock.js';
 import { joinRecordWrites } from './record-writer-transaction.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 /**
@@ -283,6 +284,7 @@ async function readSides(
 const GUARDS: Readonly<Record<string, MergeGuard>> = {
   'booking.activeAllocation': 'booking',
   'booking.classMemberActive': 'booking',
+  'booking.kindHasThings': 'booking',
   'merge.staffLink': 'staffLink',
   'merge.runningClock': 'runningClock',
   'merge.contactAccount': 'contactAccount',
@@ -688,6 +690,12 @@ export function createRecordMergeGateway(options: {
       'read committed',
     );
 
+  const zoneOf = (view: RequestRuntimeView, company: string) =>
+    withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => (await companyAccountHorizon(client, company)).zone,
+    ).catch(() => null);
   const labels = async (
     view: RequestRuntimeView,
     entityId: string,
@@ -1251,6 +1259,10 @@ export function createRecordMergeGateway(options: {
       return {
         typeLabel: type.label,
         company: side.company,
+        zone:
+          side.company && (into || from.length)
+            ? await zoneOf(view, side.company)
+            : null,
         record: {
           recordId,
           label: names.get(recordId)!,

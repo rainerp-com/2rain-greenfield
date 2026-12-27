@@ -124,6 +124,7 @@ export function postedAmountRules(
           total.lineEntityId === entityId &&
           total.source !== 'timeEntries' &&
           total.source !== 'made' &&
+          total.source !== 'booking' &&
           typeof total.relationId === 'string'
         )
           for (const own of declaredRules(catalog, header, postingRules).filter(
@@ -363,6 +364,7 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   documentDateFieldId: 'frozen',
   // Its posting rule's line reads (0083, 0102, 0155, 0198).
   lineRoleFieldId: 'frozen',
+  lineAccountFieldId: 'frozen',
   stockLineFieldId: 'frozen',
   itemFieldId: 'frozen',
   quantityFieldId: 'frozen',

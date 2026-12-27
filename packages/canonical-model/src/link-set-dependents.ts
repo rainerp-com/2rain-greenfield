@@ -144,6 +144,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'read once when goods are taken and kept with the taking; a later change counts for the next one (SHOP-RESULT-2, 0330 stock_marks_fixed)',
   },
+  'ledgerDimensions[].personLink': {
+    class: 'emit',
+    reason:
+      'read at every question: who is moved to another shop reads that one from the next press on (ONE-SHOP-ROLE-1, ledger_own_result)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:
@@ -252,6 +257,21 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason:
       'read when the button is pressed: which records name this one now (MANY-MAKERS-1)',
+  },
+  // LINES-MOVE-1: the line tables whose lines go, and what is asked of a link.
+  'documentGenerations[].target.linesRelationId': {
+    class: 'never',
+    reason: 'the line structure a move takes from and gives to (line-move.ts)',
+  },
+  'documentGenerations[].target.along[].relationId': {
+    class: 'never',
+    reason:
+      'the line structure that goes along with a moved line (line-move.ts)',
+  },
+  'documentGenerations[].target.along[].byRelationId': {
+    class: 'emit',
+    reason:
+      'read when the button is pressed: which lines belong to a moved one (lines-moved.ts)',
   },
   'operations[].generationTarget.lines.relation': {
     class: 'never',
@@ -366,6 +386,25 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'checked against the new target at run time (S1 linkSetBindings)',
   },
+  // FACTS-OF-DATES-1: whether the link is filled in, and the rule's words
+  // beside it; asked again of the new target by the same evaluation.
+  'formulaRules[].predicate.operand.relationId': {
+    class: 'emit',
+    reason: 'checked against the new link at run time (linkSetBindings)',
+  },
+  'formulaRules[].fieldAnchors[]': {
+    class: 'emit',
+    reason: 'where the rule speaks; nothing is stored',
+  },
+  'documentGenerations[].gateWhen.facts[].link': {
+    class: 'emit',
+    reason: 'read when the button is shown and again when it is pressed',
+  },
+  'logicBlocks[].uses[].inputs[].fieldId': {
+    class: 'emit',
+    reason:
+      'a company rule reads it at the press; a calculation on saving names no link',
+  },
   // Values copied at create; not recomputed (disclosed, note §3.5).
   'lineFills[].sourceLink': {
     class: 'emit',
@@ -477,6 +516,42 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'a value nobody typed over follows the new link when it is set',
   },
+  // PRICE-LIST-ANY-1: another customer, or another item: the price is asked
+  // again in the same transaction, on the record and on its lines.
+  'resolvedValues[].prices.party.relationId': {
+    class: 'emit',
+    reason: 'a price nobody typed over is asked again when the link is set',
+  },
+  // A line stays on its record; it is only the way to the customer.
+  'resolvedValues[].prices.party.via[]': {
+    class: 'emit',
+    reason: 'the parent of a line, which no action changes',
+  },
+  'resolvedValues[].prices.day.via[]': {
+    class: 'emit',
+    reason: 'the parent of a line, which no action changes',
+  },
+  'resolvedValues[].prices.currency.via[]': {
+    class: 'emit',
+    reason: 'the parent of a line, which no action changes',
+  },
+  // The lists, and what a supplier asks, are read at each save.
+  'resolvedValues[].prices.source.relationId': {
+    class: 'emit',
+    reason: 'read when a price is asked; a later change moves no saved record',
+  },
+  'resolvedValues[].prices.source.assignment.relationId': {
+    class: 'emit',
+    reason: 'read when a price is asked; a later change moves no saved record',
+  },
+  'resolvedValues[].prices.source.itemRelationId': {
+    class: 'emit',
+    reason: 'read when a price is asked; a later change moves no saved record',
+  },
+  'resolvedValues[].prices.source.partyRelationId': {
+    class: 'emit',
+    reason: 'read when a price is asked; a later change moves no saved record',
+  },
   'rollups[].relationId': {
     class: 'emit',
     reason: 'totals are computed on read (ADR-0094)',
@@ -495,6 +570,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason:
       'what work starts together with is read live each time a work plan is worked out; nothing is stored',
+  },
+  'surfaces[].calendarResourceRows.body.sources[].also[].relationId': {
+    class: 'emit',
+    reason:
+      'what work needs beside its first machine or person is read live each time a work plan is worked out; nothing is stored',
   },
   'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
     class: 'emit',
@@ -613,6 +693,10 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
 
 /** The declaration itself; never a dependent. */
 const DECLARATION_PATH = 'relations[].relationId';
+/** FACTS-OF-DATES-1: a condition reads its links the same at every depth, so
+ * `all`, `any` and `not` name no path of their own. */
+const NESTED_CONDITION =
+  /^(formulaRules\[\]\.predicate)(?:\.terms\[\]|\.term)+/u;
 
 export interface LinkReference {
   readonly path: string;
@@ -649,7 +733,8 @@ export function collectLinkReferencePaths(
   const found = new Set<string>();
   const walk = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
-      if (value === relationId && path !== DECLARATION_PATH) found.add(path);
+      if (value === relationId && path !== DECLARATION_PATH)
+        found.add(path.replace(NESTED_CONDITION, '$1'));
       return;
     }
     if (Array.isArray(value)) {

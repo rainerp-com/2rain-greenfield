@@ -8,6 +8,10 @@ import {
 import {
   canonicalize,
   GROUPED_RESULT_VERSION,
+  SEVERAL_KEY,
+  isRaisedFrom,
+  type CurrencyPartition,
+  type GroupedCell,
   type GroupedRow,
   type GroupKey,
 } from '@north-star/canonical-model';
@@ -94,6 +98,59 @@ export interface ReportRequest {
   pageSize: number;
   cursor?: string;
   export?: { resultDigest: string };
+  /** REPORT-OPENS-1: somebody asks for void papers too. */
+  voidPapers?: 'counted';
+}
+/** REPORT-OPENS-1: one figure of a report: its currency, the row groups it
+ * stands under (fewer for a subtotal, none for a total) and its column. */
+export interface ReportFigure {
+  readonly partition: CurrencyPartition;
+  readonly keys: readonly GroupKey[];
+  readonly column?: GroupKey;
+}
+export interface ReportOpenRequest extends Omit<
+  ReportRequest,
+  'cursor' | 'export'
+> {
+  figure: ReportFigure;
+  /** Records before this page. */
+  offset: number;
+}
+export interface ReportRecords {
+  readonly kind: 'records';
+  /** The record a row opens: of a line, the paper it stands on. */
+  readonly records: readonly {
+    readonly recordId: string;
+    /** Per measure what this record adds; null where it adds none. */
+    readonly values: readonly (string | null)[];
+  }[];
+  readonly recordCount: number;
+  /** The figure, worked out again in the snapshot the records were read in. */
+  readonly figure: readonly GroupedCell[];
+  /** The names of linked records the figure is grouped by. */
+  readonly keyLabels: readonly (string | null)[];
+  readonly horizon: ReportHorizon;
+}
+export type ReportRecordsResult =
+  | ReportRecords
+  | { kind: 'unavailable' | 'narrow' }
+  /** The figure may be read, the records may not: no name and no count. */
+  | { kind: 'recordsHidden' };
+
+/** Whether this run leaves void papers out: the report says so, and nobody
+ * asked for them on the page or by choosing Void in a filter. */
+export function voidPapersLeftOut(
+  report: RegisteredReport,
+  req: Pick<ReportRequest, 'parameters' | 'voidPapers'>,
+): boolean {
+  const { voidPapers } = report;
+  const kept = (report.revision.body as { voidPapers?: { fieldId: string } })
+    .voidPapers;
+  if (!voidPapers || !kept || req.voidPapers === 'counted') return false;
+  const asked = req.parameters[filterParameterId(kept)];
+  return asked === undefined || typeof asked === 'string'
+    ? asked !== voidPapers.stateId
+    : !(Array.isArray(asked) && asked.includes(voidPapers.stateId));
 }
 export interface ReportHorizon {
   readInstant: string;
@@ -174,6 +231,14 @@ export function displayGroupKey(
 ) {
   const dim = report.revision.body.dimensions[i];
   if (value !== null && typeof value === 'object') return 'Restricted';
+  if (value === SEVERAL_KEY) return 'Several records';
+  if (
+    dim?.kind === 'link' &&
+    value === null &&
+    dim.via.length === 1 &&
+    isRaisedFrom(dim.via[0])
+  )
+    return 'Not raised from one';
   if (dim?.kind === 'link' && value !== null) return title || 'Unnamed';
   if (dim?.kind === 'age')
     return value === null
@@ -202,6 +267,7 @@ export function displayColumnKey(report: RegisteredReport, value: GroupKey) {
   const body = report.revision.body;
   const axis = body.version === 'grouped-report/v4' ? body.columns : undefined;
   if (value !== null && typeof value === 'object') return 'Restricted';
+  if (value === SEVERAL_KEY) return 'Several records';
   if (axis?.kind === 'age')
     return value === null
       ? axis.absentLabel
@@ -225,6 +291,8 @@ export function reportCsv(
   report: RegisteredReport,
   snapshot: ReportSnapshot,
   company: string,
+  /** Said in a column of its own by a report that can leave void papers out. */
+  voidLeftOut = false,
 ) {
   const { body } = report.revision;
   const measures = effectiveMeasures(report);
@@ -238,6 +306,7 @@ export function reportCsv(
     'Time zone',
     'Day boundary',
     'Read instant',
+    ...(report.voidPapers ? ['Void papers'] : []),
   ];
   const header = [
     ...prefix,
@@ -281,6 +350,7 @@ export function reportCsv(
       snapshot.horizon.zone,
       snapshot.horizon.boundary,
       snapshot.horizon.readInstant,
+      ...(report.voidPapers ? [voidLeftOut ? 'Left out' : 'Counted'] : []),
     ];
     const keys =
       pivotKeys ??
@@ -427,6 +497,7 @@ export function groupedReportPage(
     req.queryId,
     metadata.revisionId,
     req.parameters,
+    ...(req.voidPapers ? [{ voidPapers: req.voidPapers }] : []),
     snapshot.horizon.businessDate,
     snapshot.horizon.zone,
     snapshot.horizon.boundary,

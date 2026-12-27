@@ -295,8 +295,8 @@
       "name": "ext-link-loses-currency",
       "claim": "Wrong currency: money whose record names its own currency is not read through a link.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "    if (storedBindingField(type.binding))\n      return `A stored value reads money",
-      "replacement": "    if (type.binding === '')\n      return `A stored value reads money",
+      "original": "    if (type && storedBindingField(type.binding))\n      return `A stored value reads money",
+      "replacement": "    if (type && type.binding === '')\n      return `A stored value reads money",
       "test": {
         "files": ["test/unit/time-billing.test.ts"]
       },

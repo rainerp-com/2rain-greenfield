@@ -24,20 +24,32 @@ export function formulaFields(target: LiteralValidationTarget): {
     scale: number;
   }[];
 } {
+  // PRICE-LIST-ANY-1: an amount in the currency its own record names is a number
+  // a formula reads and fills too ("Amount" is quantity times price). The
+  // compiler answers for two currencies in one formula.
+  const known = new Set(target.fields.map(({ fieldId }) => fieldId));
+  const own = [
+    ...target.fields,
+    ...(target.ratioOperands ?? []).filter(
+      ({ fieldId, total }) => !total && !known.has(fieldId),
+    ),
+  ];
   const picker = [
-    ...target.fields.flatMap(({ fieldId, label, valueType }) =>
+    ...own.flatMap(({ fieldId, label, valueType }) =>
       valueType.kind === 'decimal' ||
       valueType.kind === 'integer' ||
       valueType.kind === 'date'
         ? [{ fieldId, label, date: valueType.kind === 'date' }]
         : [],
     ),
-    ...(target.headerFields ?? []).map(({ fieldId, label, relationId }) => ({
-      fieldId,
-      label,
-      relationId,
-      date: false,
-    })),
+    ...(target.headerFields ?? []).map(
+      ({ fieldId, label, relationId, date }) => ({
+        fieldId,
+        label,
+        relationId,
+        date: date === true,
+      }),
+    ),
     // UNIVERSAL-CALCULATIONS-2 (b): the record's totals by name, and the
     // numbers of its collections, totalled with sum/count/lowest/highest.
     ...(target.totals ?? []).map(({ fieldId, label }) => ({
@@ -57,16 +69,16 @@ export function formulaFields(target: LiteralValidationTarget): {
     ),
     // UNIVERSAL-CALCULATIONS-2 (a): [Link].[Field] of a linked record.
     ...(target.linkFields ?? []).map(
-      ({ fieldId, label, relationId, link }) => ({
+      ({ fieldId, label, relationId, link, date }) => ({
         fieldId,
         label,
         relationId,
         link,
-        date: false,
+        date: date === true,
       }),
     ),
   ];
-  const fillable = target.fields.flatMap(({ fieldId, label, valueType }) =>
+  const fillable = own.flatMap(({ fieldId, label, valueType }) =>
     valueType.kind === 'decimal'
       ? [
           {

@@ -12,6 +12,7 @@ import test from 'node:test';
 import {
   ROLE_CHOICES,
   ROLE_CHOICES_OPERATION_READER,
+  ROLE_PAPERS_OPERATION_READER,
   VersionedNormalizedApplicationPackageSchema,
   normalizeApplicationPackage,
   postingOperationReaderFloors,
@@ -122,6 +123,11 @@ test('a tick brings only its own grants, over what the same role reads', () => {
     [`${ns}permission.document_attach_sales_order`],
     'files are added on a type the role may not read',
   );
+  assert.deepEqual(
+    grants(['makePapers'], [read('sales_order')]),
+    [`${ns}permission.document_paper_sales_order`],
+    'the tick for papers brings more than papers of what the role reads',
+  );
   const figures = grants(['reportFigures'], [read('item'), read('shipment')]);
   assert.ok(figures.length > 5);
   for (const id of figures) {
@@ -192,6 +198,16 @@ test('a role stores its ticks sorted, and a role without them keeps its bytes', 
       ROLE_CHOICES_OPERATION_READER,
   );
   assert.ok(OPERATION_READER_MAXIMUM >= ROLE_CHOICES_OPERATION_READER);
+  const papers = applyCustomizationPatches(authored, [
+    changeOf(compose(['makePapers'])),
+  ]);
+  assert.ok(papers.status === 'applied', JSON.stringify(papers));
+  assert.equal(
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(papers.authored),
+    )[0],
+    ROLE_PAPERS_OPERATION_READER,
+  );
   // Said again, it is no change; "all rights" cannot carry one.
   assert.equal(
     applyCustomizationPatches(applied.authored, [change]).status,
@@ -268,8 +284,20 @@ test('the approver reads who will see and do what, and which own fields stay hid
   );
   assert.equal(ownFieldsNotShown(definition), null);
   assert.match(text, /Not the export to a file/u);
-  // Said as it is: no paper made here, and what a stock button does.
-  assert.match(text, /A PDF made here cannot be made or opened by a role yet/u);
+  // Said as it is: files bring no paper made here, papers have a tick of their
+  // own, and what a stock button does.
+  assert.match(
+    text,
+    /Not a PDF made here, signed or not: that needs a right of its own/u,
+  );
+  assert.match(
+    text,
+    /only a paper on which this person may read everything: every field, line, amount and name\. Otherwise it is not made and does not open/u,
+  );
+  assert.match(
+    text,
+    /shows the name of your company, and this role sees nothing else of the company’s own record/u,
+  );
   assert.match(
     text,
     /who signed it only where this role may see that contact/u,
@@ -298,4 +326,12 @@ test('a role with ticks waits for its own yes where people sign in', () => {
   assert.equal(partWaits(change, openedKinds(['pricedBy'])), true);
   assert.equal(partWaits(change, openedKinds(['roleChoices'])), false);
   assert.equal(partWaits(changeOf(compose([])), openedKinds([])), false);
+  // ROLE-PDF-1: papers wait for a yes of their own, also beside the others.
+  const papers = changeOf(compose(['items', 'makePapers']));
+  assert.equal(partWaits(papers, openedKinds(['roleChoices'])), true);
+  assert.equal(partWaits(papers, openedKinds(['rolePapers'])), true);
+  assert.equal(
+    partWaits(papers, openedKinds(['roleChoices', 'rolePapers'])),
+    false,
+  );
 });
