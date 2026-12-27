@@ -17,6 +17,8 @@ import {
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { asDrafted } from '../helpers/as-drafted.js';
+import { authoredWith } from '../helpers/change-history-fixture.js';
 import { formOf, pastedBills } from '../helpers/move-in-world.js';
 
 const plus = (day: string, days: number) =>
@@ -29,12 +31,10 @@ test('a supplier’s bill is due after his days', { timeout: 900_000 }, () =>
       supplierTypes(),
       paysBills(),
       { kind: 'declareDueTerms', entity: BILL_TYPE, companyDays: '30' },
-      {
+      asDrafted(authoredWith([supplierTypes()]), {
         kind: 'declareOpenItemCarryIn',
         entity: BILL_TYPE,
-        dueDateField: 'new',
-        page: 'yes',
-      },
+      }),
     ],
     async (w) => {
       await w.asOwner(

@@ -1,3 +1,5 @@
+// Types only: the schemas of a design are read before that file is.
+import type { OpenItemTypeBinding } from './open-item.js';
 import { active, rows, target } from './record-fact.js';
 import { askedColumn, type RowStep } from './row-step.js';
 import { STEP_CATALOG } from './step-catalog.js';
@@ -30,6 +32,29 @@ interface Item {
   };
 }
 
+/** What a type's steps are made of, from a design or from a pinned release. */
+interface Facts extends Omit<
+  Item,
+  'states' | 'void' | 'issue' | 'carryIn' | 'amountFieldId'
+> {
+  readonly amountFieldId?: string | undefined;
+  readonly documentDateFieldId: string;
+  readonly stateFieldId: string;
+  readonly voided: string;
+  readonly undo: string | null;
+  readonly issue?: string | undefined;
+  readonly carryIn?:
+    | {
+        readonly operationId: string;
+        readonly legacyGrossFieldId?: string | undefined;
+      }
+    | undefined;
+  /** The type has a name of its own, a text field. */
+  readonly nameFieldId?: string | undefined;
+}
+const nameOf = (entityId: string) =>
+  `${entityId.replace(':entity.', ':field.')}_name`;
+
 export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
   const item = rows(def, 'openItems').find(
     (one) => one.entityId === entityId,
@@ -42,27 +67,91 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
     )
   )
     return [];
-  const payable = item.direction === 'payable';
-  const owed = payable ? 'what you owe suppliers' : 'what customers owe';
-  const undo = item.void?.operationId ?? null;
   // The stage is a field of the machine; a design seldom names it.
   const machine = rows(def, 'stateMachines').find(
     (m) => m.machineId === item.states.machineId,
   );
   const stage = machine?.stateField as
     { readonly fieldId?: string; readonly targetId?: string } | undefined;
-  const stateFieldId =
-    stage?.fieldId ??
-    stage?.targetId ??
-    item.states.machineId.replace(':', ':derived_state_field.');
-  const gone = { fieldId: stateFieldId, values: [item.states.void] };
+  const named = rows(def, 'fields').some(
+    (f) =>
+      active(f) &&
+      f.fieldId === nameOf(entityId) &&
+      target(f.entity) === entityId &&
+      (f.fieldType as { readonly kind?: string }).kind === 'textFieldType',
+  );
+  return stepsOf({
+    ...item,
+    documentDateFieldId: item.documentDateFieldId,
+    stateFieldId:
+      stage?.fieldId ??
+      stage?.targetId ??
+      item.states.machineId.replace(':', ':derived_state_field.'),
+    voided: item.states.void,
+    undo: item.void?.operationId ?? null,
+    issue: item.issue?.operationId,
+    carryIn: item.carryIn,
+    ...(named && { nameFieldId: nameOf(entityId) }),
+  });
+}
+
+/** The same from the operations a release was pinned with. A release holds no
+ * word of ours for a step: they are read here, when somebody opens the page. */
+export function pinnedOpenItemStep(
+  operations: readonly PinnedOperation[],
+  entityId: string,
+  operationId: string,
+  isText: (fieldId: string) => boolean,
+): RowStep | undefined {
+  const of = (version: string) =>
+    operations.find(
+      ({ openItem, lifecycle }) =>
+        lifecycle === 'active' &&
+        openItem?.bindingVersion === version &&
+        openItem.item?.entityId === entityId,
+    );
+  const op = operations.find((one) => one.operationId === operationId);
+  const item = op?.openItem?.item;
+  if (op?.lifecycle !== 'active' || !item?.posting) return undefined;
+  const carry = of('openItem.carryIn/v1');
+  return stepsOf({
+    ...item,
+    documentDateFieldId: item.posting.documentDateFieldId,
+    voided: item.states.void,
+    undo: of('openItem.void/v1')?.operationId ?? null,
+    issue: (of('openItem.issue/v1') ?? of('openItem.issue/v2'))?.operationId,
+    carryIn: carry && {
+      operationId: carry.operationId,
+      legacyGrossFieldId: carry.openItem?.legacyGrossFieldId,
+    },
+    ...(isText(nameOf(entityId)) && { nameFieldId: nameOf(entityId) }),
+  }).find((step) => step.operationId === operationId);
+}
+export interface PinnedOperation {
+  readonly operationId: string;
+  readonly lifecycle: string;
+  readonly openItem?:
+    | {
+        readonly bindingVersion: string;
+        readonly item?: OpenItemTypeBinding | undefined;
+        readonly legacyGrossFieldId?: string | undefined;
+      }
+    | undefined;
+}
+
+function stepsOf(item: Facts): RowStep[] {
+  const { undo, nameFieldId } = item;
+  const named = nameFieldId !== undefined;
+  const payable = item.direction === 'payable';
+  const owed = payable ? 'what you owe suppliers' : 'what customers owe';
+  const gone = { fieldId: item.stateFieldId, values: [item.voided] };
   const written = [
     item.numberFieldId,
     item.subtotalFieldId,
     item.totalFieldId,
     item.appliedFieldId,
     item.balanceFieldId,
-    stateFieldId,
+    item.stateFieldId,
     ...(item.carryIn?.legacyGrossFieldId
       ? [item.carryIn.legacyGrossFieldId]
       : []),
@@ -72,14 +161,6 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
     item.documentDateFieldId,
     item.currencyFieldId,
   ];
-  const nameId = `${entityId.replace(':entity.', ':field.')}_name`;
-  const named = rows(def, 'fields').some(
-    (f) =>
-      active(f) &&
-      f.fieldId === nameId &&
-      target(f.entity) === entityId &&
-      (f.fieldType as { readonly kind?: string }).kind === 'textFieldType',
-  );
   const steps: RowStep[] = [];
   const CARRY = STEP_CATALOG.carryIn.onRow!;
   if (item.carryIn && item.side === 'debit')
@@ -104,13 +185,13 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
               fills: item.amountFieldId ? [item.amountFieldId] : [],
               keptIn: item.totalFieldId,
             }
-          : { fills: named ? [nameId] : [], keptIn: item.numberFieldId }),
+          : { fills: named ? [nameFieldId] : [], keptIn: item.numberFieldId }),
       })),
       constants: { mode: 'create' },
       needs,
       writes: [
         ...written,
-        ...(named ? [nameId] : []),
+        ...(named ? [nameFieldId] : []),
         ...(item.amountFieldId ? [item.amountFieldId] : []),
       ],
       // A supplier's number counts for that supplier; our own for everybody.
@@ -124,7 +205,7 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
   if (item.issue && item.amountFieldId && !item.lines && !item.carryIn)
     steps.push({
       kind: 'issueBill',
-      operationId: item.issue.operationId,
+      operationId: item.issue,
       label: STEP_CATALOG.issueBill.onRow!.label,
       posts: true,
       reviewed: true,

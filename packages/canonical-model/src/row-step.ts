@@ -1,5 +1,9 @@
 import { linkableMove } from './linked-step.js';
-import { openItemRowSteps } from './open-item-row-step.js';
+import {
+  openItemRowSteps,
+  pinnedOpenItemStep,
+  type PinnedOperation,
+} from './open-item-row-step.js';
 import { active, rows, target } from './record-fact.js';
 import { STEP_CATALOG, type StepKind } from './step-catalog.js';
 
@@ -54,6 +58,19 @@ export interface RowStep {
 export const ASKED = 'asked.';
 export const askedColumn = (name: string): string => `${ASKED}${name}`;
 
+const moveStep = (operationId: string, label: string): RowStep => ({
+  kind: 'move',
+  operationId,
+  label,
+  posts: false,
+  asks: [],
+  needs: [],
+  writes: [],
+  key: [],
+  undo: null,
+  says: `Each record then does “${label}”, in the same step, under the right of the person who confirms.`,
+});
+
 /** Moves out of the first stage. One that needs an approval, or posts, is not
  * offered: no figures of it stand on a page of rows. */
 function moveRowSteps(def: unknown, entityId: string): RowStep[] {
@@ -78,20 +95,7 @@ function moveRowSteps(def: unknown, entityId: string): RowStep[] {
       !move.problem &&
       !move.needsApproval &&
       target(transition?.fromState) === first
-      ? [
-          {
-            kind: 'move' as const,
-            operationId: String(op.operationId),
-            label: String(op.label),
-            posts: false,
-            asks: [],
-            needs: [],
-            writes: [],
-            key: [],
-            undo: null,
-            says: `Each record then does “${String(op.label)}”, in the same step, under the right of the person who confirms.`,
-          },
-        ]
+      ? [moveStep(String(op.operationId), String(op.label))]
       : [];
   });
 }
@@ -110,3 +114,30 @@ export const rowStepOf = (
   operationId: string,
 ): RowStep | undefined =>
   rowStepsOf(def, entityId).find((one) => one.operationId === operationId);
+
+/**
+ * The same of a pinned release, whose bytes name the operation and nothing of
+ * the catalogue: what an entry asks and says is of today, so a word or an ask
+ * of ours that changes never changes a release a company has.
+ */
+export function pinnedRowStep(
+  operations: readonly (PinnedOperation & {
+    readonly label?: string | undefined;
+    readonly effect: {
+      readonly kind: string;
+      readonly entity?: { readonly targetId: string } | undefined;
+    };
+  })[],
+  entityId: string,
+  operationId: string,
+  isText: (fieldId: string) => boolean,
+): RowStep | undefined {
+  const op = operations.find((one) => one.operationId === operationId);
+  if (op?.lifecycle !== 'active') return undefined;
+  if (op.openItem)
+    return pinnedOpenItemStep(operations, entityId, operationId, isText);
+  return op.effect.kind === 'transitionStateEffect' &&
+    op.effect.entity?.targetId === entityId
+    ? moveStep(operationId, op.label ?? STEP_CATALOG.move.onRow!.label)
+    : undefined;
+}

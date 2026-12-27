@@ -97,7 +97,8 @@ const HISTORY: Answers = {
     booking_class_membership_changes booking_history booking_use_revisions
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
-    credit_limit_starts file_import_records file_import_returns file_imports
+    credit_limit_starts file_import_changes file_import_records
+    file_import_returns file_imports
     ledger_journal_repeat_drafts ledger_journal_repeats
     ledger_journal_repeat_runs
     line_fill_claims linked_step_runs record_creation_occurrences

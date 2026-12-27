@@ -2,10 +2,11 @@ import type { CustomField, SingleCustomizationPatch } from '../patch.js';
 import { applyDeclareOpenItemCarryIn } from '../open-item-role.js';
 import { relationLabels } from '../relation-labels.js';
 import {
-  askedColumn,
-  rowStepsOf,
-} from '../../../canonical-model/src/row-step.js';
-import { applyFileImport } from './declare-file-import.js';
+  NEW_DUE_DATE,
+  openBillsPage,
+  type WrittenPage,
+} from '../rows-pages.js';
+import { addPage } from './declare-file-import.js';
 import {
   type Json,
   type Outcome,
@@ -24,6 +25,8 @@ export interface OpeningBillsOffer {
   readonly label: string;
   /** Its date fields one of which may be its due date; none when it has one. */
   readonly dates: readonly { readonly value: string; readonly label: string }[];
+  /** The page for rows a new change writes beside it. */
+  readonly page: WrittenPage | null;
 }
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: Row, key: string) => (def[key] ?? []) as readonly Row[];
@@ -123,6 +126,7 @@ export const openingBillsOffers = (def: Row): OpeningBillsOffer[] =>
         value: String(f.fieldId),
         label: String(f.label),
       })),
+      page: openBillsPage(def, String(item.entityId)),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
 
@@ -160,9 +164,12 @@ export function applyOpeningBills(
   const chosen = patch.dueDateField === 'new' ? undefined : patch.dueDateField;
   if (!bill || bill.side !== 'debit' || bill.dueDateFieldId !== undefined)
     return chosen === undefined || chosen === bill?.dueDateFieldId
-      ? patch.page
-        ? rowsPage(authored, patch.entity)
-        : null
+      ? keepPage(
+          authored,
+          patch.entity,
+          patch.writes,
+          bill?.dueDateFieldId as string | undefined,
+        )
       : fail(`${labelOf(authored, patch.entity)} has its due date already.`);
   if (
     chosen !== undefined &&
@@ -189,39 +196,30 @@ export function applyOpeningBills(
   authored.openItems = list(authored, 'openItems').map((entry) =>
     entry.entityId === patch.entity ? { ...entry, dueDateFieldId } : entry,
   );
-  return patch.page ? rowsPage(authored, patch.entity) : null;
+  return keepPage(authored, patch.entity, patch.writes, String(dueDateFieldId));
 }
 
-/** The page people bring old bills in with: an entry of “Records from a file”
- * like one a company makes itself, to rename, change or take off there. */
-function rowsPage(authored: Json, entity: string): Outcome | null {
-  const item = list(authored, 'openItems').find(
-    (one) => one.entityId === entity,
-  )!;
-  const step = rowStepsOf(authored, entity).find(
-    ({ kind }) => kind === 'carryIn',
-  );
-  const due = item.dueDateFieldId as string | undefined;
-  return step
-    ? applyFileImport(authored, {
-        kind: 'declareFileImport',
-        entity,
-        take: true,
-        title: 'Open bills at the start day',
-        buttonText: 'Bring in',
-        columns: [
-          String(item.counterpartyRelationId),
-          askedColumn('number'),
-          String(item.documentDateFieldId),
-          ...(due ? [due] : []),
-          askedColumn('outstanding'),
-        ],
-        names: `${String(list(authored, 'fields').find((f) => f.fieldId === item.documentDateFieldId)?.label)} = Date`,
-        totals: [askedColumn('outstanding')],
-        same: [...step.key],
-        step: step.operationId,
-      })
-    : null;
+/** The page the change holds, copied: only the due date it adds gets its ID. */
+function keepPage(
+  authored: Json,
+  entityId: string,
+  page: WrittenPage | undefined,
+  dueDate: string | undefined,
+): null {
+  if (page)
+    addPage(authored, entityId, {
+      ...page,
+      ...(page.columns && {
+        columns: page.columns.flatMap((one) =>
+          one.column !== NEW_DUE_DATE
+            ? [one]
+            : dueDate
+              ? [{ ...one, column: dueDate }]
+              : [],
+        ),
+      }),
+    });
+  return null;
 }
 const DUE_DATE = 'Due date';
 

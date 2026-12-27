@@ -220,6 +220,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
       ('declareDocumentGeneration','$.**.kind ? (@ == "rules")'),
       -- IMPORT-BOOKS-1: a step on every record of a list, which may post.
-      ('declareFileImport','$.**.step')
+      ('declareFileImport','$.**.step'),
+      ('declareBudget','$.**.step'),
+      ('declareOpenItemCarryIn','$.**.step')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

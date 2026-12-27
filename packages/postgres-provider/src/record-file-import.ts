@@ -47,7 +47,6 @@ import {
 import {
   fileImportOf,
   importIdOf,
-  type BoundFileImport,
 } from '../../canonical-model/src/file-import.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import {
@@ -124,6 +123,7 @@ import {
 } from './row-matches.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { servedFileImport, type ServedFileImport } from './file-import-part.js';
 import { fileImportReturns } from './file-import-return.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -154,7 +154,7 @@ interface Target {
   readonly readBackQueryId: string;
   readonly owned: boolean;
   readonly provisional: readonly (readonly string[])[];
-  readonly part: BoundFileImport;
+  readonly part: ServedFileImport;
   /** What the create writes, joined to the form's labels. */
   readonly fields: readonly (ImportField & {
     /** Null: a link, resolved by name and given to the create beside it. */
@@ -237,10 +237,13 @@ export function recordFileImport(
     view: RequestRuntimeView,
     input: Omit<FileImportTarget, 'company'>,
   ) {
-    const part = fileImportOf(
-      view.projections.surface.payload,
-      input.entityId,
-      input.page,
+    const part = servedFileImport(
+      view,
+      fileImportOf(
+        view.projections.surface.payload,
+        input.entityId,
+        input.page,
+      ),
     );
     if (!part) return null;
     const creates = parsePinnedOperationCatalog(
@@ -436,7 +439,7 @@ export function recordFileImport(
   async function editing(
     view: RequestRuntimeView,
     input: FileImportTarget,
-    part: BoundFileImport,
+    part: ServedFileImport,
     owner: string | null,
   ): Promise<Pick<Target, 'edit'>> {
     if (part.same?.then !== 'replace') return {};
@@ -1726,6 +1729,21 @@ export function recordFileImport(
         there.add(one.row);
       }
     const { state } = checked;
+    // One form pressed twice at one moment: the other press brought them in, so
+    // nothing stopped. That is said only because all of them were just read.
+    if (stopped && !wrote.length && there.size === checked.planned!.length)
+      return {
+        ...companyOf(t),
+        stage: 'done',
+        before: true,
+        added: 0,
+        already: state.already.length + there.size,
+        leftOut: state.leftOut,
+        refused: seated(csv, state).refused,
+        ...refusedFile(csv, file, state.refused),
+        totals: [],
+        ...(await saysNow(view, t)),
+      };
     const sums = csv.plan!.amounts.map(({ fieldId, rows }) => {
       const field = t.fields.find((f) => f.fieldId === fieldId)!;
       const sum = (is: boolean) =>
@@ -2296,7 +2314,7 @@ function startOf(t: Target): FileImportStart {
   };
 }
 
-const rowsAtOnce = (part: BoundFileImport): number =>
+const rowsAtOnce = (part: ServedFileImport): number =>
   part.step
     ? FILE_IMPORT_LIMITS.stepRecords
     : part.same
@@ -2363,7 +2381,7 @@ const limitsOf = (csv: FileRead) => ({
 /** Headings a company did not name, where the list has exactly its columns:
  * each is offered the field of its place, for the person to read and change. */
 function byPlace(
-  part: BoundFileImport,
+  part: ServedFileImport,
   proposals: ColumnProposal[],
 ): ColumnProposal[] {
   const { columns } = part;

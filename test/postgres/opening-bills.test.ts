@@ -199,6 +199,44 @@ test(
             },
           );
 
+          await t.test('one form pressed twice at one moment', async () => {
+            const form = await w.read(INVOICE, [
+              ['Aspen', 'INV-93', '2026-01-02', '', '25.00'],
+              ['Aspen', 'INV-94', '2026-01-02', '', '35.00'],
+            ]);
+            const before = (await w.net())['1100']!;
+            const answers = await Promise.all([
+              w.confirm(INVOICE, form),
+              w.confirm(INVOICE, form),
+            ]);
+            const said = answers.map((a) => a.text.slice(0, 500)).join('\n');
+            assert.equal((await w.net())['1100'], before + 6000, said);
+            // Whoever comes second is never told that nothing went in.
+            for (const { text } of answers) {
+              assert.match(text, /Added 2 records|Already added|in already/u);
+              assert.doesNotMatch(
+                text,
+                /nothing was added|Nothing has been/u,
+                said,
+              );
+            }
+            for (const number of ['INV-93', 'INV-94']) {
+              const { rows } = await pool.query<{ recordId: string }>(
+                'SELECT record_id AS "recordId" FROM platform.open_item_carry_ins WHERE legacy_number=$1',
+                [number],
+              );
+              assert.equal(rows.length, 1, number);
+              await w.world.invoke(`${INVOICE}_action_void`, {
+                recordId: rows[0]!.recordId,
+                expectedRevision: (
+                  await w.world.read(INVOICE, rows[0]!.recordId)
+                ).revision,
+                arguments: {},
+              } as never);
+            }
+            assert.equal((await w.net())['1100'], before);
+          });
+
           await t.test('nothing is booked that nobody read', async () => {
             const page = await w.read(INVOICE, [
               ['Aspen', 'INV-91', '2026-01-02', '', '10.00'],

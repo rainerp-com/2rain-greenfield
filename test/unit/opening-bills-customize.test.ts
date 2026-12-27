@@ -14,6 +14,7 @@ import {
 } from '../../packages/customization/src/apply/opening-bills.js';
 import { openingBillsKind } from '../../packages/customization/src/change-kinds/index.js';
 import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { asDrafted } from '../helpers/as-drafted.js';
 import { BILL, INVOICE, MOVE_IN_STEPS } from '../helpers/move-in-design.js';
 import {
   composeSteps,
@@ -145,7 +146,7 @@ test('a recorded change that says nothing of a due date is applied as before', (
 });
 
 test('it writes its page as saved design, which the company then changes', () => {
-  const once = applied(plain, { ...added(BILL), page: 'yes' });
+  const once = applied(plain, asDrafted(plain, recorded(BILL)));
   const [page, ...more] = once.fileImports as Row[];
   assert.deepEqual(more, []);
   assert.deepEqual(page, {
@@ -154,10 +155,10 @@ test('it writes its page as saved design, which the company then changes', () =>
     button: 'Bring in',
     columns: [
       { column: `northstar.app:relation.${BILL}_supplier` },
-      { column: 'asked.number' },
+      { column: 'asked.number', label: 'Number' },
       { column: field(`${BILL}_document_date`), label: 'Date' },
       { column: field(`${BILL}_due_date`) },
-      { column: 'asked.outstanding' },
+      { column: 'asked.outstanding', label: 'Amount left' },
     ],
     totals: [{ column: 'asked.outstanding' }],
     same: {
@@ -226,6 +227,6 @@ test('the form and the drafter propose the same change', () => {
   assert.deepEqual(input, recorded(INVOICE));
   assert.deepEqual(
     customization.changeKindMembers(openingBillsKind, input, targets),
-    [{ ...added(INVOICE), page: 'yes' }],
+    [asDrafted(plain, recorded(INVOICE))],
   );
 });

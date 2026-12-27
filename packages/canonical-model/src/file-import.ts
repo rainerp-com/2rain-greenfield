@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { canShowChanges } from './change-history.js';
 import { active, rows, target, type Json } from './record-fact.js';
 import { recordReadQuery } from './record-read-query.js';
-import { rowStepOf, type RowStep } from './row-step.js';
+import { ASKED, rowStepOf, type RowStep } from './row-step.js';
 
 /**
  * IMPORT-FILE-1: the record types whose list takes a file of records. A type
@@ -73,43 +73,48 @@ const words = (most: number) =>
     .min(1)
     .max(most)
     .refine((text) => text.trim() === text, 'no spaces at the ends');
+/** What a company says of one page, without whose it is: the bytes a change
+ * that brings a page of its own holds, written when it was drafted. */
+export const fileImportDesignShape = (id: z.ZodType<string>) => ({
+  title: words(FILE_IMPORT_WORDS.title).optional(),
+  button: words(FILE_IMPORT_WORDS.button).optional(),
+  columns: z
+    .array(
+      z.strictObject({
+        column: columnId,
+        label: words(80).optional(),
+        month: z.literal(true).optional(),
+      }),
+    )
+    .min(1)
+    .max(40)
+    .optional(),
+  across: columnId.optional(),
+  totals: z
+    .array(
+      z.strictObject({
+        column: columnId,
+        must: z.literal(true).optional(),
+      }),
+    )
+    .min(1)
+    .max(4)
+    .optional(),
+  same: z
+    .strictObject({
+      columns: z.array(columnId).min(1).max(4),
+      then: z.enum(['refuse', 'replace']),
+    })
+    .optional(),
+  step: z.strictObject({ operationId: id }).optional(),
+});
 export const fileImportSchemas = (id: z.ZodType<string>) => ({
   fileImports: z
     .array(
       z.strictObject({
         entityId: id,
         id: id.optional(),
-        title: words(FILE_IMPORT_WORDS.title).optional(),
-        button: words(FILE_IMPORT_WORDS.button).optional(),
-        columns: z
-          .array(
-            z.strictObject({
-              column: columnId,
-              label: words(80).optional(),
-              month: z.literal(true).optional(),
-            }),
-          )
-          .min(1)
-          .max(40)
-          .optional(),
-        across: columnId.optional(),
-        totals: z
-          .array(
-            z.strictObject({
-              column: columnId,
-              must: z.literal(true).optional(),
-            }),
-          )
-          .min(1)
-          .max(4)
-          .optional(),
-        same: z
-          .strictObject({
-            columns: z.array(columnId).min(1).max(4),
-            then: z.enum(['refuse', 'replace']),
-          })
-          .optional(),
-        step: z.strictObject({ operationId: id }).optional(),
+        ...fileImportDesignShape(id),
       }),
     )
     .min(1)
@@ -340,22 +345,62 @@ export function refusalIn(
   return null;
 }
 
-/** What does not hold together, in words, or null. */
+/** What does not hold together, in words, or null. A new change is asked this
+ * when it is drafted (`only`: the types it names). */
 export function fileImportProblem(
+  def: unknown,
+  only?: ReadonlySet<string>,
+): { readonly entityId: string; readonly message: string } | null {
+  const designs = typeDesigns(def);
+  for (const one of fileImportDeclarations(def)) {
+    if (only && !only.has(one.entityId)) continue;
+    const message = entryProblem(designs(one.entityId), one);
+    if (message) return { entityId: one.entityId, message };
+  }
+  return null;
+}
+/** What stops a release. A page with a step does not: what its entry of the
+ * catalogue asks may change after the company published it, and then the page is
+ * idle, never the company's next change (`pinnedRowStep`, `stepStands`). */
+export function fileImportStops(
   def: unknown,
 ): { readonly entityId: string; readonly message: string } | null {
   const designs = typeDesigns(def);
   for (const one of fileImportDeclarations(def)) {
-    const { entityId } = one;
-    const design = designs(entityId);
-    const step = stepOf(design, one);
-    const why = refusalIn(design, entityId, step);
-    const problem = why
-      ? `This list cannot take a file of records, because ${why}.`
-      : designProblemIn(design, one);
-    if (problem) return { entityId, message: problem };
+    const message =
+      one.step === undefined && entryProblem(designs(one.entityId), one);
+    if (message) return { entityId: one.entityId, message };
   }
   return null;
+}
+function entryProblem(design: Json, one: FileImportDeclaration): string | null {
+  const why = refusalIn(design, one.entityId, stepOf(design, one));
+  return why
+    ? `This list cannot take a file of records, because ${why}.`
+    : designProblemIn(design, one);
+}
+/** Why a page of the design does nothing now, or null. */
+export const pageIdle = (
+  design: Json,
+  one: FileImportDeclaration,
+): string | null => (one.step ? entryProblem(design, one) : null);
+
+/** Whether a page still says all its step needs: each ask has its column, and
+ * a row that posts is known again by the step's own key. */
+export function stepStands(page: FileImportDesign, step: RowStep): boolean {
+  const columns = page.columns?.map(({ column }) => column);
+  return (
+    (page.columns ?? []).every(
+      ({ column }) =>
+        !column.startsWith(ASKED) ||
+        step.asks.some((ask) => ask.column === column),
+    ) &&
+    step.asks.every((ask) => !columns || columns.includes(ask.column)) &&
+    (!step.posts ||
+      (page.same !== undefined &&
+        page.same.then === 'refuse' &&
+        step.key.every((column) => page.same!.columns.includes(column))))
+  );
 }
 
 const stepOf = (def: Json, one: FileImportDeclaration) =>
@@ -606,20 +651,17 @@ export interface FileImportCompanion {
     readonly label: string;
   }[];
 }
-/** One column as the page shows it, in the company's order and words. */
+/** One column as the page shows it, in the company's order and words. One the
+ * step asks for has no word here unless the company or its change wrote it. */
 export interface BoundFileImportColumn {
   readonly column: string;
-  readonly label: string;
+  readonly label?: string | undefined;
   readonly month?: true;
 }
-export interface BoundFileImport extends Omit<
-  FileImportDesign,
-  'columns' | 'step'
-> {
+export interface BoundFileImport extends Omit<FileImportDesign, 'columns'> {
   readonly entityId: string;
   readonly id?: string | undefined;
   readonly columns?: readonly BoundFileImportColumn[];
-  readonly step?: RowStep;
   /** The type's own read right: who may see where a record came from. */
   readonly permissionId: string;
   readonly companion?: FileImportCompanion;
@@ -664,11 +706,10 @@ const bindWith = (
   def: unknown,
 ): readonly BoundFileImport[] =>
   fileImportDeclarations(def).map((one) => {
-    const { entityId, columns, step: chosen, ...design } = one;
+    const { entityId, columns, ...design } = one;
     const own = designs(entityId);
-    const step = chosen && stepOf(own, one);
     const labels = new Map(
-      columnsIn(own, entityId, step).map((c) => [c.column, c.label]),
+      columnsIn(own, entityId).map((c) => [c.column, c.label]),
     );
     const read = recordReadQuery(
       { operations: rows(own, 'operations'), queries: rows(own, 'queries') },
@@ -681,13 +722,15 @@ const bindWith = (
       ...(companion && { companion }),
       ...design,
       ...(columns && {
-        columns: columns.map(({ column, label, month }) => ({
-          column,
-          label: label ?? labels.get(column)!,
-          ...(month && { month }),
-        })),
+        columns: columns.map(({ column, label, month }) => {
+          const name = label ?? labels.get(column);
+          return {
+            column,
+            ...(name !== undefined && { label: name }),
+            ...(month && { month }),
+          };
+        }),
       }),
-      ...(step && { step }),
     };
   });
 

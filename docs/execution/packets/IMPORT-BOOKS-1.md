@@ -42,13 +42,15 @@ Doors: `/?importFile` (more words, `importPage`), `record_file_import` stated ag
 ## Where it meets others
 - **TICK-ACT-1** (point 12, one runner): its runner takes records that exist, with their revision. Here a row makes its record in the transaction of its step, so the loop over rows (`writeRows`, 40 lines) stands in the import and calls the one engine half. If TICK-ACT-1 opens its loop for a record that is made on the way, it can take this over. If both register `issueBill` or `move`, `stepEngines` throws at start: keep one.
 - **SCREENS-UPGRADE-1** (PR 379): `ledger-styles.ts` (one rule for the width of a file input), the link above a list in `component-registry.ts`, and the Customize form (`customize-screen.ts`: starting values).
-- **BUTTON-ACTS-1**: its contract commit leaves red here what its branch repairs or has to: the controls on 0372 (now 0378), five controls on deleted pages, `step-button.ts` in the seam test, its language-coverage decision, the button inventory of `learn-tour`, reader 272 in `line-host`.
+- **BUTTON-ACTS-1**: its contract commit leaves red here what its later pushes repair: the controls on 0372, five controls on its deleted pages, `step-button.ts` in the seam test, its language-coverage decision, the button inventory of `learn-tour`, reader 272 in `line-host`, `give-numbers.ts` in `g16-linked-reads-s2`. 0379 states `staff_member_closed_part` again (0378 and one row, `declareFileImport` with `step`): the join keeps every row, and controls on that function name the last migration.
+- The page pictures of `section-blocks-s1` changed by the name of the stylesheet and by two script lines of BUTTON-ACTS-1 (the commit that says "nothing else" is wrong in that).
 
 ## Red on the base too
-`file-import-changed` (link changed later), `customization-two-stage-draft` (16,596 B against 16,384), `line-host` (order of rungs), `learn-tour` (draft buttons 5, not 4).
+`file-import-changed` (link changed later), `customization-two-stage-draft` (16,596 B against 16,384), `line-host` (order of rungs), `learn-tour` (draft buttons 5, not 4), `link-start` (`declareClockStart` not ruled on).
 
 ## Controls, gates
-CONTROLS_AND_GATES
+Controls, run red and restored: `IMPORT-BOOKS-1` 9 (other company, right to edit, changed since, two fit, key is there, heading or row, posts by key, stops at a refusal, right to undo); moved to the block, `MOVE-IN-1` 4, `BUDGET-CHARTS-1` 1, `IMPORT-FILE-1` 1. Two of older packets went with their code: `mi1-bill-heading-guess` (now `ib-heading-dates`) and `paste-count-near-the-limit` (the block has one limit for all rows).
+Typecheck, eslint, prettier, `regen-shared --check`, compiler, compile time, database picture: green. PostgreSQL: `opening-bills` 19, `import-rows` 1, `import-rows-edges` 6, `import-rows-clicks` 5, `move-in-clicks`, `file-import` 10, `file-import-rights` 9, `file-import-clicks`, `company-budget-clicks`, `company-budget-limits` 8, `batch-271-opening`, `batch-272-opening` 3, `customer-terms-supplier`, `staff-file-import`, `staff-open-kinds`, `open-item-carry-in-customize`: green. Architecture, unit and integration were run part by part; what is red is named above, or needs a real docker (container guards and leases). NOT run: the full PostgreSQL suite, the browser and performance suites (ruling: no full run).
 
 ## Test it yourself
 Customize, "Records from a file", a type of yours, "its list takes a file of records": give the page a name, choose the columns, tick a total and what makes two rows the same. Open the list, press the link, paste rows from a spreadsheet, type a wrong total: nothing can be saved. Type the right one and save. Paste the same rows again: nothing to add.

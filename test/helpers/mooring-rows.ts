@@ -5,8 +5,14 @@
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { Actor } from './change-history-world.js';
-import { NS } from './change-history-fixture.js';
-import { said, shopRelease, type ShopWorld } from './file-import-world.js';
+import { asDrafted } from './as-drafted.js';
+import { authoredWith, NS } from './change-history-fixture.js';
+import {
+  said,
+  shopRelease,
+  shopTypes,
+  type ShopWorld,
+} from './file-import-world.js';
 
 export const MOORING = `${NS}:entity.custom_mooring`;
 export const field = (name: string) => `${NS}:field.custom_mooring_${name}`;
@@ -25,25 +31,26 @@ const design = {
   same: [field('berth'), field('month')],
   ifSame: 'replace',
 };
+const mooringType = {
+  kind: 'addRecordType',
+  label: 'Mooring',
+  companyOwnership: 'entityOwned',
+  fields: [
+    { label: 'Berth', type: 'text', required: true },
+    { label: 'Month', type: 'date', required: true },
+    {
+      label: 'Fee',
+      type: 'money',
+      currency: { kind: 'fixed', code: 'CAD' },
+      required: true,
+    },
+    { label: 'Remark', type: 'text' },
+  ],
+};
 export const harbour = () =>
   shopRelease([
-    {
-      kind: 'addRecordType',
-      label: 'Mooring',
-      companyOwnership: 'entityOwned',
-      fields: [
-        { label: 'Berth', type: 'text', required: true },
-        { label: 'Month', type: 'date', required: true },
-        {
-          label: 'Fee',
-          type: 'money',
-          currency: { kind: 'fixed', code: 'CAD' },
-          required: true,
-        },
-        { label: 'Remark', type: 'text' },
-      ],
-    },
-    design,
+    mooringType,
+    asDrafted(authoredWith([...shopTypes(), mooringType]), design),
   ]);
 const CAD = { [`currency:${field('fee')}`]: 'CAD' };
 export const rowsOf = (w: ShopWorld) => {

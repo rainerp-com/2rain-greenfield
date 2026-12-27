@@ -11,7 +11,7 @@ import test from 'node:test';
 import {
   budgetRelease,
   budgetType,
-  isBudget,
+  newBudget,
 } from '../helpers/company-budget-fixture.js';
 import { withBudgetWorld } from '../helpers/company-budget-world.js';
 import { manyRows, tableOf } from '../helpers/many-rows.js';
@@ -191,6 +191,6 @@ test('a budget at its limits', { timeout: 900_000 }, async (t) => {
         },
       );
     },
-    budgetRelease([optional, { ...isBudget, page: 'yes' }]),
+    budgetRelease([optional, newBudget]),
   );
 });

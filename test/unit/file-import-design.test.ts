@@ -20,6 +20,8 @@ import {
   fileImportOffers,
   fileImportSentences,
 } from '../../packages/customization/src/change-kinds/declare-file-import.js';
+import { fileImportDraftProblem } from '../../packages/customization/src/apply/declare-file-import.js';
+import { asDrafted } from '../helpers/as-drafted.js';
 import {
   applyChain,
   authoredWith,
@@ -48,12 +50,13 @@ const clinic = (): Json[] => [
     ],
   },
 ];
-const takes = (more: Json = {}): Json => ({
-  kind: 'declareFileImport',
-  entity: VACCINATION,
-  take: true,
-  ...more,
-});
+const takes = (more: Json = {}): Json =>
+  asDrafted(authoredWith(clinic()), {
+    kind: 'declareFileImport',
+    entity: VACCINATION,
+    take: true,
+    ...more,
+  });
 const whole = {
   title: 'Paste the plan',
   buttonText: 'Save the plan',
@@ -67,7 +70,16 @@ const whole = {
   ifSame: 'replace',
 };
 const refused = (more: Json) => {
-  const outcome = applyChain([...clinic(), takes(more)]);
+  let change: Json;
+  try {
+    change = takes(more);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  const outcome = applyChain([...clinic(), change]);
+  // One with a step is judged where it is drafted, never where it is applied.
+  if (outcome.status === 'applied')
+    return fileImportDraftProblem(outcome.authored as Json, [change as never])!;
   assert.equal(outcome.status, 'refused', JSON.stringify(more));
   return (outcome as { message: string }).message;
 };
@@ -160,7 +172,10 @@ test('what does not hold together is refused in words', () => {
   assert.match(but({ totals: [field('animal')] }), /column of numbers/u);
   assert.match(but({ totals: [] }), /has to be typed/u);
   assert.match(but({ same: [field('remark')] }), /none/u);
-  assert.match(but({ step: `${NS}:operation.other` }), /Choose a step/u);
+  assert.match(
+    but({ step: `${NS}:operation.other` }),
+    /Choose a step|not offered/u,
+  );
   assert.match(
     refused({ columns: [`${NS}:field.party_name`] }),
     /not a field or a link/u,

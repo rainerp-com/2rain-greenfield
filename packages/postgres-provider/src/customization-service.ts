@@ -108,6 +108,7 @@ import {
   storageElements,
   type customizationTargets,
   engineButtonProblem,
+  fileImportDraftProblem,
   readOffers,
   draftPatchFromRequest,
   AUTHORING_RULES,
@@ -3848,6 +3849,18 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
         message: useIssues.join(' '),
+      };
+    // IMPORT-BOOKS-1: applying never judges a page of rows by its step, so that
+    // no later entry of the catalogue stops a company; a new one is judged here.
+    const pageOfRows = fileImportDraftProblem(
+      normalized as unknown as Record<string, unknown>,
+      provisional.kind === 'changeSet' ? provisional.patches : [provisional],
+    );
+    if (pageOfRows !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
+        message: pageOfRows,
       };
     // BATCH-250A fix (review F1, ruling): a role written by this change, and
     // only by this change, must also view what it may change. Roles recorded

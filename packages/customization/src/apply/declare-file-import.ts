@@ -1,14 +1,13 @@
 import {
-  columnsIn,
   designProblemIn,
   fileImportDeclarations,
+  fileImportProblem,
   importIdOf,
   refusalIn,
   typeDesigns,
   type FileImportDeclaration,
   type FileImportDesign,
 } from '../../../canonical-model/src/file-import.js';
-import { rowStepOf } from '../../../canonical-model/src/row-step.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -22,47 +21,15 @@ import {
 
 type Patch = Extract<SingleCustomizationPatch, { kind: 'declareFileImport' }>;
 
-/** “Amount left = Balance”: the names a company gives its columns, a line for
- * each. A line that names no column, or none twice, is said back. */
-function namesOf(
-  patch: Patch,
-  labels: ReadonlyMap<string, string>,
-): ReadonlyMap<string, string> | string {
-  const names = new Map<string, string>();
-  for (const line of (patch.names ?? '').split('\n')) {
-    if (!line.trim()) continue;
-    const at = line.indexOf('=');
-    const [from, to] = [line.slice(0, at), line.slice(at + 1)].map((part) =>
-      part.trim().replace(/\s+/gu, ' '),
-    ) as [string, string];
-    const same = (patch.columns ?? []).filter(
-      (column) => labels.get(column)?.toLowerCase() === from.toLowerCase(),
-    );
-    if (at < 1 || !to || same.length !== 1)
-      return `The line “${line.trim()}” names no column. Write the column, “=” and its new name, for example “Amount left = Balance”.`;
-    if (to.length > 80 || names.has(same[0]!))
-      return `The name of “${from}” stands there twice or is longer than 80 characters.`;
-    names.set(same[0]!, to);
-  }
-  return names;
-}
-
-/** What the member says of the rows, as the design keeps it. */
-function designOf(authored: Json, patch: Patch): FileImportDesign | string {
-  const step = patch.step && rowStepOf(authored, patch.entity, patch.step);
-  if (patch.step && !step)
-    return 'Choose a step this record type offers for a new record.';
-  const labels = new Map(
-    columnsIn(authored, patch.entity, step || undefined).map((c) => [
-      c.column,
-      c.label,
-    ]),
+/** What the member says of the rows, as the design keeps it: copied, never
+ * looked up. Its names were read against the columns when it was drafted. */
+function designOf(patch: Patch): FileImportDesign | string {
+  const names = new Map(
+    patch.labels?.map(({ column, label }) => [column, label]),
   );
-  const names = namesOf(patch, labels);
-  if (typeof names === 'string') return names;
   const months = new Set(patch.months);
-  if ([...months].some((column) => !patch.columns?.includes(column)))
-    return 'A date that stands for its month is one of the named columns.';
+  if ([...months, ...names.keys()].some((c) => !patch.columns?.includes(c)))
+    return 'A date that stands for its month is one of the named columns, and so is a column with a name of its own.';
   if (patch.mustTotal && !patch.totals?.length)
     return 'Choose the column whose total has to be typed.';
   if (patch.ifSame && !patch.same?.length)
@@ -87,8 +54,19 @@ function designOf(authored: Json, patch: Patch): FileImportDesign | string {
     ...(patch.same?.length && {
       same: { columns: patch.same, then: patch.ifSame ?? 'refuse' },
     }),
-    ...(step && { step: { operationId: step.operationId } }),
+    ...(patch.step && { step: { operationId: patch.step } }),
   };
+}
+
+/** A page another change holds, whole, for a type that has none yet. */
+export function addPage(
+  authored: Json,
+  entityId: string,
+  page: FileImportDesign,
+): void {
+  const all = fileImportDeclarations(authored);
+  if (!all.some((one) => one.entityId === entityId))
+    keep(authored, [...all, { entityId, ...page }]);
 }
 
 /** One entry in `fileImports`, added or taken off. No permission, action, field
@@ -127,14 +105,15 @@ export function applyFileImport(authored: Json, patch: Patch): Outcome | null {
     );
   }
   const parts = typeDesigns(authored)(patch.entity);
-  const step =
-    (patch.step && rowStepOf(parts, patch.entity, patch.step)) || undefined;
-  const why = refusalIn(parts, patch.entity, step);
+  // What a step of the catalogue asks may change after this was published. So
+  // applying never judges a page by its step: a new one is judged when it is
+  // drafted (`fileImportDraftProblem`), and one that no longer fits is idle.
+  const why = patch.step ? null : refusalIn(parts, patch.entity);
   if (why)
     return refuse(
       `The list of “${type}” cannot take a file of records, because ${why}.`,
     );
-  const design = designOf(parts, patch);
+  const design = designOf(patch);
   if (typeof design === 'string') return refuse(design);
   if (!named && own.length && !design.title)
     return refuse(
@@ -157,12 +136,32 @@ export function applyFileImport(authored: Json, patch: Patch): Outcome | null {
     return refuse('Two pages of one list need two names.');
   if (named && JSON.stringify(named) === JSON.stringify(next))
     return refuse(`This page of “${type}” says all of that already.`);
-  const problem = designProblemIn(parts, next);
+  const problem = patch.step ? null : designProblemIn(parts, next);
   if (problem) return refuse(problem);
   return keep(
     authored,
     named ? all.map((one) => (one === named ? next : one)) : [...all, next],
   );
+}
+/** Why the pages a new change writes cannot be published, asked once it was
+ * applied to the live design, or null. */
+export function fileImportDraftProblem(
+  authored: Readonly<Record<string, unknown>>,
+  members: readonly SingleCustomizationPatch[],
+): string | null {
+  const types = new Set(
+    members.flatMap((one) =>
+      (one.kind === 'declareFileImport' && one.take) ||
+      ((one.kind === 'declareOpenItemCarryIn' ||
+        one.kind === 'declareBudget') &&
+        one.writes)
+        ? [one.entity]
+        : [],
+    ),
+  );
+  return types.size
+    ? (fileImportProblem(authored, types)?.message ?? null)
+    : null;
 }
 function keep(authored: Json, all: readonly FileImportDeclaration[]): null {
   if (all.length) authored.fileImports = all;

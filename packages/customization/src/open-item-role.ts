@@ -8,6 +8,7 @@ import {
   OPEN_ITEM_VOID_CAPABILITY,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { WrittenPage } from './rows-pages.js';
 
 /**
  * OPEN-ITEM-1 slice 3: two Customize members that give a tenant-built record
@@ -130,9 +131,9 @@ export const DeclareOpenItemApplicationSchema = z.strictObject({
  */
 export const DeclareOpenItemCarryInSchema = z.strictObject({
   kind: z.literal('declareOpenItemCarryIn'),
-  /** IMPORT-BOOKS-1: its list also gets a page for rows, as saved design. A
-   * member from before says nothing of it and writes what it wrote then. */
-  page: z.literal('yes').optional(),
+  /** IMPORT-BOOKS-1: the page for rows its list also gets, whole, as it was
+   * written when this was drafted. A member from before has none. */
+  writes: WrittenPage.optional(),
   /** A tenant record type already declared an open item. */
   entity: id,
   /** An optional money field of the type for the original gross. */

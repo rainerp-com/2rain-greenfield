@@ -21,6 +21,7 @@ import {
   budgetField,
   budgetType,
   isBudget,
+  newBudget,
   noBudget,
 } from '../helpers/company-budget-fixture.js';
 
@@ -48,10 +49,7 @@ test('declareBudget names the budget and changes nothing else', () => {
 });
 
 test('a new budget writes the page of its rows as saved design', () => {
-  const { fileImports } = authoredWith([
-    budgetType(),
-    { ...isBudget, page: 'yes' },
-  ]);
+  const { fileImports } = authoredWith([budgetType(), newBudget]);
   assert.deepEqual(fileImports, [
     {
       entityId: BUDGET,
@@ -79,7 +77,7 @@ test('a new budget writes the page of its rows as saved design', () => {
   assert.deepEqual(
     authoredWith([
       budgetType(),
-      { ...isBudget, page: 'yes' },
+      newBudget,
       {
         ...page,
         title: 'Our plan',
@@ -99,7 +97,7 @@ test('a new budget writes the page of its rows as saved design', () => {
   );
   const without = applyChain([
     budgetType(),
-    { ...isBudget, page: 'yes' },
+    newBudget,
     { ...page, title: 'Our plan' },
   ]);
   assert.equal(without.status, 'refused');

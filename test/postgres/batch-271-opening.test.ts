@@ -19,6 +19,8 @@ import {
   today,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { asDrafted } from '../helpers/as-drafted.js';
+import { authoredWith } from '../helpers/change-history-fixture.js';
 import { formOf, pastedBills } from '../helpers/move-in-world.js';
 
 test(
@@ -31,12 +33,10 @@ test(
         supplierTypes(),
         paysBills(),
         showsCashFlow(),
-        {
+        asDrafted(authoredWith([supplierTypes()]), {
           kind: 'declareOpenItemCarryIn',
           entity: BILL_TYPE,
-          dueDateField: 'new',
-          page: 'yes',
-        },
+        }),
       ],
       async (w) => {
         await w.asOwner(

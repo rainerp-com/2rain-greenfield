@@ -4,6 +4,7 @@ import {
   openingBillsOffers,
   type OpeningBillsOffer,
 } from '../apply/opening-bills.js';
+import { NEW_DUE_DATE } from '../rows-pages.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
@@ -35,9 +36,29 @@ export const openingBillsKind = defineChangeKind({
       dueDateField: draftId.optional(),
     }),
     // Said in every new change; one that says nothing is an older, recorded one.
-    toMembers: ({ req }) => [
-      { ...req, dueDateField: req.dueDateField ?? 'new', page: 'yes' },
-    ],
+    // Its page is written here, whole (`rows-pages.ts`).
+    toMembers: ({ req, local }) => {
+      const dueDateField = req.dueDateField ?? 'new';
+      const page = (
+        local().openingBillsOffers as readonly OpeningBillsOffer[] | undefined
+      )?.find(({ entityId }) => entityId === req.entity)?.page;
+      return [
+        {
+          ...req,
+          dueDateField,
+          ...(page && {
+            writes: {
+              ...page,
+              columns: page.columns!.map((one) =>
+                one.column === NEW_DUE_DATE && dueDateField !== 'new'
+                  ? { ...one, column: String(dueDateField) }
+                  : one,
+              ),
+            },
+          }),
+        },
+      ];
+    },
     guidance:
       'Use declareOpenItemCarryIn when a business moves in with invoices still owed to it or bills it still owes. They come from its old system. The list then has the page "Open bills at the start day" for rows from a file, pasted or typed: name, number, date, due date and the amount left; declareFileImport changes its words, columns and total, or takes it off. entity is a listed record type. dueDateField is one of its listed dates when one says when it is due; leave it out for a new date field “Due date”. It adds no permission, posts nothing by itself, and works out no tax inside an old bill.',
     examples: [

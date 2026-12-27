@@ -30,6 +30,7 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { servedFileImport } from './file-import-part.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
@@ -440,9 +441,9 @@ export function fileImportReturns(options: {
       let unfinished = false;
       let open: Made[] = [];
       const undoing: { one: Made; revision: number }[] = [];
-      const undoneOf = partsOf(view, input.entityId).find(
-        (one) => one.step?.undo === undo,
-      )?.step?.gone;
+      const undoneOf = partsOf(view, input.entityId)
+        .map((one) => servedFileImport(view, one)?.step)
+        .find((one) => one !== undefined && one.undo === undo)?.gone;
       const isGone = (values: Readonly<Record<string, unknown>>) =>
         step !== null &&
         undoneOf !== undefined &&
