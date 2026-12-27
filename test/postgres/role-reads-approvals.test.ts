@@ -13,7 +13,11 @@ import {
   recordApprovalFacts,
   recordApprovalForm,
 } from '../../apps/web/src/surface-composition.js';
-import { askedReads } from '../../packages/postgres-provider/src/workflow-answers.js';
+import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  askedReads,
+  createWorkflowAnswers,
+} from '../../packages/postgres-provider/src/workflow-answers.js';
 import {
   createAsked,
   type AskedRow,
@@ -443,6 +447,126 @@ test('CODE-FLOW-1: a step of a run that read other people’s records has no wor
     read: 'review',
     yes: 'answered',
   });
+});
+
+test('CODE-FLOW-1: nor is he told what a workflow proposes, says or was answered where it read other people’s records, and he cannot say yes', async () => {
+  const w = await world();
+  const { runtime, databaseUrl } = w.world;
+  const [proposal, run] = [randomUUID(), randomUUID()];
+  const says = 'Bravo pays 8412, so rename it';
+  const note = 'Bravo still owes 40.00';
+  const call = { id: `${N}query.${TASK}_list` };
+  const record = { record_type: entity(JOB), record_id: w.mine };
+  const at = '2026-12-01T10:00:00Z';
+  const act = `${N}operation.${JOB}_update`;
+  /** Only what the database holds of the workflow is made up: the reads, the
+   * gateways and the rights are the ones that serve. */
+  const held: Record<string, readonly object[]> = {
+    workflow_unanswerable: [],
+    workflow_asked_rows: [],
+    workflow_proposal_rows: [
+      {
+        ...record,
+        proposal_id: proposal,
+        run_id: run,
+        workflow_id: 'made-up',
+        company_id: COMPANY,
+        act,
+        plan: {
+          input: {
+            recordId: w.mine,
+            patch: { [field(`${JOB}_name`)]: 'Alpha soon' },
+          },
+          says,
+          seen: [],
+        },
+        digest: 'a'.repeat(64),
+        status: 'open',
+        proposed_at: new Date(at),
+        answered_by: null,
+        made_type: null,
+        made_id: null,
+        seen_now: [],
+        reads: [{ call, result: { records: [] } }],
+      },
+    ],
+    workflow_run_rows: [
+      {
+        ...record,
+        run_id: run,
+        workflow_id: 'made-up',
+        company_id: COMPANY,
+        status: 'WAITING',
+        reason: null,
+        began_at: new Date(at),
+        waits_until: null,
+        waits_day: null,
+        steps: [
+          { cursor: 0, at, kind: 'query', id: call.id, finished: true },
+          {
+            ...{ cursor: 1, at, kind: 'propose', id: act, finished: true },
+            ...{ says, note, answer: 'declined', proposal },
+          },
+        ],
+      },
+    ],
+  };
+  const pool = rolePool(databaseUrl, 'north_star_runtime', 2);
+  pool.on('connect', (client) => {
+    const asked = client.query.bind(client) as (...all: unknown[]) => unknown;
+    client.query = ((...all: unknown[]) => {
+      const name = Object.keys(held).find((one) =>
+        String(all[0]).includes(`platform.${one}(`),
+      );
+      return name ? Promise.resolve({ rows: held[name] }) : asked(...all);
+    }) as typeof client.query;
+  });
+  try {
+    const answers = createWorkflowAnswers({
+      pool,
+      operations: runtime.operationGateway,
+      queries: runtime.queryGateway,
+      mediation: {
+        issueInvocation: () => assert.fail('an act was tried'),
+        issueConfirmationGrant: () => assert.fail('an act was tried'),
+      },
+      readStep: async (view, step) =>
+        (await runtime.recordApprovals.readStep!(view, step)) ?? null,
+      mayReadEngine: () => Promise.resolve(null),
+    });
+    const seen = (who: Person) =>
+      w.run(who.actor, async (view) => ({
+        says: (await answers.open(view)).rows.map((one) => one.says),
+        steps: (await answers.runs(view)).runs.map(({ steps }) =>
+          steps.map((step) => [step.kind, step.says, step.note]),
+        ),
+      }));
+    assert.deepEqual(await seen(w.ben), {
+      says: [null],
+      steps: [
+        [
+          ['query', null, null],
+          ['propose', null, null],
+        ],
+      ],
+    });
+    assert.deepEqual(await seen(w.ana), {
+      says: [says],
+      steps: [
+        [
+          ['query', null, null],
+          ['propose', says, note],
+        ],
+      ],
+    });
+    const tried = await w.run(w.ben.actor, async (view) => [
+      (await answers.read(view, proposal))?.status,
+      (await answers.yes(view, proposal, 'a'.repeat(64)))?.status,
+    ]);
+    assert.deepEqual(tried, ['withheld', 'withheld']);
+  } finally {
+    await pool.end();
+  }
 });
 
 test('a waiting step that makes a record is nothing to who will not see that record', async () => {

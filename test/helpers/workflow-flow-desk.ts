@@ -221,7 +221,8 @@ export async function flowDesk(
     /** Somebody with exactly these rights, in this company. */
     async person(
       name: string,
-      rights: readonly (readonly [type: string, action: string])[],
+      /** `on`: the type the right is about, where it is another one. */
+      rights: readonly (readonly [type: string, action: string, on?: string])[],
       /** The company's own role they hold; without one, no role of its. */
       staffRole?: string,
     ) {
@@ -229,10 +230,10 @@ export async function flowDesk(
       await provisionLocalDemoAuthorization(
         pool,
         { tenantId, environmentId, principalId },
-        rights.map(([type, action]) => ({
+        rights.map(([type, action, on = type]) => ({
           action,
           permissionId: `northstar.app:permission.custom_${type}_${action}`,
-          resourceId: entity(type),
+          resourceId: entity(on),
         })) as never,
         staffRole
           ? `staff-business:${staffRole}:${randomUUID()}`

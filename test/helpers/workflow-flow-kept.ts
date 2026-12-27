@@ -12,7 +12,6 @@ import type { FlowDesk } from './workflow-flow-desk.js';
 import {
   DAY,
   J,
-  NEEDS_SERVICE,
   RAISE,
   read,
   SAYS,
@@ -25,7 +24,7 @@ const UPDATE = operation('quillon_update');
 const [NAME, WEIGHT] = [field('quillon_name'), field('quillon_weight')];
 const BENCH = [
   ['outing', 'read'],
-  ['outing', 'levy_generate'],
+  ['outing', 'levy_generate', 'levy'],
   ['levy', 'read'],
   ['quillon', 'read'],
   ['quillon', 'update'],
@@ -33,7 +32,7 @@ const BENCH = [
 const role = (
   roleKey: string,
   label: string,
-  rights: readonly (readonly [string, string])[],
+  rights: readonly (readonly [string, string, string?])[],
 ) => ({
   kind: 'saveStaffRole',
   role: {
