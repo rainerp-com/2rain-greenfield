@@ -81,8 +81,8 @@
       ]
     },
     {
-      "name": "ta1-move-without-its-warning",
-      "claim": "A ticked move says before the yes what the record’s own page says: the owner’s warnings, money still held, what is not billed (silent harm: an order with 500.00 held is closed and nobody was told).",
+      "name": "ta1-warning-unsaid",
+      "claim": "What the page of a record says before a move of it stands on the review of ticked rows (silent harm: records are closed with money held or not billed, and nobody was told).",
       "file": "packages/postgres-provider/src/tick-run.ts",
       "original": "                  ...(first?.length && { first }),\n",
       "replacement": "",
@@ -98,8 +98,8 @@
       ]
     },
     {
-      "name": "ta1-warning-outside-the-yes",
-      "claim": "The yes covers the warnings that were read: another one is asked again (silent harm: an order goes over a limit nobody read of).",
+      "name": "ta1-warning-not-covered",
+      "claim": "The yes covers the warnings that were read: another one meanwhile is asked again (silent harm: a row moves under figures nobody read).",
       "file": "packages/postgres-provider/src/tick-run.ts",
       "original": "          result.first ?? [],\n",
       "replacement": "",
@@ -116,10 +116,10 @@
     },
     {
       "name": "ta1-posting-move-unsaid",
-      "claim": "A move that a posting rule posts on says that it posts to the books, to the approver and before the yes (silent harm: 20 entries nobody was told of).",
+      "claim": "A move a posting rule posts on says that it posts to the books, to approver and presser, and is done row by row (silent harm: one yes writes entries nobody was told of).",
       "file": "packages/canonical-model/src/tick-actions.ts",
-      "original": "          ...STEP_CATALOG[kind],\n          ...(posts && { posts }),\n",
-      "replacement": "          ...STEP_CATALOG[kind],\n",
+      "original": "      [postStepId, reverseStepId].flatMap((id) => (id ? [String(id)] : [])),\n",
+      "replacement": "      [postStepId, reverseStepId].flatMap(() => []),\n",
       "test": {
         "files": ["test/postgres/ticked-moves.test.ts"]
       },
@@ -127,7 +127,7 @@
         {
           "file": "test/postgres/ticked-moves.test.ts",
           "name": "a move a posting rule posts on: said to approver and presser, one entry for each row, never all in one",
-          "expected": "deep-equal"
+          "expected": "It posts to the books"
         }
       ]
     }
