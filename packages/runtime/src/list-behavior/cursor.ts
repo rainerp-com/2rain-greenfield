@@ -27,6 +27,8 @@ export function encodeSharedListCursor(
   queryId: string,
   query: SharedListQueryRequest,
   nextOffset: number,
+  /** The instant "today" was read at: the next page is of the same one. */
+  asOf: string | null = null,
 ): string {
   if (!Number.isSafeInteger(nextOffset) || nextOffset < 1) {
     throw new SharedListContractError(
@@ -39,6 +41,7 @@ export function encodeSharedListCursor(
     bindingDigest,
     offset: nextOffset,
     schemaVersion: SHARED_LIST_CURSOR_VERSION,
+    ...(asOf === null ? {} : { asOf }),
   };
   const checksum = digestCanonical(unsigned);
   return Buffer.from(canonicalize({ ...unsigned, checksum })).toString(
@@ -49,13 +52,14 @@ export function encodeSharedListCursor(
 export function decodeSharedListCursor(
   cursor: string,
   expectedBindingDigest: string,
-): number {
+): { readonly offset: number; readonly asOf?: string } {
   try {
     const decoded: unknown = JSON.parse(
       Buffer.from(cursor, 'base64url').toString('utf8'),
     );
     if (!isRecord(decoded)) throw new Error('not an object');
-    assertExactKeys(decoded, [
+    const { asOf, ...closed } = decoded;
+    assertExactKeys(closed, [
       'bindingDigest',
       'checksum',
       'offset',
@@ -66,7 +70,9 @@ export function decodeSharedListCursor(
       decoded.bindingDigest !== expectedBindingDigest ||
       typeof decoded.checksum !== 'string' ||
       !Number.isSafeInteger(decoded.offset) ||
-      Number(decoded.offset) < 1
+      Number(decoded.offset) < 1 ||
+      (asOf !== undefined &&
+        (typeof asOf !== 'string' || new Date(asOf).toISOString() !== asOf))
     ) {
       throw new Error('cursor values are invalid');
     }
@@ -74,11 +80,15 @@ export function decodeSharedListCursor(
       bindingDigest: decoded.bindingDigest,
       offset: decoded.offset,
       schemaVersion: decoded.schemaVersion,
+      ...(asOf === undefined ? {} : { asOf }),
     });
     if (decoded.checksum !== expectedChecksum) {
       throw new Error('cursor checksum is invalid');
     }
-    return Number(decoded.offset);
+    return {
+      offset: Number(decoded.offset),
+      ...(asOf === undefined ? {} : { asOf: asOf as string }),
+    };
   } catch {
     throw new SharedListContractError(
       'LIST_CURSOR_INVALID',
@@ -105,6 +115,7 @@ export function sharedListBindingDigest(
     | 'viewerFilters'
     | 'linkedFilters'
     | 'conditions'
+    | 'source'
     | 'relationLabels'
     | 'referenceLabels'
     | 'search'
@@ -138,6 +149,7 @@ export function sharedListBindingDigest(
     ...(query.linkedFilters ? { linkedFilters: query.linkedFilters } : {}),
     // Nor one of the rows whose values a view compares.
     ...(query.conditions ? { conditions: query.conditions } : {}),
+    ...(query.source === undefined ? {} : { source: query.source }),
     queryId,
     relationLabels: query.relationLabels,
     // A window sorted or searched by customer name is not a window over ids.

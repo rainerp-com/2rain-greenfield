@@ -347,11 +347,14 @@ import {
 } from '../../../packages/customization/src/guard-move.js';
 import { noLongerWaitsWords } from '../../../packages/customization/src/signed-terms.js';
 import {
-  MAXIMUM_VIEW_TESTS,
-  type ComparableValue,
-  type ViewTestKind,
-} from '../../../packages/canonical-model/src/view-conditions.js';
-import { plainDecimal } from '../../../packages/canonical-model/src/taken-billing-words.js';
+  operandKey,
+  type ConditionValue,
+} from '../../../packages/canonical-model/src/condition.js';
+import {
+  CONDITION_ROWS,
+  conditionHows,
+  conditionOfRows,
+} from '../../../packages/customization/src/condition-draft.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
@@ -580,7 +583,8 @@ interface CustomizationTargets {
         readonly label: string;
         readonly options: readonly { value: string; label: string }[];
       }[];
-      readonly compared?: readonly ComparableValue[];
+      readonly compared?: readonly ConditionValue[];
+      readonly ofCompany?: true;
       readonly mine?: readonly {
         readonly field: string;
         readonly label: string;
@@ -4638,7 +4642,7 @@ async function savedViewForm(
       return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except">all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
     })
     .join('');
-  const compared = comparedRows(view.compared ?? []);
+  const compared = conditionRows(view.compared ?? [], view.ofCompany === true);
   // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
   // charge so far.
   const charge = view.chargeSoFar
@@ -4647,35 +4651,22 @@ async function savedViewForm(
   return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
 }
 
-/** SMART-LIST-1: how each comparison is offered; `needs` says what it takes. */
-const VIEW_TESTS: readonly (readonly [ViewTestKind, string])[] = [
-  ['beforeToday', 'is before today'],
-  ['today', 'is today'],
-  ['afterToday', 'is after today'],
-  ['thisWeek', 'is this week'],
-  ['thisMonth', 'is this month'],
-  ['lastDays', 'is today or in the last … days'],
-  ['nextDays', 'is today or in the next … days'],
-  ['olderThanDays', 'is more than … days ago'],
-  ['betweenDays', 'is from … to … (days)'],
-  ['moreThan', 'is more than …'],
-  ['lessThan', 'is less than …'],
-  ['between', 'is from … to … (numbers)'],
-  ['empty', 'is empty'],
-  ['filled', 'is filled in'],
-];
-
-/** The rows in which a view's comparisons are chosen, eight at most. */
-function comparedRows(values: readonly ComparableValue[]): string {
+/**
+ * SMART-LIST-1: the rows in which a condition is said. What it can be asked of
+ * travels with the form, so that the draft needs no second read of the design.
+ */
+function conditionRows(
+  values: readonly ConditionValue[],
+  ofCompany: boolean,
+): string {
   if (!values.length) return '';
-  const offered = new Set(values.flatMap(({ tests }) => tests));
   const what = values
     .map(
-      ({ of, label }) =>
-        `<option value="${escapeHtml(of)}">${escapeHtml(label)}</option>`,
+      ({ operand, label }) =>
+        `<option value="${escapeHtml(operandKey(operand))}">${escapeHtml(label)}</option>`,
     )
     .join('');
-  const how = VIEW_TESTS.filter(([is]) => offered.has(is))
+  const how = conditionHows(values, ofCompany)
     .map(([is, words]) => `<option value="${is}">${escapeHtml(words)}</option>`)
     .join('');
   const codes = [
@@ -4689,11 +4680,19 @@ function comparedRows(values: readonly ComparableValue[]): string {
       ),
     ),
   ];
+  const choices = [
+    ...new Set([
+      ...values.flatMap(({ options = [] }) =>
+        options.map(({ label }) => label),
+      ),
+      ...(values.some(({ kind }) => kind === 'yesNo') ? ['Yes', 'No'] : []),
+    ]),
+  ];
   const row = (n: number) => ({
     cells: [
       `<select name="view_test_${n}_of" aria-label="Condition ${n}: what"><option value="">Nothing</option>${what}</select>`,
       `<select name="view_test_${n}_is" aria-label="Condition ${n}: how">${how}</select>`,
-      `<input name="view_test_${n}_a" maxlength="40" aria-label="Condition ${n}: number or day">`,
+      `<input name="view_test_${n}_a" maxlength="240" list="view-test-choices" aria-label="Condition ${n}: number, day or choice">`,
       `<input name="view_test_${n}_b" maxlength="40" aria-label="Condition ${n}: up to">`,
       ...(codes.length
         ? [
@@ -4707,55 +4706,41 @@ function comparedRows(values: readonly ComparableValue[]): string {
       [
         'What',
         'How',
-        'Number or day',
+        'Number, day or choice',
         'Up to',
         ...(codes.length ? ['Currency'] : []),
       ],
       Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
     );
-  return `<fieldset class="panel"><legend>By a day, a number or an amount</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the company’s own day. An amount is compared in one currency.</p><label for="saved-view-match">Keep a record when</label> <select id="saved-view-match" name="view_match"><option value="all">all of these are true</option><option value="any">any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, MAXIMUM_VIEW_TESTS)}</details></fieldset>`;
+  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p><input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="view-test-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="saved-view-match">Keep a record when</label> <select id="saved-view-match" name="view_match"><option value="all">all of these are true</option><option value="any">any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
 }
 
-/** A number as it is stored: "80.00" is 80, and "1,200" stays as typed, so
- * that it is refused instead of guessed. */
-const plainNumber = (typed: string) =>
-  /^-?\d+(?:\.\d+)?$/u.test(typed) ? plainDecimal(typed) : typed;
-
-/** The comparisons a form describes; Customize judges them. */
-function conditionsFromForm(form: CustomizeScreenSubmission) {
-  const tests = Array.from({ length: MAXIMUM_VIEW_TESTS }, (_, at) => {
-    const said = (part: string) =>
-      String(form[`view_test_${at + 1}_${part}`] ?? '').trim();
-    const [of, is, a, b, currency] = ['of', 'is', 'a', 'b', 'currency'].map(
-      said,
-    ) as [string, string, string, string, string];
-    if (!of) return null;
-    const test = { of, is };
-    const money = currency ? { currency } : {};
-    switch (is) {
-      case 'lastDays':
-      case 'nextDays':
-      case 'olderThanDays':
-        return { ...test, days: /^\d{1,5}$/u.test(a) ? Number(a) : a };
-      case 'betweenDays':
-        return { ...test, from: a, to: b || a };
-      case 'moreThan':
-      case 'lessThan':
-        return { ...test, value: plainNumber(a), ...money };
-      case 'between':
-        return { ...test, low: plainNumber(a), high: plainNumber(b), ...money };
-      default:
-        return test;
+/** The condition a form describes; Customize judges it. */
+function conditionFromForm(form: CustomizeScreenSubmission) {
+  const values = ((): readonly ConditionValue[] => {
+    try {
+      const said: unknown = JSON.parse(String(form.view_values ?? '[]'));
+      return Array.isArray(said) ? (said as ConditionValue[]) : [];
+    } catch {
+      return [];
     }
-  }).filter((test) => test !== null);
-  return tests.length
-    ? {
-        conditions: {
-          match: form.view_match === 'any' ? 'any' : 'all',
-          tests,
-        },
-      }
-    : {};
+  })();
+  const condition = conditionOfRows(
+    Array.from({ length: CONDITION_ROWS }, (_, at) => {
+      const said = (part: string) =>
+        String(form[`view_test_${at + 1}_${part}`] ?? '').trim();
+      return {
+        of: said('of'),
+        is: said('is'),
+        a: said('a'),
+        b: said('b'),
+        currency: said('currency'),
+      };
+    }),
+    form.view_match === 'any' ? 'any' : 'all',
+    values,
+  );
+  return condition ? { conditions: condition } : {};
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -5223,7 +5208,7 @@ export function patchFromForm(
                 ? linkedFromForm(form, key.slice('view_linked:'.length), value)
                 : [],
         ),
-        ...conditionsFromForm(form),
+        ...conditionFromForm(form),
         ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };
     case 'arrangeLayout': {

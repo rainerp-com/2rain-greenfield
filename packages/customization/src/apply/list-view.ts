@@ -7,11 +7,14 @@ import {
   linkedListQueryId,
   type LinkedViewFilter,
   MAXIMUM_LINKED_FILTERS,
-  boundViewTest,
-  comparableValues,
+  bindCondition,
   comparedFieldIds,
-  type ViewConditions,
-  viewConditionsProblem,
+  engineCatalogue,
+  linkedReadsOf,
+  listConditionProblem,
+  listConditionValues,
+  type BoundCondition,
+  type Condition,
   RUNNING_CHARGE_PAGE_LIMIT,
   isViewerOperand,
 } from '@north-star/canonical-model';
@@ -426,31 +429,35 @@ function boundConditions(
   authored: Json,
   query: Json,
   surface: Json,
-  asked: ViewConditions,
-): { conditions: ViewConditions } | { refusal: Outcome } {
+  where: Condition,
+): { conditions: BoundCondition } | { refusal: Outcome } {
   const entityId = String((query.sourceEntity as Json).targetId);
-  const values = comparableValues(
-    authored as unknown as Parameters<typeof comparableValues>[0],
+  const values = listConditionValues(
+    authored as unknown as Parameters<typeof listConditionValues>[0],
     entityId,
     (surface.list as Json).columns as never,
+    engineCatalogue(authored),
+    // Of a record type the owner may change, its list can be made to read it.
+    (linked) => tierBoundary(linked) === null,
   );
-  const conditions: ViewConditions = {
-    match: asked.match,
-    tests: asked.tests.map((test) => boundViewTest(values, test)),
-  };
-  const problem = viewConditionsProblem(values, conditions, {
-    recordLabel: String(
+  const conditions = bindCondition(where, values);
+  const problem = listConditionProblem(values, conditions, {
+    rowLabel: String(
       list(authored, 'entities').find((e) => e.entityId === entityId)?.label ??
         surface.label,
     ),
-    oneCompany:
-      (query.legalEntityScope as Json | undefined)?.cardinality ===
-      'exactlyOne',
+    ofCompany: query.legalEntityScope !== undefined,
   });
   if (problem !== null)
     return { refusal: refusal('CUSTOMIZE_LIST_VIEW_INVALID', problem) };
-  for (const field of comparedFieldIds(values, conditions))
+  for (const field of comparedFieldIds(conditions))
     readByList(authored, query, field);
+  for (const { queryId, fieldId } of linkedReadsOf(conditions))
+    readByList(
+      authored,
+      list(authored, 'queries').find((one) => one.queryId === queryId)!,
+      fieldId,
+    );
   return { conditions };
 }
 

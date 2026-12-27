@@ -1,6 +1,6 @@
 import {
   isViewerBoundView,
-  comparesValues,
+  hasCondition,
   readsLinkedRecords,
 } from '@north-star/canonical-model';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
@@ -44,7 +44,7 @@ export async function readCalendarSelection(
       saved.band ||
       isViewerBoundView(saved) ||
       readsLinkedRecords(saved) ||
-      comparesValues(saved))
+      hasCondition(saved))
   )
     throw new Error('This saved view requires its List.');
   const filters = (saved?.filters ?? []).map((f) => ({

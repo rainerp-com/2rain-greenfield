@@ -2,6 +2,7 @@ import {
   isViewerBoundView,
   isViewerOperand,
   linkedListQueryId,
+  linkedReadsOf,
   SavedAddressSchema,
 } from '@north-star/canonical-model';
 import type {
@@ -253,7 +254,7 @@ export function needsWithheldName(
 ): boolean {
   // SMALL-GAPS-271: rows left out by a linked record's stage would tell it.
   if (
-    declaredLinkedFilters(
+    viewLinks(
       list,
       list.views.find((candidate) => candidate.viewId === viewId),
     ).some(
@@ -759,6 +760,7 @@ export function declaredListArguments(
     ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
     ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
     ...(view?.conditions ? { conditions: view.conditions } : {}),
+    ...(list.source ? { source: list.source.sourceId } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
     requestedPageSize: pageSize,
@@ -786,6 +788,10 @@ export function declaredListArguments(
       ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
       ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
       ...(view?.conditions ? { conditions: view.conditions } : {}),
+      ...(list.source ? { source: list.source.sourceId } : {}),
+      ...(view?.totals && options.mode === 'page'
+        ? { totals: view.totals }
+        : {}),
       matchMode: 'substring',
       ...(options.mode === 'export' ? { outputMode: 'export' } : {}),
       pageSize,
@@ -802,6 +808,18 @@ export function declaredListArguments(
     ...options.scopeArguments,
   });
 }
+
+/** Every value of a linked record the view goes by, with its list. */
+export const viewLinks = (
+  list: SurfaceList,
+  view?: SurfaceList['views'][number],
+): readonly Pick<
+  SharedListLinkedFilter,
+  'relationId' | 'queryId' | 'fieldId'
+>[] => [
+  ...declaredLinkedFilters(list, view),
+  ...(view?.conditions ? linkedReadsOf(view.conditions) : []),
+];
 
 /** SMALL-GAPS-271: the view's conditions on the records its rows link to. */
 export function declaredLinkedFilters(

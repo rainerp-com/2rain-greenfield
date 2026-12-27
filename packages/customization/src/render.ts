@@ -32,11 +32,15 @@ import {
   type LinkedViewFilter,
 } from '../../canonical-model/src/linked-view-filter.js';
 import {
-  comparableValues,
-  VIEW_CONDITION_MEANING,
-  viewConditionWords,
-  type ViewConditions,
-} from '../../canonical-model/src/view-conditions.js';
+  engineCatalogue,
+  type EngineCatalogue,
+} from '../../canonical-model/src/engine-sources.js';
+import { conditionWords } from '../../canonical-model/src/condition.js';
+import type { BoundCondition } from '../../canonical-model/src/condition.js';
+import {
+  CONDITION_MEANING,
+  listConditionValues,
+} from '../../canonical-model/src/list-conditions.js';
 import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -2844,6 +2848,7 @@ export function renderReleaseDiff(input: {
     }
   }
 
+  let catalogue: EngineCatalogue | undefined;
   for (const change of changed('surfaceDefinition')) {
     const before = from.surfaces.find((s) => s.surfaceId === change.subjectId);
     const after = to.surfaces.find((s) => s.surfaceId === change.subjectId);
@@ -3073,16 +3078,17 @@ export function renderReleaseDiff(input: {
               )?.sourceEntity as Json
             ).targetId,
           );
-          const values = comparableValues(
+          const values = listConditionValues(
             to as never,
             listed,
             list!.columns as never,
+            (catalogue ??= engineCatalogue(to)),
           );
           lines.push(
-            `  It ${viewConditionWords(
-              view.conditions as ViewConditions,
-              (of) => values.find((value) => value.of === of)!.label,
-            )}. ${VIEW_CONDITION_MEANING}`,
+            `  It keeps only records where ${conditionWords(
+              (view.conditions as BoundCondition).where,
+              values,
+            )}. ${CONDITION_MEANING}`,
           );
         }
         // SMALL-GAPS-271: by the records its rows link to.

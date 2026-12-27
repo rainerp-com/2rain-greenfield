@@ -15,12 +15,16 @@ import {
 } from '../../apps/web/src/list-declaration.js';
 import { surfaceWithoutFields } from '../../apps/web/src/withheld-fields.js';
 import {
-  compareDecimals,
+  conditionTruth,
+  dayMeant,
+  parseBoundCondition,
+  type Condition,
+  type ConditionValue,
+} from '../../packages/canonical-model/src/condition.js';
+import {
   normalizeApplicationPackage,
-  parseViewConditions,
-  surfacesCompareValues,
+  surfacesHaveConditions,
   VIEW_CONDITION_SURFACE_READER,
-  viewTestWords,
   type SurfaceList,
 } from '../../packages/canonical-model/src/index.js';
 import {
@@ -32,12 +36,19 @@ import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { parseSharedListArguments } from '../../packages/runtime/src/list-behavior/index.js';
 import { patch } from '../helpers/line-host-fixture.js';
 import {
+  all,
+  any,
   at,
   authoredWith,
   BACK,
   BILL,
+  compare,
   CURRENCY,
+  day,
+  DEPOT,
   DUE,
+  empty,
+  filled,
   HIRE,
   HIRE_DEPOT,
   HOURS,
@@ -46,7 +57,10 @@ import {
   LEFT,
   listOf,
   NOTE,
+  number,
   RATE,
+  today,
+  value,
   viewId,
   viewOf,
 } from '../helpers/view-condition-fixture.js';
@@ -57,25 +71,27 @@ const saved = authoredWith(true);
 const listIn = (authored: Json, type: string) =>
   (authored.surfaces as Json[]).find((s) => s.surfaceId === listOf(type))!
     .list as unknown as SurfaceList;
-const refusal = (test: Json, type = BILL) => {
+const comparedOf = (type: string): readonly ConditionValue[] =>
+  customizationTargets(plain as never).lists.find(
+    ({ surfaceId }) => surfaceId === listOf(type),
+  )!.savedView!.compared!;
+const refusal = (condition: Condition, type = BILL) => {
   const result = applyCustomizationPatches(plain, [
-    patch(viewOf(plain, type, 'Probe', { match: 'all', tests: [test] })),
+    patch(viewOf(plain, type, 'Probe', condition)),
   ]);
   assert.equal(result.status, 'refused', JSON.stringify(result).slice(0, 300));
   return result.status === 'refused' ? result.message : '';
 };
 
-test('Customize offers what a record type has to compare, with its own tests', () => {
+test('Customize offers what a record type has to compare, and what its links name', () => {
   const offered = (type: string) =>
-    customizationTargets(plain as never)
-      .lists.find(({ surfaceId }) => surfaceId === listOf(type))!
-      .savedView!.compared!.map(({ label, kind, currency }) => [
-        label,
-        kind,
-        ...(currency
-          ? [currency.kind === 'fixed' ? currency.code : currency.codes]
-          : []),
-      ]);
+    comparedOf(type).map(({ label, kind, currency }) => [
+      label,
+      kind,
+      ...(currency
+        ? [currency.kind === 'fixed' ? currency.code : currency.codes]
+        : []),
+    ]);
   assert.deepEqual(offered(BILL), [
     ['Name', 'text'],
     ['Due', 'day'],
@@ -88,14 +104,17 @@ test('Customize offers what a record type has to compare, with its own tests', (
     ['Currency', 'text'],
     ['Rate', 'money', ['CAD', 'USD', 'EUR']],
     ['Depot', 'link'],
+    ['Depot: Name', 'text'],
+    ['Depot: Ramp', 'yesNo'],
   ]);
 });
 
-test('the form drafts the member the assistant drafts, and an empty row asks nothing', () => {
+test('the form drafts the one language, and an empty row asks nothing', () => {
   const form = {
     kind: 'saveListView',
     surface: listOf(BILL),
     label: LATE,
+    view_values: JSON.stringify(comparedOf(BILL)),
     view_match: 'all',
     view_test_1_of: DUE,
     view_test_1_is: 'beforeToday',
@@ -107,7 +126,7 @@ test('the form drafts the member the assistant drafts, and an empty row asks not
     view_test_5_currency: 'CAD',
   };
   const drafted = (more: Json) =>
-    (patchFromForm({ ...form, ...more } as never) as { conditions?: unknown })
+    (patchFromForm({ ...form, ...more } as never) as { conditions?: Condition })
       .conditions;
   assert.deepEqual(drafted({}), lateBills);
   assert.equal(drafted({ view_test_1_of: '', view_test_5_of: '' }), undefined);
@@ -120,18 +139,29 @@ test('the form drafts the member the assistant drafts, and an empty row asks not
       view_test_5_a: '10.50',
       view_test_5_b: '99',
     }),
-    {
-      match: 'any',
-      tests: [
-        { of: DUE, is: 'olderThanDays', days: 30 },
-        { of: LEFT, is: 'between', low: '10.5', high: '99', currency: 'CAD' },
-      ],
-    },
+    any(
+      compare(value(DUE), 'lessThan', today(-30)),
+      all(
+        compare(value(LEFT), 'greaterThanOrEqual', number('10.5', 'CAD')),
+        compare(value(LEFT), 'lessThanOrEqual', number('99', 'CAD')),
+      ),
+    ),
+  );
+  assert.deepEqual(
+    drafted({ view_test_1_is: 'thisWeek', view_test_5_of: '' }),
+    all(
+      compare(value(DUE), 'greaterThanOrEqual', today(0, 'week')),
+      compare(value(DUE), 'lessThan', today(1, 'week')),
+    ),
+  );
+  assert.deepEqual(
+    drafted({ view_test_1_is: 'empty', view_test_5_of: '' }),
+    empty(value(DUE)),
   );
   // A number that can be read two ways is refused, never guessed.
   const read = (left: string) =>
     parseCustomizationPatch(
-      viewOf(plain, BILL, 'Probe', drafted({ view_test_5_a: left })),
+      viewOf(plain, BILL, 'Probe', drafted({ view_test_5_a: left })!),
     ).status;
   assert.equal(read('1200'), 'parsed');
   assert.equal(read('1,200'), 'invalid');
@@ -141,15 +171,13 @@ test('it is stored with the currency each record names, and read in words', () =
   const view = listIn(saved, HIRE).views.find(
     ({ viewId: id }) => id === viewId(HIRE, 'Dear in dollars'),
   )!;
-  assert.deepEqual(view.conditions!.tests, [
-    {
-      of: RATE,
-      is: 'moreThan',
-      value: '99.5',
-      currency: 'USD',
-      currencyField: CURRENCY,
-    },
-    { of: HIRE_DEPOT, is: 'filled' },
+  assert.deepEqual(view.conditions!.currencies, [{ of: RATE, by: CURRENCY }]);
+  assert.equal(view.conditions!.links, undefined);
+  const ramp = listIn(saved, HIRE).views.find(
+    ({ label }) => label === 'From a depot with a ramp',
+  )!;
+  assert.deepEqual(ramp.conditions!.links, [
+    { relationId: HIRE_DEPOT, queryId: at(`query.${DEPOT}_list`) },
   ]);
   const definition = (release: Json) =>
     normalizeApplicationPackage(structuredClone(release) as never) as never;
@@ -167,7 +195,7 @@ test('it is stored with the currency each record names, and read in words', () =
   });
   assert.match(
     text,
-    /It keeps only records where Due is before today and Left is more than CAD 0\. Days are the company’s own days/u,
+    /It keeps only records where Due is before today and Left is more than CAD 0\. Days are the own days of each record’s company/u,
   );
   assert.match(
     text,
@@ -175,69 +203,108 @@ test('it is stored with the currency each record names, and read in words', () =
   );
   assert.match(
     text,
-    /where Rate is more than USD 99\.5 and Depot is filled in/u,
+    /where Rate is more than USD 99\.5 and Depot is filled in\./u,
   );
-  assert.equal(
-    viewTestWords('Due', { of: DUE, is: 'lastDays', days: 1 }),
-    'Due is today or within the last 1 day',
-  );
+  assert.match(text, /where Depot: Ramp is yes\./u);
 });
 
 test('each refusal is said in words', () => {
+  const due = value(DUE);
   assert.equal(
-    refusal({ of: DUE, is: 'moreThan', value: '3' }),
+    refusal(compare(due, 'greaterThan', number('3'))),
     'Due is a date. Compare it with a day.',
   );
   assert.equal(
-    refusal({ of: HOURS, is: 'beforeToday' }),
-    'Hours is a number. Compare it with a number.',
+    refusal(compare(value(HOURS), 'lessThan', today())),
+    'Hours is not a date. Do not compare it with a day.',
   );
   assert.equal(
-    refusal({ of: NOTE, is: 'today' }),
-    'A view can only ask whether Note is filled in.',
+    refusal(compare(value(NOTE), 'lessThan', value(NOTE))),
+    'Note and Note cannot be compared with each other.',
   );
   assert.equal(
-    refusal({ of: LEFT, is: 'moreThan', value: '0' }),
+    refusal(compare(value(LEFT), 'greaterThan', number('0'))),
     'Say in which currency Left is compared.',
   );
   assert.equal(
-    refusal({ of: LEFT, is: 'moreThan', value: '0', currency: 'USD' }),
+    refusal(compare(value(LEFT), 'greaterThan', number('0', 'USD'))),
     'Left is not kept in USD. Choose CAD.',
   );
   assert.equal(
-    refusal({ of: HOURS, is: 'lessThan', value: '4', currency: 'CAD' }),
+    refusal(compare(value(HOURS), 'lessThan', number('4', 'CAD'))),
     'Hours is not an amount, so it has no currency.',
   );
   assert.equal(
-    refusal({ of: HOURS, is: 'between', low: '10', high: '9.5' }),
-    'Give the lower number of Hours first.',
+    refusal(compare(value(BACK), 'lessThan', today())),
+    'Repair bill has nothing by that name to go by.',
   );
-  assert.match(
-    refusal({ of: BACK, is: 'beforeToday' }),
-    /^Repair bill has no such date/u,
+  assert.equal(
+    refusal(compare(today(), 'greaterThan', due)),
+    'Name first what is compared, then what it is compared with.',
   );
-  // A column a view compares by link stays, as its words need its name.
-  assert.equal(compareDecimals('10', '9.99'), 1);
-  assert.equal(compareDecimals('-2.5', '-2.49'), -1);
-  assert.equal(compareDecimals('0.5', '0.50'), 0);
+  assert.equal(
+    refusal(any(filled(due), filled(due))),
+    'The same condition stands there twice. Give each once.',
+  );
 });
 
-test('nine tests, a day that does not exist and a word that is no test are no request', () => {
-  const one = { of: DUE, is: 'today' };
-  const parsed = (tests: readonly unknown[]) =>
-    parseViewConditions({ match: 'all', tests });
-  assert.ok(parsed(Array.from({ length: 8 }, () => one)));
+test('a condition that is none is no request', () => {
+  const parsed = (where: unknown) => parseBoundCondition({ where });
+  const one = compare(value(DUE), 'equal', today());
+  assert.ok(parsed(one));
+  assert.ok(parsed(all(...Array.from({ length: 8 }, () => one))));
   for (const wrong of [
-    Array.from({ length: 9 }, () => one),
-    [],
-    [{ of: DUE, is: 'betweenDays', from: '2026-02-30', to: '2026-03-01' }],
-    [{ of: DUE, is: 'betweenDays', from: '2026-03-02', to: '2026-03-01' }],
-    [{ of: DUE, is: 'yesterday' }],
-    [{ of: HOURS, is: 'moreThan', value: '1e3' }],
-    [{ of: 'due; drop', is: 'today' }],
-    [{ of: DUE, is: 'today', days: 3 }],
+    all(...Array.from({ length: 9 }, () => one)),
+    all(),
+    compare(value(DUE), 'equal', day('2026-02-30')),
+    compare(value(HOURS), 'equal', number('1e3')),
+    compare(value('due; drop'), 'equal', today()),
+    compare(value(DUE), 'equal', today(99_999)),
+    all(all(all(one))),
+    { ...one, more: true },
   ])
     assert.equal(parsed(wrong), null, JSON.stringify(wrong));
+});
+
+test('today, this week and this month are days of the company', () => {
+  // 30 June 2026 is a Tuesday.
+  const on = (add: number, of: 'day' | 'week' | 'month') =>
+    dayMeant({ add, of }, '2026-06-30');
+  assert.equal(on(-30, 'day'), '2026-05-31');
+  assert.equal(on(0, 'week'), '2026-06-29');
+  assert.equal(on(1, 'week'), '2026-07-06');
+  assert.equal(on(0, 'month'), '2026-06-01');
+  assert.equal(on(7, 'month'), '2027-01-01');
+  assert.equal(dayMeant({ add: 0, of: 'week' }, '2026-07-05'), '2026-06-29');
+});
+
+test('what is not known is neither true nor false', () => {
+  const answer = (condition: Condition, left: string | null, code = 'CAD') =>
+    conditionTruth(
+      condition,
+      (operand) =>
+        operand.kind === 'field' && operand.fieldId === LEFT && left !== null
+          ? {
+              kind: 'decimal',
+              value: left,
+              precision: 38,
+              scale: 18,
+              currency: code,
+              unit: null,
+            }
+          : null,
+      '2026-06-30',
+    );
+  const more = compare(value(LEFT), 'greaterThan', number('0', 'CAD'));
+  const not: Condition = { kind: 'not', schemaVersion: 'v6', term: more };
+  assert.equal(answer(more, '80'), 'true');
+  assert.equal(answer(more, '0'), 'false');
+  assert.equal(answer(more, null), 'unknown');
+  assert.equal(answer(not, null), 'unknown');
+  assert.equal(answer(more, '900', 'USD'), 'unknown');
+  // One amount that cannot be compared says nothing of the other terms.
+  assert.equal(answer(any(more, empty(value(DUE))), '900', 'USD'), 'true');
+  assert.equal(answer(all(more, empty(value(DUE))), '900', 'USD'), 'unknown');
 });
 
 test('the page, the count and the CSV ask the same; an older reader refuses', () => {
@@ -262,12 +329,12 @@ test('the page, the count and the CSV ask the same; an older reader refuses', ()
         maximumResultCount: 100,
         queryId,
       })!.conditions,
-      lateBills,
+      { where: lateBills },
       mode,
     );
   }
-  assert.equal(surfacesCompareValues(saved.surfaces as Json[]), true);
-  assert.equal(surfacesCompareValues(plain.surfaces as Json[]), false);
+  assert.equal(surfacesHaveConditions(saved.surfaces as Json[]), true);
+  assert.equal(surfacesHaveConditions(plain.surfaces as Json[]), false);
   assert.ok(VIEW_CONDITION_SURFACE_READER > 262);
   // A Calendar offers no tab for a view it cannot open.
   assert.deepEqual(
@@ -296,6 +363,6 @@ test('who may not see an amount is offered neither its column nor a view that go
   ) as { readonly list: SurfaceList };
   assert.deepEqual(
     hires.list.views.map(({ label }) => label),
-    ['All', 'Late back'],
+    ['All', 'Late back', 'From a depot with a ramp'],
   );
 });

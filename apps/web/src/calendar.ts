@@ -1,5 +1,5 @@
 import {
-  comparesValues,
+  hasCondition,
   isViewerBoundView,
   readsLinkedRecords,
 } from '@north-star/canonical-model';
@@ -221,7 +221,7 @@ export const calendarTabs = (views: readonly SavedView[]) =>
       !v.supply &&
       !v.before &&
       !readsLinkedRecords(v) &&
-      !comparesValues(v),
+      !hasCondition(v),
   );
 
 async function resourceRowSlots(
@@ -264,7 +264,7 @@ async function resourceRowSlots(
       saved.before ||
       isViewerBoundView(saved) ||
       readsLinkedRecords(saved) ||
-      comparesValues(saved))
+      hasCondition(saved))
   )
     throw new Error('Open this saved view on the List.');
   const filters = Object.fromEntries(

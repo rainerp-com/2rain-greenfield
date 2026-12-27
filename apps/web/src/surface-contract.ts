@@ -417,6 +417,8 @@ export interface CompiledSurfaceDefinition {
   readonly calendar?: SurfaceCalendar;
   readonly calendarResourceRows?: SurfaceTimeline;
   readonly calendarFactLabels?: BoardPresentation['facts'];
+  /** SMART-LIST-1: the condition of each view that has one, in words. */
+  readonly conditionWords?: Readonly<Record<string, string>>;
   readonly board?: SurfaceBoard;
   /** The Board's labels and roles, compiled from this release beside `board`. */
   readonly boardPresentation?: BoardPresentation;
@@ -1629,6 +1631,16 @@ function parseSurface(
             contractDigest: m.contractDigest,
             body: m.body,
           }))(MeasureRevisionSchema.parse(value.measure)),
+        }
+      : {}),
+    ...(isRecord(value.conditionWords)
+      ? {
+          conditionWords: Object.fromEntries(
+            Object.entries(value.conditionWords).map(([viewId, words]) => [
+              viewId,
+              String(words),
+            ]),
+          ),
         }
       : {}),
     ...(archetype === 'calendar'

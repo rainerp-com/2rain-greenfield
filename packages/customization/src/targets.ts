@@ -80,11 +80,9 @@ import {
   recordNumberFieldIds,
   type PaperVia,
 } from '../../canonical-model/src/linked-names.js';
-import {
-  asksToday,
-  comparableValues,
-  type ComparableValue,
-} from '../../canonical-model/src/view-conditions.js';
+import type { ConditionValue } from '../../canonical-model/src/condition.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
@@ -199,7 +197,7 @@ import {
   type CustomerUploadTarget,
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
-import { namesNoRecord } from './apply/shared.js';
+import { namesNoRecord, tierBoundary } from './apply/shared.js';
 import {
   postingCostObjectLinks,
   creditInvoiceLinks,
@@ -778,7 +776,9 @@ export interface CustomizationTargets {
       /** SMALL-GAPS-271: stages and choices of the records its links name. */
       readonly linked?: readonly LinkedViewChoice[];
       /** SMART-LIST-1: dates, numbers, amounts and links it can compare. */
-      readonly compared?: readonly ComparableValue[];
+      readonly compared?: readonly ConditionValue[];
+      /** Each record belongs to a company, which has a day of its own. */
+      readonly ofCompany?: true;
       /** RUNNING-CHARGE-2: a price rule bills this record type onto an
        * invoice, so a view can show each row's charge so far. */
       readonly chargeSoFar?: true;
@@ -1957,6 +1957,8 @@ export function customizationTargets(definition: {
         })),
     ];
   };
+  // Once for the whole design (`engine-sources.ts`), not once for each list.
+  const catalogue = engineCatalogue(definition);
   const lists = definition.surfaces
     .filter(
       (surface) =>
@@ -2066,23 +2068,16 @@ export function customizationTargets(definition: {
         String(entity),
         (declaredColumns ?? []) as Json[],
       );
-      const oneCompany =
-        (
-          (definition.queries as Json[]).find(
-            (q) => q.queryId === (surface.dataSource as Json).targetId,
-          )?.legalEntityScope as Json | undefined
-        )?.cardinality === 'exactlyOne';
-      const compared = comparableValues(
-        definition as unknown as Parameters<typeof comparableValues>[0],
+      const ofCompany =
+        (definition.queries as Json[]).find(
+          (q) => q.queryId === (surface.dataSource as Json).targetId,
+        )?.legalEntityScope !== undefined;
+      const compared = listConditionValues(
+        definition as unknown as Parameters<typeof listConditionValues>[0],
         String(entity),
         (declaredColumns ?? []) as Json[] as never,
-      ).map((value) =>
-        oneCompany
-          ? value
-          : {
-              ...value,
-              tests: value.tests.filter((is) => !asksToday({ is })),
-            },
+        catalogue,
+        (linked) => tierBoundary(linked) === null,
       );
       const charged =
         draftingQuotes(definition as unknown as Json, String(entity)).length >
@@ -2102,6 +2097,7 @@ export function customizationTargets(definition: {
                 mine,
                 ...(linked.length && { linked }),
                 ...(compared.length && { compared }),
+                ...(ofCompany && { ofCompany: true as const }),
                 ...(charged && { chargeSoFar: true as const }),
               },
             }

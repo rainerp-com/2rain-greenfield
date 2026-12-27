@@ -92,7 +92,8 @@ import {
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
-import { viewConditionsSchema } from './view-conditions.js';
+import { boundConditionSchema, conditionSchema } from './condition.js';
+import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -2306,10 +2307,26 @@ const listMadePlan = z.strictObject({
   draft: CanonicalIdSchema.optional(),
   neededOn: CanonicalIdSchema.optional(),
 });
+const conditionScalars = {
+  canonicalId: CanonicalIdSchema,
+  currencyCode: CurrencyCodeSchema,
+  date: IsoDateValueSchema,
+  decimal: CanonicalSignedDecimalStringSchema,
+  integer: CanonicalIntegerStringSchema,
+};
+/** SMART-LIST-1: the one language of conditions, as a design writes it. */
+export const ConditionSchema = conditionSchema(conditionScalars);
+export const BoundConditionSchema = boundConditionSchema(conditionScalars);
 export const SurfaceListSchema = z.strictObject({
   kind: z.literal('surfaceList'),
   schemaVersion: v6NodeVersion,
   pageSize: z.int().min(1).max(100),
+  /**
+   * SMART-LIST-1: the rows are those of an engine's source (`engine-sources.ts`)
+   * and not the records of the surface's query, which only says in which
+   * company the page is. Each column's `field` is then a column of the source.
+   */
+  source: z.strictObject({ sourceId: CanonicalIdSchema }).optional(),
   columns: z.array(listColumn).min(1).max(16),
   defaultSort: listSort,
   views: z
@@ -2335,8 +2352,14 @@ export const SurfaceListSchema = z.strictObject({
           .min(1)
           .max(MAXIMUM_LINKED_FILTERS)
           .optional(),
-        /** SMART-LIST-1: by days, numbers, amounts and what is filled in. */
-        conditions: viewConditionsSchema(CanonicalIdSchema).optional(),
+        /** SMART-LIST-1: by a condition (`condition.ts`). */
+        conditions: BoundConditionSchema.optional(),
+        /** SMART-LIST-1: columns added up under the rows of this view. */
+        totals: z
+          .array(CanonicalIdSchema)
+          .min(1)
+          .max(MAXIMUM_VIEW_TOTALS)
+          .optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({

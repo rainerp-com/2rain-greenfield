@@ -18,18 +18,33 @@ import {
   TECHNICIAN,
 } from '../helpers/role-reads-fixture.js';
 import { names, roleReadsWorldOf } from '../helpers/role-reads-world.js';
+import { withoutPermission } from '../helpers/without-permission.js';
+import { conditionSql } from '../../packages/postgres-provider/src/condition-sql.js';
 import {
+  conditionTruth,
+  type Condition,
+} from '../../packages/canonical-model/src/condition.js';
+import {
+  all,
+  any,
   BILL,
+  compare,
   CURRENCY,
+  day,
   DEPOT,
   DUE,
+  empty,
+  filled,
   HIRE,
   LATE,
   lateBills,
   LEFT,
   listOf,
+  number,
   RATE,
+  today,
   types,
+  value,
   viewChanges,
   viewId,
 } from '../helpers/view-condition-fixture.js';
@@ -124,12 +139,16 @@ test('lists that know what is due', async (t) => {
     });
 
     await t.test('a page is cut after the rows are chosen', async () => {
-      // Two rows a page: the second page holds what is left, not less.
       const ask = (cursor: string | null) =>
         w.list(w.ana, BILL, {
           pageSize: 1,
           cursor,
-          conditions: lateBills,
+          conditions: {
+            where: all(
+              compare(value(DUE), 'lessThan', day('2026-06-30')),
+              compare(value(LEFT), 'greaterThan', number('0', 'CAD')),
+            ),
+          },
           sort: [{ fieldId: DUE, direction: 'ascending' }],
         });
       const first = await ask(null);
@@ -141,32 +160,143 @@ test('lists that know what is due', async (t) => {
     });
 
     await t.test('each day test, by hand', async () => {
-      const by = async (more: Record<string, unknown>) =>
-        names(
-          await w.list(w.ana, BILL, {
-            conditions: { match: 'all', tests: [{ of: DUE, ...more }] },
-          }),
-          BILL,
-        );
+      const by = async (where: Condition) =>
+        names(await w.list(w.ana, BILL, { conditions: { where } }), BILL);
+      const due = value(DUE);
       // 30 June 2026 is a Tuesday: its week begins on Monday the 29th.
-      assert.deepEqual(await by({ is: 'today' }), ['Saw']);
-      assert.deepEqual(await by({ is: 'thisWeek' }), ['Pump', 'Saw']);
-      assert.deepEqual(await by({ is: 'thisMonth' }), ['Pump', 'Saw']);
-      assert.deepEqual(await by({ is: 'afterToday' }), []);
-      assert.deepEqual(await by({ is: 'lastDays', days: 30 }), [
-        'Lamp',
-        'Pump',
-        'Saw',
-      ]);
-      assert.deepEqual(await by({ is: 'olderThanDays', days: 30 }), ['Mower']);
-      assert.deepEqual(await by({ is: 'nextDays', days: 0 }), ['Saw']);
+      assert.deepEqual(await by(compare(due, 'equal', today())), ['Saw']);
+      for (const of of ['week', 'month'] as const)
+        assert.deepEqual(
+          await by(
+            all(
+              compare(due, 'greaterThanOrEqual', today(0, of)),
+              compare(due, 'lessThan', today(1, of)),
+            ),
+          ),
+          ['Pump', 'Saw'],
+          of,
+        );
+      assert.deepEqual(await by(compare(due, 'greaterThan', today())), []);
       assert.deepEqual(
-        await by({ is: 'betweenDays', from: '2026-05-30', to: '2026-05-31' }),
-        ['Lamp', 'Mower'],
+        await by(compare(due, 'greaterThanOrEqual', today(-30))),
+        ['Lamp', 'Pump', 'Saw'],
       );
-      assert.deepEqual(await by({ is: 'empty' }), ['Drill']);
-      assert.equal((await by({ is: 'filled' })).length, 4);
+      assert.deepEqual(await by(compare(due, 'lessThan', today(-30))), [
+        'Mower',
+      ]);
+      assert.deepEqual(await by(empty(due)), ['Drill']);
+      assert.equal((await by(filled(due))).length, 4);
+      // Neither before nor not before: no date is no answer.
+      assert.deepEqual(
+        await by({
+          kind: 'not',
+          schemaVersion: 'v6',
+          term: compare(due, 'lessThan', today()),
+        }),
+        ['Saw'],
+      );
     });
+
+    await t.test(
+      'the database and the server give one answer, on both sides of two midnights',
+      async () => {
+        const rows = [
+          ['a', '2026-06-29', '80', 'CAD'],
+          ['a', '2026-06-30', null, 'CAD'],
+          ['b', '2026-06-29', '900', 'USD'],
+          ['b', '2026-06-30', '0.5', 'CAD'],
+          ['b', null, '-3', null],
+        ] as const;
+        const conditions: Condition[] = [
+          compare(value(DUE), 'lessThan', today()),
+          compare(value(DUE), 'lessThan', today(1, 'month')),
+          lateBills,
+          any(
+            empty(value(DUE)),
+            compare(value(LEFT), 'lessThan', number('1', 'CAD')),
+          ),
+          {
+            kind: 'not',
+            schemaVersion: 'v6',
+            term: compare(value(LEFT), 'greaterThan', number('0', 'CAD')),
+          },
+        ];
+        const zones = { a: 'America/Chicago', b: 'America/Los_Angeles' };
+        const client = await w.admin.connect();
+        try {
+          for (const instant of [
+            // The shop's midnight has just passed, the yard's is still to come.
+            '2026-06-30T05:30:00.000Z',
+            '2026-06-30T06:59:59.000Z',
+            '2026-06-30T07:00:00.000Z',
+          ]) {
+            const { rows: days } = await client.query<{
+              company: string;
+              day: string;
+              zone: string;
+              boundary: string;
+            }>(
+              `SELECT company, zone, '00:00' AS boundary, to_char($1::timestamptz AT TIME ZONE zone, 'YYYY-MM-DD') AS day
+                 FROM unnest($2::text[], $3::text[]) z(company, zone)`,
+              [instant, Object.keys(zones), Object.values(zones)],
+            );
+            for (const where of conditions) {
+              const values: unknown[] = [JSON.stringify(rows)];
+              const sql = conditionSql(where, {
+                bind: (one) => `$${String(values.push(one))}`,
+                // The rows here name their company by a letter.
+                days: days.map((one) => ({
+                  ...one,
+                  company: `00000000-0000-4000-8000-00000000000${one.company}`,
+                })),
+                company: `('00000000-0000-4000-8000-00000000000' || (r.v->>0))::uuid`,
+                column: (operand) =>
+                  operand.kind === 'field' && operand.fieldId === DUE
+                    ? { sql: '(r.v->>1)::date', as: 'day' }
+                    : {
+                        sql: '(r.v->>2)::numeric',
+                        as: 'number',
+                        currency: '(r.v->>3)',
+                      },
+                refuse: (message) => {
+                  throw new Error(message);
+                },
+              });
+              const { rows: kept } = await client.query<{ kept: boolean }>(
+                `SELECT ${sql} AS kept FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY r(v, at) ORDER BY at`,
+                values,
+              );
+              assert.deepEqual(
+                kept.map((one) => one.kept),
+                rows.map(
+                  ([company, due, left, currency]) =>
+                    conditionTruth(
+                      where,
+                      (operand) =>
+                        operand.kind === 'field' && operand.fieldId === DUE
+                          ? due && { kind: 'date', value: due }
+                          : left === null
+                            ? null
+                            : {
+                                kind: 'decimal',
+                                value: left,
+                                precision: 38,
+                                scale: 18,
+                                currency,
+                                unit: null,
+                              },
+                      days.find((one) => one.company === company)!.day,
+                    ) === 'true',
+                ),
+                `${instant} ${JSON.stringify(where).slice(0, 200)}`,
+              );
+            }
+          }
+        } finally {
+          client.release();
+        }
+      },
+    );
 
     await t.test(
       'a rental company whose day is behind: not late yet at its midnight',
@@ -187,7 +317,7 @@ test('lists that know what is due', async (t) => {
         for (const company of [COMPANY as string, rental]) {
           const depot = await w.made(
             DEPOT,
-            { name: 'North' },
+            { name: 'North', ramp: true },
             {},
             w.ana,
             company,
@@ -215,6 +345,13 @@ test('lists that know what is due', async (t) => {
         // 400 in another currency is not more than 99.50 US dollars.
         const dear = await page(HIRE, 'Dear in dollars', rental);
         assert.deepEqual(shown(dear.body, MACHINES), ['Loader']);
+        assert.match(dear.body, /1 is in another currency and not compared\./u);
+        const ramp = await page(HIRE, 'From a depot with a ramp', rental);
+        assert.deepEqual(shown(ramp.body, MACHINES), MACHINES);
+        assert.match(
+          ramp.body,
+          /This view keeps only records where Depot: Ramp is yes\./u,
+        );
         await itIs(COMPANY, '2026-06-30');
       },
     );
@@ -245,19 +382,14 @@ test('lists that know what is due', async (t) => {
         );
         // Asked directly, the gateway itself refuses, for the rows and a count.
         for (const more of [
-          { conditions: lateBills },
-          {
-            conditions: {
-              match: 'any',
-              tests: [{ of: LEFT, is: 'filled' }],
-            },
-          },
+          { conditions: { where: lateBills } },
+          { conditions: { where: filled(value(LEFT)) } },
           {
             viewCounts: [
               {
                 viewId: viewId(BILL, LATE),
                 filters: [],
-                conditions: lateBills,
+                conditions: { where: lateBills },
               },
             ],
           },
@@ -271,18 +403,18 @@ test('lists that know what is due', async (t) => {
         await assert.rejects(
           w.list(w.ana, HIRE, {
             conditions: {
-              match: 'all',
-              tests: [
-                {
-                  of: RATE,
-                  is: 'moreThan',
-                  value: '1',
-                  currency: 'USD',
-                  currencyField: `${CURRENCY}_of_nobody`,
-                },
-              ],
+              where: compare(value(RATE), 'greaterThan', number('1', 'USD')),
+              currencies: [{ of: RATE, by: `${CURRENCY}_of_nobody` }],
             },
           }),
+          /a field the list query selects/u,
+        );
+        // Nor is anything told by a depot somebody may not see.
+        await withoutPermission(w, w.ben, `${NS}:permission.${DEPOT}_read`);
+        const cut = await page(HIRE, 'From a depot with a ramp', COMPANY, ben);
+        assert.match(
+          cut.body,
+          /This view chooses its rows by Depot, which you may not see/u,
         );
       },
     );

@@ -1329,8 +1329,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 `  Linked ${choice.link} "${choice.linkLabel}" ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
             ),
             ...(list.savedView.compared ?? []).map(
-              ({ of, label, kind, currency, tests }) =>
-                `  Compare ${of} "${label}" (${kind}${currency ? `, ${currency.kind === 'fixed' ? currency.code : currency.codes.join(' or ')}` : ''}): ${tests.join(', ')}`,
+              ({ operand, label, kind, currency, options }) =>
+                `  Condition value ${JSON.stringify(operand)} "${label}" (${kind}${currency ? `, ${currency.kind === 'fixed' ? currency.code : currency.codes.join(' or ')}` : ''})${options ? `: ${options.map((option) => `${option.optionId} "${option.label}"`).join(', ')}` : ''}`,
             ),
             ...(list.savedView.chargeSoFar
               ? ['  Charge so far: available']

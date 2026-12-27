@@ -8,6 +8,10 @@ import {
   customizationTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import type {
+  Condition,
+  ConditionOperator,
+} from '../../packages/canonical-model/src/condition.js';
 import { applied, patch } from './line-host-fixture.js';
 import { readApp } from './time-totals-fixture.js';
 
@@ -50,7 +54,10 @@ export const types: readonly CustomizationPatch[] = [
     kind: 'addRecordType',
     label: 'Depot',
     companyOwnership: 'entityOwned',
-    fields: [{ label: 'Name', type: 'text', required: true }],
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Ramp', type: 'yesNo' },
+    ],
   }),
   patch({
     kind: 'addRecordType',
@@ -102,44 +109,116 @@ export const viewId = (type: string, label: string) =>
     `list_view.custom_${type}_list_${label.toLowerCase().replaceAll(' ', '_')}`,
   );
 
+const schemaVersion = 'v6' as const;
+type Operand = Condition extends infer C
+  ? C extends { readonly kind: 'comparison'; readonly left: infer L }
+    ? L
+    : never
+  : never;
+export const value = (fieldId: string): Operand => ({
+  kind: 'field',
+  schemaVersion,
+  fieldId,
+  select: 'value',
+});
+export const today = (
+  add = 0,
+  of: 'day' | 'week' | 'month' = 'day',
+): Operand => ({ kind: 'today', schemaVersion, of, add });
+export const day = (said: string): Operand => ({
+  kind: 'literal',
+  schemaVersion,
+  scalar: { kind: 'date', value: said },
+});
+export const number = (
+  said: string,
+  currency: string | null = null,
+): Operand => ({
+  kind: 'literal',
+  schemaVersion,
+  scalar: {
+    kind: 'decimal',
+    value: said,
+    precision: 38,
+    scale: 18,
+    currency,
+    unit: null,
+  },
+});
+export const compare = (
+  left: Operand,
+  operator: ConditionOperator,
+  right: Operand,
+): Condition => ({ kind: 'comparison', schemaVersion, operator, left, right });
+export const all = (...terms: readonly Condition[]): Condition => ({
+  kind: 'all',
+  schemaVersion,
+  terms,
+});
+export const any = (...terms: readonly Condition[]): Condition => ({
+  kind: 'any',
+  schemaVersion,
+  terms,
+});
+export const filled = (operand: Operand): Condition => ({
+  kind: 'required',
+  schemaVersion,
+  operand,
+});
+export const empty = (operand: Operand): Condition => ({
+  kind: 'not',
+  schemaVersion,
+  term: filled(operand),
+});
+
 export const LATE = 'Late';
-export const lateBills = {
-  match: 'all',
-  tests: [
-    { of: DUE, is: 'beforeToday' },
-    { of: LEFT, is: 'moreThan', value: '0', currency: 'CAD' },
-  ],
-};
-/** The views of the PostgreSQL journey; the longest list of tests is in it. */
-export const VIEWS: readonly (readonly [string, string, unknown])[] = [
+export const lateBills = all(
+  compare(value(DUE), 'lessThan', today()),
+  compare(value(LEFT), 'greaterThan', number('0', 'CAD')),
+);
+export const RAMP = fieldOf(DEPOT, 'ramp');
+/** The views of the PostgreSQL journey. */
+export const VIEWS: readonly (readonly [string, string, Condition])[] = [
   [BILL, LATE, lateBills],
   [
     BILL,
     'Look at these',
-    {
-      match: 'any',
-      tests: [
-        { of: DUE, is: 'empty' },
-        { of: DUE, is: 'olderThanDays', days: 20 },
-        { of: HOURS, is: 'between', low: '2', high: '3.5' },
-      ],
-    },
+    any(
+      empty(value(DUE)),
+      compare(value(DUE), 'lessThan', today(-20)),
+      all(
+        compare(value(HOURS), 'greaterThanOrEqual', number('2')),
+        compare(value(HOURS), 'lessThanOrEqual', number('3.5')),
+      ),
+    ),
   ],
-  [
-    HIRE,
-    'Late back',
-    { match: 'all', tests: [{ of: BACK, is: 'beforeToday' }] },
-  ],
+  [HIRE, 'Late back', compare(value(BACK), 'lessThan', today())],
   [
     HIRE,
     'Dear in dollars',
-    {
-      match: 'all',
-      tests: [
-        { of: RATE, is: 'moreThan', value: '99.5', currency: 'USD' },
-        { of: HIRE_DEPOT, is: 'filled' },
-      ],
-    },
+    all(
+      compare(value(RATE), 'greaterThan', number('99.5', 'USD')),
+      filled({ kind: 'link', schemaVersion, relationId: HIRE_DEPOT }),
+    ),
+  ],
+  // By a value of the record a link names.
+  [
+    HIRE,
+    'From a depot with a ramp',
+    compare(
+      {
+        kind: 'path',
+        schemaVersion,
+        relationIds: [HIRE_DEPOT],
+        fieldId: RAMP,
+      },
+      'equal',
+      {
+        kind: 'literal',
+        schemaVersion,
+        scalar: { kind: 'boolean', value: true },
+      },
+    ),
   ],
 ];
 
