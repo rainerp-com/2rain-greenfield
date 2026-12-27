@@ -395,7 +395,10 @@ test(
         // The screen route decides, exactly as without a tour: refused, no
         // rows, and no tour banner (the banner rides 200 pages only).
         assert.equal(blocked.status, 422, blockedHtml);
-        assert.match(blockedHtml, /No authorized active companies available/u);
+        assert.match(
+          blockedHtml,
+          /Not yours to open.*You may not open Expected receipts\. Ask who gives out roles here\./su,
+        );
         assert.doesNotMatch(blockedHtml, /data-list-total=|<tbody/u);
         assert.equal(
           /data-guide-tour[\s>]/u.test(blockedHtml),
