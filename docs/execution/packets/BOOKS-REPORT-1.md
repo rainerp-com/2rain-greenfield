@@ -1,6 +1,6 @@
 # BOOKS-REPORT-1 — Reports on the books and on stock, from the one report block
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/BOOKS-REPORT-1` from `packet/BATCH-281` 8ff7509bbb, with SMART-LIST-1's contract commit 2ddd588d78 merged (its list, adda9f3c04, is not). Money and stock are read; nothing writes to either. No new role, permission, ledger role, account or tax rule. Migration 0379 and reader 265 are provisional.
 **RULE ZERO, the test.** Which blocks make this? The report block a company has (`addReportRevision`), widened to read any source of `engine-sources.ts`. Can a company build the same without us? Yes: each page below is a saved report made on its form; the clicks test builds one on a type it made itself.
@@ -48,25 +48,25 @@ Found on the way: a person kept to their own records could have read everybody's
 Types of the whole tree: 0 errors. eslint and prettier on every touched file, `regen-shared --check`, boundaries, language coverage, app release and the picture of the database (379 migrations): clean.
 PostgreSQL, green on the merged code: source-rights-everywhere 2, source-report-books 9, -stock 9, -clicks 1, -sql 2 (300 drawn cases against a row by row model), cash-flow 6, lot-expiry-arrival 13, -finish 4, -paper 3, shop-stock-pick 12, -pick-units 2, -expiry 9, -ship 9, pick-sheet 15, -units 1, -booked 6, batch-271-waiting 5, -opening 1, batch-272-menu 7, batch-273-direct 6, batch-277-kind-list 5, -company 4, -places 4, owner-clicks-pick-list 6, owner-clicks-shop-stock 6, monthly-books-clicks 1, own-result 14, -doors 5, -goods 3, -manager 4, -customize 8, the reports of before (report-opens 11, -chart-clicks, -analysis, -v2, -pivot, -bounds, -admission 2, -read-only 3, ledger-report-reads 8), migrations 10, application-grants 4, engine-grants-explicit 6, tenant-isolation 2, view-conditions 8.
 Controls run red: the thirteen of this lane, and thirteen of older lanes whose text moved with the pages. Two older ones went: each had a twin that stands (`pl1-stock-without-the-right`, `b271-first-stage-called-off`).
-Unit, compiler, integration and assistant files, one by one on this branch: 366 of 640 done and green but those named below; the rest is running at this commit.
-Red before this lane, not cured here: `standing-authority` (a column of the file import), `customization-two-stage-draft` "size: stage 1" (16,596 B at 8ff7509bbb too), and `semantic-gateways` "no prohibited capability seam", which SMART-LIST-1's contract commit made red. Three tests of `dependency-boundaries` need a real Docker.
+Unit, compiler, integration and assistant files: all 631 run once: the 59 that are no unit files before the code review, 320 unit files after its first cures, 252 after the last; what the later cures touch ran again after them; the compile budget 7 of 7 on a quiet machine. The architecture files on the last code: 459 pass; of the 11 red two were this lane's (three page files not named in `surface-runtime-seam.ts`), cured and green; the other nine stand below.
+Red without this lane too, compared at 8ff7509bbb or at 2ddd588d78, not cured here: `standing-authority` (`file_imports`), `customization-two-stage-draft` (size of stage 1), `learn-tour`, `line-host`, `link-start` (`declareClockStart`), `test-lock-observability` (four: `role-papers`, and a lease that root can always write). From SMART-LIST-1's contract commit: `semantic-gateways` (the word "source"), `g16-linked-reads-s2` (`step-due-read.ts`), `refusal-words` (two codes). Four need a real Docker.
 
 ## Limits
-500 lines in a report, 2,000 rows on a page; a very long period can meet the reader's deadline and is refused in words. Movements of stock tell no cost: only what is there now has a value. A customer or supplier is told for types with open items. Lots and needs are worked out before the snapshot. At the join with SMART-LIST-1's list: `engine-rests.ts` conflicts in one function (keep our branch for shared lists), and `test/helpers/staff-kind-fields.json` is worked out again.
+500 lines in a report, 2,000 rows on a page; a very long period can meet the reader's deadline and is refused in words. Movements of stock tell no cost: only what is there now has a value. A customer or supplier is told for types with open items. Lots and needs are worked out before the snapshot. At the join with SMART-LIST-1's list: `engine-rests.ts` conflicts in one function (keep our branch for shared lists), and `test/helpers/staff-kind-fields.json` is worked out again. **Filed by the reviews and left:** values of lots are rounded one by one (three lots of 10.00 can read 9.99); "this year" starts on 1 January; the 60 days a company once chose for lots are kept but not read; the assistant is shown the columns of every list, which is long for a very large design; the owner's settings behind `?pickList=` and `?lotExpiry=` are still pages of ours; no report can stand in the side menu (MENU-VISIBILITY-1). At the join: `mayDo` is passed to `askRests`, and one last text of `staff_member_closed_part` holds the rows of all lanes.
 
-Filed by the reviews and left: values of lots are rounded one by one (three lots of 10.00 can read 9.99); "this year" starts on 1 January; the 60 days a company once chose for lots are kept but not read; the assistant is shown the columns of every list, which is long for a very large design; the owner's settings behind `?pickList=` and `?lotExpiry=` are still pages of ours; no report can stand in the side menu (MENU-VISIBILITY-1). At the join: `mayDo` is passed to `askRests`, and one last text of `staff_member_closed_part` holds the rows of all lanes.
+## Where this stands
+Done and pushed: everything above; accepted at 5de33bd85 (a441de9cf). After that only: the sources of a design are an object (two equal offers compare equal again), and the three page files are named in the seam list. Nothing is half done.
+Not started: the three slices of a441de9cf (balance sheet and trial balance; who owes us and what we owe; a line that divides two others). The brief said not to build them, so they wait for the owner's word. Next step for whoever goes on: slice 1, two more entries in `ready-source-reports.ts` over "Balances of the accounts".
 
 ## Test it yourself
 1. Customize, Reports, choose a list, then "Cash flow statement". Save, approve. With 1,000.00 at the start, 300.00 in, 175.00 and 100.00 out, and 400.00 between two own accounts it shows 25.00 and 1,025.00. A rent of 100.00 paid with 80.00 and a loan of 20.00 stands under "Not sorted", -80.00.
-2. "Movements of stock": 12 filters in at 58.80, then 5 out. The end is 7; "Stock there now" says 34.30.
-3. "Lots that run out soon": a lot that ends in 10 days is there for 14 days and not for 7.
-4. Make a record type of your own, and a report on it with two named lines and the month before beside it.
+2. "Movements of stock": 12 filters in at 58.80, then 5 out. The end is 7; "Stock there now" says 34.30. "Lots that run out soon": a lot that ends in 10 days is there for 14 days and not for 7.
+3. Make a record type of your own, and a report on it with two named lines and the month before beside it.
 
 ## Reports that accountants and shops ask for (no question stops the work)
 | Report | By the block? |
 |---|---|
-| Income statement; two years side by side; stock value now | Yes, now. Our own income statement page stays until its owner's slice moves it (named lines, turned, compared) |
-| Balance sheet, trial balance | Yes, now: balances at a day, with "of the fiscal year of that day" for earnings. Deleting ours is the next slice |
+| Income statement, balance sheet, trial balance; two years side by side; stock value now | Yes, now: named lines, turned and compared, and balances at a day with "of the fiscal year of that day". Our own pages stay until a slice moves them |
 | Sales by customer or by job | Yes, from posted lines or from invoices |
 | Sales by salesperson | Yes, when the company's order or invoice has a link to the person |
 | Who owes us, What we owe, ageing by days | After one widening: open bills at a day as a source, with days late as a number |
