@@ -1,12 +1,15 @@
 import type { Pool, PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { postsStockDifference } from '../../canonical-model/src/stock-difference.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   trustedContextForRequestRuntimeView,
   type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { passingCauseOf } from '../../runtime/src/operation-fault.js';
+import { passingWords } from '../../runtime/src/step-actions.js';
 import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
@@ -188,7 +191,15 @@ export interface CompanyMoveGateway {
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const QUANTITY = /^(?:0|[1-9]\d{0,17})(?:\.\d{1,18})?$/u;
+/** What both halves are: the ordinary stock document. */
+const STOCK_DOCUMENT = 'inventory_transaction';
 export const COMPANY_MOVE_LINES = 100;
+/** The ID the press with this key gives one of the things it makes. */
+const pressId = (requestKey: string, name: string) =>
+  uuidV5(requestKey, `company-move|${name}`);
+/** "5.0" and "5" are one quantity, and one yes. */
+const plainQuantity = (typed: string) =>
+  typed.replace(/\.0+$|(\.\d*?)0+$/u, '$1');
 const LOCK_WAIT_MILLISECONDS = 15_000;
 
 /** One line as the database works with it (`stock_company_move_plan`). */
@@ -291,33 +302,26 @@ export function createCompanyMoveGateway(options: {
     const catalog = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
-    const post = catalog.find(
-      (op) =>
-        op.lifecycle === 'active' &&
-        op.operationId.endsWith(':operation.inventory_transaction_post') &&
-        op.confirmation === 'humanRequired' &&
-        op.effect.kind === 'registeredCapabilityEffect' &&
-        op.effect.capability.targetId === INVENTORY_POSTING_CAPABILITY_ID,
-    );
-    if (!post) return null;
-    const ns = post.operationId.split(':')[0]!;
-    const known = (name: string) =>
-      catalog.find(
-        (op) =>
-          op.operationId === `${ns}:operation.${name}` &&
-          op.lifecycle === 'active',
-      )?.operationId;
-    const create = known('inventory_transaction_create');
-    const createLine = known('inventory_transaction_line_create');
-    return create && createLine
-      ? {
+    // One name, the stock document's own; its actions are named after it.
+    const active = (id: string) =>
+      catalog.find((op) => op.operationId === id && op.lifecycle === 'active');
+    for (const op of catalog) {
+      if (op.lifecycle !== 'active' || !postsStockDifference(op)) continue;
+      const ns = op.operationId.split(':')[0]!;
+      const of = `${ns}:operation.${STOCK_DOCUMENT}`;
+      if (op.operationId !== `${of}_post`) continue;
+      const create = active(`${of}_create`)?.operationId;
+      const createLine = active(`${of}_line_create`)?.operationId;
+      if (create && createLine)
+        return {
           ns,
-          post,
+          post: op,
           create,
           createLine,
-          entity: `${ns}:entity.inventory_transaction`,
-        }
-      : null;
+          entity: `${ns}:entity.${STOCK_DOCUMENT}`,
+        };
+    }
+    return null;
   };
   type Documents = NonNullable<ReturnType<typeof documents>>;
 
@@ -391,7 +395,7 @@ export function createCompanyMoveGateway(options: {
     subject: CompanyMoveSubject,
     requestKey: string,
   ) => {
-    const id = (name: string) => uuidV5(requestKey, `company-move|${name}`);
+    const id = (name: string) => pressId(requestKey, name);
     const lineIds = (line: string) => ({
       fromLine: id(`from line ${line}`),
       toLine: id(`to line ${line}`),
@@ -464,8 +468,7 @@ export function createCompanyMoveGateway(options: {
         line,
         item: l.item,
         unit: units.get(l.item)!,
-        // "5.0" and "5" are one quantity, and one yes.
-        quantity: l.quantity.replace(/\.0+$|(\.\d*?)0+$/u, '$1'),
+        quantity: plainQuantity(l.quantity),
         number: number || null,
         from: a.fromPlace,
         to: a.toPlace,
@@ -831,6 +834,9 @@ export function createCompanyMoveGateway(options: {
           : words,
       );
     }
+    // Only what is sure to have undone everything; a lost commit is not.
+    const passing = passingWords(passingCauseOf(error));
+    if (passing) return said(passing);
     throw error;
   };
 
@@ -894,6 +900,52 @@ export function createCompanyMoveGateway(options: {
   };
 
   /** The rights of the gateway itself, asked in both companies every time. */
+  /**
+   * What a press with this key moved already, or null. The read asks both
+   * rights first; a key that moved something else answers nothing here.
+   */
+  const pressed = async (
+    view: RequestRuntimeView,
+    docs: Documents,
+    subject: CompanyMoveSubject,
+    requestKey: string,
+  ): Promise<CompanyMoveAnswer | null> => {
+    const move = pressId(requestKey, 'move');
+    const stored = await ask<StoredAnswer>(
+      view,
+      'platform.stock_company_move_read($1,$2,$3,$4,$5,$6,NULL)',
+      [...pinned(view, docs), move],
+    );
+    if (!stored || !('move' in stored)) return null;
+    const same =
+      'undoes' in subject
+        ? stored.undoes === subject.undoes
+        : stored.undoes === null &&
+          JSON.stringify([
+            stored.from,
+            stored.to,
+            stored.lines.map((l) => [
+              l.item,
+              l.quantity,
+              l.number ?? '',
+              l.from,
+              l.to,
+            ]),
+          ]) ===
+            JSON.stringify([
+              subject.ask.from,
+              subject.ask.to,
+              subject.ask.lines.map((l) => [
+                l.item,
+                plainQuantity(l.quantity),
+                canonicalStockTrackingNumber(l.number ?? '') ?? '',
+                subject.ask.fromPlace,
+                subject.ask.toPlace,
+              ]),
+            ]);
+    return same ? read(view, move) : null;
+  };
+
   const admitted = async (
     view: RequestRuntimeView,
     docs: Documents,
@@ -1036,6 +1088,10 @@ export function createCompanyMoveGateway(options: {
         };
       let prepared: Prepared | null = null;
       try {
+        // An answer that was lost is given again: what this very press moved
+        // stands, whatever became of the yes, the goods or the opening since.
+        const before = await pressed(view, docs, subject, yes.requestKey);
+        if (before) return before;
         prepared = await prepare(view, docs, subject, yes.requestKey);
         await mediation.resolveConfirmationGrant(view, yes.token);
         const confirmed = mediation.assertConfirmationGrant(

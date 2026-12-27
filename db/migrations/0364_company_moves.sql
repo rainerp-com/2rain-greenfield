@@ -153,6 +153,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     JOIN platform.ledger_accounts q ON (q.tenant_id,q.environment_id,q.company_id,q.account_id)=(t,e,b,CASE WHEN was.move_id IS NULL THEN r.due_to_account_id ELSE r.due_from_account_id END)
     WHERE (d.tenant_id,d.environment_id,d.company_id,d.counterparty_company_id)=(t,e,a,b);
   IF accounts IS NULL OR (was.move_id IS NULL AND NOT other) THEN RAISE EXCEPTION 'companyMove.noAccounts'; END IF;
+  -- Costs follow one after the other, in both companies: what is dated ahead there would come before these goods.
+  IF EXISTS (SELECT FROM platform.inventory_movement_facts z JOIN jsonb_array_elements(lines) l ON (l->>'item')::uuid=z.item_id
+      WHERE (z.tenant_id,z.environment_id)=(t,e) AND z.company_id IN (a,b) AND z.effective_at>greatest(instant,clock_timestamp())) THEN
+    RAISE EXCEPTION 'companyMove.later'; END IF;
   shown:=north_star_internal.stock_difference_costs_read(a,released) AND north_star_internal.stock_difference_costs_read(b,released);
   IF was.move_id IS NOT NULL THEN
     cur:=was.currency_code;
@@ -192,10 +196,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     EXCEPTION WHEN SQLSTATE 'P8304' THEN GET STACKED DIAGNOSTICS found=PG_EXCEPTION_DETAIL; costs:=found::jsonb;
       WHEN raise_exception THEN
         IF SQLERRM NOT IN ('stockAccounting.costHoldRefused','stockAccounting.costOrder','stockAccounting.beforeFunding') THEN RAISE; END IF;
-        -- Somebody moved the same goods between the yes and now, or a movement is dated ahead.
-        RAISE EXCEPTION 'companyMove.%',CASE WHEN SQLERRM='stockAccounting.costHoldRefused' THEN 'costUnknown' WHEN EXISTS (SELECT FROM platform.inventory_movement_facts z
-            JOIN jsonb_array_elements(lines) l ON (l->>'item')::uuid=z.item_id WHERE (z.tenant_id,z.environment_id,z.company_id)=(t,e,a) AND z.effective_at>clock_timestamp())
-          THEN 'later' ELSE 'changed' END; END;
+        -- Else somebody moved the same goods between the yes and now.
+        RAISE EXCEPTION 'companyMove.%',CASE WHEN SQLERRM='stockAccounting.costHoldRefused' THEN 'costUnknown' ELSE 'changed' END; END;
     cur:=costs->>'currency'; unseen:=costs->>'unseen';
     SELECT jsonb_agg(l||jsonb_build_object('minor',costs#>>ARRAY['minor',l->>'fromLine']) ORDER BY o) INTO lines FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o);
     IF EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'minor' IS NULL OR (l->>'minor')::numeric<0) THEN RAISE EXCEPTION 'companyMove.costUnknown'; END IF;

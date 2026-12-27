@@ -462,17 +462,38 @@ test(
             assert.match(seen.booked!, /"withheld": ?true/u);
             assert.doesNotMatch(seen.booked!, /minor/u);
             assert.match(human.booked!, /"minor": ?"-2450"/u);
-            const nobody = await doors(robot);
-            delete nobody.booked;
-            assert.deepEqual(nobody, {
-              companies: '[]',
-              recent: '[]',
-              read: 'null',
-              document: 'null',
-              review: 'companyMove.unavailable',
-              hold: 'companyMove.unavailable',
-              begin: 'companyMove.unavailable',
-            });
+            // An automation's own principal: the ledger alone would let it.
+            const automation = await account('company-move-automation', []);
+            const db = await pool.connect();
+            try {
+              await db.query('BEGIN');
+              await db.query('SET LOCAL session_replication_role=replica');
+              await db.query(
+                `INSERT INTO platform.workflow_definitions(tenant_id,environment_id,release_id,workflow_id,event_type,body_digest,executable,
+                   executable_digest,sdk_digest,engine_build,host_version,sdk_version,automation_principal_id,authored_by,grants)
+                 VALUES ($1,$2,$3,'mover','northstar.app:event.moved',repeat('0',64),'x',encode(sha256('x'),'hex'),repeat('0',64),'b','h','s',$4,$5,
+                   '{"queries":[],"operations":[]}')`,
+                [scope.t, scope.e, pin[0], automation, person],
+              );
+              await db.query('COMMIT');
+            } finally {
+              db.release();
+            }
+            for (const nobody of [
+              await doors(robot),
+              await doors(automation),
+            ]) {
+              delete nobody.booked;
+              assert.deepEqual(nobody, {
+                companies: '[]',
+                recent: '[]',
+                read: 'null',
+                document: 'null',
+                review: 'companyMove.unavailable',
+                hold: 'companyMove.unavailable',
+                begin: 'companyMove.unavailable',
+              });
+            }
           },
         );
 
