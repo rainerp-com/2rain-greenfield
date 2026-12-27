@@ -459,7 +459,9 @@
     ["time.job","time.day","time.dayStart","stage.plain","approval.values","role.new","approval.role"],
     ["paper.template","paper.signature","paper.consent","time.task","time.taskNamed","paper.sign"],
     ["stage.lines","time.task","time.taskNamed","approval.lines"],
-    ["time.task","time.taskNamed","time.job","cost.job","cost.labour","books.lineJob"]
+    ["time.task","time.taskNamed","time.job","cost.job","cost.labour","books.lineJob"],
+    ["time.task","time.taskNamed","record.links","link.changes"],
+    ["time.job","time.day","time.dayStart","record.links","link.changes"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1519,7 +1521,8 @@
     ["record.moment","time.dayStart"],
     ["raise.billTaken","step.bills"],
     ["raise.credit","step.bills"],
-    ["rule.partsBilled","step.bills"]
+    ["rule.partsBilled","step.bills"],
+    ["record.links","time.dayStart"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -2904,7 +2907,8 @@
     ["record.moment","time.dayStart"],
     ["time.dayStart","number.name"],
     ["time.dayStart","record.starts"],
-    ["approval.lines","time.taskNamed"]
+    ["approval.lines","time.taskNamed"],
+    ["time.dayStart","record.links"]
   ],
   "refused": [
     {"first":"approval.edits","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and edits of Orders in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer."},
