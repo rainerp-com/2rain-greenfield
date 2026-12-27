@@ -267,6 +267,7 @@ import {
   namedNumbers,
   NO_NUMBERS_HERE,
   type StockNumbersAtPlace,
+  sentNumbers,
   submittedNumbers,
   typedNumbers,
   type StockNumberEntry,
@@ -8854,7 +8855,7 @@ async function submitTaskStage(
                   mode: 'none' as const,
                   onHand: null,
                 };
-                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (onHand === null ? submission[key] : undefined) ?? ((current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? '')), sent: submission, attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
+                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (onHand === null ? sentNumbers(key, submission) : undefined) ?? ((current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? '')), sent: submission, attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
               }
               const numeric = numericRowInput(input);
               return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;

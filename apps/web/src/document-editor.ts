@@ -214,7 +214,13 @@ const numbersName = (line: { readonly id: string }) => `numbers:${line.id}`;
 function incomingNumbers(
   view: RequestRuntimeView,
   fields: ReadonlySet<string>,
-): { number: string; quantity: string; item: string } | null {
+): {
+  number: string;
+  quantity: string;
+  item: string;
+  /** A stock count's own number: what it names may be in stock already. */
+  counts: boolean;
+} | null {
   const found = [
     ...parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
       (operation) => {
@@ -226,7 +232,7 @@ function incomingNumbers(
           return [];
         const { trackingNumber, quantity, item } = block.roles;
         return trackingNumber && quantity && item
-          ? [{ number: trackingNumber, quantity, item }]
+          ? [{ number: trackingNumber, quantity, item, counts: false }]
           : [];
       },
     ),
@@ -237,14 +243,16 @@ function incomingNumbers(
               number: id,
               quantity: id.replace(COUNTED_NUMBER, 'physical_quantity'),
               item: id.replace(COUNTED_NUMBER, 'item_id'),
+              counts: true,
             },
           ]
         : [],
     ),
   ];
   return (
-    found.find((one) => Object.values(one).every((id) => fields.has(id))) ??
-    null
+    found.find(({ number, quantity, item }) =>
+      [number, quantity, item].every((id) => fields.has(id)),
+    ) ?? null
   );
 }
 const COUNTED_NUMBER = 'tracking_number';
@@ -814,13 +822,15 @@ async function editorResponse(
         return {
           problem: `Number ${twice.number} is on another line already.`,
         };
-      const there = scope
-        ? ((await gateways.stockNumbers?.inStock?.(view as never, {
-            company: scope,
-            itemId: item,
-            numbers: read.entries.map(({ number }) => number),
-          })) ?? [])
-        : [];
+      // A count names what is there: a known number is counted, not brought in.
+      const there =
+        scope && !numbered!.counts
+          ? ((await gateways.stockNumbers?.inStock?.(view as never, {
+              company: scope,
+              itemId: item,
+              numbers: read.entries.map(({ number }) => number),
+            })) ?? [])
+          : [];
       if (there.length) return { problem: inStockAlready(there) };
     }
     return read;
@@ -859,7 +869,7 @@ async function editorResponse(
       );
     }
     line.values[numbered!.number] = null;
-    buffer.notice = `<div role="status" class="draft-note" data-numbers-listed><p>${h(`${String(read.entries.length)} ${read.entries.length === 1 ? 'number' : 'numbers'}: ${read.entries.map(({ number }) => number).join(', ')}. Look at them, then save: each becomes a line of its own.`)}</p></div>`;
+    buffer.notice = `<div role="status" class="draft-note" data-numbers-listed><p>${h(`${String(read.entries.length)} ${read.entries.length === 1 ? 'number' : 'numbers'}: ${read.entries.map(({ number }) => number).join(', ')}. Look at them, then save: each becomes a line of its own, with everything else this line says, also an amount.`)}</p></div>`;
   };
   /** What is wrong with the numbers of a row, read again against its quantity
    * and its item as they are now; and what each row becomes. */

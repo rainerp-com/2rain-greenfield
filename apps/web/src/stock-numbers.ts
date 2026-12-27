@@ -132,6 +132,15 @@ export function numberSeries(
   };
 }
 
+/** The list box as this request sent it, beside its series; undefined when the
+ * request did not come from them. */
+export const sentNumbers = (
+  key: string,
+  submission: Readonly<Record<string, string>>,
+): string | undefined =>
+  submission[key] ??
+  (submission[key + SERIES_FIRST] === undefined ? undefined : '');
+
 /** The typed list with the counted numbers under it, or what is wrong. */
 export function typedNumbers(
   key: string,

@@ -8,10 +8,13 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
-import { chromium } from '@playwright/test';
+import { chromium, type Page } from '@playwright/test';
 
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
-import { trackedStockWorld } from '../helpers/tracked-stock-world.js';
+import {
+  OTHER_PLACE,
+  trackedStockWorld,
+} from '../helpers/tracked-stock-world.js';
 
 const ns = 'northstar.app';
 
@@ -27,9 +30,10 @@ test(
         [order, line]: readonly [string, string],
         quantity: string,
         numbers: Record<string, string>,
+        place = f.location,
       ) =>
         w.task(w.purchasePage(order), 'receive_lines_known', {
-          receive_lines_location: f.location,
+          receive_lines_location: place,
           receive_lines_currency: 'CAD',
           [`receive_lines_quantity@${line}`]: quantity,
           [`receive_lines_cost@${line}`]: '40',
@@ -112,33 +116,34 @@ test(
         assert.ok(seconds < 60, `${seconds.toFixed(1)} s`);
       });
 
-      await t.test('three found in a count', async () => {
-        const jack = await w.item('unit', 'Jack');
+      /** A count of the other place, started: every line it was given. */
+      const started = async () => {
         const option = (name: string) => `${ns}:option.stock_count_${name}`;
         const header = await f.create('stock_count', {
           state: option('state_draft'),
           kind: option('kind_initial'),
           counted_at: new Date().toISOString(),
-          location_id: '71000000-0000-4000-8000-000000000023',
+          location_id: OTHER_PLACE,
           count_type: option('count_type_cycle'),
           counting_mode: option('counting_mode_open'),
           reason_code: 'CYCLE',
           reason_narrative: 'Counted',
         });
         await w.operate('stock_count_start', header);
-        await f.create(
-          'stock_count_line',
-          {
-            line_number: '1',
-            item_id: jack,
-            unit_id: 'EA',
-            expected_quantity: '0',
-            counted_quantity: '0',
-            variance_quantity: '0',
-            physical_quantity: '3',
-          },
-          { session: header.recordId },
-        );
+        return header;
+      };
+      const posted = async (header: Awaited<ReturnType<typeof started>>) => {
+        for (const [at, step] of ['review', 'post'].entries())
+          await w.operate(`stock_count_${step}`, {
+            ...header,
+            revision: header.revision + 1 + at,
+          });
+      };
+      /** The count's form in a browser: `type` fills it, then it is saved. */
+      const onTheForm = async (
+        count: string,
+        type: (page: Page, said: () => Promise<string>) => Promise<void>,
+      ) => {
         const browser = await chromium.launch({
           ...(existsSync('/usr/bin/google-chrome')
             ? { channel: 'chrome' }
@@ -155,17 +160,14 @@ test(
           ]);
           const page = await context.newPage();
           page.setDefaultTimeout(20_000);
-          const at = new URL(f.app.baseUrl);
-          at.searchParams.set('surface', `${ns}:surface.stock_count_detail`);
-          at.searchParams.set(
-            `${ns}:parameter.stock_count_get_legal_entity_scope`,
-            f.scope,
-          );
-          at.searchParams.set('record', header.recordId);
-          at.searchParams.set('mode', 'edit');
-          await page.goto(at.href);
           const said = async () =>
             (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
+          await page.goto(
+            w.pageOf('stock_count_detail', 'stock_count_get', {
+              record: count,
+              mode: 'edit',
+            }),
+          );
           if (!(await page.locator('[data-several-numbers]').count()))
             await page
               .locator('main a, main button')
@@ -175,14 +177,7 @@ test(
               .catch(async () =>
                 assert.fail(`no form: ${(await said()).slice(0, 1200)}`),
               );
-          await page.locator('[data-several-numbers] summary').first().click();
-          await page.getByLabel('Line 1 numbers, first number').fill('J-08');
-          await page.getByLabel('Line 1 numbers, how many').fill('3');
-          await page
-            .getByRole('button', { name: 'List the numbers of line 1' })
-            .click();
-          await page.waitForLoadState('load');
-          assert.match(await said(), /3 numbers: J-08, J-09, J-10\./u);
+          await type(page, said);
           await page
             .locator('button[name="draftAction"][value="save"]')
             .first()
@@ -191,15 +186,82 @@ test(
         } finally {
           await browser.close();
         }
-        for (const [at, step] of ['review', 'post'].entries())
-          await w.operate(`stock_count_${step}`, {
-            ...header,
-            revision: header.revision + 1 + at,
-          });
+      };
+
+      await t.test('three found in a count', async () => {
+        const jack = await w.item('unit', 'Jack');
+        const header = await started();
+        await f.create(
+          'stock_count_line',
+          {
+            line_number: '1',
+            item_id: jack,
+            unit_id: 'EA',
+            expected_quantity: '0',
+            counted_quantity: '0',
+            variance_quantity: '0',
+            physical_quantity: '3',
+          },
+          { session: header.recordId },
+        );
+        await onTheForm(header.recordId, async (page, said) => {
+          await page.locator('[data-several-numbers] summary').first().click();
+          await page.getByLabel('Line 1 numbers, first number').fill('J-08');
+          await page.getByLabel('Line 1 numbers, how many').fill('3');
+          await page
+            .getByRole('button', { name: 'List the numbers of line 1' })
+            .click();
+          await page.waitForLoadState('load');
+          assert.match(await said(), /3 numbers: J-08, J-09, J-10\./u);
+        });
+        await posted(header);
         assert.deepEqual(await w.stock(jack), {
           'J-08@other': '1',
           'J-09@other': '1',
           'J-10@other': '1',
+        });
+      });
+
+      await t.test('one known and one found on one line', async () => {
+        const hoist = await w.item('unit', 'Hoist');
+        const two = await receive(
+          await bought(hoist, '2'),
+          '2',
+          { '+first': 'K-1', '+count': '2' },
+          OTHER_PLACE,
+        );
+        await two.confirm();
+        const header = await started();
+        await onTheForm(header.recordId, async (page, said) => {
+          // Every line counts one; the line of K-1 counts K-3 beside it.
+          const rows = page.locator('tr[data-draft-line]');
+          const known = page.locator('input[value="K-1"]');
+          assert.equal(await known.count(), 1, await said());
+          for (let at = 1; at <= (await rows.count()); at += 1)
+            await page
+              .getByLabel(`Line ${String(at)} physical count`, { exact: true })
+              .fill('1');
+          const row = rows.filter({ has: known });
+          const label = (await row
+            .getByLabel(/^Line \d+ physical count$/u)
+            .getAttribute('aria-label'))!;
+          const line = /^Line \d+/u.exec(label)![0];
+          await page.getByLabel(label, { exact: true }).fill('2');
+          await row.locator('[data-several-numbers] summary').click();
+          await page
+            .getByLabel(`${line} numbers`, { exact: true })
+            .fill('K-1\nK-3');
+          await row
+            .getByRole('button', { name: /^List the numbers of line/u })
+            .click();
+          await page.waitForLoadState('load');
+          assert.match(await said(), /2 numbers: K-1, K-3\./u);
+        });
+        await posted(header);
+        assert.deepEqual(await w.stock(hoist), {
+          'K-1@other': '1',
+          'K-2@other': '1',
+          'K-3@other': '1',
         });
       });
     });
