@@ -372,7 +372,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 4,
+    // NUMBERS-MANY-1 and LINES-FOLLOW-1 have one each: list the numbers, the rest of an order.
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,
