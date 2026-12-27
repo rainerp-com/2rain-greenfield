@@ -98,6 +98,7 @@ import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
 import { FILE_IMPORT_OPERATION_READER } from './file-import.js';
 import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
+import { OWN_COMPANY_BILLS_OPERATION_READER } from './own-company-bills.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
 import { DUE_TERMS_OPERATION_READER } from './due-terms.js';
 import {
@@ -642,6 +643,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   FILE_IMPORT_OPERATION_READER,
   COMPANY_BUDGET_OPERATION_READER,
   MONTHLY_BOOKS_OPERATION_READER,
+  OWN_COMPANY_BILLS_OPERATION_READER,
   DUE_AGAIN_OPERATION_READER,
   DUE_TERMS_OPERATION_READER,
   RECORD_FOLLOWER_OPERATION_READER,

@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "packet": "INTERCO-BILL-1",
+  "entries": [
+    {
+      "name": "own-bill-once",
+      "claim": "Money: an invoice whose bill stands makes no second one. The mutant forgets the first.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "    'standing', made.bill_record_id IS NOT NULL\n",
+      "replacement": "    'standing', false AND made.bill_record_id IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "one yes makes one draft, and posts nothing",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "the same yes again, and a second one: told",
+          "expected": "stopped"
+        },
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "two people at one moment make one bill",
+          "expected": "one invoice was billed twice"
+        },
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "the same on types a company made up",
+          "expected": "stopped"
+        },
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "the button of a made-up type, as pressed",
+          "expected": "offered a second time"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-replaced-stays",
+      "claim": "Money: a removed bill that another one replaced cannot be restored beside it.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "  RETURN EXISTS (SELECT FROM platform.intercompany_bills b\n    WHERE (b.tenant_id, b.environment_id, b.bill_record_id) = (t, e, record) AND b.replaced_at IS NULL);",
+      "replacement": "  RETURN true;",
+      "test": {
+        "files": ["test/postgres/own-company-bills-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills-match.test.ts",
+          "name": "the draft was removed and the invoice stands: it is made again, once",
+          "expected": "the removed bill came back beside the new one"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-taxed",
+      "claim": "Money: a registration for sales tax in either company, or an assessment, stops the bill.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "coalesce(north_star_internal.companies_taxed(company, buyer, entity, record),",
+      "replacement": "coalesce(NULL::text,",
+      "test": {
+        "files": ["test/postgres/own-company-bills-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills-again.test.ts",
+          "name": "sales tax in either company, or assessed at 0.00",
+          "expected": "a registered company billed without its accountant"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-currency",
+      "claim": "Money: an invoice in another currency than the books of the two companies makes no bill.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "    'otherCurrency', EXISTS (",
+      "replacement": "    'otherCurrency', false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "refused in words: a draft, tax, another currency",
+          "expected": "stopped"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-compared",
+      "claim": "Money: the database links only a draft with the lines, the total, the supplier and the company of the invoice.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "  IF same IS NOT TRUE THEN RAISE EXCEPTION 'intercompany.billDiffers'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/own-company-bills-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills-again.test.ts",
+          "name": "the database links no draft that says something else",
+          "expected": "a bill of 300.00 was linked to an invoice of 314.00"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-digest",
+      "claim": "Money: the yes makes what was read, or nothing.",
+      "file": "packages/postgres-provider/src/own-company-bills.ts",
+      "original": "if (draft.digest !== digest) throw new Changed();",
+      "replacement": "if (!digest) throw new Changed();",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "a yes to something else makes nothing",
+          "expected": "changed"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-list-ends",
+      "claim": "Money: in a list that is written as a whole, a bill that is refused after its rows were written ends the list.",
+      "file": "packages/postgres-provider/src/own-company-bills.ts",
+      "original": "          insideList(view) &&\n",
+      "replacement": "          false &&\n",
+      "test": {
+        "files": ["test/postgres/own-company-bills-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills-again.test.ts",
+          "name": "inside a list that is written as a whole",
+          "expected": "the list went on after a refused bill was written"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-day",
+      "claim": "Money: what is said of linked papers holds no other paper.",
+      "file": "packages/canonical-model/src/open-item-history.ts",
+      "original": "if (records.has(item.recordId) && item.currency !== null)",
+      "replacement": "if (item.currency !== null)",
+      "test": {
+        "files": ["test/postgres/own-company-bills-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills-again.test.ts",
+          "name": "a part of the links is never told as all of them",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/own-company-bills-again.test.ts",
+          "name": "what the linked papers owe on a day, for a page that adds up",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-links-whole",
+      "claim": "Money: what linked papers owe is told of all links or not at all: a type that left the part gives no answer, never a smaller one.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "      SELECT FROM k WHERE NOT north_star_internal.intercompany_pair_may(released, seller, k.invoice_entity_id, buyer, k.bill_entity_id)) THEN RETURN NULL;",
+      "replacement": "      SELECT FROM k WHERE false) THEN RETURN NULL;",
+      "test": {
+        "files": ["test/postgres/own-company-bills-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills-again.test.ts",
+          "name": "a part of the links is never told as all of them",
+          "expected": "314.00 of a bill was told as nothing owed"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-pairs-more",
+      "claim": "Money: pairs that are left out are said.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "AND (bool_or(NOT k.ok) OR (SELECT count(*)",
+      "replacement": "AND ((SELECT count(*)",
+      "test": {
+        "files": ["test/postgres/own-company-bills-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills-again.test.ts",
+          "name": "a part of the links is never told as all of them",
+          "expected": "what was left out was not said"
+        }
+      ]
+    },
+    {
+      "name": "own-bill-create-right",
+      "claim": "Permission: who may not create such a bill in the buying company is offered nothing.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "intercompany_may(released, buyer, bill, true)",
+      "replacement": "intercompany_may(released, buyer, bill, false)",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "who may make no bill there gets nothing",
+          "expected": "_create"
+        }
+      ]
+    },
+    {
+      "name": "own-company-named-by-right",
+      "claim": "Permission: only who may set up the books of a company says which record is which company.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "counterparty IS NULL OR company = counterparty\n     OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books')\n",
+      "replacement": "counterparty IS NULL OR company = counterparty\n",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "who may not set up the books names nobody",
+          "expected": "named without the right"
+        }
+      ]
+    },
+    {
+      "name": "own-company-name-changed",
+      "claim": "Permission: a yes to who is who holds only for what was read; somebody else’s naming meanwhile is not overwritten.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "  IF now_named IS DISTINCT FROM shown THEN RAISE EXCEPTION 'intercompany.changed'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "a naming that nobody read is not overwritten",
+          "expected": "the naming of somebody else was overwritten"
+        }
+      ]
+    },
+    {
+      "name": "own-company-not-told",
+      "claim": "Company separation: who works in one company is not told that there is another.",
+      "file": "db/migrations/0385_intercompany_bills.sql",
+      "original": "    WHERE north_star_internal.ledger_may_read(x.id) AND north_star_internal.ledger_company_live(x.id, false) IS NOT NULL)",
+      "replacement": "    )",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "who holds only one company is told nothing",
+          "expected": "the other company was named"
+        }
+      ]
+    },
+    {
+      "name": "own-company-merge",
+      "claim": "Money: a record that stands for one of our companies is not merged away.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "  return rows[0]!.stands ? ['ownCompany'] : [];",
+      "replacement": "  return rows[0]!.stands ? [] : [];",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "it is not merged away while it stands for one",
+          "expected": "the record of our own company was merged away"
+        }
+      ]
+    }
+  ]
+}

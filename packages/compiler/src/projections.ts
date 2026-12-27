@@ -5,6 +5,10 @@ import {
   declaresMonthlyBooks,
 } from '../../canonical-model/src/monthly-books.js';
 import {
+  bindOwnCompanyBills,
+  declaresOwnCompanyBills,
+} from '../../canonical-model/src/own-company-bills.js';
+import {
   bindChangeHistories,
   bindLinkChangeTypes,
   declaresChangeHistory,
@@ -1410,6 +1414,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       ...bindMonthlyBooks(verificationPackageRevision),
+    };
+  }
+  // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
+  if (declaresOwnCompanyBills(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      ...bindOwnCompanyBills(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by

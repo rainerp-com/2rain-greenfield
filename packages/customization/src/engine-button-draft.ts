@@ -29,37 +29,65 @@ interface Written {
   readonly label?: string;
 }
 
-/** The buttons a change that turns an engine on brings along, and on which
- * record type; null for every other change. */
+/** The buttons a change that turns an engine on brings along, by the record type
+ * whose pages get them; none for every other change. */
 function broughtBy(
   member: SingleCustomizationPatch,
   design: Design,
-): { readonly entityId: string; readonly buttons: readonly Written[] } | null {
+): readonly {
+  readonly entityId: string;
+  readonly buttons: readonly Written[];
+}[] {
   switch (member.kind) {
     case 'declareNumbering':
-      return { entityId: member.entity, buttons: [{ action: 'giveNumbers' }] };
+      return [
+        { entityId: member.entity, buttons: [{ action: 'giveNumbers' }] },
+      ];
     case 'declareTimeCorrections':
-      return {
-        entityId: member.entity,
-        buttons: [{ action: 'correctTime' }, { action: 'removeTime' }],
-      };
+      return [
+        {
+          entityId: member.entity,
+          buttons: [{ action: 'correctTime' }, { action: 'removeTime' }],
+        },
+      ];
     case 'declareCostPlan': {
       const mover = costPlanMover(design as Json, member.entity);
-      return (
-        mover && {
-          entityId: mover.lineEntity,
-          buttons: [{ action: 'moveLine', label: mover.label }],
-        }
-      );
+      return mover
+        ? [
+            {
+              entityId: mover.lineEntity,
+              buttons: [{ action: 'moveLine', label: mover.label }],
+            },
+          ]
+        : [];
     }
+    // INTERCO-BILL-1: one on the invoice, one on whom the papers are with.
+    case 'declareOwnCompanyBills':
+      return member.show
+        ? [
+            {
+              entityId: member.invoice,
+              buttons: [{ action: 'makeBillThere' }],
+            },
+            ...[...buttonOffers(design)]
+              .filter(([, offers]) =>
+                offers.some(({ entry }) => entry.kind === 'nameOwnCompany'),
+              )
+              .map(([entityId]) => ({
+                entityId,
+                buttons: [{ action: 'nameOwnCompany' as const }],
+              })),
+          ]
+        : [];
     default:
-      return null;
+      return [];
   }
 }
 const bringsButtons = (member: SingleCustomizationPatch) =>
   member.kind === 'declareNumbering' ||
   member.kind === 'declareTimeCorrections' ||
-  member.kind === 'declareCostPlan';
+  member.kind === 'declareCostPlan' ||
+  member.kind === 'declareOwnCompanyBills';
 
 const eachMember = (
   change: CustomizationPatch,
@@ -153,8 +181,8 @@ export function withEngineButtons(
 ): CustomizationPatch {
   const written = new Set<string>();
   return eachMember(withoutEngineButtons(change), (member) => {
-    const brought = bringsButtons(member) ? broughtBy(member, candidate) : null;
-    if (!brought) return member;
+    const brought = bringsButtons(member) ? broughtBy(member, candidate) : [];
+    if (!brought.length) return member;
     const before = new Set(
       (live as LayoutDefinition).surfaces.flatMap((surface) =>
         ((surface.popupActions ?? []) as readonly PopupRevision[]).flatMap(
@@ -163,10 +191,10 @@ export function withEngineButtons(
         ),
       ),
     );
-    const buttons = pagesOf(candidate, brought.entityId).flatMap(
-      ({ surface, options }) => {
+    const buttons = brought.flatMap(({ entityId, buttons: wanted }) =>
+      pagesOf(candidate, entityId).flatMap(({ surface, options }) => {
         const mine: PopupRevision[] = [];
-        for (const { action, label } of brought.buttons) {
+        for (const { action, label } of wanted) {
           const option = options.find(({ engine }) => engine?.kind === action);
           if (!option || option.idle) continue;
           const button = plainButton(option, label ?? option.label);
@@ -192,7 +220,7 @@ export function withEngineButtons(
           mine.push(button);
         }
         return mine;
-      },
+      }),
     );
     return buttons.length
       ? ({ ...member, buttons } as SingleCustomizationPatch)

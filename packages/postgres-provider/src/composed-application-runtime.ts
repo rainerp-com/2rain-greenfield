@@ -9,6 +9,7 @@ import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
 import { ledgerFileRead, type LedgerFiles } from './ledger-file-read.js';
 import { paymentRun } from './payment-run.js';
+import type { OwnCompanyBills } from './own-company-bills.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
@@ -411,6 +412,8 @@ export interface ComposedApplicationRuntime {
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly paymentRun: ReturnType<typeof paymentRun>;
+  /** INTERCO-BILL-1: an invoice to one of your own companies and its bill. */
+  readonly ownCompanyBills: OwnCompanyBills;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
   readonly cashFlow: ReturnType<typeof cashFlowRead>;
   /** LEDGER-FILE-1: the ledger pages as files. Reads only. */
@@ -705,6 +708,7 @@ export async function createComposedApplicationRuntime(
       recordMerges,
       companyMoves,
       linkChanges,
+      ownCompanyBills,
       engines,
       stepButtons,
     } = composeServingGateways(
@@ -775,6 +779,7 @@ export async function createComposedApplicationRuntime(
       recordMerges,
       companyMoves,
       linkChanges,
+      ownCompanyBills,
       engines,
       stepButtons,
       taskInputReview: composedTaskInputReview(

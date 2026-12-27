@@ -39,7 +39,9 @@ export type StepEngineKind =
   | 'removeTime'
   | 'giveNumbers'
   | 'moveToCompany'
-  | 'takeMoveBack';
+  | 'takeMoveBack'
+  | 'makeBillThere'
+  | 'nameOwnCompany';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -348,6 +350,53 @@ const MOVE_REFUSALS = {
   refused:
     'These goods cannot be moved like this. Nothing was moved in either company.',
 } as const;
+/** INTERCO-BILL-1: each pair of the part `ownCompanyBills`, with the actions
+ * that make such a bill and the record types both papers are with. */
+const billsThere = ({ part, operationsOf }: DesignIndex) => {
+  const relations = new Map(
+    part('relations').map((one) => [String(one.relationId), one]),
+  );
+  const items = new Map(
+    part('openItems').map((one) => [String(one.entityId), one]),
+  );
+  const end = (relationId: unknown, side: 'sourceEntity' | 'targetEntity') =>
+    (relations.get(String(relationId))?.[side] as Row | undefined)?.targetId;
+  const idOf = (entityId: unknown, effect: string) =>
+    operationsOf(String(entityId), effect).map(({ operationId }) =>
+      String(operationId),
+    )[0];
+  return part('ownCompanyBills').flatMap((one) => {
+    const [invoice, bill] = [
+      items.get(String(one.invoiceEntityId)),
+      items.get(String(one.billEntityId)),
+    ];
+    const line = end(
+      (bill?.lines as Row | undefined)?.relationId,
+      'sourceEntity',
+    );
+    const made = [bill?.entityId, line].map((of) =>
+      idOf(of, 'createRecordEffect'),
+    );
+    return invoice && made.every((id) => id !== undefined)
+      ? [
+          {
+            invoice: String(one.invoiceEntityId),
+            operationIds: made as string[],
+            parties: [invoice, bill!].map((item) => {
+              const party = String(
+                end(item.counterpartyRelationId, 'targetEntity'),
+              );
+              return { party, edit: idOf(party, 'updateRecordEffect') };
+            }),
+          },
+        ]
+      : [];
+  });
+};
+const NO_BILL_THERE =
+  'This cannot become a bill in another company here, or you may not open it or make bills there. Nothing was made.';
+const NOT_NAMED_HERE =
+  'You cannot say here which record is which company. You need the right to set up the books of that company, and to read the books of the other one. Nothing was changed.';
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
 
@@ -741,6 +790,116 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       refusals: MOVE_REFUSALS,
       again: 'A second press says what the first one did and does nothing.',
       undo: 'Move the goods again. A move that took another one back is not taken back itself.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  makeBillThere: engine('makeBillThere', ['record', 'draft', 'figures'], {
+    notAStep: 'a person reads the bill that is made in the other company',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Make the bill at the other company',
+      does: 'It makes the bill for an issued invoice to one of your own companies, as a draft in that company, with the same lines, amounts and dates. It is made once. Nothing is posted or paid, and no stock moves.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company that gets the bill',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: {
+        byDesign: (index) =>
+          billsThere(index).map(({ invoice, operationIds }) => ({
+            entityId: invoice,
+            operationIds,
+          })),
+      },
+      company: { ask: 'company' },
+      reads: [
+        'the bill as it will stand in the other company, with what its own design fills in',
+        'what was credited of the invoice already',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_BILL_THERE,
+        notFound: NO_BILL_THERE,
+        changed:
+          'Something changed since you read this. Read it again before you say yes. Nothing was made.',
+        billStands:
+          'This invoice has its bill in the other company already. It is made once.',
+        notIssued:
+          'Only an issued invoice becomes a bill. Issue it first; one that was voided makes none.',
+        taxed:
+          'This invoice was worked out for tax, or one of the two companies is registered for sales tax. How tax between your own companies is treated is for your accountant to say, so no bill is made.',
+        otherCurrency:
+          'This invoice is in another currency than the books of the two companies. Nothing is converted, so no bill is made.',
+        noLines: 'This invoice has no lines to copy.',
+        tooManyLines: 'This invoice has more lines than one press copies.',
+        supplierMissing:
+          'Nobody has said yet which supplier in the other company stands for this company, so no bill is made.',
+      },
+      again: 'A second press finds the bill there already and makes none.',
+      undo: 'Remove the draft in the other company. Once it is issued, void it there.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  nameOwnCompany: engine('nameOwnCompany', ['record', 'value'], {
+    notAStep: 'a person says which record is which company; nothing guesses it',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'This is our own company',
+      does: 'It says that this customer or supplier is one of your own companies, in the books of the company you choose. An invoice to it can then become a bill there. Nothing else changes.',
+      asks: [
+        {
+          id: 'books',
+          label: 'In the books of',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'is',
+          label: 'This record is',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+          after: 'books',
+        },
+        {
+          id: 'as',
+          label: 'As',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: {
+        byDesign: (index) =>
+          billsThere(index)
+            .flatMap(({ parties }) => parties)
+            .flatMap(({ party, edit }) =>
+              edit ? [{ entityId: party, operationIds: [edit] }] : [],
+            ),
+      },
+      company: { ask: 'books' },
+      reads: ['which record stood for that company, and which one will'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NOT_NAMED_HERE,
+        notFound: NOT_NAMED_HERE,
+        changed:
+          'Somebody named another record since you read this. Read it again. Nothing was changed.',
+        taken:
+          'This record stands for another company in these books already, or it was removed. Nothing was changed.',
+        same: 'That is how it stands already. Nothing was changed.',
+      },
+      again: 'A second press finds it named already and changes nothing.',
+      undo: { entry: 'nameOwnCompany' },
       compared: 'underLocks',
       keys: 'derived',
     },

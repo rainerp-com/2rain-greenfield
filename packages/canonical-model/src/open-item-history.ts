@@ -248,6 +248,23 @@ export function openItemsAt(history: OpenItemHistory, day: string) {
   });
 }
 
+/** INTERCO-BILL-1: what these papers alone still had open at the end of `day`,
+ * by currency; one that names no currency is not one of them. */
+export function openOf(
+  history: OpenItemHistory,
+  day: string,
+  records: ReadonlySet<string>,
+): readonly { readonly currency: string; readonly amount: string }[] {
+  const sums = new Map<string, bigint>();
+  for (const { item, open } of openItemsAt(history, day))
+    if (records.has(item.recordId) && item.currency !== null)
+      sums.set(item.currency, (sums.get(item.currency) ?? 0n) + open);
+  return [...sums].map(([currency, open]) => ({
+    currency,
+    amount: renderDecimal(open, history.scale),
+  }));
+}
+
 export interface AgeingRow {
   readonly partyId: string;
   readonly partyTitle: string;
@@ -552,6 +569,11 @@ export type OpenAccountsAnswer =
             readonly rows: readonly LedgerAgreement[];
           };
       readonly unposted: readonly string[];
+      /** INTERCO-BILL-1: of the papers that were asked for alone. */
+      readonly open?: readonly {
+        readonly currency: string;
+        readonly amount: string;
+      }[];
       readonly statement: null | {
         readonly partyId: string;
         readonly partyTitle: string;

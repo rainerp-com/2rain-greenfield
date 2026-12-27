@@ -547,6 +547,7 @@ export const reachabilityProducers = [
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan.test.ts',
     'test/unit/role-sends.test.ts',
+    'test/unit/declare-own-company-bills-customize.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -630,6 +631,7 @@ export const reachabilityProducers = [
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/companies-together-sums.test.ts',
+    'test/unit/own-company-bills.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
