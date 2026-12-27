@@ -1,4 +1,4 @@
-// postgres-suite: postgres-730 (estimate 150 s)
+// postgres-suite: postgres-621 (estimate 150 s)
 /**
  * ONE-SHOP-ROLE-1 for goods, on a list of depots every company shares: 400.00 of
  * goods went from North's shelf, 250.00 from South's. They stand on an account
