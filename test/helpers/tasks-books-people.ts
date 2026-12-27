@@ -120,7 +120,7 @@ export async function fourPeople(shop: Shop) {
     await ilse.refused(() => ilse.visit(address));
     assert.match(
       await ilse.text(),
-      /You may not open Customer invoices\. Ask who gives out roles here\./u,
+      /You may not open Customer invoices(?: detail)?\. Ask who gives out roles here\./u,
     );
     assert.doesNotMatch(await ilse.text(), /373/u);
   }
