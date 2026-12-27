@@ -215,6 +215,8 @@ export interface OwnCompanyChange {
   readonly entity: string;
   /** Null: no record stands for it any more. */
   readonly record: string | null;
+  /** The record that stood for it when the person read it. */
+  readonly shown: string | null;
 }
 
 /** Without zeros at its end, as a form gives an amount. */
@@ -902,6 +904,21 @@ export function ownCompanyBills(
           )
         ).rows[0]?.answer ?? null,
     );
+  const idsOf = (
+    view: RequestRuntimeView,
+    which: 'naming_companies' | 'bill_buyers',
+  ) =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ ids: readonly string[] }>(
+            `SELECT platform.intercompany_${which}($1) AS ids`,
+            [view.release.releaseId],
+          )
+        ).rows[0]!.ids,
+    );
   /** What this form made of the invoice before; null when it made nothing. */
   const didOf = async (
     view: RequestRuntimeView,
@@ -1191,11 +1208,35 @@ export function ownCompanyBills(
       };
     },
 
+    /** Companies in whose books this person may say who is who. */
+    namingCompanies: (view: RequestRuntimeView) =>
+      idsOf(view, 'naming_companies'),
+    /** Companies this person may make such a bill in. */
+    buyers: (view: RequestRuntimeView) => idsOf(view, 'bill_buyers'),
+    /** Whether the form with this key said something of this record before. */
+    named: (
+      view: RequestRuntimeView,
+      record: { readonly entityId: string; readonly recordId: string },
+      key: string,
+    ): Promise<boolean> =>
+      withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ did: boolean }>(
+              'SELECT platform.intercompany_party_did($1,$2,$3) AS did',
+              [record.entityId, record.recordId, key],
+            )
+          ).rows[0]?.did === true,
+      ),
+
     /** The person's yes: all of these changes, or none. */
     async name(
       view: RequestRuntimeView,
       company: string,
       changes: readonly OwnCompanyChange[],
+      key: string,
     ): Promise<number> {
       return withTrustedRequestTransaction(
         pool,
@@ -1207,7 +1248,7 @@ export function ownCompanyBills(
             (a, b) => Number(a.record !== null) - Number(b.record !== null),
           )) {
             const { rows } = await client.query<{ changed: boolean }>(
-              'SELECT platform.intercompany_party_name($1,$2,$3,$4,$5,$6) AS changed',
+              'SELECT platform.intercompany_party_name($1,$2,$3,$4,$5,$6,$7,$8) AS changed',
               [
                 view.release.releaseId,
                 company,
@@ -1215,6 +1256,8 @@ export function ownCompanyBills(
                 one.side,
                 one.entity,
                 one.record,
+                one.shown,
+                key,
               ],
             );
             if (rows[0]?.changed) changed += 1;

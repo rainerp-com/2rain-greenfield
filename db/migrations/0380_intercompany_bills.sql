@@ -27,11 +27,14 @@ CREATE TABLE platform.intercompany_parties (
   party_record_id uuid NOT NULL,
   named_by uuid NOT NULL,
   named_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The form that said it, and the one that took it back: a yes whose answer was lost is told it.
+  named_request uuid NOT NULL,
   ended_by uuid,
   ended_at timestamptz,
+  ended_request uuid,
   PRIMARY KEY (tenant_id, environment_id, naming_id),
   CHECK (company_id <> counterparty_company_id),
-  CHECK ((ended_by IS NULL) = (ended_at IS NULL))
+  CHECK ((ended_by IS NULL) = (ended_at IS NULL)), CHECK ((ended_request IS NULL) = (ended_at IS NULL))
 );
 -- One record for each partner, side and record type, and one partner for each record.
 CREATE UNIQUE INDEX intercompany_parties_one ON platform.intercompany_parties
@@ -60,7 +63,7 @@ CREATE UNIQUE INDEX intercompany_bills_once ON platform.intercompany_bills
 
 CREATE FUNCTION north_star_internal.intercompany_forward() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE only_end text[] := CASE TG_TABLE_NAME WHEN 'intercompany_parties' THEN ARRAY['ended_by', 'ended_at'] ELSE ARRAY['replaced_at'] END; BEGIN
+DECLARE only_end text[] := CASE TG_TABLE_NAME WHEN 'intercompany_parties' THEN ARRAY['ended_by', 'ended_request', 'ended_at'] ELSE ARRAY['replaced_at'] END; BEGIN
   IF TG_OP = 'UPDATE' THEN
     IF to_jsonb(OLD) - only_end = to_jsonb(NEW) - only_end
        AND to_jsonb(OLD)->>(only_end[cardinality(only_end)]) IS NULL
@@ -355,13 +358,41 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     FROM unnest(others) WITH ORDINALITY x(id, n)
     WHERE north_star_internal.ledger_may_read(x.id) AND north_star_internal.ledger_company_live(x.id, false) IS NOT NULL); END $$;
 
+-- The companies in whose books this person may say who is who.
+CREATE FUNCTION platform.intercompany_naming_companies(released uuid) RETURNS uuid[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); found uuid[]; BEGIN
+  IF jsonb_array_length(north_star_internal.intercompany_declared(released)) = 0 THEN RETURN '{}'; END IF;
+  SELECT array_agg(c.company_id ORDER BY c.company_id) INTO found FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id) = (t, e)
+    AND north_star_internal.ledger_may(c.company_id, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books')
+    AND north_star_internal.ledger_company_live(c.company_id, false) IS NOT NULL;
+  RETURN coalesce(found, '{}'); END $$;
+
+-- The companies this person may make such a bill in: those that are somebody's own customer at all.
+CREATE FUNCTION platform.intercompany_bill_buyers(released uuid) RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(array_agg(DISTINCT c.id), '{}') FROM (SELECT DISTINCT p.counterparty_company_id AS id FROM platform.intercompany_parties p
+      WHERE (p.tenant_id, p.environment_id, p.side) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), 'customer') AND p.ended_at IS NULL) c
+    CROSS JOIN (SELECT DISTINCT d->>'billEntityId' AS entity FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d) b
+    CROSS JOIN LATERAL (SELECT north_star_internal.intercompany_shape(released, b.entity) AS shape) s
+   WHERE s.shape IS NOT NULL AND north_star_internal.intercompany_may(released, c.id, s.shape, true)
+$$;
+
+-- Whether the form with this key said something of this record before.
+CREATE FUNCTION platform.intercompany_party_did(entity text, record uuid, request uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.intercompany_parties p WHERE (p.tenant_id, p.environment_id, p.party_entity_id, p.party_record_id)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, record) AND request IN (p.named_request, p.ended_request)
+    AND north_star_internal.ledger_may(p.company_id, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books'))
+$$;
+
 -- Says that in `company` this record is `counterparty`, or, without a record, that none is any more.
--- Answers whether anything changed.
-CREATE FUNCTION platform.intercompany_party_name(released uuid, company uuid, counterparty uuid, as_side text, entity text, record uuid) RETURNS boolean
+-- `shown` is the record that stood for it when the person read it. Answers whether anything changed.
+CREATE FUNCTION platform.intercompany_party_name(released uuid, company uuid, counterparty uuid, as_side text, entity text, record uuid, shown uuid, request uuid) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; now_named uuid; target jsonb; permission text; there boolean; BEGIN
-  IF person IS NULL OR company IS NULL OR counterparty IS NULL OR company = counterparty
+  IF person IS NULL OR request IS NULL OR company IS NULL OR counterparty IS NULL OR company = counterparty
      OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books')
      OR NOT north_star_internal.ledger_may_read(counterparty) THEN RAISE EXCEPTION 'intercompany.unavailable'; END IF;
   IF north_star_internal.ledger_company_live(least(company, counterparty), true) IS NULL
@@ -374,6 +405,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT p.party_record_id INTO now_named FROM platform.intercompany_parties p
     WHERE (p.tenant_id, p.environment_id, p.company_id, p.counterparty_company_id, p.side, p.party_entity_id) = (t, e, company, counterparty, as_side, entity)
       AND p.ended_at IS NULL;
+  IF now_named IS DISTINCT FROM shown THEN RAISE EXCEPTION 'intercompany.changed'; END IF;
   IF now_named IS NOT DISTINCT FROM record THEN RETURN false; END IF;
   IF record IS NOT NULL THEN
     SELECT v INTO target FROM jsonb_array_elements(north_star_internal.ledger_release_storage()->'entities') v WHERE v->>'entityId' = entity AND v->>'lifecycle' = 'active';
@@ -385,15 +417,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           target->>'physicalTableName', CASE WHEN target ? 'legalEntity' THEN format('AND %I = $4', target#>>'{legalEntity,column}') ELSE 'AND $4 IS NOT NULL' END)
         INTO there USING t, e, record, company; END IF;
     IF there IS NOT TRUE THEN RAISE EXCEPTION 'intercompany.partyUnavailable'; END IF;
+    -- Which company that is, is not said: it may be one this person does not hold.
     IF EXISTS (SELECT FROM platform.intercompany_parties p WHERE (p.tenant_id, p.environment_id, p.company_id, p.party_entity_id, p.party_record_id)
         = (t, e, company, entity, record) AND p.counterparty_company_id <> counterparty AND p.ended_at IS NULL) THEN
       RAISE EXCEPTION 'intercompany.partyTaken'; END IF; END IF;
-  UPDATE platform.intercompany_parties p SET ended_by = person, ended_at = clock_timestamp()
+  UPDATE platform.intercompany_parties p SET ended_by = person, ended_at = clock_timestamp(), ended_request = request
     WHERE (p.tenant_id, p.environment_id, p.company_id, p.counterparty_company_id, p.side, p.party_entity_id) = (t, e, company, counterparty, as_side, entity)
       AND p.ended_at IS NULL;
   IF record IS NOT NULL THEN
-    INSERT INTO platform.intercompany_parties (tenant_id, environment_id, company_id, counterparty_company_id, side, party_entity_id, party_record_id, named_by)
-      VALUES (t, e, company, counterparty, as_side, entity, record, person); END IF;
+    INSERT INTO platform.intercompany_parties (tenant_id, environment_id, company_id, counterparty_company_id, side, party_entity_id, party_record_id, named_by, named_request)
+      VALUES (t, e, company, counterparty, as_side, entity, record, person, request); END IF;
   RETURN true; END $$;
 
 -- Whether a record stands for one of our companies, in any company: a merge asks it before the record goes.
@@ -425,6 +458,9 @@ DO $access$ DECLARE routine text; BEGIN
       'platform.intercompany_bill_pairs(uuid,uuid,integer)',
       'platform.intercompany_bill_between(uuid,uuid,uuid)',
       'platform.intercompany_parties_read(uuid,uuid)',
-      'platform.intercompany_party_name(uuid,uuid,uuid,text,text,uuid)'] LOOP
+      'platform.intercompany_naming_companies(uuid)',
+      'platform.intercompany_bill_buyers(uuid)',
+      'platform.intercompany_party_did(text,uuid,uuid)',
+      'platform.intercompany_party_name(uuid,uuid,uuid,text,text,uuid,uuid,uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO north_star_runtime', routine); END LOOP; END $access$;

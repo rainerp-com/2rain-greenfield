@@ -29,6 +29,8 @@ import {
   INVOICE,
   ownBillsDesign,
 } from '../helpers/own-company-bills-design.js';
+import { buttonOffers } from '../../packages/canonical-model/src/step-catalog.js';
+import { placedButton } from '../helpers/engine-press.js';
 import { entity, field } from '../helpers/three-in-one-setup.js';
 
 type Json = Record<string, unknown>;
@@ -61,7 +63,22 @@ const offersOf = (source: Json) =>
     customization.customizationTargets(normal(source)),
   ) as readonly OwnCompanyBillsOffer[];
 
-test('the part is added and taken off again, and leaves no trace', () => {
+/** Without the buttons a design keeps when the part is taken off. */
+const noButtons = (source: Json): Json => ({
+  ...source,
+  surfaces: (source.surfaces as Json[]).map(({ popupActions, ...rest }) => {
+    void popupActions;
+    return rest;
+  }),
+});
+const buttonsOf = (source: Json) =>
+  (source.surfaces as Json[]).flatMap((surface) =>
+    ((surface.popupActions ?? []) as { actionId: string }[]).map(
+      ({ actionId }) => actionId,
+    ),
+  );
+
+test('the part is added and taken off again; only its two buttons stay, idle', () => {
   const off = authored();
   const on = authored(becomesBill());
   assert.deepEqual(on.ownCompanyBills, [
@@ -76,10 +93,31 @@ test('the part is added and taken off again, and leaves no trace', () => {
       ],
     },
   ]);
-  assert.deepEqual(authored(becomesBill(), becomesBill(false)), off);
-  const rest = { ...on };
+  const gone = authored(becomesBill(), becomesBill(false));
+  assert.deepEqual(noButtons(gone), noButtons(off));
+  assert.deepEqual(buttonsOf(off), []);
+  const placed = [
+    placedButton('makeBillThere', INVOICE, 'detail'),
+    placedButton('nameOwnCompany', 'party', 'detail'),
+  ];
+  assert.deepEqual(buttonsOf(on).sort(), placed);
+  assert.deepEqual(buttonsOf(gone).sort(), placed);
+  assert.equal(
+    [...buttonOffers(gone).values()]
+      .flat()
+      .filter(({ entry }) =>
+        ['makeBillThere', 'nameOwnCompany'].includes(entry.kind),
+      ).length,
+    0,
+  );
+  // Added again it writes no second one.
+  assert.deepEqual(
+    authored(becomesBill(), becomesBill(false), becomesBill()),
+    on,
+  );
+  const rest = noButtons(on);
   delete rest.ownCompanyBills;
-  assert.deepEqual(rest, off);
+  assert.deepEqual(rest, noButtons(off));
   assert.ok(
     !postingOperationReaderFloors(normal(off)).includes(
       OWN_COMPANY_BILLS_OPERATION_READER,
@@ -219,7 +257,8 @@ test('the approver reads what comes, what never happens by itself, and what stay
     /never issued, posted or paid by itself, and no stock moves/u,
     /it copies “Item” into “Item”/u,
     /no permission is added/u,
-    /shows nothing by itself yet/u,
+    /With it come two buttons that you can name, move and take off/u,
+    /They give nobody a right/u,
   ])
     assert.match(sentence!, words);
   assert.match(

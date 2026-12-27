@@ -31,6 +31,11 @@
           "file": "test/postgres/own-company-bills.test.ts",
           "name": "the same on types a company made up",
           "expected": "stopped"
+        },
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "the button of a made-up type, as pressed",
+          "expected": "offered a second time"
         }
       ]
     },
@@ -201,6 +206,23 @@
           "file": "test/postgres/own-company-bills.test.ts",
           "name": "who may not set up the books names nobody",
           "expected": "named without the right"
+        }
+      ]
+    },
+    {
+      "name": "own-company-name-changed",
+      "claim": "Permission: a yes to who is who holds only for what was read; somebody else’s naming meanwhile is not overwritten.",
+      "file": "db/migrations/0380_intercompany_bills.sql",
+      "original": "  IF now_named IS DISTINCT FROM shown THEN RAISE EXCEPTION 'intercompany.changed'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/own-company-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "“This is our own company”, as pressed",
+          "expected": "named another record"
         }
       ]
     },

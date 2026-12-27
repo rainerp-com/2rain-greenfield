@@ -368,5 +368,86 @@ test(
           [customer],
         );
       });
+
+      await t.test('the button of a made-up type, as pressed', async () => {
+        const berth = await w.paper(BERTH, w.shop, { customer }, [
+          { item: 'Berth 9', amount: '64' },
+        ]);
+        const button = w.button('makeBillThere', BERTH, berth.recordId, w.shop);
+        assert.equal(await button.there(), true);
+        const form = await button.open();
+        assert.match(form.html, /Company that gets the bill/u);
+        assert.match(form.html, /Quayside Rentals/u);
+        const count = (await w.bills(HARBOUR_COST)).length;
+        const elsewhere = await button.review({ company: w.shop });
+        assert.match(
+          elsewhere.html,
+          /cannot become a bill in another company/u,
+        );
+        const read = await button.review({ company: w.rental });
+        assert.equal(read.status, 200, read.html.slice(0, 900));
+        for (const words of [
+          /Harbour Repairs/u,
+          /Berth 9/u,
+          /CAD 64\.00/u,
+          /Nothing is posted or paid now, and no stock moves/u,
+          /they would be owed twice/u,
+        ])
+          assert.match(read.html, words);
+        assert.equal((await w.bills(HARBOUR_COST)).length, count);
+        const done = await button.yes(read);
+        assert.match(done.html, /The draft stands in Quayside Rentals/u);
+        // The answer was lost: the same form is sent again.
+        const again = await button.yes(read);
+        assert.match(again.html, /done already by this very form/u);
+        assert.equal((await w.bills(HARBOUR_COST)).length, count + 1);
+        assert.equal(await button.there(), false, 'offered a second time');
+      });
+
+      await t.test('no button to who may not do both', async () => {
+        const berth = await w.paper(BERTH, w.shop, { customer }, [
+          { item: 'Berth 10', amount: '64' },
+        ]);
+        const button = w.button('makeBillThere', BERTH, berth.recordId, w.shop);
+        const nothing = async (why: string) => {
+          assert.equal(await button.there(), false, why);
+          const read = await button.review({ company: w.rental });
+          assert.doesNotMatch(read.html, /Quayside Rentals|Berth 10/u, why);
+        };
+        await w.worksOnlyIn(w.shop, () => nothing('the button told of it'));
+        await w.without(w.id('permission', `${HARBOUR_COST}_create`), () =>
+          nothing('a button gave a right'),
+        );
+        assert.equal(await button.there(), true);
+      });
+
+      await t.test('“This is our own company”, as pressed', async () => {
+        const other = await w.supplier('Quayside again');
+        const button = w.button('nameOwnCompany', 'party', other, w.shop);
+        assert.equal(await button.there(), true);
+        const answers = { books: w.shop, is: w.rental, as: 'customer' };
+        const read = await button.review(answers);
+        assert.match(read.html, /Quayside Rentals as a customer/u);
+        assert.match(read.html, /Quayside again/u);
+        // Somebody else names another record meanwhile.
+        await w.nameThem(w.shop, stranger, null);
+        const late = await button.yes(read);
+        assert.match(late.html, /Something changed|named another record/u);
+        const now = await button.review(answers);
+        assert.match((await button.yes(now)).html, /It is saved/u);
+        assert.match(
+          (await button.yes(now)).html,
+          /done already by this very form/u,
+        );
+        const off = await button.review({ ...answers, is: 'none' });
+        assert.match(off.html, /Nobody/u);
+        await button.yes(off);
+        const { others } = (await w.companies(w.shop))!;
+        assert.deepEqual(others.find((o) => o.company === w.rental)?.named, []);
+        await w.without(
+          'northstar.ledger:permission.books_configure',
+          async () => assert.equal(await button.there(), false),
+        );
+      });
     }),
 );

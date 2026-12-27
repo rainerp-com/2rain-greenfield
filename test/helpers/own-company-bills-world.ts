@@ -21,7 +21,9 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   parsePinnedOperationCatalog,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { engineForm, engineHttp, placedButton } from './engine-press.js';
 import {
   NS,
   today,
@@ -322,8 +324,9 @@ async function ownWorld(w: MonthlyBooksWorld) {
     supplier: string | null,
     company = at === shop ? rental : shop,
   ) =>
-    as((view) =>
-      own.name(
+    as(async (view) => {
+      const now = await own.companies(view, at);
+      return own.name(
         view,
         at,
         (
@@ -336,9 +339,38 @@ async function ownWorld(w: MonthlyBooksWorld) {
           side,
           entity: id('entity', 'party'),
           record,
+          shown:
+            now?.others
+              .find((o) => o.company === company)
+              ?.named.find((n) => n.side === side)?.record ?? null,
         })),
-      ),
-    );
+        randomUUID(),
+      );
+    });
+  /** A company's own button, as a person presses it on its page. */
+  const http = engineHttp(app.baseUrl, {
+    cookie: 'northstar-demo-actor=manager',
+  });
+  const button = (
+    action: StepEngineKind,
+    type: string,
+    recordId: string,
+    at: string,
+  ) => {
+    const path = new URL(w.recordUrl(type, recordId, {}, at));
+    const url = path.pathname + path.search;
+    const actionId = placedButton(action, type, 'detail');
+    return {
+      /** Whether the page shows it. */
+      there: async () =>
+        (await w.visit(path.toString())).html.includes(actionId),
+      open: () => http.open(url, actionId),
+      review: (typed: Readonly<Record<string, string>>) =>
+        http.review(url, actionId, typed),
+      yes: (reviewed: { readonly html: string }) =>
+        http.post(url, engineForm(reviewed.html, 'review')),
+    };
+  };
   /** Every bill made in the rental company, with its lines. */
   const bills = async (type = BILL) => {
     const head = w.table(id('entity', type));
@@ -473,6 +505,7 @@ async function ownWorld(w: MonthlyBooksWorld) {
       ),
     companies: (at: string) => as((view) => own.companies(view, at)),
     nameThem,
+    button,
     bills,
     worksOnlyIn,
     worksInBoth,

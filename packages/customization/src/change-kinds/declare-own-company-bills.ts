@@ -84,13 +84,13 @@ export function ownCompanyBillsSentences(from: Row, to: Row): string[] {
           label(to, one.invoiceEntityId),
           label(to, one.billEntityId),
         ];
-        return `“${invoice}” to one of your own companies can become a draft “${bill}” there. A person first says which customer and which supplier is which company; nothing is guessed from a name. For an issued “${invoice}” to such a customer a person reads the bill, says yes once, and a draft stands in the other company with the same lines, amounts and dates and the number of the invoice as its name.${copies.length ? ` Of each line it copies ${copies.join(', ')}.` : ' Of each line it copies the amount only.'} It is made once for each invoice. It is never issued, posted or paid by itself, and no stock moves. An invoice with tax or in another currency than the books of the two companies makes none. Only a person who may read that invoice whole, and may make and read such a bill in the other company, sees anything of it; no permission is added. This sets which type becomes which, and shows nothing by itself yet: the button for it and the list of papers that do not match come with a later version, and you place them yourself.`;
+        return `“${invoice}” to one of your own companies can become a draft “${bill}” there. A person first says which customer and which supplier is which company; nothing is guessed from a name. For an issued “${invoice}” to such a customer a person reads the bill, says yes once, and a draft stands in the other company with the same lines, amounts and dates and the number of the invoice as its name.${copies.length ? ` Of each line it copies ${copies.join(', ')}.` : ' Of each line it copies the amount only.'} It is made once for each invoice. It is never issued, posted or paid by itself, and no stock moves. An invoice with tax or in another currency than the books of the two companies makes none. Only a person who may read that invoice whole, and may make and read such a bill in the other company, sees anything of it; no permission is added. With it come two buttons that you can name, move and take off like your own: “Make the bill at the other company” on “${invoice}”, and “This is our own company” on the customers and suppliers. They give nobody a right.`;
       }),
     ...before
       .filter((one) => !after.some((a) => text(a) === text(one)))
       .map(
         (one) =>
-          `“${label(from, one.invoiceEntityId)}” no longer becomes a “${label(from, one.billEntityId)}” in your other companies. Bills that were made stay, and so does what was named; the two papers no longer show each other.`,
+          `“${label(from, one.invoiceEntityId)}” no longer becomes a “${label(from, one.billEntityId)}” in your other companies. Bills that were made stay, and so does what was named. The buttons for it do nothing until it is added again; you can take them off.`,
       ),
   ];
 }
@@ -112,7 +112,7 @@ export const ownCompanyBillsKind = defineChangeKind({
   drafter: {
     input: OwnCompanyBillsPatch,
     guidance:
-      'Use declareOwnCompanyBills when an owner has several companies that invoice each other and does not want to type the bill again. invoice and bill are a listed pair. cells holds, for each cell of a line to copy, the listed "from" and "to" with one space between them; leave out what the owner did not ask for, except what is required. show true adds it, show false takes it off (cells empty). It makes drafts only, after a person’s yes. It does not post, pay, move stock, work out tax or say which customer is which company: a person says that. It adds no button, page or list: say so when the owner asks for one. Publishing adds no permissions.',
+      'Use declareOwnCompanyBills when an owner has several companies that invoice each other and does not want to type the bill again. invoice and bill are a listed pair. cells holds, for each cell of a line to copy, the listed "from" and "to" with one space between them; leave out what the owner did not ask for, except what is required. show true adds it, show false takes it off (cells empty). It makes drafts only, after a person’s yes. It does not post, pay, move stock, work out tax or say which customer is which company: a person says that. It writes one button on the invoice and one on the customers and suppliers, which the owner can change like any other button. It adds no page or list. Publishing adds no permissions.',
     examples: [
       {
         kind: 'declareOwnCompanyBills',

@@ -70,6 +70,8 @@ import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
+import { ownCompanyBillEngines } from './own-company-bill-step.js';
+import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import {
   createStepButtonGateway,
@@ -915,6 +917,14 @@ export function composeServingGateways(
     // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
     storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
+  // INTERCO-BILL-1: an invoice to one of your own companies becomes its bill.
+  const ownCompanyBills = createOwnCompanyBills(
+    runtimePool,
+    policy,
+    queryGateway,
+    operationGateway,
+    operationMediation,
+  );
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
@@ -929,6 +939,7 @@ export function composeServingGateways(
       policy,
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
+    ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,
@@ -951,6 +962,7 @@ export function composeServingGateways(
     pressTold,
     recordMerges,
     linkChanges,
+    ownCompanyBills,
     engines,
     stepButtons,
     operationGateway,
