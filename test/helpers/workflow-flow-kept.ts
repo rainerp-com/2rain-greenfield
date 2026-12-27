@@ -73,8 +73,8 @@ export const KEPT_ROLES: readonly unknown[] = [
   },
 ];
 
-const NAMED = 'Set the name to Checked.';
-/** It reads nothing, says one half of what it does, and does both. */
+const NAMED = 'Set the name to Checked and the weight to 1.00.';
+/** It reads nothing, says what it does, and does it. */
 export const nameAndWeigh = () => {
   const recordId = randomUUID();
   const patch = { [NAME]: 'Checked', [WEIGHT]: '1' };
@@ -187,6 +187,40 @@ export async function keptScenarios(t: TestContext, desk: FlowDesk) {
       const said = await yes(desk, change!.proposalId);
       assert.ok(said?.status === 'answered' && said.answer === 'done', J(said));
       assert.deepEqual(await now(), ['Checked', '1.00']);
+    },
+  );
+
+  await t.test(
+    'the runs say no more than the open list: neither the words nor the reason of an act that writes such a value',
+    async () => {
+      const bench = await desk.person('bench', BENCH, 'bench');
+      const { recordId: quillon } = await desk.world.create('custom_quillon', {
+        name: 'Heavy',
+        weight: '95',
+      });
+      await desk.work();
+      const [change] = await at.open(quillon);
+      const why = 'It weighs 95.00, leave it.';
+      const no = await desk.as('manager', (answers, view) =>
+        answers.no(view, change!.proposalId, why),
+      );
+      assert.ok(no?.status === 'answered' && no.answer === 'declined', J(no));
+      const story = async (who: Person) => {
+        const { runs } = await who((answers, view) =>
+          answers.runs(view, { record: quillon }),
+        );
+        return runs.map(({ steps }) =>
+          steps
+            .filter(({ kind }) => kind === 'propose')
+            .map(({ id, says, note, answer }) => [id, says, note, answer]),
+        );
+      };
+      assert.deepEqual(await story(bench), [
+        [[UPDATE, null, null, 'declined']],
+      ]);
+      assert.deepEqual(await story((act) => desk.as('manager', act)), [
+        [[UPDATE, NAMED, why, 'declined']],
+      ]);
     },
   );
 
