@@ -162,7 +162,9 @@ const withDue = (more: readonly FieldSpec[] = []): Record<string, unknown> => ({
 });
 
 /** `design` with an optional link from a role record to another master. */
-function withLink(): Record<string, unknown> {
+function withLink(
+  target: string = FIXTURE_IDS.entityIds.parent,
+): Record<string, unknown> {
   const definition = design([]) as { relations: Record<string, unknown>[] };
   definition.relations.push({
     ...definition.relations[0],
@@ -170,6 +172,10 @@ function withLink(): Record<string, unknown> {
     ownership: 'reference',
     relationId: `${FIXTURE_IDS.namespace}:relation.master_role_second`,
     required: false,
+    targetEntity: {
+      ...(definition.relations[0]!.targetEntity as Record<string, unknown>),
+      targetId: target,
+    },
   });
   return definition as unknown as Record<string, unknown>;
 }
@@ -315,6 +321,13 @@ test('a rolled back link stops nobody', async () => {
         'a rolled back link stops a company',
       );
     assert.equal(await change(other, design([note]), v1B), 'ACCEPTED');
+    // Slice 4: the same link to another record type would read the kept IDs as
+    // records of that type.
+    assert.match(
+      await change(harness, withLink(FIXTURE_IDS.entityIds.child), v1A),
+      /^INERT_STORAGE_CONFLICT: a design that was live before .*another label/u,
+      'a link came back to another record type',
+    );
     assert.equal(await change(harness, design([memo]), v1A), 'ACCEPTED');
   });
 });

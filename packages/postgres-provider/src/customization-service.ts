@@ -138,8 +138,9 @@ import {
   type GuideAudience,
   staffLineReferenceTargets,
   draftedRoleMissingRead,
-  addedMeasuredFieldIds,
+  addedNameIds,
   returnedAmountProblem,
+  returnedNameProblem,
   draftStarterSteps,
   releaseAuthored as starterDesign,
   starterProgress,
@@ -7573,9 +7574,12 @@ export class PostgresCustomizationService {
 
   /**
    * EXT-FIELDS-1: whether a decimal or money field the change adds was live
-   * before with another currency (`returnedAmountProblem`): the releases of
+   * before with another currency (`returnedAmountProblem`); ROLLBACK-DRIFT-2:
+   * or a field or choice under another name (`returnedNameProblem`). Of the
+   * releases of
    * this company whose activation was verified, and only those that name the
-   * field. Asked of the database only when the change adds such a field.
+   * field. Asked of the database only when the change adds a
+   * field or a choice.
    */
   async #returnedAmounts(
     context: TrustedRequestContext,
@@ -7588,7 +7592,8 @@ export class PostgresCustomizationService {
     const to = parseNormalizedApplicationPackageJson(
       candidate.normalizedDefinitionBytes,
     );
-    const added = addedMeasuredFieldIds(from, to);
+    // A field added is there by its name already, whatever it holds.
+    const added = addedNameIds(from, to);
     if (added.length === 0) return null;
     const { rows } = await withTrustedRequestTransaction(
       this.connection.runtimePool,
@@ -7611,14 +7616,12 @@ export class PostgresCustomizationService {
           [context.tenantId, context.environmentId, added],
         ),
     );
-    return returnedAmountProblem(
-      from,
-      to,
-      rows.map((row) =>
-        parseNormalizedApplicationPackageJson(
-          new Uint8Array(row.desired_state),
-        ),
-      ),
+    const earlier = rows.map((row) =>
+      parseNormalizedApplicationPackageJson(new Uint8Array(row.desired_state)),
+    );
+    return (
+      returnedAmountProblem(from, to, earlier) ??
+      returnedNameProblem(from, to, earlier)
     );
   }
 

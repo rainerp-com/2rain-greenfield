@@ -4429,7 +4429,10 @@ async function verifyCatalogOnClient(
               canonicalize({
                 ...actual,
                 definition: normalizeSqlExpressionRequired(
-                  enumCheckExpression(entity, { ...check, enumOptionIds }),
+                  enumCheckExpression(entity, {
+                    ...check,
+                    enumOptionIds: [...enumOptionIds],
+                  }),
                 ),
               });
             return (

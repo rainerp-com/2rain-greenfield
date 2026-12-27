@@ -18,6 +18,7 @@ import {
   chooseLabelKeys,
   parseCustomizationPatch,
   returnedAmountProblem,
+  returnedNameProblem,
   type CustomizationPatch,
   type LabelKeyInput,
 } from '../../packages/customization/src/index.js';
@@ -639,6 +640,90 @@ test('EXT-FIELDS-1: an amount never comes back as another currency, wherever the
   );
   assert.equal(
     returnedAmountProblem(live, quantity('h'), [live, quantity('h')]),
+    null,
+  );
+});
+
+// ROLLBACK-DRIFT-2 slice 4: an ID is the letters and digits of a name, so two
+// names can share one; what was kept under the first never reads as the second.
+test('a field, a choice or a stage never comes back under another name', () => {
+  const release = (...changes: unknown[]) =>
+    normalizeApplicationPackage(applied(...changes));
+  const grade = (...options: string[]) => ({
+    kind: 'addField',
+    entity: `${ns}:entity.party`,
+    field: { label: 'Grade', type: 'choice', options },
+  });
+  const text = (label: string) => ({
+    kind: 'addField',
+    entity: `${ns}:entity.party`,
+    field: { label, type: 'text' },
+  });
+  const plate = (...states: string[]) => ({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Plate',
+        fields: [{ label: 'Name', type: 'text' }],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: `${ns}:entity.custom_plate`,
+        initial: 'Open',
+        states: ['Open', ...states].map((label) => ({ label })),
+        transitions: states.map((label) => ({
+          label: `To ${label.replaceAll(/[^A-Z0-9]/giu, '')}`,
+          from: 'Open',
+          to: label,
+        })),
+      },
+    ],
+  });
+  const live = release();
+  const asked = (now: unknown, ...before: unknown[]) =>
+    returnedNameProblem(
+      live,
+      release(now),
+      before.map((one) => release(one)),
+    );
+  assert.equal(
+    asked(grade('A+', 'B'), grade('A-', 'B')),
+    'Records kept with "A-" in "Grade", from before that was taken away, would read "A+". Choose another name for it.',
+    'a choice kept as A- reads A+',
+  );
+  assert.equal(
+    asked(text('Weight +'), text('Weight -')),
+    '"Weight +" would show what was typed in "Weight -" before that was taken away. Choose another name.',
+    'what was typed in one field shows under another name',
+  );
+  assert.match(
+    asked(plate('Held!'), plate('Held?')) ?? '',
+    /^Records kept with "Held\?" .* would read "Held!"/u,
+  );
+  // A choice added to a list that is live.
+  assert.match(
+    returnedNameProblem(release(grade('B')), release(grade('B', 'A+')), [
+      release(grade('B', 'A-')),
+    ]) ?? '',
+    /would read "A\+"/u,
+  );
+  // The same name returns, however its words are joined; a new one never asks.
+  assert.equal(asked(grade('On hold', 'B'), grade('on-hold', 'B')), null);
+  assert.equal(asked(text('Weight +'), text('Weight +')), null);
+  assert.equal(asked(text('Weight +')), null);
+  // A word of ours that we changed since (the ID stays) is no other field.
+  const reworded = structuredClone(release(text('Weight'))) as {
+    fields: { label: string }[];
+  };
+  reworded.fields.find((field) => field.label === 'Weight')!.label = 'Mass';
+  assert.equal(
+    returnedNameProblem(live, release(text('Weight')), [reworded]),
+    null,
+  );
+  // Renamed while it was live: either name returns.
+  assert.equal(
+    asked(grade('A+', 'B'), grade('A+', 'B'), grade('A-', 'B')),
     null,
   );
 });

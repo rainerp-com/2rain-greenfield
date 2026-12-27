@@ -14,7 +14,7 @@
  * shared the same way. Nothing of another type is ever chosen, so nothing
  * that ever held a record is reused for another type. The type does not tell a
  * currency or a unit: `returnedAmountProblem` refuses the reuse that would
- * change one.
+ * change one, and `returnedNameProblem` one under another name.
  */
 import {
   physicalNameFor,
@@ -105,6 +105,80 @@ export function returnedAmountProblem(
       const held = before && measureOf(past, before);
       if (held === undefined || held === now) continue;
       return `"${field.label}" held ${measureWords(held, past, before!)} before it was taken away, and they would come back as ${measureWords(now, def, field)}. Choose another name.`;
+    }
+  }
+  return null;
+}
+
+/** A name as a person reads it: neither capitals nor how its words are joined
+ * make another one ("On-hold", "On hold"). Signs do ("A+", "A-"). */
+const spoken = (label: unknown): string =>
+  String(label)
+    .normalize('NFKC')
+    .trim()
+    .toLowerCase()
+    .replace(/(?<=[\p{L}\p{N}])[\s_-]+(?=[\p{L}\p{N}])/gu, ' ');
+
+type Choice = { readonly optionId: string; readonly label: string };
+const choicesOf = (field: Definition['fields'][number]): readonly Choice[] =>
+  field.fieldType.kind === 'enumFieldType' ? field.fieldType.options : [];
+
+/** The fields and choices `next` declares and `live` does not, by ID. A stage
+ * of a lifecycle is a choice of its status field. */
+export function addedNameIds(live: unknown, next: unknown): string[] {
+  const ids = (def: Definition) =>
+    def.fields.flatMap((field) => [
+      field.fieldId as string,
+      ...choicesOf(field).map((choice) => choice.optionId),
+    ]);
+  const held = new Set(ids(live as Definition));
+  return ids(next as Definition).filter((id) => !held.has(id));
+}
+
+/**
+ * ROLLBACK-DRIFT-2: the same question for names. An ID is made of the letters
+ * and digits of a name, so two names can have the same one ("A+" and "A-", or
+ * two names in a script without Latin letters). Added after the other was
+ * taken away, the field or the choice finds the values kept under it, and they
+ * would read as what nobody typed. A name that any earlier release gave the ID
+ * returns, as it always did. Null, or the sentence that refuses the change.
+ */
+export function returnedNameProblem(
+  live: unknown,
+  next: unknown,
+  earlier: readonly unknown[],
+): string | null {
+  const added = new Set(addedNameIds(live, next));
+  if (added.size === 0) return null;
+  const before = new Map<string, string[]>();
+  for (const past of earlier as readonly Definition[])
+    for (const field of past.fields)
+      for (const [id, label] of [
+        [field.fieldId as string, field.label],
+        ...choicesOf(field).map(
+          (choice) => [choice.optionId, choice.label] as const,
+        ),
+      ] as const)
+        if (added.has(id))
+          before.set(id, [...(before.get(id) ?? []), String(label)]);
+  const other = (id: string, label: string): string | undefined => {
+    const labels = before.get(id);
+    // A name of ours that we reworded keeps its ID though its letters changed:
+    // it is the same thing under a newer word, never another one.
+    return labels?.every(
+      (one) => spoken(one) !== spoken(label) && slug(one) === slug(label),
+    )
+      ? labels.at(-1)
+      : undefined;
+  };
+  for (const field of (next as Definition).fields) {
+    const was = other(field.fieldId, field.label);
+    if (was !== undefined)
+      return `"${field.label}" would show what was typed in "${was}" before that was taken away. Choose another name.`;
+    for (const choice of choicesOf(field)) {
+      const had = other(choice.optionId, choice.label);
+      if (had !== undefined)
+        return `Records kept with "${had}" in "${field.label}", from before that was taken away, would read "${choice.label}". Choose another name for it.`;
     }
   }
   return null;
