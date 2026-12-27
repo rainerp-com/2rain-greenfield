@@ -1,6 +1,25 @@
-Verdict: REVISE
-0e79f79b02cd3ebc830cc41a2d6b992b98ba1c99
+Verdict: ACCEPT
+87a80b3552728ae887ed1cea0695c19b811b82fc
 
+# APPROVED-AMOUNT-1, round 2: B1 is cured
+Read: only the difference 0e79f79b0..87a80b355 (code final e13b0c5be; after it only the record changed). Nothing was run by the reviewer; the results of tests and controls are the lane's own.
+
+## B1, as ruled
+- `insideApproved` (`packages/canonical-model/src/approval-amount.ts:418-430`), asked only in `amountsChangedSince` (`approved-amount.ts:459-463`): an order's own total, both amounts known, the same currency, not above the approved one. The page and the three buttons read that one function. An amount typed on a record, or a total of a company's own record type, stays held exactly, down as well as up.
+- The guard on the writes (`keepApprovedAmount`, the five writers, the amendment) has no changed line.
+- Tests with figures: 900.00 closed at 6 of 10 is saved at 540.00, no "Changed since", the button makes its record; then 720.00 refused and 900.00 saved; 900.01 refused; 540.00 USD of an approved 900.00 CAD refused. Controls `apa-inside-bound` and `apa-inside-currency` each remove one half.
+
+## Does the cure open a way round? No
+- Lower, use, raise again: the only free way down is closing a line at what was received. From 540.00 the only total that can be saved is 900.00 again, which was approved. The total is never above it, and receipts and supplier bills follow the quantities received.
+- Something else behind an equal or lower total: once released, the generic edits of an order and of its lines are refused (`editableStates`, `purchasing/definition.ts:1647`; the lines inherit it), so supplier, item, price and currency stay. Only the ordered quantity can be amended.
+- The other two changes of the difference are right: the refusal no longer sends people to Customize for a built-in order, and a linked step now says the rule in words, without the figure.
+
+## Filed (round 2)
+1. An order of two lines, A 10 x 90.00 and B 1 x 100.00, approved at 1,000.00: A closed at 6 (640.00), then B amended to 4.6 gives exactly 1,000.00 and is saved. The approval goes by the amount, and this was so before the cure; a company that wants the quantities held as well has the approval of changes.
+2. The neighbour tests ran before the cure, except two files; the batch's full run covers the rest.
+
+---
+# Round 1, at 0e79f79b02cd3ebc830cc41a2d6b992b98ba1c99: REVISE (kept for its join notes; B1 is cured above)
 # APPROVED-AMOUNT-1: an approved amount changes only after the approval is taken back
 Read from the code against base 13bc904ac. Nothing was run by the reviewer: the blocking point is proven by reading, not by a run. The record still has the placeholders CONTROLS and GATES. The guard on the writers is right; one point in what comes after it.
 
