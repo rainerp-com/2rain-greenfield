@@ -1,5 +1,9 @@
 import { goodsMarkColumns } from './result-marks.js';
-import { withTrustedRequestRead } from './request-context.js';
+import { withManyReads, withTrustedRequestRead } from './request-context.js';
+import {
+  agentDelegationOf,
+  standingAuthorityOf,
+} from '../../runtime/src/request-context.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { createHash } from 'node:crypto';
@@ -232,50 +236,60 @@ export class DocumentStockExecutor {
       visible = await get(header, record);
       if (visible.revision !== image.revision) return stale();
     }
-    const references = new Map<string, number>();
-    const witnesses = JSON.parse(image.references) as string[];
-    for (const [index, l] of image.lines.entries()) {
-      const revisions = JSON.parse(witnesses[index]!) as number[];
-      for (const [type, id, revision] of [
-        ...(b.original && image.original
-          ? [
-              [
-                b.original.link.target,
-                image.original.record,
-                image.original.revision,
-              ] as const,
-            ]
-          : []),
-        [b.line, l.id, b.original ? revisions[3] : Number(l.revision)],
-        [b.item.target, l.itemId, revisions[0]],
-        [b.location.target, l.locationId, revisions[1]],
-        [b.cost.target, l.costId, revisions[2]],
-      ] as const) {
-        const key = type.entityId + '|' + id;
-        if (references.get(key) === revision) continue;
+    // An AI employee and scheduled work are asked live at every single read.
+    const { context } = request;
+    const together =
+      agentDelegationOf(context) || standingAuthorityOf(context)
+        ? (reads: () => Promise<void>) => reads()
+        : (reads: () => Promise<void>) =>
+            withManyReads(this.service.pool, reads);
+    await together(async () => {
+      const references = new Map<string, number>();
+      const witnesses = JSON.parse(image.references) as string[];
+      for (const [index, l] of image.lines.entries()) {
+        const revisions = JSON.parse(witnesses[index]!) as number[];
+        for (const [type, id, revision] of [
+          ...(b.original && image.original
+            ? [
+                [
+                  b.original.link.target,
+                  image.original.record,
+                  image.original.revision,
+                ] as const,
+              ]
+            : []),
+          [b.line, l.id, b.original ? revisions[3] : Number(l.revision)],
+          [b.item.target, l.itemId, revisions[0]],
+          [b.location.target, l.locationId, revisions[1]],
+          [b.cost.target, l.costId, revisions[2]],
+        ] as const) {
+          const key = type.entityId + '|' + id;
+          if (references.get(key) === revision) continue;
+          const idOfQuery = b.dependencies.reads.find(
+            (r) => r.entityId === type.entityId,
+          )?.queryId;
+          const query =
+            idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
+          if (!query || !revision) return unavailable();
+          const row = await get(query, id, !!b.original);
+          if (row.revision !== Number(revision))
+            throw new DocumentReferenceChanged();
+          references.set(key, Number(revision));
+        }
+      }
+      // RETURN-PART-1: the person must see the return's own lines too.
+      for (const l of image.part?.lines ?? []) {
+        const entity = b.part!.line.entityId;
         const idOfQuery = b.dependencies.reads.find(
-          (r) => r.entityId === type.entityId,
+          (r) => r.entityId === entity,
         )?.queryId;
         const query =
           idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
-        if (!query || !revision) return unavailable();
-        const row = await get(query, id, !!b.original);
-        if (row.revision !== Number(revision))
+        if (!query) return unavailable();
+        if ((await get(query, l.id)).revision !== Number(l.revision))
           throw new DocumentReferenceChanged();
-        references.set(key, Number(revision));
       }
-    }
-    // RETURN-PART-1: the person must see the return's own lines too.
-    for (const l of image.part?.lines ?? []) {
-      const entity = b.part!.line.entityId;
-      const idOfQuery = b.dependencies.reads.find(
-        (r) => r.entityId === entity,
-      )?.queryId;
-      const query = idOfQuery && registeredQueryFromPinnedView(view, idOfQuery);
-      if (!query) return unavailable();
-      if ((await get(query, l.id)).revision !== Number(l.revision))
-        throw new DocumentReferenceChanged();
-    }
+    });
     return { image, header: visible };
   }
   /** MERGE-RECORDS-1: the parts of these goods that were merged away since,

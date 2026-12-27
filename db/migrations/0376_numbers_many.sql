@@ -370,6 +370,34 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; pla
       SELECT t,e,c,id,s.position,s.account_id,s.role_id,s.members,-s.amount_minor FROM platform.stock_finish_sources s
         WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,c,one.undoes); END LOOP; END $$;
 
+-- 0348 whole; the accounting day of the goods is asked once, not once for every cost of the item.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_movement_guard() RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE cost platform.stock_cost_additions; today date; BEGIN
+  IF NEW.reversal_of_movement_id IS NOT NULL AND EXISTS (SELECT FROM platform.stock_cost_shares s
+      JOIN platform.inventory_movement_facts o USING (tenant_id,environment_id,company_id,movement_id)
+      WHERE o.operation_id=NEW.operation_id AND (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.reversal_of_movement_id)
+        AND NOT north_star_internal.bill_price_addition(NEW.company_id,s.addition_id)
+        AND north_star_internal.stock_cost_standing(NEW.company_id,s.addition_id)) THEN RAISE EXCEPTION 'stockCost.receiptHasCost'; END IF;
+  IF EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=
+      (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.item_id) AND (s.effective_at,s.recorded_at)>(NEW.effective_at,NEW.recorded_at)) THEN
+    RAISE EXCEPTION 'stockAccounting.costOrder'; END IF;
+  -- Only for an item with such cents: a company without books has no accounting day to ask for.
+  IF NEW.quantity_delta<0 AND EXISTS (SELECT FROM platform.stock_cost_shares s WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=
+      (NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.item_id) AND s.stocked_minor<>0) THEN
+    today:=north_star_internal.ledger_business_day(NEW.company_id,NEW.effective_at);
+    SELECT a.* INTO cost FROM platform.stock_cost_shares s JOIN platform.stock_cost_additions a USING (tenant_id,environment_id,company_id,addition_id)
+      WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id)=(NEW.tenant_id,NEW.environment_id,NEW.company_id,NEW.item_id)
+        AND s.stocked_minor<>0 AND a.accounting_date>today
+        -- The void of a cheaper bill gives the goods their cost again, from its own day.
+        AND (north_star_internal.stock_cost_standing(NEW.company_id,a.addition_id) OR (a.split='bill' AND a.undoes IS NOT NULL AND s.stocked_minor>0))
+      ORDER BY a.accounting_date DESC,a.addition_id LIMIT 1;
+    IF FOUND THEN RAISE EXCEPTION '%: % %',CASE WHEN cost.split<>'bill' THEN 'stockCost.beforeCost' WHEN cost.undoes IS NULL THEN 'billPrice.beforeBill'
+        ELSE 'billPrice.beforeVoid' END,cost.accounting_date,coalesce((SELECT north_star_internal.stock_cost_names(
+        NEW.company_id,p.release_id,cost.source_entity_id,ARRAY[cost.source_record_id])->>cost.source_record_id::text
+      FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(NEW.tenant_id,NEW.environment_id)),''); END IF; END IF;
+  RETURN NEW; END $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.stock_finish_parts(jsonb,numeric[]),north_star_internal.stock_finish_undo_plan(uuid,uuid,jsonb,date,uuid)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 -- As the question it takes the place of (0288).

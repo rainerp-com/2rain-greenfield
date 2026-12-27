@@ -34,19 +34,24 @@ export async function builtInOrderOver(
   )
     return false;
   try {
-    const read = await gateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: {
-        recordId: scope.recordId,
-        includeArchived: true,
-        ...(query.legalEntityScope && {
-          [query.legalEntityScope.operand.parameterId]: company,
-        }),
-      },
-    });
+    const asked = async (includeArchived: boolean) =>
+      (
+        await gateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            recordId: scope.recordId,
+            includeArchived,
+            ...(query.legalEntityScope && {
+              [query.legalEntityScope.operand.parameterId]: company,
+            }),
+          },
+        })
+      ).records[0];
+    // First as the order's own page asks, which costs that page nothing.
+    const header = (await asked(false)) ?? (await asked(true));
     return (
-      read.records[0]?.values[
+      header?.values[
         `${namespace}:derived_state_field.machine.${order}_lifecycle`
       ] === `${namespace}:state.${order}_cancelled`
     );
