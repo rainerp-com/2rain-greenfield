@@ -43,7 +43,6 @@ Branch `packet/BATCH-281` from `packet/BATCH-279`, then `packet/BATCH-280` up to
 12. **IMPORT-FILE-1:** a record whose link was changed later stays when the import goes back (`file-import-changed`). A type whose bill a stage makes, or whose lines say an account, is not offered.
 13. **CLOSED-WORDS-1:** sentences for the new codes of 278 to 280 and of ROLE-SHARED-1. The page of the role's own company opens by its tick (`role-shared-month`); no menu entry leads there, because the list of companies stays closed.
 14. **ROLE-SHARED-1:** both rows of its closed tick stand in 0379, `addParties` is offered nowhere. No new table names a contact as a company's use, so `party_of_one_company` keeps its list.
-
 15. **Join review at 758b5dce0:** code ACCEPT (9d0af54f1), database REVISE with one point (cd398afd0), cured: the customer's page of a signature asks by the same check as the signature, so a contract that a role sent by its tick is open, and “changed” once its price is another (`role-sends-links`).
 16. **A press of 200 numbers:** taking them out again takes 12.6 s here instead of 27.6 s, putting them in 6.8 s instead of 12.2 s. The accounting day was asked for every cost of the item (41,610 times), now once a line. The lines of a document are read in one snapshot of the invocation; when a right is withdrawn meanwhile, all are read again. An AI employee and scheduled work are asked live at every read, as before. Accepted at `e194e363a`.
 17. **The clock beside a close** (`batch-263-line-clock-beside-close`) stayed green with its lock taken away, because two locks hold the record since batch 271: the clock-in of 0359 and `time_stage_allows` of 0307. The product was right; the control now takes both away and is red.
@@ -58,13 +57,12 @@ No, for all: STEP-REQUIRED-1, REPORT-OPENS-1 and ROLE-LINE-1 refuse less; the ot
 ## Numbers
 - **Controls of 279 to 281:** 475 on GitHub at `44e151cb5`: 453 red and restored, 19 named older words or a second test they redden, 3 not finished when read (`sign-slot-c12`, `sign-slot-rerequest-new-consent`, `x30-adr-replay-arguments`). 60 again at `e194e363a`: 58 good; `role-sends-right-of-the-tick` is cured, red and restored in 52105944744; `read-link-count-asks-the-right` never finished (four runs): its red left the right taken away. The test gives it back before it judges the answer; its own run is 52109923377, and the pull request is not queued before that is green.
 - **Click tests:** all 103 at `604a29bfb`: 100 green. `owner-clicks-role-clerk` and `-role-technician`: the one page left in a menu group was called by the group's name, cured. `owner-clicks-distribution`: a clear message had become "Not done", cured (`saidForGeneral`).
-- **Faults of the join found by them and cured:** a link inside a nested rule could not be set to "may be changed later" (`linkReferencePaths`, `batch-279-when-later` green again); a robot could stand as the person who opened a paper (`paper_openings`).
+- **Faults of the join found by them and cured:** a link inside a nested rule could not be set to "may be changed later" (`linkReferencePaths`, `batch-279-when-later` green again); a robot could stand as the person who opened a paper (`paper_openings`, `standing-authority`); `price-difference-account` did not know `ledger_own_result_lines`, which only reads.
 - **Database picture:** made again from every migration at `e194e363a`, the same.
 
 ## Gates in the lane (sandbox: Node 22.22.2, PostgreSQL 16, no real Docker)
 - **The tree `97765582f`:** types, production build, eslint and prettier on what changed, boundaries, both release checks, `regen-shared --check`, 8,395 control texts, `git diff --check`: clean. GitHub's quick jobs on it: unit 7,359/0 in seven parts, walkthroughs 519/0, all others green.
 - **Here:** `test:contracts` 93/0, compile-perf 5/0, speed limits 7/0, page budget 1/0 (sales order page 56 of 56). PostgreSQL: 149 files green when last run, some before later commits; the files of the press, stock, prices and import were run after it.
-- **Red here at the end, cured:** two lists of the whole database did not know this batch's functions and column (`standing-authority`, `price-difference-account`). Green after the cure.
 - **Not verified here:** `inventory-backup-restore` (it needs `pg_restore` in a real container), six architecture tests (real Docker, or a user who is not root), the Playwright specs, and every database file outside the 149. The full run covers them.
 
 ## Debt to replace (RULE ZERO)
