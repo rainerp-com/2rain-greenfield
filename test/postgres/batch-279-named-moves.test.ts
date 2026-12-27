@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NS } from '../agent/agent-world.js';
 import { movingButton, movingDraft } from '../helpers/batch-279-lines.js';
 import { releaseOf, repairAuthored } from '../helpers/clocks-fixture.js';
 import { at, clocksWorld, field } from '../helpers/clocks-world.js';
