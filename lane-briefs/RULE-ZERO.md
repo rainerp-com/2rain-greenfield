@@ -20,7 +20,9 @@ THE OWNER'S WORDS: "its ok to have pre made pages, but still it must be from gen
 11. THE PROOF OWED: a test on a MADE-UP record type that the code never names. No such test: REVISE.
 12. WIDEN BEFORE YOU ADD. The owner: "make sure these blocks are as general as possible, and maybe that means adapting existing blocks". First widen a block that exists. A new block is the last way out, and the record says why no existing one could be widened. Two blocks that do nearly the same thing: REVISE.
 
-ALLOWED: A COMPANY'S OWN CODE. The owner: "engines and blocks ... or free code, nothing can be hard coded". Code that is kept with that company, seen by it alone, changed by it, and run through the shared safe actions with the rights of the person is no breach. OUR code for one company, page or feature is.
+ALWAYS ALLOWED WHERE IT IS NEEDED: CODE IN THE SANDBOX. The owner: "make sure rules allow for ai through customer in sandbox writing code where needed, thats always ok, may be needed for certain special queries or work flows ... and then everything else is blocks and engines". It is kept with that company, seen by it alone, changed and taken off by it, runs in the sandbox, reads only what the person may read, and acts only through the shared safe actions. It never posts, pays or sends by itself.
+
+WE BUILD WITH THE SAME THINGS. The owner: "of course we can have pre made screens and features and modules but we too will use those same blocks, engines and ai code within sandbox". No private door for us: what our modules use, every company can use, and a company can open, change, copy and take off what we made. OUR code outside the sandbox for one company, page, feature or module: REVISE.
 
 What is not meant: signing in, Customize itself, the general "read it and say yes" step, refusals and error messages. They are the platform the blocks run on.
 
