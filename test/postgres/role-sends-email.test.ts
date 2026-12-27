@@ -341,7 +341,11 @@ test(
               });
               const recordId = await issued();
               const sent = await send(w.path('fee_note', recordId));
-              assert.equal(sent.status, 303, sent.html);
+              assert.equal(
+                sent.status,
+                303,
+                'who opens the paper anyway could not send it by the tick',
+              );
               const outbox = await w.outbox(recordId);
               assert.deepEqual(
                 outbox.map(({ to }) => to),

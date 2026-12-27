@@ -135,6 +135,11 @@
           "file": "test/postgres/role-sends-email.test.ts",
           "name": "the tick taken off counts at once, also after the yes",
           "expected": "it went after the tick was off"
+        },
+        {
+          "file": "test/postgres/role-sends-email.test.ts",
+          "name": "who opens the paper without the tick as well, but may not issue, sends it",
+          "expected": "who opens the paper anyway could not send it by the tick"
         }
       ]
     },
