@@ -218,6 +218,7 @@ import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
+import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { voidPapersOf } from '../../canonical-model/src/report-papers.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
@@ -1019,6 +1020,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // IMPORT-FILE-1: which lists take a file of records.
+  lines.push(
+    ...fileImportSentences(from as unknown as Json, to as unknown as Json),
+  );
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(
     from as unknown as Json,

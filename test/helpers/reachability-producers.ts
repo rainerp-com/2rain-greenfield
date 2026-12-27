@@ -196,6 +196,7 @@ export const reachabilityProducers = [
     'test/unit/batch-276-undo-line.test.ts',
     'test/unit/lot-expiry.test.ts',
     'test/unit/settled-plan.test.ts',
+    'test/unit/declare-file-import-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-10.test.ts',
@@ -277,6 +278,7 @@ export const reachabilityProducers = [
     'test/unit/shop-several.test.ts',
     'test/unit/linked-step-witness.test.ts',
     'test/unit/approved-amount.test.ts',
+    'test/unit/file-import-plan.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',

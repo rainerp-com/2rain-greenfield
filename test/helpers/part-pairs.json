@@ -459,7 +459,20 @@
     ["time.job","time.day","time.dayStart","stage.plain","approval.values","role.new","approval.role"],
     ["paper.template","paper.signature","paper.consent","time.task","time.taskNamed","paper.sign"],
     ["stage.lines","time.task","time.taskNamed","approval.lines"],
-    ["time.task","time.taskNamed","time.job","cost.job","cost.labour","books.lineJob"]
+    ["time.task","time.taskNamed","time.job","cost.job","cost.labour","books.lineJob"],
+    ["view.fileImport","time.job","stage.plain","time.jobStages","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","rule.clocksStopped","rule.linkedHere","approval.unit"],
+    ["view.fileImport","stock.bought","stock.costPlan","stock.madePlan","stage.locked","approval.order","approval.job","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","count.delivered","rule.counted","time.order","time.task","time.log","raise.once","books.bill","raise.bill","raise.collect","price.day"],
+    ["books.handTax","view.fileImport","booking.scheduled","booking.set","stock.lines","raise.lines","books.lineAccount","raise.billTaken","price.once","books.tax","books.resultMark","owed.carryIn","owed.days","owed.payment","owed.credit","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","auto.created","calc.totalPlain","calc.amount","calc.total","calc.jobCount","calc.display"],
+    ["calc.block","view.fileImport","stock.partBack","raise.perLine","books.overTime","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes","view.budget","view.books","view.arrange","step.unit","step.field"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","view.fileImport","rule.partsTaken","approval.edits","stock.plannedLeft","books.order","books.orderEnds","auto.moved","stage.late","view.board","step.unitIfItCan","step.ownField","step.takes","step.opens","record.starts","record.links"],
+    ["view.fileImport","stage.plain","approval.order","role.new","approval.role","role.own"],
+    ["view.fileImport","books.bill","price.day","view.charge","price.prepared"],
+    ["view.fileImport","paper.template","paper.signature","paper.consent","paper.sign"],
+    ["view.fileImport","time.job","step.clock","time.jobCorrect","time.day","calc.totalTime"],
+    ["booking.tracked","booking.hours","view.plan","view.fileImport","booking.stock","view.rows","step.handOver","step.return"],
+    ["view.fileImport","stage.plain","paper.template","paper.email","approval.values","step.order","step.agree"],
+    ["view.fileImport","stage.plain","raise.once","step.makes","stock.hold","step.follows"],
+    ["stage.plain","paper.template","paper.decideDays","view.fileImport","paper.decide"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1516,7 +1529,20 @@
     ["price.booked","time.taskNamed"],
     ["rule.signed","time.taskNamed"],
     ["number.name","time.dayStart"],
-    ["record.moment","time.dayStart"]
+    ["record.moment","time.dayStart"],
+    ["books.lineJob","view.fileImport"],
+    ["approval.lines","view.fileImport"],
+    ["paper.retired","view.fileImport"],
+    ["view.fileImport","view.map"],
+    ["calc.totalLinked","view.fileImport"],
+    ["stock.cost","view.fileImport"],
+    ["view.fileImport","raise.billTime"],
+    ["view.fileImport","due.use"],
+    ["cost.labour","view.fileImport"],
+    ["price.booked","view.fileImport"],
+    ["rule.signed","view.fileImport"],
+    ["view.fileImport","step.bills"],
+    ["raise.credit","view.fileImport"]
   ],
   "differs": [
     ["stage.plain","record.field"],

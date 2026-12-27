@@ -10,6 +10,10 @@ import {
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
 import {
+  bindFileImports,
+  declaresFileImport,
+} from '../../canonical-model/src/file-import.js';
+import {
   pricedValues,
   startingEvidence,
   startingValues,
@@ -1377,6 +1381,16 @@ export function lowerBaseProjectionPayloads(
         verificationPackageRevision,
         laterLinks(verificationPackageRevision).map((one) => one.entityId),
       ),
+    };
+  }
+  // IMPORT-FILE-1: the types whose list takes a file of records.
+  if (declaresFileImport(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      fileImports: bindFileImports(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
