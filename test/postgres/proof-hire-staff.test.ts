@@ -30,8 +30,8 @@ import {
 import { threeInOneInitial } from '../helpers/three-in-one-setup.js';
 import type { OwnerClicks } from '../helpers/owner-clicks.js';
 
-const DENIED =
-  /Access denied Current policy does not allow this data to be shown\./u;
+const NOT_THEIRS =
+  /Access denied|You may not open [^.]+\. Ask who gives out roles here\./u;
 const NO_STOCK =
   /You cannot see the item or the places this moves stock between, so it cannot be confirmed here\. Ask whoever manages roles\./u;
 
@@ -114,11 +114,19 @@ test('a clerk and a technician do the hire, as far as they may', async (t) => {
       shop.mark('clerk and technician');
 
       // "party read", "item read" and "location read" are in both roles.
-      for (const who of [clerk, technician])
-        for (const list of ['Customers and suppliers', 'Items', 'Locations']) {
-          await who.sidebar(list);
-          assert.match(await who.text(), DENIED, `${list} can be read now`);
+      // Such a list is not in their menu, and its page says so (CLOSED-WORDS-1).
+      for (const list of ['Customers and suppliers', 'Items', 'Locations']) {
+        await o.sidebar(list);
+        for (const who of [clerk, technician]) {
+          assert.equal(
+            await who.hasSidebarEntry(list),
+            false,
+            `${list} is in the menu`,
+          );
+          await who.visit(o.address());
+          assert.match(await who.text(), NOT_THEIRS, `${list} can be read now`);
         }
+      }
       await clerk.sidebar('Hires');
       await clerk.press('New');
       assert.match(

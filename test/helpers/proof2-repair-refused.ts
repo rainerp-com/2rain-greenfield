@@ -122,7 +122,8 @@ export function twoLinks() {
   );
   assert.match(
     broken(() => normalized(composeSteps([machines, same]).authored)),
-    /Compare a supported field on this record with a typed value\./u,
+    // FACTS-OF-DATES-1 says how such a rule is written.
+    /A rule about a choice, a link or the record behind one is written with “When …, then …”\./u,
   );
 }
 /** S19: a link to a customer ends within a day. */
