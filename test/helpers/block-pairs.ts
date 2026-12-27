@@ -113,6 +113,7 @@ export const BLOCKS = {
       'declareOpenItem',
       'declareOpenItemApplication',
       'declareOpenItemCarryIn',
+      'declareOwnCompanyBills',
       'declareHeldMoney',
       'declareDueTerms',
     ],

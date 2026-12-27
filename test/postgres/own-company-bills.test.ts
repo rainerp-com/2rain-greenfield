@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 120 s)
+// postgres-suite: postgres-788 (estimate 120 s)
 /**
  * INTERCO-BILL-1 on PostgreSQL, through the pages: a repair shop bills the
  * rental company of the same owner 314.00 (labour 200.00, parts 114.00). A

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-790 (estimate 40 s)
+// postgres-suite: postgres-787 (estimate 40 s)
 /**
  * INTERCO-STOCK-1, shared with INTERCO-BILL-1: does sales tax stand between two
  * own companies? A registration that has not ended, in either, or a paper that

@@ -1,3 +1,8 @@
+import {
+  BEFORE_OWN_BILLS,
+  becomesBill,
+  ownBillsDesign,
+} from '../helpers/own-company-bills-design.js';
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import {
   BUDGET,
@@ -727,6 +732,16 @@ const budgetRows = applied(base, [budgetType()]) as Base;
 const retiredBudgetRows = structuredClone(budgetRows);
 declaration(retiredBudgetRows, 'entities', 'entityId', BUDGET).lifecycle =
   'retired';
+// INTERCO-BILL-1: invoices, credit notes and office bills before the part.
+const ownBillPapers = ownBillsDesign(BEFORE_OWN_BILLS)
+  .authored as unknown as Base;
+const retiredOwnBillPapers = structuredClone(ownBillPapers);
+declaration(
+  retiredOwnBillPapers,
+  'entities',
+  'entityId',
+  becomesBill().invoice,
+).lifecycle = 'retired';
 // SEND-MAIL-1: a quote with its customer and PDF, before it is sent by email.
 const quotes = applied(base, quoteTypes()) as Base;
 const retiredQuotes = structuredClone(quotes);
@@ -2108,17 +2123,13 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_work_day'),
   },
-  // INTERCO-BILL-1: scaffolded; a retired record type identifies it.
+  // INTERCO-BILL-1: the invoice type that becomes a bill identifies it.
   declareOwnCompanyBills: {
-    source: repairOrders,
-    conflict: retiredRepairOrders,
-    change: {
-      kind: 'declareOwnCompanyBills',
-      entity: id('entity.custom_repair_order'),
-      label: 'Example',
-    },
+    source: ownBillPapers,
+    conflict: retiredOwnBillPapers,
+    change: becomesBill(),
     code: 'RETIRED_TARGET',
-    subject: id('entity.custom_repair_order'),
+    subject: becomesBill().invoice,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

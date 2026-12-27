@@ -1,0 +1,9 @@
+{
+  "packet": "INTERCO-BILL-1",
+  "rationale": {
+    "unobserved": "INTERCO-BILL-1 adds ownCompanyBills: which bill type an invoice type becomes in the owner's other companies. No first-party package declares it, so the coverage packages do not observe it. ownCompanyBillHosts is its one check, called by Customize apply and the compiler; test/unit/declare-own-company-bills-customize.test.ts observes the block present, absent and refused, and test/postgres/own-company-bills.test.ts, own-company-bills-match.test.ts and own-company-bills-again.test.ts what it does on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.ownCompanyBills.$presence"
+  ]
+}

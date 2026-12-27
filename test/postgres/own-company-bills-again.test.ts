@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 110 s)
+// postgres-suite: postgres-790 (estimate 110 s)
 /**
  * INTERCO-BILL-1 on PostgreSQL, the design read's points: one invoice never has
  * two standing bills, whatever is removed, voided or brought back; sales tax
