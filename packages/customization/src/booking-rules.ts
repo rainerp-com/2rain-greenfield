@@ -13,7 +13,7 @@ import {
 import { z } from 'zod';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import { bookingAvailabilitySelectionId } from './booking-slot.js';
-import { takeOffBookingRule } from './booking-take-off.js';
+import { firstWord, takeOffBookingRule } from './booking-take-off.js';
 import {
   askedStep,
   asksWhoHas,
@@ -998,6 +998,11 @@ export function applyBookingRule(
     if (!prior?.choices || prior.declarationRevision !== p.declarationRevision)
       return p.declarationRevision;
     takeOffBookingRule(authored, prior as never, previous);
+    if ('steps' in prior.choices)
+      for (const answer of prior.choices.steps ?? [])
+        saySteps(authored, answer, (operation) =>
+          firstWord(answer, operation, previous),
+        );
     return null;
   }
   if (
@@ -1094,16 +1099,27 @@ export function applyBookingRule(
 
 const answeredAll = (steps: readonly BlockStep[]) =>
   steps.map((step) => ({ ...step, answered: step.answered ?? false }));
-/** The owner's word on the step of one action: it says `keeps`, or nothing. */
-export function saySteps(authored: Row, answer: StepAnswer) {
+/**
+ * The owner's word on the step of one action: it says `keeps`, or nothing.
+ * `before` is asked instead when a rule is taken off (undefined: leave it).
+ */
+export function saySteps(
+  authored: Row,
+  said: StepAnswer,
+  before?: (operation: unknown) => boolean | undefined,
+) {
   for (const machine of authored.stateMachines as Row[]) {
-    if (!active(machine) || target(machine.entity) !== answer.entity) continue;
+    if (!active(machine) || target(machine.entity) !== said.entity) continue;
     for (const move of machine.transitions as Row[])
-      if (answers({ ...answer, action: String(move.label) }, answer))
+      if (answers({ ...said, action: String(move.label) }, said))
         for (const step of (move.linkedSteps ?? []) as Row[]) {
           // STEPS-1: a hand-over over the same link says nothing of it.
-          if (step.operationKind !== 'move' || step.relationId !== answer.link)
+          if (step.operationKind !== 'move' || step.relationId !== said.link)
             continue;
+          const answer = {
+            keeps: before ? before(step.operationId) : said.keeps,
+          };
+          if (answer.keeps === undefined) continue;
           delete step.keeps;
           if (answer.keeps) step.keeps = true;
         }

@@ -54,7 +54,7 @@ export function takeOffBookingRule(
     return;
   }
   const resourceEntity = declared.targetId;
-  const { predicate, plan, steps } = declared.choices;
+  const { predicate, plan } = declared.choices;
   for (const operation of operations) {
     const booking = bookingOf(operation);
     if (!booking) continue;
@@ -80,7 +80,6 @@ export function takeOffBookingRule(
     }
   }
   if (predicate) shrinkAvailability(authored, declared, previous);
-  for (const answer of steps ?? []) unsayStep(authored, answer, previous);
 }
 
 function firstOverbookPlan(
@@ -150,36 +149,22 @@ function makesField(
   );
 }
 
-/** A step says again what its own change said of who has the record. */
-function unsayStep(
-  authored: Row,
+/** What the change that made this step said of who has the record after it. */
+export function firstWord(
   answer: { entity: string; action: string; link: string },
+  operation: unknown,
   previous: readonly SingleCustomizationPatch[],
-): void {
-  const action = slug(answer.action);
-  for (const machine of authored.stateMachines as Row[]) {
-    if (machine.lifecycle === 'retired') continue;
-    if (target(machine.entity) !== answer.entity) continue;
-    for (const move of machine.transitions as Row[]) {
-      if (slug(String(move.label)) !== action) continue;
-      for (const step of (move.linkedSteps ?? []) as Row[]) {
-        if (step.operationKind !== 'move' || step.relationId !== answer.link)
-          continue;
-        const own = previous.findLast(
-          (patch) =>
-            patch.kind === 'addLinkedStep' &&
-            !patch.remove &&
-            patch.entity === answer.entity &&
-            patch.link === answer.link &&
-            patch.operation === step.operationId &&
-            slug(patch.action) === action,
-        );
-        if (own?.kind !== 'addLinkedStep') continue;
-        delete step.keeps;
-        if (own.keeps) step.keeps = true;
-      }
-    }
-  }
+): boolean | undefined {
+  const own = previous.findLast(
+    (patch) =>
+      patch.kind === 'addLinkedStep' &&
+      !patch.remove &&
+      patch.entity === answer.entity &&
+      patch.link === answer.link &&
+      patch.operation === operation &&
+      slug(patch.action) === slug(answer.action),
+  );
+  return own?.kind === 'addLinkedStep' ? own.keeps === true : undefined;
 }
 
 export function takeOffBookingClass(
