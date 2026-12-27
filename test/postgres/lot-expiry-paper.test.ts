@@ -5,6 +5,7 @@
  * links to it. An item without days, and a company that did not turn them on,
  * print what they did.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -4,6 +4,7 @@
  * columns, from an amount to its entries, and back; on a phone and on paper.
  * Then the same company without a kind, whose page offers none of it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';

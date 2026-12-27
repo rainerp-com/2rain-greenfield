@@ -1,3 +1,4 @@
+import './use-orders-design.js';
 import { closeFixtureApp, trackFixtureRequests } from './close-fixture-app.js';
 import {
   seedInventoryValuation,

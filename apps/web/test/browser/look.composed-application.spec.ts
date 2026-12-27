@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 

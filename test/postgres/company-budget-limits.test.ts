@@ -4,6 +4,7 @@
  * months, many accounts and many rows, a budget that cannot be read whole,
  * and who may open the page for pasted rows.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

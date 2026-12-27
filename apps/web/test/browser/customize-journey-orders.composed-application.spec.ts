@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { expect, test } from '@playwright/test';
 import { parseServerTiming } from '../../../../packages/postgres-provider/src/request-work-meter.js';
 import { randomUUID } from 'node:crypto';

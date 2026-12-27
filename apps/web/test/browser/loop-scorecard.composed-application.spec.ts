@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { expect, test } from '@playwright/test';
 
 import { startComposedApplication } from '../../../api/src/composition-root.js';

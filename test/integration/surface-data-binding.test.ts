@@ -108,7 +108,6 @@ import {
   type RuntimeProjection,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
-import { COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION } from '../../apps/web/src/sales-section.js';
 import {
   renderFormSectionNavigation,
   renderSurfaceDataComponent,
@@ -17226,7 +17225,6 @@ async function sectionBlocksRenders(): Promise<Record<string, string>> {
   });
   const gateways: SurfaceRuntimeGateways = {
     ...stated,
-    applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
     clock: () => new Date('2026-10-02T12:00:00.000Z'),
     operationGateway: new SemanticOperationGateway(
       f.policy,
@@ -17302,7 +17300,6 @@ async function sectionBlocksRenders(): Promise<Record<string, string>> {
     ),
     gateways,
   );
-  assert.match(receiptPage.html, /data-receiving-navigation/u);
   out[`goods_receipt_detail.page.${receiptPage.statusCode}`] = normalize(
     receiptPage.html,
   );

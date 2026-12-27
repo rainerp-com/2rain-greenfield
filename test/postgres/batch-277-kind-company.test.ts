@@ -7,6 +7,7 @@
  * lot that is past its day: what the count calls free can be handed over.
  * Machines are a test case only.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

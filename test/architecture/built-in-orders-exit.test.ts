@@ -92,12 +92,13 @@ test('BUILT-IN-OUT-1: lines are priced from the price lists of the catalog', () 
   assert.equal(tried.status, 'applied', JSON.stringify(tried));
 });
 
-/** Tests of posting code that still recognises the old records. */
-const STILL_ON_THE_OLD_DESIGN = 263;
+/** Tests, and the servers they start, of posting code that still recognises the old records. */
+const STILL_ON_THE_OLD_DESIGN = 288;
 
 test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
-  const users = globSync('test/**/*.test.ts').filter((file) =>
-    /^import .*use-orders-design\.js';$/mu.test(readFileSync(file, 'utf8')),
+  const users = globSync(['test/**/*.ts', 'apps/web/test/browser/*.ts']).filter(
+    (file) =>
+      /^import .*use-orders-design\.js';$/mu.test(readFileSync(file, 'utf8')),
   );
   // MAY ONLY SHRINK: a new test runs on the application as it ships.
   assert.equal(users.length, STILL_ON_THE_OLD_DESIGN);

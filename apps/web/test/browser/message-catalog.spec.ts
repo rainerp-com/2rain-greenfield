@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';

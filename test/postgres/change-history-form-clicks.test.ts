@@ -4,6 +4,7 @@
  * the list on a type that has none, approves it and makes it live, and the
  * page of a record made before that shows who made it.
  */
+import '../helpers/use-orders-design.js';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, expect } from '@playwright/test';

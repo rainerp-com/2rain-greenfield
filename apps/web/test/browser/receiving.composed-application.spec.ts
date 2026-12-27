@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { completeTask, reviewTask } from './complete-task.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';

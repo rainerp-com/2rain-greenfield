@@ -4,6 +4,7 @@
  * application: exact figures, one company, only for a person who may read
  * it, and nothing at all where there is none.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

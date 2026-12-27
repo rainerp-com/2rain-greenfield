@@ -6,6 +6,7 @@
  * reason; and a machine that is given to another shop leaves nobody refused,
  * but the hire that is now short is named. Machines are a test case only.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

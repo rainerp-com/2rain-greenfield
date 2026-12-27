@@ -38,8 +38,6 @@ export const WEB_SURFACE_GENERIC_STYLING_BASELINE = Object.freeze({
     'apps/web/src/ledger-styles.ts css [value=prepare]': 2,
     'apps/web/src/ledger-styles.ts css [value=save]': 2,
     'apps/web/src/ledger-styles.ts css [value=submit]': 2,
-    'apps/web/src/receiving-section.ts file receiving-section': 1,
-    'apps/web/src/sales-section.ts file sales-section': 1,
   } as Record<string, number>),
   renderers: Object.freeze([
     'apps/web/src/address-field.ts',
@@ -64,6 +62,8 @@ export const WEB_SURFACE_GENERIC_STYLING_BASELINE = Object.freeze({
     'apps/web/src/ledger-styles.ts',
   ] as const),
   vocabularySources: Object.freeze([
+    // The built-in orders are gone; their names stay forbidden here.
+    'test/fixtures/orders-design/app.authored.json',
     'apps/web/release/app.authored.json',
   ] as const),
 } as const);

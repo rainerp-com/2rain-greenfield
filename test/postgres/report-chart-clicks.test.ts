@@ -4,6 +4,7 @@
  * bars to a type of their own, approves it, and reads chart and table, also
  * on a phone. A person who may not read a field of it sees neither.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
