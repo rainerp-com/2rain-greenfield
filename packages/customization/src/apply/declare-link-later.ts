@@ -101,7 +101,12 @@ const lineTypes = (def: Row) =>
       .map((r) => target(r.sourceEntity)),
   );
 
-export function linkLaterHosts(def: Row): LinkLaterHost[] {
+/** `only`: these links and no other. Whether a link may change is read from
+ * the whole design, link by link, so nobody asks for links nobody shows. */
+export function linkLaterHosts(
+  def: Row,
+  only?: ReadonlySet<string>,
+): LinkLaterHost[] {
   const lines = lineTypes(def);
   const words = relationLabels(def);
   const now = laterLinks(def);
@@ -121,6 +126,7 @@ export function linkLaterHosts(def: Row): LinkLaterHost[] {
     const links = linksOf(def, entityId)
       .map((r) => String(r.relationId))
       .filter((id) => {
+        if (only && !only.has(id)) return false;
         const set = now.find((one) => one.relationId === id);
         return (
           set || (!isPlaceOfStock(def, id) && laterLinkClosed(def, id) === null)
@@ -305,12 +311,17 @@ const RESTS_SAID: Readonly<Record<LinkRest, string>> = {
 
 /** What the approver reads when a link may change, may no longer, or differs. */
 export function linkLaterSentences(from: Row, to: Row): string[] {
+  // Told for every change of every design: most let no link change at all.
+  const told = new Set(
+    [from, to].flatMap((def) => laterLinks(def).map((one) => one.relationId)),
+  );
+  if (!told.size) return [];
   const before = new Map(
-    linkLaterHosts(from).flatMap((host) =>
+    linkLaterHosts(from, told).flatMap((host) =>
       host.links.map((link) => [link.value, link.now] as const),
     ),
   );
-  return linkLaterHosts(to).flatMap((host) => {
+  return linkLaterHosts(to, told).flatMap((host) => {
     const own = roleReadsOf(to).filter((one) => one.entityId === host.entityId);
     return host.links.flatMap(({ value, label, now }) => {
       const was = before.get(value) ?? null;
