@@ -148,6 +148,10 @@ The nine obligations of plan §5.12, the F5 contract:
    KNOWN EXCEPTION, pre-existing and not caused here: a shared record with a dateTime field takes its own row and then
    the company (INT:2264-2278). Spun off to DATETIME-LOCK-ORDER (Critical). The s1 fixture declares no dateTime field.
    Until that packet merges the declared order is not global for such entities.
+   Keys that bill (STAGE-BILLS-1). Every door that bills a record, a bill button, "Generate charges", a list of steps
+   and the action that takes a press back, takes its keys in one order, before any row: the agreed total of the record
+   (only where its design knows one), its lines or its clocked time, its draft, the draft that shares join, then every
+   other key by its text, then the coverage of the charges. `billKeyOrder` in `bill-rules-read.ts` is that order.
 
 ### Contract 3: the declared create-only field (optional v6 key, name PROPOSED)
 

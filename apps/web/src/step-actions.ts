@@ -4,11 +4,16 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepActionKind } from '../../../packages/canonical-model/src/step-catalog.js';
 import { sameRecord } from './linked-step-review.js';
-import { issuedWords } from '../../../packages/runtime/src/step-actions.js';
+import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
+import {
+  issuedWords,
+  passingWords,
+} from '../../../packages/runtime/src/step-actions.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { surfaceMessage } from './message-catalog.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { plainRefusalSentence, refusalSentence } from './plain-refusals.js';
+import { refusalWords } from './refusal-words.js';
 import { timeClockSentence } from './time-clock.js';
 import { moveRefusalOf } from './validation-refusal.js';
 
@@ -26,6 +31,8 @@ export interface StepActionNames {
   /** The record type it drafts ("Customer invoice"), or null. */
   readonly made: string | null;
   readonly typeLabel: string;
+  /** LOST-SAYS-1: the zone of the company's calendar, for a moment it tells. */
+  readonly zone?: string | null;
   /** STEPS-2: a later step of the list posts what this one makes. */
   readonly postedAfter?: true;
   /** STEPS-2: the pressed action, its record's type, and the actions that lead
@@ -80,8 +87,6 @@ export function setFieldNames(
   };
 }
 
-const minute = (instant: string) =>
-  `${instant.slice(0, 10)} ${instant.slice(11, 16)} UTC`;
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** An engine's own refusal in the page's words; never a key or a code. */
@@ -101,7 +106,7 @@ export function stepActionRefusal(
       return `${field} cannot be set to today: this company has no calendar yet, so nobody can say which day it is there.`;
     return `${field} cannot be set now: ${
       moveRefusalOf(refusal)?.message ??
-      plainRefusalSentence(refusal) ??
+      refusalSentence(refusal) ??
       `the ${names.typeLabel.toLowerCase()} cannot be edited in the stage it is in.`
     }`;
   }
@@ -122,20 +127,25 @@ export function stepActionRefusal(
   // STEPS-2: what the list makes is undone with it: there is no record to
   // open, so each refusal says here what to do.
   if (names.inList && names.press)
-    return madeRefusal(message, plain ?? issueAccountGuidance(refusal), {
-      ...names,
-      inList: names.inList,
-      press: names.press,
-    });
+    return madeRefusal(
+      message,
+      plain ?? issueAccountGuidance(refusal),
+      refusalWords(refusal)?.sentence,
+      { ...names, inList: names.inList, press: names.press },
+    );
   if (names.press && plain && NOTHING_TO_BILL.test(plain))
     return `${plain} “${names.press.action}” also bills, so nothing of it was done: a ${names.press.record} that was already billed by hand cannot be moved by it. To have it billed here, take its lines off the draft they are on, or void the issued one, and press “${names.press.action}” again. ${withoutIt(names.press)}`;
   if (names.press && plain && NOTHING_CHARGED.test(plain))
     return `${plain} “${names.press.action}” also bills, so nothing of it was done. If something is to be billed, give its line an amount and press “${names.press.action}” again. ${withoutIt(names.press)}`;
+  const listed = refusalWords(refusal)?.sentence;
   // LOST-UNIT-2: the record shows no button that takes back what is not done.
   if (!plain && names.kind === 'takeBack')
-    return `Nothing was taken back: a part of it was refused${codeOf(refusal)}. Give this to whoever looks after the application.`;
+    return listed
+      ? `Nothing was taken back: a part of it was refused. ${listed}`
+      : `Nothing was taken back: a part of it was refused${codeOf(refusal)}. Give this to whoever looks after the application.`;
   return (
     plain ??
+    listed ??
     `${names.step} cannot be done now. Open the record and choose ${names.step} there to see why.`
   );
 }
@@ -193,6 +203,7 @@ const withoutIt = ({
 function madeRefusal(
   message: string,
   plain: string | null,
+  listed: string | undefined,
   names: Pick<StepActionNames, 'step' | 'typeLabel'> &
     Required<Pick<StepActionNames, 'inList' | 'press'>>,
 ): string {
@@ -245,7 +256,36 @@ function madeRefusal(
     return /Nothing was (?:changed|taken|done)\./u.test(plain)
       ? plain
       : `${nothing} ${plain}`;
+  if (listed) return `${nothing} ${listed}`;
   return `${nothing} ${step} was refused for the ${type} this action makes. To see why, do the steps one by one: “${maker}” on this ${record}, and then “${step}” on the ${type} it makes, which says what is missing.`;
+}
+
+/** LOST-SAYS-1: a step that finds nothing to do, and why where it is known. */
+function nothingHere(
+  line: LinkedActionReviewLine,
+  { kind, step, target, typeLabel, sets }: StepActionNames,
+): string {
+  const type = typeLabel.toLowerCase();
+  switch (kind) {
+    case 'billLines':
+      return line.onDraft === 'apart'
+        ? `A draft invoice exists already with what ${step} would bill for ${target}, so nothing is billed here, and that draft is not issued by this action. Issue it on its own page.`
+        : line.onDraft === 'here'
+          ? `What ${step} would bill for ${target} stands on that draft invoice already.`
+          : `There is nothing to bill for ${target}, so ${step} does nothing.`;
+    case 'billTime':
+      return `No charge of ${target} is due, so ${step} drafts nothing.`;
+    case 'makeSlip':
+      return `Nothing is left to take from stock for ${target}, so ${step} does nothing.`;
+    case 'takeStock':
+      return `Nothing leaves stock (${step}): there is no slip to take.`;
+    case 'issueBill':
+      return `No ${type} is issued here (${step}), because this action bills nothing.`;
+    case 'setField':
+      return `${sets?.field ?? 'The field'} is not set: this action makes no ${type}.`;
+    default:
+      return `${step} finds nothing to do for ${target}.`;
+  }
 }
 
 export function stepActionLine(
@@ -268,7 +308,10 @@ export function stepActionLine(
     case 'unavailable':
       return `The linked ${names.typeLabel.toLowerCase()} can't be found.`;
     case 'tryAgain':
-      return 'Something changed while this was checked; try again.';
+      return (
+        passingWords(line.passing) ??
+        'Something changed while this was checked; try again.'
+      );
     case 'stale':
       return `${cap(target)} changed; check and confirm again.`;
     case 'sameTwice':
@@ -281,6 +324,11 @@ export function stepActionLine(
       return stepActionRefusal(line.refusal, names);
   }
   const notes = line.notes?.length ? ` ${line.notes.join(' ')}` : '';
+  // LOST-SAYS-1: what does nothing is not promised.
+  if (line.nothing) return `${nothingHere(line, names)}${notes}`;
+  const joins = line.joins
+    ? ` A draft ${made ?? 'invoice'} exists already, and these lines go onto it.${names.postedAfter ? ' Everything on it is issued with it.' : ''}`
+    : '';
   switch (names.kind) {
     case 'takeStock':
       return `This will also take the parts of that slip from stock (${step}): ${line.figures?.summary ?? 'its figures stand below'}. Exactly this is taken, or nothing.${notes}`;
@@ -293,13 +341,15 @@ export function stepActionLine(
     case 'makeRecord':
       return `This will also make a ${made ?? 'record'} from ${target} (${step}).${notes}`;
     case 'billLines':
-      return `This will also bill the lines of ${target} onto a draft ${made ?? 'invoice'} (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
+      return `This will also bill the lines of ${target} onto a draft ${made ?? 'invoice'} (${step}).${joins}${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
     // LOST-UNIT-1B: what each of these does is said by its notes, worked out
     // on this record.
     case 'billTime':
-      return `This will also draft every charge of ${target} that is due (${step}).${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
+      return `This will also draft every charge of ${target} that is due (${step}).${joins}${names.postedAfter ? '' : ' The draft is not issued.'}${notes}`;
     case 'endLost':
       return `This will also end the booking, because what it has booked is lost.${notes}`;
+    case 'collect':
+      return `This will also record on ${target} that what it booked is collected.${notes}`;
     case 'moveBooked':
       return `This will also do ${step} on what is booked.${notes}`;
     case 'addLine':
@@ -309,6 +359,6 @@ export function stepActionLine(
     case 'clockIn':
       return `This will also clock you in on ${target} when you confirm.`;
     case 'clockOut':
-      return `This will also clock you out of ${target}${line.clockedInAt ? `, where you are clocked in since ${minute(line.clockedInAt)}` : ''}, without a note. To add a note, clock out on the record instead.`;
+      return `This will also clock you out of ${target}${line.clockedInAt ? `, where you are clocked in since ${companyMomentWords(line.clockedInAt, names.zone ?? null)}` : ''}, without a note. To add a note, clock out on the record instead.`;
   }
 }

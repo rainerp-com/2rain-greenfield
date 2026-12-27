@@ -189,6 +189,15 @@ export async function offerTakeQuantities(
       },
       inputs: {},
     };
+  // CANCELLED-ASKS-1: no box asks for goods; the press says the same.
+  if (figures.cancelled)
+    return {
+      action: {
+        ...action,
+        description: `${action.description} This record is cancelled: nothing more is to be taken for it.`,
+      },
+      inputs: {},
+    };
   const owed = figures.lines.filter((line) => decimalUnits(line.owed) > 0n);
   if (!owed.length) return null;
   const followed =

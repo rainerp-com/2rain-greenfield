@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
+  OWN_RESULT_GRANT,
   SHARED_NAMES_PERMISSION_ID,
   STOCK_COST_UNSEEN_PERMISSION_ID,
   PRESS_TICK_NAMES,
@@ -15,6 +16,7 @@ import {
   ROLE_CHOICE_LABELS,
   ROLE_CHOICE_ORDER,
   composeStaffRole,
+  offeredRoleChoices,
   ownFieldsNotShown,
   rolesMissingRead,
   staffRoleChoices,
@@ -203,19 +205,23 @@ function lossesOfTicks(
       ? ROLE_CHOICE_LABELS[pressed(id)!]
       : id === STOCK_COST_UNSEEN_PERMISSION_ID
         ? ROLE_CHOICE_LABELS.takeStock
-        : choiceOfRecordMark(id)
-          ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
-          : id.startsWith('northstar.documents:permission.')
-            ? ROLE_CHOICE_LABELS[
-                id.endsWith('.upload') ? 'addFiles' : 'openFiles'
-              ]
-            : id.includes(':permission.document_attach_')
-              ? ROLE_CHOICE_LABELS.addFiles
-              : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
-                    id,
-                  )
-                ? ROLE_CHOICE_LABELS.reportFigures
-                : undefined;
+        : id === OWN_RESULT_GRANT[0]
+          ? ROLE_CHOICE_LABELS.ownResult
+          : choiceOfRecordMark(id)
+            ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
+            : id.includes(':permission.document_paper_')
+              ? ROLE_CHOICE_LABELS.makePapers
+              : id.startsWith('northstar.documents:permission.')
+                ? ROLE_CHOICE_LABELS[
+                    id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                  ]
+                : id.includes(':permission.document_attach_')
+                  ? ROLE_CHOICE_LABELS.addFiles
+                  : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                        id,
+                      )
+                    ? ROLE_CHOICE_LABELS.reportFigures
+                    : undefined;
   const shown = new Map<
     string,
     { permissionId: string; people: number; label?: string }
@@ -355,7 +361,7 @@ export function staffRoleDraft(
     // drafted here with a tick while they are closed.
     const opened = await drafts.openedKinds?.(context);
     const ticksOpen = opened?.has('roleChoices') === true;
-    // ROLE-SHARED-1: a box may wait for a yes of its own beside theirs.
+    // A box may wait for a yes of its own beside theirs, each by its own name.
     const waits = (tick: RoleChoice) => {
       const part = ROLE_TICK_PARTS[tick];
       return !ticksOpen || (part !== undefined && opened?.has(part) !== true);
@@ -371,7 +377,9 @@ export function staffRoleDraft(
     );
     const beside = {
       ticksOpen,
-      ticksOffered: ROLE_CHOICE_ORDER.filter((tick) => !waits(tick)),
+      ticksOffered: offeredRoleChoices(definition).filter(
+        (tick) => !waits(tick),
+      ),
       anyTicked: ticked.size > 0,
       ownFields: ownFieldsNotShown(definition),
       // Who was not given a role's newer version yet, for a role with a tick: a

@@ -127,7 +127,7 @@
     {
       "name": "papers-linked-figure-undisclosed",
       "claim": "A worked-out figure reaches a customer only when its own disclosure is permitted, as a printed field does.",
-      "file": "db/migrations/0349_paper_names.sql",
+      "file": "db/migrations/0366_read_links.sql",
       "original": "        OR NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(figure),figure)))",
       "replacement": "        OR figure IS NULL))",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "papers-linked-closed-for-staff",
       "claim": "A signed-in owner cannot open papers of linked records before their own review.",
-      "file": "db/migrations/0352_kind_count.sql",
+      "file": "db/migrations/0372_fee_with_time.sql",
       "original": "      ('addDocumentTemplateRevision','$.**.kind ? (@ == \"linkedTable\")'),\n",
       "replacement": "",
       "test": {
@@ -196,9 +196,9 @@
     {
       "name": "papers-linked-part-offered",
       "claim": "A paper with parts left out is not offered to send.",
-      "file": "db/migrations/0324_papers_linked.sql",
-      "original": "      AND NOT v.generated_source ? 'leftOut'\n      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
-      "replacement": "      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
+      "file": "db/migrations/0353_link_rests.sql",
+      "original": "      AND NOT v.generated_source ? 'leftOut'\n      AND NOT platform.contact_paper_ended(v)\n      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
+      "replacement": "      AND NOT platform.contact_paper_ended(v)\n      AND platform.document_fields(co::text,entity,'download') IS NOT NULL",
       "test": {
         "files": ["test/postgres/linked-paper-signed.test.ts"]
       },
@@ -321,8 +321,8 @@
       "name": "papers-linked-bundle-unasked",
       "claim": "The signed copy of a paper with a figure or records that a person may not see does not open for them.",
       "file": "packages/postgres-provider/src/document-attachments.ts",
-      "original": "return signed ? this.paperShows(c, record, signed.o.versionId) : null;",
-      "replacement": "return signed && signed.o.versionId === '' ? this.paperShows(c, record, signed.o.versionId) : null;",
+      "original": "    await this.mayOpen(view, target, shown, documentDeadline(), false, whole);\n",
+      "replacement": "    void shown;\n    void whole;\n",
       "test": {
         "files": ["test/postgres/linked-paper-signed.test.ts"]
       },

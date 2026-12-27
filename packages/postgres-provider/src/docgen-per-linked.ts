@@ -87,6 +87,11 @@ export const overStates = (
 export const standsSql = (over: OverStates, alias: string, param: string) =>
   `${alias}.archived_at IS NULL AND ${over.column ? `coalesce(${alias}.${over.column}::text, '')` : `''`} <> ALL(${param}::text[])`;
 
+/** LINES-MOVE-1: lines that left it stand on another live record. What it was
+ * made from has them still, so it makes no room for a second one. */
+const leftLinesSql = (alias: string, entity: string) =>
+  `EXISTS (SELECT FROM north_star_internal.lines_stand_elsewhere(${entity}::text, ARRAY[${alias}.record_id]))`;
+
 /** The tables and columns one such button reads; undefined for any other. */
 export function linkedMaking(
   storage: StorageTargetPayloadV1,
@@ -137,8 +142,9 @@ export async function standingOf(
     client.query<{ id: string }>(
       `SELECT c.record_id::text AS id FROM ${fulfillmentTable(created)} c
         WHERE c.tenant_id=$1 AND c.environment_id=$2
-          AND c.record_id = ANY($3::uuid[]) AND ${standsSql(over, 'c', '$4')}`,
-      [...at, [...ids], [...over.stateIds]],
+          AND c.record_id = ANY($3::uuid[])
+          AND (${standsSql(over, 'c', '$4')} OR ${leftLinesSql('c', '$5')})`,
+      [...at, [...ids], [...over.stateIds], created.entityId],
     ),
   );
   return new Set(rows.map(({ id }) => id));
@@ -233,14 +239,22 @@ export async function linkedRows(
         WHERE l.tenant_id=$1 AND l.environment_id=$2
           AND ${
             only
-              ? '$3::uuid IS NOT NULL AND l.record_id = ANY($5::uuid[]) AND $6::text[] IS NOT NULL'
+              ? '$3::uuid IS NOT NULL AND l.record_id = ANY($5::uuid[]) AND $6::text[] IS NOT NULL AND $7::text IS NOT NULL'
               : `l.${link}=$3::uuid AND l.archived_at IS NULL AND l.${state}::text = ANY($5::text[])
           AND NOT EXISTS (SELECT FROM ${fulfillmentTable(created)} c
             WHERE (c.tenant_id, c.environment_id) = (l.tenant_id, l.environment_id)
-              AND c.${backLink} = l.record_id AND ${standsSql(over, 'c', '$6')})`
+              AND c.${backLink} = l.record_id
+              AND (${standsSql(over, 'c', '$6')} OR ${leftLinesSql('c', '$7')}))`
           }
         ORDER BY l.record_id LIMIT ${String(DOCGEN_PER_LINKED_READ_CAP + 1)}`,
-      [...at, sourceId, company, [...(only ?? stateIds)], [...over.stateIds]],
+      [
+        ...at,
+        sourceId,
+        company,
+        [...(only ?? stateIds)],
+        [...over.stateIds],
+        created.entityId,
+      ],
     )
   ).rows;
 }

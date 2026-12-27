@@ -14,6 +14,7 @@ import {
   classifyLinkDependents,
   collectLinkReferencePaths,
   LINK_DEPENDENT_REGISTRY,
+  linkReferencePaths,
   linkSetMayBeEmitted,
   linkSetOpenLinksSentence,
 } from '../../packages/canonical-model/src/link-set-dependents.js';
@@ -50,6 +51,21 @@ const relationsOf = (definition: Json) =>
   (definition.relations as { relationId: string }[]).map(
     (relation) => relation.relationId,
   );
+
+test('BATCH-278: one walk finds for every link what a walk of its own finds', () => {
+  for (const [name, fixture] of Object.entries(fixtures)) {
+    const definition = fixture();
+    const pathsOf = linkReferencePaths(definition);
+    const links = relationsOf(definition);
+    assert.ok(links.length > 0, name);
+    for (const id of [...links, 'north-star:relation.nobody'])
+      assert.deepEqual(
+        pathsOf(id),
+        collectLinkReferencePaths(definition, id),
+        `${name}: ${id}`,
+      );
+  }
+});
 
 test('the Site links are found by value and every reference is classified', () => {
   const definition = fixtures.linkSet!();
@@ -313,6 +329,9 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     // MAKE-STOCK-1: the lines the one own line is made on.
     'documentGenerations[].target.ownLine.toRelationId',
     'documentGenerations[].target.perLine.relationId',
+    // LINES-MOVE-1: the line tables a move takes from and gives to.
+    'documentGenerations[].target.linesRelationId',
+    'documentGenerations[].target.along[].relationId',
     'operations[].generationTarget.lines.relation',
     'operations[].opens.links[].relationId',
     'operations[].opens.lines.fromRelationId',

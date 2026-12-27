@@ -38,10 +38,15 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'Stock is moved between places by hand in a company that keeps its stock in the books',
   approvalAmount: 'Who approves depends on the amount',
   roleChoices: 'A company ticks what each of its own roles may see and do',
+  rolePapers:
+    'A company ticks that a role may make and open papers of records it reads whole',
+  ownResult:
+    'A company lets a role read the result of its own shop, department or place only',
   roleMonthPrepare:
     'A company lets a role book the month’s due costs and prepare the bank',
   lotExpiry: 'A company gives the lots of an item an expiry date',
   pickList: 'A company adds a list of what is to be taken from stock next',
+  takeOffFiles: 'A file is taken off a record with a reason, and put back',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>

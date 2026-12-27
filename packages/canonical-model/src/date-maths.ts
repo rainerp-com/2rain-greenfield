@@ -7,6 +7,11 @@ import {
   utcWallMs,
   type SavedDateTime,
 } from './date-time-field.js';
+import {
+  countBetweenDates,
+  countBetweenMoments,
+  type CalendarCount,
+} from './civil-calendar.js';
 import type { DateMathsUnit, DurationRounding } from './line-totals-schema.js';
 
 /**
@@ -300,6 +305,32 @@ function civilDaysBetween(
     BigInt(k) * factor +
     roundQuotient(BigInt(remainder) * factor, BigInt(dayLength), rounding)
   );
+}
+
+/**
+ * FACTS-OF-DATES-1: months, weeks and days between two dates or two dates with
+ * a time on one zone's clock, counted by the price block's calendar. An end
+ * before its start is absent: no allowance is made of a mistyped date.
+ */
+export function calendarCountBetween(
+  from: TemporalRead,
+  to: TemporalRead,
+):
+  | { readonly kind: 'value'; readonly count: CalendarCount }
+  | { readonly kind: 'absent' | 'zoneMismatch' } {
+  if (from.kind === 'absent' || to.kind === 'absent') return { kind: 'absent' };
+  let count: CalendarCount | null;
+  if (from.kind === 'date' && to.kind === 'date')
+    count = countBetweenDates(from.day, to.day);
+  else if (from.kind === 'dateTime' && to.kind === 'dateTime') {
+    if (from.value.zone !== to.value.zone) return { kind: 'zoneMismatch' };
+    count = countBetweenMoments(
+      Date.parse(from.value.instant),
+      Date.parse(to.value.instant),
+      from.value.zone,
+    );
+  } else throw new TypeError('a count reads two dates or two date-times');
+  return count ? { kind: 'value', count } : { kind: 'absent' };
 }
 
 export type ShiftOutcome =

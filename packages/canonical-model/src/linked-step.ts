@@ -104,6 +104,13 @@ export const LINKED_STEP_STOCK_OPERATION_READER = 197;
  */
 export const LINKED_STEP_PRESS_OPERATION_READER = 255;
 
+/**
+ * STAGE-BILLS-1: a step bills what was taken from stock, or clocked time. A
+ * runtime below this rung takes no key for either before its rows, so a release
+ * declaring one is refused below it. Operation family; provisional.
+ */
+export const LINKED_STEP_BILL_OPERATION_READER = 267;
+
 /** How many steps one action does at most: STEPS-1 allowed four, STEPS-2 six.
  * LOST-UNIT-1B: ten, for a unit that is ended, moved, taken out at cost, and
  * billed with its rent on one dated and issued invoice. */
@@ -325,7 +332,14 @@ export const CompiledLinkedStep = z.strictObject({
   /** LOST-UNIT-1B (rung 241): which of its kinds the step is, and what type of
    * record it drafts, since a catalog alone does not say so. */
   acts: z
-    .enum(['billTime', 'endLost', 'moveBooked', 'addLine', 'takeBack'])
+    .enum([
+      'billTime',
+      'endLost',
+      'collect',
+      'moveBooked',
+      'addLine',
+      'takeBack',
+    ])
     .optional(),
   makes: id.optional(),
   /** STEPS-2 (c): present only on a step that issues: what the review tells of
@@ -655,6 +669,41 @@ export function declaresPressStep(design: MergedDesign): boolean {
   );
 }
 
+/** STAGE-BILLS-1: the buttons that bill what was taken or clocked. */
+function measuredButtons(design: unknown): ReadonlySet<string> {
+  const { documentGenerations } = (design ?? {}) as {
+    readonly documentGenerations?: readonly {
+      readonly operationId: string;
+      readonly target: {
+        readonly kind: string;
+        readonly lines?: { readonly kind?: string };
+      };
+    }[];
+  };
+  return new Set(
+    (documentGenerations ?? [])
+      .filter(
+        ({ target }) =>
+          target.kind === 'bill' && target.lines?.kind !== 'relation',
+      )
+      .map(({ operationId }) => operationId),
+  );
+}
+/** Such a step is always one that may find nothing: a record without parts or
+ * hours is billed for what it has. */
+export const billsMeasured = (design: unknown, operationId: string): boolean =>
+  measuredButtons(design).has(operationId);
+/** Does any active move bill taken parts or clocked time? */
+export function declaresBillStep(design: MergedDesign): boolean {
+  const buttons = measuredButtons(design);
+  return (
+    buttons.size > 0 &&
+    activeLists(design).some(({ steps }) =>
+      steps.some(({ operationId }) => buttons.has(operationId)),
+    )
+  );
+}
+
 /** ONE-DOOR-1 (b): does any active move need an approval and do a step? */
 export const declaresApprovedLinkedStep = (design: MergedDesign): boolean =>
   activeLists(design).some(
@@ -889,7 +938,10 @@ function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
     }
   }
   for (const { counterRole } of source?.openItemPostings ?? [])
-    if (record(counterRole)) add(counterRole.lineRoleFieldId);
+    if (record(counterRole)) {
+      add(counterRole.lineRoleFieldId);
+      add(counterRole.lineAccountFieldId);
+    }
   for (const { target } of source?.documentGenerations ?? []) {
     if (!record(target)) continue;
     const lines = record(target.lines) ? target.lines : {};
@@ -1082,6 +1134,11 @@ export function linkableAction(
       booking.ownerEntity === targetEntityId
       ? { kind: 'endLost', problem: null }
       : null;
+  if (record(booking) && booking.records === 'moments')
+    return booking.operation === 'pause' &&
+      booking.ownerEntity === targetEntityId
+      ? { kind: 'collect', problem: null }
+      : null;
   if (effect?.capability?.targetId === BILLING_GENERATE) {
     const plan = ratePlansOf(revision).find(
       (one) => one.generateOperationId === operationId,
@@ -1149,7 +1206,7 @@ export function linkableAction(
       ).find((one) => one.operationId === operationId);
       if (!generation || generation.sourceEntityId !== targetEntityId)
         return null;
-      const { kind, lines, perLinked } = generation.target;
+      const { kind, perLinked } = generation.target;
       if (kind === 'create' && perLinked)
         return {
           kind: null,
@@ -1164,7 +1221,7 @@ export function linkableAction(
         };
       // BILL-LINES-STAGE-1: a button that names no stages bills nothing on a
       // cancelled record, so "Cancel, then bill" could never work.
-      if (kind === 'bill' && lines?.kind === 'relation')
+      if (kind === 'bill')
         return {
           kind: 'billLines',
           problem: null,
@@ -1181,10 +1238,16 @@ export function linkableAction(
           problem:
             'Undoing a press cannot be a step: a person reads first what it takes back. Use its own button.',
         };
+      if (kind === 'moveLines')
+        return {
+          kind: null,
+          problem:
+            'Moving lines cannot be a step: a person ticks which ones and where to. Use its own button.',
+        };
       return {
         kind: null,
         problem:
-          'Billing what was taken or clocked, crediting, and collecting records onto an invoice cannot be a step yet. Use their own button.',
+          'Crediting, and collecting records onto an invoice, cannot be a step yet. Use their own button.',
       };
     }
     default:
@@ -1797,6 +1860,7 @@ function pressFactsOf(
       return { acts: kind, ...(makes ? { makes } : {}) };
     }
     case 'endLost':
+    case 'collect':
     case 'moveBooked':
     case 'addLine':
     case 'takeBack':
@@ -1862,6 +1926,11 @@ function pressStepProblem(
     kind !== 'billTime'
   )
     return 'Only a step that makes a slip, bills lines or drafts charges may find nothing to do.';
+  if (
+    step.whenNothing === undefined &&
+    billsMeasured(revision, step.operationId)
+  )
+    return 'A step that bills what was taken or clocked goes on when there is nothing of it.';
   if (
     kind === 'takeBack' &&
     !revision.stateMachines.some(

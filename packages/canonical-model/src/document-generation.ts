@@ -1,15 +1,18 @@
+import { recordConditionRefusal } from './record-condition.js';
 import { taxReasonFieldIds } from './document-tax-schema.js';
 import type {
   ReportCurrencyBinding,
   VersionedNormalizedApplicationPackage,
 } from './schemas.js';
 import { SHARE_TEXT_LENGTH } from './bill-share.js';
+import type { BillRules } from './bill-rules.js';
 import { createHash } from 'node:crypto';
 
 import { mayGiveTimeBack } from './billing.js';
 
 import { givesTimeBack } from './document-generation-schema.js';
 import { takeBackProblem, type TakeBackDeclaration } from './press-undo.js';
+import { lineMoveProblem, type LineMoveDeclaration } from './line-move.js';
 import type {
   DocumentGenerationBillableSource,
   DocumentGenerationCalculatedPrice,
@@ -89,6 +92,9 @@ export const DOCGEN_CAPABILITY = 'northstar.docgen:capability.generate';
 export const DOCGEN_SURFACE_READER = 101;
 /** The line cap of the create path Raise shares with template creates. */
 export const DOCGEN_LINE_CAP = 100;
+/** NUMBERS-MANY-1: a document that takes goods back names every line they went
+ * with, and one press puts up to 200 of those into stock. */
+export const DOCGEN_BACK_LINE_CAP = 200;
 
 /**
  * Surface manifest reader rung of a release declaring a `bill` generation
@@ -182,6 +188,11 @@ export const DOCGEN_WORDS_SURFACE_READER = 184;
 /** SMALL-GAPS-275: a button that names the stages that are ready to bill; an
  * older reader refuses the unknown key. Provisional: renumbered at merge. */
 export const DOCGEN_READY_SURFACE_READER = 242;
+/**
+ * STAGE-BILLS-1: a bill button with rules of its own. A runtime below this rung
+ * would bill the work beside its agreed total.
+ */
+export const DOCGEN_RULES_SURFACE_READER = 259;
 /** EVERY-LINKED-1: a lower runtime would bill a line whole that is billed in
  * shares. */
 export const DOCGEN_SHARE_SURFACE_READER = 198;
@@ -219,6 +230,7 @@ export {
   type DocumentGenerationLineWords,
   type DocumentGenerationMapping,
   type DocumentGenerationTakeBackTarget,
+  type DocumentGenerationMoveLinesTarget,
   type DocumentGenerationTakenLines,
   type DocumentGenerationRelationLines,
   type DocumentGenerationTimeLines,
@@ -337,7 +349,7 @@ function copyProblem(from: Field, to: Field): string | null {
 }
 
 /** A tenant amount's declared currency (its record type's `reportSource`). */
-function amountCurrency(
+export function amountCurrency(
   def: Def,
   field: Field,
 ): ReportCurrencyBinding | undefined {
@@ -952,6 +964,12 @@ export function documentGenerationProblem(
       : takeBackProblem(def, decl as TakeBackDeclaration);
     return problem ?? operationProblem(def, decl, source);
   }
+  if (decl.target.kind === 'moveLines') {
+    const problem = line
+      ? `Move lines from the ${line.label} itself, not from one of its lines.`
+      : lineMoveProblem(def, decl as LineMoveDeclaration);
+    return problem ?? operationProblem(def, decl, source);
+  }
   if (givesTimeBack(decl.target)) {
     const problem = unusedTimeProblem(v6, decl, decl.target, source);
     return problem ?? operationProblem(def, decl, source);
@@ -1091,6 +1109,10 @@ export function documentGenerationProblem(
       if (lineOutside)
         return `${labelOf(lineOutside.to)} cannot be filled by a button on ${target.label}.`;
     }
+  }
+  if (decl.gateWhen) {
+    const refused = recordConditionRefusal(v6, source.entityId, decl.gateWhen);
+    if (refused) return refused;
   }
   if (decl.gateStateIds) {
     const machine = v6.stateMachines.find(
@@ -1388,7 +1410,9 @@ function operationProblem(
   if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')
     return decl.target.kind === 'takeBack'
       ? `${decl.label} calls records off; a person must confirm each press.`
-      : `${decl.label} bills money; a person must confirm each press.`;
+      : decl.target.kind === 'moveLines'
+        ? `${decl.label} moves lines between records; a person must confirm each press.`
+        : `${decl.label} bills money; a person must confirm each press.`;
   if (
     decl.target.kind === 'create' &&
     decl.target.perLinked &&
@@ -1408,9 +1432,216 @@ export function documentGenerationProblems(
 ): readonly { readonly operationId: string; readonly message: string }[] {
   return documentGenerationsOf(def).flatMap((decl) => {
     const message =
-      documentGenerationProblem(def, decl) ?? readyStagesProblem(def, decl);
+      documentGenerationProblem(def, decl) ??
+      readyStagesProblem(def, decl) ??
+      billRulesProblem(def, decl);
     return message ? [{ operationId: decl.operationId, message }] : [];
   });
+}
+
+/** STAGE-BILLS-1: why a button cannot follow these rules, or null. */
+export function billRulesProblem(
+  def: VersionedNormalizedApplicationPackage,
+  decl: DocumentGenerationDeclaration,
+): string | null {
+  const { rules, target } = decl;
+  if (!rules) return null;
+  const v6 = def as Def;
+  if (target.kind !== 'bill' || target.lines.kind === 'time')
+    return `“${decl.label}” does not bill the lines of a record, so no line can say how it is billed.`;
+  const { lines } = target;
+  const source = v6.entities.find((e) => e.entityId === decl.sourceEntityId);
+  const table = lineTable(v6, decl.sourceEntityId, lines.relationId);
+  if (!source || !table)
+    return 'Choose a button that bills the lines of a record.';
+  const { marks, difference, deposit, upTo } = rules;
+  if (upTo) {
+    const states = statesOf(v6, source.entityId);
+    if (lines.kind !== 'relation' || !lines.share)
+      return `“${decl.label}” does not bill in shares, so no stage says up to which percent.`;
+    if (
+      new Set(upTo.map(({ stateId }) => stateId)).size !== upTo.length ||
+      upTo.some(
+        ({ stateId, percent }) =>
+          !states.has(stateId) || Number(percent) > 100 || Number(percent) <= 0,
+      )
+    )
+      return `Choose stages of ${source.label}, each once, and a percent above 0 and up to 100 for each.`;
+  }
+  if (marks) {
+    const choice = v6.fields.find(
+      (f) =>
+        f.fieldId === marks.fieldId &&
+        f.entity.targetId === table.entityId &&
+        isActive(f),
+    );
+    if (choice?.fieldType.kind !== 'enumFieldType')
+      return `Choose a choice of ${table.label} that says what a line is.`;
+    const options: ReadonlySet<string> = new Set<string>(
+      choice.fieldType.options.map((o) => o.optionId),
+    );
+    const named = [
+      ...(marks.agreed ?? []),
+      ...(marks.extra ?? []),
+      ...(marks.never ?? []),
+    ];
+    const waiting = (marks.waits ?? []).map(({ optionId }) => optionId);
+    if (!named.length && !waiting.length)
+      return `Say what at least one “${choice.label}” means.`;
+    if (
+      [...named, ...waiting].some((one) => !options.has(one)) ||
+      new Set(named).size !== named.length ||
+      new Set(waiting).size !== waiting.length ||
+      waiting.some(
+        (one) => marks.agreed?.includes(one) || marks.never?.includes(one),
+      )
+    )
+      return `Give each “${choice.label}” one meaning. Only an ordinary line or an extra can wait.`;
+    // What a line is holds for the line, whichever button bills it.
+    const other = documentGenerationsOf(def).find(
+      (g) =>
+        g.operationId !== decl.operationId &&
+        g.target.kind === 'bill' &&
+        g.target.lines.kind !== 'time' &&
+        g.target.lines.relationId === lines.relationId &&
+        canonicalize((g.rules?.marks ?? null) as never) !==
+          canonicalize(marks as never),
+    );
+    if (other)
+      return `“${other.label}” bills ${table.label} too, so its lines mean the same there. Say it of both buttons.`;
+    const priced =
+      marks.agreed &&
+      documentGenerationsOf(def).find(
+        (g) =>
+          g.sourceEntityId === source.entityId &&
+          g.target.kind === 'bill' &&
+          g.target.lines.kind === 'relation' &&
+          g.target.lines.share,
+      );
+    if (priced)
+      return `“${priced.label}” bills an agreed price of ${source.label} in shares, so there is no agreed total beside it.`;
+    // What was taken has a price for each piece, never one for the record.
+    if (marks.agreed && lines.kind === 'taken')
+      return `“${decl.label}” bills what was taken from stock. Put the agreed total on a list that is billed by its amount.`;
+    for (const { until } of marks.waits ?? []) {
+      if (until.kind === 'back') {
+        if (!bookedRoles(v6, decl.sourceEntityId).length)
+          return `${source.label} books nothing, so nothing of it comes back.`;
+        continue;
+      }
+      const link = v6.relations.find(
+        (r) => (r.relationId as string) === until.relationId && isActive(r),
+      );
+      const other =
+        link &&
+        (link.sourceEntity.targetId === source.entityId ||
+        link.sourceEntity.targetId === table.entityId
+          ? link.targetEntity.targetId
+          : link.targetEntity.targetId === source.entityId
+            ? link.sourceEntity.targetId
+            : undefined);
+      if (!link || link.ownership !== 'reference' || !other)
+        return `Choose a link between ${source.label} or its lines and the record a line waits for.`;
+      const states = statesOf(v6, other);
+      if (until.stateIds.some((id) => !states.has(id)))
+        return `Choose stages of ${v6.entities.find((e) => e.entityId === other)?.label ?? 'that record'}.`;
+    }
+  }
+  /** An amount in cents, in the currency the button bills in. */
+  const amountOf = (entityId: string, fieldId: string): Field | null => {
+    const field = v6.fields.find(
+      (f) =>
+        (f.fieldId as string) === fieldId &&
+        (f.entity.targetId as string) === entityId &&
+        isActive(f),
+    );
+    const currency = field && lineAmountCurrency(v6, field);
+    return field &&
+      currency &&
+      (field.fieldType.kind === 'moneyFieldType' ||
+        field.fieldType.kind === 'exactDecimalFieldType') &&
+      !('scale' in field.fieldType && field.fieldType.scale > 2) &&
+      (currency.kind === 'fixed'
+        ? 'code' in target.currency &&
+          target.currency.code === currency.currencyCode
+        : 'fieldId' in target.currency &&
+          (entityId !== source.entityId && entityId !== table.entityId
+            ? true
+            : target.currency.fieldId === currency.fieldId))
+      ? field
+      : null;
+  };
+  if (difference) {
+    if (lines.kind !== 'relation' || lines.share)
+      return `A difference is charged on for lines that are billed whole, and “${decl.label}” does not.`;
+    const expected = amountOf(table.entityId, difference.expectedFieldId);
+    const actual = amountOf(table.entityId, difference.actualFieldId);
+    if (!expected || !actual || expected.fieldId === actual.fieldId)
+      return `Choose two amounts of ${table.label}, in cents and in the currency that is billed: what it was to cost, and what it did cost.`;
+    if (!lines.words)
+      return `Say first what each line of “${decl.label}” is for: a difference is a line of its own that says why.`;
+    if (
+      [expected.fieldId, actual.fieldId].includes(lines.amountFieldId as never)
+    )
+      return `Choose costs of ${table.label}, not the amount “${decl.label}” bills.`;
+  }
+  if (deposit) {
+    if (lines.kind !== 'relation' || !lines.share || lines.share.depositFieldId)
+      return `A deposit follows lines that are billed in shares and have no deposit of their own, and “${decl.label}” does not bill such lines.`;
+    // Which of the lines were taken up is what the stages of the button say:
+    // without them the first one billed would take all of the deposit.
+    if (!decl.gateStateIds?.length)
+      return `Say first in which stages “${decl.label}” bills: a deposit is shared among the lines of the records in those stages.`;
+    const link =
+      deposit.relationId === undefined
+        ? undefined
+        : v6.relations.find(
+            (r) =>
+              r.relationId === deposit.relationId &&
+              r.ownership === 'reference' &&
+              r.sourceEntity.targetId === source.entityId &&
+              isActive(r),
+          );
+    if (deposit.relationId !== undefined && !link)
+      return `Choose the link from ${source.label} to the record its deposit is agreed on.`;
+    const holder: string = link?.targetEntity.targetId ?? source.entityId;
+    const kept = amountOf(holder, deposit.fieldId);
+    if (!kept)
+      return 'Choose the amount the deposit is kept in, in cents and in the currency that is billed.';
+    const currency = lineAmountCurrency(v6, kept);
+    if (
+      (deposit.currencyFieldId ?? null) !==
+      (link && currency?.kind === 'stored' ? currency.fieldId : null)
+    )
+      return 'The deposit names the field that says its currency, where it stands on another record.';
+  }
+  return null;
+}
+
+/** The record types that book under this one: itself, and its lines. */
+export function bookedRoles(
+  def: {
+    readonly operations: readonly unknown[];
+    readonly relations: readonly Relation[];
+  },
+  entityId: string,
+): readonly string[] {
+  const owners = new Set(
+    def.operations.flatMap((op) => {
+      const booking = (op as { booking?: { ownerEntity?: string } }).booking;
+      return booking?.ownerEntity ? [booking.ownerEntity] : [];
+    }),
+  );
+  return [
+    entityId,
+    ...def.relations
+      .filter(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          r.targetEntity.targetId === entityId,
+      )
+      .map((r) => r.sourceEntity.targetId),
+  ].filter((id) => owners.has(id));
 }
 
 /** SMALL-GAPS-275: why a button cannot say what is ready to bill, or null. */
@@ -1517,7 +1748,9 @@ function billProblem(
   const fieldOn = (entityId: string, fieldId: string) =>
     def.fields.find(
       (f) =>
-        f.fieldId === fieldId && f.entity.targetId === entityId && isActive(f),
+        (f.fieldId as string) === fieldId &&
+        (f.entity.targetId as string) === entityId &&
+        isActive(f),
     );
   const linkOn = (entityId: string, relationId: string) =>
     def.relations.find(
@@ -2432,6 +2665,7 @@ function timeProblem(
   if (
     describe?.fieldType.kind !== 'textFieldType' ||
     describe.fieldId === roleFieldId ||
+    describe.fieldId === item.posting?.counterRole.lineAccountFieldId ||
     taxLineFieldIds(issue.tax).includes(describe.fieldId) ||
     serverWritten(def).has(describe.fieldId)
   )
@@ -2607,7 +2841,9 @@ function collectProblem(
   const fieldOn = (entityId: string, fieldId: string) =>
     def.fields.find(
       (f) =>
-        f.fieldId === fieldId && f.entity.targetId === entityId && isActive(f),
+        (f.fieldId as string) === fieldId &&
+        (f.entity.targetId as string) === entityId &&
+        isActive(f),
     );
   const computed = readOnlyComputed(def);
   const stored = (entityId: string, fieldId: string) => {
@@ -2967,6 +3203,8 @@ export function collectedFromIds(
  */
 export function billedFromIds(
   bill: DocumentGenerationBillTarget,
+  /** STAGE-BILLS-1: what the line is, and the cost its price was made of. */
+  rules?: BillRules,
 ): readonly string[] {
   const { lines, earned } = bill;
   if (lines.kind !== 'relation') return [];
@@ -2982,6 +3220,8 @@ export function billedFromIds(
     ...(lines.copy ?? []).map((cell) => cell.from),
     ...(lines.words?.ownFieldId ? [lines.words.ownFieldId] : []),
     ...(lines.words?.link ? [lines.words.link.relationId] : []),
+    ...(rules?.marks ? [rules.marks.fieldId] : []),
+    ...(rules?.difference ? [rules.difference.expectedFieldId] : []),
   ];
 }
 

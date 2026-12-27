@@ -97,14 +97,19 @@ export function whyNow(draft: PreparedDraft): string {
   const said = new Set(
     draft.charges
       .filter((charge) => charge.prepared)
-      .map(({ from, to, earnedThrough, draftedAt }) =>
+      .map(({ from, to, earnedThrough, draftedAt, billed }) =>
         // Earned well before its period ends: the price of all of it was reached.
         earnedThrough !== null &&
         Date.parse(earnedThrough) < Date.parse(to) - 2 * DAY
           ? `The price of its whole period was reached on ${day(`${earnedThrough}T12:00:00Z`)}.`
           : Date.parse(to) <= Date.parse(draftedAt)
             ? `Its period ended on ${day(to)}.`
-            : `Its period began on ${day(from)} and is billed at its start.`,
+            : billed === 'start'
+              ? `Its period began on ${day(from)} and is billed at its start.`
+              : // CLOSED-WORDS-1: what the price rule says, never guessed.
+                billed === 'end'
+                ? `Its period ends on ${day(to)} and is billed at its end.`
+                : `Its period is ${day(from)} to ${day(to)}.`,
       ),
   );
   return [...said].join(' ');

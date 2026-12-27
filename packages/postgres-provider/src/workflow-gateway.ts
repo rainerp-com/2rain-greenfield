@@ -1,3 +1,4 @@
+import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
 import {
   canonicalize,
   parseNormalizedApplicationPackageJson,
@@ -185,14 +186,25 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         );
         // SHARED-NAMES-1: a workflow reads whole records or nothing. The shared
         // names of its own role are never an answer to it.
-        const { decision, decisionVersion, policyVersion, heldRoleGroups } =
-          await current.authorize(request);
+        const {
+          decision,
+          decisionVersion,
+          policyVersion,
+          heldRoleGroups,
+          sharedRecord,
+        } = await current.authorize(request);
         const actorDecision = { decision, decisionVersion, policyVersion };
+        // ROLE-LINE-1: only the rule of a line takes a tick for an answer; it
+        // needs one, or the read itself, on both sides.
+        const { decisionInput } = request;
+        const ofRule =
+          asObject(decisionInput).kind === LINKED_RULE_READ_POLICY_INPUT_KIND;
         if (
           !binding ||
           scope.status !== 'valid' ||
           !scope.legalEntityIds.every((id) => id === run.legal_entity_id) ||
-          actorDecision.decision !== 'ALLOW'
+          (actorDecision.decision !== 'ALLOW' &&
+            !(ofRule && sharedRecord === true))
         )
           return { ...actorDecision, decision: 'DENY' };
         const human = await authorizeCurrentPolicy(
@@ -201,6 +213,15 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
           request.permissionId,
           request.decisionInput,
         );
+        if (ofRule)
+          return {
+            ...actorDecision,
+            decision: 'DENY',
+            ...((human.decision === 'ALLOW' || human.sharedRecord === true) &&
+              human.policyVersion === actorDecision.policyVersion && {
+                sharedRecord: true as const,
+              }),
+          };
         return {
           ...actorDecision,
           // READ-SCOPE-1: a workflow is kept from what its own roles are kept

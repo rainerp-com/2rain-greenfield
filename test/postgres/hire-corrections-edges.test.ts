@@ -64,7 +64,7 @@ test('in a period whose books are closed nothing is put right: neither the booki
   const a = await w.u.stockedUnit();
   const { last, correct } = pressing();
   const v = await w.u.confirmedVisit(a.unit);
-  // A second before the hand-over its stock was there already.
+  // It was in stock a second before it went out, on a fast machine too.
   await wait(1200);
   await v.handOver();
   const now = await last(v.visit);

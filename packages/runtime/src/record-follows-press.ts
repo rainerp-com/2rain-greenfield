@@ -17,6 +17,7 @@ import {
 } from '../../canonical-model/src/record-follower.js';
 import {
   dayWords,
+  fetchedAlready,
   FOLLOW_DEEDS_CAP,
   followAct,
   followChanged,
@@ -96,6 +97,19 @@ export interface FollowHost<V> {
       /** START-UNDO-1: records an earlier press made, which this one calls
        * off: the keys under which they book and make others, too. */
       readonly made?: readonly FollowRecord[];
+      /** SHOP-PLAN-2: the edits confirmed together, the press itself among
+       * them: the stock and the key of each is taken before any record. */
+      readonly edits?: readonly {
+        readonly operationId: string;
+        readonly idempotencyKey: string;
+        readonly record: FollowRecord;
+      }[];
+      /** LINES-MOVE-1: lines that go to another record: the stock they ask for,
+       * held or not, is locked before any row. */
+      readonly moves?: readonly FollowRecord[];
+      /** And the type of the record made for them: its number is taken before
+       * any row. */
+      readonly opens?: string | undefined;
     },
   ): Promise<'new' | 'done'>;
   /** The first records these records are, or are above of. */
@@ -263,7 +277,7 @@ async function judged<V, R extends FollowResult>(
       ));
   if (!seen) return 'unseen' as const;
   const act = followAct(entry, was, source, followers);
-  if (!act) return null;
+  if (!act || fetchedAlready(source, act)) return null;
   // Without any right on that type they do not learn either that there is none
   // yet: the same words as where one stands that they may not see.
   if (
@@ -292,6 +306,81 @@ async function judged<V, R extends FollowResult>(
   };
 }
 
+/**
+ * RENT-STOPS-1: the button of a rule that goes by a stop, pressed by hand. It
+ * copies no day out of a booking, so what it made gets the day in the same
+ * commit, by its own Edit, as when the rule makes one.
+ */
+async function dayOfOwnStop<V, R extends FollowResult>(
+  doors: FollowDoors<V, R>,
+  view: V,
+  request: FollowRequest,
+  run: Run,
+): Promise<void> {
+  const { host, entries } = doors;
+  const own = entries.filter(
+    (entry) =>
+      entry.operationId === request.operationId &&
+      entry.date?.stopOf !== undefined,
+  );
+  const recordId = (request.input as { readonly recordId?: unknown } | null)
+    ?.recordId;
+  if (!own.length || typeof recordId !== 'string') return;
+  for (const { entry, source } of await host.sources(view, own, [
+    { entityId: own[0]!.sourceEntityId, recordId },
+  ])) {
+    if (!source.dayOfStop) continue;
+    const made = (await host.followers(view, entry, source)).find(
+      (one) => !one.calledOff && !one.started,
+    );
+    if (!made || made.day === source.day) continue;
+    if (!(await doors.may(view, entry.updateOperationId, source.company)))
+      throw new RecordFollowsRefusal(
+        withoutRightWords(entry, 'move', source.day, false),
+      );
+    const date: FollowRequest = {
+      operationId: entry.updateOperationId,
+      idempotencyKey: doors.key(
+        request.idempotencyKey,
+        `${entry.operationId}:${source.recordId}:ownDate`,
+      ),
+      input: {
+        recordId: made.recordId,
+        expectedRevision: made.revision,
+        patch: {
+          [entry.date!.to]: dateWrite(source.day),
+        } as ImmutableJsonValue,
+      },
+    };
+    const done = await host.asPart(view, date.idempotencyKey, (child) =>
+      pressed(doors, child, date, run, () =>
+        doors.deed(child, date, source.company),
+      ),
+    );
+    if (done.outcome !== 'succeeded')
+      throw new RecordFollowsRefusal(
+        `The ${entry.label} could not be planned for ${dayWords(source.day!)}. Nothing was saved.`,
+      );
+    // Where the rule made it, that sentence names the day already.
+    if (
+      run.lines.some(
+        (line) =>
+          line.operationId === entry.operationId &&
+          line.sourceId === source.recordId,
+      )
+    )
+      continue;
+    run.lines.push({
+      operationId: entry.operationId,
+      sourceId: source.recordId,
+      act: 'todo',
+      followerId: null,
+      day: source.day,
+      text: `The ${entry.label} is planned for ${dayWords(source.day!)}, the day the charge stops.`,
+    });
+  }
+}
+
 /** Reads before and after one press, and does to the followers what follows
  * from the difference. `only`: says what it would do, and does nothing. */
 async function pressed<V, R extends FollowResult>(
@@ -308,6 +397,7 @@ async function pressed<V, R extends FollowResult>(
   const result = await (host.removing ? host.removing(press) : press());
   if (result.outcome !== 'succeeded') return result;
   const after = await sourcesAfter(doors, view, reach, before, result);
+  if (!only) await dayOfOwnStop(doors, view, request, run);
   for (const found of after) {
     const { entry, source } = found;
     const judgement = await judged(doors, view, before, found);
@@ -320,6 +410,12 @@ async function pressed<V, R extends FollowResult>(
       continue;
     }
     const { was, act, follower, names, day } = judgement;
+    // RENT-STOPS-1: the job in which this very press is done stays, unsaid.
+    if (
+      act.act === 'leave' &&
+      reach.records.some(({ recordId }) => recordId === follower?.recordId)
+    )
+      continue;
     const say = (told: FollowLine['act'], text: string) =>
       run.lines.push({
         operationId: entry.operationId,
@@ -330,11 +426,19 @@ async function pressed<V, R extends FollowResult>(
         text,
       });
     const deed = act.act in DONE ? (act.act as FollowDeed) : null;
+    // RENT-STOPS-1: a button copies no day out of a booking, so what it makes
+    // gets the day of the stop by its own Edit, as one that is taken up does.
     const redated =
-      deed === 'takeUp' && !!entry.date && follower?.day !== source.day;
+      !!entry.date &&
+      (deed === 'takeUp'
+        ? follower?.day !== source.day
+        : deed === 'make' && entry.date.stopOf !== undefined);
     if (deed) {
       const needs = {
-        make: [entry.operationId],
+        make: [
+          entry.operationId,
+          ...(redated ? [entry.updateOperationId] : []),
+        ],
         move: [entry.updateOperationId],
         takeUp: [
           entry.takeUpOperationId!,
@@ -406,16 +510,19 @@ async function pressed<V, R extends FollowResult>(
           follower!.revision,
         );
       if (redated) {
-        const now = (await host.followers(view, entry, source)).find(
-          ({ recordId }) => recordId === follower!.recordId,
+        const now = (await host.followers(view, entry, source)).find((one) =>
+          follower ? one.recordId === follower.recordId : !one.calledOff,
         );
-        await part(
-          'date',
-          entry.updateOperationId,
-          follower!.recordId,
-          now?.revision ?? follower!.revision,
-          patch,
-        );
+        const it = now ?? follower;
+        if (!it) throw new Error(`follows: ${entry.operationId} made nothing`);
+        if (it.day !== source.day)
+          await part(
+            'date',
+            entry.updateOperationId,
+            it.recordId,
+            it.revision,
+            patch,
+          );
       }
     } catch (error) {
       if (
@@ -529,7 +636,36 @@ export async function pressWithFollowers<V, R extends FollowResult>(
   yes: FollowYes,
 ): Promise<{ readonly result: R; readonly lines: readonly FollowLine[] }> {
   const { host } = doors;
+  /** The locks, the press, its followers, held against what was read. */
+  const whole = async () => {
+    const run: Run = { lines: [] };
+    const { records, named, steps, units } = doors.reach(view, request);
+    const opened = await host.open(view, {
+      operationId: request.operationId,
+      idempotencyKey: request.idempotencyKey,
+      company,
+      records,
+      named,
+      steps,
+      ...(units ? { units } : {}),
+      entries: reachedEntries,
+    });
+    if (opened === 'done')
+      return { result: await doors.press(view), lines: [] };
+    const result = await pressed(doors, view, request, run, () =>
+      doors.press(view),
+    );
+    const lines = read(run);
+    if (result.outcome !== 'succeeded' || yes.ask) return { result, lines };
+    const changed = lines.some(changes);
+    if (changed && yes.channel !== 'UI')
+      throw new RecordFollowsRefusal(readItWords(lines, yes.channel));
+    heldAgainst(lines, yes);
+    return { result, lines };
+  };
   if (host.inside(view)) {
+    // LINK-SET-LATER S3: unless that page did, and says what was read there.
+    if (yes.read !== undefined) return whole();
     const run: Run = { lines: [] };
     // A part of a larger commit: its own page did not show this.
     const result = await pressed(
@@ -544,40 +680,12 @@ export async function pressWithFollowers<V, R extends FollowResult>(
       throw new RecordFollowsRefusal(readItWords(run.lines, yes.channel));
     return { result, lines: read(run) };
   }
-  const once = () =>
-    host.together(view, attemptId, yes.ask === true, async () => {
-      const run: Run = { lines: [] };
-      const { records, named, steps, units } = doors.reach(view, request);
-      const opened = await host.open(view, {
-        operationId: request.operationId,
-        idempotencyKey: request.idempotencyKey,
-        company,
-        records,
-        named,
-        steps,
-        ...(units ? { units } : {}),
-        entries: reachedEntries,
-      });
-      if (opened === 'done')
-        return { result: await doors.press(view), lines: [] };
-      const result = await pressed(doors, view, request, run, () =>
-        doors.press(view),
-      );
-      const lines = read(run);
-      if (result.outcome !== 'succeeded' || yes.ask) return { result, lines };
-      const changed = lines.some(changes);
-      if (changed && yes.channel !== 'UI')
-        throw new RecordFollowsRefusal(readItWords(lines, yes.channel));
-      // What is only left alone needs no yes; it is said with the result.
-      if (
-        yes.read === undefined
-          ? changed
-          : !lines.length || yes.read !== followDigest(lines)
-      )
-        throw new RecordFollowsReview(lines, yes.read !== undefined);
-      return { result, lines };
-    });
-  // Another person's lock won: it is tried once more, as a save alone is.
+  const once = () => host.together(view, attemptId, yes.ask === true, whole);
+  return triedTwice(once);
+}
+
+/** Another person's lock won: it is tried once more, as a save alone is. */
+async function triedTwice<T>(once: () => Promise<T>): Promise<T> {
   try {
     return await once();
   } catch (error) {
@@ -588,6 +696,84 @@ export async function pressWithFollowers<V, R extends FollowResult>(
   } catch (error) {
     throw passing(error) ? new RecordFollowsRefusal(FOLLOWS_BUSY) : error;
   }
+}
+
+/** Without a yes to what would change, or with another than was read, a press
+ * on a page asks. */
+function heldAgainst(lines: readonly FollowLine[], yes: FollowYes): void {
+  // What is only left alone needs no yes; it is said with the result.
+  if (
+    yes.read === undefined
+      ? lines.some(changes)
+      : !lines.length || yes.read !== followDigest(lines)
+  )
+    throw new RecordFollowsReview(lines, yes.read !== undefined);
+}
+
+/**
+ * SHOP-PLAN-2: several edits one person confirmed together, with all that
+ * follows each of them: one commit, or nothing at all. Each edit goes through
+ * its own ordinary door, under a request of its own.
+ */
+export function pressAllWithFollowers<V, R extends FollowResult>(
+  doors: FollowDoors<V, R>,
+  view: V,
+  requests: readonly FollowRequest[],
+  company: string,
+  attemptId: string,
+  yes: FollowYes,
+  /** Told before each edit, so that a refusal can name its record. */
+  begins: (request: FollowRequest) => void,
+): Promise<{
+  readonly results: readonly R[];
+  readonly lines: readonly FollowLine[];
+}> {
+  const { host } = doors;
+  return triedTwice(() =>
+    host.together(view, attemptId, yes.ask === true, async () => {
+      const run: Run = { lines: [] };
+      const reached = requests.map((request) => doors.reach(view, request));
+      const opened = await host.open(view, {
+        operationId: requests[0]!.operationId,
+        idempotencyKey: requests[0]!.idempotencyKey,
+        company,
+        records: reached.flatMap(({ records }) => records),
+        named: reached.flatMap(({ named }) => named),
+        steps: [],
+        entries: doors.entries,
+        edits: requests.flatMap(({ operationId, idempotencyKey }, n) =>
+          reached[n]!.records.slice(0, 1).map((record) => ({
+            operationId,
+            idempotencyKey,
+            record,
+          })),
+        ),
+      });
+      const results: R[] = [];
+      for (const request of requests) {
+        begins(request);
+        const result = await host.asPart(
+          view,
+          request.idempotencyKey,
+          (own) => {
+            const press = () => doors.deed(own, request, company);
+            // Sent again: each edit answers with its own receipt.
+            return opened === 'done'
+              ? press()
+              : pressed(doors, own, request, run, press);
+          },
+        );
+        if (result.outcome !== 'succeeded')
+          throw new RecordFollowsRefusal(
+            'One of them could not be changed. Nothing was saved.',
+          );
+        results.push(result);
+      }
+      const lines = read(run);
+      if (opened !== 'done' && !yes.ask) heldAgainst(lines, yes);
+      return { results, lines };
+    }),
+  );
 }
 
 /**

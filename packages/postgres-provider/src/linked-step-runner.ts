@@ -1,4 +1,8 @@
 import { openEntryHere } from './time-clock.js';
+import {
+  passingCauseOf,
+  type PassingCause,
+} from '../../runtime/src/operation-fault.js';
 import { createHash } from 'node:crypto';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool, PoolClient } from 'pg';
@@ -22,6 +26,7 @@ import {
   type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
 import {
+  actsOnTarget,
   outcomeActs,
   STEP_CATALOG,
   stepFamily,
@@ -126,7 +131,12 @@ export class LinkedStepRefusalError extends Error {
     readonly stepId: string,
     engineCode: string | null = null,
     /** LINKED-STEP-MOVE (amendments 11, 14): a rule's own sentence; B's move. */
-    extra: { readonly message?: string; readonly operationId?: string } = {},
+    extra: {
+      readonly message?: string;
+      readonly operationId?: string;
+      /** LOST-SAYS-1: what ended it, where nothing changed. */
+      readonly passing?: PassingCause | null;
+    } = {},
   ) {
     super(`linkedStep.${reason}`);
     this.details = Object.freeze({
@@ -135,6 +145,7 @@ export class LinkedStepRefusalError extends Error {
       ...(engineCode ? { engineCode } : {}),
       ...(extra.message ? { message: extra.message } : {}),
       ...(extra.operationId ? { operationId: extra.operationId } : {}),
+      ...(extra.passing ? { passing: extra.passing } : {}),
     });
   }
 }
@@ -748,9 +759,11 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_DRAFT_REFUSED':
     case 'LINE_STOCK_PARTS_OUT': // TAKEN-LINE-1: parts are out for B's line; says how many.
     case 'LINE_COST_OTHER_RECORD': // PARTS-BY-SECTION-1: B's line would be for a record of another one.
+    case 'MODULE_NOT_OWN_LINE': // LINES-FOLLOW-1: another person made B, and this role moves only its own lines.
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
     case 'MODULE_RECORD_KEPT': // JOB-RIGHT-1: B stays as it was agreed; says so.
+    case 'MODULE_APPROVED_AMOUNT_KEPT': // APPROVED-AMOUNT-1: a calculation on B's move.
     case 'MODULE_BOOKED_DATE_KEPT': // HIRE-RIGHT-1: it would part a date of B from its booking; says so.
     case 'MODULE_ARCHIVE_BOOKED': // HIRE-RIGHT-1: B is booked, and stays.
     case 'DOCGEN_LINE_INVOICED': // BILLED-CHARGE-1: B is on an issued invoice; says which.
@@ -1490,7 +1503,7 @@ export async function previewLinkedSteps(
     }
     // LOST-UNIT-1B: what it acts on and writes is found when its turn comes;
     // the rehearsal reads it, and its digest binds it.
-    if (step.acts && step.acts !== 'billTime') {
+    if (step.acts && !actsOnTarget(step.acts)) {
       const own = await withModuleRole(() =>
         readActionTarget(
           client,
@@ -2281,10 +2294,12 @@ async function runStepStock(
     reason: LinkedStepRefusal,
     code: string | null,
     message?: string | null,
+    passing?: PassingCause | null,
   ) =>
     new LinkedStepRefusalError(reason, step.stepId, code, {
       operationId: step.operationId,
       ...(message ? { message } : {}),
+      ...(passing ? { passing } : {}),
     });
   if (!operation) {
     if (reviewed.stock) throw refuse('stale', 'booking.stockReviewChanged');
@@ -2365,7 +2380,14 @@ async function runStepStock(
   } catch (error) {
     if (!(error instanceof StepStockRefused)) throw error;
     throw error.reason
-      ? refuse(refusalForEngineCode(error.reason), error.reason)
+      ? refuse(
+          refusalForEngineCode(error.reason),
+          error.reason,
+          null,
+          error.reason === 'booking.tryAgain'
+            ? passingCauseOf(error.cause)
+            : null,
+        )
       : refuse('rule', null, error.sentence);
   }
   return true;

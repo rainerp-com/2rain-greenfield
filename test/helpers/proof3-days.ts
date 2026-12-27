@@ -572,7 +572,7 @@ export async function longRun(t: TestContext, c: Company) {
       assert.equal(await rent(), 'Customer pays on');
       assert.equal(
         await s.value(DECISION, decision, 'rent_comes_from'),
-        'Typed over: Rent of Report',
+        'Chosen by a person, not “Rent of Report”',
       );
       // The report itself says what the technician said.
       assert.equal(await s.value(REPORT, report, 'rent'), 'Rent stops');

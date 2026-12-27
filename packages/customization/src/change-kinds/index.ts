@@ -10,6 +10,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { clockStartKind } from './declare-clock-start.js';
 import { dueTermsKind } from './declare-due-terms.js';
 import { followerKind } from './declare-follower.js';
 import { resultMarkKind } from './declare-result-mark.js';
@@ -20,6 +21,7 @@ import { firstPageKind } from './declare-first-page.js';
 import { stepDeadlineKind } from './declare-step-deadline.js';
 import { heldMoneyKind } from './declare-held-money.js';
 import { changeHistoryKind } from './declare-change-history.js';
+import { fileImportKind } from './declare-file-import.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { costPlanKind } from './declare-cost-plan.js';
 import { madePlanKind } from './declare-made-plan.js';
@@ -32,6 +34,7 @@ import { monthlyBooksKind } from './declare-monthly-books.js';
 import { startingValueKind } from './declare-starting-value.js';
 import { keptWhileKind } from './declare-kept-while.js';
 import { keptLinksKind } from './declare-kept-links.js';
+import { linkLaterKind } from './declare-link-later.js';
 import { documentEmailKind } from './declare-document-email.js';
 import { workPlanKind } from './add-work-plan.js';
 import { meterReadingKind } from './add-meter-reading.js';
@@ -45,6 +48,7 @@ import { openingBillsKind } from './opening-bills.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { clockStartKind } from './declare-clock-start.js';
 export { dueTermsKind } from './declare-due-terms.js';
 export { followerKind } from './declare-follower.js';
 export { resultMarkKind } from './declare-result-mark.js';
@@ -55,6 +59,7 @@ export { firstPageKind } from './declare-first-page.js';
 export { stepDeadlineKind } from './declare-step-deadline.js';
 export { heldMoneyKind, heldMoneySentences } from './declare-held-money.js';
 export { changeHistoryKind } from './declare-change-history.js';
+export { fileImportKind } from './declare-file-import.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { costPlanKind } from './declare-cost-plan.js';
 export { madePlanKind } from './declare-made-plan.js';
@@ -67,6 +72,7 @@ export { preparedBillsKind } from './declare-prepared-bills.js';
 export { monthlyBooksKind } from './declare-monthly-books.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
+export { linkLaterKind } from './declare-link-later.js';
 export { documentEmailKind } from './declare-document-email.js';
 export { workPlanKind } from './add-work-plan.js';
 export { meterReadingKind } from './add-meter-reading.js';
@@ -98,6 +104,7 @@ export const CHANGE_KINDS = Object.freeze([
   workPlanKind,
   stockCostsKind,
   changeHistoryKind,
+  fileImportKind,
   roleReadsKind,
   startingValueKind,
   preparedBillsKind,
@@ -118,6 +125,8 @@ export const CHANGE_KINDS = Object.freeze([
   stepDeadlineKind,
   dueTermsKind,
   followerKind,
+  linkLaterKind,
+  clockStartKind,
   resultMarkKind,
 ] as const);
 

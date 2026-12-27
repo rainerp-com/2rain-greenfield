@@ -4,6 +4,7 @@ import {
 } from '../../../canonical-model/src/line-stock.js';
 import {
   classifyLinkDependents,
+  LINK_DEPENDENT_REGISTRY,
   linkSetMayBeEmitted,
 } from '../../../canonical-model/src/link-set-dependents.js';
 import type { SingleCustomizationPatch } from '../patch.js';
@@ -170,7 +171,13 @@ export function costPlanHosts(def: Row): CostPlanHost[] {
  * something else in the design holds the link in place, nor for a link every
  * line must have: no action changes a required link (LINK-SET-LATER, S1).
  */
-function lineMover(def: Json, relation: string, lineEntity: string) {
+export function lineMover(
+  def: Json,
+  relation: string,
+  lineEntity: string,
+  label = `Change “${relationLabels(def)(relation)}”`,
+  dependents = LINK_DEPENDENT_REGISTRY,
+) {
   const edit = rows(def, 'operations').find(
     (o) =>
       (o.effect as Row).kind === 'updateRecordEffect' &&
@@ -181,7 +188,7 @@ function lineMover(def: Json, relation: string, lineEntity: string) {
     !edit ||
     requiredLink(def, relation) ||
     list(def, 'operations').some((o) => o.operationId === operationId) ||
-    !linkSetMayBeEmitted(classifyLinkDependents(def, relation))
+    !linkSetMayBeEmitted(classifyLinkDependents(def, relation, dependents))
   )
     return null;
   const { module, permission, readBack, schemaVersion, tier } = edit;
@@ -195,7 +202,7 @@ function lineMover(def: Json, relation: string, lineEntity: string) {
       schemaVersion,
     },
     kind: 'operationDefinition',
-    label: `Change “${relationLabels(def)(relation)}”`.slice(0, 80),
+    label: label.slice(0, 80),
     module,
     operationId,
     permission,

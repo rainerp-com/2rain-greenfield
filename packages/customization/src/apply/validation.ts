@@ -2,6 +2,7 @@
  * Customize patch application, validation (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { declaresLinkConditions } from '../../../canonical-model/src/formula-validation-bindings.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -11,6 +12,8 @@ import {
   namespaceOf,
   refusal,
 } from './shared.js';
+
+const only = { documentGenerations: [], logicBlocks: [] };
 
 export function addValidation(
   authored: Json,
@@ -33,6 +36,31 @@ export function addValidation(
       'A validation rule already uses that ID.',
     );
   }
+  // What a rule may be bound to at all stays the compiler's to say.
+  const saves = new Set(
+    list(authored, 'operations').flatMap((operation) =>
+      ['createRecordEffect', 'updateRecordEffect'].includes(
+        String((operation.effect as Json | undefined)?.kind),
+      )
+        ? [String(operation.operationId)]
+        : [],
+    ),
+  );
+  if (
+    patch.whenThen !== true &&
+    // A link asked for itself is new on an action as well.
+    (JSON.stringify(patch.rule.predicate).includes('"kind":"link"') ||
+      (patch.rule.boundOperationIds.every((id) => saves.has(id)) &&
+        declaresLinkConditions({
+          ...authored,
+          ...only,
+          formulaRules: [patch.rule],
+        })))
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'A rule about a choice, a link or the record behind one is written with “When …, then …”.',
+    );
   authored.formulaRules = [...rules, patch.rule];
   return null;
 }

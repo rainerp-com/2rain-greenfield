@@ -1,7 +1,9 @@
+import type { RecordCondition } from '../../canonical-model/src/record-condition.js';
 import {
   dueAgainOf,
   dueRulesBehind,
 } from '../../canonical-model/src/due-again.js';
+import { requireAmountAsApproved } from './approved-amount.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { dateWrite } from '../../canonical-model/src/copied-moment.js';
 import { copiedMoment, dateTimeCheck } from './date-time-storage.js';
@@ -18,6 +20,7 @@ import {
 
 import {
   DOCGEN_CAPABILITY,
+  DOCGEN_BACK_LINE_CAP,
   DOCGEN_LINE_CAP,
   DOCGEN_PER_LINE_CAP,
   docgenLineNumberFieldId,
@@ -37,6 +40,8 @@ import {
   type RegisteredCapabilityOperationExecutor,
   type SemanticOperationExecutionRequest,
   type TakeBackHost,
+  type LineMoveHost,
+  type LineMovePlan,
   type PressUndoPlan,
   type TaskStepPreview,
   type TaskStepPreviewRequest,
@@ -80,6 +85,7 @@ import {
   copiedInto,
   copiedLines,
   ownButton,
+  conditionHolds,
   withCopies,
   type Copies,
 } from './docgen-copied-lines.js';
@@ -94,6 +100,14 @@ import {
   TAKE_BACK_READ,
 } from '../../canonical-model/src/press-undo.js';
 import { withRecordWrite } from './record-writer-transaction.js';
+import { isLineMove } from '../../canonical-model/src/line-move.js';
+import { whileLineMoves } from './line-moving.js';
+import {
+  lineMoveChoice,
+  planLineMove,
+  previewLineMove,
+  recordLineMove,
+} from './lines-moved.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §3 "Record
@@ -171,8 +185,8 @@ export function inputValue(
   return value;
 }
 
-const tooManyLines = (button: string, name: string) =>
-  `${name} has more than ${String(DOCGEN_LINE_CAP)} lines; ${button} copies up to ${String(DOCGEN_LINE_CAP)}.`;
+const tooManyLines = (button: string, name: string, cap = DOCGEN_LINE_CAP) =>
+  `${name} has more than ${String(cap)} lines; ${button} copies up to ${String(cap)}.`;
 
 /** The deterministic target ID of one press (a retry replays its receipt, P5). */
 function pressRecordId(operationId: string, idempotencyKey: string): string {
@@ -218,6 +232,35 @@ function docgenExecutor(
     return generation;
   };
 
+  /** FACTS-OF-DATES-1: what the owner asked of the record, read as it is now.
+   * A change after this read raises its revision, which the writer compares. */
+  const requireGate = async (
+    at: Parameters<typeof withRecordWrite>[1],
+    {
+      gateWhen,
+      sourceEntityId,
+    }: { gateWhen: RecordCondition; sourceEntityId: string },
+    company: string,
+    recordId: string,
+  ) => {
+    const holds = await withRecordWrite(ctx.pool, at, (client) =>
+      withModuleRuntimeRole(client, () =>
+        conditionHolds(
+          client,
+          storage,
+          entityOf(sourceEntityId),
+          gateWhen,
+          [at.tenantId, at.environmentId],
+          company,
+          [recordId],
+        ),
+      ),
+    );
+    const held = holds.get(recordId);
+    if (held === undefined) refused(STALE);
+    if (!held) refused(gateWhen.message);
+  };
+
   /** RETURN-CREDIT-1: one `credit` generation with all it names resolved. */
   const creditOf = (
     view: Parameters<typeof unusedTimeBindings>[0],
@@ -239,6 +282,16 @@ function docgenExecutor(
   };
   /** What the gateway has done, for the receipt written under that plan. */
   const undone = new AsyncLocalStorage<PressUndoPlan>();
+  /** LINES-MOVE-1: the same for one `moveLines` generation. */
+  const moveOf = (operationId: string) => {
+    const generation = generations.find((g) => g.operationId === operationId);
+    if (!generation || !isLineMove(generation)) throw unbound();
+    return { ctx, storage, generation };
+  };
+  const moved = new AsyncLocalStorage<{
+    readonly plan: LineMovePlan;
+    readonly to: string;
+  }>();
 
   return {
     capabilityId: DOCGEN_CAPABILITY,
@@ -247,6 +300,59 @@ function docgenExecutor(
         planTakeBack(undoOf(request.definition.operationId), request),
       record: (plan, run) => undone.run(plan, run),
     } satisfies TakeBackHost),
+    lineMove: Object.freeze({
+      plan: async (request) => {
+        const choice = lineMoveChoice(request.input);
+        if (!choice)
+          throw Object.assign(
+            new Error(
+              'Tick the lines and choose where they go. Nothing was moved.',
+            ),
+            { code: 'SEMANTIC_OPERATION_INPUT_INVALID' },
+          );
+        return planLineMove(
+          moveOf(request.definition.operationId),
+          request,
+          choice,
+        );
+      },
+      moving: (deed, all, run) =>
+        whileLineMoves(
+          {
+            entityId: deed.entityId,
+            recordId: deed.recordId,
+            relationId: deed.relationId,
+            from: deed.from,
+            to: deed.to,
+            holds: deed.holds,
+            all,
+          },
+          run,
+        ),
+      revisionOf: async (request, recordId) => {
+        const source = entityOf(
+          moveOf(request.definition.operationId).generation.sourceEntityId,
+        );
+        const { rows } = await withRecordWrite(
+          ctx.pool,
+          request.context,
+          (client) =>
+            withModuleRuntimeRole(client, () =>
+              client.query<{ revision: string }>(
+                `SELECT revision::text AS revision FROM ${fulfillmentTable(source)}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+                [
+                  request.context.tenantId,
+                  request.context.environmentId,
+                  recordId,
+                ],
+              ),
+            ),
+        );
+        return Number(rows[0]?.revision);
+      },
+      record: (plan, to, run) => moved.run({ plan, to }, run),
+    } satisfies LineMoveHost),
     // RETURN-CREDIT-1: the drafts a person confirms, read first. Other
     // buttons say nothing here, as before.
     async previewTaskStep(request) {
@@ -256,6 +362,8 @@ function docgenExecutor(
       );
       if (isTakeBack(generation))
         return previewTakeBack({ ctx, storage, generation }, request);
+      if (isLineMove(generation))
+        return previewLineMove({ ctx, storage, generation }, request);
       if (generation.target.kind === 'create' && generation.target.perLinked)
         return previewLinked(ctx, storage, generation, request, unbound);
       if (
@@ -301,6 +409,7 @@ function docgenExecutor(
         throw unbound();
       if (
         !isTakeBack(generation) &&
+        !isLineMove(generation) &&
         ['arguments', TAKE_BACK_READ].some((key) => Object.hasOwn(i, key))
       )
         throw unbound();
@@ -315,8 +424,15 @@ function docgenExecutor(
             await withModuleRuntimeRole(client, () =>
               client.query<{ company: string }>(
                 `SELECT ${identifier(source.legalEntity!.column)}::text AS company FROM ${fulfillmentTable(source)}
-                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL`,
-                [r.context.tenantId, r.context.environmentId, recordId],
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND (archived_at IS NULL OR $4::boolean)`,
+                [
+                  r.context.tenantId,
+                  r.context.environmentId,
+                  recordId,
+                  // LINES-MOVE-1: taken back from the page of the record that
+                  // the move made, which this very press has just archived.
+                  moved.getStore()?.plan.retire?.recordId === recordId,
+                ],
               ),
             )
           ).rows[0]?.company,
@@ -352,6 +468,13 @@ function docgenExecutor(
         r.definition.operationId,
         r.readBackDefinition.sourceEntityId,
       );
+      if (generation.gateWhen)
+        await requireGate(
+          r.context,
+          generation as typeof generation & { gateWhen: RecordCondition },
+          company,
+          sourceId,
+        );
       // X5-DOCGEN slice 2: a bill generation drafts invoice lines.
       if (generation.target.kind === 'bill') {
         const { lines } = generation.target;
@@ -416,6 +539,13 @@ function docgenExecutor(
           r,
           { view: r.view, company, recordId: sourceId },
           undone.getStore(),
+        );
+      if (isLineMove(generation))
+        return recordLineMove(
+          { ctx, storage, generation },
+          r,
+          { view: r.view, context: r.context, company, recordId: sourceId },
+          moved.getStore(),
         );
       const target = generation.target as DocumentGenerationCreateTarget;
       const source = entityOf(generation.sourceEntityId);
@@ -872,8 +1002,19 @@ function docgenExecutor(
         refused(
           `${generation.label}: this record leaves something empty that the new line is made from. Fill it in first, then press again.`,
         );
-      if (!read.replay && read.lines.length > DOCGEN_LINE_CAP)
-        refused(tooManyLines(generation.label, 'This record'));
+      const cap = catalog.some(
+        (op) =>
+          op.lifecycle === 'active' &&
+          'documentPosting' in op &&
+          op.documentPosting !== undefined &&
+          'effect' in op.documentPosting &&
+          ['return', 'sendBack'].includes(op.documentPosting.effect) &&
+          op.documentPosting.header.entity === target.entityId,
+      )
+        ? DOCGEN_BACK_LINE_CAP
+        : DOCGEN_LINE_CAP;
+      if (!read.replay && read.lines.length > cap)
+        refused(tooManyLines(generation.label, 'This record', cap));
       const pressInstant = ctx.currentInstant();
       /** The create input of one target record (per line: that line's). */
       const inputFor = (
@@ -1022,7 +1163,10 @@ function docgenExecutor(
       // per generation or line, so every button on one source serializes).
       // A retry of a made press replays the create's receipt before this
       // runs (P5); the key ends with the create's transaction (P4).
-      const serialize = async (client: PoolClient) => {
+      const serialize = async (
+        client: PoolClient,
+        lockCompany: (company: string) => Promise<unknown>,
+      ) => {
         // MANY-MAKERS-1: with the key of every linked record it makes one for,
         // all in one order, so the button on such a record waits here too.
         for (const key of [
@@ -1034,14 +1178,25 @@ function docgenExecutor(
             [JSON.stringify([...scope, company, key])],
           );
         await withModuleRuntimeRole(client, async () => {
+          await lockCompany(company);
+          // LINK-SET-LATER S3: held, as "Bill lines" holds it, so its customer
+          // and prices are those that were read until the new record stands.
           const current = await client.query<{ revision: string }>(
             `SELECT revision::text AS revision FROM ${sourceTable}
               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
-                AND ${companyColumn}=$4 AND archived_at IS NULL`,
+                AND ${companyColumn}=$4 AND archived_at IS NULL
+                FOR SHARE`,
             [...scope, sourceId, company],
           );
           if (Number(current.rows[0]?.revision) !== expectedRevision)
             refused(STALE);
+          await requireAmountAsApproved(
+            client,
+            { view: r.view, storage },
+            source,
+            sourceId,
+            company,
+          );
           // I2 (am. 3): each planned line still live at its planned revision.
           if (linked) {
             if (

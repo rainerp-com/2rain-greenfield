@@ -124,29 +124,53 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
         assert.ok(!sentAnyway.html.includes('name="previewSave"'));
         assert.ok(sentAnyway.html.includes(ROLE_CHOICES_CLOSED));
         await setStaffPart(f, 'open-kinds', 'roleChoices');
-        // ROLE-SHARED-1: a box waits for a name of its own; sent all the same
-        // it is not previewed. Adding contacts is offered under no name.
-        const own = [['roleMonthPrepare', 'prepareMonth']] as const;
+        // A box waits for a name of its own; sent all the same it is not
+        // previewed (ROLE-PDF-1, ROLE-SHARED-1). Adding contacts is offered under
+        // no name, and ONE-SHOP-ROLE-1's box needs a part this company has not.
+        const own = [
+          ['rolePapers', 'makePapers'],
+          ['roleMonthPrepare', 'prepareMonth'],
+        ] as const;
+        const never = ['addParties', 'ownResult'];
         const first = (await visit(builder)).html;
         for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
           assert.equal(
             first.includes(label),
-            tick !== 'addParties' && !own.some(([, one]) => one === tick),
+            !never.includes(tick) && !own.some(([, one]) => one === tick),
             label,
           );
         for (const [part, tick] of own) {
           const early = await visit(builder, await form(['customers', tick]));
           assert.ok(!early.html.includes('name="previewSave"'), tick);
+          // The database waits as well, whoever writes the change.
+          const waits = async () =>
+            (
+              await pool.query<{ waits: boolean }>(
+                'SELECT north_star_internal.staff_part_waits($1,$2,$3) AS waits',
+                [
+                  tenantId,
+                  environmentId,
+                  {
+                    kind: 'saveStaffRole',
+                    role: { choices: ['customers', tick] },
+                  },
+                ],
+              )
+            ).rows[0]!.waits;
+          assert.equal(await waits(), true, tick + ' came with the others');
           await setStaffPart(f, 'open-kinds', part);
+          assert.equal(await waits(), false);
         }
         const opened = (await visit(builder)).html;
         for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
-          assert.equal(opened.includes(label), tick !== 'addParties', label);
-        const never = await visit(
-          builder,
-          await form(['addParties', 'customers']),
-        );
-        assert.ok(!never.html.includes('name="previewSave"'));
+          assert.equal(opened.includes(label), !never.includes(tick), label);
+        for (const tick of ['addParties', 'ownResult'] as const) {
+          const shut = await visit(builder, await form(['customers', tick]));
+          assert.ok(
+            !shut.html.includes('name="previewSave"'),
+            'a box with a yes of its own opened with the others',
+          );
+        }
         assert.doesNotMatch(
           opened,
           /name="previewRoleChoice" value="[^"]*" checked/u,

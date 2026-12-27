@@ -80,6 +80,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { fileImportSchemas } from './file-import.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import { monthlyBookSchemas } from './monthly-books.js';
@@ -979,6 +980,20 @@ const compositionValue = z.discriminatedUnion('source', [
       'lastPauseRevision',
       // 'none', 'planned', 'stopped' or 'returned'; null before a hand-over.
       'stopState',
+      // RENT-STOPS-1: 'out', 'collected' or 'returned'; null before a
+      // hand-over. Then what a correction names: the stop and the collection
+      // that stand, also after the return, and the last of the two.
+      'collectedState',
+      'stopId',
+      'stopRevision',
+      'collectedId',
+      'collectedRevision',
+      'momentId',
+      'momentRevision',
+      // 'stands', or 'missing' once it is back without one; null while it is
+      // out without one.
+      'stopEntry',
+      'collectedEntry',
     ]),
   }),
   /**
@@ -2647,10 +2662,11 @@ const reportDimensionV2 = z.discriminatedUnion('kind', [
     absentLabel: LabelSchema,
   }),
 ]);
+// Two steps only behind "raised from" (REPORT-OPENS-1); checked when resolved.
 const reportLinkDimension = z.strictObject({
   kind: z.literal('link'),
   fieldId: CanonicalIdSchema,
-  via: z.tuple([CanonicalIdSchema]),
+  via: ReportViaSchema,
 });
 export const ReportDimensionSchema = z.discriminatedUnion('kind', [
   ...reportDimensionV2.options,
@@ -2712,6 +2728,8 @@ export const ReportChoicesSchema = z.strictObject({
   outputs: reportOutputs,
   columns: ReportColumnAxisSchema.optional(),
   subtotals: z.literal('firstDimension').optional(),
+  // REPORT-OPENS-1: money of papers leaves void ones out unless this is said.
+  voidPapers: z.literal('counted').optional(),
 });
 export const ReportLinkSchema = z.strictObject({
   via: ReportViaSchema,
@@ -2722,6 +2740,10 @@ export const ReportLinkSchema = z.strictObject({
   scope: z.enum(['company', 'tenant']),
   // A line's declared parent must be admitted for the line to count.
   required: z.boolean(),
+  // REPORT-OPENS-1: no stored link, but what billing wrote the paper from.
+  raised: z.literal(true).optional(),
+  // And what that record had out: the booked thing of one slot of its type.
+  booked: z.strictObject({ permissionId: CanonicalIdSchema }).optional(),
 });
 export const ReportBodyV2Schema = z.strictObject({
   version: z.literal('grouped-report/v2'),
@@ -2744,6 +2766,14 @@ export const ReportBodyV2Schema = z.strictObject({
   operands: z
     .array(reportField.extend({ via: ReportViaSchema.optional() }))
     .max(64),
+  // REPORT-OPENS-1: papers in this state are left out. Absent: all count.
+  voidPapers: z
+    .strictObject({
+      fieldId: CanonicalIdSchema,
+      stateId: CanonicalIdSchema,
+      via: ReportViaSchema.optional(),
+    })
+    .optional(),
 });
 export const ReportBodyV3Schema = ReportBodyV2Schema.extend({
   version: z.literal('grouped-report/v3'),
@@ -3117,6 +3147,9 @@ const operationEffect = z.discriminatedUnion('kind', [
   z.strictObject({
     entity: CanonicalReferenceSchema,
     kind: z.literal('setRelationEffect'),
+    // LINK-SET-LATER S3: the owner lets it change on a saved record. What
+    // rests on it is asked first, and a required link may go to another record.
+    later: z.literal(true).optional(),
     relationId: CanonicalIdSchema,
     schemaVersion: nodeVersion,
   }),
@@ -3667,6 +3700,9 @@ export const OperationRoleNarrowingSchema = z.strictObject({
     message: 'Customize approval, activation and rollback cannot be restricted',
   }),
   roleKey: OperationRoleKeySchema,
+  /** LINES-FOLLOW-1: on the action that edits lines: the role keeps it, for
+   * the lines it made itself (`own-lines.ts`). */
+  own: z.literal(true).optional(),
 });
 export type OperationRoleNarrowing = z.infer<
   typeof OperationRoleNarrowingSchema
@@ -3732,6 +3768,9 @@ const ledgerDimensions = z
        * or scrapped, sorted: of a stock document's lines, of the document, of
        * the record the goods are for, and of the place they lie at. */
       goodsLinks: z.array(CanonicalIdSchema).min(1).max(32).optional(),
+      /** ONE-SHOP-ROLE-1: the link by which one of them names its person, who
+       * reads its result alone where a role allows it. */
+      personLink: CanonicalIdSchema.optional(),
     }),
   )
   .min(1)
@@ -3757,6 +3796,8 @@ const firstPages = firstPageSchemas(CanonicalIdSchema);
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
+// IMPORT-FILE-1: the record types whose list takes a file of records.
+const fileImport = fileImportSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
@@ -4296,6 +4337,7 @@ const v6NormalizedShape = {
   ...firstPages,
   ...stepDeadlines,
   ...changeHistory,
+  ...fileImport,
   ...companyBudget,
   ...monthlyBooks,
   ...catalogPricing,
@@ -4495,6 +4537,7 @@ const v6AuthoredShape = {
   ...firstPages,
   ...stepDeadlines,
   ...changeHistory,
+  ...fileImport,
   ...companyBudget,
   ...monthlyBooks,
   ...catalogPricing,

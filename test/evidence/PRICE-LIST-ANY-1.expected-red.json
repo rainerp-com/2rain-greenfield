@@ -317,7 +317,7 @@
         {
           "file": "test/postgres/line-prices-buying.test.ts",
           "name": "made from the buying list: the same prices",
-          "expected": "ERR_ASSERTION"
+          "expected": "'' !== '2.2'"
         }
       ]
     },
@@ -358,7 +358,7 @@
     {
       "name": "pla-word-open-in-the-sign-in",
       "claim": "The word that keeps typed amounts stays closed in the real sign-in.",
-      "file": "db/migrations/0352_kind_count.sql",
+      "file": "db/migrations/0372_fee_with_time.sql",
       "original": "      ('addDerivedValue','$.**.savedRecords'),",
       "replacement": "      ('addDerivedValue','$.**.savedRecordsOpen'),",
       "test": {
@@ -402,7 +402,7 @@
         {
           "file": "test/postgres/line-prices-people.test.ts",
           "name": "another customer with two equal prices: refused, nothing half done",
-          "expected": "ERR_ASSERTION"
+          "expected": "The input did not match the regular expression /equally close/u"
         }
       ]
     },

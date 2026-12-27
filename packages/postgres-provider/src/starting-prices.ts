@@ -314,12 +314,27 @@ export async function findStartingPrice(
     : { none: `No price in ${ask.currency}` };
 }
 
+/** A value found, and what `mustBeFilled` says of it where its own words tell
+ * the price. */
+export interface StartingFound extends StartingValue {
+  readonly refusal?: string;
+}
+
+/** Said where a field that must be filled stays empty. Whoever presses reads
+ * it, also somebody from whom the price is hidden: it tells neither a figure
+ * nor the list it stands on. */
+export const mustBeFilled = (found: {
+  readonly basis: string | null;
+  readonly refusal?: string;
+}): string =>
+  `${found.refusal ?? found.basis ?? 'Nothing was found'}, and this field must be filled. Type the value yourself.`;
+
 /** The price, where its field keeps all of its places. It is never rounded: at
  * 0.125 a thousand are 125.00, and 130.00 is somebody's money. */
 export function startingPriceOf(
   rule: CompiledStartingValue,
   found: FoundPrice | { readonly none: string },
-): StartingValue {
+): StartingFound {
   if ('none' in found) return { value: null, basis: found.none };
   const { value } = startingValueOf(rule, { source: found.value });
   return sameStartingValue(value, found.value)
@@ -327,5 +342,6 @@ export function startingPriceOf(
     : {
         value: null,
         basis: `The price is ${plain(found.value)}, more decimal places than this field keeps, so type it: ${found.basis}`,
+        refusal: 'The price has more decimal places than this field keeps',
       };
 }

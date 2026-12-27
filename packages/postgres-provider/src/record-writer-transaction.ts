@@ -65,6 +65,7 @@ async function runRecordWriterAttempt<T>(
   attemptId: string,
   work: Write<T>,
   whole?: WriterAttemptLimits,
+  limits = whole,
 ): Promise<T> {
   if (held.getStore()) throw new Error('Nested record writer transaction');
   return withTrustedWriterAttempt(
@@ -81,7 +82,7 @@ async function runRecordWriterAttempt<T>(
       await checkDeferredWriterConstraints(client, mode);
       return value;
     },
-    whole,
+    limits,
   );
 }
 
@@ -491,6 +492,9 @@ export function listCharges(recordId: string): readonly ChargedLine[] {
   const attempt = held.getStore()?.attempt;
   return (attempt && chargedByList.get(attempt)?.get(recordId)) ?? [];
 }
+/** STAGE-BILLS-1: whether a confirmed list of steps runs now. */
+export const inActionList = (): boolean =>
+  held.getStore()?.attempt?.whole === true;
 /** The record type whose stage does not hold this line back, if any. */
 export function actionLineOwner(recordId: string): string | undefined {
   const attempt = held.getStore()?.attempt;
@@ -501,6 +505,9 @@ export function actionLineOwner(recordId: string): string | undefined {
  * database never lets commit (0105). */
 const rehearsing = (): boolean =>
   held.getStore()?.attempt?.mode === 'rehearsal';
+
+/** LINK-SET-LATER S3: a look at a change of a link is only ever that. */
+export const rehearsingRecordWrite = rehearsing;
 
 /**
  * STEPS-2: a move whose list posts is approved with its figures, so they are
@@ -639,8 +646,17 @@ export function rehearseRecordWrites<T>(
   context: TrustedRequestContext,
   attemptId: string,
   work: Write<T>,
+  limits?: WriterAttemptLimits,
 ): Promise<T> {
-  return runRecordWriterAttempt('rehearsal', pool, context, attemptId, work);
+  return runRecordWriterAttempt(
+    'rehearsal',
+    pool,
+    context,
+    attemptId,
+    work,
+    undefined,
+    limits,
+  );
 }
 
 export function commitRecordWrites<T>(
@@ -648,20 +664,39 @@ export function commitRecordWrites<T>(
   context: TrustedRequestContext,
   attemptId: string,
   work: Write<T>,
+  limits?: WriterAttemptLimits,
 ): Promise<T> {
-  return runRecordWriterAttempt('commit', pool, context, attemptId, work);
+  return runRecordWriterAttempt(
+    'commit',
+    pool,
+    context,
+    attemptId,
+    work,
+    undefined,
+    limits,
+  );
 }
+
+/** IMPORT-FILE-1: a file of a hundred rows takes some four seconds here, so a
+ * busy server gets more time for it than an import job has (five seconds), and
+ * half of what a confirmed list may take. One statement waits no longer. */
+export const FILE_IMPORT_ATTEMPT_LIMITS: WriterAttemptLimits = {
+  statementMs: 1_000,
+  totalMs: 15_000,
+};
 
 /** CREDIT-PART-1: one person's confirmed steps take row locks other people
  * may hold for a moment, so they wait longer than an import's rows do. */
 const CONFIRMED_STEPS_LIMITS: WriterAttemptLimits = {
   statementMs: 10_000,
+  lockMs: 9_500,
   totalMs: 30_000,
 };
 /** STEPS-1: a review only reads for the person, so it gives way sooner: it
  * neither waits nor holds the list's locks for as long as a confirmation. */
 const REVIEWED_STEPS_LIMITS: WriterAttemptLimits = {
   statementMs: 5_000,
+  lockMs: 4_500,
   totalMs: 15_000,
 };
 
@@ -671,6 +706,8 @@ export function rehearseConfirmedSteps<T>(
   context: TrustedRequestContext,
   attemptId: string,
   work: () => Promise<T>,
+  /** LOST-SAYS-1: the one more try of a review that ran out of time. */
+  patient = false,
 ): Promise<T> {
   assertUuid(attemptId, 'attemptId');
   if (insideWhole(pool, context)) return work();
@@ -680,7 +717,7 @@ export function rehearseConfirmedSteps<T>(
     context,
     attemptId,
     () => work(),
-    REVIEWED_STEPS_LIMITS,
+    patient ? CONFIRMED_STEPS_LIMITS : REVIEWED_STEPS_LIMITS,
   );
 }
 

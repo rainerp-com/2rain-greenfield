@@ -612,12 +612,14 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   ), pairs(permission,resource) AS (
     SELECT mark,id FROM opened
     UNION SELECT 'northstar.roles:permission.stock_cost_unseen','northstar.roles:scope.stock-cost' FROM ticks WHERE t ? 'takeStock'
+    UNION SELECT 'northstar.ledger:permission.own_result_read','northstar.ledger:capability.own_result' FROM ticks WHERE t ? 'ownResult'
     -- ROLE-SHARED-1: a role that may not see contacts whole adds none.
     UNION SELECT 'northstar.roles:permission.adds_parties','northstar.roles:scope.adds_parties' FROM ticks WHERE t ? 'addParties' AND t ? 'customers'
     UNION SELECT 'northstar.roles:permission.prepares_month','northstar.roles:scope.prepares_month' FROM ticks WHERE t ? 'prepareMonth'
     UNION SELECT 'northstar.documents:permission.'||action,'northstar.documents:resource.attachments'
       FROM ticks CROSS JOIN (VALUES ('openFiles','view'),('openFiles','download'),('addFiles','upload')) d(tick,action) WHERE t ? tick
     UNION SELECT replace(read.id,':entity.',':permission.document_attach_'),read.id FROM read CROSS JOIN ticks WHERE t ? 'addFiles'
+    UNION SELECT replace(read.id,':entity.',':permission.document_paper_'),read.id FROM read CROSS JOIN ticks WHERE t ? 'makePapers'
     UNION SELECT g.permission,g.resource FROM ticks CROSS JOIN LATERAL north_star_internal.staff_report_grants(definition,
         ARRAY(SELECT id FROM read UNION SELECT id FROM opened),
         ARRAY(SELECT split_part(id,':entity.',1)||':field.'||field FROM opened CROSS JOIN unnest(ARRAY[
@@ -661,6 +663,11 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
       ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
       ('roleChoices',jsonb_path_exists(change,'$.role.choices')),
+      -- ROLE-PDF-1: waits for its own yes, also where the other ticks are open.
+      ('rolePapers',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "makePapers")')),
+      -- ONE-SHOP-ROLE-1: the tick, and the link that says whose it is, by their own name.
+      ('ownResult',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "ownResult")')
+        OR jsonb_path_exists(change,'$.** ? (@.kind == "declareResultMark").person')),
       -- ROLE-SHARED-1: each of the two waits for a yes of its own beside it.
       ('rolePartiesAdd',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "addParties")')),
       ('roleMonthPrepare',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "prepareMonth")'))) part(name,stands)
@@ -674,10 +681,11 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
       ? (exists(@.perLinked) || exists(@.share) || exists(@.mark) || exists(@.moments)
         || @.kind == "unusedTime" || @.kind == "correctedTime"
-        || @.kind == "ready" || @.kind == "takeBack")')
+        || @.kind == "ready" || @.kind == "takeBack" || @.kind == "condition"
+        || @.kind == "moveLines" || @.kind == "rules")')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
       ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates)
-        || exists(@.asks) || exists(@.placeChanges) || exists(@.losses) || exists(@.byKind))')
+        || exists(@.asks) || exists(@.placeChanges) || exists(@.losses) || exists(@.byKind) || exists(@.moments))')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
     -- SEVERAL-UNITS-1: a price on a line, billed with its record.
     OR jsonb_path_exists(change,'$.patches[*]
@@ -687,11 +695,15 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     OR jsonb_path_exists(change,'$.patches[*]
       ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.rhythm')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.closingDay')
+    -- FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.orWith')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
     -- BATCH-272: nor income booked over months.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").recognizeOverTime')
+    -- BILL-ACCOUNT-1: nor lines that say which account they go to.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").lineAccounts')
     -- BATCH-276: nor a credit line by line of a supplier's bill, or of an invoice whose lines choose their account.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItem").creditsLines.eachAccount')
     -- LINK-DAYS-1: a customer link that stays open for days.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && (@.maximumLifetimeHours > 24 || exists(@.readableDays)))')
 $$;

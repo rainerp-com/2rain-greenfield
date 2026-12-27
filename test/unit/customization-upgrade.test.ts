@@ -1851,6 +1851,19 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: KEPT.links.entity,
   },
+  // LINK-SET-LATER S3: a retired record type identifies it.
+  declareLinkLater: {
+    source: keptTypes,
+    conflict: retiredKept,
+    change: {
+      kind: 'declareLinkLater',
+      entity: KEPT.while.entity,
+      links: [KEPT.while.link],
+      change: 'yes',
+    },
+    code: 'RETIRED_TARGET',
+    subject: KEPT.while.entity,
+  },
   // READ-SCOPE-1: a retired record type identifies it.
   declareRoleReads: {
     source: keptTypes,
@@ -1896,6 +1909,18 @@ const cases = {
       kind: 'declareChangeHistory',
       entity: id('entity.custom_repair_order'),
       show: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // IMPORT-FILE-1: a retired record type identifies it.
+  declareFileImport: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareFileImport',
+      entity: id('entity.custom_repair_order'),
+      take: true,
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
@@ -2079,6 +2104,21 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // CLOCKS-1: a retired record type identifies it.
+  declareClockStart: {
+    source: applied(withWorkDays, [
+      { kind: 'declareDayClock', entity: id('entity.custom_work_day') },
+    ]) as Base,
+    conflict: retiredWorkDays,
+    change: {
+      kind: 'declareClockStart',
+      entity: id('entity.custom_work_day'),
+      wordsField: id('field.custom_work_day_name'),
+      jobAtEnd: 'ends',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_work_day'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

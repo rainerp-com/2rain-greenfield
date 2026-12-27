@@ -30,6 +30,9 @@ export interface LineShares {
   readonly bills: readonly ShareBill[];
   /** Bills that hold the whole line, from before it was billed in shares. */
   readonly whole: readonly (string | null)[];
+  /** CANCELLED-ASKS-1: the record is cancelled and the button bills nothing of
+   * it there, so nothing is still to bill by it. */
+  readonly cancelled?: true;
 }
 /** The bills by source line, and every record type they are told from: a
  * person who may not read one of them is told none of it. `moneyFrom` tells

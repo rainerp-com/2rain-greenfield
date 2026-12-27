@@ -12,7 +12,12 @@
  * its revision. The refusal sentences come from the same binder the compiler
  * calls (`documentGenerationProblem`), so an applied generation compiles.
  */
-import { readyStagesProblem } from '../../../canonical-model/src/document-generation.js';
+import { buttonCondition, factOffers } from '../when-then.js';
+import type { BillRules } from '../../../canonical-model/src/bill-rules.js';
+import {
+  billRulesProblem,
+  readyStagesProblem,
+} from '../../../canonical-model/src/document-generation.js';
 import {
   DOCGEN_CAPABILITY,
   docgenLineUnit,
@@ -149,6 +154,9 @@ function buildGeneration(
   const target = patch.target;
   if (target.kind === 'words') return setLineWords(authored, patch, target);
   if (target.kind === 'ready') return setReadyStages(authored, patch, target);
+  if (target.kind === 'condition')
+    return setButtonCondition(authored, patch, target);
+  if (target.kind === 'rules') return setBillRules(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
   // BILLABLE-SOURCES-1: a collect button sits on the invoice type itself.
@@ -225,7 +233,11 @@ function buildGeneration(
       ? operations.find(
           (o) => o.operationId === target.press && o.lifecycle !== 'retired',
         )
-      : undefined;
+      : // LINES-MOVE-1: whoever may edit the record; its lines and a new one
+        // are asked for by their own doors.
+        target.kind === 'moveLines'
+        ? update
+        : undefined;
   if (target.kind === 'takeBack' && !undone)
     return invalid(
       `Choose a button of ${sourceLabel} that makes records, or an action of it that does.`,
@@ -243,7 +255,9 @@ function buildGeneration(
       'CUSTOMIZE_DUPLICATE_LABEL',
       target.kind === 'takeBack'
         ? `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that undoes “${String(undone?.label)}”.`
-        : `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
+        : target.kind === 'moveLines'
+          ? `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that moves these lines.`
+          : `${taken[0]} ${taken[3]} already exists. ${sourceLabel} already has a button that creates a ${String(created.label)}.`,
     );
 
   const detailId = `${namespace}:surface.${localOf(patch.source)}_detail`;
@@ -431,6 +445,26 @@ function buildGeneration(
         ...(target.back && { backOperationId: target.back }),
       },
     };
+  } else if (target.kind === 'moveLines') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'moveLines',
+        linesRelationId: target.lines,
+        ...(target.along && {
+          along: target.along.map(({ lines, by }) => ({
+            relationId: lines,
+            byRelationId: by,
+          })),
+        }),
+        ...(target.same && { sameIds: target.same }),
+        ...(target.copy && { copyIds: target.copy }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -522,7 +556,9 @@ function buildGeneration(
                 : `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
               : target.kind === 'takeBack'
                 ? `Call off everything the last “${String(undone?.label)}” of this ${sourceLabel} made, while nothing has happened with it.`
-                : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+                : target.kind === 'moveLines'
+                  ? `Tick lines of this ${sourceLabel} and move them to another open ${sourceLabel}, or into a new one.`
+                  : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: reasonInput
@@ -969,6 +1005,42 @@ function setLineWords(
   return null;
 }
 
+/** FACTS-OF-DATES-1: what must hold of the record for a button to be there. */
+function setButtonCondition(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'condition' }>,
+): Outcome | null {
+  const buttons = (authored.documentGenerations ??
+    []) as unknown as DocumentGenerationDeclaration[];
+  const at = buttons.findIndex(
+    (one) =>
+      one.operationId === asked.button &&
+      one.sourceEntityId === patch.source &&
+      one.label === patch.label,
+  );
+  const button = buttons[at];
+  if (!button) return invalid('Choose a button that makes a record.');
+  const { gateWhen: before, ...rest } = button;
+  const gateWhen = asked.facts.length
+    ? buttonCondition(
+        factOffers(authored as Parameters<typeof factOffers>[0], patch.source),
+        button.label,
+        asked.facts,
+      )
+    : undefined;
+  if (typeof gateWhen === 'string') return invalid(gateWhen);
+  if (JSON.stringify(before?.facts) === JSON.stringify(gateWhen?.facts))
+    return invalid(
+      `“${button.label}” already says that. Choose something else.`,
+    );
+  authored.documentGenerations = buttons.with(at, {
+    ...rest,
+    ...(gateWhen && { gateWhen }),
+  }) as unknown as Json['documentGenerations'];
+  return null;
+}
+
 /** SMALL-GAPS-275: the button, its amounts and its right stay as they are. */
 function setReadyStages(
   authored: Json,
@@ -1002,6 +1074,58 @@ function setReadyStages(
     button,
   );
   if (problem) return invalid(problem);
+  authored.documentGenerations = work.documentGenerations;
+  return null;
+}
+
+/** STAGE-BILLS-1: the button, its amounts and its right stay as they are. What a
+ * line is holds for the line, so every button that bills the same lines says
+ * the same. */
+function setBillRules(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'rules' }>,
+): Outcome | null {
+  const work = structuredClone(authored);
+  const buttons = (work.documentGenerations ??
+    []) as unknown as (DocumentGenerationDeclaration & { rules?: BillRules })[];
+  const button = buttons.find(
+    (g) =>
+      g.operationId === asked.button &&
+      g.sourceEntityId === patch.source &&
+      g.label === patch.label,
+  );
+  if (button?.target.kind !== 'bill' || button.target.lines.kind === 'time')
+    return invalid('Choose a button that bills the lines of a record.');
+  if (
+    JSON.stringify(asked.rules ?? null) === JSON.stringify(button.rules ?? null)
+  )
+    return invalid(`“${button.label}” already says that.`);
+  if (asked.rules) button.rules = asked.rules;
+  else delete button.rules;
+  const { relationId } = button.target.lines;
+  const { marks } = asked.rules ?? {};
+  for (const other of buttons) {
+    if (
+      other === button ||
+      other.target.kind !== 'bill' ||
+      other.target.lines.kind === 'time' ||
+      other.target.lines.relationId !== relationId
+    )
+      continue;
+    const rules = { ...other.rules };
+    delete rules.marks;
+    if (marks) rules.marks = marks;
+    if (Object.keys(rules).length) other.rules = rules;
+    else delete other.rules;
+  }
+  const def = normalizeApplicationPackage(
+    work,
+  ) as VersionedNormalizedApplicationPackage;
+  for (const one of buttons) {
+    const problem = billRulesProblem(def, one);
+    if (problem) return invalid(problem);
+  }
   authored.documentGenerations = work.documentGenerations;
   return null;
 }

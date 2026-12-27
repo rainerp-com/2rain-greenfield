@@ -54,6 +54,15 @@ export interface StockNumbersGateway {
       readonly asked?: readonly string[];
     },
   ) => Promise<StockNumbersAtPlace | 'withheld'>;
+  /** Of the numbers typed for an item that comes in, those there already. */
+  readonly inStock?: (
+    view: never,
+    where: {
+      readonly company: string;
+      readonly itemId: string;
+      readonly numbers: readonly string[];
+    },
+  ) => Promise<readonly string[]>;
   /** Every movement of one number (`stock-number-page.ts`). */
   readonly trace?: StockNumberTraceGateway;
   /** The same for the lines of a record that takes its lines from stock. */
@@ -84,8 +93,67 @@ export interface StockNumberEntry {
   readonly quantity: string;
 }
 
-/** Most numbers one line takes in one Task (its rows run one by one). */
-export const MAXIMUM_NUMBERS_PER_LINE = 100;
+/** Most numbers one line, and one press, takes. */
+export const MAXIMUM_NUMBERS_PER_LINE = 200;
+
+/** NUMBERS-MANY-1: beside a typed list, a first number and how many. */
+export const SERIES_FIRST = '+first';
+export const SERIES_COUNT = '+count';
+/**
+ * "F-001" and 5 are F-001 to F-005: the digits at the end count on and keep
+ * their width. A number without digits at its end is refused, never guessed.
+ */
+export function numberSeries(
+  first: string,
+  count: string,
+): { readonly numbers: readonly string[] } | { readonly problem: string } {
+  const [from, many] = [first.trim(), count.trim()];
+  if (!from && !many) return { numbers: [] };
+  if (!from) return { problem: 'Give the first number.' };
+  if (!/^[1-9]\d{0,8}$/u.test(many))
+    return { problem: 'Say how many numbers, as a whole number.' };
+  if (Number(many) > MAXIMUM_NUMBERS_PER_LINE)
+    return {
+      problem: `Give at most ${String(MAXIMUM_NUMBERS_PER_LINE)} numbers in one press.`,
+    };
+  if (many === '1') return { numbers: [from] };
+  const digits = /\d{1,30}$/u.exec(from)?.[0];
+  if (!digits)
+    return {
+      problem: `“${from}” does not end in a digit, so it cannot be counted on. Type the numbers, one to a line.`,
+    };
+  const stem = from.slice(0, -digits.length);
+  return {
+    numbers: Array.from(
+      { length: Number(many) },
+      (_, at) =>
+        stem + String(BigInt(digits) + BigInt(at)).padStart(digits.length, '0'),
+    ),
+  };
+}
+
+/** The list box as this request sent it, beside its series; undefined when the
+ * request did not come from them. */
+export const sentNumbers = (
+  key: string,
+  submission: Readonly<Record<string, string>>,
+): string | undefined =>
+  submission[key] ??
+  (submission[key + SERIES_FIRST] === undefined ? undefined : '');
+
+/** The typed list with the counted numbers under it, or what is wrong. */
+export function typedNumbers(
+  key: string,
+  submission: Readonly<Record<string, string>>,
+): { readonly text: string } | { readonly problem: string } {
+  const series = numberSeries(
+    submission[key + SERIES_FIRST] ?? '',
+    submission[key + SERIES_COUNT] ?? '',
+  );
+  if ('problem' in series) return series;
+  const typed = (submission[key] ?? '').trim();
+  return { text: [typed, ...series.numbers].filter(Boolean).join('\n') };
+}
 /** A plain decimal without its idle zeros, or null when it is not one. */
 export function plainDecimal(value: string): string | null {
   const match = /^(\d+)(?:\.(\d+))?$/u.exec(value.trim());
@@ -170,7 +238,7 @@ export function readNumbers(
   }
   if (entries.length > MAXIMUM_NUMBERS_PER_LINE)
     return {
-      problem: `Enter at most ${String(MAXIMUM_NUMBERS_PER_LINE)} numbers on one line at a time.`,
+      problem: `Enter at most ${String(MAXIMUM_NUMBERS_PER_LINE)} numbers in one press.`,
     };
   const seen = new Set<string>();
   for (const { number } of entries) {
@@ -188,6 +256,24 @@ export function readNumbers(
   return { entries };
 }
 
+/** NUMBERS-MANY-1: an amount beside a line that is about to become several.
+ * Whether it is for one piece or for all of them stands nowhere, so it is
+ * neither copied nor shared: the person says it on the lines. */
+export const amountBesideNumbers = (
+  label: string,
+  value: string,
+  lines: number,
+): string =>
+  `This line also says ${label} ${value}, and it would stand on each of the ${String(lines)} lines. Empty ${label} here first, list the numbers and save, then give it on the lines it belongs to.`;
+
+/** What a person reads once a line's numbers are listed. */
+export const listedNumbersWords = (
+  entries: readonly StockNumberEntry[],
+  /** The line holds a value this person may not see. */
+  hidden: boolean,
+): string =>
+  `${String(entries.length)} ${entries.length === 1 ? 'number' : 'numbers'}: ${entries.map(({ number }) => number).join(', ')}. Look at them, then save: each becomes a line of its own, with what else this line says.${hidden && entries.length > 1 ? ' A value of this line that you may not see stays on the first of them only.' : ''}`;
+
 /** Between a row's input name and the chosen number it is for. */
 export const CHOSEN = '~';
 
@@ -197,7 +283,8 @@ export function submittedNumbers(
   submission: Readonly<Record<string, string>>,
 ): string {
   // What was ticked, then what was typed because it was not listed.
-  const typed = (submission[key] ?? '').trim();
+  const read = typedNumbers(key, submission);
+  const typed = 'text' in read ? read.text : (submission[key] ?? '').trim();
   const prefix = key + CHOSEN;
   const chosen = numbersText(
     Object.entries(submission)

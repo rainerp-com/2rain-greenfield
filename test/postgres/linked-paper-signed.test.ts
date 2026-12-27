@@ -360,7 +360,11 @@ test(
           const lines = async () => {
             const { lines: seen, keptBack } = await told();
             // The place of a paper that is kept back is said, and nothing of it.
-            assert.deepEqual(keptBack, seen.length ? undefined : [JOB.slot]);
+            assert.deepEqual(
+              keptBack,
+              seen.length ? undefined : [JOB.slot],
+              'who signed is told only of a paper that is not kept back',
+            );
             return seen;
           };
           one.after(() => client('NULL'));

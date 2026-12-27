@@ -237,8 +237,8 @@
     {
       "name": "bill-price-counted-once",
       "claim": "The lines of one bill count once in what a job made.",
-      "file": "db/migrations/0348_bill_price.sql",
-      "original": " AND d.split<>'bill'\n",
+      "file": "db/migrations/0376_numbers_many.sql",
+      "original": " AND x.split<>'bill' ORDER BY x.addition_id LIMIT 1",
       "replacement": "\n",
       "test": {
         "files": ["test/postgres/bill-price-finish.test.ts"]
@@ -259,7 +259,7 @@
     {
       "name": "bill-price-own-goods",
       "claim": "The difference of goods a job made itself is no cost of making them.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0376_numbers_many.sql",
       "original": "AND h.item_id=ANY(made) AND (g->>'entity',g->>'record')=(entity,record::text)",
       "replacement": "AND false",
       "test": {
@@ -310,7 +310,7 @@
     {
       "name": "bill-price-closed-for-staff",
       "claim": "In the real sign-in nobody opens a bill at another price before its own review.",
-      "file": "db/migrations/0352_kind_count.sql",
+      "file": "db/migrations/0372_fee_with_time.sql",
       "original": "('addDerivedValue','$.**.kind ? (@ == \"made\")'),\n      -- BILL-PRICE-1: a bill at another price than its goods came in at.\n      ('declareStockCosts','$.**.billPrice')",
       "replacement": "('addDerivedValue','$.**.kind ? (@ == \"made\")')",
       "test": {
@@ -375,6 +375,16 @@
         },
         {
           "file": "test/postgres/bill-price-places.test.ts",
+          "name": "a shop archived since it took the goods",
+          "expected": "the difference stands on the wrong shop"
+        },
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
+          "name": "the whole way and back, to the cent at every step",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/bill-price-places.test.ts",
           "name": "a job of two shops, and goods it makes itself",
           "expected": "the difference stands on the wrong shop"
         }
@@ -400,7 +410,7 @@
     {
       "name": "bill-price-own-goods-each-shop",
       "claim": "Goods a job makes itself are left out on the shop that gave them, once.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0376_numbers_many.sql",
       "original": "\n            AND coalesce(g->'dimensions','[]')=coalesce(north_star_internal.ledger_dimension_split(n.members)->'dimensions','[]')),0)",
       "replacement": "),0)",
       "test": {
@@ -428,6 +438,11 @@
           "file": "test/postgres/bill-price-races.test.ts",
           "name": "the rest of the order arrives beside its first bill",
           "expected": "an act holds the order and waits for the item"
+        },
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "two bills for the same goods: one of them",
+          "expected": "The reviewed document changed"
         }
       ]
     },

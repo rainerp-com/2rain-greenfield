@@ -68,6 +68,7 @@ import { unnamedTakenTotal } from './priced-bill-copies.js';
 import {
   addLink,
   checkCreateTimeLinks,
+  requiredLinksProblem,
   linkableLaterTypes,
 } from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
@@ -109,6 +110,8 @@ import {
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
+import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
+import { relationLabels } from './relation-labels.js';
 import { keptTotalProblem } from '../../canonical-model/src/kept-records.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { mutualWaits } from '../../canonical-model/src/record-hold.js';
@@ -354,6 +357,10 @@ export function applyCustomizationPatches(
         message,
         patchIndex: patches.length - 1,
       });
+    // STEP-REQUIRED-1: said when it is saved, not first at go-live.
+    const links = requiredLinksProblem(authored, members);
+    if (links)
+      return Object.freeze({ ...links, patchIndex: patches.length - 1 });
   }
   applier?.[keep](
     base,
@@ -486,6 +493,17 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_OPENED_STAGES_CONFLICT' as const,
         message: settled.rule,
+        patchIndex: patches.length - 1,
+      });
+    // LINK-SET-LATER S3: a part on a link that may change, whichever came last.
+    const fixed = recorded
+      ? null
+      : laterLinkProblem(authored, relationLabels(authored));
+    if (fixed)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_LINK_LATER_INVALID' as const,
+        message: fixed,
         patchIndex: patches.length - 1,
       });
   }

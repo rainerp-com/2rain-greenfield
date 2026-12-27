@@ -53,7 +53,7 @@ const shownValue = (record: SemanticRecordDto, fieldId: string) => {
  * The type's own plain get, where its page reads one that adds figures (a
  * contact's page adds what they owe): the names are the plain record's.
  */
-function plainQuery(
+export function plainQuery(
   view: RequestRuntimeView,
   query: RegisteredSemanticQueryDefinition,
 ): RegisteredSemanticQueryDefinition | null {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-729 (estimate 380 s)
+// postgres-suite: postgres-630 (estimate 380 s)
 /**
  * PRICE-LIST-ANY-1 on PostgreSQL: the price with its every place, beside the
  * one a line shows, is told by no door to a role from which the price is

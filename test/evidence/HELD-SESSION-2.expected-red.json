@@ -57,8 +57,8 @@
       "name": "hs2-unit-asks-elsewhere",
       "claim": "A quantity’s unit is decided on the connection that holds the session.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      this.#decideOnWrite(client, context, () => decide(queryId, company));\n",
-      "replacement": "      decide(queryId, company);\n",
+      "original": "        this.#decideOnWrite(client, context, () => decide(queryId, company)),\n",
+      "replacement": "        decide(queryId, company),\n",
       "test": {
         "files": ["test/postgres/held-session.test.ts"]
       },

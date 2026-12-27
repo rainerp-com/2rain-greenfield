@@ -19,7 +19,9 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     takeStock:
       'Takes stock for a record and puts it back, without seeing what it cost',
     openFiles: 'Opens and downloads files and photos',
+    makePapers: 'May make and open papers of records it reads whole',
     addFiles: 'Adds files and photos',
+    ownResult: 'May read the result of its own shop, department or place only',
     reportFigures: 'Reads figures in reports',
     addParties: 'May add customers and suppliers',
     prepareMonth: 'May book the month’s due costs and prepare the bank',
@@ -33,9 +35,26 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'takeStock',
   'openFiles',
   'addFiles',
+  'makePapers',
   'reportFigures',
+  'ownResult',
   'prepareMonth',
 ]);
+
+/** ONE-SHOP-ROLE-1: the kinds whose records name their person. */
+const ownKinds = (definition: unknown): readonly string[] =>
+  rows(definition, 'ledgerDimensions').flatMap((kind) =>
+    kind.personLink === undefined ? [] : [String(kind.label)],
+  );
+
+/** The boxes this company can use. One that needs a part the company has not
+ * added is not on its form. */
+export const offeredRoleChoices = (
+  definition: unknown,
+): readonly RoleChoice[] =>
+  ROLE_CHOICE_ORDER.filter(
+    (choice) => choice !== 'ownResult' || ownKinds(definition).length > 0,
+  );
 
 /** ROLE-SHARED-1: said on the form of every right that names no company. */
 export const IDLE_RIGHTS_SENTENCE =
@@ -138,6 +157,7 @@ export function roleChoiceOpens(
 ): string {
   if (choice === 'takeStock' && !namesTake(definition, permissionIds))
     return TAKE_NEEDS_ITS_BUTTON;
+  if (choice === 'ownResult') return ownResultOpens(definition);
   if (choice === 'addParties' && !choices.includes('customers'))
     return 'Whoever adds a customer or supplier has to see them. This role does not see customers and suppliers (contacts), so this box gives it nothing. Tick that box too.';
   if (isListChoice(choice)) {
@@ -162,9 +182,11 @@ export function roleChoiceOpens(
     takeStock:
       'Takes stock for a record and puts it back, with the buttons this role may press. The system works out what the stock cost and books it; the person confirms the quantities and is told that a cost is recorded, never how much. A role that may also read the books or the bills sees it there.',
     openFiles:
-      'Opens and downloads the files and photos that people added to the records of its company this role may see, and shows when a link was sent to a customer from such a record and used. Files can show what the page hides. Not the files of customers, items and locations. A PDF made here cannot be made or opened by a role yet, nor a signed one; when it was signed is shown with the links sent to customers, and who signed it only where this role may see that contact.',
+      'Opens and downloads the files and photos that people added to the records of its company this role may see, and shows when a link was sent to a customer from such a record and used. Files can show what the page hides. Not the files of customers, items and locations. Not a PDF made here, signed or not: that needs a right of its own. When a PDF was signed is shown with the links sent to customers, and who signed it only where this role may see that contact.',
     addFiles:
       'Adds files and photos to every record of its company that this role may see. It does not make the PDF of such a record.',
+    makePapers:
+      'Makes the PDF of a record of its company with “Generate PDF”, opens and downloads it, and opens the PDFs others made of such records. Only for record types this role has the view permission for, and only a paper on which this person may read everything: every field, line, amount and name. Otherwise it is not made and does not open. The paper shows the name of your company, and this role sees nothing else of the company’s own record. Not a signed paper, not a customer’s statement, and not the sending of a paper to anybody. The role has to be given again after each new record type.',
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
     addParties:
@@ -172,6 +194,14 @@ export function roleChoiceOpens(
     prepareMonth:
       'On the page of the company where the person holds the role, and of no other: books the months of prepaid costs that are due (costs spread over months), after reading each amount; brings in the lines of a bank statement; matches them with the entries it is shown, and takes back a match it made itself. The person then sees the lines and balances of the bank statement, the entries of the bank account of this company, and the amounts and accounts of the costs it books. It does not end a cost early, take back a booked month, book revenue or depreciate equipment (that is a run of its own). It does not complete, reopen or discard a reconciliation, book a fee or interest, close or reopen a month, write a journal or change an account: those are not on its page. When revenue is due in the same run, the owner books that run.',
   }[choice];
+}
+
+function ownResultOpens(definition: unknown): string {
+  const kinds = ownKinds(definition);
+  if (kinds.length === 0)
+    return 'No list says yet which person a shop, department or place belongs to, so this box gives it nothing. Choose the link in “Result by...” first.';
+  const which = kinds.map((kind) => `“${kind}”`).join(' and of the ');
+  return `Reads, on a page of its own (“My result”), the income, the costs and the entries of the one ${which} that names the person, by its name, in the company where they hold the role. Never another one, what is not marked, the total of the company, how many there are, the balance sheet, the cash flow or the bank. An entry that names another one too shows only the lines of theirs and says that there are others. Where goods stand in its costs and the role may not read what items cost, the goods, the total cost and the result are not shown. Wages booked for it are a part of its costs: booked in one journal they are shown as one sum, and booked in a journal for each person each one’s pay is seen, as it is when only one person works there. A cost of sales is taken for goods, also one booked by hand. A person whom none names, or two, reads nothing, nor does one who may change that list; look at whom each one names before you give this role. The box takes nothing away: what the role may read besides, invoices or that list, it still reads.`;
 }
 
 /** For the approver: every tick of the role, in words. */

@@ -18,12 +18,14 @@ import type {
   StepLineValue,
 } from '../../canonical-model/src/linked-step.js';
 import { postsItsRecord } from '../../canonical-model/src/linked-step.js';
+import { stepFamily } from '../../canonical-model/src/step-catalog.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from '../../canonical-model/src/line-stock.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  type PressCarriedOut,
   type PressStepAnswer,
   type RegisteredOperationDefinition,
   type TakeBackPlan,
@@ -32,7 +34,12 @@ import {
   StepNothingToPost,
   stepRequestKey,
 } from '../../runtime/src/step-actions.js';
+import { companyMomentWords } from '../../runtime/src/company-time.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import { centsText } from '../../canonical-model/src/taken-billing-words.js';
+import { draftLinesOf } from './bill-rules-read.js';
+import { whatStandsOf } from './billed-stands.js';
+import { invoiceTypesOf } from './docgen-open-drafts.js';
 import { periodInWords } from './billing-members.js';
 import { billingPlansIn } from './billing-quote.js';
 import { creditLinesOn } from './billing-credited.js';
@@ -46,6 +53,7 @@ import { itemTrackingMode } from './inventory-write-invariants.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { uuidV5 } from './linked-step-runner.js';
+import { storedSteps } from './step-notes.js';
 import { slipStands } from './step-postings.js';
 import { documentStockCompanionId } from './inventory-posting-service.js';
 import { lockStepRecords, type Scope } from './step-locks.js';
@@ -67,6 +75,8 @@ export interface LossFacts {
   readonly mayHandOver: boolean;
   readonly live: { readonly state: string } | null;
   readonly now: string;
+  /** RENT-STOPS-1: absent before 0348. */
+  readonly moments?: { readonly collected: string | null } | null;
   readonly loss: {
     readonly bookingId: string;
     /** `BookingLost.othersUntil`. */
@@ -116,7 +126,7 @@ const entityOf = (storage: StorageTargetPayloadV1, id: string): Entity => {
 };
 /** The label of a field, or of a stage by its own ID. */
 const labelOf = (
-  view: RequestRuntimeView,
+  view: Pick<RequestRuntimeView, 'projections'>,
   kind: 'fields' | 'states',
   id: string,
 ): string => {
@@ -138,6 +148,11 @@ const labelOf = (
     .find(({ optionId }) => optionId === id)?.label;
   return typeof label === 'string' ? `“${label}”` : 'another stage';
 };
+/** “Lost”: the label of a stage by its own ID. */
+export const stageLabel = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  id: string,
+): string => labelOf(view, 'states', id);
 const civil = (instant: string, zone: string) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
@@ -163,6 +178,7 @@ const bookingOf = (operation: RegisteredOperationDefinition | undefined) =>
             readonly operation: string;
             readonly records?: string;
             readonly ownerEntity: string;
+            readonly resourceEntity: string;
           }
         | undefined)
     : undefined;
@@ -199,6 +215,93 @@ export async function lossFacts(
   return rows[0]!.state;
 }
 
+/** RENT-STOPS-1: what the booking engine says of a role that is collected. */
+interface CollectFacts {
+  readonly ownerRevision: number;
+  readonly mayHandOver: boolean;
+  readonly latestState: string | null;
+  readonly live: {
+    readonly bookingId: string;
+    readonly state: string;
+    readonly revision: number;
+    readonly resourceId: string | null;
+  } | null;
+  readonly moments: {
+    readonly stopped: string | null;
+    readonly collected: string | null;
+  } | null;
+  /** When the one that is out, or came back last, was collected. */
+  readonly collected?: string | null;
+}
+const collectFacts = async (
+  { client, view }: Pick<PressStepRead, 'client' | 'view'>,
+  operationId: string,
+  recordId: string,
+): Promise<CollectFacts> =>
+  (
+    await client.query<{ state: CollectFacts }>(
+      'SELECT north_star_internal.booking_linked_state($1,$2,$3) AS state',
+      [view.release.releaseId, operationId, recordId],
+    )
+  ).rows[0]!.state;
+
+/** What it booked is on its way back, by its own button; where that is known
+ * already, or it is back, there is nothing to press and the action goes on. */
+async function collect(
+  read: PressStepRead,
+  step: CompiledLinkedStep,
+  recordId: string,
+): Promise<PressStepAnswer> {
+  const { ownerRevision, live, moments, latestState } = await collectFacts(
+    read,
+    step.operationId,
+    recordId,
+  );
+  const unitEntity = bookingOf(
+    catalogOf(read.view).find(
+      ({ operationId }) => operationId === step.operationId,
+    ),
+  )!.resourceEntity;
+  const unit = live?.resourceId
+    ? namedRecord({ entityId: unitEntity, recordId: live.resourceId })
+    : 'What it booked';
+  const known = !live && latestState === 'returned' ? 'back' : null;
+  const already = moments?.collected ? 'collected' : known;
+  const digest = digestOf({ booking: live?.bookingId ?? null, already });
+  if (already)
+    return {
+      input: null,
+      digest,
+      notes: [
+        already === 'back'
+          ? 'It is back already, so nothing more is recorded.'
+          : `${unit} is recorded as collected already, so nothing more is recorded.`,
+      ],
+      done: ['It was recorded before; nothing more was recorded.'],
+    };
+  if (live?.state !== 'inUse')
+    return stop(
+      'It is not out: only what was handed over and is not back can be collected.',
+    );
+  return {
+    input: {
+      recordId,
+      expectedRevision: ownerRevision,
+      arguments: {
+        bookingId: live.bookingId,
+        bookingRevision: live.revision,
+        pauseReason: 'collected',
+        reason: null,
+      },
+    },
+    digest,
+    notes: [
+      `${unit} is on its way back when you confirm. ${moments?.stopped && Date.parse(moments.stopped) <= Date.now() ? 'Its charge stopped before.' : 'What is charged by its use stops then.'} It stays out until its return is recorded.`,
+    ],
+    done: ['It is on its way back.'],
+  };
+}
+
 /** The last instant of a civil day in a zone, or now while that day goes on. */
 async function endOfDay(
   client: PoolClient,
@@ -233,6 +336,154 @@ export async function pressedBefore(
   );
   return rows[0]!.done;
 }
+
+/** LOST-SAYS-1: the actions of the design that take a press of this one back. */
+export function undoingOf(
+  view: RequestRuntimeView,
+  pressedId: string,
+): readonly string[] {
+  const catalog = catalogOf(view);
+  const effect = catalog.find(
+    ({ operationId }) => operationId === pressedId,
+  )?.effect;
+  const transition =
+    effect?.kind === 'transitionStateEffect'
+      ? effect.transition.targetId
+      : undefined;
+  const { documentGenerations } = view.projections.surface.payload as {
+    readonly documentGenerations?: readonly {
+      readonly operationId: string;
+      readonly target: {
+        readonly kind: string;
+        readonly pressOperationId?: string;
+      };
+    }[];
+  };
+  return [
+    ...catalog.flatMap(({ operationId, effect: own }) =>
+      own.kind === 'transitionStateEffect' &&
+      own.linkedSteps?.some(({ undoes }) => undoes && undoes === transition)
+        ? [operationId]
+        : [],
+    ),
+    ...(documentGenerations ?? []).flatMap(({ operationId, target }) =>
+      target.kind === 'takeBack' && target.pressOperationId === pressedId
+        ? [operationId]
+        : [],
+    ),
+  ];
+}
+
+/** LOST-SAYS-1: a press that was carried out before, as its own receipts and
+ * the record's history tell it: which steps it did, in their order, with what
+ * each said, and what took it back since. Null: it was not. It decides and
+ * writes nothing. */
+export async function carriedOut(
+  { client, view }: Pick<PressStepRead, 'client' | 'view'>,
+  press: { readonly key: string; readonly operationId: string },
+  steps: readonly CompiledLinkedStep[],
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string | null,
+): Promise<PressCarriedOut | null> {
+  const catalog = catalogOf(view);
+  const own = (
+    await client.query<{ at: string }>(
+      `SELECT d.stored_order::text AS at
+         FROM platform.semantic_operation_receipts r
+         JOIN platform.trust_business_change_documents d
+           ON (d.tenant_id,d.environment_id,d.change_document_id)=(r.tenant_id,r.environment_id,r.change_document_id)
+        WHERE (r.tenant_id,r.environment_id,r.idempotency_key,r.action_id,r.principal_id)=($1,$2,$3,$4,$5)
+          AND r.xmin<>pg_current_xact_id()::xid`,
+      [
+        view.tenantId,
+        view.environmentId,
+        press.key,
+        press.operationId,
+        view.principalId,
+      ],
+    )
+  ).rows[0];
+  if (!own) return null;
+  const keys = steps.map(({ stepId }) => stepRequestKey(press.key, stepId));
+  const { rows } = await client.query<{
+    action: string;
+    key: string;
+    result: ImmutableJsonValue;
+  }>(
+    `SELECT action_id AS action,idempotency_key::text AS key,mutation_result AS result
+       FROM platform.semantic_operation_receipts
+      WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND idempotency_key=ANY($4::uuid[])`,
+    [view.tenantId, view.environmentId, view.principalId, keys],
+  );
+  const done: { stepId: string; result: ImmutableJsonValue }[] = [];
+  for (const [at, step] of steps.entries()) {
+    // A step that makes a record has the receipt of what made it: the key is
+    // the step's own, whatever the action.
+    const ofStep = rows.filter(({ key }) => key === keys[at]);
+    const receipt =
+      ofStep.find(({ action }) => action === step.operationId) ?? ofStep[0];
+    if (!receipt) continue;
+    const { loss } =
+      step.acts === 'endLost'
+        ? await lossFacts(client, view, step.operationId, record.recordId)
+        : { loss: null };
+    done.push({
+      stepId: step.stepId,
+      result:
+        loss?.lost && loss.until
+          ? { notes: [...needAnother(bookedAfter(loss, loss.until))] }
+          : receipt.result,
+    });
+  }
+  const undoing = undoingOf(view, press.operationId);
+  const back = undoing.length
+    ? (
+        await client.query<{ action: string; at: Date }>(
+          // An undo takes back the last press of the action: one that comes
+          // after another press belongs to that one, and this one stands.
+          `SELECT d.action_id AS action,d.recorded_at AS at FROM platform.trust_business_change_documents d
+            WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id)=($1,$2,$3,$4)
+              AND d.invocation_outcome='SUCCEEDED' AND d.action_id=ANY($5::text[]) AND d.stored_order>$6::bigint
+              AND NOT EXISTS (SELECT FROM platform.trust_business_change_documents n
+                WHERE (n.tenant_id,n.environment_id,n.record_type,n.record_id)=(d.tenant_id,d.environment_id,d.record_type,d.record_id)
+                  AND n.invocation_outcome='SUCCEEDED' AND n.action_id=$7 AND n.stored_order>$6::bigint AND n.stored_order<d.stored_order)
+            ORDER BY d.stored_order LIMIT 1`,
+          [
+            view.tenantId,
+            view.environmentId,
+            record.entityId,
+            record.recordId,
+            undoing,
+            own.at,
+            press.operationId,
+          ],
+        )
+      ).rows[0]
+    : undefined;
+  if (!back) return { done };
+  const label = catalog.find(
+    ({ operationId }) => operationId === back.action,
+  )?.label;
+  const zone = company
+    ? (await companyAccountHorizon(client, company)).zone
+    : null;
+  return {
+    done,
+    takenBack: `It was taken back since${label ? ` with “${label}”` : ''}, on ${companyMomentWords(back.at.toISOString(), zone)}. This press was sent again and did nothing now.`,
+  };
+}
+
+/** The later bookings of a lost one that were not over by then. */
+const bookedAfter = (
+  { later }: Pick<NonNullable<LossFacts['loss']>, 'later'>,
+  at: string,
+) => later.filter(({ end }) => Date.parse(end) > Date.parse(at));
+const needAnother = (later: readonly unknown[]): readonly string[] =>
+  later.length
+    ? [
+        `${String(later.length)} later ${later.length === 1 ? 'booking needs' : 'bookings need'} another one.`,
+      ]
+    : [];
 
 async function endLost(
   { client, view }: PressStepRead,
@@ -278,10 +529,16 @@ async function endLost(
     (moment === latest || civil(moment!, loss.zone) === day)
       ? moment!
       : latest;
+  // RENT-STOPS-1: what was collected was with nobody who could lose it before.
+  const collected = state.moments?.collected;
+  if (collected && Date.parse(at) < Date.parse(collected)) {
+    const on = civil(collected, loss.zone);
+    return stop(
+      `It was collected on ${on}, so it was not lost before that. Enter a day from ${on} on, or take the collection back first.`,
+    );
+  }
   // One that was over by then took nothing from it.
-  const bookedLater = loss.later.filter(
-    ({ end }) => Date.parse(end) > Date.parse(at),
-  );
+  const bookedLater = bookedAfter(loss, at);
   const later = bookedLater.map(
     ({ by, start, end }) =>
       `${by ? namedRecord(by) : 'A booking that is not shown to you'}, ${civil(start, loss.zone)} to ${civil(end, loss.zone)}`,
@@ -327,11 +584,7 @@ async function endLost(
           ]
         : []),
     ],
-    done: later.length
-      ? [
-          `${String(later.length)} later ${later.length === 1 ? 'booking needs' : 'bookings need'} another one.`,
-        ]
-      : [],
+    done: needAnother(later),
   };
 }
 
@@ -595,6 +848,35 @@ export async function bookedByList(
 > {
   const found = [];
   for (const step of steps) {
+    // RENT-STOPS-1: the unit of the record the step is on, itself or linked.
+    if (step.acts === 'collect') {
+      const { relationId } = step;
+      const target = relationId
+        ? (
+            await cellsOf(
+              read,
+              {
+                entityId: read.storage.relations.find(
+                  (one) => one.relationId === relationId,
+                )!.sourceEntityId,
+                recordId,
+              },
+              [relationId],
+            )
+          )[relationId]
+        : recordId;
+      const unitId =
+        target &&
+        (await collectFacts(read, step.operationId, target)).live?.resourceId;
+      const unit = bookingOf(
+        catalogOf(read.view).find(
+          ({ operationId }) => operationId === step.operationId,
+        ),
+      )?.resourceEntity;
+      if (unitId && unit)
+        found.push({ unit: { entityId: unit, recordId: unitId } });
+      continue;
+    }
     const slotId =
       step.addLine?.slotId ??
       step.booked ??
@@ -826,6 +1108,8 @@ export function pressStep(
   switch (step.acts) {
     case 'endLost':
       return endLost(read, step, at.recordId, at.given, at.moment);
+    case 'collect':
+      return collect(read, step, at.recordId);
     case 'moveBooked':
       return moveBooked(read, step, at.recordId);
     case 'addLine':
@@ -835,11 +1119,17 @@ export function pressStep(
   }
 }
 
+interface PressedRecord {
+  readonly entityId: string;
+  readonly recordId: string;
+}
 interface EarlierPress {
   readonly key: string;
   readonly principal: string;
   readonly release: string;
   readonly at: Date;
+  /** Its own change document, which says how each of its steps ended. */
+  readonly document: string;
 }
 
 /** The action `undone`, its steps of today and its last press on this record. */
@@ -859,7 +1149,7 @@ async function lastPress(
       : undefined) ?? [];
   const press = (
     await client.query<EarlierPress>(
-      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, r.release_id::text AS release, d.recorded_at AS at
+      `SELECT r.idempotency_key::text AS key, r.principal_id::text AS principal, r.release_id::text AS release, d.recorded_at AS at, d.change_document_id::text AS document
          FROM platform.trust_business_change_documents d
          JOIN platform.semantic_operation_receipts r
            ON (r.tenant_id,r.environment_id,r.principal_id,r.release_id,r.release_content_hash,r.action_id,r.change_document_id)
@@ -899,6 +1189,170 @@ async function madeBy(
     ],
   );
   return rows[0]?.made;
+}
+
+/** LOST-SAYS-1: a step of the press whose work has no way back here: then
+ * nothing is undone, and the page says so before there is a yes. A step that
+ * moves another record is one: the record that let go of it would not have it
+ * again, so somebody else could free it. Only a loss is taken back all the
+ * same, for nobody can do that by hand: which record stays as that press left
+ * it is answered, for the person to read before the yes. */
+async function whatStays(
+  read: PressStepRead,
+  press: EarlierPress,
+  steps: readonly CompiledLinkedStep[],
+  /** The steps the press had, in the release it was pressed in. */
+  pressed: readonly PressedStep[],
+): Promise<readonly string[]> {
+  const { client, scope, view } = read;
+  const catalog = catalogOf(view);
+  const labelled = (operationId: string | undefined) => {
+    const label = catalog.find((op) => op.operationId === operationId)?.label;
+    return label ? `“${label}”` : undefined;
+  };
+  const endsBooking = steps.some(({ acts }) => acts === 'endLost');
+  const ended = await storedSteps(
+    client,
+    scope,
+    press.document,
+    pressed.map(({ stepId }) => stepId),
+  );
+  const movesBack = (operationId: string) => {
+    const effect = catalog.find((op) => op.operationId === operationId)?.effect;
+    if (effect?.kind !== 'transitionStateEffect') return {};
+    const back = catalog.find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'transitionStateEffect' &&
+        op.effect.entity.targetId === effect.entity.targetId &&
+        op.effect.fromStateId === effect.toStateId &&
+        op.effect.toStateId === effect.fromStateId,
+    );
+    return {
+      entityId: effect.entity.targetId,
+      byPress: labelled(back?.operationId),
+    };
+  };
+  // Told by what the press had and stored, never by the list of today: a step
+  // may have been taken off it since, or another one put in its place.
+  const stay = endsBooking
+    ? pressed.flatMap(({ operationId, stepId }) => {
+        const end = ended.get(stepId);
+        if (end?.outcome !== 'moved' || !end.recordId) return [];
+        const { entityId, byPress } = movesBack(operationId);
+        return [
+          `${entityId ? namedRecord({ entityId, recordId: end.recordId }) : 'Another record'} stays as it is: ${labelled(operationId) ?? 'a step'} moved it with that press, and this does not move it back.${byPress ? ` If it has to go back, press ${byPress} on it.` : ''}`,
+        ];
+      })
+    : [];
+  // BATCH-279: a collection that this press recorded, and that still stands,
+  // ends a charge. It is never left behind without a word.
+  for (const one of steps.filter(({ acts }) => acts === 'collect')) {
+    if ((await madeBy(read, press, one)) === undefined) continue;
+    const recordId = ended.get(one.stepId)?.recordId;
+    if (
+      !recordId ||
+      !(await collectFacts(read, one.operationId, recordId)).collected
+    )
+      continue;
+    const on = namedRecord({ entityId: one.targetEntityId, recordId });
+    const { slotId } = bookingOf(
+      catalog.find(({ operationId }) => operationId === one.operationId),
+    )!;
+    const right = labelled(
+      catalog.find((op) => {
+        const booking = bookingOf(op);
+        return (
+          op.lifecycle === 'active' &&
+          booking?.slotId === slotId &&
+          booking.records === 'moments' &&
+          booking.operation === 'correctActuals'
+        );
+      })?.operationId,
+    );
+    const said = `${labelled(one.operationId) ?? 'A step'} was recorded with it on ${on}, and no time is charged from then on`;
+    if (endsBooking) {
+      stay.push(`${said}. That stays as it is.`);
+      continue;
+    }
+    return stop(
+      `${said}. That is not taken back with it, so nothing was undone. If it was not collected, take that back on ${on} first${right ? ` (${right})` : ''}, then press this again.`,
+    );
+  }
+  const [step] = endsBooking
+    ? []
+    : steps.filter(
+        (one) =>
+          !one.acts &&
+          stepFamily(one) === 'move' &&
+          pressed.some(
+            ({ operationId, stepId }) =>
+              operationId === one.operationId && stepId === one.stepId,
+          ),
+      );
+  if (step) {
+    const moved = ended.get(step.stepId)?.outcome === 'moved';
+    const name = labelled(step.operationId) ?? 'A step';
+    const { byPress } = movesBack(step.operationId);
+    // Only what it posted, not what it found nothing for.
+    const posted: CompiledLinkedStep[] = [];
+    for (const one of steps.filter(postsItsRecord))
+      if ((await madeBy(read, press, one)) !== undefined) posted.push(one);
+    const issues = (one: CompiledLinkedStep) =>
+      issuedItem(
+        catalog.find(({ operationId }) => operationId === one.operationId),
+      ) !== undefined;
+    const byHand = [
+      ...(moved
+        ? [
+            byPress
+              ? `press ${byPress} on that record`
+              : 'bring that record back',
+          ]
+        : []),
+      ...(posted.some(issues) ? ['make the invoice void'] : []),
+      ...(posted.some((one) => !issues(one))
+        ? ['put back what was taken out of stock']
+        : []),
+      'move this record back by another action, if it has one',
+    ];
+    return stop(
+      `${name} ${moved ? 'moved another record with it' : 'was done with it for another record'}, and that is not taken back in one press. Nothing was undone. Do it by hand: ${byHand.join(', then ')}.`,
+    );
+  }
+  // Where a list ends a booking, its other steps are as they were.
+  if (endsBooking) return stay;
+  const asked = steps.filter(
+    (step) =>
+      !step.acts &&
+      !step.madeBy &&
+      !postsItsRecord(step) &&
+      !steps.some(({ madeBy: maker }) => maker === step.stepId),
+  );
+  if (!asked.length) return stay;
+  const { rows } = await client.query<{ key: string }>(
+    `SELECT idempotency_key::text AS key FROM platform.semantic_operation_receipts
+      WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND idempotency_key=ANY($4::uuid[])`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      press.principal,
+      asked.map(({ stepId }) => stepRequestKey(press.key, stepId)),
+    ],
+  );
+  const left = asked.filter(
+    (step) =>
+      stepFamily(step) === 'booking' ||
+      rows.some(({ key }) => key === stepRequestKey(press.key, step.stepId)),
+  );
+  let stays: CompiledLinkedStep | undefined;
+  for (const step of left)
+    // STAGE-BILLS-1: what it put on a draft bill goes off again (`draftsOf`).
+    if (!(await suppliedBy(client, press, step)).length) stays ??= step;
+  if (!stays) return stay;
+  return stop(
+    `${labelled(stays.operationId) ?? 'A step'} was done with it, and that has no way back in one press. Nothing was undone. Undo each part by hand.`,
+  );
 }
 
 /** The invoice type a step issues, where it issues one. */
@@ -966,37 +1420,59 @@ export async function keysOfTakeBack(
 ): Promise<{
   readonly stock: readonly { itemId: string; locationId: string }[];
   readonly customers: readonly string[];
-  readonly units: readonly {
-    readonly entityId: string;
-    readonly recordId: string;
+  /** LOST-SAYS-1: the booked ones, whose diaries come before every row. */
+  readonly units: readonly PressedRecord[];
+  /** The invoices, slips, added lines and booked ones it touches: they are
+   * locked with the list's own rows, in the one order of all. */
+  readonly records: readonly PressedRecord[];
+  /** The charges that press drafted: their coverage comes before the diaries. */
+  readonly charges: readonly {
+    readonly compiled: CompiledLinkedStep;
+    readonly reviewed: { readonly targetRecordId: string };
   }[];
+  /** STAGE-BILLS-1: the draft bills its steps put lines on: Issue holds such a
+   * draft before the records it bills, and so does the undo. */
+  readonly drafts: readonly PressedRecord[];
 }> {
-  const units: { entityId: string; recordId: string }[] = [];
   const stock: { itemId: string; locationId: string }[] = [];
   const customers = new Set<string>();
+  const units = new Map<string, PressedRecord>();
+  const records: PressedRecord[] = [];
+  const charges: {
+    compiled: CompiledLinkedStep;
+    reviewed: { targetRecordId: string };
+  }[] = [];
+  const drafts: PressedRecord[] = [];
   for (const { undoes } of steps) {
     if (!undoes) continue;
     const { press, steps: done } = await lastPress(read, undoes, record);
     if (!press) continue;
-    for (const step of done.filter(({ acts }) => acts === 'endLost')) {
-      const { slotId } = bookingOf(
-        catalogOf(read.view).find(
-          ({ operationId }) => operationId === step.operationId,
-        ),
-      )!;
-      const { undo } = lossOperations(read.view, slotId);
-      const unit =
-        undo &&
-        (
-          await lossFacts(
-            read.client,
-            read.view,
-            undo.operationId,
-            record.recordId,
-          )
-        ).loss?.unit;
-      if (unit)
-        units.push({ entityId: unit.entityId, recordId: unit.recordId });
+    const drafted = await draftedBy(read, press, done);
+    drafts.push(...drafted.bills);
+    records.push(...drafted.lines);
+    for (const step of done) {
+      if (step.acts === 'endLost') {
+        const { loss } = await lossFacts(
+          read.client,
+          read.view,
+          step.operationId,
+          record.recordId,
+        );
+        if (loss) units.set(loss.unit.recordId, loss.unit);
+      }
+      if (step.acts === 'billTime') {
+        const above = step.relationId
+          ? (await cellsOf(read, record, [step.relationId]))[step.relationId]
+          : record.recordId;
+        if (above)
+          charges.push({ compiled: step, reviewed: { targetRecordId: above } });
+      }
+      if (step.acts !== 'moveBooked' && step.acts !== 'addLine') continue;
+      const recordId = await madeBy(read, press, step);
+      if (!recordId) continue;
+      const made = { entityId: step.targetEntityId, recordId };
+      records.push(made);
+      if (step.acts === 'moveBooked') units.set(recordId, made);
     }
     for (const step of done.filter(postsItsRecord)) {
       const maker = done.find(({ stepId }) => stepId === step.madeBy);
@@ -1004,6 +1480,7 @@ export async function keysOfTakeBack(
         (maker && (await madeBy(read, press, maker))) ??
         (await madeBy(read, press, step));
       if (!recordId) continue;
+      records.push({ entityId: step.targetEntityId, recordId });
       const item = issuedItem(
         catalogOf(read.view).find(
           ({ operationId }) => operationId === step.operationId,
@@ -1028,7 +1505,16 @@ export async function keysOfTakeBack(
         stock.push({ itemId, locationId: place });
     }
   }
-  return { stock, customers: [...customers].sort(), units };
+  return {
+    stock,
+    customers: [...customers].sort(),
+    units: [...units.values()].sort((a, b) =>
+      a.recordId < b.recordId ? -1 : 1,
+    ),
+    records: [...records, ...units.values()],
+    charges,
+    drafts,
+  };
 }
 
 /**
@@ -1051,7 +1537,13 @@ export async function takeBackPlan(
     return stop(
       'There is nothing to take back: that action was not pressed here.',
     );
-  await refuseOtherSteps(read, press, action.operationId, steps);
+  const pressed = await refuseOtherSteps(
+    read,
+    press,
+    action.operationId,
+    steps,
+  );
+  const stays = await whatStays(read, press, steps, pressed);
   const made = (step: CompiledLinkedStep) => madeBy(read, press, step);
   const invoices: TakeBackPlan['invoices'][number][] = [];
   const slips: (TakeBackPlan['slips'][number] & {
@@ -1247,6 +1739,17 @@ export async function takeBackPlan(
         });
     }
   }
+  // STAGE-BILLS-1: what its steps drafted and nothing issued since.
+  const drafted = await draftsOf(
+    read,
+    press,
+    steps,
+    new Set(invoices.map(({ recordId }) => recordId)),
+    record,
+    company,
+    mayRead,
+  );
+  removes.push(...drafted.removes);
   const identities = slips.flatMap((slip) =>
     slip.identities.map((one) => ({
       tenantId: scope.tenantId,
@@ -1282,6 +1785,8 @@ export async function takeBackPlan(
           recordId: locationId,
         })),
       ),
+      // The list holds them already (`keysOfTakeBack`).
+      'never',
     ),
   );
   // Read before the locks: whoever was faster is seen now.
@@ -1300,15 +1805,232 @@ export async function takeBackPlan(
       slips,
       moves,
       removes,
-      loss,
+      // LOST-SAYS-1: a list that ended no booking has none, and says so.
+      ...(loss ? { loss } : {}),
+      ...(stays.length ? { stays } : {}),
     } as never),
     invoices,
     slips,
     moves,
     removes,
     ...(loss ? { loss } : {}),
+    ...(stays.length ? { stays } : {}),
+    ...(drafted.says.length ? { says: drafted.says } : {}),
     company,
   };
+}
+
+interface PressedStep {
+  readonly stepId: string;
+  readonly operationId: string;
+}
+/** How a step ends that is about another record's own stage. */
+const MOVES = new Set<string | null>([
+  'moved',
+  'alreadyMoved',
+  'notMoved',
+  'stillHeld',
+  'letGo',
+  'goesOn',
+]);
+
+/** STAGE-BILLS-1: the lines of a bill that this step of a press supplied. */
+const suppliedBy = async (
+  client: PoolClient,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  step: CompiledLinkedStep,
+) =>
+  (
+    await client.query<{
+      line_id: string;
+      item_id: string;
+      issued: boolean;
+      released: boolean;
+    }>(
+      `SELECT line_id::text, item_id::text, issued, released
+         FROM platform.open_item_supplied_by_receipt($1,$2,$3)`,
+      [
+        press.principal,
+        step.operationId,
+        stepRequestKey(press.key, step.stepId),
+      ],
+    )
+  ).rows;
+
+/** The bills of a press that are drafts still, and its lines on them, to be
+ * locked. `draftsOf` reads them again under the locks. */
+async function draftedBy(
+  { client, storage, view, scope, under }: PressStepRead,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  steps: readonly CompiledLinkedStep[],
+): Promise<{
+  readonly bills: readonly PressedRecord[];
+  readonly lines: readonly PressedRecord[];
+}> {
+  const open = new Map<string, string[]>();
+  for (const step of steps)
+    if (step.operationKind === 'action' && !step.madeBy)
+      for (const row of await suppliedBy(client, press, step))
+        if (!row.issued && !row.released)
+          open.set(row.item_id, [
+            ...(open.get(row.item_id) ?? []),
+            row.line_id,
+          ]);
+  const bills: PressedRecord[] = [];
+  const lines: PressedRecord[] = [];
+  if (open.size)
+    for (const { item } of invoiceTypesOf(
+      view.projections.operation.payload,
+      '',
+    )) {
+      const { rows } = await under(() =>
+        client.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${fulfillmentTable(entityOf(storage, item.entityId))}
+            WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+              AND archived_at IS NULL`,
+          [scope.tenantId, scope.environmentId, [...open.keys()]],
+        ),
+      );
+      for (const { id } of rows) {
+        bills.push({ entityId: item.entityId, recordId: id });
+        if (item.lines)
+          for (const recordId of open.get(id)!)
+            lines.push({ entityId: item.lines.entityId, recordId });
+      }
+    }
+  return { bills, lines };
+}
+
+/**
+ * STAGE-BILLS-1: the draft lines the steps of a press put on a bill, each with
+ * the ordinary Remove of its type, and the draft itself where nothing else
+ * stands on it. What was issued since is never touched: it is said by number.
+ */
+async function draftsOf(
+  read: PressStepRead,
+  press: Pick<EarlierPress, 'key' | 'principal'>,
+  steps: readonly CompiledLinkedStep[],
+  voided: ReadonlySet<string>,
+  record: { readonly entityId: string; readonly recordId: string },
+  company: string,
+  mayRead: MayRead,
+): Promise<{
+  readonly removes: readonly TakeBackPlan['removes'][number][];
+  readonly says: readonly string[];
+}> {
+  const { client, storage, view, under } = read;
+  const catalog = catalogOf(view);
+  const types = invoiceTypesOf(view.projections.operation.payload, '');
+  const made = new Map<string, Set<string>>();
+  let bills = false;
+  for (const step of steps) {
+    if (step.operationKind !== 'action' || step.madeBy) continue;
+    const rows = await suppliedBy(client, press, step);
+    bills ||= rows.length > 0;
+    for (const row of rows) {
+      if (row.released || voided.has(row.item_id)) continue;
+      const of = made.get(row.item_id) ?? new Set<string>();
+      of.add(row.line_id);
+      made.set(row.item_id, of);
+    }
+  }
+  const removes: TakeBackPlan['removes'][number][] = [];
+  const says: string[] = [];
+  const remove = async (entityId: string, recordId: string) => {
+    const archive = catalog.find(
+      ({ lifecycle, effect }) =>
+        lifecycle === 'active' &&
+        effect.kind === 'archiveRecordEffect' &&
+        effect.entity.targetId === entityId,
+    );
+    const expectedRevision = await revisionOf(
+      read,
+      { entityId, recordId },
+      'asItIs',
+    );
+    if (!archive || !expectedRevision)
+      return stop(
+        'What it drafted cannot be taken off its bill here. Remove it from the draft by hand first.',
+      );
+    removes.push({
+      operationId: archive.operationId,
+      entityId,
+      recordId,
+      expectedRevision,
+    });
+  };
+  for (const [recordId, lines] of [...made].sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  ))
+    for (const { item } of types) {
+      if (!item.lines) continue;
+      const entity = (id: string) =>
+        storage.entities.find(({ entityId }) => entityId === id)!;
+      const column = (of: string, id: string) =>
+        identifier(
+          entity(of).columns.find((c) => c.canonicalFieldId === id)
+            ?.physicalName ??
+            entity(of).derivedStateFields.find((d) => d.fieldId === id)
+              ?.physicalName ??
+            storage.relations.find((r) => r.relationId === id)!.relationColumn
+              .physicalName,
+        );
+      const { rows } = await under(() =>
+        client.query<{ id: string; draft: boolean; number: string | null }>(
+          `SELECT l.record_id::text AS id, h.${column(item.entityId, item.stateFieldId)}::text = $2 AS draft,
+                  h.${column(item.entityId, item.numberFieldId)}::text AS number
+             FROM ${fulfillmentTable(entity(item.entityId))} h
+             JOIN ${fulfillmentTable(entity(item.lines!.entityId))} l
+               ON (l.tenant_id, l.environment_id, l.${column(item.lines!.entityId, item.lines!.relationId)})
+                = (h.tenant_id, h.environment_id, h.record_id)
+            WHERE h.tenant_id=$3 AND h.environment_id=$4 AND h.record_id=$1
+              AND h.archived_at IS NULL AND l.archived_at IS NULL
+            ORDER BY l.record_id`,
+          [
+            recordId,
+            item.states.draft,
+            read.scope.tenantId,
+            read.scope.environmentId,
+          ],
+        ),
+      );
+      if (!rows.length) continue;
+      if (!rows[0]!.draft) {
+        // Void since, or credited in full: nothing of it stands, whether or
+        // not it may be billed again, so nothing is in the way.
+        // Asked of the lines themselves: a step may bill a linked record.
+        const { stands } = await under(() =>
+          whatStandsOf({ client, storage, view }, [...lines]),
+        );
+        if ([...lines].some(stands))
+          await stopNamed(
+            `What it billed was issued since, on ${rows[0]!.number ?? 'a bill'}. Void that bill first, or credit it, then take this back.`,
+            new Set([item.entityId]),
+            company,
+            mayRead,
+          );
+        continue;
+      }
+      const mine = rows.filter(({ id }) => lines.has(id));
+      if (!mine.length) continue;
+      for (const { id } of mine) await remove(item.lines.entityId, id);
+      const whole = mine.length === rows.length;
+      if (whole) await remove(item.entityId, recordId);
+      says.push(
+        whole
+          ? 'The draft bill it made is removed. Nothing was issued, and all of it can be billed again.'
+          : `${mine.length === 1 ? 'The line it put' : `The ${String(mine.length)} lines it put`} on a draft bill ${mine.length === 1 ? 'is' : 'are'} taken off. The other lines of that draft stay, and it can be issued once its button is pressed again.`,
+      );
+    }
+  // Drafted anew by a button, corrected or moved since: never left in silence.
+  if (bills) {
+    const gone = new Set([...made.values()].flatMap((lines) => [...lines]));
+    if ((await draftLinesOf(read, record)).some(({ line }) => !gone.has(line)))
+      says.push(
+        'Something of this record stays on a draft bill: it was put there by another press. Look at that draft, and remove it there if it is not to be billed.',
+      );
+  }
+  return { removes, says };
 }
 
 /** The steps of today are those of the press: whatever else it did, by a step
@@ -1319,20 +2041,22 @@ async function refuseOtherSteps(
     readonly key: string;
     readonly principal: string;
     readonly release: string;
+    readonly document: string;
   },
   operationId: string,
   steps: readonly CompiledLinkedStep[],
-): Promise<void> {
-  if (press.release === view.release.releaseId) return;
+): Promise<readonly PressedStep[]> {
+  if (press.release === view.release.releaseId) return steps;
   // The list as it was, from the release the action was pressed in, and which
   // of its steps left a receipt.
   const { rows } = await client.query<{
-    steps: readonly Pick<CompiledLinkedStep, 'stepId' | 'operationId'>[] | null;
+    steps: readonly PressedStep[] | null;
   }>('SELECT north_star_internal.pressed_steps($1,$2) AS steps', [
     press.release,
     operationId,
   ]);
   const pressed = rows[0]?.steps;
+  const endsBooking = steps.some(({ acts }) => acts === 'endLost');
   const known = new Set(
     steps.map((step) => `${step.operationId} ${step.stepId}`),
   );
@@ -1351,10 +2075,28 @@ async function refuseOtherSteps(
       others.map((step) => stepRequestKey(press.key, step.stepId)),
     ],
   );
-  if (!pressed || ran.length)
-    stop(
+  // LOST-SAYS-1: a hand-over or a move of another record leaves no receipt of
+  // its own: the press's own change document says that it was done.
+  const ended = await storedSteps(
+    client,
+    scope,
+    press.document,
+    others.map(({ stepId }) => stepId),
+  );
+  if (
+    !pressed ||
+    ran.length ||
+    [...ended.values()].some(
+      ({ outcome }) =>
+        outcome !== 'started' &&
+        // A loss cannot be taken back by hand: `whatStays` names the record.
+        !(endsBooking && MOVES.has(outcome)),
+    )
+  )
+    return stop(
       'The steps of that action were changed in Customize since it was pressed, so it cannot be taken back in one press. Undo each part by hand.',
     );
+  return pressed;
 }
 
 /** The button that drafts the return of a slip that `take` made. */

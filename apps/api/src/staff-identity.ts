@@ -7,6 +7,7 @@ import {
   openName,
   roleSentence,
   sealName,
+  type SelfGiven,
   vouchedName,
 } from './staff-names.js';
 import {
@@ -782,6 +783,21 @@ export class StaffIdentity {
             ],
           )
         ).rows,
+    );
+  }
+  /** SOLE-GIVER-1: the roles people gave themselves, for who may give roles. */
+  async selfGiven(identity: string) {
+    return this.scoped(
+      async (c) =>
+        (
+          await c.query<{
+            answer: { offered: boolean; given: readonly SelfGiven[] };
+          }>('SELECT platform.staff_self_given($1,$2,$3) AS answer', [
+            this.realm.tenantId,
+            this.realm.environmentId,
+            digest(identity),
+          ])
+        ).rows[0]!.answer,
     );
   }
   async review(input: Record<string, unknown>, identity: string) {

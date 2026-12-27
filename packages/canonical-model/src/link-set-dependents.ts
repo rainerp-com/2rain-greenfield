@@ -144,6 +144,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'read once when goods are taken and kept with the taking; a later change counts for the next one (SHOP-RESULT-2, 0330 stock_marks_fixed)',
   },
+  'ledgerDimensions[].personLink': {
+    class: 'emit',
+    reason:
+      'read at every question: who is moved to another shop reads that one from the next press on (ONE-SHOP-ROLE-1, ledger_own_result)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:
@@ -252,6 +257,21 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason:
       'read when the button is pressed: which records name this one now (MANY-MAKERS-1)',
+  },
+  // LINES-MOVE-1: the line tables whose lines go, and what is asked of a link.
+  'documentGenerations[].target.linesRelationId': {
+    class: 'never',
+    reason: 'the line structure a move takes from and gives to (line-move.ts)',
+  },
+  'documentGenerations[].target.along[].relationId': {
+    class: 'never',
+    reason:
+      'the line structure that goes along with a moved line (line-move.ts)',
+  },
+  'documentGenerations[].target.along[].byRelationId': {
+    class: 'emit',
+    reason:
+      'read when the button is pressed: which lines belong to a moved one (lines-moved.ts)',
   },
   'operations[].generationTarget.lines.relation': {
     class: 'never',
@@ -365,6 +385,25 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'formulaRules[].predicate.right.relationIds[]': {
     class: 'emit',
     reason: 'checked against the new target at run time (S1 linkSetBindings)',
+  },
+  // FACTS-OF-DATES-1: whether the link is filled in, and the rule's words
+  // beside it; asked again of the new target by the same evaluation.
+  'formulaRules[].predicate.operand.relationId': {
+    class: 'emit',
+    reason: 'checked against the new link at run time (linkSetBindings)',
+  },
+  'formulaRules[].fieldAnchors[]': {
+    class: 'emit',
+    reason: 'where the rule speaks; nothing is stored',
+  },
+  'documentGenerations[].gateWhen.facts[].link': {
+    class: 'emit',
+    reason: 'read when the button is shown and again when it is pressed',
+  },
+  'logicBlocks[].uses[].inputs[].fieldId': {
+    class: 'emit',
+    reason:
+      'a company rule reads it at the press; a calculation on saving names no link',
   },
   // Values copied at create; not recomputed (disclosed, note §3.5).
   'lineFills[].sourceLink': {
@@ -532,6 +571,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'what work starts together with is read live each time a work plan is worked out; nothing is stored',
   },
+  'surfaces[].calendarResourceRows.body.sources[].also[].relationId': {
+    class: 'emit',
+    reason:
+      'what work needs beside its first machine or person is read live each time a work plan is worked out; nothing is stored',
+  },
   'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
     class: 'emit',
     reason: 'picker eligibility, read live',
@@ -649,6 +693,10 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
 
 /** The declaration itself; never a dependent. */
 const DECLARATION_PATH = 'relations[].relationId';
+/** FACTS-OF-DATES-1: a condition reads its links the same at every depth, so
+ * `all`, `any` and `not` name no path of their own. */
+const NESTED_CONDITION =
+  /^(formulaRules\[\]\.predicate)(?:\.terms\[\]|\.term)+/u;
 
 export interface LinkReference {
   readonly path: string;
@@ -685,7 +733,8 @@ export function collectLinkReferencePaths(
   const found = new Set<string>();
   const walk = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
-      if (value === relationId && path !== DECLARATION_PATH) found.add(path);
+      if (value === relationId && path !== DECLARATION_PATH)
+        found.add(path.replace(NESTED_CONDITION, '$1'));
       return;
     }
     if (Array.isArray(value)) {
@@ -701,6 +750,39 @@ export function collectLinkReferencePaths(
   };
   walk(definition, '');
   return [...found].sort();
+}
+
+export type LinkReferencePaths = (relationId: string) => readonly string[];
+
+/**
+ * `collectLinkReferencePaths` for every link of a design in one walk, for a
+ * caller that asks about many. It holds for the design as it is now: a caller
+ * that goes on changing the design asks again.
+ */
+export function linkReferencePaths(definition: unknown): LinkReferencePaths {
+  const shape = definition as DefinitionShape | null;
+  const found = new Map(
+    (shape?.relations ?? []).map((one) => [
+      String(one.relationId),
+      new Set<string>(),
+    ]),
+  );
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === 'string') {
+      if (path !== DECLARATION_PATH) found.get(value)?.add(path);
+    } else if (Array.isArray(value))
+      for (const item of value) walk(item, `${path}[]`);
+    else if (value !== null && typeof value === 'object')
+      for (const [key, item] of Object.entries(value))
+        walk(item, path ? `${path}.${key}` : key);
+  };
+  walk(definition, '');
+  return (relationId) => {
+    const paths = found.get(relationId);
+    return paths
+      ? [...paths].sort()
+      : collectLinkReferencePaths(definition, relationId);
+  };
 }
 
 const RANK: Readonly<Record<LinkSetDecision, number>> = {
@@ -721,15 +803,15 @@ export function classifyLinkDependents(
   registry: Readonly<
     Record<string, LinkDependentRule>
   > = LINK_DEPENDENT_REGISTRY,
+  pathsOf: LinkReferencePaths = (id) =>
+    collectLinkReferencePaths(definition, id),
 ): LinkSetClassification {
-  const references = collectLinkReferencePaths(definition, relationId).map(
-    (path): LinkReference => ({
-      path,
-      class: Object.hasOwn(registry, path)
-        ? registry[path]!.class
-        : 'unclassified',
-    }),
-  );
+  const references = pathsOf(relationId).map((path): LinkReference => ({
+    path,
+    class: Object.hasOwn(registry, path)
+      ? registry[path]!.class
+      : 'unclassified',
+  }));
   let decision: LinkSetDecision = 'emit';
   for (const reference of references)
     if (RANK[reference.class] > RANK[decision]) decision = reference.class;

@@ -1,3 +1,4 @@
+import { hasStageMeaning } from '../../../packages/canonical-model/src/bill-stages.js';
 import {
   BILLED_STANDS,
   type RestAsked,
@@ -110,6 +111,30 @@ export function billStopSentences(
   ];
 }
 
+/** LINES-FOLLOW-1: the lines no bill takes, and what they wait for. */
+export const chooseItems = (lines: readonly string[]): string =>
+  `${lines.join(' and ')}: choose ${lines.length === 1 ? 'its item' : 'their items'} first, no bill takes ${lines.length === 1 ? 'it' : 'them'} before.`;
+
+/** A stage marked as a success, or one that no action leads on from. */
+const isEnd = (
+  view: RequestRuntimeView,
+  entityId: string,
+  state: string,
+): boolean =>
+  hasStageMeaning(
+    (view.projections.surface.payload as { readonly surfaces?: unknown })
+      .surfaces,
+    state,
+    'success',
+  ) ||
+  !parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    ({ lifecycle, effect }) =>
+      lifecycle === 'active' &&
+      effect.kind === 'transitionStateEffect' &&
+      effect.entity.targetId === entityId &&
+      effect.fromStateId === state,
+  );
+
 /**
  * Before a person confirms a move: everything it makes impossible to bill.
  * What no button has billed yet, when the move ends their billing for good;
@@ -144,6 +169,23 @@ export async function moveBillStopWarning(
   const buttons = billButtonsOf(view, entityId);
   for (const button of buttons) {
     const here = billStop(view, button, from);
+    // STAGE-BILLS-1: finished, with a line that still waits: it is billed later
+    // by this button, and by nobody who does not know of it.
+    if (
+      !here?.deadEnd &&
+      !billStop(view, button, to)?.deadEnd &&
+      button.rules?.marks?.waits &&
+      unbilled &&
+      recordId &&
+      company &&
+      isEnd(view, entityId, to)
+    ) {
+      const left = await unbilled.lines(view, company, button, recordId);
+      if (left.status === 'open' && left.waits)
+        said.push(
+          `${left.waits.join(' ')} Press “${button.label}” then.${left.unchosen ? ` ${chooseItems(left.unchosen)}` : ''}`,
+        );
+    }
     if (here?.deadEnd || !billStop(view, button, to)?.deadEnd) continue;
     const target = button.target as {
       readonly lines?: { readonly kind?: string };
@@ -157,7 +199,8 @@ export async function moveBillStopWarning(
     const name = `“${button.label}”`;
     const limit = issueStagesOf(button);
     said.push(
-      `${open.status === 'open' ? `Not billed yet: ${open.amount} before tax. ` : ''}` +
+      `${open.status === 'open' && open.amount !== null ? `Not billed yet: ${open.amount} before tax. ` : ''}` +
+        `${open.status === 'open' && open.unchosen ? `${chooseItems(open.unchosen)} ` : ''}` +
         `After this ${name} bills nothing more for this record${time ? ', time clocked on it included' : ''}. ` +
         (here
           ? ''

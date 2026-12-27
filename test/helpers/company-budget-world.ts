@@ -102,7 +102,7 @@ async function worldOf(f: Fixture, client: PoolClient) {
     [f.scope],
   );
   const account: Record<string, string> = {};
-  for (const [code, kind] of ACCOUNTS) {
+  const addAccount = async (code: string, kind: string) => {
     account[code] = randomUUID();
     await client.query(
       'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
@@ -114,7 +114,8 @@ async function worldOf(f: Fixture, client: PoolClient) {
         `${kind} ${code}`,
       ],
     );
-  }
+  };
+  for (const [code, kind] of ACCOUNTS) await addAccount(code, kind);
   const budgetOf = async (
     parts: {
       readonly account?: string;
@@ -149,6 +150,10 @@ async function worldOf(f: Fixture, client: PoolClient) {
     client,
     principals,
     readsBooks,
+    /** One more account of the company, by its code and its kind. */
+    addAccount,
+    account,
+    released,
     /** Whole cents, on a day. */
     post: (day: string, lines: readonly Line[]) =>
       client.query(

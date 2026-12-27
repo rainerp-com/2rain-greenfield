@@ -47,7 +47,10 @@ export function applyFollower(
     if (known < 0) return fail('No record follows by this button.');
     followers.splice(known, 1);
   } else {
-    if ((patch.dateFrom === undefined) !== (patch.dateTo === undefined))
+    if (
+      (patch.dateFrom === undefined && patch.stopOf === undefined) !==
+      (patch.dateTo === undefined)
+    )
       return fail(
         'Choose both dates: the one that is given, and the one that follows it.',
       );
@@ -60,8 +63,14 @@ export function applyFollower(
     );
     const follower: RecordFollower = {
       operationId: patch.madeBy,
-      ...(patch.dateFrom && patch.dateTo
-        ? { date: { from: patch.dateFrom, to: patch.dateTo } }
+      ...(patch.dateTo
+        ? {
+            date: {
+              ...(patch.dateFrom ? { from: patch.dateFrom } : {}),
+              to: patch.dateTo,
+              ...(patch.stopOf ? { stopOf: patch.stopOf } : {}),
+            },
+          }
         : {}),
       ...(patch.stages?.length ? { stateIds: [...patch.stages] } : {}),
       ...(patch.above && patch.aboveStages

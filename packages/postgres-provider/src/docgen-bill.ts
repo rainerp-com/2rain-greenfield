@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
+import { requireAmountAsApproved } from './approved-amount.js';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { chooseItemFirst, linesWithoutItem } from './line-item-later.js';
 import {
   billDeclarationDigest,
   billFenceKeys,
@@ -36,6 +38,20 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
+import {
+  billedBeforeTotal,
+  followingDeposit,
+  holdDraftsOf,
+  lockCovers,
+  standingOf,
+  needsNoItem,
+} from './bill-rules-read.js';
+import {
+  BILL_RULE_WORDS,
+  differenceOwed,
+  differenceText,
+  withPercent,
+} from '../../canonical-model/src/bill-rules.js';
 import { DueTermsRefusal } from './due-terms.js';
 import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
@@ -58,6 +74,7 @@ import {
   nextShare,
   shareMoney,
   percentText,
+  percentUnits,
   sameShare,
   shareDescription,
   shareRefusal,
@@ -93,7 +110,11 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { recordsAbove } from './record-above.js';
-import { actionLineOwner, listCharges } from './record-writer-transaction.js';
+import {
+  actionLineOwner,
+  inActionList,
+  listCharges,
+} from './record-writer-transaction.js';
 import { letGoLines } from './let-go.js';
 import { mergedInto } from './record-merge-state.js';
 import {
@@ -332,8 +353,9 @@ function billKey(
   sourceId: string,
   lineId: string,
   slipLineId?: string,
-  /** The bill line of a share. */
+  /** The bill line of a share, or of a difference. */
   share?: string,
+  kind: 'share' | 'difference' = 'share',
 ): string {
   if (slipLineId !== undefined)
     return `${billKeyPrefix(decl, bill, sourceId)}${JSON.stringify(lineId)},${JSON.stringify(slipLineId)}]`;
@@ -345,7 +367,7 @@ function billKey(
     lineId,
     // A share is told apart by its own bill line, last: readers take the
     // record from the part before the line.
-    ...(share !== undefined ? [`share:${share}`] : []),
+    ...(share !== undefined ? [`${kind}:${share}`] : []),
   ]);
 }
 
@@ -399,6 +421,8 @@ interface SuppliedRow extends StoredShare {
     entityId: string;
     recordId: string;
     revision: number;
+    /** STAGE-BILLS-1: it bills what a cost came in higher, not the line. */
+    difference?: { cents: string };
   }[];
   readonly header_fence: readonly SuppliedHeaderCell[];
   readonly hold: SuppliedHold | null;
@@ -505,6 +529,16 @@ export async function executeBill(
       .find((e) => e.entityId === item.lines!.entityId)
       ?.columns.find((c) => c.canonicalFieldId === describeFieldId)
       ?.fieldContract.bounds.maximumLength ?? 80;
+  const wordsLength =
+    (bill.lines.kind === 'relation' &&
+      storage.entities
+        .find((e) => e.entityId === item.lines!.entityId)
+        ?.columns.find(
+          (c) =>
+            c.canonicalFieldId ===
+            (bill.lines as DocumentGenerationRelationLines).words?.toFieldId,
+        )?.fieldContract.bounds.maximumLength) ||
+    80;
   // INVOICE-WORDS-1: a line of what was taken is described by its slip.
   const lineSays =
     bill.lines.kind === 'relation' ? bill.lines.words : undefined;
@@ -602,7 +636,24 @@ export async function executeBill(
       : bill.lines.priceFieldId;
   const sourceRules = pricingBehind(sourceLineRules, billedFieldId);
   const sourceRuleFields = [...new Set(sourceRules.flatMap(pricingFieldIds))];
+  // STAGE-BILLS-1: what the owner says of these lines.
+  const { rules } = generation;
   const lineCells: readonly (readonly [string, string])[] = [
+    ...(rules?.marks
+      ? [['mark', column(lineEntity, rules.marks.fieldId)] as const]
+      : []),
+    ...(rules?.difference
+      ? [
+          [
+            'expected',
+            column(lineEntity, rules.difference.expectedFieldId),
+          ] as const,
+          [
+            'actual',
+            column(lineEntity, rules.difference.actualFieldId),
+          ] as const,
+        ]
+      : []),
     ...sourceRuleFields.map(
       (id, k) => [`rule${String(k)}`, column(lineEntity, id)] as const,
     ),
@@ -725,6 +776,9 @@ export async function executeBill(
         }))
       )
         throw unbound();
+      // STAGE-BILLS-1: before it, one at a time for a record whose agreed total
+      // stands for all of it, whichever button or list bills it.
+      await lockCovers(client, r.view, scope, source.entityId, sourceId);
       // 1. The generation key: no row lock is taken before it (B4).
       await client.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen.bill:' || $1, 0))",
@@ -778,7 +832,23 @@ export async function executeBill(
             ORDER BY ${lineNumber ? `${identifier(lineNumber)}, ` : ''}record_id`,
           [...scope, sourceId],
         );
-        return { header: header.rows[0], lines: lines.rows };
+        return {
+          header: header.rows[0],
+          lines: lines.rows,
+          // LINES-FOLLOW-1: written in words, their item not chosen yet.
+          unchosen: new Map(
+            (
+              await linesWithoutItem(
+                client,
+                storage,
+                r.view.projections.operation.payload,
+                lineEntity.entityId,
+                company,
+                sourceId,
+              )
+            ).map((line) => [line.id, line]),
+          ),
+        };
       });
       const head = read.header;
       if (!head || Number(head.revision) !== expectedRevision) refused(STALE);
@@ -813,6 +883,16 @@ export async function executeBill(
             [recordName, ...read.lines.map(shownName)],
           ),
         );
+      /** STAGE-BILLS-1: nothing went wrong, and there is nothing to bill. */
+      const nothingToBill = (...sentences: readonly PressSentence[]): never => {
+        const said = sayFor(sentences, readable).map(({ text }) => text);
+        throw Object.assign(
+          new Error(
+            oneSentenceEach(said, [recordName, ...read.lines.map(shownName)]),
+          ),
+          { code: 'SEMANTIC_OPERATION_INPUT_INVALID', nothingLeft: said },
+        );
+      };
       const nameOf = (line: (typeof read.lines)[number]) =>
         `${shownName(line)} on ${recordName}`;
       const cannotBill = (line: (typeof read.lines)[number], why: string) =>
@@ -835,7 +915,7 @@ export async function executeBill(
         read.lines.map((line) => line.record_id),
       );
       // The supplied rows of this source (A7, W2c): live and released.
-      const supplied = (
+      const everyRow = (
         await client.query<SuppliedRow>(
           `SELECT line_id::text, item_id::text, line_revision::text, supply_key, counterparty_id::text, currency,
                   sources, header_fence, hold, declaration_digest, issued, released,
@@ -851,13 +931,16 @@ export async function executeBill(
           ],
         )
       ).rows.filter((row) => !row.released);
+      // STAGE-BILLS-1: a difference is billed beside its line, never as it.
+      const differences = everyRow.filter((row) => row.sources[0]?.difference);
+      const supplied = everyRow.filter((row) => !row.sources[0]?.difference);
       const states = await suppliedLineStates(
         client,
         storage,
         issue,
         tenantScope,
-        supplied.filter((row) => !row.issued).map((row) => row.line_id),
-        suppliedClaims(r.view, supplied),
+        everyRow.filter((row) => !row.issued).map((row) => row.line_id),
+        suppliedClaims(r.view, everyRow),
       );
       const elsewhere = taken
         ? await draftedElsewhere(
@@ -882,7 +965,7 @@ export async function executeBill(
             r.view,
             company,
             read.lines.map((line) => line.record_id),
-            supplied.map((row) => row.line_id),
+            everyRow.map((row) => row.line_id),
           );
       const heldElsewhere = new Map(
         onOtherTypes.flatMap((one) =>
@@ -915,7 +998,7 @@ export async function executeBill(
           (found.rows[0] ? 'a draft bill' : 'another bill')
         );
       };
-      const mine = new Set(supplied.map((row) => row.line_id));
+      const mine = new Set(everyRow.map((row) => row.line_id));
       const others = new Map<string, string | undefined>();
       /** Another live bill of this whole source line, if there is one. */
       const otherBill = async (lineId: string) => {
@@ -1118,6 +1201,7 @@ export async function executeBill(
               { entityId: source.entityId, recordId: sourceId },
               { state, name: recordName },
               share ? 'agreed' : bill.lines.relationId,
+              !!rules?.marks,
             ),
           );
       // A button that names no stages bills nothing on a cancelled record, and
@@ -1248,6 +1332,30 @@ export async function executeBill(
       };
       if (typed && [...typed.keys()].some((id) => !liveLines.has(id)))
         refused(STALE);
+      const notes: PressSentence[] = [];
+      const refusals: PressSentence[] = [];
+      // STAGE-BILLS-1: a deposit of the record that follows its lines.
+      const followed =
+        share && rules?.deposit
+          ? await withModuleRuntimeRole(client, () =>
+              followingDeposit(
+                { client, storage, view: r.view, company },
+                { entityId: source.entityId, recordId: sourceId },
+                generation,
+                bill,
+                ownDrafts,
+                'code' in bill.currency
+                  ? bill.currency.code
+                  : blank(head.cells.currency),
+              ),
+            )
+          : undefined;
+      const stageUpTo =
+        share && !typed
+          ? percentUnits(
+              rules?.upTo?.find(({ stateId }) => stateId === state)?.percent,
+            )
+          : null;
       if (share)
         for (const line of read.lines) {
           const agreedMinor = cents(line.cells.amount ?? null);
@@ -1258,8 +1366,17 @@ export async function executeBill(
                 !row.issued && row.sources[0]?.recordId === line.record_id,
             ),
           );
+          // Pressed with no percent, as an action does: up to what the owner
+          // said, and never less than is billed already.
+          const byStage =
+            stageUpTo !== null
+              ? stageUpTo > billed.percent
+                ? stageUpTo
+                : billed.percent
+              : undefined;
           const upTo =
             typed?.get(line.record_id) ??
+            byStage ??
             (drafted.percent || drafted.minor
               ? billed.percent + drafted.percent
               : undefined);
@@ -1269,7 +1386,9 @@ export async function executeBill(
           }
           // A blank, zero, negative or broken amount is told as ever, below.
           if (agreedMinor == null || agreedMinor <= 0n) continue;
-          const depositMinor = cents(line.cells.deposit ?? null);
+          const depositMinor = rules?.deposit
+            ? (followed?.parts.get(line.record_id) ?? null)
+            : cents(line.cells.deposit ?? null);
           shares.set(
             line.record_id,
             depositMinor === undefined
@@ -1277,7 +1396,70 @@ export async function executeBill(
               : nextShare({ agreedMinor, upTo, depositMinor }, billed),
           );
         }
+      if (followed) {
+        const said = followed.otherCurrency
+          ? BILL_RULE_WORDS.depositCurrency(recordName, followed.otherCurrency)
+          : followed.left > 0n
+            ? BILL_RULE_WORDS.depositLeft(recordName, shareMoney(followed.left))
+            : followed.left < 0n
+              ? BILL_RULE_WORDS.depositOver(
+                  recordName,
+                  shareMoney(-followed.left),
+                )
+              : null;
+        if (said)
+          notes.push(ofLine(said, 'The deposit of this record needs a look.'));
+      }
       const withdraw: string[] = [];
+      // STAGE-BILLS-1: the lines the owner's rules leave out of this bill, why.
+      const ruleScope = { client, storage, view: r.view, company };
+      const thisRecord = { entityId: source.entityId, recordId: sourceId };
+      const marksNow = rules?.marks
+        ? await withModuleRuntimeRole(client, () =>
+            standingOf(ruleScope, thisRecord),
+          )
+        : null;
+      const total = marksNow?.totals[0];
+      for (const id of [...read.unchosen.keys()])
+        if (needsNoItem(marksNow?.lines.get(id))) read.unchosen.delete(id);
+      const leftOut = new Map<string, PressSentence>();
+      for (const line of marksNow ? read.lines : []) {
+        const is = marksNow!.lines.get(line.record_id);
+        if (!is) continue;
+        const amount = cents(is.amount);
+        const code =
+          'code' in bill.currency
+            ? bill.currency.code
+            : blank(head.cells.currency);
+        const why =
+          is.mark === 'never'
+            ? BILL_RULE_WORDS.never(nameOf(line))
+            : is.covered
+              ? BILL_RULE_WORDS.covered(nameOf(line), total!.name)
+              : is.waits !== null
+                ? BILL_RULE_WORDS.waits(
+                    nameOf(line),
+                    amount && code ? `${code} ${centsText(amount)}` : null,
+                    is.waits,
+                  )
+                : null;
+        if (why !== null)
+          leftOut.set(
+            line.record_id,
+            ofLine(why, 'A line of this record is not billed now.'),
+          );
+        else if (is.neverBooked)
+          notes.push(
+            ofLine(
+              BILL_RULE_WORDS.neverBooked(nameOf(line)),
+              'A line of this record was to wait, and there is nothing to wait for.',
+            ),
+          );
+      }
+      const sayLeftOut = (lineId: string) => {
+        const why = leftOut.get(lineId);
+        if (why && !notes.includes(why)) notes.push(why);
+      };
       /**
        * PRICED-SUPPLY-1: draft rows to replace, by source line. `kept`: issue
        * refuses the row as it stands, so it can wait on its draft while its
@@ -1298,8 +1480,6 @@ export async function executeBill(
           quantity: string | null;
         }
       >();
-      const notes: PressSentence[] = [];
-      const refusals: PressSentence[] = [];
       // CREDIT-FREES-1: the deposit of a share that was credited and is billed
       // again is proposed a second time; whether it was used is said.
       const again = [...shares].flatMap(([lineId, next]) =>
@@ -1439,8 +1619,13 @@ export async function executeBill(
               edited.add(lineId);
             continue;
           }
-          // A3: an issued row is compared on the line revision only.
-          if (line && String(row.sources[0]?.revision) !== line.revision)
+          // A3: an issued row is compared on the line revision only. What it
+          // cost is written on it afterwards, and answered below.
+          if (
+            line &&
+            String(row.sources[0]?.revision) !== line.revision &&
+            blank(line.cells.actual) === null
+          )
             notes.push(
               ofLine(
                 free
@@ -1463,6 +1648,18 @@ export async function executeBill(
           notes.push(
             ofRecord(
               `Removed a line of ${recordName} from its open invoice.`,
+              'Removed a line of this record from its open invoice.',
+            ),
+          );
+          continue;
+        }
+        if (leftOut.has(lineId)) {
+          withdraw.push(row.line_id);
+          covered.add(unitId);
+          sayLeftOut(lineId);
+          notes.push(
+            ofLine(
+              `Removed ${nameOf(line)} from its open invoice.`,
               'Removed a line of this record from its open invoice.',
             ),
           );
@@ -1585,6 +1782,7 @@ export async function executeBill(
         readonly earned: string | undefined;
         readonly taken?: TakenUnit | undefined;
         readonly share?: NextShare | undefined;
+        readonly more?: bigint | undefined;
       })[] = [];
       let skipped = 0;
       let wordless = 0;
@@ -1592,6 +1790,8 @@ export async function executeBill(
       const pending: {
         line: (typeof read.lines)[number];
         unit?: TakenUnit;
+        /** STAGE-BILLS-1: the difference of this line, in cents, not the line. */
+        more?: bigint;
       }[] = [];
       if (!taken)
         for (const line of read.lines) {
@@ -1606,7 +1806,9 @@ export async function executeBill(
                 [...told, ...other.reads],
               ),
             );
-          else if (!covered.has(line.record_id)) pending.push({ line });
+          else if (covered.has(line.record_id)) continue;
+          else if (leftOut.has(line.record_id)) sayLeftOut(line.record_id);
+          else if (!read.unchosen.has(line.record_id)) pending.push({ line });
         }
       else {
         for (const unit of takenUnits) {
@@ -1619,6 +1821,10 @@ export async function executeBill(
               unitId: unit.id,
               words: `${unit.slipName} took ${plainDecimal(unit.out)} ${unit.unit} for a line that was since removed or now names something else; it was not billed`,
             });
+            continue;
+          }
+          if (leftOut.has(line.record_id)) {
+            sayLeftOut(line.record_id);
             continue;
           }
           const other = await otherBill(line.record_id);
@@ -1649,17 +1855,158 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
+      // LINES-FOLLOW-1: on no bill until a person chose its item.
+      for (const line of read.unchosen.values())
+        notes.push(
+          ofLine(
+            chooseItemFirst(line),
+            'A line of this record has no item yet, so it is not billed.',
+          ),
+        );
+      /**
+       * STAGE-BILLS-1: what a cost came in higher is billed as a line of its
+       * own, once: what it comes to over all bills, less what issued ones
+       * charge for it. The line itself never changes.
+       */
+      const { difference } = rules ?? {};
+      if (difference) {
+        const draftedNow = new Map<string, (typeof differences)[number]>();
+        const done = new Map<string, bigint>();
+        for (const row of differences) {
+          const lineId = row.sources[0]!.recordId;
+          if (row.issued)
+            done.set(
+              lineId,
+              (done.get(lineId) ?? 0n) +
+                BigInt(row.sources[0]!.difference!.cents),
+            );
+          else if (draftedNow.has(lineId)) withdraw.push(row.line_id);
+          else draftedNow.set(lineId, row);
+        }
+        for (const line of read.lines) {
+          const row = draftedNow.get(line.record_id);
+          const price = cents(line.cells.amount ?? null);
+          const expected = cents(line.cells.expected ?? null);
+          const actual = cents(line.cells.actual ?? null);
+          // Only where the line is billed at the price of its expected cost:
+          // any other amount was somebody's own, and theirs to look at.
+          const priced =
+            price != null &&
+            expected != null &&
+            price === withPercent(expected, difference.percent);
+          const owed =
+            !held ||
+            !priced ||
+            price <= 0n ||
+            leftOut.has(line.record_id) ||
+            read.unchosen.has(line.record_id)
+              ? null
+              : differenceOwed(expected, actual, difference.percent);
+          if (
+            held &&
+            !priced &&
+            !leftOut.has(line.record_id) &&
+            actual != null &&
+            actual !== expected
+          )
+            notes.push(
+              ofLine(
+                BILL_RULE_WORDS.byHand(nameOf(line)),
+                'A line of this record came in at another cost. Look at it by hand.',
+              ),
+            );
+          const open =
+            owed === null ? 0n : owed - (done.get(line.record_id) ?? 0n);
+          const now = row && states.get(row.line_id);
+          const stands =
+            row !== undefined &&
+            open > 0n &&
+            row.sources[0]!.difference!.cents === String(open) &&
+            String(row.sources[0]!.revision) === line.revision &&
+            now !== undefined &&
+            now.documentDraft &&
+            !now.documentArchived &&
+            !now.archived &&
+            now.revision === Number(row.line_revision) &&
+            sameFence(row.header_fence) &&
+            row.declaration_digest === digest;
+          if (now?.documentDraft && !now.documentArchived)
+            candidates.set(row!.item_id, {
+              counterpartyId: now.counterpartyId,
+              currency: now.currency,
+              company: now.company,
+            });
+          if (row && !stands) withdraw.push(row.line_id);
+          if (open < 0n) {
+            const why = ofLine(
+              BILL_RULE_WORDS.less(
+                nameOf(line),
+                `${currency ?? ''} ${centsText(-open)}`.trim(),
+              ),
+              'A line of this record came in lower than expected.',
+            );
+            notes.push(why);
+          }
+          if (open > 0n && !stands) pending.push({ line, more: open });
+          draftedNow.delete(line.record_id);
+        }
+        // Of a line that is gone.
+        withdraw.push(...[...draftedNow.values()].map((row) => row.line_id));
+      }
+      // STAGE-BILLS-1: the total stands for all of it, so it is never owed
+      // beside work that was billed before it was agreed. The drafts that hold
+      // such work are held first: one that is being issued is waited for.
+      /** Work for nobody, such as on a machine of our own. */
+      let nobody: PressSentence | undefined;
+      if (marksNow && marksNow.totals.length > 1)
+        refusals.push(
+          ofLine(
+            BILL_RULE_WORDS.twoTotals(marksNow.totals.map(({ name }) => name)),
+            'Two lines of this record are both marked as its agreed total.',
+          ),
+        );
+      const totalPending =
+        total && pending.some(({ line }) => line.record_id === total.id);
+      if (totalPending) {
+        await holdDraftsOf(client, ruleScope, thisRecord);
+        const before = await withModuleRuntimeRole(client, () =>
+          billedBeforeTotal(ruleScope, thisRecord),
+        );
+        if (before.length)
+          refusals.push({
+            text: BILL_RULE_WORDS.billedBefore(
+              total.name,
+              [...new Set(before.map(({ number }) => number))].join(' and '),
+            ),
+            plain: BILL_RULE_WORDS.billedBeforePlain,
+            about: toldBill,
+          });
+      }
+      if (
+        total &&
+        cents(marksNow!.lines.get(total.id)?.amount ?? null) === null
+      ) {
+        // Nothing beside it is billed either: what is owed is not known yet.
+        const line = liveLines.get(total.id);
+        const why = BILL_RULE_WORDS.totalEmpty(
+          line ? nameOf(line) : total.name,
+        );
+        notes.push(
+          ofLine(why, 'The agreed total of this record has no amount.'),
+        );
+        pending.splice(0);
+      }
       if (shut) refusals.push(shut);
       else if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
         refusals.push(
-          ofRecord(
+          (nobody = ofRecord(
             `${recordName} has no customer or currency to bill.`,
             'This record has no customer or currency to bill.',
-          ),
+          )),
         );
       else
-        for (const { line, unit } of pending) {
+        for (const { line, unit, more } of pending) {
           // The amount the owner chose to bill: what the line stores or, for a
           // part taken (BILL-TAKEN-1), its price for exactly that quantity.
           // Never the whole line's amount for a part of it.
@@ -1739,7 +2086,16 @@ export async function executeBill(
           const all = unit
             ? takenCents(unit, line.cells.price ?? null)
             : cents(line.cells.amount ?? null);
-          const whole = part ? part.minor : all;
+          const whole = more ?? (part ? part.minor : all);
+          if (more !== undefined && documentAmount?.pricing) {
+            refusals.push(
+              cannotBill(
+                line,
+                'came in higher, and its invoice works out its own amounts, so the difference cannot stand there. Bill it by hand.',
+              ),
+            );
+            continue;
+          }
           if (whole === 'noPrice') {
             refusals.push(cannotBill(line, 'has no price to bill.'));
             continue;
@@ -1782,7 +2138,14 @@ export async function executeBill(
           if (lineSays)
             copied.push({
               fieldId: lineSays.toFieldId,
-              value: said.get(line.record_id) ?? null,
+              value:
+                more === undefined
+                  ? (said.get(line.record_id) ?? null)
+                  : differenceText(
+                      said.get(line.record_id) ?? shownName(line),
+                      wordsLength,
+                      difference?.words,
+                    ),
             });
           if (part && describeFieldId)
             copied.push({
@@ -1903,7 +2266,11 @@ export async function executeBill(
             continue;
           }
           const wordsField = lineSays?.toFieldId;
-          if (wordsField !== undefined && !said.has(line.record_id)) {
+          if (
+            wordsField !== undefined &&
+            more === undefined &&
+            !said.has(line.record_id)
+          ) {
             // A required field of the invoice line is never left blank.
             if (requiredLineFields.has(wordsField)) {
               refusals.push(
@@ -1923,13 +2290,24 @@ export async function executeBill(
             ...(taxCode !== undefined && { taxCode }),
             ...(code && 'kind' in code && { taxKind: code.kind }),
             ...(copied.length && { cells: copied }),
-            replaces: replaced(line, unit),
+            replaces: more === undefined ? replaced(line, unit) : undefined,
             sourceLine: line.record_id,
             sourceRevision: Number(line.revision),
             earned: earned ?? undefined,
             taken: unit,
             share: part,
+            more,
           });
+          if (more !== undefined) {
+            const why = ofLine(
+              BILL_RULE_WORDS.more(
+                nameOf(line),
+                `${currency!} ${centsText(more)}`,
+              ),
+              'A line of this record came in higher than expected; the difference is billed as a line of its own.',
+            );
+            notes.push(why);
+          }
           // Said, never blocked: the bill is still a draft.
           for (const note of unit ? lineTotalSentences(takenWords(line)) : [])
             if (!notes.some((n) => n.text === note))
@@ -2036,16 +2414,18 @@ export async function executeBill(
         );
         for (const line of read.lines)
           if (
+            !read.unchosen.has(line.record_id) &&
             !stocked.has(line.cells.item ?? '') &&
             !out.has(line.record_id) &&
+            !leftOut.has(line.record_id) &&
             (await otherBill(line.record_id)) === undefined
-          )
-            notes.push(
-              ofLine(
-                notFromStockSentence(takenWords(line)),
-                'A line of this record does not come from stock and is not billed by this button.',
-              ),
+          ) {
+            const why = ofLine(
+              notFromStockSentence(takenWords(line)),
+              'A line of this record does not come from stock and is not billed by this button.',
             );
+            notes.push(why);
+          }
         if (lines.length && compared.unnamed)
           notes.push(ofRecord(compared.unnamed, compared.unnamed));
         // Said beside a new draft, never refused: a typed line names no slip.
@@ -2081,6 +2461,8 @@ export async function executeBill(
         );
       if (!lines.length && !withdraw.length) {
         notes.push(...(await editedLines([], [])));
+        if (party === null && refusals.length === 1 && refusals[0] === nobody)
+          nothingToBill(nobody!, ...notes);
         if (refusals.length)
           refuseWith(
             ...refusals.slice(0, -1),
@@ -2088,8 +2470,11 @@ export async function executeBill(
             refusals.at(-1)!,
           );
         // EVERY-LINKED-1: nothing typed is never read as everything.
-        if (share && !typed && !refusals.length)
-          refuseWith(ofRecord(SAY_UP_TO, SAY_UP_TO));
+        if (share && !typed && stageUpTo === null && !refusals.length)
+          throw Object.assign(new Error(SAY_UP_TO), {
+            code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+            nothingLeft: [BILL_RULE_WORDS.noPercent(generation.label)],
+          });
         // N6: every live line is zero or blank.
         if (!taken && skipped && skipped === read.lines.length)
           refuseWith(
@@ -2099,13 +2484,22 @@ export async function executeBill(
             ),
           );
         // What this press would have noted is lost with it: say it here.
-        refuseWith(
-          ...notes,
-          ofRecord(
-            `Nothing new to bill on ${recordName}.`,
-            'Nothing new to bill on this record.',
-          ),
-        );
+        // STAGE-BILLS-1: "nothing to bill", whatever else there is to say, is an
+        // answer: an action that has other steps goes on, and says it.
+        try {
+          nothingToBill(
+            ...notes,
+            ofRecord(
+              `Nothing new to bill on ${recordName}.`,
+              'Nothing new to bill on this record.',
+            ),
+          );
+        } catch (error) {
+          // LOST-SAYS-1: a list that goes on without it says why: they stand on
+          // a draft already.
+          const [onDraft] = [...candidates.keys()].sort();
+          throw onDraft ? Object.assign(error as Error, { onDraft }) : error;
+        }
       }
       // 4. Which draft: a live draft holding this source's rows, same
       // customer, currency and company (slice 2 has no gathering).
@@ -2130,6 +2524,7 @@ export async function executeBill(
             recordId: sourceId,
             counterpartyId: party ?? '',
             currency: currency ?? '',
+            besideCharges: rules !== undefined || inActionList(),
           })))
         : undefined;
       // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
@@ -2209,7 +2604,7 @@ export async function executeBill(
             currency: currency ?? '',
             lines: [],
             withdraw: gone,
-            claims: suppliedClaims(r.view, [...supplied, ...onOtherTypes]),
+            claims: suppliedClaims(r.view, [...everyRow, ...onOtherTypes]),
           });
           notes.push(
             ...droppedWordsNotes(wordsDropped, binding.item.lines!.entityId),
@@ -2226,7 +2621,7 @@ export async function executeBill(
         documentId,
         lines,
         withdraw,
-        claims: suppliedClaims(r.view, supplied),
+        claims: suppliedClaims(r.view, everyRow),
         // A button whose owner chose words also names the draft it makes.
         ...(lineSays &&
           lines.length &&
@@ -2310,6 +2705,13 @@ export async function executeBill(
           [...scope, sourceId, company, expectedRevision],
         );
         if (header.rowCount !== 1) refused(STALE);
+        await requireAmountAsApproved(
+          client,
+          { view: r.view, storage },
+          source,
+          sourceId,
+          company,
+        );
       });
       const pressDay = ctx.currentInstant();
       const hold: SuppliedHold | undefined =
@@ -2343,14 +2745,22 @@ export async function executeBill(
               sourceId,
               line.sourceLine,
               line.taken?.id,
-              line.share && line.lineId,
+              line.share || line.more !== undefined ? line.lineId : undefined,
+              line.more === undefined ? 'share' : 'difference',
             ),
             sources: [
               {
                 entityId: lineEntity.entityId,
                 recordId: line.sourceLine,
                 revision: line.sourceRevision,
+                ...(line.more !== undefined && {
+                  difference: { cents: String(line.more) },
+                }),
               },
+              // Two records: it is no second bill of the line (0275).
+              ...(line.more !== undefined
+                ? [{ entityId: source.entityId, recordId: sourceId }]
+                : []),
               ...(line.taken
                 ? [
                     {

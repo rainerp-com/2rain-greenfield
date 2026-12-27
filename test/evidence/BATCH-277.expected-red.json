@@ -15,12 +15,12 @@
         {
           "file": "test/postgres/batch-277-kind-company.test.ts",
           "name": "North asks: South reads nothing, and its goods go",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/postgres/batch-277-kind-company.test.ts",
           "name": "South asks itself: it is said, and the goods stay",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -37,7 +37,7 @@
         {
           "file": "test/postgres/batch-277-kind-bare.test.ts",
           "name": "lost: two are free, a good one is given",
-          "expected": "ERR_ASSERTION"
+          "expected": "the lost one is never given"
         }
       ]
     },
@@ -54,12 +54,12 @@
         {
           "file": "test/postgres/batch-277-kind-bare.test.ts",
           "name": "lost: two are free, a good one is given",
-          "expected": "ERR_ASSERTION"
+          "expected": "3 !== 2"
         },
         {
           "file": "test/postgres/batch-277-kind-bare.test.ts",
           "name": "taken back: one more is free",
-          "expected": "ERR_ASSERTION"
+          "expected": "3 !== 1"
         }
       ]
     },
@@ -76,7 +76,7 @@
         {
           "file": "test/postgres/batch-277-kind-races.test.ts",
           "name": "the loss taken back, the other brought back",
-          "expected": "ERR_ASSERTION"
+          "expected": "1 !== 0"
         }
       ]
     },
@@ -84,8 +84,8 @@
       "name": "b277-followed-customer",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "Money: a customer that follows another link brings its prices to the lines.",
-      "original": "  const relinks = [relinked, ...(prepared?.startedLinks ?? [])];",
-      "replacement": "  const relinks = [relinked];",
+      "original": "    relinked,\n    ...(prepared?.links ?? []),\n  ])) {",
+      "replacement": "    relinked,\n  ])) {",
       "test": {
         "files": ["test/postgres/batch-277-item-fills.test.ts"]
       },
@@ -93,22 +93,22 @@
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "the customer follows the place, and the lines the customer",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "the check refuses the new price of one line: all keep theirs and say so",
-          "expected": "ERR_ASSERTION"
+          "expected": "The input did not match the regular expression"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "a place whose customer has two equal prices is refused whole",
-          "expected": "ERR_ASSERTION"
+          "expected": "to be strictly unequal to"
         },
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "30 lines ask again when the place is changed",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -125,7 +125,7 @@
         {
           "file": "test/postgres/batch-277-supplier-price.test.ts",
           "name": "BATCH-277: ordered at the supplier’s own price, billed dearer",
-          "expected": "ERR_ASSERTION"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -142,7 +142,24 @@
         {
           "file": "test/postgres/batch-277-item-fills.test.ts",
           "name": "the quantity starts from the place, before the price is asked: 12 at 9.00",
-          "expected": "ERR_ASSERTION"
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b277-refusal-tells-the-price",
+      "file": "packages/postgres-provider/src/starting-prices.ts",
+      "claim": "Permissions: a refusal tells no price; who presses may be somebody from whom it is hidden.",
+      "original": "${found.refusal ?? found.basis ?? 'Nothing was found'}",
+      "replacement": "${found.basis ?? 'Nothing was found'}",
+      "test": {
+        "files": ["test/unit/line-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-prices.test.ts",
+          "name": "a refusal over a price tells neither the figure nor its list",
+          "expected": "a refusal tells a price that may be hidden"
         }
       ]
     }

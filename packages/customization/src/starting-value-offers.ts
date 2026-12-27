@@ -16,6 +16,7 @@ import {
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
   fieldIsWorkedWith,
+  saysLineAccount,
   holdsAnId,
   linkIsMoreThanAName,
   linkUses,
@@ -412,6 +413,14 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
   const types = [...entities.keys()].filter(
     (id) => !invoiced.has(id) && ordinary(id),
   );
+  // BILL-ACCOUNT-1: of a bill's lines the account they say, and nothing else.
+  const accounted = [...entities.keys()].filter(
+    (id) =>
+      invoiced.has(id) &&
+      (byType.get(id) ?? []).some((f) =>
+        saysLineAccount(def, String(f.fieldId)),
+      ),
+  );
   const shared = (id: string) =>
     entities.get(id)?.companyOwnership !== 'entityOwned';
   const linkOffers = types.flatMap((entityId) =>
@@ -448,11 +457,12 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
       ];
     }),
   );
-  const offers = types
+  const offers = [...types, ...accounted]
     .flatMap((entityId) =>
       (byType.get(entityId) ?? []).flatMap((field): StartingValueOffer[] => {
         const fieldId = String(field.fieldId);
         if (
+          (invoiced.has(entityId) && !saysLineAccount(def, fieldId)) ||
           !own(fieldId) ||
           evidence.has(fieldId) ||
           (written.has(fieldId) && !now.has(fieldId))

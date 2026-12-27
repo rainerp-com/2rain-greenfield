@@ -1,4 +1,4 @@
-// postgres-suite: postgres-675 (estimate 160 s)
+// postgres-suite: postgres-599 (estimate 160 s)
 /**
  * BILL-PRICE-1 beside MAKE-STOCK-1: parts taken for a job are billed at another
  * price, and the job's cost then goes into what it made. One entry of a bill

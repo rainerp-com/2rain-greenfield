@@ -14,6 +14,7 @@
  * added itself, which could hold a bank account.
  */
 import { compareCodeUnits } from './diagnostics.js';
+import { documentPaperPermission } from './documents.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
 
@@ -25,7 +26,9 @@ export const ROLE_CHOICES = [
   'customers',
   'items',
   'locations',
+  'makePapers',
   'openFiles',
+  'ownResult',
   'prepareMonth',
   'reportFigures',
   'takeStock',
@@ -41,12 +44,21 @@ export type RoleChoice =
 
 /** An older runtime would drop the ticks from the roles it shows and reviews. */
 export const ROLE_CHOICES_OPERATION_READER = 226;
+/** ROLE-PDF-1: nor would one below this rung know the tick for papers. */
+export const ROLE_PAPERS_OPERATION_READER = 268;
 
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
 export const STOCK_COST_UNSEEN_PERMISSION_ID = `${MARK}stock_cost_unseen`;
 export const STOCK_COST_UNSEEN_RESOURCE_ID =
   'northstar.roles:scope.stock-cost' as const;
+
+/** ONE-SHOP-ROLE-1: the result of the one shop, department or place that names
+ * this person, and nothing else of the books. */
+export const OWN_RESULT_GRANT = [
+  'northstar.ledger:permission.own_result_read',
+  'northstar.ledger:capability.own_result',
+] as const;
 
 /** What the company's own page shows to who prepares its month. */
 const OWN_COMPANY_FIELDS = [
@@ -58,7 +70,7 @@ export const isCompanyEntity = (entityId: string): boolean =>
   entityId.split(':entity.')[1] === 'legal_entity';
 
 /** An older runtime would drop these ticks from a role it reviews. */
-export const PRESS_TICKS_OPERATION_READER = 261;
+export const PRESS_TICKS_OPERATION_READER = 272;
 
 const COST_SOURCES: ReadonlySet<string> = new Set(
   Object.values(costInputs.sources).map((source) => source.family),
@@ -159,7 +171,7 @@ const ownPresses = (
  * ROLE-SHARED-1: a role is held in one company, and the policy asks which
  * company a press is for. A press on a record every company shares, or on the
  * company itself, names none, so it is denied to such a role. These are the
- * only presses a tick opens, each by its operation; migration 0353 holds the
+ * only presses a tick opens, each by its operation; migration 0378 holds the
  * same list and asks again in the transaction that writes. Whatever is not
  * here stays denied.
  */
@@ -362,6 +374,14 @@ export function declaresRoleChoices(definition: Json): boolean {
   );
 }
 
+/** ROLE-PDF-1: true when any staff role may make and open papers by a tick. */
+export function declaresRolePapers(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    (role) =>
+      Array.isArray(role.choices) && role.choices.includes('makePapers'),
+  );
+}
+
 /** True when any staff role of the package has one of the press ticks. */
 export function declaresPressTicks(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
@@ -445,6 +465,7 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_PERMISSION_ID,
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
+  if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
   // A role that may not see contacts whole adds none.
   for (const tick of PRESS_TICK_NAMES)
     if (has(tick) && (tick !== 'addParties' || has('customers')))
@@ -460,6 +481,9 @@ export function roleChoiceGrants(
         entityId,
       ]);
   }
+  if (has('makePapers'))
+    for (const entityId of reads)
+      grants.push([documentPaperPermission(entityId), entityId]);
   if (has('reportFigures')) {
     const shown = new Set(
       opened.flatMap((entityId) => [...sharedRecordFieldIds(entityId)]),

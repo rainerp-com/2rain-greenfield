@@ -266,6 +266,9 @@ export interface LateRow {
   readonly gap: LateGap | null;
   /** What the date it lacks is called. */
   readonly fieldLabel?: string;
+  /** RENT-STOPS-1: where what it booked is: not late by who had it, once its
+   * charge stopped or it is on its way back. */
+  readonly place?: string;
 }
 export type LateAnswer =
   | {

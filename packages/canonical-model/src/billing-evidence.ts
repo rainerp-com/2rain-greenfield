@@ -81,7 +81,9 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // BILL-AT-CAP-1: why this period is owed. Absent: it has ended by `asOf`.
   // Present: it has not, and the time until `asOf` already costs what the
   // whole period costs, which the calculation proves again on every replay.
-  owed: z.literal('priceReached').optional(),
+  // FEE-AT-28-1, `withTime`: a fee charged once is on the bill of this period of
+  // the time it belongs to, which may end after `asOf`.
+  owed: z.enum(['priceReached', 'withTime']).optional(),
   serviceEnd: time.nullable(),
   // LOST-UNIT-1B: the service ended because what was out is lost. What it cost
   // until then is charged: no minimum term, time or amount of the rule binds.
@@ -199,6 +201,13 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
     .optional(),
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;
+
+/**
+ * FEE-AT-28-1: what the bills of the time a fee belongs to say of it: the end
+ * of the period it is billed with, or that it waits for the first of them.
+ * Absent, a fee that goes with them is owed when its own service has ended.
+ */
+export type FeeTurn = { readonly end: string } | 'waits';
 
 /** EARLY-OUT-1: a hand-over before the agreed start, as the evidence of a
  * review carries it, and which of the two the charges count from; null when

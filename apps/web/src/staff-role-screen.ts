@@ -124,7 +124,7 @@ export interface StaffRoleScreen {
   readonly unread?: readonly StaffRoleUnread[];
   /** ROLE-CHOICES-1: whether the boxes were opened here. */
   readonly ticksOpen?: boolean;
-  /** The boxes that were opened here; none named: all. */
+  /** The boxes this company can use; none named: all. */
   readonly ticksOffered?: readonly RoleChoice[];
   /** Whether a role of the company has a box ticked already. */
   readonly anyTicked?: boolean;
