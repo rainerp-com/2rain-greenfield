@@ -457,6 +457,7 @@ import {
   compositionValueResolver,
   allowedStates,
   pageRecord,
+  displayFieldOf,
   resourceLabel,
   type CompositionData,
   type TaskInputReviewGateway,
@@ -690,11 +691,16 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import {
+  blockedBySentence,
+  blockingLinks,
   dependentEntity,
   dependentsSentence,
   COSTS_NOT_SEEN,
   plainRefusalSentence,
+  refusalSentence,
 } from './plain-refusals.js';
+import { refusalWords } from './refusal-words.js';
+import { closedLists, linkedRecords, openCompanies } from './linked-records.js';
 import type {
   HousekeepingShown,
   JournalReversalsGateway,
@@ -2239,6 +2245,8 @@ async function renderSurfaceRuntimeWithDataInContext(
     ).catch(() => null);
   if (entry?.redirect)
     return { html: '', statusCode: 303, location: entry.redirect };
+  if (entry?.closed && !names)
+    return notYoursPage(view, selection, gateways, url);
   if (entry?.invalid && !names)
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
@@ -6121,6 +6129,7 @@ async function submitPlaceChange(
     return operationDiagnostic(
       code === 'OPERATION_CONFIRMATION_STALE' ? code : 'OPERATION_UNAVAILABLE',
       422,
+      error,
     );
   }
 }
@@ -6331,7 +6340,7 @@ async function submitDocumentSend(
     if (code === 'OPERATION_RELEASE_MOVED')
       return operationDiagnostic(code, 409);
     if (submission.sendAction !== 'confirm') return invalid();
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -6526,7 +6535,7 @@ async function submitBillAgain(
         code,
         code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       );
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -7070,7 +7079,7 @@ async function submitDocumentEmail(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     if (code === 'OPERATION_RELEASE_MOVED')
       return operationDiagnostic(code, 409);
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -9560,6 +9569,7 @@ async function orderFromList(
       ((error as { code?: unknown }).code === 'MODULE_FIELD_VALUE_INVALID'
         ? 'Something you typed does not fit its field on the order, for example a price with too many decimal places.'
         : undefined) ??
+      refusalWords(error)?.sentence ??
       'One of the orders was refused. Look at what you typed, or make this order on its own form to see why.';
     return reviewed([`Nothing was made. ${said}`]);
   }
@@ -10841,7 +10851,7 @@ function issueRefusalWords(error: unknown): string {
     return 'The review is too old or was used already. Tick it again.';
   return (
     issueAccountGuidance(error) ??
-    plainRefusalSentence(error) ??
+    refusalSentence(error) ??
     'It could not be issued. Open it to see why.'
   );
 }
@@ -11597,6 +11607,11 @@ async function submitSurfaceRuntimeIntentInContext(
           new URL(requestUrl, 'http://surface-runtime.local'),
           gateways.queryGateway,
         );
+  if (entry && 'closed' in entry && entry.closed)
+    return {
+      statusCode: 422,
+      html: plainRefusalPage('Not yours to open', notYours(selection)),
+    };
   if (entry?.invalid)
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
@@ -12791,7 +12806,7 @@ async function submitSurfaceRuntimeIntentInContext(
       (await changedMeanwhile(undefined)) ??
       (withoutRight
         ? operationDiagnostic('OPERATION_PERMISSION_DENIED', 403)
-        : renderApplicationDiagnostic(422, ref))
+        : renderApplicationDiagnostic(422, ref, error))
     );
   };
   // LOT-EXPIRY-1: the lots this document brings in, where the company gives
@@ -13106,7 +13121,7 @@ async function submitSurfaceRuntimeIntentInContext(
         const why = await stoppedOfDraft(company);
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(plainRefusalSentence(error) ?? error.message)}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(refusalSentence(error) ?? 'It was refused, and nothing was issued. Open the document again to see how it stands.')}</p>${why ? `<p data-bill-stop>${escapeHtml(why)}</p>` : ''}</main>`,
         };
       }
       // UI-GAPS-1: a review the provider refused in words says those words.
@@ -13227,6 +13242,7 @@ async function submitSurfaceRuntimeIntentInContext(
         return renderApplicationDiagnostic(
           ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
           ref,
+          error,
         );
       if (operation.confirmation === 'humanRequired') return 'confirm';
       step = 'unusable';
@@ -14580,8 +14596,38 @@ async function submitSurfaceRuntimeIntentInContext(
         .catch(() => 'ineligible')) === 'eligible'
         ? resourceLabel(view, dependent)
         : null;
+    // CLOSED-WORDS-1: which kinds stand in the way, and the first of each that
+    // this person may see.
+    const links = submission.recordId ? blockingLinks(error) : [];
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    const companies = !links.length
+      ? []
+      : company
+        ? [company]
+        : ((await openCompanies(
+            view,
+            gateways.queryGateway,
+            selection.surfaces,
+          )) ?? []);
+    const inTheWay = [];
+    for (const link of links)
+      inTheWay.push({
+        ...link,
+        label: resourceLabel(view, link.entityId),
+        found: await linkedRecords(
+          view,
+          gateways.queryGateway,
+          { ...link, recordId: submission.recordId! },
+          companies,
+          (entityId) => displayFieldOf(view, entityId),
+        ),
+      });
     const plainSentence =
       plainRefusalSentence(error) ??
+      blockedBySentence(inTheWay) ??
       dependentsSentence(error, named === 'unit' ? null : named);
     if (plainSentence) {
       const title = ledgerRefusalSentence(error)
@@ -14652,6 +14698,7 @@ async function submitSurfaceRuntimeIntentInContext(
     return renderApplicationDiagnostic(
       ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       ref,
+      error,
     );
   }
   if (result.outcome !== 'succeeded') {
@@ -15606,6 +15653,31 @@ function legalEntitySelectionForSurface(
 }
 
 /** The landing launcher's company, for a page that has none of its own. */
+/** CLOSED-WORDS-1: the page is there and the person's company too, only the
+ * right is not. It names the page, and tells of no record. */
+const notYours = (selection: SelectedSurface): string =>
+  `You may not open ${selection.selected.label}. Ask who gives out roles here.`;
+
+async function notYoursPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  selection: SelectedSurface,
+  gateways: SurfaceRuntimeGateways,
+  url: URL,
+): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
+  return {
+    statusCode: 422,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      selection.selected,
+      `<section class="panel" role="alert" data-not-yours><h1>Not yours to open</h1><p>${escapeHtml(notYours(selection))}</p></section>`,
+      await landingCompanyContext(view, selection, gateways.queryGateway, url),
+    ),
+  };
+}
+
 async function landingCompanyContext(
   view: RuntimeViewContract.RequestRuntimeView,
   selection: SelectedSurface,
@@ -16785,8 +16857,9 @@ function operationDiagnostic(
     | 'OPERATION_TRACKING_NUMBER'
   >,
   statusCode: number,
+  refusal?: unknown,
 ): SurfaceRuntimeResponse {
-  return renderApplicationDiagnostic(statusCode, { code });
+  return renderApplicationDiagnostic(statusCode, { code }, refusal);
 }
 
 /** OPEN-ITEM-TARGET-CHOICE-1: the posted field naming the chosen credit. */
@@ -18138,7 +18211,7 @@ async function submitPayment(
         statusCode: 422,
         html: `<main role="alert" data-plain-refusal><h1>Payment not applied</h1><p>${escapeHtml(refusedBecause)}</p></main>`,
       };
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -19034,7 +19107,7 @@ async function submitRatePrice(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     // The price may have been published before its readback failed; the
     // record's price list says so.
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -19219,7 +19292,7 @@ async function submitUnapply(
     // suggest another review for an unknown outcome.
     if (!confirm) return invalid();
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -19725,7 +19798,7 @@ async function submitHeldUse(
         statusCode: 422,
         html: `<main role="alert" data-plain-refusal><h1>Held money not used</h1><p>${escapeHtml(because)}</p></main>`,
       };
-    return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
+    return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
 
@@ -20242,9 +20315,16 @@ function plainRefusalPage(
 export function renderApplicationDiagnostic(
   statusCode: number,
   ref: SurfaceMessageRef,
+  /** CLOSED-WORDS-1: the refusal itself, where there is one: a listed one says
+   * its own sentence instead of the general words. */
+  refusal?: unknown,
 ): SurfaceRuntimeResponse {
+  const said =
+    ref.code === 'OPERATION_REFUSED' || ref.code === 'OPERATION_UNAVAILABLE'
+      ? refusalWords(refusal)?.sentence
+      : undefined;
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(said ? 'Not done' : surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true, said)}</main></body></html>`,
     statusCode,
   });
 }
@@ -23291,6 +23371,8 @@ interface ShellMenu {
   readonly taxReport: boolean;
   /** The built-in list of one-rate tax codes, where it has no record. */
   readonly unusedList: string | null;
+  /** CLOSED-WORDS-1: the lists this person may not open. */
+  readonly closedLists: ReadonlySet<string>;
   /** SHOP-STOCK-1: absent where neither is open. */
   readonly dailyStock?: DailyStockShown;
 }
@@ -23312,6 +23394,7 @@ export async function loadShellMenu(
   const dailyStock = await gateways.dailyStock
     ?.shown(view as never)
     .catch(() => undefined);
+  const manifest = readCompiledSurfaceManifest(view);
   loadedShellMenus.set(view, {
     // A menu that cannot be worked out names nothing new and hides nothing.
     salesTax:
@@ -23322,6 +23405,12 @@ export async function loadShellMenu(
     unusedList: gateways.taxSettings
       ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)
       : null,
+    closedLists: await closedLists(
+      view,
+      gateways.queryGateway,
+      manifest.surfaces,
+      menuSurfaces(manifest.navigation?.entries ?? []),
+    ).catch(() => new Set<string>()),
     ...(dailyStock && { dailyStock }),
   });
 }
@@ -23369,19 +23458,34 @@ async function unusedTaxCodes(
   return null;
 }
 
+const menuSurfaces = (
+  entries: readonly CompiledNavigationEntry[],
+): ReadonlySet<string> =>
+  new Set(
+    entries.flatMap((entry): string[] =>
+      entry.kind === 'navigationSurface'
+        ? [entry.surfaceId]
+        : [...menuSurfaces(entry.children)],
+    ),
+  );
+
 /** The menu without the lists that are left out of it. */
 function withoutUnusedList(
   view: object,
   entries: readonly CompiledNavigationEntry[],
 ): readonly CompiledNavigationEntry[] {
-  const unused = loadedShellMenus.get(view)?.unusedList ?? null;
-  if (unused === null) return entries;
+  const menu = loadedShellMenus.get(view);
+  if (!menu || (menu.unusedList === null && menu.closedLists.size === 0))
+    return entries;
   const read = (
     list: readonly CompiledNavigationEntry[],
   ): CompiledNavigationEntry[] =>
     list.flatMap((entry): CompiledNavigationEntry[] => {
       if (entry.kind === 'navigationSurface')
-        return entry.surfaceId === unused ? [] : [entry];
+        return entry.surfaceId === menu.unusedList ||
+          menu.closedLists.has(entry.surfaceId)
+          ? []
+          : [entry];
       const children = read(entry.children);
       return children.length > 0 ? [{ ...entry, children }] : [];
     });

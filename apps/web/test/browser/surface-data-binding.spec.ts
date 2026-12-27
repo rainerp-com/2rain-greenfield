@@ -1733,8 +1733,9 @@ test('a provider refusal cannot be manufactured into browser success', async ({
   await page.setContent(refusalHtml);
   await expectCompleteMessage(page, {
     code: 'OPERATION_REFUSED',
+    said: 'A field that has to be filled is empty. Fill it in, then save again.',
     fullText:
-      'SOMETHING WENT WRONG Operation refused The provider refused this operation for a reason this application cannot yet present in plain language. Give the refusal code to an administrator before trying this operation again. Reference: MODULE_REQUIRED_FIELD_MISSING',
+      'SOMETHING WENT WRONG Not done A field that has to be filled is empty. Fill it in, then save again. Reference: MODULE_REQUIRED_FIELD_MISSING',
     subject: 'MODULE_REQUIRED_FIELD_MISSING',
   });
   assert.deepEqual(executor.providerVerdicts.slice(before), [
@@ -3078,6 +3079,8 @@ async function expectClosedSlotStates(page: Page): Promise<void> {
 }
 
 interface CompleteMessageExpectation {
+  /** CLOSED-WORDS-1: the refusal's own sentence, instead of the catalog's. */
+  readonly said?: string;
   readonly code: SurfaceMessageCode;
   readonly fullText: string;
   readonly subject?: string;
@@ -3090,7 +3093,16 @@ async function expectCompleteMessage(
   const messages = page.locator('[data-message]');
   await expect(messages).toHaveCount(1);
   const message = messages.first();
-  const catalog = SURFACE_MESSAGE_CATALOG[expected.code];
+  const general = SURFACE_MESSAGE_CATALOG[expected.code];
+  const catalog =
+    expected.said === undefined
+      ? general
+      : {
+          ...general,
+          sentence: 'Not done',
+          detail: expected.said,
+          nextAction: null,
+        };
   await expect(message).toBeVisible();
   await expect(message).toHaveAttribute('data-message', expected.code);
   await expect(message).toHaveAttribute('data-diagnostic-code', expected.code);

@@ -25,7 +25,7 @@ import type {
 } from '../../../packages/postgres-provider/src/payment-run.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { moneyText } from './list-declaration.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { refusalSentence } from './plain-refusals.js';
 
 export type { OpenBill };
 
@@ -393,7 +393,7 @@ export function repeatRefusal(
       return 'You may not make a journal draft in this company.';
     default:
       return (
-        plainRefusalSentence(error) ??
+        refusalSentence(error) ??
         'It was refused. Make the journal on its own form to see why.'
       );
   }
@@ -486,7 +486,7 @@ export function runRefusal(error: unknown): string {
   if (code === MOVE_APPROVAL_REQUIRED)
     return 'this payment needs an approval first. Make it on its own form.';
   return (
-    plainRefusalSentence(error) ??
+    refusalSentence(error) ??
     'it was refused. Make this payment on its own form to see why.'
   );
 }
