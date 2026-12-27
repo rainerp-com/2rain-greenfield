@@ -288,7 +288,7 @@
       "name": "company-rule-other-output",
       "claim": "A rule answers yes or no to its own steps and nothing else. The mutant drops the check of what the engine returns; one answer more passes.",
       "file": "packages/postgres-provider/src/logic-block-runtime.ts",
-      "original": "  const outputProblem = logicBlockValuesProblem(block.outputs, output);",
+      "original": "  const outputProblem = logicBlockValuesProblem(\n    block.outputs,\n    output,\n    limits.rows,\n  );",
       "replacement": "  const outputProblem = null as string | null;",
       "test": {
         "files": ["test/unit/company-rule-press.test.ts"]
