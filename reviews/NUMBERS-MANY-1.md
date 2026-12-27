@@ -1,7 +1,14 @@
 Verdict: ACCEPT
-39f860b5e243f6083b53beae4eef8b27ebbe97c7
+7d305a50df3656589b3da7063e9b307d7b62deab
 
-The one full code review of NUMBERS-MANY-1, against its base 13bc904ac (BATCH-277). Read with git show, diff and grep only; nothing was run by me. The record names no code that is still missing. Its Gates section is still an empty placeholder and its status is BUILDING, so this ACCEPT stands only with the lane's gates and the full CI run green on this code.
+The one full code review was made at 39f860b5e against 13bc904ac (BATCH-277); this update adds only the difference 39f860b5e..7d305a50d. Read with git show, diff and grep only; nothing was run by me. The record is now BUILT, with the lane's gates filled in; hosted CI and the whole PostgreSQL suite are still open, and the ACCEPT counts with a green full CI run.
+
+## The commits since 39f860b5e: right
+- **A count.** `inStock` is no longer asked where the number field is the count's; goods that come in are still checked. Test in a browser: K-1 and K-2 in stock, K-1 and K-3 listed on one line, K-2 on its own: stock 2 to 3, one of each.
+- **An amount of the whole line.** Any quantity, decimal or money value on the line stops the split by its name, at the list and again at the save, except the quantity, the document's own price of one, zero, and a field filled from a linked record. Test: Freight 100 beside 2 numbers is refused, typed again before the save it is refused there too with 1 line saved; emptied, 2 lines. A control breaks it.
+- **A hidden value.** The note says that a value the person may not see stays on the first line only, and does not name it. The words are tested; no test uses a role with a hidden field.
+- **The owed test of the order line.** 5 split: the order says 5, 0 after Reopen, then received 5 at 40.00 = 200.00.
+- **Anything else.** One small thing on the Receive page: a refused list keeps what was typed and no longer shows the series twice. Changed older tests expect the new sentence in place of the kernel's code. No migration, provider, runtime, right or lock changed.
 
 ## Blocking
 None.
@@ -22,17 +29,15 @@ None.
 - **A receipt line that came from an order line.** I looked for a silent loss here: every link a company's design adds to a line is one the form knows, so the new lines keep "Origin", and the order counts 5 of 5. A line entered in another unit (1 case of 5) cannot come out as 5 cases: the server refuses a write with both quantities.
 - **General.** Finish, built-in receipt, receipts a company built, and counts use the same reader. A company that follows no numbers sees nothing new.
 
-## Filed (no round; the first is worth a small commit before the join, without a new read)
-1. **A count refuses numbers that are rightly there.** 38 jacks are in stock and the counter pastes 40 numbers, 38 known and 2 found. The form says the 38 "are in stock already" and stops, though the kernel lets a count name a unit where the ledger has it and moves nothing. No figure goes wrong, and one number typed on each line still works. Cure in `document-editor.ts`, `numbersOf`: do not ask `inStock` when the number field is the count's (`COUNTED_NUMBER`).
-2. A split line copies every value. An amount typed for the whole line (freight 100.00 on a line of 5) becomes 5 times 100.00 on the draft. Prices for one are right. Say so in the note beside the list.
-3. A value the person may not see is empty on the new lines while the first line keeps it. A required one is refused; an optional one is left out without a word.
-4. When the cents are too few for several accounts, the refusal comes at the booking and not in the review. Nothing is booked.
-5. The higher limits (200 rows, 256 KB form) apply to every page that uses them, not only to these.
+## Filed (no round)
+1. A line with another REQUIRED number (a company's receipt with a required "Weight 2.5") cannot follow the sentence "Empty Weight here first": the save then asks for it. Typing 0, saving, and giving the weight on each line works. Nothing is saved wrongly. Let the sentence say "Empty it, or put 0" at a later touch.
+2. Whole numbers without decimals (a field "Boxes" 4) and texts are still copied to every line, as the note says.
+3. When the cents are too few for several accounts, the refusal comes at the booking and not in the review. Nothing is booked.
+4. The higher limits (200 rows, 256 KB form) apply to every page that uses them.
 
-## Tests owed (with figures by hand)
-- With the cure of 1: 2 known and 1 found in one list on a count give 3 lines, and stock goes from 2 to 3.
-- A receipt line of 5 from an order line of 5, split into 5 numbers in the form: the order says 5 of 5, and 0 again after Reopen.
-- After the join with ROLE-LINE-1: a role with only its own lines saves five numbers on its own finish, and is refused on another's.
+## Tests owed at the join
+- With ROLE-LINE-1: a role with only its own lines saves five numbers on its own finish, and is refused on another's.
+- A role that may not see an optional value of the line: the note is shown, and the first line keeps the value.
 
 ## Join notes
 - **278** owns 0353 to 0355, and pieces of 280 and 281 use 0353 too. Take the next free number, after 0348. The six controls and the older ones that now name `0353_numbers_many.sql` move with it. In the branches I scanned no other piece restates a `stock_finish*`, `stock_book_document` or reconcile function; repeat that scan at the join.
