@@ -20,7 +20,7 @@ import {
  * company's own two statements, the accounts the companies set for each other
  * and the steps between them. This module only adds up, in whole cents.
  */
-export const MOST_COMPANIES = 50;
+const MOST_COMPANIES = 50;
 
 const minor = z.string().regex(/^-?\d+$/u);
 const day = z.iso.date();
@@ -151,9 +151,9 @@ export type CompaniesTogetherAnswer =
   | CompaniesTogether
   | z.infer<typeof refused>
   | {
-      readonly kind:
-        'unavailable' | 'badDate' | 'wrongDays' | 'fewer' | 'tooMany';
-    };
+      readonly kind: 'unavailable' | 'badDate' | 'wrongDays' | 'fewer';
+    }
+  | { readonly kind: 'tooMany'; readonly most: number };
 export interface CompaniesTogetherRequest {
   readonly companies: readonly string[];
   readonly from: string;
@@ -397,7 +397,8 @@ export function createCompaniesTogetherGateway({
     const companies = [...new Set(request.companies)];
     if (!companies.every((id) => UUID.test(id))) return { kind: 'unavailable' };
     if (companies.length < 2) return { kind: 'fewer' };
-    if (companies.length > MOST_COMPANIES) return { kind: 'tooMany' };
+    if (companies.length > MOST_COMPANIES)
+      return { kind: 'tooMany', most: MOST_COMPANIES };
     if (!isDay(from) || !isDay(through)) return { kind: 'badDate' };
     if (from > through) return { kind: 'wrongDays' };
     const context = trustedContextForRequestRuntimeView(view);

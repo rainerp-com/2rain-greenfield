@@ -292,10 +292,10 @@ import {
   unmatchedName,
   unsetSentence,
   type CompaniesTogetherAnswer,
+  type TogetherAmounts,
   type TogetherAsk,
   type TogetherCompany,
 } from './companies-together.js';
-import type { TogetherAmounts } from '../../../packages/postgres-provider/src/companies-together.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';

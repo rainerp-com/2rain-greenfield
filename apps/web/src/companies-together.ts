@@ -2,16 +2,17 @@ import type {
   CompaniesTogether,
   CompaniesTogetherAnswer,
   CompaniesTogetherGateway,
+  TogetherAmounts,
   TogetherOwed,
   TogetherStep,
 } from '../../../packages/postgres-provider/src/companies-together.js';
-import { MOST_COMPANIES } from '../../../packages/postgres-provider/src/companies-together.js';
 import { groupedAmount } from './open-accounts.js';
 
 export type {
   CompaniesTogether,
   CompaniesTogetherAnswer,
   CompaniesTogetherGateway,
+  TogetherAmounts,
 };
 
 /**
@@ -70,7 +71,7 @@ export function togetherRefusal(
     case 'fewer':
       return 'Choose two companies or more.';
     case 'tooMany':
-      return `Choose ${String(MOST_COMPANIES)} companies at most.`;
+      return `Choose ${String(answer.most)} companies at most.`;
     case 'badDate':
       return 'Choose the first and the last day, each as a full date, for example 2026-12-31.';
     case 'wrongDays':
