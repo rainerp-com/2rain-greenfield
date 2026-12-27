@@ -1,8 +1,8 @@
 # CODE-SCREEN-1 — a company's own drawing of its rows, with links, that can change nothing
 
-Status: BUILDING (code final again; waits for the read of the difference)
-CI tier: pending full
-Branch `packet/CODE-SCREEN-1` from `packet/BATCH-281` 8bd1e88282, with contract(COMPANY-CODE) 2 of CODE-READ-1 (b58b6cdb03) merged. No migration, role, permission, grant or dependency. **RULE ZERO, the test.** Which blocks make this? A saved view of a list, and the logic block (`saveLogicBlock`) widened to say which view it draws. Can a company build the same in Customize without us? Yes: by clicking (`drawing-clicks.test.ts`, on a type it made itself) or with the assistant. We ship none, and a test holds that.
+Status: BUILT
+CI tier: pull request
+Branch `packet/CODE-SCREEN-1` from `packet/BATCH-281` 8bd1e88282, with contract(COMPANY-CODE) 3 of CODE-READ-1 (4822df984, then 3823d77c2) merged, and with it SMART-LIST-1's migration 0378. Of its own no migration, role, permission, grant or dependency. **RULE ZERO, the test.** Which blocks make this? A saved view of a list, and the logic block (`saveLogicBlock`) widened to say which view it draws. Can a company build the same in Customize without us? Yes: by clicking (`drawing-clicks.test.ts`, on a type it made itself) or with the assistant. We ship none, and a test holds that.
 
 ## Questions for the owner
 1. ANSWERED (ruling 38): the DAY of the last approval is for everyone who sees a drawing; the approver's NAME only for those who may open Customize. The page beside the drawing says the day; no name is read there, and none was added to Customize.
@@ -39,7 +39,7 @@ Branch `packet/CODE-SCREEN-1` from `packet/BATCH-281` 8bd1e88282, with contract(
 | 3 line, height, paper | the fixed words, in sight while scrolling; height out of a list in the design; NOT built: sheets for paper. A drawing does not print and says so; the table prints |
 | 4 what is worked out | "Only your own records"; "not shown" is a state of its own; what cannot do without a hidden value is the table; words for a place without a row |
 | 5 nothing dropped in silence | anything outside a list refuses the whole; a link nobody was handed is left off; the platform names every link by its record |
-| 6 one contract | its limits, words and order; the program's digest in the address. `runCompanyCode` came after b58b6cdb03: at the join `drawing-run.ts` passes through it, and with it the one ceiling of memory |
+| 6 one contract | its limits, words and order; the program's digest in the address; `runCompanyCode` runs it, under the one ceiling of memory of all company code |
 | 7 real rows and copies | the model gets the program and columns, never a row or a picture; an ID in a design is refused |
 | 8 nothing shipped | `drawings-not-shipped.test.ts`, with a planted one |
 
@@ -52,27 +52,27 @@ Branch `packet/CODE-SCREEN-1` from `packet/BATCH-281` 8bd1e88282, with contract(
 | 3 one failed look took every list down | `drawingOfView`: any failure is "no drawing", with one line in the log (list and kind of error). The day is read in the server, of drawings alone; an unreadable change leaves out its day |
 | Filed, taken | a draft whose list lost the column says "does not fit"; at most 100 cells wide or high, 1,000 grid lines, shadows of 200; invisible marks and line separators are taken out (the two joiners stay: Persian and Hindi need them) |
 
+**Read of the difference: ACCEPT at 814abbad5** (origin/claude/review-CODE-SCREEN-1-delta, 57996168c). Its small points, built since:
+- Joined with contract 3: `draws` is a word of `GIVES_WAY_PARTS`, only `arranged` stays here; one set of limits, one ceiling; no name closes a quotation. A drawing over a query says the query's mark inside the frame, above and below (`drawing-over-query.test.ts`: 121 rows, one run of the query).
+- A row of an engine opens the record it stands for; none that is empty, kept or without its name. A day's column whose field holds none any more is left out: idle, the upgrade goes on. At most 1,000 rows by 100 columns, and no count is worked out by `calc`.
+
 ## Open slices
-Sheets for paper; a menu entry for a view; a record part (RECORD-PARTS-1), beside a report, and rows of a source or own query (SMART-LIST-1, CODE-READ-1): each needs its lane's code joined first. The question fields of a query come with it.
+Sheets for paper; a menu entry for a view; a record part (RECORD-PARTS-1); beside a report; the question fields of a query; the query's mark on the page around the frame too, with SMART-LIST-1's sentences.
 
 ## Gates
 Node 22.22.2 for PostgreSQL files and controls; PostgreSQL 16 here (en_US.utf8). Typecheck of the whole tree, eslint and prettier on touched files, `regen-shared --check`, boundaries: clean.
-- Own tests: unit `picture` 9, `drawing-block` 8, `drawing-frame` 7, `drawing-upgrade` 5 (new); architecture `drawings-not-shipped` 3; browser `drawing.spec.ts` 2 (Chromium); PostgreSQL `drawing-clicks` 1 (all by clicking, a made-up type), `drawing-rights` 1 (hidden values, own records, two companies, 501 rows, first page).
-- 374 unit files that touch these modules, all compiler, integration and agent files, all architecture files. Red, and red on the untouched base too: `link-start` (declareClockStart), `customization-two-stage-draft` (stage 1 is 16,596 B in both), `learn-tour` (a button of document-editor), three tests that need Docker, and the matrix lock. Four lease tests that need a user who is not root were not repeated on the base: 417, 425, 426 and 429 of the architecture run.
-- After the review's cures, again: typecheck, eslint, prettier, `regen-shared`, boundaries, all manifests; 169 unit files that touch what changed and all architecture files (red only what the line above names); the browser file; `drawing-clicks` (now also a list of ours without columns), `drawing-rights` (now also a look that fails), and the first five files of the next line; all 11 controls and five older ones on what moved.
-- PostgreSQL files next door, green: `logic-block-customize`, `-record`, `-release`, `company-rule-press`, `first-page-clicks`; before the cures also `linked-views-clicks`. NOT run: the other PostgreSQL files and the composed browser journeys of Customize.
-- Controls (`CODE-SCREEN-1.expected-red.json`), all 11 red for the declared reason and restored: `drawing-parts-closed`, `-attributes-closed`, `-style-functions`, `-link-handed-only`, `-frame-ours-alone`, `-frame-policy`, `-hidden-value`, `-hidden-link`, `-needs-what-is-hidden`, `-no-record-id`, `-only-own-said` (PostgreSQL). Four of SANDBOXED-LOGIC-1 and -2 point at the moved text again, red and restored.
+- Own tests: unit `picture` 9, `drawing-block` 8, `drawing-frame` 8, `drawing-upgrade` 6; architecture `drawings-not-shipped` 3; browser `drawing.spec.ts` 2 (Chromium); PostgreSQL `drawing-clicks` 1 (all by clicking, a made-up type), `drawing-rights` 1 (hidden values and links, own records, two companies, 501 rows, first page, a look that fails), `drawing-over-query` 1.
+- Last, on the joined code: 199 unit files that touch it at the first merge, then the 593 tests of those that touch what changed after, and all architecture files. Red on the untouched base too: `link-start`, `customization-two-stage-draft`, `learn-tour`, three tests that need Docker, the matrix lock (347). Four lease tests that need a user who is not root (417, 425, 426, 429) were not repeated on the base. Red with the merged contract: under Filed.
+- PostgreSQL files green on the joined code: the three `drawing-*`, `company-query`, `-clicks`, `-own`, `logic-block-customize`, `-record`, `-release`, `company-rule-press`, `first-page-clicks` (`company-query-own` and `logic-block-release` before the last small points). `linked-views-clicks` before the review alone. NOT run: the other PostgreSQL files, the composed browser journeys of Customize.
+- Controls (`CODE-SCREEN-1.expected-red.json`), all 11 red for the declared reason and restored: `drawing-parts-closed`, `-attributes-closed`, `-style-functions`, `-link-handed-only`, `-frame-ours-alone`, `-frame-policy`, `-hidden-value`, `-hidden-link`, `-needs-what-is-hidden`, `-no-record-id`, `-only-own-said` (PostgreSQL). Older ones that point at moved text again: four of SANDBOXED-LOGIC-1 and -2, one of COMPANY-RULES-1 (red and restored), one of SMALL-GAPS-271 (cannot be proven yet, see Filed). With them 39 of other lanes ran, red and restored.
 - Measured here: 50 rows 0.4 s and 28 KB sent, 500 rows 0.5 s and 273 KB. Not measured on a phone.
-
-## Edits outside the topic
-The closed list of files that write markup (`surface-runtime-seam.ts`) and the test against inline styles name `drawings.ts`, each with its reason. `company-rule-pins.json`: the assistant's schema and words alone. `decisions/CODE-READ-1.json` is that lane's to replace.
+- Edits outside the topic: the closed list of files that write markup (`surface-runtime-seam.ts`) and the test against inline styles name `drawings.ts`, each with its reason. `company-rule-pins.json`: the assistant's schema and words alone.
 
 ## Filed
 - Not taken from the review: the day is that of the last approved change, also when it is not live; with several companies `today` is the first one's; columns or height alone are not announced as "changed"; a shape may say one record and open another (the platform names it in `title`); a change set would title taking off a drawing "Takes off a company rule"; four slow companies fill the four places.
-- In the local demo the acting person is a `SameSite=Strict` cookie, and a press inside the frame counts as from another site: a record opened from a drawing may open as "Buyer". The real sign-in uses `Lax`.
-- `drawing`, `drawingDraft`, `program` are new address words: lines under `general` when packet/BLOCKS-ONLY-1 is joined.
-- Browsers tried: Chromium only; Firefox and Safari are not on this machine.
-- CODE-READ-1 edits the same places of `logic-block.ts`, the runtime, form and approver's words: 15 files to join by hand.
+- In the local demo the acting person is a `SameSite=Strict` cookie, and a press inside the frame counts as from another site: a record opened from a drawing may open as "Buyer". The real sign-in uses `Lax`. `drawing`, `drawingDraft`, `program` are new address words: lines under `general` when packet/BLOCKS-ONLY-1 is joined. Browsers tried: Chromium only.
+- An amount comes to the program without its currency, as text or number; that a hidden currency hides its amount for a drawing over an engine's list (ruling 43) rests on the shared reader and has no test of its own here.
+- Red on 3823d77c2 by itself, so here too, for the join: `g16-linked-reads-s2` (`step-due-read.ts` is not in its list), `line-host` (reader numbers 263 and 264 twice), `staff-review-kinds` (the fields of `conditions` have no answer; the control `small-gaps-271-view-part-closed` waits for it). Also `expected-red-live-target` (controls that point at 0372 where 0378 is live), `preflight` (new kinds of the language without a decision) and `refusal-words` (`SOURCE_LIST_CHANGED`, `SOURCE_LIST_TOO_MANY`). Two type errors in its tests were cured here.
 
 ## Test it yourself
 1. Local demo, Customize, "Lists, views and boards", "Draw a view your own way": choose a list, "Start a drawing", "Run examples", "Draft drawing", "See it with your own records". Approve and activate.
