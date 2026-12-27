@@ -250,7 +250,7 @@
       "replacement": "    room -= 0;",
       "test": {
         "files": ["test/postgres/first-page.test.ts"],
-        "namePattern": "10,000 open records at a stage. worked out in time, 200 shown, the rest counted. one bound for all stages together"
+        "namePattern": "10,000 open records at a stage. worked out in time, a page shown, the rest counted. one bound for all stages together"
       },
       "kills": [
         {
