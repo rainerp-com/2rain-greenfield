@@ -53,7 +53,6 @@ import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runt
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
   renderBudgetPaste,
-  renderLinkChange,
   renderRecordMerge,
   returnShown,
   withLandingNotice,
@@ -72,7 +71,6 @@ import {
 import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
-import { LINK_CHANGE_PARAMETER } from './link-change.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
 import type {
@@ -1658,43 +1656,6 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderRecordMerge(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // LINK-SET-LATER S3: choose, read what changes and say yes (the POST).
-    if (
-      gateways?.linkChanges &&
-      url.searchParams.has(LINK_CHANGE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.linkChangeToken ||
-          !submission.linkChangeDigest ||
-          !submission.linkChangeRevision ||
-          !submission.linkChangeKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLinkChange(view, url, gateways, submission),
       );
       writeHtml(
         response,

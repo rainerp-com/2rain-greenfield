@@ -14,6 +14,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
 import {
+  MOST_IN_A_PLACE,
   allPopupOptions,
   type PopupOption,
   type PopupRevision,
@@ -332,19 +333,19 @@ test('a place that is full takes no button and turns the engine on all the same;
   const { base, changes } = kilns;
   const [type, numbers] = changes.map(({ patch }) => patch);
   const list = buttonsOf(kilns.authored)[0]!.surface;
-  // Three acts above the list, of an engine still to come.
+  // As many acts above the list as a place takes, of an engine still to come.
   const before = apply(base, [type!]);
   const full = structuredClone(before);
   const page = (full.surfaces as Row[]).find(
     ({ surfaceId }) => surfaceId === list,
   )!;
-  page.popupActions = ['a', 'b', 'c'].map((one, at) => ({
+  page.popupActions = Array.from({ length: MOST_IN_A_PLACE }, (_, at) => ({
     ...buttonsOf(kilns.authored)[0]!,
-    actionId: `${N}action.custom_${one}`,
-    revisionId: `00000000-0000-4000-8000-00000000000${String(at)}`,
+    actionId: `${N}action.custom_other_${String(at)}`,
+    revisionId: `00000000-0000-4000-8000-${String(at).padStart(12, '0')}`,
     target: {
       ...buttonsOf(kilns.authored)[0]!.target,
-      action: `other${one.toUpperCase()}`,
+      action: `other${String(at)}`,
     },
   }));
   const plain = withoutEngineButtons(numbers!);

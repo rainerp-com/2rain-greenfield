@@ -27,7 +27,7 @@ export const POPUP_READER = 40;
 export const ENGINE_ACTION_SURFACE_READER = 272;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
-const MOST_IN_A_PLACE = 3;
+export const MOST_IN_A_PLACE = 16;
 /**
  * Where a button of a company stands, whatever it starts: a Task, an edit or an
  * act of an engine. Absent is the page of a record. `tickedRows` (over the

@@ -21,6 +21,7 @@
  * showed its figures, be it the yes of its button, of a reviewed list of steps
  * or of an import; never by a company rule, and never with nobody there.
  */
+import { changeableLinks } from './link-set.js';
 import type { LinkedStepRefusal } from './linked-step.js';
 
 /**
@@ -33,7 +34,7 @@ export type StepKind =
   'handOver' | 'return' | 'move' | StepActionKind | StepEngineKind;
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
-  'moveLine' | 'correctTime' | 'removeTime' | 'giveNumbers';
+  'moveLine' | 'correctTime' | 'removeTime' | 'giveNumbers' | 'changeLink';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -206,6 +207,8 @@ export interface DesignIndex {
   /** Live operations of a type with an effect (`createRecordEffect`, ...). */
   readonly operationsOf: (entityId: string, effect: string) => readonly Row[];
   readonly fieldsOf: (entityId: string) => readonly Row[];
+  /** Live operations of one effect, whatever type they act on. */
+  readonly operationsWith: (effect: string) => readonly Row[];
   /** Another part of the design by its name (`ownCompanyBills`); empty where
    * there is none. */
   readonly part: (name: string) => readonly Row[];
@@ -314,6 +317,28 @@ const TIME_COMPARED = {
   before:
     'The entry itself is compared again under the lock. The stage and the approval of its record, which only the sentences speak of, are compared before that.',
 } as const;
+/** The types with a link that may change on a saved record. */
+const linksThatChange = ({
+  operationsOf,
+  operationsWith,
+}: DesignIndex): readonly StepOffer[] => {
+  const sets = operationsWith('setRelationEffect');
+  return !sets.length
+    ? []
+    : // A posting says which link is the place of a booked record.
+      changeableLinks({
+        operations: [...sets, ...operationsWith('registeredCapabilityEffect')],
+      }).map(({ entityId, operationId }) => ({
+        entityId,
+        // Its right is that of the type's edit; the engine asks the link's own.
+        operationIds: [
+          String(
+            operationsOf(entityId, 'updateRecordEffect')[0]?.operationId ??
+              operationId,
+          ),
+        ],
+      }));
+};
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
 
@@ -546,6 +571,69 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  changeLink: engine('changeLink', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads what follows from it before it changes',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Change a link',
+      does: 'It makes a link of the saved record name another one, or none. What is filled in from that link follows in the same moment.',
+      asks: [
+        {
+          id: 'link',
+          label: 'Which link',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'to',
+          label: 'Which one it should be',
+          type: 'record',
+          required: false,
+          starts: 'empty',
+          after: 'link',
+        },
+        {
+          id: 'empty',
+          label: 'Leave it empty',
+          type: 'yesNo',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'others',
+          label: 'Change what is suggested with it too',
+          type: 'yesNo',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: linksThatChange },
+      reads: [
+        'which one the link names now and which one after',
+        'the values, lines and totals that follow, as far as the person may see them',
+        'customer links, papers and approvals that end with it',
+        'the other links, which stay',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        unavailable: 'This link cannot be changed on a saved record.',
+        notFound: 'That record does not exist, or you cannot open it.',
+        notAllowed:
+          'You cannot change this link. Ask somebody who may edit this record, or the owner.',
+        stage: 'This link cannot be changed at the stage the record is in.',
+        changed: 'Something changed since you looked. Nothing was changed.',
+        already: 'It points there already. Nothing was changed.',
+        rests: 'It cannot be changed now. Nothing was changed.',
+        said: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds the link there already and changes nothing.',
+      undo: { entry: 'changeLink' },
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
   giveNumbers: engine('giveNumbers', ['record', 'value'], {
     notAStep: 'it goes over all records of the list, a part at a time',
     button: {
@@ -715,6 +803,7 @@ export function buttonOffers(
     const effect = operation.effect as Row | undefined;
     const of = (effect?.entity as Row | undefined)?.targetId;
     if (of) add(operations, `${String(effect!.kind)} ${String(of)}`, operation);
+    if (effect) add(operations, String(effect.kind), operation);
     for (const { kind, button } of entries)
       if (button.offered.byOperation)
         keep(kind, button.offered.byOperation(operation));
@@ -738,6 +827,7 @@ export function buttonOffers(
   const index: DesignIndex = {
     operationsOf,
     fieldsOf: (entityId) => fields.get(entityId) ?? [],
+    operationsWith: (effect) => operations.get(effect) ?? [],
     part: rows,
   };
   for (const { kind, button } of byDesign)

@@ -1,0 +1,336 @@
+// postgres-suite: postgres-211 (estimate 60 s)
+/**
+ * BUTTON-ACTS-2, door 1: a link of a saved record goes to another one behind a
+ * company's own button, on record types no line of the program names: the
+ * moulds of a pottery and the firings they go into. The company makes a second
+ * button of its own, with the link filled in by its name and words of its own.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import { linkLaterOffers } from '../../packages/customization/src/change-kinds/declare-link-later.js';
+import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
+import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
+import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
+import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
+import { installableRelease } from '../helpers/combined-business.js';
+import { engineGateway } from '../helpers/engine-press.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { rolesOf } from '../helpers/item-cost-people.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { composeSteps, type Step } from '../helpers/three-in-one-setup.js';
+
+const N = 'northstar.app:';
+const FIRINGS = 'custom_kiln_firings';
+const MOULDS = 'custom_moulds';
+const link = (name: string) => `${N}relation.${MOULDS}_${name}`;
+const OWN = `${N}action.custom_`;
+
+const type = (label: string) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text', required: true }],
+});
+const linkTo = (label: string, required = false) => ({
+  kind: 'addLink',
+  entity: `${N}entity.${MOULDS}`,
+  label,
+  target: `${N}entity.${FIRINGS}`,
+  ...(required && { required }),
+});
+const STEPS: readonly Step[] = [
+  { name: 'firings', draft: () => type('Kiln firings') },
+  { name: 'moulds', draft: () => type('Moulds') },
+  { name: 'firing', draft: () => linkTo('Firing') },
+  { name: 'spare', draft: () => linkTo('Spare firing') },
+  {
+    name: 'may change',
+    draft: (authored) => {
+      const offer = linkLaterOffers(authored as never).find(
+        ({ entityId }) => entityId === `${N}entity.${MOULDS}`,
+      )!;
+      return {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'declareLinkLater',
+            entity: offer.entityId,
+            links: [link('firing')],
+            change: 'yes',
+          },
+          {
+            kind: 'declareLinkLater',
+            entity: offer.entityId,
+            links: [link('spare_firing')],
+            change: 'yes',
+          },
+        ],
+      };
+    },
+  },
+  // The company's own: its words, and the link filled in by what it is called.
+  {
+    name: 'its own button',
+    draft: (authored) => {
+      const option = allPopupOptions(
+        authored as unknown as LayoutDefinition,
+      ).find(({ engine }) => engine?.kind === 'changeLink')!;
+      return popupCommand([option], {
+        option: popupOptionId(option),
+        label: 'Move to a firing',
+        yes: 'Yes, move the mould',
+        inputs: option.fields.map(({ id }) =>
+          id.endsWith(':ask.link')
+            ? { binding: id, source: 'constant', value: 'Firing' }
+            : { binding: id, source: 'entry' },
+        ),
+      });
+    },
+  },
+];
+
+const composed = composeSteps(STEPS);
+
+test(
+  'the firing of a mould, behind a button',
+  { timeout: 600_000 },
+  async (t) =>
+    withEphemeralPostgres(
+      'change-link-button',
+      async ({ connection: c, pool }) => {
+        const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
+        const runtime = await openComposedApplicationRuntime({
+          compiledApplication: installableRelease(
+            composed.changes.map(({ patch }) => patch),
+          ),
+          databaseUrl,
+          tenantSlug: 'change-link',
+        });
+        try {
+          const world = worldOver(runtime, String(c.database), databaseUrl);
+          const gateway = engineGateway(runtime);
+          const run = <T>(
+            actor: DemoActor,
+            body: (view: never) => Promise<T>,
+          ) =>
+            runtime.entry.run(
+              { headers: { cookie: `northstar-demo-actor=${actor}` } },
+              (view) => body(view as never),
+            );
+          const make = async (
+            kind: string,
+            name: string,
+            relations: Record<string, string> = {},
+          ) => (await world.create(kind, { name }, relations)).recordId;
+          const north = await make(FIRINGS, 'North kiln');
+          const south = await make(FIRINGS, 'South kiln');
+          const mould = await make(MOULDS, 'Bowl mould', {
+            firing: north,
+          });
+          const press = (actionId: string, company: string = COMPANY) => ({
+            surfaceId: `${N}surface.${MOULDS}_detail`,
+            actionId,
+            company,
+            recordId: mould,
+            rowId: null,
+          });
+          const offered = (actor: DemoActor) =>
+            run(actor, (view) =>
+              runtime.stepButtons.offered(view, {
+                surfaceId: press('').surfaceId,
+                company: COMPANY,
+                recordId: mould,
+              }),
+            );
+          const firing = async () =>
+            (
+              await run('manager', (view) =>
+                runtime.linkChanges.offered(view, {
+                  entityId: `${N}entity.${MOULDS}`,
+                  recordId: mould,
+                  company: COMPANY,
+                }),
+              )
+            )?.find(({ relationId }) => relationId === link('firing'))?.now ??
+            null;
+          const own = (await offered('manager')).find(
+            ({ label }) => label === 'Move to a firing',
+          )!;
+          await t.test('both buttons stand on the page', () => {
+            assert.ok(own.actionId.startsWith(OWN));
+            assert.equal(own.yes, 'Yes, move the mould');
+          });
+
+          await t.test(
+            'the link the company filled in is not asked, and the firings are offered by name',
+            async () => {
+              const seen = await run('manager', (view) =>
+                gateway.read(view, press(own.actionId), null),
+              );
+              assert.ok(seen?.kind === 'ask', JSON.stringify(seen));
+              assert.deepEqual(
+                seen.asks.map(({ id }) => id),
+                ['to', 'empty', 'others'],
+              );
+              const [to] = seen.asks;
+              assert.ok(to?.type === 'record');
+              // The one it names now is not offered.
+              assert.deepEqual(
+                to.choices?.map(({ label }) => label),
+                ['South kiln'],
+              );
+            },
+          );
+
+          await t.test(
+            'read, one yes, and a second one says it was done',
+            async () => {
+              const answers = { to: south };
+              const seen = await run('manager', (view) =>
+                gateway.read(view, press(own.actionId), answers),
+              );
+              assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+              assert.match(
+                JSON.stringify(seen.parts),
+                /North kiln.*South kiln/u,
+              );
+              assert.equal(await firing(), north, 'reading it wrote it');
+              const key = randomUUID();
+              const yes = () =>
+                run('manager', (view) =>
+                  gateway.agree(view, press(own.actionId), answers, seen, key),
+                );
+              const done = await yes();
+              assert.ok(done?.kind === 'done', JSON.stringify(done));
+              assert.match(
+                done.says[0]!,
+                /Firing of Bowl mould is South kiln now/u,
+              );
+              assert.equal(await firing(), south);
+              const again = await yes();
+              assert.ok(again?.kind === 'done', JSON.stringify(again));
+              assert.match(again.says[0]!, /done already by this very form/u);
+            },
+          );
+
+          await t.test(
+            'what changed since it was read is read again',
+            async () => {
+              const answers = { to: north };
+              const seen = await run('manager', (view) =>
+                gateway.read(view, press(own.actionId), answers),
+              );
+              assert.ok(seen?.kind === 'review');
+              const now = await world.read(MOULDS, mould);
+              const edited = await world.invoke(`${MOULDS}_update`, {
+                recordId: mould,
+                expectedRevision: now.revision,
+                patch: { [`${N}field.${MOULDS}_name`]: 'Plate mould' },
+              });
+              assert.equal(edited.outcome, 'succeeded');
+              const late = await run('manager', (view) =>
+                gateway.agree(view, press(own.actionId), answers, seen),
+              );
+              assert.ok(late?.kind === 'refused', JSON.stringify(late));
+              assert.equal(late.reason, 'changed');
+              assert.equal(await firing(), south);
+            },
+          );
+
+          await t.test('left empty, and never both', async () => {
+            const read = (answers: Record<string, string>) =>
+              run('manager', (view) =>
+                gateway.read(view, press(own.actionId), answers),
+              );
+            const both = await read({ to: north, empty: 'yes' });
+            assert.ok(
+              both?.kind === 'ask' && both.problem?.includes('not both'),
+            );
+            const none = await read({});
+            assert.ok(
+              none?.kind === 'ask' && none.problem?.includes('left empty'),
+            );
+            const seen = await read({ empty: 'yes' });
+            assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+            const done = await run('manager', (view) =>
+              gateway.agree(view, press(own.actionId), { empty: 'yes' }, seen),
+            );
+            assert.equal(done?.kind, 'done', JSON.stringify(done));
+            assert.equal(await firing(), null);
+          });
+
+          await t.test('a button gives nobody a right', async () => {
+            const at = await run('buyer', (view) =>
+              Promise.resolve(view as RequestRuntimeView),
+            );
+            const give = await rolesOf(
+              pool,
+              { tenantId: at.tenantId, environmentId: at.environmentId },
+              at.principalId,
+            );
+            const seen = await run('buyer', (view) =>
+              gateway.read(view, press(own.actionId), { to: south }),
+            );
+            assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+            // Who may not read firings is offered none by name.
+            await give({ company: null, without: [`${FIRINGS}_read`] });
+            const unnamed = await run('buyer', (view) =>
+              gateway.read(view, press(own.actionId), null),
+            );
+            assert.doesNotMatch(
+              JSON.stringify(unnamed),
+              /(?:North|South) kiln/u,
+            );
+            await give({ company: null, without: [`${MOULDS}_update`] });
+            assert.deepEqual(await offered('buyer'), []);
+            for (const answer of [
+              await run('buyer', (view) =>
+                gateway.read(view, press(own.actionId), { to: south }),
+              ),
+              await run('buyer', (view) =>
+                gateway.agree(view, press(own.actionId), { to: south }, seen),
+              ),
+              // The engine asks by itself, whatever the button rests on.
+              await run('buyer', (view) =>
+                runtime.linkChanges.preview(view, {
+                  entityId: `${N}entity.${MOULDS}`,
+                  recordId: mould,
+                  relationId: link('firing'),
+                  company: COMPANY,
+                  to: south,
+                }),
+              ),
+            ])
+              assert.ok(
+                answer?.kind === 'refused' && answer.reason === 'notAllowed',
+                JSON.stringify(answer),
+              );
+            assert.equal(await firing(), null);
+          });
+
+          await t.test(
+            'from another company there is nothing to change',
+            async () => {
+              const elsewhere = await run('manager', (view) =>
+                gateway.read(view, press(own.actionId, randomUUID()), {
+                  to: south,
+                }),
+              );
+              assert.ok(
+                elsewhere?.kind === 'refused',
+                JSON.stringify(elsewhere),
+              );
+            },
+          );
+        } finally {
+          await runtime.close();
+        }
+      },
+    ),
+);

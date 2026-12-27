@@ -16,6 +16,7 @@ import {
 } from '../../packages/customization/src/booking-slot-corrections.js';
 import {
   applyCustomizationPatches,
+  withEngineButtons,
   bookableResourceTargets,
   bookingOwnerTargets,
   draftBookableResource,
@@ -37,6 +38,7 @@ import {
 } from '../agent/agent-world.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import { corrector } from './hire-correct-world.js';
+import { placedButton, pressOnPage } from './engine-press.js';
 import type { Authored } from './open-item-fixture.js';
 import { transfers } from './transfer-books.js';
 import { unitStockWorld } from './unit-stock-world.js';
@@ -113,16 +115,18 @@ export function keptAtDesign(changes = true) {
       slotId: slot.slotId,
     }),
   ]);
-  app = apply(
-    draftSlotStock(slotStockTargets(app), {
-      action: 'linkStock',
-      slotId: slot.slotId,
-      item: link('stock_item'),
-      location: PLACE,
-      outLocation: link('out_at'),
-      ...(changes && { placeChanges: true as const }),
-    }),
-  );
+  const stocked = draftSlotStock(slotStockTargets(app), {
+    action: 'linkStock',
+    slotId: slot.slotId,
+    item: link('stock_item'),
+    location: PLACE,
+    outLocation: link('out_at'),
+    ...(changes && { placeChanges: true as const }),
+  });
+  // The button the change brings, written into it as Save does.
+  const next = apply(stocked);
+  chain.splice(-stocked.length);
+  app = apply(stocked.map((one) => withEngineButtons(one, app, next)));
   return { ...app, package: base.package } as Authored;
 }
 export const keptAtRelease = (changes = true) => {
@@ -344,23 +348,16 @@ async function keptAt(world: AgentWorld, admin: pg.Pool) {
       editForm: () => shown(form),
       /** Reviewed, then confirmed: the last answer, and what was asked. */
       choose: async (newPlace: string) => {
-        const said = {
-          newPlace,
-          expectedRevision: String(
-            (await world.read('custom_equipment', recordId)).revision,
-          ),
-        };
-        const asked = await post({ placeAction: 'review', ...said });
-        const grant = /name="confirmationGrant" value="([^"]+)"/u.exec(
-          asked.html,
+        const { asked, done } = await pressOnPage(
+          async (form) => {
+            const { statusCode, html } = await post(form);
+            return { status: statusCode, html };
+          },
+          placedButton('changeLink', 'custom_equipment', 'detail'),
+          { link: PLACE, to: newPlace },
         );
-        assert.ok(grant, asked.html);
-        const done = await post({
-          placeAction: 'confirm',
-          ...said,
-          confirmationGrant: grant[1]!,
-        });
-        return [done.statusCode, done.html, asked.html] as const;
+        assert.match(asked.html, /data-step-review/u);
+        return [done.status, done.html, asked.html] as const;
       },
     };
   };

@@ -38,6 +38,7 @@ import {
   type StepButtonEntry,
 } from '../../canonical-model/src/step-catalog.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import type { RecordChange } from '../../canonical-model/src/change-history.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -76,6 +77,8 @@ export interface StepRecord {
   readonly label: string;
 }
 export type StepValue = string | StepRecord;
+/** A sentence; one that names records is given in pieces. */
+export type StepSentence = string | readonly StepValue[];
 /** The general parts everything read and everything done is told in. */
 export type StepPart =
   | {
@@ -112,8 +115,19 @@ export type StepPart =
         readonly currency: string;
       }[];
     }
-  /** What follows, a sentence each. */
-  | { readonly kind: 'follows'; readonly sentences: readonly string[] }
+  /** Sentences under a heading; without one, what happens. */
+  | {
+      readonly kind: 'follows';
+      readonly title?: string;
+      readonly sentences: readonly StepSentence[];
+    }
+  /** What changes on a record and its lines, told as its history tells it. */
+  | {
+      readonly kind: 'recordChanges';
+      readonly title?: string;
+      readonly zone: string;
+      readonly changes: readonly RecordChange[];
+    }
   /** Something the person may not see: said, never shown as nothing. */
   | { readonly kind: 'withheld'; readonly says: string };
 
@@ -125,10 +139,14 @@ export interface StepRefused {
   readonly sentence?: string;
   /** Where to put it right. */
   readonly wayOut?: StepRecord;
+  /** Everything that stands in the way, where it is more than a sentence. */
+  readonly parts?: readonly StepPart[];
 }
 export interface StepChoice {
   readonly id: string;
   readonly label: string;
+  /** What tells two of one name apart. */
+  readonly detail?: string;
 }
 export interface StepAsking {
   readonly kind: 'ask';
@@ -333,6 +351,7 @@ export type StepAnswer =
       readonly reason: string;
       readonly sentence: string;
       readonly wayOut?: StepRecord;
+      readonly parts?: readonly StepPart[];
       /** What was done before it was stopped, and stays. */
       readonly before?: readonly string[];
     })
@@ -643,7 +662,7 @@ export function createStepButtonGateway(options: {
 
   const refused = (
     button: Button,
-    { reason, sentence, wayOut }: Omit<StepRefused, 'kind'>,
+    { reason, sentence, wayOut, parts }: Omit<StepRefused, 'kind'>,
     before?: readonly string[],
   ): StepAnswer => {
     const { refusals } = button.entry.button;
@@ -657,6 +676,7 @@ export function createStepButtonGateway(options: {
           : reason,
       sentence: sentence ?? refusals[reason] ?? BUTTON_REFUSALS.unavailable,
       ...(wayOut && { wayOut }),
+      ...(parts?.length && { parts }),
       ...(before?.length && { before }),
     };
   };
@@ -1079,7 +1099,17 @@ export function createStepButtonGateway(options: {
     // Nothing is left to ask: the button opens on its review.
     const nothingAsked = !wordedAsks(button).top.some(({ open }) => open);
     const filled = nothingAsked || (!editing && typed !== null);
-    const search = typed?.search ?? {};
+    // A record the company named itself is looked for by that name.
+    const search: StepAnswers = {
+      ...Object.fromEntries(
+        wordedAsks(button).top.flatMap(({ ask }) =>
+          ask.type === 'record' && byWords.has(ask.id)
+            ? [[ask.id, before[ask.id]!]]
+            : [],
+        ),
+      ),
+      ...typed?.search,
+    };
     // Two choices that depend on one another are filled in one after the other.
     for (let turn = 0; ; turn += 1) {
       const problem = filled ? problemOf(button, answers) : null;

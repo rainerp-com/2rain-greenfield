@@ -7,7 +7,7 @@ Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: r
 **The test of RULE ZERO.** Blocks: the button block (`addPopupActionRevision`), the general form, the general review. A company makes, renames, moves and takes off each button in Customize, on its own record types, without us. The seven doors below fail the test today: their code goes.
 
 ## Where this stands
-- Plan written. Door 1 is being built.
+- Door 1 is done: `changeLink` (`link-change-action.ts`) carries a changeable link and Kept at. Next: door 2.
 
 ## The doors
 | Door | Entry: stands on, asks | Reads; what the yes compares; a repeat | What the block lacks | What goes |

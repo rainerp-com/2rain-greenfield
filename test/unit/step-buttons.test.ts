@@ -90,8 +90,31 @@ const design = (steps: readonly unknown[]) =>
     })),
   ).authored as Row;
 const kilns = design(firings);
+/** Moulds that belong to a firing, and may go to another one. */
+const moulds = design([
+  firings[0],
+  {
+    kind: 'addRecordType',
+    label: 'Moulds',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  {
+    kind: 'addLink',
+    entity: `${N}entity.custom_moulds`,
+    label: 'Firing',
+    target: `${N}entity.${KILN}`,
+  },
+  {
+    kind: 'declareLinkLater',
+    entity: `${N}entity.custom_moulds`,
+    links: [`${N}relation.custom_moulds_firing`],
+    change: 'yes',
+  },
+]);
 const DESIGNS = [
   kilns,
+  moulds,
   composeSteps(SECTION_STEPS).authored as Row,
   correctionsAuthored().authored as Row,
 ];
@@ -261,7 +284,7 @@ const page = (answer: StepAnswer, answers: Record<string, string> = {}) =>
   stepPage(
     answer,
     { rowId: null, answers, search: {} },
-    { url: '/?page', link: () => null, requestKey: 'k' },
+    { url: '/?page', link: () => null, changes: () => [], requestKey: 'k' },
   );
 const GOOD: Readonly<Record<string, string>> = {
   text: 'Because',
@@ -1026,7 +1049,12 @@ test('a wait that ran out or a broken connection is “not known yet”, with th
       const shown = stepPage(
         unknown,
         { rowId: null, answers, search: {}, yes },
-        { url: '/', link: () => null, requestKey: randomUUID() },
+        {
+          url: '/',
+          link: () => null,
+          changes: () => [],
+          requestKey: randomUUID(),
+        },
       );
       assert.equal(shown.status, 409);
       for (const [name, value] of [
@@ -1147,7 +1175,7 @@ test('a form keeps its key until it has done its work', () => {
     stepPage(
       answer,
       { rowId: null, answers: { a: 'b' }, search: {}, yes },
-      { url: '/', link: () => null, requestKey },
+      { url: '/', link: () => null, changes: () => [], requestKey },
     ).html;
   const forms = (page: string) =>
     page
@@ -1745,7 +1773,7 @@ test('a name a browser sent never comes back as part of the page', () => {
       proof: null,
     },
     { rowId: null, answers: { '"><b id="own">': 'v' }, search: {} },
-    { url: '/', link: () => null, requestKey: 'k' },
+    { url: '/', link: () => null, changes: () => [], requestKey: 'k' },
   );
   assert.doesNotMatch(html, /<b id=/u);
   assert.match(html, /name="ask:&quot;&gt;&lt;b/u);

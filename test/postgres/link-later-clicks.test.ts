@@ -143,11 +143,24 @@ test('the customer of an order, by clicking', { timeout: 900_000 }, (t) =>
             `${app.baseUrl}/?surface=${N}surface.${ORDERS}_detail&record=${order}&${N}parameter.${ORDERS}_get_legal_entity_scope=${COMPANY}`,
           );
 
+        const button = () =>
+          page.locator('form.step-button button', { hasText: 'Change a link' });
+        const buttons = () => button().count();
+        let pressed = '';
+        const press = async () => {
+          await page
+            .locator('summary[aria-label="More record actions"]')
+            .click();
+          await page.locator('summary', { hasText: 'Custom actions' }).click();
+          pressed = (await button().getAttribute('data-action-id'))!;
+          await button().click();
+        };
+
         await t.test(
           'Customize: the customer may be changed later',
           async () => {
             await orderPage();
-            assert.equal(await page.locator('[data-link-changes]').count(), 0);
+            assert.equal(await buttons(), 0);
             await page.goto(`${app.baseUrl}/?customize`);
             const form = page.locator('form', {
               has: page.locator('input[name="changeKind"]'),
@@ -183,27 +196,51 @@ test('the customer of an order, by clicking', { timeout: 900_000 }, (t) =>
 
         await t.test('the order goes to Oak Hill', async () => {
           await orderPage();
-          await page.getByRole('link', { name: 'Change customer' }).click();
-          assert.match(await said(), /Customer of Order 1: Maple Farm/u);
-          await page.locator('input[name="find"]').fill('Oak');
+          await press();
+          assert.match(await said(), /Customer now ?Maple Farm/u);
+          await page.locator('input[name="find:to"]').fill('Oak');
           await page.getByRole('button', { name: 'Search' }).click();
-          assert.doesNotMatch(
-            await page.locator('[data-link-choices]').innerText(),
-            /Maple/u,
-          );
-          await page.getByRole('link', { name: 'Oak Hill' }).click();
+          const offered = page.locator('select[name="ask:to"]');
+          assert.doesNotMatch(await offered.innerText(), /Maple/u);
+          await offered.selectOption({ label: 'Oak Hill · C-2' });
+          await page.getByRole('button', { name: 'Review' }).click();
           const words = await said();
           assert.match(words, /What changes/u);
           assert.match(words, /102\.00/u);
           assert.match(words, /108\.00/u);
           assert.equal(await amount(), 102, 'reading it wrote it');
-          await page.getByRole('button', { name: 'Change customer' }).click();
-          await page.locator('[data-link-changed]').waitFor();
+          const form = await page
+            .locator('form[data-step-review]')
+            .evaluate(
+              (one) =>
+                Object.fromEntries(
+                  new FormData(one as HTMLFormElement) as never,
+                ) as Record<string, string>,
+            );
+          await page.getByRole('button', { name: 'Change a link' }).click();
+          assert.match(
+            await page.locator('[data-step-done]').innerText(),
+            /Customer of Order 1 is Oak Hill/u,
+          );
           assert.equal(await amount(), 108);
-          // The same address again: it is done, and says so.
-          await page.goBack();
-          await page.reload();
-          assert.match(await said(), /points there already/u);
+          // The same form again: it is done, and says so; another one finds
+          // the link there already.
+          const again = await context.request.post(page.url(), {
+            form,
+            headers: { origin: new URL(app.baseUrl).origin },
+          });
+          assert.match(await again.text(), /done already by this very form/u);
+          const other = await context.request.post(page.url(), {
+            form: {
+              stepButton: form.stepButton!,
+              stepStage: 'review',
+              'ask:link': form['ask:link']!,
+              'ask:to': oak,
+            },
+            headers: { origin: new URL(app.baseUrl).origin },
+          });
+          assert.match(await other.text(), /points there already/u);
+          assert.equal(await amount(), 108);
         });
 
         await t.test(
@@ -219,18 +256,14 @@ test('the customer of an order, by clicking', { timeout: 900_000 }, (t) =>
               await customize.close();
             }
             await orderPage();
-            assert.equal(await page.locator('[data-link-changes]').count(), 0);
+            assert.equal(await buttons(), 0);
             assert.match(await said(), /Oak Hill/u);
             assert.equal(await amount(), 108);
-            await page.goto(
-              `${app.baseUrl}/?changeLink=${order}&type=${N}entity.${ORDERS}&link=${relation(`${ORDERS}_customer`)}&company=${COMPANY}&to=${maple}`,
-            );
-            assert.equal(
-              await page
-                .getByRole('button', { name: 'Change customer' })
-                .count(),
-              0,
-            );
+            const late = await context.request.post(page.url(), {
+              form: { stepButton: pressed, stepStage: 'review' },
+              headers: { origin: new URL(app.baseUrl).origin },
+            });
+            assert.equal(late.status(), 404);
           },
         );
       } finally {

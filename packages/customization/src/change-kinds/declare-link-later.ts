@@ -1,16 +1,18 @@
 import { z } from 'zod';
+import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
 import {
   applyLinkLater,
   linkLaterHosts,
   type LinkLaterHost,
 } from '../apply/declare-link-later.js';
+import { copyEngineButtons } from '../apply/engine-buttons.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
 /** A record type the owner built, with its links that may change later. */
 export type LinkLaterOffer = LinkLaterHost;
 
-/** The persisted member, and the drafter input (the model emits it as is). */
+/** The persisted member. */
 export const LinkLaterPatch = z.strictObject({
   kind: z.literal('declareLinkLater'),
   entity: draftId,
@@ -20,7 +22,12 @@ export const LinkLaterPatch = z.strictObject({
   stages: z.array(draftId).max(64).optional(),
   /** Roles that may edit the record and not change these links. */
   notFor: z.array(z.string().min(1).max(128)).max(64).optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
+/** The drafter input: all of it but what is written for it. */
+const LinkLaterDraft = LinkLaterPatch.omit({ buttons: true });
 
 export const linkLaterOffers = (
   definition: Readonly<Record<string, unknown>>,
@@ -42,10 +49,18 @@ export const linkLaterKind = defineChangeKind({
     ],
   },
   replayEntity: (patch) => patch.entity,
+  brings: (patch) =>
+    patch.change === 'yes'
+      ? { entityId: patch.entity, acts: [{ action: 'changeLink' }] }
+      : null,
   targets: { key: 'linkLaterOffers', offers: linkLaterOffers },
-  apply: (authored, patch) => applyLinkLater(authored, patch),
+  apply: (authored, patch) => {
+    const refused = applyLinkLater(authored, patch);
+    if (!refused) copyEngineButtons(authored, patch.buttons);
+    return refused;
+  },
   drafter: {
-    input: LinkLaterPatch,
+    input: LinkLaterDraft,
     guidance:
       'Use declareLinkLater when people must be able to change a link of a saved record, or fill in one that is empty ("the order was put on the wrong customer", "a unit gets its home shop later", "another salesperson takes over the job"). Name every link that is meant in one change. A person does it on the page of the record, sees before it what changes with it (fields, prices of lines, totals), and says yes; it is refused by itself once something stands on it, such as a bill, a delivery, a booking or a signature. A required link goes to another record and is never left empty. Without stages it holds wherever the record can be edited. It adds no permission: whoever may edit the record may do it, except the roles in notFor. You cannot change a link yourself; tell the person where to press.',
     examples: [

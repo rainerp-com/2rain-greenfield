@@ -69,6 +69,7 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
+import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import {
@@ -921,6 +922,13 @@ export function composeServingGateways(
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const engines = stepEngines([
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    changeLinkEngine({
+      ...acting,
+      pool: runtimePool,
+      links: linkChanges,
+      queryGateway,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
     giveNumbersEngine({
