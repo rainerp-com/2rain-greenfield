@@ -486,7 +486,9 @@
     ["books.bill","time.job","raise.billTime","paper.template","paper.readDays","step.clock"],
     ["raise.once","stage.plain","step.follows","paper.template","paper.readDays","step.makes"],
     ["time.task","time.taskNamed","record.links","link.changes"],
-    ["link.changes","time.job","time.day","time.dayStart","record.links"]
+    ["link.changes","time.job","time.day","time.dayStart","record.links"],
+    ["time.task","time.taskNamed","record.links","link.changes"],
+    ["time.job","time.day","time.dayStart","record.links","link.changes"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
