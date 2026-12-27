@@ -44,6 +44,7 @@ import {
   officeRole,
   TRADES,
 } from '../helpers/first-page-fixture.js';
+import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   BILL_LATE,
@@ -265,6 +266,60 @@ test('a drafted change holds what it takes over of an engine, and nothing sent i
     totals: undefined,
   });
   assert.equal(recordedChange(own, parent), own);
+});
+
+test('how far back a list goes is written into the change that says it', () => {
+  // The time engine's rows grow for good; a type with a clock declares them.
+  const clocked = {
+    ...repairAuthored(),
+  } as unknown as Json;
+  const parent = definition(clocked);
+  const made = recordedChange(
+    parsed({
+      kind: 'saveListView',
+      surface: 'northstar.time:source.entries',
+      listLabel: 'Hours',
+      label: 'All',
+      columns: ['northstar.time:column.title'],
+      sort: [],
+      filters: [],
+    }),
+    parent as never,
+  );
+  assert.equal((made as { written?: { days?: number } }).written?.days, 92);
+  const change = parsed({
+    kind: 'saveListView',
+    surface: `${NS}:surface.custom_hours_list`,
+    listLabel: 'Hours',
+    days: 30,
+    label: 'More',
+    columns: ['northstar.time:column.title'],
+    sort: [],
+    filters: [],
+  });
+  const applied = applyCustomizationPatches(clocked, [made]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const second = recordedChange(
+    change,
+    definition((applied as { authored: Json }).authored) as never,
+  );
+  assert.ok(
+    (second as { written?: unknown }).written,
+    'a change of the days alone is not settled when it is drafted',
+  );
+  const both = applyCustomizationPatches(clocked, [made, second]);
+  assert.equal(both.status, 'applied', JSON.stringify(both));
+  const list = (
+    both as { authored: { surfaces: Json[] } }
+  ).authored.surfaces.find(
+    ({ surfaceId }) => surfaceId === `${NS}:surface.custom_hours_list`,
+  )!.list as { source: { days?: number } };
+  assert.equal(list.source.days, 30);
+  const far = applyCustomizationPatches(clocked, [
+    made,
+    { ...change, days: 3_000 } as never,
+  ]);
+  assert.equal(far.status, 'refused');
 });
 
 test('a recorded change that lost what it took over is refused, never filled in from today', () => {
