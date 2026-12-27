@@ -16,6 +16,7 @@ import {
   type NumberStyle,
 } from './exact-decimal.js';
 import type { FileTable } from './file-table.js';
+import { monthOf } from './month.js';
 import {
   fold,
   isoDateOf,
@@ -43,6 +44,8 @@ export interface ImportField {
   readonly currency?: string | null;
   /** The field that names each record's own currency. */
   readonly currencyFieldId?: string;
+  /** IMPORT-BOOKS-1: a date that stands for its whole month. */
+  readonly month?: true;
 }
 
 /** The field types an ordinary signed-in Builder adds from a name and a type. */
@@ -58,8 +61,9 @@ export type ColumnProposal =
   | {
       readonly kind: 'field';
       readonly fieldId: string;
-      /** What matched it: the field's name, or its form's words. */
-      readonly by: 'name' | 'formName';
+      /** What matched it: the field's name, its form's words, or the place it
+       * has among the columns a company named (for a person to read first). */
+      readonly by: 'name' | 'formName' | 'place';
     }
   | {
       readonly kind: 'newField';
@@ -314,6 +318,7 @@ function currencyStops(
   header: string,
   stated: string | null,
   choices: readonly (ImportField | null)[],
+  filled: ReadonlySet<string>,
 ): string[] {
   const column = `the amounts of "${shown(header)}"`;
   if (!stated) return [`Say in which currency ${column} are.`];
@@ -324,6 +329,7 @@ function currencyStops(
     );
   if (
     field.currency === null &&
+    !filled.has(field.currencyFieldId ?? '') &&
     !choices.some(
       (choice) =>
         field.currencyFieldId !== undefined &&
@@ -404,13 +410,16 @@ export function readRows(
   choices: readonly (ImportField | null)[],
   /** Per column: the currency the person said its amounts are in. */
   stated: readonly (string | null)[] = [],
+  /** IMPORT-BOOKS-1: the currency fields that take what the person said, when
+   * no column names the currency of each row. */
+  filled: ReadonlySet<string> = new Set(),
 ): ReadRows {
   const refused: CellRefusal[] = [];
   const amountColumns = [...choices.keys()].filter((i) =>
     asksCurrency(choices[i]),
   );
   const stops = amountColumns.flatMap((i) =>
-    currencyStops(choices[i]!, headers[i]!, stated[i] ?? null, choices),
+    currencyStops(choices[i]!, headers[i]!, stated[i] ?? null, choices, filled),
   );
   const leftOut: { row: number; kind: string }[] = [];
   const excluded = new Map(profile.excludedRows.map((e) => [e.row, e.kind]));
@@ -532,6 +541,16 @@ function readCell(
           ? 'false'
           : { reason: `"${shown(value)}" is not Yes or No.` };
     case 'dateFieldType':
+      if (field.month) {
+        const month = monthOf(value);
+        return month && 'month' in month
+          ? `${month.month}-01`
+          : {
+              reason: month
+                ? `${month.unsure}.`
+                : `"${shown(value)}" is no month. Write it as 2027-04.`,
+            };
+      }
       return (
         isoDateOf(value, data?.dateOrder ?? null) ?? {
           reason:
@@ -571,6 +590,33 @@ function amountOf(text: string, style: NumberStyle | 'ambiguous' | null) {
 
 const shown = (value: string) =>
   value.length > 40 ? value.slice(0, 40) + '…' : value;
+
+/** IMPORT-BOOKS-1: a number a person typed beside the rows, or why not. */
+export function typedNumber(
+  text: string,
+  style: NumberStyle | null,
+): ExactDecimal | 'ambiguous' | null {
+  const read = amountOf(text.trim(), style);
+  return read === 'ambiguous' ? read : (read?.value ?? null);
+}
+/** Whether a column that was chosen for a number can be read two ways. */
+export const readsTwoWays = (
+  source: readonly (readonly string[])[],
+  profile: TableProfile,
+  choices: readonly (ImportField | null)[],
+): boolean =>
+  choices.some(
+    (field, column) =>
+      field &&
+      NUMERIC_KINDS.has(field.kind) &&
+      source.some(
+        (cells) =>
+          amountOf(
+            cells[column]!,
+            profile.columns[column]?.numberStyle ?? null,
+          ) === 'ambiguous',
+      ),
+  );
 
 /** One number column's cells, exactly, by the file's own row. */
 export interface FileAmounts {
