@@ -258,6 +258,8 @@ import {
 import {
   sourceReportEditor,
   sourceReportLinks,
+  asNewReport,
+  COPY_REPORT,
   sourceReportSubmission,
 } from './customize-source-report.js';
 import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
@@ -2910,11 +2912,11 @@ export async function renderCustomizeScreen(
                 ? submission.reads
                   ? sourceReportSubmission(
                       (await loadTargets()).sourceReports,
-                      submission,
+                      asNewReport(submission),
                     )
                   : reportSubmission(
                       (await loadTargets()).reports ?? [],
-                      submission,
+                      asNewReport(submission),
                     )
                 : submission.kind === 'addRecordTemplateBindingRevision'
                   ? bindingFromForm(
@@ -3635,7 +3637,7 @@ export const withPickChoice = (
         ...response,
         html: response.html.replace(
           '</main>',
-          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What the pick list is made of</a></p></main>`,
+          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What is to be taken from stock</a></p></main>`,
         ),
       };
 
@@ -7075,7 +7077,7 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${voidPapersChoice(target, body)}${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${voidPapersChoice(target, body)}${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? COPY_REPORT + '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
 }
 
 /** REPORT-OPENS-1: money of papers leaves void ones out, unless ticked. */

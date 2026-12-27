@@ -384,7 +384,8 @@ export async function runSourceReport(
     (all, part) => all + part.rows.length + (part.balances?.[0]?.length ?? 0),
     0,
   );
-  if (rows > run.groups) return { kind: 'narrow' };
+  // A list of an engine's rows is read line by line, sums between them.
+  if (rows > run.groups * 4) return { kind: 'narrow' };
   return {
     kind: 'source',
     parts,

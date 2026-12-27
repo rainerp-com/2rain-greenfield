@@ -305,10 +305,19 @@ export function sourceReportEditor(
           'This month',
         )}</p>`
       : ''
-  }${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>`;
+  }${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? `${COPY_REPORT}<button class="secondary-action" name="status" value="retired">Draft retirement</button>` : ''}</form>`;
 }
 
 type Form = Readonly<Record<string, string>>;
+
+/** On both report forms, of a report that stands: what the form says now, as a
+ * report beside it. The one that stands does not change. */
+export const COPY_REPORT =
+  '<button class="secondary-action" name="status" value="copy">Draft as a new report</button>';
+export const asNewReport = (form: Form): Form =>
+  form.status === 'copy'
+    ? { ...form, status: 'active', reportId: '', prior: '' }
+    : form;
 
 /** One test as it is stored; a name that is none is said back. */
 function condition(

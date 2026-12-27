@@ -4906,7 +4906,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a>' +
         (data.fieldPreview.pickChoice
-          ? ` · <a data-customize-pick-list href="${escapeHtml(data.fieldPreview.pickChoice)}">What the pick list is made of</a>`
+          ? ` · <a data-customize-pick-list href="${escapeHtml(data.fieldPreview.pickChoice)}">What is to be taken from stock</a>`
           : '') +
         '</p>';
       const givenUp = stopped.length

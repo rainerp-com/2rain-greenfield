@@ -890,12 +890,10 @@ import {
   ARRIVAL_DAY,
   dailyStockPage,
   typedLotDays,
-  leadsTo,
+  leadsToExpiry,
   LOT_EXPIRY_TITLE,
   lotExpiryHref,
-  PICK_LIST_TITLE,
   pickChoiceFor,
-  pickListHref,
   type DailyStockGateway,
   type DailyStockShown,
 } from './daily-stock.js';
@@ -23117,8 +23115,6 @@ export async function renderDailyStock(
   if (page.kind === 'go')
     return { html: '', statusCode: 303, location: page.to };
   const body = renderDailyStockPage(page);
-  if ((page.kind === 'pick' || page.kind === 'sheet') && page.print)
-    return printDocumentPage(view, page.title, body, page.status);
   return {
     statusCode: page.status,
     html: shellDocument(
@@ -23366,7 +23362,7 @@ function shellDocument(
     : '';
   // SHOP-STOCK-1: named only where they are open.
   const daily = loadedShellMenus.get(view)?.dailyStock;
-  const dailyStock = `${daily && leadsTo(daily, 'pickList') ? `<a href="${escapeHtml(pickListHref())}">${PICK_LIST_TITLE}</a>` : ''}${daily && leadsTo(daily, 'lotExpiry') ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
+  const dailyStock = `${daily && leadsToExpiry(daily) ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
   const sidebarHtml = renderSidebarNavigation(
     view,
     withoutUnusedList(view, sidebarNavigation(navigation, launcher)),

@@ -13,8 +13,12 @@ import { chromium } from '@playwright/test';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
+  choosePicks,
   managerIsOwner,
   openDailyStock,
+  pickListUrl,
+  PICKS,
+  sheetRows,
 } from '../helpers/daily-stock-world.js';
 import {
   NS,
@@ -40,7 +44,7 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
     'owner-clicks-shop-stock',
     async ({ connection, pool }) => {
       const w = await prepareLineStockWorld(connection, pool, 'shop-clicks', {
-        before: [LOTS],
+        before: [LOTS, PICKS],
       });
       const browser = await chromium.launch({
         ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
@@ -96,11 +100,6 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
           (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
         const press = (name: string | RegExp) =>
           page.getByRole('button', { name }).first().click();
-        const menu = async (name: string) => {
-          await page.goto(w.app.baseUrl);
-          await page.locator('.shell-account > summary').click();
-          await page.getByRole('link', { name, exact: true }).click();
-        };
 
         await t.test('dates are typed on the item’s own page', async () => {
           await page.goto(
@@ -124,25 +123,33 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
         });
 
         await t.test(
-          'the list of a day is added, read and opened to print',
+          'the owner says what counts; the list of a day is read',
           async () => {
-            await menu('Pick list');
-            await press('Add the pick list to this company');
-            await page.locator('input[name="day"]').fill('2027-05-04');
-            await press('Show');
-            await page.locator('[data-pick-short]').waitFor();
             assert.equal(
-              await page.locator('[data-pick-short]').innerText(),
+              (
+                await choosePicks(
+                  w.app.baseUrl,
+                  `${NS}entity.custom_repair_order`,
+                  {
+                    stages: [`${NS}state.custom_repair_order_open`],
+                    by: `${NS}field.custom_repair_order_needed_by`,
+                  },
+                )
+              ).status,
+              303,
+            );
+            await page.goto(pickListUrl(w.app.baseUrl));
+            await page.getByLabel('From').fill('2027-05-04');
+            await page.getByLabel('Through').fill('2027-05-04');
+            await press('Show');
+            await page.locator('tr[data-report-line="sum"]').waitFor();
+            const [row] = sheetRows(await page.content());
+            assert.deepEqual(row!.slice(2), [
+              `16 ${w.baseUnit}`,
+              '13',
               '3',
-            );
-            assert.match(
-              await said(),
-              /5 of X \(expires 2034-01-31\), 2 of Y \(expires 2034-03-31\)/u,
-            );
-            await page.getByRole('link', { name: 'Page to print' }).click();
-            await page.locator('.print-document').waitFor();
-            assert.equal(await page.locator('main form').count(), 0);
-            await page.goBack();
+              'Order 1 takes 7 (5 of X, expires 2034-01-31, 2 of Y, expires 2034-03-31); Order 2 takes 6 of 9 (6 of Y, expires 2034-03-31)',
+            ]);
           },
         );
 
@@ -188,10 +195,16 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
               [scope.tenantId],
             );
             const yesterday = rows[0]!.day;
-            await menu('Expiry dates of lots');
-            await page.locator('input[name="days"]').fill('9999');
+            // From the list to the item, and from the item to its lots.
+            await page.goto(
+              sourceReportUrl(w.app.baseUrl, LOTS, STOCK_LIST, COMPANY),
+            );
+            await page.getByLabel('Within days').fill('3650');
             await press('Show');
             await page.getByRole('link', { name: 'FLOUR' }).first().click();
+            await page
+              .getByRole('link', { name: 'Expiry dates of its lots' })
+              .click();
             const row = page.locator('tr[data-lot="X"]');
             await row.locator('input[type="date"]').fill(yesterday);
             await row.locator('[name="reason"]').fill('Read wrong on the box');

@@ -112,6 +112,9 @@ export const STOCK_LIST = 'northstar.app:surface.item_stock_list';
 /** The ready-made "Lots that run out soon", beside the list of stock. */
 export const lotsReport = (): Json =>
   sourceReportPatch(baseAuthored(), STOCK_LIST, { ready: 'lots_running_out' });
+/** The ready-made "Pick list", beside the list of stock. */
+export const pickListReport = (): Json =>
+  sourceReportPatch(baseAuthored(), STOCK_LIST, { ready: 'pick_list' });
 /** The rows of a report's tables as a person reads them, headings left out. */
 export const reportRows = (html: string): string[][] =>
   [...html.matchAll(/<tr[^>]*data-report-line[^>]*>([\s\S]*?)<\/tr>/gu)].map(

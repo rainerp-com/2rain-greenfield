@@ -626,7 +626,12 @@ function composeGroups({
   const asked = (keys: readonly (string | null)[]) =>
     rows.columns.every(({ columnId }, i) => {
       const chosen = only?.get(columnId);
-      return !chosen?.length || chosen.includes(askValue(keys[i]!));
+      // What has no answer may belong to any of them: it is never left out.
+      return (
+        !chosen?.length ||
+        keys[i] === null ||
+        chosen.includes(askValue(keys[i]!))
+      );
     });
   const every = readings.flatMap(({ sorted }) => sorted.groups);
   for (const { keys } of every) if (asked(keys)) groups.set(keyOf(keys), keys);

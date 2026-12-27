@@ -1,10 +1,25 @@
+import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
 
 import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
 import { COMPANY } from '../agent/agent-world.js';
+import {
+  STOCK_COLUMNS as K,
+  UNDATED_TOO,
+} from '../../packages/canonical-model/src/stock-sources.js';
+import type { PickSheet } from '../../packages/postgres-provider/src/pick-sheet-read.js';
+import {
+  toTakeRows,
+  toTakeSaid,
+} from '../../packages/postgres-provider/src/to-take-source.js';
 import { MANAGER, type prepareLineStockWorld } from './line-stock-world.js';
+import {
+  pickListReport,
+  sourceReportUrl,
+  STOCK_LIST,
+} from './source-report-designs.js';
 import { words } from './tracked-stock-world.js';
 
 type World = Awaited<ReturnType<typeof prepareLineStockWorld>>;
@@ -57,53 +72,174 @@ export async function managerIsOwner(
   return principal;
 }
 
-/** The pick list's own address, with what a person chose on it. */
+/** The ready-made pick list as a company adds it: `ship` it, or serve it. */
+export const PICKS = pickListReport();
+/** Its address, with what a reader asks: days, one place, records without a
+ * day too. */
 export const pickListUrl = (
   baseUrl: string,
-  asked: Readonly<Record<string, string | readonly string[]>> = {},
-) => {
-  const { company = COMPANY, ...rest } = asked;
-  const query = new URLSearchParams({ pickList: '', company: String(company) });
-  for (const [name, value] of Object.entries(rest))
-    for (const one of [value].flat()) query.append(name, one);
-  return `${baseUrl}/?${query.toString()}`;
+  {
+    company = COMPANY,
+    undated,
+    place,
+    record,
+    ...days
+  }: {
+    readonly company?: string;
+    readonly from?: string;
+    readonly to?: string;
+    readonly undated?: '1';
+    readonly place?: string;
+    /** Only what this record needs. */
+    readonly record?: string;
+  } = {},
+) =>
+  sourceReportUrl(baseUrl, PICKS, STOCK_LIST, company, {
+    ...(days.from && { from: days.from }),
+    ...(days.to && { through: days.to }),
+    ...(undated && { also: UNDATED_TOO }),
+    ...(place && { only0: place }),
+    ...(record && { only1: record }),
+  });
+/** Where the owner says which records take from stock. */
+export const toTakeUrl = (baseUrl: string, company: string = COMPANY) =>
+  `${baseUrl}/?${new URLSearchParams({ pickList: '', company }).toString()}`;
+
+/** The report's rows, as cells in words, each with its kind. */
+const cellsOf = (html: string) =>
+  [
+    ...html.matchAll(
+      /<tr[^>]*data-report-line="(group|sum)"[^>]*>([^]*?)<\/tr>/gu,
+    ),
+  ].map(([, kind, row]) => ({
+    kind,
+    cells: [...row!.matchAll(/<td[^>]*>([^]*?)<\/td>/gu)].map(([, cell]) => {
+      const said = words(cell!).trim();
+      return said === 'Not given' ? '' : said;
+    }),
+  }));
+const number = (figure: string) => figure.split(' ')[0]!;
+/** PICK-LIST-1. [place, what, needed, there, short, for] of every item shown;
+ * "for" says each record with what it takes and which numbers. */
+export const sheetRows = (html: string) => {
+  const day = (name: string) =>
+    new RegExp(` name="${name}" value="([^"]*)"`, 'u').exec(html)?.[1];
+  const oneDay = day('from') === day('through');
+  const items: string[][] = [];
+  let lines: string[] = [];
+  let last: string[] | undefined;
+  const close = (whole: string[]) => {
+    const [place, what, there, , , , needed, , short] = whole;
+    items.push([
+      place!,
+      what!,
+      needed!,
+      there === 'Not known' ? there : number(there!),
+      short === 'Not known' ? short : number(short!),
+      lines.join('; '),
+    ]);
+    lines = [];
+    last = undefined;
+  };
+  for (const { kind, cells } of cellsOf(html)) {
+    if (kind === 'sum') {
+      close(cells);
+      continue;
+    }
+    if (last && last.slice(0, 3).join('|') !== cells.slice(0, 3).join('|'))
+      close(last);
+    const [, , , record, on, which, needed, gets] = cells;
+    const takes =
+      gets === 'Not known'
+        ? `needs ${number(needed!)}`
+        : `takes ${number(gets!)}${gets === needed ? '' : ` of ${number(needed!)}`}`;
+    lines.push(
+      `${record!}${oneDay || !on ? '' : ` ${on}`} ${takes}${which ? ` (${which})` : ''}`,
+    );
+    last = cells;
+  }
+  if (last) close(last);
+  return items;
 };
 
-/** [place, take, what, for, here, short, which first] of every row shown. */
-export const pickRows = (html: string) =>
-  html
-    .split('data-pick-place="')
-    .slice(1)
-    .flatMap((section) =>
-      [
-        ...section
-          .split('</section>')[0]!
-          .matchAll(/<tr data-pick-for[^]*?<\/tr>/gu),
-      ].map(([row]) => [
-        section.slice(0, section.indexOf('"')),
-        ...[...row.matchAll(/<td[^>]*>([^]*?)<\/td>/gu)]
-          .slice(0, 6)
-          .map(([, cell]) => words(cell!).trim()),
-      ]),
-    );
+/** The owner says that the open lines of a type take from stock, in every stage
+ * there is. */
+export async function takesFromStock(
+  w: Pick<World, 'app'>,
+  pool: Pool,
+  entityId: string,
+): Promise<void> {
+  const { runtime } = w.app;
+  const { tenantId, environmentId } = runtime.identity;
+  const scope = { tenantId, environmentId };
+  await openDailyStock(pool, scope, ['pickList']);
+  await managerIsOwner(w, pool, scope);
+  await runtime.entry.run(MANAGER, async (view) => {
+    const { dailyStock } = runtime;
+    const offer = (await dailyStock.sheet.offers(view, COMPANY)).find(
+      (one) => one.entityId === entityId,
+    )!;
+    for (const refused of [
+      await dailyStock.setPart(view, {
+        company: COMPANY,
+        part: 'pickList',
+        itemId: null,
+        on: true,
+      }),
+      await dailyStock.sheet.setSource(
+        view,
+        COMPANY,
+        {
+          entityId,
+          stages: offer.stages.map(({ id }) => id),
+          dayField: null,
+          unitPlaces: {},
+        },
+        true,
+      ),
+    ])
+      assert.equal(refused, null);
+  });
+}
+/** [record, needed, to take now, short] of some records, by the source's own
+ * rows of today. */
+export async function takesOf(
+  w: Pick<World, 'app'>,
+  recordIds: readonly string[],
+): Promise<(string | null)[][]> {
+  const { runtime } = w.app;
+  return runtime.entry.run(MANAGER, async (view) => {
+    const sheet = await runtime.dailyStock.sheet.sheet(view, COMPANY, {
+      from: '2000-01-01',
+      to: '2100-01-01',
+      undated: true,
+    });
+    assert.ok(!('withheld' in sheet), JSON.stringify(sheet));
+    return toTakeRows(sheet)
+      .filter(({ values }) => recordIds.includes(values[K.forRecord]!))
+      .map(({ values }) =>
+        [K.forName, K.needed, K.gets, K.short].map((id) => values[id]!),
+      )
+      .toSorted((a, b) => (a[0]! < b[0]! ? -1 : 1));
+  });
+}
 
-/** PICK-LIST-1. [place, what, needed, there, short, for] of every item shown. */
-export const sheetRows = (html: string) =>
-  html
-    .split('data-pick-place="')
-    .slice(1)
-    .flatMap((section) =>
-      [
-        ...section
-          .split('</section>')[0]!
-          .matchAll(/<tr data-pick-item[^]*?<\/tr>/gu),
-      ].map(([row]) => [
-        section.slice(0, section.indexOf('"')),
-        ...[...row.matchAll(/<td[^>]*>([^]*?)<\/td>/gu)].map(([, cell]) =>
-          words(cell!).trim(),
-        ),
-      ]),
-    );
+/** The groups of a sheet a reader sees who asked for one place: what has no
+ * known place may lie there, so it stays. */
+export const ofPlace = (sheet: PickSheet, place: string | null): PickSheet => ({
+  ...sheet,
+  groups: sheet.groups.filter(
+    ({ placeId }) => place === null || placeId === null || placeId === place,
+  ),
+});
+/** What a reader of the source is told, in words. */
+export const toldOf = (sheet: PickSheet): string =>
+  [
+    ...toTakeSaid(sheet),
+    ...toTakeRows(sheet).flatMap(({ values }) =>
+      [K.place, K.itemName, K.forName, K.which].map((id) => values[id] ?? ''),
+    ),
+  ].join(' ');
 
 /** The owner's choice for one record type, as its form on the page sends it. */
 export const choosePicks = (
@@ -115,7 +251,7 @@ export const choosePicks = (
     company = COMPANY,
   }: { readonly cookie?: string; readonly company?: string } = {},
 ) =>
-  fetch(pickListUrl(baseUrl, { choose: '1', company }), {
+  fetch(toTakeUrl(baseUrl, company), {
     method: 'POST',
     redirect: 'manual',
     headers: { cookie, origin: baseUrl },

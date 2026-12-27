@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  asNewReport,
   sourceReportChoices,
   sourceReportEditor,
 } from '../../apps/web/src/customize-source-report.js';
@@ -230,4 +231,34 @@ void test('the kinds and groups of accounts are those of the chart', () => {
     });
     assert.ok(group in ACCOUNT_GROUPS, kind);
   }
+});
+
+void test('a report is made anew from one that stands, and that one stays', () => {
+  const reportId = 'a.b:report.custom_one';
+  const drawn = sourceReportEditor(target, lines, {
+    label: 'Cash flow statement',
+    choices: READY_SOURCE_REPORTS[0]!.choices,
+    reportId,
+    revisionId: 'r1',
+  });
+  assert.match(drawn, />Draft as a new report</u);
+  const sent: Record<string, string> = {
+    ...sentForm(drawn),
+    label: 'Cash, by month',
+    status: 'copy',
+  };
+  assert.equal(sent.reportId, reportId);
+  assert.deepEqual(asNewReport(sent), {
+    ...sent,
+    status: 'active',
+    reportId: '',
+    prior: '',
+  });
+  // An ordinary change stays a change of the same report.
+  assert.equal(asNewReport({ ...sent, status: 'active' }).reportId, reportId);
+  const fresh = sourceReportEditor(target, lines, {
+    label: 'New',
+    choices: undefined,
+  });
+  assert.doesNotMatch(fresh, /Draft as a new report/u);
 });

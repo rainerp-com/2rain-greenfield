@@ -18,6 +18,11 @@ import {
 import { baseAuthored } from '../helpers/monthly-books-designs.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import {
+  FIRED,
+  KILN_COLUMNS,
+  KILN_RESTS_ON,
+} from '../helpers/invented-engine.js';
+import {
   lotsReport,
   reportRows,
   servedWith,
@@ -71,6 +76,30 @@ const FREE = made('free_now', {
   'figure2.label': 'Free',
   total: '',
 });
+
+const FIRINGS = sourceReportPatch(
+  baseAuthored(),
+  STOCK_LIST,
+  { reads: FIRED },
+  {
+    label: 'Pots',
+    rows: 'lines',
+    'line0.label': 'Blue ware',
+    'line0.when0.column': KILN_COLUMNS.glaze,
+    'line0.when0.answers': 'Cobalt blue',
+    rest: 'Other ware',
+    'figure0.column': KILN_COLUMNS.pieces,
+    'figure0.show': 'in',
+    'figure0.label': 'Fired',
+    'figure1.column': KILN_COLUMNS.pieces,
+    'figure1.show': 'out',
+    'figure1.label': 'Sold',
+    balance: 'on',
+    balanceBy0: KILN_COLUMNS.glaze,
+    total: 'Together',
+    compare: 'before',
+  },
+);
 
 test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
   await withOrderEntryFixture(
@@ -223,6 +252,36 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
         },
       );
 
+      await t.test(
+        'an engine the program was never told of runs the same way',
+        async () => {
+          const may = { from: '2027-05-01', through: '2027-05-31' };
+          const { status, html, rows } = await open(FIRINGS, may);
+          assert.equal(status, 200, words(html));
+          // May beside April.
+          assert.deepEqual(rows, [
+            ['Blue ware', '12', '9', '40', '0'],
+            ['Other ware', '5', '0', '0', '0'],
+            ['Together', '17', '9', '40', '0'],
+          ]);
+          const said = words(html);
+          assert.match(said, /Cobalt blue 40 3 43/u);
+          assert.match(said, /Not given 0 5 5/u);
+          assert.match(said, /The kiln was cold on Sunday\./u);
+          assert.doesNotMatch(html, /data-report-ties="no"/u);
+          // Its own right is asked before anything is read.
+          const { queryGateway } = f.app.runtime;
+          const seen = await f.app.runtime.entry.run(manager, (view) =>
+            queryGateway.previewRests(
+              view,
+              { queryIds: [KILN_RESTS_ON], fieldIds: [] },
+              f.scope,
+            ),
+          );
+          assert.equal(seen, true);
+        },
+      );
+
       await t.test('another company sees none of it', async () => {
         const other = await f.create(
           'legal_entity',
@@ -245,6 +304,6 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
     'demo',
     0,
     0,
-    servedWith(LOTS, MOVED, DAY, FREE),
+    servedWith(LOTS, MOVED, DAY, FREE, FIRINGS),
   );
 });

@@ -617,8 +617,8 @@
       "name": "chart-closed-in-the-worker",
       "claim": "A signed-in owner cannot choose a chart until it is opened.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked'],\n",
-      "replacement": "    addReportRevision: ['raised', 'booked'],\n",
+      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],\n",
+      "replacement": "    addReportRevision: ['raised', 'booked', 'sourceId'],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },

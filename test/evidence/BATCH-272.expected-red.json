@@ -121,7 +121,7 @@
       "kills": [
         {
           "file": "test/postgres/batch-272-menu.test.ts",
-          "name": "open: the owner’s menu leads to both at once",
+          "name": "open: the owner’s menu leads there at once",
           "expected": "Expected values to be strictly deep-equal"
         },
         {

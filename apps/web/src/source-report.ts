@@ -347,7 +347,7 @@ export function sourceReportHtml(
   );
   return `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(
     `${page.times.length ? page.times.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. ${page.said.join(' ')}`,
-  )}</p>${
+  )}${[...kept.keys()].some((name) => /^only\d$/u.test(name)) ? ' Only what was chosen is listed; what is said here speaks of all of it.' : ''}</p>${
     empty
       ? '<p>There is nothing to list for this.</p>'
       : page.parts

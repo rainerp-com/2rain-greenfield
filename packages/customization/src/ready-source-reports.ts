@@ -10,6 +10,7 @@ import {
 import {
   STOCK_COLUMNS as K,
   STOCK_LOTS_SOURCE,
+  STOCK_TO_TAKE_SOURCE,
 } from '../../canonical-model/src/stock-sources.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
 
@@ -143,6 +144,35 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
         { columnId: K.value, label: 'Value', show: 'net' },
       ],
       total: 'Together',
+      csv: true,
+    },
+  },
+  {
+    id: 'pick_list',
+    label: 'Pick list',
+    words:
+      'What is still to be taken from stock, by place and item, for which records: needed, to take now and short, with the lots that go first.',
+    choices: {
+      sourceId: STOCK_TO_TAKE_SOURCE,
+      rows: {
+        kind: 'by',
+        columns: [
+          { columnId: K.place },
+          { columnId: K.itemName },
+          { columnId: K.there, label: 'There' },
+          { columnId: K.forRecord },
+          { columnId: K.day },
+          { columnId: K.which, label: 'Which' },
+        ],
+        sums: [K.there],
+        ask: [K.place, K.forRecord],
+      },
+      figures: [
+        { columnId: K.needed, label: 'Needed', show: 'net' },
+        { columnId: K.gets, label: 'To take now', show: 'net' },
+        { columnId: K.short, label: 'Short', show: 'net' },
+      ],
+      opens: 'today',
       csv: true,
     },
   },

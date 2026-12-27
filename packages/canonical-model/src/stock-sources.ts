@@ -17,6 +17,9 @@ export const STOCK_MOVEMENTS_SOURCE = `${S}movements`;
 export const STOCK_AT_DAY_SOURCE = `${S}stock_at_day`;
 export const STOCK_LOTS_SOURCE = `${S}lots_now`;
 export const STOCK_FREE_SOURCE = `${S}free_now`;
+export const STOCK_TO_TAKE_SOURCE = `${S}to_take`;
+/** Asked beside the days: the records without one stand there too. */
+export const UNDATED_TOO = `${STOCK_PROVIDER}:ask.undated`;
 const NS = `${STOCK_PROVIDER}:column.`;
 export const STOCK_COLUMNS = {
   day: `${NS}day`,
@@ -37,6 +40,15 @@ export const STOCK_COLUMNS = {
   value: `${NS}value`,
   held: `${NS}held`,
   free: `${NS}free`,
+  takes: `${NS}takes`,
+  there: `${NS}there`,
+  forRecord: `${NS}for_record`,
+  forName: `${NS}for_name`,
+  forType: `${NS}for_type`,
+  needed: `${NS}needed`,
+  gets: `${NS}gets`,
+  short: `${NS}short`,
+  which: `${NS}which`,
 } as const;
 const C = STOCK_COLUMNS;
 
@@ -50,6 +62,10 @@ export const MOVED_FOR = {
   correction: 'Corrected',
   re_baseline: 'Set again',
   supplier_return: 'Sent back to the supplier',
+} as const;
+export const TAKES = {
+  goods: 'Goods from stock',
+  unit: 'A booked unit',
 } as const;
 export const LOT_STANDING = {
   over: 'Expired',
@@ -277,6 +293,68 @@ export function stockSources(
           },
         ]
       : []),
+    {
+      ...shared,
+      sourceId: STOCK_TO_TAKE_SOURCE,
+      label: 'What is still to be taken from stock',
+      row: 'one line of a record that still needs goods, or one booked unit that is not out yet',
+      columns: [
+        {
+          columnId: C.place,
+          label: 'Place',
+          value: { kind: 'text' },
+          empty: true,
+        },
+        { columnId: C.takes, label: 'What it is', value: choice(TAKES) },
+        { columnId: C.itemName, label: 'What', value: { kind: 'text' } },
+        {
+          columnId: C.there,
+          label: 'There for them',
+          value: { kind: 'text' },
+          empty: true,
+        },
+        {
+          columnId: C.forRecord,
+          label: 'For',
+          value: {
+            kind: 'record',
+            typeIds: rows(definition, 'entities').flatMap((e) =>
+              active(e) ? [String(e.entityId)] : [],
+            ),
+            title: { columnId: C.forName },
+            type: { columnId: C.forType },
+          },
+        },
+        { columnId: C.forName, label: 'For, by name', value: { kind: 'text' } },
+        { columnId: C.forType, label: 'Type', value: { kind: 'text' } },
+        {
+          columnId: C.day,
+          label: 'Day',
+          value: { kind: 'date' },
+          empty: true,
+        },
+        {
+          columnId: C.which,
+          label: 'Which, and what to do first',
+          value: { kind: 'text' },
+          empty: true,
+        },
+        { ...unit, empty: true },
+        quantity(C.needed, 'Needed'),
+        { ...quantity(C.gets, 'To take now'), empty: true },
+        { ...quantity(C.short, 'Short'), empty: true },
+      ],
+      parts: [
+        {
+          ...parts[0]!,
+          rests: { queryIds: items, fieldIds: [] },
+        },
+      ],
+      speaksOf: 'period',
+      asks: [{ askId: UNDATED_TOO, label: 'Also records without a day' }],
+      order: [{ columnId: C.day, direction: 'ascending' }],
+      limits: { rows: 2_000 },
+    },
   ];
 }
 

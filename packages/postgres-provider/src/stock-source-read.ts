@@ -12,6 +12,7 @@ import {
   STOCK_LOTS_SOURCE,
   STOCK_MOVEMENTS_SOURCE,
   STOCK_PROVIDER,
+  STOCK_TO_TAKE_SOURCE,
 } from '../../canonical-model/src/stock-sources.js';
 import {
   registerEngineSourceReader,
@@ -30,6 +31,7 @@ import { freeAtIdentities } from './fulfillment-lifecycle.js';
 import { itemWorths, lotValue } from './item-worth.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { recordNameSql } from './record-name-sql.js';
+import { toTake, toTakeAt, toTakeSays } from './to-take-source.js';
 
 const standing = (lot: string) =>
   `CASE WHEN ${lot}.expires_on IS NULL THEN 'none' WHEN ${lot}.expired THEN 'over' ELSE 'good' END`;
@@ -255,7 +257,11 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
 registerEngineSourceReader({
   provider: STOCK_PROVIDER,
   prepare: async (at, sourceId) =>
-    sourceId === STOCK_LOTS_SOURCE ? worthNow(at) : undefined,
+    sourceId === STOCK_LOTS_SOURCE
+      ? worthNow(at)
+      : sourceId === STOCK_TO_TAKE_SOURCE
+        ? toTakeAt(at)
+        : undefined,
   source(at, sourceId): Promise<EngineRelation> {
     switch (sourceId) {
       case STOCK_MOVEMENTS_SOURCE:
@@ -264,6 +270,8 @@ registerEngineSourceReader({
         return Promise.resolve(atDay(at));
       case STOCK_LOTS_SOURCE:
         return Promise.resolve(lotsNow(at));
+      case STOCK_TO_TAKE_SOURCE:
+        return Promise.resolve(toTake(at.prepared));
       case STOCK_FREE_SOURCE:
         return freeNow(at);
       default:
@@ -273,6 +281,7 @@ registerEngineSourceReader({
   /** Lots without a day, of items whose lots have one: a list by days leaves them
    * out, so it is said how many there are. */
   async says(at, sourceId) {
+    if (sourceId === STOCK_TO_TAKE_SOURCE) return toTakeSays(at.prepared);
     if (sourceId !== STOCK_LOTS_SOURCE || !wants(at, C.until)) return [];
     const s = base(at);
     const { rows } = await at.client.query<{ n: number }>(
