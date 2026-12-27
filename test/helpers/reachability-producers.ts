@@ -624,6 +624,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/companies-together-sums.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

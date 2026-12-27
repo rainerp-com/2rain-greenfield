@@ -1,0 +1,454 @@
+import type { Pool, PoolClient } from 'pg';
+import { z } from 'zod';
+
+import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { formatMinor, statementPage } from './ledger-statement-read.js';
+import { withReportReadSnapshot } from './report-read-snapshot.js';
+import {
+  withTrustedRequestRead,
+  withTrustedRequestTransaction,
+} from './request-context.js';
+
+/**
+ * INTERCO-REPORT-1: the income statement and the balance sheet of several
+ * companies side by side, what is taken out between them, and the sum. The
+ * facts come from `platform.ledger_companies_together` (migration 0380): each
+ * company's own two statements, the accounts the companies set for each other
+ * and the steps between them. This module only adds up, in whole cents.
+ */
+const MOST_COMPANIES = 50;
+
+const minor = z.string().regex(/^-?\d+$/u);
+const day = z.iso.date();
+const side = z.object({
+  company: z.uuid(),
+  account_id: z.uuid(),
+  code: z.string(),
+  label: z.string(),
+  group: z.string(),
+  class: z.enum(['income', 'expense']),
+  amount: minor,
+});
+const togetherFacts = z.object({
+  kind: z.literal('together'),
+  from: day,
+  through: day,
+  readInstant: z.string(),
+  companies: z
+    .array(
+      z.object({
+        company: z.uuid(),
+        income: statementPage,
+        balance: statementPage,
+      }),
+    )
+    .min(2)
+    .max(MOST_COMPANIES),
+  pairs: z.array(
+    z.object({
+      company: z.uuid(),
+      other: z.uuid(),
+      dueFrom: z.uuid(),
+      dueTo: z.uuid(),
+    }),
+  ),
+  steps: z.array(
+    z.object({
+      step: z.uuid(),
+      undone: z.boolean(),
+      day,
+      sides: z.tuple([side, side]),
+    }),
+  ),
+});
+export type TogetherFacts = z.infer<typeof togetherFacts>;
+
+const refused = z.union([
+  z.object({ kind: z.literal('failed') }),
+  z.object({
+    kind: z.enum(['booksNotStarted', 'narrow']),
+    companies: z.array(z.uuid()),
+  }),
+  z.object({
+    kind: z.literal('currencies'),
+    companies: z.array(
+      z.object({ company: z.uuid(), currencies: z.array(z.string()) }),
+    ),
+  }),
+]);
+
+/** The amounts of one line: a company each, in the order asked for. */
+export interface TogetherAmounts {
+  readonly companies: readonly string[];
+  readonly between: string;
+  readonly together: string;
+}
+type StatementClass = 'income' | 'expense' | 'asset' | 'liability' | 'equity';
+export interface TogetherLine extends TogetherAmounts {
+  readonly class: StatementClass;
+  readonly code: string;
+  readonly label: string;
+  /** The one company this account belongs to; null when several share it. */
+  readonly only: string | null;
+}
+/** What one company says another owes it, and what the other says. */
+export interface TogetherOwed {
+  readonly owed: string;
+  readonly owing: string;
+  readonly saysOwed: string;
+  readonly saysOwing: string;
+  /** Null when both say the same. */
+  readonly difference: string | null;
+  /** The first less the second, with its sign: a line of the balance sheet. */
+  readonly signed: string;
+  /** Whether each side has set an account for it. */
+  readonly accounts: readonly [owed: boolean, owing: boolean];
+}
+export interface TogetherStep {
+  readonly day: string;
+  readonly undone: boolean;
+  readonly income: TogetherStepSide;
+  readonly cost: TogetherStepSide;
+}
+export interface TogetherStepSide {
+  readonly company: string;
+  readonly code: string;
+  readonly label: string;
+  readonly amount: string;
+}
+export interface CompaniesTogether {
+  readonly kind: 'together';
+  readonly from: string;
+  readonly through: string;
+  readonly readInstant: string;
+  readonly companies: readonly string[];
+  /** The day each company's books are closed through, in the same order. */
+  readonly closedThrough: readonly (string | null)[];
+  /** Null when nothing is booked in any of them. */
+  readonly currency: string | null;
+  readonly income: {
+    readonly lines: readonly TogetherLine[];
+    readonly income: TogetherAmounts;
+    readonly cost: TogetherAmounts;
+    readonly result: TogetherAmounts;
+  };
+  readonly balance: {
+    readonly lines: readonly TogetherLine[];
+    readonly assets: TogetherAmounts;
+    readonly claims: TogetherAmounts;
+    /** Assets and what does not match, less liabilities and equity. */
+    readonly left: string;
+    readonly balanced: boolean;
+  };
+  readonly owed: readonly TogetherOwed[];
+  /** Two chosen companies that set no account for each other at all. */
+  readonly unset: readonly (readonly [string, string])[];
+  readonly steps: readonly TogetherStep[];
+}
+export type CompaniesTogetherAnswer =
+  | CompaniesTogether
+  | z.infer<typeof refused>
+  | {
+      readonly kind: 'unavailable' | 'badDate' | 'wrongDays' | 'fewer';
+    }
+  | { readonly kind: 'tooMany'; readonly most: number };
+export interface CompaniesTogetherRequest {
+  readonly companies: readonly string[];
+  readonly from: string;
+  readonly through: string;
+}
+export interface CompaniesTogetherGateway {
+  /** Those of `companies` whose statements this person may read. */
+  offered(
+    view: RequestRuntimeView,
+    companies: readonly string[],
+  ): Promise<readonly string[]>;
+  read(
+    view: RequestRuntimeView,
+    request: CompaniesTogetherRequest,
+  ): Promise<CompaniesTogetherAnswer>;
+}
+
+const CLASSES: readonly StatementClass[] = [
+  'income',
+  'expense',
+  'asset',
+  'liability',
+  'equity',
+];
+interface Sum {
+  readonly companies: bigint[];
+  between: bigint;
+}
+type Counted = Sum & {
+  readonly class: StatementClass;
+  readonly code: string;
+  readonly label: string;
+  readonly held: Set<number>;
+};
+const total = (sum: Sum) =>
+  sum.companies.reduce((all, one) => all + one, sum.between);
+
+/** Add the companies up. Every amount of the answer is formatted here. */
+export function addTogether(facts: TogetherFacts): CompaniesTogether {
+  const ids = facts.companies.map(({ company }) => company);
+  const at = new Map(ids.map((id, n) => [id, n]));
+  const pages = facts.companies.flatMap((c) => [c.income, c.balance]);
+  const unit = pages
+    .flatMap((page) => page.rows)
+    .find((row) => row.current !== '0');
+  const money = (value: bigint) =>
+    formatMinor(value.toString(), unit?.minor_unit ?? 2);
+  const nothing = (): Sum => ({ companies: ids.map(() => 0n), between: 0n });
+  const lines = new Map<string, Counted>();
+  /**
+   * One line for several companies only where code, name and kind are the same.
+   * "Earnings not yet closed" is no account and has no kind: one for all.
+   */
+  const lineOf = (row: {
+    readonly class: StatementClass;
+    readonly group: string | null;
+    readonly code: string;
+    readonly label: string;
+  }) => {
+    const key = JSON.stringify([row.class, row.group, row.code, row.label]);
+    const line = lines.get(key) ?? {
+      class: row.class,
+      code: row.code,
+      label: row.label,
+      held: new Set<number>(),
+      ...nothing(),
+    };
+    lines.set(key, line);
+    return line;
+  };
+  /** What each company's account holds, and the line it stands in. */
+  const accounts = new Map<string, { line: Counted; amount: bigint }>();
+  for (const [n, { income, balance }] of facts.companies.entries())
+    for (const row of [...income.rows, ...balance.rows]) {
+      const amount = BigInt(row.current);
+      if (amount === 0n) continue;
+      const line = lineOf(row);
+      line.companies[n]! += amount;
+      line.held.add(n);
+      if (row.account_id)
+        accounts.set(`${ids[n]!} ${row.account_id}`, { line, amount });
+    }
+
+  // What two of them owe each other, each direction by itself: the account of
+  // the one that is owed, and the account of the one that owes.
+  const owed: TogetherOwed[] = [];
+  const unset: (readonly [string, string])[] = [];
+  let unmatched = 0n;
+  const pairOf = (company: string, other: string) =>
+    facts.pairs.find((p) => p.company === company && p.other === other);
+  const takeOut = (company: string, account: string | undefined) => {
+    const held = account && accounts.get(`${company} ${account}`);
+    if (!held) return 0n;
+    held.line.between -= held.amount;
+    return held.amount;
+  };
+  for (const one of ids)
+    for (const other of ids) {
+      if (one === other) continue;
+      const [mine, theirs] = [pairOf(one, other), pairOf(other, one)];
+      if (!mine && !theirs) {
+        if (at.get(one)! < at.get(other)!) unset.push([one, other]);
+        continue;
+      }
+      const saysOwed = takeOut(one, mine?.dueFrom);
+      const saysOwing = takeOut(other, theirs?.dueTo);
+      if (saysOwed === 0n && saysOwing === 0n) continue;
+      const signed = saysOwed - saysOwing;
+      unmatched += signed;
+      owed.push({
+        owed: one,
+        owing: other,
+        saysOwed: money(saysOwed),
+        saysOwing: money(saysOwing),
+        difference: signed ? money(signed < 0n ? -signed : signed) : null,
+        signed: money(signed),
+        accounts: [!!mine, !!theirs],
+      });
+    }
+
+  // An income of one that is a cost of the other counts twice: both go.
+  const steps = facts.steps.map(({ day: on, undone, sides }): TogetherStep => {
+    for (const taken of sides) {
+      const line = lineOf(taken);
+      line.between -= BigInt(taken.amount);
+      line.held.add(at.get(taken.company)!);
+    }
+    const shown = (kind: 'income' | 'expense'): TogetherStepSide => {
+      const { company, code, label, amount } = sides.find(
+        (s) => s.class === kind,
+      )!;
+      return { company, code, label, amount: money(BigInt(amount)) };
+    };
+    return { day: on, undone, income: shown('income'), cost: shown('expense') };
+  });
+
+  const amounts = (sum: Sum): TogetherAmounts => ({
+    companies: sum.companies.map(money),
+    between: money(sum.between),
+    together: money(total(sum)),
+  });
+  const addUp = (signOf: (kind: StatementClass) => bigint) => {
+    const sum = nothing();
+    for (const line of lines.values()) {
+      const sign = signOf(line.class);
+      for (const [n, amount] of line.companies.entries())
+        sum.companies[n]! += sign * amount;
+      sum.between += sign * line.between;
+    }
+    return sum;
+  };
+  const only = (...kinds: StatementClass[]) =>
+    addUp((kind) => (kinds.includes(kind) ? 1n : 0n));
+  const shown = (kinds: readonly StatementClass[]) =>
+    [...lines.values()]
+      .filter(
+        (line) =>
+          kinds.includes(line.class) &&
+          (line.between !== 0n || line.companies.some((a) => a !== 0n)),
+      )
+      .sort(
+        (a, b) =>
+          CLASSES.indexOf(a.class) - CLASSES.indexOf(b.class) ||
+          // An account without a code is "Earnings not yet closed": the last.
+          Number(a.code === '') - Number(b.code === '') ||
+          (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) ||
+          (a.label < b.label ? -1 : a.label > b.label ? 1 : 0),
+      )
+      .map((line): TogetherLine => ({
+        class: line.class,
+        code: line.code,
+        label: line.label,
+        only: line.held.size === 1 ? ids[[...line.held][0]!]! : null,
+        ...amounts(line),
+      }));
+  const [assets, claims] = [only('asset'), only('liability', 'equity')];
+  const left = total(assets) + unmatched - total(claims);
+  return {
+    kind: 'together',
+    from: facts.from,
+    through: facts.through,
+    readInstant: facts.readInstant,
+    companies: ids,
+    closedThrough: facts.companies.map(
+      ({ income }) => income.meta.closedThrough,
+    ),
+    currency: unit?.currency_code ?? null,
+    income: {
+      lines: shown(['income', 'expense']),
+      income: amounts(only('income')),
+      cost: amounts(only('expense')),
+      result: amounts(
+        addUp((kind) =>
+          kind === 'income' ? 1n : kind === 'expense' ? -1n : 0n,
+        ),
+      ),
+    },
+    balance: {
+      lines: shown(['asset', 'liability', 'equity']),
+      assets: amounts(assets),
+      claims: amounts(claims),
+      left: money(left),
+      balanced:
+        left === 0n &&
+        assets.companies.every((amount, n) => amount === claims.companies[n]),
+    },
+    owed,
+    unset,
+    steps,
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const isDay = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+  new Date(value + 'T00:00:00Z').toJSON()?.slice(0, 10) === value;
+
+export function createCompaniesTogetherGateway({
+  pool,
+}: {
+  readonly pool: Pool;
+}): CompaniesTogetherGateway {
+  const accessOf = (view: RequestRuntimeView) => [
+    view.release.releaseId,
+    view.pointer.fence,
+    view.entryPolicyVersion,
+  ];
+  const allowed = async (
+    client: PoolClient,
+    view: RequestRuntimeView,
+    companies: readonly string[],
+  ) =>
+    (
+      await client.query<{ ids: string[] }>(
+        'SELECT platform.ledger_together_companies($1::uuid[],$2,$3,$4)::text[] AS ids',
+        [companies, ...accessOf(view)],
+      )
+    ).rows[0]!.ids;
+  const read = async (
+    view: RequestRuntimeView,
+    request: CompaniesTogetherRequest,
+  ): Promise<CompaniesTogetherAnswer> => {
+    const { from, through } = request;
+    const companies = [...new Set(request.companies)];
+    if (!companies.every((id) => UUID.test(id))) return { kind: 'unavailable' };
+    if (companies.length < 2) return { kind: 'fewer' };
+    if (companies.length > MOST_COMPANIES)
+      return { kind: 'tooMany', most: MOST_COMPANIES };
+    if (!isDay(from) || !isDay(through)) return { kind: 'badDate' };
+    if (from > through) return { kind: 'wrongDays' };
+    const context = trustedContextForRequestRuntimeView(view);
+    const raw = await withReportReadSnapshot(pool, context, async (client) => {
+      await client.query("SELECT set_config('statement_timeout',$1,true)", [
+        String(REPORT_READER_POLICY.statementMs),
+      ]);
+      return (
+        await client.query<{ answer: unknown }>(
+          'SELECT platform.ledger_companies_together($1::uuid[],$2,$3,$4,$5,$6) AS answer',
+          [companies, ...accessOf(view), from, through],
+        )
+      ).rows[0]?.answer;
+    });
+    if (raw === null) return { kind: 'unavailable' };
+    const said = refused.safeParse(raw);
+    const facts = said.success ? null : togetherFacts.safeParse(raw);
+    if (facts && !facts.success) return { kind: 'failed' };
+    // Nothing is shown to a person whose right ended while it was read, in any
+    // of the companies; a refusal that names one is no exception.
+    const still = await withTrustedRequestTransaction(pool, context, (client) =>
+      allowed(client, view, companies),
+    );
+    if (still.length !== companies.length) return { kind: 'unavailable' };
+    return said.success ? said.data : addTogether(facts!.data);
+  };
+  return {
+    async offered(view, companies) {
+      if (companies.length < 2) return [];
+      return withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) => allowed(client, view, companies),
+      );
+    },
+    async read(view, request) {
+      try {
+        return await read(view, request);
+      } catch (error) {
+        return error instanceof Error &&
+          'code' in error &&
+          error.code === '57014'
+          ? { kind: 'narrow', companies: [] }
+          : { kind: 'failed' };
+      }
+    },
+  };
+}

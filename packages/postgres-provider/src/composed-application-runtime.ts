@@ -226,6 +226,10 @@ import {
   taxSettingsScreens,
   type TaxSettingsScreens,
 } from './tax-settings-page.js';
+import {
+  createCompaniesTogetherGateway,
+  type CompaniesTogetherGateway,
+} from './companies-together.js';
 import { createTaxReportGateway, type TaxReportGateway } from './tax-report.js';
 
 const compiledApplicationVersion =
@@ -421,6 +425,7 @@ export interface ComposedApplicationRuntime {
   readonly taxReasons: ReturnType<typeof taxReasonsRead>;
   /** SALES-TAX-T8: the tax report and its tie to the books. Reads only. */
   readonly taxReport: TaxReportGateway;
+  readonly companiesTogether: CompaniesTogetherGateway;
   readonly draftProofs: ReturnType<typeof draftProofsRead>;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
@@ -851,6 +856,7 @@ export async function createComposedApplicationRuntime(
       taxSettings: taxSettingsScreens(runtimePool, policy),
       taxReasons: taxReasonsRead(runtimePool),
       taxReport: createTaxReportGateway({ pool: runtimePool, queryGateway }),
+      companiesTogether: createCompaniesTogetherGateway({ pool: runtimePool }),
       draftProofs: draftProofsRead(runtimePool),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
