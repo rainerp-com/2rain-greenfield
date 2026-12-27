@@ -64,6 +64,11 @@ import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
+import {
+  carryInEngine,
+  issueEngine,
+  moveEngine,
+} from './open-item-step-engines.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
@@ -878,6 +883,7 @@ export function composeServingGateways(
       policy,
       {
         key,
+        engines,
         ...(field && { field }),
         // Not `storage`: that is there only where files are set up.
         storage: async (releaseId) =>
@@ -926,6 +932,10 @@ export function composeServingGateways(
       policy,
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
+    // IMPORT-BOOKS-1: what may follow on a record a row made.
+    carryInEngine({ ...acting, pool: runtimePool, openAccounts }),
+    issueEngine({ ...acting, pool: runtimePool }),
+    moveEngine({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({
     pool: runtimePool,

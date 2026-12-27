@@ -19,6 +19,9 @@ export const FILE_IMPORT_LIMITS = Object.freeze({
   /** IMPORT-BOOKS-1: where the rows have a key, as those of a budget do: 25
    * accounts for twelve months. */
   keyedRecords: 300,
+  /** Where a step follows: each row is tried twice and then written, each time
+   * with its entry, in a transaction of its own. */
+  stepRecords: 50,
   columns: 64,
   /** The longest text a field holds is 4,000 characters. */
   cellBytes: 8 * 1024,
@@ -92,6 +95,8 @@ export interface FileImportRefusedRow {
   readonly row: number;
   readonly header: string | null;
   readonly reason: string;
+  /** What the engine raised, for the page to say in its words. */
+  readonly cause?: unknown;
 }
 /** The rows that were not saved, as a file to correct and bring again. */
 export interface FileImportGivenBack {
@@ -127,6 +132,11 @@ export interface FileImportStart {
     readonly then: 'refuse' | 'replace';
   };
   readonly most: number;
+  /** What the step says beforehand; `closed`: why nothing can come in now. */
+  readonly follows?: readonly string[];
+  readonly closed?: string;
+  /** What came in so far, and whether the books say the same. */
+  readonly says?: readonly string[];
 }
 
 export type FileImportState = {
@@ -180,6 +190,14 @@ export type FileImportState = {
       readonly replaces?: readonly FileImportReplaced[];
       readonly read?: FileImportRead;
       readonly notes?: readonly string[];
+      /** What the step of all rows does, before the yes. */
+      readonly follows?: readonly string[];
+      readonly entries?: readonly {
+        readonly row: number;
+        readonly title: string;
+        readonly columns: readonly string[];
+        readonly rows: readonly (readonly string[])[];
+      }[];
       /** Rows that are the same in every cell and not all added before. */
       readonly repeated: readonly (readonly number[])[];
       /** What the person said they are; unanswered, nothing can be added. */
@@ -201,6 +219,21 @@ export type FileImportState = {
       readonly totals: readonly FileImportTotal[];
       readonly filled?: readonly FileImportFilled[];
       readonly typed?: readonly FileImportTyped[];
+      /** A row was refused at the press, after every one was tried: what is in,
+       * what is not, and both sums. The rest was not written. */
+      readonly stopped?: {
+        readonly row: number;
+        readonly reason: string;
+        readonly cause?: unknown;
+        readonly notIn: readonly number[];
+        readonly sums: readonly {
+          readonly label: string;
+          readonly currency: string | null;
+          readonly in: string;
+          readonly out: string;
+        }[];
+      };
+      readonly says?: readonly string[];
       /** How many records took what a row says. */
       readonly replaced?: number;
       readonly refused?: readonly FileImportRefusedRow[];

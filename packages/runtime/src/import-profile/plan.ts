@@ -197,6 +197,7 @@ export interface CellRefusal {
   readonly row: number;
   readonly header: string | null;
   readonly reason: string;
+  readonly cause?: unknown;
 }
 export interface FileTotal {
   readonly fieldId: string;

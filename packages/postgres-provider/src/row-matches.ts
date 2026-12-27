@@ -14,14 +14,16 @@ export interface KeyColumn {
   readonly stored: string;
   readonly as: 'text' | 'number' | 'month' | 'plain';
 }
-/** The same word whatever spaces, capitals and unseen characters it has. */
-export const foldedKey = (text: string): string =>
+/** Words as a person sees them: unseen characters gone, one space for many. */
+export const cleanWords = (text: string): string =>
   text
     .normalize('NFC')
     .replace(/\p{Cf}/gu, '')
-    .replace(/\s+/gu, ' ')
-    .trim()
-    .toLowerCase();
+    .replace(/[\s\u0085]+/gu, ' ')
+    .trim();
+/** The same word whatever spaces, capitals and unseen characters it has. */
+export const foldedKey = (text: string): string =>
+  cleanWords(text).toLowerCase();
 
 const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 
