@@ -1,4 +1,4 @@
-// postgres-suite: postgres-227 (estimate 90 s)
+// postgres-suite: postgres-730 (estimate 90 s)
 /**
  * INTERCO-REPORT-1: a rental company and a repair shop put together. Every
  * figure is worked out by hand in the brief; every name and amount is invented.
@@ -267,6 +267,23 @@ test('INTERCO-REPORT-1: figures', { timeout: 900_000 }, async (t) => {
             result: '-300.00 300.00 | 0.00 | 0.00',
           });
         });
+        await t.test(
+          'a cost passed on as a cost counts once already: nothing is taken out',
+          async () => {
+            const passed = await w.step(rental, shop, '40.00', '2026-04-10', [
+              '6000',
+              '6000',
+            ]);
+            const answer = await w.figures(both);
+            assert.deepEqual(totals(answer), {
+              income: '5000.00 3000.00 | 0.00 | 8000.00',
+              cost: '1160.00 1440.00 | 0.00 | 2600.00',
+              result: '3840.00 1560.00 | 0.00 | 5400.00',
+            });
+            assert.equal(answer.steps.length, 2);
+            await w.undo(rental, passed, '2026-04-11');
+          },
+        );
         await t.test(
           'a third company that is not chosen: what is owed to it stays',
           async () => {

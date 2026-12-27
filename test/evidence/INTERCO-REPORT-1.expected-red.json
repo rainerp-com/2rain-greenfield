@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "packet": "INTERCO-REPORT-1",
+  "entries": [
+    {
+      "name": "ir1-every-company-asked",
+      "claim": "Every chosen company is asked; one that may not be read refuses the whole.",
+      "file": "db/migrations/0353_companies_together.sql",
+      "original": "IF platform.ledger_together_companies(companies,released,pinned_fence,epoch) IS DISTINCT FROM companies THEN RETURN NULL; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/companies-together-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-reports-right",
+      "claim": "The engine right alone, which comes with other work, opens no statement here.",
+      "file": "db/migrations/0353_companies_together.sql",
+      "original": "\n      AND north_star_internal.tax_report_may_read(c.company,queries)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/companies-together-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-right-ended",
+      "claim": "A right that ended during the read shows nothing.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "if (still.length !== companies.length)",
+      "replacement": "if (still.length > companies.length)",
+      "test": {
+        "files": ["test/postgres/companies-together-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-unread-not-named",
+      "claim": "A company the person may not read is not offered or named.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": ".filter(({ recordId }) => readable.includes(recordId))",
+      "replacement": ".filter(() => true)",
+      "test": {
+        "files": ["test/postgres/companies-together-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-one-currency",
+      "claim": "Amounts of two currencies are never added.",
+      "file": "db/migrations/0353_companies_together.sql",
+      "original": "jsonb_array_elements_text(u->'currencies') k) > 1 THEN",
+      "replacement": "jsonb_array_elements_text(u->'currencies') k) > 99 THEN",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-owed-taken-out",
+      "claim": "What two chosen companies owe each other is taken out.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "held.line.between -= held.amount;",
+      "replacement": "held.line.between -= 0n;",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-difference-named",
+      "claim": "What the two sides do not agree on is said.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "signed ? money(signed < 0n ? -signed : signed) : null",
+      "replacement": "null",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-fee-taken-out",
+      "claim": "An income of one that is a cost of the other does not count twice.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "line.between -= BigInt(taken.amount);",
+      "replacement": "line.between -= 0n;",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-undone-put-back",
+      "claim": "A step that was undone is put back.",
+      "file": "db/migrations/0353_companies_together.sql",
+      "original": "AND v.entry_id IS NOT NULL",
+      "replacement": "AND v.entry_id IS NOT NULL AND NOT v.undone",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-step-in-its-period",
+      "claim": "A step is taken out in the period of its entry only.",
+      "file": "db/migrations/0353_companies_together.sql",
+      "original": " AND x.accounting_date BETWEEN since_day AND through_day",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-cost-passed-on",
+      "claim": "A step between two costs is left alone.",
+      "file": "db/migrations/0353_companies_together.sql",
+      "original": " AND f.role_class <> g.role_class",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/companies-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-same-account",
+      "claim": "Accounts of another kind never share a line.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "JSON.stringify([row.class, row.group, row.code, row.label])",
+      "replacement": "JSON.stringify([row.class, row.code, row.label])",
+      "test": {
+        "files": ["test/unit/companies-together-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/companies-together-page.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "ir1-closed-in-sign-in",
+      "claim": "The page is closed in the real sign-in.",
+      "file": "apps/api/src/composition-root.ts",
+      "original": "          companiesTogether: runtime.companiesTogether,\n        }),",
+      "replacement": "        }),\n        companiesTogether: runtime.companiesTogether,",
+      "test": {
+        "files": ["test/unit/companies-together-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/companies-together-page.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    }
+  ]
+}

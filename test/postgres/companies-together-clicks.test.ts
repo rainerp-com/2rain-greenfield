@@ -1,4 +1,4 @@
-// postgres-suite: postgres-227 (estimate 90 s)
+// postgres-suite: postgres-730 (estimate 90 s)
 /**
  * INTERCO-REPORT-1 clicked in a real browser: from a company's page beside its
  * statements to both companies together, a difference, and a phone. Every name
