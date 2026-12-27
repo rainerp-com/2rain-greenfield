@@ -309,10 +309,10 @@
     },
     {
       "name": "bfl-proposed-beside-unknown",
-      "claim": "Beside a line in a unit nobody explained nothing is proposed (silent harm: ordered again, for the line was left out of the sum).",
-      "file": "packages/postgres-provider/src/buying-figures.ts",
-      "original": "    proposed: facts.uncounted.length\n",
-      "replacement": "    proposed: facts.uncounted.length < 0\n",
+      "claim": "Beside a line in a unit nobody explained no quantity is told as what to order (silent harm: 0 read as “enough”, for the line was left out of the sum).",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "              [TO_ORDER.need]: row.facts.uncounted.length ? null : row.proposed,\n",
+      "replacement": "              [TO_ORDER.need]: row.proposed,\n",
       "test": {
         "files": ["test/postgres/buying-orders-counting.test.ts"]
       },
@@ -320,7 +320,7 @@
         {
           "file": "test/postgres/buying-orders-counting.test.ts",
           "name": "a unit nobody explained: not proposed, and the page names the line",
-          "expected": "an item is proposed beside a line that cannot be counted"
+          "expected": "strictly equal"
         }
       ]
     },

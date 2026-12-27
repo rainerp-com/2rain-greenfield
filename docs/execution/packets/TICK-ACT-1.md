@@ -20,6 +20,8 @@ Branch `packet/TICK-ACT-1` from `packet/BATCH-281` 8ff7509bb. Critical by conten
 6. **Rights:** exactly those of the act, for each row. A row a person may not do it on has no box and is not counted.
 7. **Sources** (SMART-LIST-1): the two buying calculations are sources (`buying-needs-source.ts`) with a ready list each. New for every source: `actsWhen` (a row that says no has no box), `inTurn`, `explains` ("How this is worked out").
 
+8. **Yeses:** a confirmation is made only behind the person's own yes and spent at once: `tick-run.ts` (the Issue of a ticked row), `settle-rows.ts` (what `payment-run.ts` did), `send-reminder.ts`, `prepare-due-action.ts` (what the two deleted pages did). No assistant, rule or schedule reaches one of them.
+
 ## Blocks that exist near this one
 "Add a button" (BUTTON-ACTS-1): one record. Steps of a button (LINKED-STEP): several acts on one record. The bar "Clear selection": only ticks. None of them reads several rows as one yes; all three use the same catalogue and the same member.
 
