@@ -1,6 +1,6 @@
 # FEE-AT-28-1 — a fee charged once, billed with the first bill of the time it belongs to
 
-Status: BUILDING (code final; the gates below are being filled)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/FEE-AT-28-1` from `packet/BATCH-277` 13bc904ac. Critical: money. Finding F3 of TASKS-RENTAL.
 Trades: equipment hire (delivery), storage and leasing (a set-up fee with the first month), lending out tools. No trade word is in the code.
@@ -29,7 +29,7 @@ Rent whose 28-day price is reached is billed at once; a fee charged once beside 
 5. By calendar month: 250.00 and 80.00 on 1 February, then 250.00. Billed 28 days ahead: at the hand-over. Nobody ran the daily run for three months: three drafts, the fee on January's only.
 6. Rent of 0.00: no bill while it runs, 25.00 at the end.
 7. An order of two units (30.00 for the order, 12.00 a unit): nothing while both are out, though the order's own dates are over; 402.00 with the first unit back; 912.00 for the second. The first unit's hand-over taken back: the 30.00 leaves the draft too.
-8. Pure: three units at 30.00 are 90.00; the quantity it was invoiced for stands.
+8. A fee for each unit of a quantity: two units 60.00 with the first month; three, then one: nothing more, nothing back. 30.00 agreed at 40.00 while January is a draft and February is billed too: 40.00 once.
 9. Releases without it are the same bytes (`company-rule` pins of two customers, unchanged).
 
 ## Where it meets its neighbours
@@ -37,11 +37,21 @@ Rent whose 28-day price is reached is billed at once; a fee charged once beside 
 - STAGE-BILLS-1: bills through Generate, which gives it the fee.
 - Both state the staff functions again and take a reader rung: the join renumbers and keeps every line.
 
+## Review (`origin/claude/review-FEE-AT-28-1`, a8c7aede4)
+ACCEPT at 717dd4a67, no blocking finding. Its two owed tests are `fee-with-time-prices.test.ts`. Program code since then: the type `FeeTurn` moved from `arrears.ts` to `billing-evidence.ts` (a guard on imports), nothing else.
+Join notes: another migration and surface reader number; one last text of the two staff functions with every row of all lanes; a joined test with RENT-STOPS-1 (rent stops on day 18: one bill, the fee once); STAGE-BILLS-1's lock stays before the coverage locks.
+
 ## Controls (`test/evidence/FEE-AT-28-1.expected-red.json`, 7, all red and restored)
-`fat-fee-billed-again`, `fat-fee-makes-a-bill`, `fat-last-period`, `fat-order-before-its-units`, `fat-alone-on-a-draft`, `fat-closed-in-sign-in`, `fat-set-waits-in-sql`. 27 older ones that name the last text of the two staff functions point at 0353.
+`fat-fee-billed-again`, `fat-fee-makes-a-bill`, `fat-last-period`, `fat-order-before-its-units`, `fat-alone-on-a-draft`, `fat-closed-in-sign-in`, `fat-set-waits-in-sql`. 26 older ones that name the last text of the two staff functions point at 0353.
 
 ## Gates
-@@GATES@@
+Sandbox, Node 22.22.2, PostgreSQL 16 en_US.UTF-8. No workflow was dispatched.
+- PostgreSQL: the packet's four files, 25 passed, 0 failed (`fee-with-time` 12, `-rhythms` 5, `-units` 5, `-prices` 3; largest database 133 MB). 25 neighbours and `staff-finished-goods-closed`: 0 failed in the end; `credit-ahead-by-hand` lost a race of two issues once on a loaded machine and passed alone, here and on the base.
+- Unit: all 543 files. Three tests were red because of this packet and are cured (two pins and a missing decision of the language); two files were red only under load or without the zone data and pass by themselves.
+- Integration 483 passed. Compiler 248: its two time budgets pass on a quiet machine only. Architecture: 47 files; two of mine cured (the type's place, the decision).
+- Types, eslint, prettier, `regen-shared --check`, `pack-postgres-shards --check`, `check:schema`, boundaries, app and demo release: green. 8,082 controls name live text.
+- **Not possible here, for the orchestrator:** `dependency-boundaries` 12 to 15, `repository-hygiene` "matrix lock and legacy-process waits ...", `tenant-completeness` 8 (a real Docker); `test-lock-observability` 8 and 20 (a user who is not root).
+- **Not verified:** hosted CI; `check:reachability`, `check:language-coverage`; clicking; the fresh-tenant snapshot was written anew before the last commits and did not differ (no migration changed since).
 
 ## Decisions
 - The fee follows any rule for time of the record, not one named rule: a record with two of them has one first bill.
@@ -49,6 +59,7 @@ Rent whose 28-day price is reached is billed at once; a fee charged once beside 
 
 ## Filed
 - A live fee rule is changed as today: rolled back, or made again. Made again under another name beside its own invoiced fee, it bills that record again, as every fee rule does today.
+- The review's four: with only the fee stale on January's draft while the run bills February, it moves to February's (right amount, once, on the later bill); a fee without a price refuses the first bill in words, no longer only the last; a fee in another Generate than its time waits for the end; an order's fee whose units were all left out, its own dates over, is billed alone.
 - The page says “Delivery” goes with the first bill of the time it belongs to; the preview of Generate does not repeat it.
 
 ## Test it yourself
