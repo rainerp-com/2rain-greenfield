@@ -728,6 +728,8 @@ export interface TimeClockGateway {
       readonly entryId: string;
       readonly entryRevision: number;
       readonly note?: string | null;
+      /** CLOCKS-1: ending the day, yes, the clock on a job ends with it. */
+      readonly jobToo?: boolean;
       readonly idempotencyKey?: string;
     },
   ): Promise<TimeClockOwnClockOutResult>;
@@ -1114,6 +1116,7 @@ export function createTimeClockGateway(options: {
         ...(typeof input.note === 'string' && input.note.length > 0
           ? { note: input.note }
           : {}),
+        ...(input.jobToo && { jobToo: true }),
       };
       // The platform boundary every operation passes; NOT the record type's
       // operation permission, and NOT the record's read permission (§6.4).

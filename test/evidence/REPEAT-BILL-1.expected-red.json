@@ -156,7 +156,7 @@
       "kills": [
         {
           "file": "test/unit/daily-work.test.ts",
-          "name": "off 1: one kind of daily work exists, and only the local demo names it",
+          "name": "off 1: two kinds of daily work exist, and only the local demo starts them",
           "expected": "did not match"
         }
       ]

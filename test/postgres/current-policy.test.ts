@@ -14,6 +14,7 @@ import {
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
 import {
+  withManyReads,
   withReadSnapshot,
   withTrustedRequestTransaction,
 } from '../../packages/postgres-provider/src/request-context.js';
@@ -530,6 +531,26 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
             inSnapshot?.decision,
             'DENY',
             "an invocation's decision was served from the page snapshot",
+          );
+          // BATCH-281: the lines of a document are read in one snapshot of the
+          // invocation. A right withdrawn between two lines counts for all.
+          await grant(false);
+          const lines: string[] = [];
+          await withManyReads(runtimePool, async () => {
+            lines.length = 0;
+            for (const line of ['first', 'second']) {
+              const shown = await decide(
+                undefined,
+                Object.freeze({ kind: 'registeredSemanticQueryPolicyInput' }),
+              );
+              lines.push(`${line} ${shown.decision}`);
+              if (line === 'first') await grant(true);
+            }
+          });
+          assert.deepEqual(
+            lines,
+            ['first DENY', 'second DENY'],
+            'a line was read by a right withdrawn meanwhile',
           );
         });
       } finally {

@@ -719,7 +719,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
   }
 }
 
-function publicImportFailure(error: unknown) {
+export function publicImportFailure(error: unknown) {
   if (error instanceof RecordImportRefusal) return error;
   const failure = row(error);
   if (
@@ -734,11 +734,12 @@ function publicImportFailure(error: unknown) {
   return new RecordImportRefusal('import.jobRefused', undefined, error);
 }
 
-async function boundedImportAttempt<T>(
+export async function boundedImportAttempt<T>(
   run: (onEvaluated: (row: number) => void) => Promise<T>,
+  milliseconds = 5000,
 ) {
   const parent = requestDeadline.getStore();
-  const end = performance.now() + 5000;
+  const end = performance.now() + milliseconds;
   let lastRow = 0;
   const timeout = () =>
     new RecordImportRefusal('import.timeout', undefined, undefined, lastRow);

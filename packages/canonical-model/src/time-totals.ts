@@ -6,9 +6,10 @@ import { isTimeEntriesRead } from './time-clock.js';
  * and a total of those totals over the records that link to it.
  *
  * - Counted: the head revision of each entry on the record that has ENDED
- *   (it has seconds) and is not void, in the record's own company. Open
- *   clocks are not counted. Stated by fact, not by state name, so an
- *   approval state added later (TIME-COST-1) still counts.
+ *   (it has seconds) and is not void, in the record's own company. Stated by
+ *   fact, not by state name, so an approval state added later (TIME-COST-1)
+ *   still counts. That is the value everything bills, pays, books and decides
+ *   by. CLOCKS-1: while a clock runs, a page shows the figure with it.
  * - Hours: the seconds are summed exactly and divided by 3600 once, rounded
  *   half away from zero at the total's scale. A roll-up sums its records'
  *   SECONDS and divides once; it never adds rounded hours.
@@ -48,38 +49,86 @@ export const DEFAULT_TIME_TOTAL_SCALE = 2;
  */
 export const TIME_TOTAL_WHOLE_DIGITS = 10;
 
-/** The page's note beside a total over clocked time. */
-export const TIME_TOTAL_OPEN_NOTE = 'Open clocks are not counted.';
-/** The same beside the hours of a record's lines: only standing lines count. */
-export const LINE_TIME_TOTAL_NOTE =
-  'Open clocks and removed lines are not counted.';
+/** Said where such a total is chosen: what a running clock does to it. */
+export const TIME_TOTAL_OPEN_NOTE =
+  'A clock that is still running counts up to now, and the page says so. What is billed, paid or booked counts it once it has stopped.';
+/** Beside the hours of a record's lines: only standing lines count. */
+export const LINE_TIME_TOTAL_NOTE = 'Removed lines are not counted.';
+
+/** One figure of clocked time while a clock runs (`RunningTime`). */
+interface Running {
+  readonly clocks: number;
+  readonly hours: string | null;
+  readonly with: string | null;
+  readonly forgotten?: number;
+  readonly afterHours?: number;
+}
+
+/** A clock that ran past the owner's length: asked about, in no sum. */
+const forgottenNote = ({ forgotten = 0, afterHours }: Running): string =>
+  forgotten === 0
+    ? ''
+    : `${forgotten === 1 ? 'A clock has' : `${String(forgotten)} clocks have`} run for more than ${String(afterHours)} hours and ${forgotten === 1 ? 'is' : 'are'} not counted. Forgotten? Its person stops it, and somebody who may correct time puts it right.`;
 
 /**
- * SMALL-GAPS-271: what stands beside a total of clocked time. While somebody
- * is clocked in it says how much runs; the total itself is what has ended, so
- * sums and formulas do not move while a clock does.
+ * CLOCKS-1: what stands beside a figure of clocked time. While somebody is
+ * clocked in the figure counts them up to now; `ended` is what is billed,
+ * paid or booked, where that is a number of hours.
  */
 export function timeTotalNote(
-  running: { readonly clocks: number; readonly hours: string } | undefined,
+  running: Running | undefined,
+  ended: string | null,
   ofLines = false,
 ): string {
-  if (!running) return ofLines ? LINE_TIME_TOTAL_NOTE : TIME_TOTAL_OPEN_NOTE;
-  return `${running.hours} still running on ${String(running.clocks)} open ${
-    running.clocks === 1 ? 'clock' : 'clocks'
-  }, not counted yet.${ofLines ? ' Removed lines are not counted.' : ''}`;
+  const { clocks = 0, hours = null } = running ?? {};
+  return [
+    clocks === 0 || !running
+      ? ''
+      : running.with === null
+        ? RUNNING_NOT_IN_FIGURE
+        : `With ${clocks === 1 ? 'a clock' : `${String(clocks)} clocks`} still running${hours === null ? '' : ` (${hours} so far)`}. What is billed, paid or booked ${ended === null ? 'does not count it yet' : `counts ${ended}`}.`,
+    running ? forgottenNote(running) : '',
+    ofLines ? LINE_TIME_TOTAL_NOTE : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
-/** Beside a figure that is worked out from such a total. */
+/** Beside a figure that cannot be worked out with it. */
 export const RUNNING_NOT_IN_FIGURE =
   'A clock is still running; its time is not in this yet.';
 /** The short form in a list, where the column names the total. */
-export const runningBeside = (
-  running: { readonly hours: string } | null | undefined,
-): string =>
-  running === undefined
+export const runningBeside = (running: Running | undefined): string =>
+  !running
     ? ''
-    : running === null
-      ? ' (a clock is running)'
-      : ` (+ ${running.hours} running)`;
+    : `${
+        running.clocks === 0
+          ? ''
+          : running.with === null
+            ? ' (a clock is running, not counted)'
+            : ` (${running.clocks === 1 ? 'a clock is' : `${String(running.clocks)} clocks are`} running)`
+      }${running.forgotten ? ' (a clock was left running?)' : ''}`;
+
+/**
+ * The record as a page shows it: each figure of clocked time with the clocks
+ * that still run. For reading only: what is written, billed or decided takes
+ * the record itself, whose figures hold what has ended.
+ */
+export function withRunningClocks<
+  R extends {
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly runningTime?: Readonly<Record<string, Running>>;
+  },
+>(record: R): R {
+  const shown = Object.entries(record.runningTime ?? {}).flatMap(
+    ([fieldId, time]) => (time.with === null ? [] : [[fieldId, time.with]]),
+  );
+  return shown.length
+    ? {
+        ...record,
+        values: { ...record.values, ...Object.fromEntries(shown) },
+      }
+    : record;
+}
 
 export const TIME_TOTAL_SENTENCES = {
   noClock: (type: string) => `${type} has no clock-in to total.`,

@@ -15,6 +15,7 @@ import test from 'node:test';
 
 import { billButtonsOf } from '../../packages/runtime/src/bill-stages.js';
 import { moveBillStopWarning } from '../../apps/web/src/bill-stage-words.js';
+import { linePositionWords } from '../../apps/web/src/line-position.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   BILL,
@@ -99,6 +100,24 @@ test('a cancelled order bills no slip, and every place says what is lost', async
       await refusal(press(open.id)),
       `Order 1 ${stop}`,
       'a cancelled order was billed for its slips',
+    );
+    // CANCELLED-ASKS-1: 7 of 10 are out and nobody billed them. The page asks
+    // for no more goods and says both ways on; no button is said to bill them.
+    const [out] = await runtime.entry.run(manager, (view) =>
+      company.positions(view, COMPANY, {
+        entityId: `${NS}entity.${ORDER}`,
+        recordId: open.id,
+      }),
+    );
+    const said = linePositionWords(out!)!;
+    assert.deepEqual(
+      [said.rows[0]!.cells, said.columns.includes('Still to bill by button')],
+      [['EA', '10', '7', '0', '0 (7 to put back)', '0'], false],
+      'a cancelled order is still owed goods, or a button is said to bill them',
+    );
+    assert.equal(
+      said.notes[0],
+      'This record is cancelled: nothing more is to be taken for it. What is still out is to be put back, or billed by hand if the customer keeps it.',
     );
     const pressed = await press(returned.id).catch((error: unknown) =>
       assert.fail(

@@ -25,6 +25,8 @@ export interface HasNowPanel {
   readonly who: readonly HasNowLine[];
   readonly has: readonly HasNowLine[];
   readonly waiting: number;
+  /** RENT-STOPS-1: where it is, in the company's own words. */
+  readonly place?: string;
 }
 
 const times = ({ since, until, clock }: HasNowLine) =>

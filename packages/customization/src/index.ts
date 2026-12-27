@@ -6,6 +6,7 @@ export {
   type EditableChargeChoice,
 } from './editable-charge.js';
 export * from './linked-document-draft.js';
+export * from './bill-rules-draft.js';
 export * from './stocked-booking-draft.js';
 export * from './booked-record-draft.js';
 export * from './record-additions.js';
@@ -47,6 +48,8 @@ export {
   ownFieldsNotShown,
   roleChoiceOpens,
   roleChoicesOpen,
+  IDLE_RIGHTS_SENTENCE,
+  offeredRoleChoices,
 } from './role-choice-words.js';
 export {
   composeMoveApproval,
@@ -187,6 +190,16 @@ export {
   type SlotPauseTarget,
 } from './booking-slot-pause.js';
 export {
+  SLOT_MOMENTS_SENTENCES,
+  draftSlotMoments,
+  slotMomentsIds,
+  slotMomentsMember,
+  slotMomentsRevision,
+  slotMomentsSentence,
+  slotMomentsTargets,
+  type SlotMomentsTarget,
+} from './booking-slot-moments.js';
+export {
   SLOT_STOP_SENTENCES,
   draftSlotStop,
   slotStopIds,
@@ -242,10 +255,12 @@ export * from './item-flow.js';
 export { ITEM_FLOW_SENTENCES } from './apply/item-flow.js';
 export * from './line-hours.js';
 export * from './made-totals-draft.js';
+export * from './booked-time-draft.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './contract-draft.js';
 export * from './guard-move.js';
+export * from './when-then.js';
 export * from './record-fact-draft.js';
 export * from './credit-limit-draft.js';
 export * from './document-generation.js';

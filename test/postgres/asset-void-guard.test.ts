@@ -130,12 +130,13 @@ test(
             date: '2025-01-20',
             expectedGain: loss,
           });
-        /** The asset line of the journal: a bill may book payable first. */
+        /** The asset lines of the journal, the van of 1,200.00 first: the machines of
+         * one bill stand there in the order of their line IDs (0374), any order. */
         const assetLines = async (entry: string) =>
           (
             await w.pool.query<{ line: string }>(
               `SELECT l.line_number::text AS line FROM platform.ledger_lines l
-                WHERE l.entry_id=$1 AND l.role_id='northstar.ledger:role.fixed_asset' AND l.side='D' ORDER BY l.line_number`,
+                WHERE l.entry_id=$1 AND l.role_id='northstar.ledger:role.fixed_asset' AND l.side='D' ORDER BY l.amount=120000 DESC,l.line_number`,
               [entry],
             )
           ).rows.map((row) => row.line);

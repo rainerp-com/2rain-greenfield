@@ -294,7 +294,9 @@ export function openItemVoids(
         if (!currency || mine.length !== made.size)
           return { status: 'notShown' };
         const text = lineWordsField(view, item.lines!.entityId).filter(
-          (fieldId) => fieldId !== item.posting?.counterRole.lineRoleFieldId,
+          (fieldId) =>
+            fieldId !== item.posting?.counterRole.lineRoleFieldId &&
+            fieldId !== item.posting?.counterRole.lineAccountFieldId,
         );
         return {
           status: 'ready',

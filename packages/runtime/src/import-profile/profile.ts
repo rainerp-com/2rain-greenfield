@@ -244,6 +244,7 @@ const QUANTITY_WORDS =
   /\b(?:qty|quantity|count|counted|on\s*hand|hours|hrs|units|pcs)\b/iu;
 const KEY_WORDS =
   /\b(?:id|code|key|sku|no|num|number|ref|reference|acct|account|unit|invoice|contract|order|line)\b|#/iu;
+export const isTotalLabel = (text: string) => TOTAL_LABEL.test(text.trim());
 const CURRENCY_HEADER = /^(?:currency|ccy|cur|currency\s+code)$/iu;
 // INTEGRATIONS note I3 (substring match), plus lockbox/passcode: one
 // secret-shape classifier; INT-3 adopts or replaces it (finding 5). The
@@ -388,6 +389,26 @@ function isIsoDate(text: string): boolean {
     match !== null &&
     validDate(Number(match[1]), Number(match[2]), Number(match[3]))
   );
+}
+
+/**
+ * AI-IMPORT-S1: one cell as an ISO date in its column's proved order; null when
+ * it is no date, or the order was never proved (never guessed).
+ */
+export function isoDateOf(
+  text: string,
+  order: DateOrder | null,
+): string | null {
+  if (isIsoDate(text)) return text;
+  const parts = slashDate(text);
+  if (!parts || (order !== 'dayFirst' && order !== 'monthFirst')) return null;
+  const [day, month] =
+    order === 'dayFirst'
+      ? [parts.first, parts.second]
+      : [parts.second, parts.first];
+  return validDate(parts.year, month, day)
+    ? `${parts.year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    : null;
 }
 
 /**

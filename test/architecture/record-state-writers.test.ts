@@ -173,10 +173,10 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
         'PARTS-FROM-STOCK: the draft step readies the slip it made and discards a stale Ready slip or return, each a declared capability move (assertRecordStateMove) applied only from its from-state (recordTransitions).',
     },
     'packages/postgres-provider/src/line-stock-hold.ts': {
-      updates: 4,
+      updates: 5,
       namesChoice: true,
       reason:
-        'CUSTOM-RESERVATION-SOURCE-1: a hold (a supplied reservation row) moves Active -> Released only from Active, by a release move of its record or by the posting that takes it; each release names its move (recordTransitions). APPROVAL-COMPOSES-1 (review round 4, rule C): the third changes only the reason of holds already Released by a declined approval, once a later move has answered it; no state moves. PART-FOR-JOB-1: the fourth lowers the quantity of a hold that stays Active, when its line needs less.',
+        'CUSTOM-RESERVATION-SOURCE-1: a hold (a supplied reservation row) moves Active -> Released only from Active, by a release move of its record or by the posting that takes it; each release names its move (recordTransitions). APPROVAL-COMPOSES-1 (review round 4, rule C): the third changes only the reason of holds already Released by a declined approval, once a later move has answered it; no state moves. PART-FOR-JOB-1: the fourth lowers the quantity of a hold that stays Active, when its line needs less. LINES-MOVE-1: the fifth gives a live hold the record its line went to; no state moves.',
       holdsNothing:
         'A reservation has a choice field and no lifecycle, so no action of it does a linked step.',
     },

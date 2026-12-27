@@ -36,7 +36,7 @@ export const LINK_ONLY_A_NAME: readonly RegExp[] = [
   // Lists, saved views ("mine" too), search, columns, figures, metric cards.
   /^surfaces\[\]\.list\.(?!progress\b)/u,
   /^surfaces\[\]\.(?:launcher|map|measure|report|timeline|board|calendar)\b/u,
-  /^(?:changeHistories|firstPages|documentTemplateRevisions)\[\]\./u,
+  /^(?:changeHistories|fileImports|firstPages|documentTemplateRevisions)\[\]\./u,
   /^queries\[\]\.(?:selections|sorts?|search|filter)\b/u,
   // Totals and counts, worked out at each read.
   /^(?:rollups|derivedTotals)\[\]\./u,
@@ -54,6 +54,10 @@ export const LINK_ONLY_A_NAME: readonly RegExp[] = [
 /** More than a name, with why, as part of a sentence. */
 export const LINK_MORE_THAN_A_NAME: readonly (readonly [RegExp, string])[] = [
   [/^roleReads\[\]\./u, 'it decides whose records a role sees'],
+  [
+    /^ledgerDimensions\[\]\.personLink\b/u,
+    'it decides who reads the result of which one',
+  ],
   [
     /^(?:entities\[\]\.accountLinkTarget|permissions|staffRoles|operationRoleNarrowings)\b|\.conditions\[ownWork\]/u,
     'it decides what a person may see or do',
@@ -168,6 +172,7 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'assertions',
   'calculatedDisplayFields',
   'changeHistories',
+  'fileImports',
   'connectorBindings',
   'createOnlyFields',
   'customerLinks',
@@ -221,6 +226,9 @@ export function fieldIsWorkedWith(
     )
   )
     return 'it is the stage of the record';
+  // BILL-ACCOUNT-1: the account a line says may start as the usual one of its
+  // supplier or item. The person who issues reads it before the yes.
+  if (saysLineAccount(definition, fieldId)) return null;
   if (
     rowsOf(definition, 'operations')
       .filter(live)
@@ -238,6 +246,16 @@ export function fieldIsWorkedWith(
     ? 'it holds the ID of a record a person picks'
     : null;
 }
+
+/** BILL-ACCOUNT-1: the text of a document's lines that holds their account. */
+export const saysLineAccount = (
+  definition: unknown,
+  fieldId: string,
+): boolean =>
+  rowsOf(definition, 'openItemPostings').some(
+    ({ counterRole }) =>
+      isObject(counterRole) && counterRole.lineAccountFieldId === fieldId,
+  );
 
 /** A text that a record picker fills (BUILTIN-LINKS-2): no line of text. */
 export const holdsAnId = (definition: unknown, fieldId: string): boolean =>

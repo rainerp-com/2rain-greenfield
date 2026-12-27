@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "packet": "BATCH-281",
+  "entries": [
+    {
+      "name": "b281-machine-by-its-account",
+      "claim": "Each machine of a bill is posted on the account its own line says, and on no other.",
+      "file": "db/migrations/0374_asset_lines.sql",
+      "original": "WHERE l->>'role'=asset AND coalesce(l->>'account',leg->>'accountId')=leg->>'accountId'",
+      "replacement": "WHERE l->>'role'=asset",
+      "test": {
+        "files": ["test/postgres/batch-281-machines-by-account.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-281-machines-by-account.test.ts",
+          "name": "14,400.00 on 1500, 14,400.00 on 1510 and 120.00 on 6050: four lines, and 0.00 after the void",
+          "expected": "openItemPost.unbalanced"
+        },
+        {
+          "file": "test/postgres/batch-281-machines-by-account.test.ts",
+          "name": "two machines on one account and a third on another stay three lines",
+          "expected": "openItemPost.unbalanced"
+        }
+      ]
+    },
+    {
+      "name": "b281-lines-read-again",
+      "claim": "The lines of a document are read in one snapshot; when a right was withdrawn meanwhile, all of them are read again by the rights that stand.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "    if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;\n    return work();\n",
+      "replacement": "    if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;\n    return undefined as T;\n",
+      "test": {
+        "files": ["test/postgres/current-policy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/current-policy.test.ts",
+          "name": "BATCH-249G: the decisions before an invocation's door share one live read taken after it began, outside any page snapshot; after the door and in the next invocation the grants are read again",
+          "expected": "a line was read by a right withdrawn meanwhile"
+        }
+      ]
+    }
+  ]
+}

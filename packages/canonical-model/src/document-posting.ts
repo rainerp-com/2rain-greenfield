@@ -912,7 +912,7 @@ function stockTransferProblem(
       booking?.operation === 'correctActuals' &&
       !(
         'records' in booking &&
-        (booking.records === 'pauses' || booking.records === 'losses')
+        ['pauses', 'losses', 'moments'].includes(String(booking.records))
       )
     );
   };

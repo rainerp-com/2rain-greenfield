@@ -382,6 +382,8 @@ export async function prepare(
       amount: string;
       /** SALES-TAX-T7A: its tax code, and the arrival line it bills. */
       code?: string;
+      /** BILL-ACCOUNT-1: the account the line says. */
+      account?: string;
       of?: number;
     }[],
     header: Values = {},
@@ -401,6 +403,7 @@ export async function prepare(
           price: line.price,
           amount: line.amount,
           ...(line.code && { tax_code: line.code }),
+          ...(line.account && { account_number: line.account }),
         },
         {
           parent: bill,

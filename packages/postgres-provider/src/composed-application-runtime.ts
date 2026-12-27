@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { LineCostMoveGateway } from './line-cost-move.js';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -8,6 +9,7 @@ import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
 import { paymentRun } from './payment-run.js';
+import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
@@ -19,8 +21,10 @@ import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.j
 import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
+import type { OwnResultGateway } from './own-result-read.js';
 import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
@@ -185,7 +189,10 @@ import { preparedBills } from './prepared-bills.js';
 import { stockDifferenceRead } from './stock-difference.js';
 import { returnCreditRead } from './docgen-credit.js';
 import { kindShortRead } from './kind-short-read.js';
+import { bookingPlacesRead, type BookingPlaces } from './booking-places.js';
 import { whoHasRead } from './who-has-read.js';
+import { storageOf } from './charge-so-far.js';
+import { lineStockPositionRead } from './line-stock-position-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
 import {
   documentEmailReader,
@@ -346,8 +353,12 @@ export interface ComposedApplicationRuntime {
   readonly dueAgain: DueAgainGateway;
   readonly stepLate: StepLateGateway;
   readonly heldRoles: HeldRolesGateway;
+  /** ONE-SHOP-ROLE-1: the result of the one shop that names a person. */
+  readonly ownResult: OwnResultGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
+  /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
+  readonly fileImport: RecordFileImportGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -382,6 +393,8 @@ export interface ComposedApplicationRuntime {
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
+  /** LINE-OWED-1, without what bills say of the lines. */
+  readonly lineStockPosition: ReturnType<typeof lineStockPositionRead>;
   /** SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person. */
   readonly journalReversals: JournalReversals;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
@@ -391,10 +404,12 @@ export interface ComposedApplicationRuntime {
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly paymentRun: ReturnType<typeof paymentRun>;
+  readonly workPlanDates: ReturnType<typeof workPlanDates>;
   readonly cashFlow: ReturnType<typeof cashFlowRead>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** KIND-COUNT-1: bookings by kind that can no longer be served. */
   readonly kindShort: ReturnType<typeof kindShortRead>;
+  readonly bookingPlaces: BookingPlaces;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
@@ -673,7 +688,9 @@ export async function createComposedApplicationRuntime(
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
+      fileImports,
       pressTold,
       recordMerges,
       lineCostMoves,
@@ -740,7 +757,9 @@ export async function createComposedApplicationRuntime(
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
+      fileImport: fileImports(randomBytes(32)),
       pressTold,
       recordMerges,
       lineCostMoves,
@@ -781,6 +800,11 @@ export async function createComposedApplicationRuntime(
       recordOrdered: recordOrderedRead(queryGateway),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
+      lineStockPosition: lineStockPositionRead(
+        queryGateway,
+        undefined,
+        (view) => storageOf(runtimePool!, view),
+      ),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
       buyingOrders: buyingOrders(
@@ -802,6 +826,12 @@ export async function createComposedApplicationRuntime(
         operationMediation,
       ),
       cashFlow: cashFlowRead(runtimePool, queryGateway),
+      workPlanDates: workPlanDates(
+        runtimePool,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
       paymentRun: paymentRun(
         runtimePool,
         policy,
@@ -811,6 +841,7 @@ export async function createComposedApplicationRuntime(
       ),
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),
+      bookingPlaces: bookingPlacesRead(runtimePool, queryGateway),
       linkedFigures: recordLinkedFiguresRead(
         queryGateway,
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),

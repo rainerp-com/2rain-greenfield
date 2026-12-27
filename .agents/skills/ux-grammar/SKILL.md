@@ -16,6 +16,9 @@ requires changing all three deliberately; accidental drift fails CI.
 
 ## The one rule
 
+RULE ZERO (`AGENTS.md`): every page is a design made of general blocks. Nobody,
+us included, writes a page by hand.
+
 Users customize content, never grammar. The platform owns a closed set of
 screen archetypes; every module — first-party, generated, or tenant-authored —
 is content rendered inside them. If you are about to build a screen that is

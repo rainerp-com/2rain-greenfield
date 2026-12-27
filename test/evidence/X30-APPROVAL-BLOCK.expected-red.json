@@ -355,8 +355,8 @@
       "name": "x30-adr-replay-arguments",
       "claim": "A move receipt conflicts when the same key is used with changed or newly present arguments.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "      const inputDigest = digestOperationInput(\n        recordCompanyId\n          ? { input: request.input, recordCompanyId }\n          : request.input,\n      );",
-      "replacement": "      const input = isRegisteredTransitionOperation(definition) && isRecord(request.input)\n        ? { ...request.input, arguments: null }\n        : request.input;\n      const inputDigest = digestOperationInput(\n        recordCompanyId ? { input, recordCompanyId } : input,\n      );",
+      "original": "            ? { input: request.input, tickCompanyId }\n            : request.input,\n",
+      "replacement": "            ? { input: request.input, tickCompanyId }\n            : isRegisteredTransitionOperation(definition) && isRecord(request.input)\n              ? { ...request.input, arguments: null }\n              : request.input,\n",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },

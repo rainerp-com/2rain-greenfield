@@ -1,0 +1,17 @@
+{
+  "packet": "FACTS-OF-DATES-1",
+  "rationale": {
+    "unobserved": "Months, weeks and days between two dates, the time of a booking, when a button is there and a rule input about a link are optional and a tenant's own. The shipped application declares none; test/postgres/facts-of-dates.test.ts, when-then.test.ts and when-then-rule.test.ts run each over a design made by Customize."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(calendarCount).from.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(calendarCount).to.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.count",
+    "authoredLanguage:$.documentGenerations[].gateWhen.$presence",
+    "authoredLanguage:$.documentGenerations[].gateWhen.facts[].is",
+    "authoredLanguage:$.documentGenerations[].gateWhen.facts[].kind",
+    "authoredLanguage:$.logicBlocks[].uses[].inputs[].link",
+    "authoredLanguage:$.logicBlocks[].uses[].inputs[].link.$presence",
+    "authoredLanguage:$.rollups[].source.count"
+  ]
+}
