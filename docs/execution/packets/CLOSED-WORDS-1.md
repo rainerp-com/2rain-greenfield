@@ -1,6 +1,6 @@
 # CLOSED-WORDS-1 — every refusal a person can meet says what stopped it and what to do
 
-Status: BUILDING
+Status: CODE FINAL (gates green in lane; waits for its one full review)
 CI tier: pending full
 Branch `packet/CLOSED-WORDS-1` from `packet/BATCH-277` 13bc904ac. Words only: no rule, right, figure or migration changes. Findings F6 and F7 of TASKS-BOOKS, "Words only" and the archive line of TASKS-RENTAL and TASKS-BOOKS. No question to the owner.
 
@@ -39,7 +39,12 @@ Branch `packet/CLOSED-WORDS-1` from `packet/BATCH-277` 13bc904ac. Words only: no
 None added: words only. `publish-speed-archive-restrict-one-statement` (PUBLISH-SPEED-1) points at the new line.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8)
-@@GATES@@
+- PostgreSQL, 37 files, 305 tests, 0 failed on the last run of each: `closed-words` 6 (the scenes of (a), (b), (c), (e), (f) pressed on the pages); hires, stock, books, bank, merges, names, roles, orders by clicking (`owner-clicks-repair`, `three-in-one-repair-billed`, `proof2-make-staff`) and the signed-in pages (`staff-books-start`, `staff-receipt-payable`, `tasks-survive-staff`). After most of them ran, two small changes followed: the right is asked before a linked record is read, and a page's own naming field is asked of the composition; `closed-words` ran on the last code.
+- Unit: 7,379 passed, 0 failed (one file was stopped by the sandbox's memory limit and passed alone), without `dev-environment`. On the last code again: 368 of unit, page contract, `surface-data-binding` and the list's own test.
+- Architecture: `refusal-words`, `surface-runtime-seam`, `surface-data-binding`, `surface-grammar-conformance`, `test-reachability`, `expected-red-live-target`, `request-runtime-view-boundary`, `business-calendar`, `press-undo-tables` green. Browser: the two form tests of `surface-data-binding.spec`.
+- Types, eslint, prettier, `regen-shared --check`, `expected-red validate`: green. The re-pointed control went red and was restored.
+- **Red only for want of Docker, for the orchestrator:** `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline"; `dependency-boundaries` the three "matrix ..." and the four "ephemeral PostgreSQL is removed after ..."; `dev-environment` "dev readiness probes TCP", "a signal while the container command is in flight", and the two "the dev command exits ...".
+- **Not verified:** hosted CI; the other architecture, compiler, integration and browser files; (d) on a database with a month billed at its end (a unit test holds its words).
 
 ## Test it yourself
 1. Close the books through last month, open a draft invoice dated in it, press Issue: the day and the way out.
