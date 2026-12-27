@@ -46,6 +46,8 @@ export interface LogicBlockBudget {
   readonly instructions: number;
   readonly inputBytes: number;
   readonly outputBytes: number;
+  /** A drawing tells its reader to narrow the view; a calculation cannot. */
+  readonly overSize: 'invalid-output' | 'too-large';
   /** How deep plain values may be nested on their way out. */
   readonly depth: number;
   readonly heapBytes: number;
@@ -58,6 +60,7 @@ export const CALCULATION_BUDGET: LogicBlockBudget = Object.freeze({
   instructions: LOGIC_BLOCK_INSTRUCTION_BUDGET,
   inputBytes: MAXIMUM_INPUT_BYTES,
   outputBytes: LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES,
+  overSize: 'invalid-output',
   depth: 8,
   heapBytes: 4 * 1024 * 1024,
   memoryPages: 256,
@@ -75,6 +78,7 @@ export const DRAWING_BUDGET: LogicBlockBudget = Object.freeze({
   instructions: COMPANY_CODE_LIMITS.ticks,
   inputBytes: COMPANY_CODE_LIMITS.inputBytes,
   outputBytes: PICTURE_LIMITS.bytes,
+  overSize: 'too-large',
   // An element and its list of children are two levels.
   depth: 2 * PICTURE_LIMITS.depth + 4,
   heapBytes: COMPANY_CODE_LIMITS.heapBytes,
@@ -89,6 +93,8 @@ export type LogicBlockRun =
       readonly kind:
         | 'execution-failed'
         | 'invalid-output'
+        /** Plain values, and more of them than it may give. */
+        | 'too-large'
         | 'cpu-limit'
         | 'time-limit'
         /** The worker ended before the program ran: no fault of the program. */
@@ -140,6 +146,7 @@ export async function runLogicBlockIsolate(
         executable,
         input,
         maximumOutputBytes: budget.outputBytes,
+        overSize: budget.overSize,
         maximumDepth: budget.depth,
         heapBytes: budget.heapBytes,
         memoryPages: budget.memoryPages,
@@ -171,7 +178,7 @@ export async function runLogicBlockIsolate(
             resolve(
               run.kind === 'done' &&
                 Buffer.byteLength(run.output) > budget.outputBytes
-                ? { kind: 'invalid-output' }
+                ? { kind: budget.overSize }
                 : run,
             );
           } else {
@@ -198,6 +205,8 @@ export async function runLogicBlockIsolate(
   }
 }
 
+export const LOGIC_BLOCK_GAVE_TOO_MUCH =
+  'The calculation returned more than it may.';
 export type LogicBlockRefusalCode =
   | 'LOGIC_BLOCK_BUSY'
   | 'LOGIC_BLOCK_COMPILE_REFUSED'
@@ -268,6 +277,11 @@ export async function evaluateCompiledLogicBlock(
       return refusedLogicBlock(
         'LOGIC_BLOCK_LIMIT_EXCEEDED',
         'The calculation ran longer than allowed and was stopped.',
+      );
+    if (run.kind === 'too-large')
+      return refusedLogicBlock(
+        'LOGIC_BLOCK_OUTPUT_INVALID',
+        LOGIC_BLOCK_GAVE_TOO_MUCH,
       );
     if (run.kind === 'invalid-output')
       return refusedLogicBlock(

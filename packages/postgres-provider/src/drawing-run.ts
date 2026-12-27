@@ -8,6 +8,7 @@
 import {
   DRAWN_RECORD_COLUMN,
   pictureProblem,
+  pictureTooMuch,
   type LogicBlockDefinition,
   type LogicBlockPort,
   type Picture,
@@ -22,6 +23,7 @@ import type {
 import { readPort } from './logic-block-binding.js';
 import {
   evaluateApprovedLogicBlock,
+  LOGIC_BLOCK_GAVE_TOO_MUCH,
   LogicBlockEvaluationSlots,
   type LogicBlockOptions,
   type LogicBlockRefusalCode,
@@ -118,7 +120,14 @@ export async function runDrawing(
   const input = drawingInput(block, handed);
   if (!input) return refused('misfit');
   const answer = await evaluateApprovedLogicBlock(block, input, options);
-  if (answer.status !== 'evaluated') return refused(REASONS[answer.code]);
+  if (answer.status !== 'evaluated')
+    return refused(
+      answer.message === LOGIC_BLOCK_GAVE_TOO_MUCH ||
+        (answer.code === 'LOGIC_BLOCK_OUTPUT_INVALID' &&
+          pictureTooMuch(answer.message))
+        ? 'tooMuch'
+        : REASONS[answer.code],
+    );
   const picture = answer.values[block.outputs[0]!.key];
   // The lists are asked again here, whatever the engine said of its answer.
   if (pictureProblem(picture) !== null) return refused('wrong');

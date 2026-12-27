@@ -16,8 +16,9 @@ export interface DrawableList {
     readonly title: boolean;
   }[];
 }
-/** More columns than a card reads well with; the author adds what is missing. */
-const FIRST_COLUMNS = 6;
+/** So many that 500 records still fit one drawing (5,000 parts, nine a card);
+ * the author adds what is missing. */
+const FIRST_COLUMNS = 4;
 
 const slug = (text: string) =>
   text

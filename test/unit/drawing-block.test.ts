@@ -19,6 +19,11 @@ import {
   logicBlockCheckIssues,
 } from '../../packages/postgres-provider/src/logic-block.js';
 import { logicBlockDeclarations } from '../../packages/postgres-provider/src/logic-block-compile.js';
+import {
+  drawingStart,
+  logicBlockForm,
+  logicBlockFromForm,
+} from '../../packages/customization/src/index.js';
 import { RENTAL_CHARGE } from '../helpers/logic-block-fixture.js';
 import {
   yardBlock,
@@ -205,4 +210,44 @@ test('five hundred rows are drawn within the limits; one more is refused in word
     over.status === 'refused' ? over.message : '',
     /at most 500 rows/u,
   );
+});
+
+test('the drawing a person starts from works as it stands, for any list, up to its last record', async () => {
+  const columns = ['Name', 'Where it is | now', 'Day price', 'Day price', '3']
+    .map((label, at) => ({
+      columnId: `tenant.any:list_column.c${String(at)}`,
+      label,
+      title: at === 0,
+    }))
+    .reverse();
+  const form = drawingStart(
+    { surfaceId: 'tenant.any:surface.any_list', label: 'Größe “x”', columns },
+    null,
+  );
+  const member = logicBlockFromForm(form);
+  if (typeof member === 'string') throw new Error(member);
+  // What the form shows is what it saves.
+  assert.deepEqual(logicBlockFromForm(logicBlockForm(member.block)), member);
+  const check = await checkLogicBlock(member.block);
+  assert.equal(check.status, 'passed', logicBlockCheckIssues(check).join(' '));
+  const keys = (
+    member.block.inputs[0] as { columns: { key: string; type: string }[] }
+  ).columns;
+  const rows = Array.from({ length: 500 }, (_, at) =>
+    Object.fromEntries(
+      keys.map(({ key, type }) => [
+        key,
+        key === 'record'
+          ? `00000000-0000-4000-8000-${String(at).padStart(12, '0')}`
+          : type === 'boolean'
+            ? false
+            : `A name of ordinary length ${String(at)}`,
+      ]),
+    ),
+  );
+  const drawn = await evaluateLogicBlock(member.block, {
+    rows,
+    today: '2030-01-15',
+  });
+  assert.equal(drawn.status, 'evaluated', JSON.stringify(code(drawn)));
 });

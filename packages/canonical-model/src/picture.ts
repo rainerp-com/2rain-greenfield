@@ -431,6 +431,9 @@ export function pictureFaults(value: unknown): readonly string[] {
   }
   return [...faults];
 }
+/** Whether the one fault is a limit: a picture, and more than one may be. */
+export const pictureTooMuch = (problem: string): boolean =>
+  / (?:has|is nested) more than \d+ /u.test(` ${problem}`);
 /** The faults as one reason, or null. */
 export function pictureProblem(value: unknown): string | null {
   const faults = pictureFaults(value);

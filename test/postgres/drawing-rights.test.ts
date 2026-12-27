@@ -1,0 +1,157 @@
+// postgres-suite: postgres-626 (estimate 200 s)
+/**
+ * CODE-SCREEN-1 on PostgreSQL, through the served pages: a drawing gets the
+ * rows its reader may read, and what is kept from them is said and never
+ * guessed at. Ana sees everything; Ben is a technician, kept from the purchase
+ * price of machines and to his own jobs. Test words only: the platform's code
+ * knows neither machines nor jobs.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import {
+  JOB,
+  MACHINE,
+  releaseWithDrawings,
+} from '../helpers/drawing-rights-fixture.js';
+import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+
+test('a drawing gets what its reader may read: hidden values, own records, companies, too many rows', async () => {
+  const release = await releaseWithDrawings();
+  const w = await roleReadsWorldOf('drawing-rights', release);
+  const machine = (name: string, company: string = COMPANY) =>
+    w.made(
+      MACHINE,
+      { name, purchase_price: '731.25', sell_price: '900' },
+      {},
+      w.ana,
+      company,
+    );
+  await machine('Loader');
+  await machine('Crane');
+  await machine('Machine of B', w.companyB);
+  await w.made(
+    JOB,
+    { name: 'Alpha', value: '200' },
+    { technician: w.ben.worker },
+  );
+  await w.made(
+    JOB,
+    { name: 'Bravo', value: '3000' },
+    { technician: w.ana.worker },
+  );
+  const app = await startComposedApplication({
+    databaseUrl: w.world.databaseUrl,
+    port: 0,
+    tenantSlug: w.world.tenantSlug,
+    compiledApplication: release,
+  });
+  // The start gave the demo roles their own names again.
+  await w.roleKey(w.ben, 'technician');
+  try {
+    const read = async (
+      who: { actor: string },
+      type: string,
+      more: Record<string, string>,
+      company: string = COMPANY,
+      headers: Record<string, string> = {},
+    ) => {
+      const answer = await fetch(
+        `${app.baseUrl}/?${new URLSearchParams({
+          surface: `${NS}:surface.${type}_list`,
+          [`${NS}:parameter.${type}_list_legal_entity_scope`]: company,
+          ...more,
+        }).toString()}`,
+        {
+          headers: { cookie: `northstar-demo-actor=${who.actor}`, ...headers },
+        },
+      );
+      return answer.text();
+    };
+    /** The page, and what its frame draws: the names on the links. */
+    const drawn = async (
+      who: { actor: string },
+      type: string,
+      view: string,
+      company: string = COMPANY,
+      more: Record<string, string> = {},
+    ) => {
+      const viewId = `${NS}:list_view.custom_${type}_list_${view}`;
+      const page = await read(who, type, { view: viewId, ...more }, company);
+      const src = /<iframe class="drawing-frame" src="([^"]+)"/u.exec(
+        page,
+      )?.[1];
+      if (!src) return { page, frame: null, names: null };
+      const frame = await (
+        await fetch(app.baseUrl + src.replaceAll('&amp;', '&'), {
+          headers: {
+            cookie: `northstar-demo-actor=${who.actor}`,
+            'sec-fetch-dest': 'iframe',
+            'sec-fetch-site': 'same-origin',
+          },
+        })
+      ).text();
+      return {
+        page,
+        frame,
+        names: [...frame.matchAll(/target="_top" title="([^"]+)"/gu)]
+          .map((one) => one[1]!)
+          .sort(),
+      };
+    };
+    // Ana: two machines with their price; nothing of the other company's.
+    const hers = await drawn(w.ana, MACHINE, 'yard');
+    assert.deepEqual(hers.names, ['Crane', 'Loader'], hers.frame ?? hers.page);
+    assert.match(hers.frame!, /Purchase price: 731\.25/u);
+    assert.doesNotMatch(hers.page + hers.frame!, /Machine of B/u);
+    // Ben: the same two, and the price is "not shown", in no way empty.
+    const his = await drawn(w.ben, MACHINE, 'yard');
+    assert.deepEqual(his.names, ['Crane', 'Loader'], his.frame ?? his.page);
+    assert.match(his.frame!, /Purchase price: not shown/u);
+    assert.doesNotMatch(his.page + his.frame!, /731/u);
+    // The drawing that cannot do without the price: Ben has the table.
+    assert.deepEqual((await drawn(w.ana, MACHINE, 'prices')).names, [
+      'Crane',
+      'Loader',
+    ]);
+    const table = await drawn(w.ben, MACHINE, 'prices');
+    assert.equal(table.frame, null);
+    assert.match(table.page, /rests on something that is not shown to you/u);
+    assert.match(table.page, /data-record-id=/u);
+    assert.doesNotMatch(table.page, /731/u);
+    // Jobs: Ben's own alone, and the platform's line says so. Ana's says not.
+    const own = await drawn(w.ben, JOB, 'board');
+    assert.deepEqual(own.names, ['Alpha'], own.frame ?? own.page);
+    for (const text of [own.page, own.frame!]) {
+      assert.match(text, /Only your own records\./u);
+      assert.doesNotMatch(text, /Bravo/u);
+    }
+    const all = await drawn(w.ana, JOB, 'board');
+    assert.deepEqual(all.names, ['Alpha', 'Bravo']);
+    assert.doesNotMatch(all.page + all.frame!, /Only your own records/u);
+    // Company B has a machine of its own, and nothing says there are others.
+    assert.deepEqual((await drawn(w.ana, MACHINE, 'yard', w.companyB)).names, [
+      'Machine of B',
+    ]);
+    // More than one drawing shows: said in words, before any program runs.
+    for (let at = 0; at < 499; at += 25)
+      await Promise.all(
+        Array.from({ length: Math.min(25, 499 - at) }, (_, one) =>
+          machine(`Unit ${String(at + one)}`),
+        ),
+      );
+    const many = await drawn(w.ana, MACHINE, 'yard');
+    assert.deepEqual(many.names, []);
+    assert.match(many.frame!, /holds more than 500 records/u);
+    // Narrowed by a search it is drawn again, over more than one page of it.
+    const narrowed = await drawn(w.ana, MACHINE, 'yard', COMPANY, {
+      q: 'Unit',
+    });
+    assert.equal(narrowed.names!.length, 499, narrowed.frame!.slice(0, 900));
+  } finally {
+    await app.close();
+    await w.close();
+  }
+});

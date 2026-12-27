@@ -267,6 +267,20 @@ test('a program that gives what no drawing holds, or not what was read, shows no
       outcome: 'refused',
       reason: 'wrong',
     });
+  // A picture, and more of it than one may be: that is said as it is.
+  for (const yard of [
+    { children: Array.from({ length: 5_001 }, () => 'x') },
+    { children: ['x'.repeat(300 * 1024)] },
+  ]) {
+    const large = `function compute(){return {yard:${yard.children.length > 1 ? "{children:Array.from({length:5001},()=>'x')}" : "{children:['x'.repeat(300*1024)]}"}}}`;
+    assert.deepEqual(
+      await runDrawing(
+        { ...block, compiled: { executable: large } },
+        { rows, today: TODAY },
+      ),
+      { outcome: 'refused', reason: 'tooMuch' },
+    );
+  }
   assert.deepEqual(
     await runDrawing(
       {

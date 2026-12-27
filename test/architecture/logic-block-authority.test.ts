@@ -166,9 +166,29 @@ test('a block runs only in the record save, before the write: never in the posti
     callers,
     [
       'packages/postgres-provider/src/company-rule-press.ts',
+      'packages/postgres-provider/src/drawing-run.ts',
       'packages/postgres-provider/src/module-runtime-interpreter.ts',
     ],
     'a logic block runs outside the record save',
+  );
+  // CODE-SCREEN-1: and the file that runs a drawing over rows a page has read
+  // and closed. It is handed values and gives a picture; it reaches no more.
+  assert.deepEqual(
+    [
+      ...new Set(specifiers('packages/postgres-provider/src/drawing-run.ts')),
+    ].sort(),
+    [
+      '../../runtime/src/drawings.js',
+      './logic-block-binding.js',
+      './logic-block-runtime.js',
+      '@north-star/canonical-model',
+    ],
+    'the file that runs a drawing reaches more than the drawing',
+  );
+  assert.deepEqual(
+    [...new Set(specifiers('packages/runtime/src/drawings.ts'))].sort(),
+    ['../../canonical-model/src/index.js', './request-runtime-view.js'],
+    'the words of a drawing reach more than its kinds',
   );
   assert.deepEqual(
     [

@@ -16,6 +16,8 @@ const data = workerData as {
   readonly executable: string;
   readonly input: string;
   readonly maximumOutputBytes: number;
+  /** What too many bytes are called. */
+  readonly overSize: string;
   readonly maximumDepth: number;
   readonly heapBytes: number;
   readonly memoryPages: number;
@@ -150,7 +152,7 @@ function program(executable: string, input: string): string {
           return '{"kind":"invalid-output"}';
         }
         // UTF-16 units never exceed UTF-8 bytes; the host counts the bytes.
-        if (encoded.length > ${data.maximumOutputBytes}) return '{"kind":"invalid-output"}';
+        if (encoded.length > ${data.maximumOutputBytes}) return '{"kind":"${data.overSize}"}';
         return '{"kind":"done","output":' + stringify(encoded) + '}';
       };
     })();
