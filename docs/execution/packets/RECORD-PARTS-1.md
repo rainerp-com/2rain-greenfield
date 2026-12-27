@@ -4,8 +4,8 @@ Status: BUILDING
 CI tier: pending full
 
 RULE ZERO, the test: the block is the page layout a company already arranges, with one more kind of member, "What the system
-knows"; yes, a company adds, names, narrows, moves and takes off such a part in Customize without us, on a type it made itself.
-Base `8ff7509bbb`. Needs SMART-LIST-1's `contract(ENGINE-SOURCES)` (`bbedd49c96`), taken by merging that commit.
+knows"; yes, a company adds, names, narrows, moves, conditions and takes off such a part in Customize without us, on a type it made.
+Base `8ff7509bbb`. Merged for it: SMART-LIST-1 `3cca63dcec` and `2ddd588d78`, BUTTON-ACTS-1 `6c459ef95d`. Design read `7b850d259`: REVISE, cured below.
 
 ## Questions for the owner
 None stops the work.
@@ -13,43 +13,64 @@ None stops the work.
 ## Blocks that exist near this one
 | Block | Answer | Why |
 |---|---|---|
-| `addLayoutRevision` (`customization/src/layout-revision.ts`) | WIDENED | it places, names and moves sections; a part is one more member of `order`. No new change kind |
-| `LayoutBody.blocks` (`canonical-model/src/layout.ts`) | left | progress bar and tables of lines are fixed by the page's own base and must stay; a part may go |
-| Reports, count cards, saved views | left | rows of many records on their own page; a part tells of ONE record. Both read `engine-sources.ts` |
-| Fourteen hand-written panels of `renderSections` | absorbed, by slice | below |
+| `addLayoutRevision` (`customization/src/layout-revision.ts`) | WIDENED | it places, names and moves sections; a part is one more member of `order`; no new change kind |
+| `LayoutBody.blocks` (`canonical-model/src/layout.ts`) | left | the progress bar and the tables of lines belong to the page's own base; a part may go |
+| Engine catalogue and its reading half (`engine-sources.ts`, `engine-source-reads.ts`) | WIDENED | a source may answer for ONE record (`record`), name its links (`ways`), and be a warning that stays (`stays`) |
+| Conditions (`condition.ts`), buttons (`addPopupActionRevision`) | used | when a part shows; a button stands in a part (`part`) |
+| Reports, cards, saved views | left | rows of many records on their own page; all read the same catalogue |
 
 ## The contract
-- A layout of a record page may hold `parts` and `partsOff`. A part: its ID, title, one to twelve `entries`, and the stages in which
-  it shows. An entry: a source ID of `engine-sources.ts`, how it is shown (`sentence`, `table`, `figures`), its columns in order,
-  each with the company's own word if it wants one, and a heading of its own.
-- An engine declares its source there (`narrowedBy`: the column that names the record it is asked for) and answers for one record
-  with rows, sentences, ways on and "not shown to you". The page knows a source by its ID alone.
-- NOTHING ARRANGED: the default arrangement (data: `record-part-defaults.ts`) gives today's parts in today's order. No design
-  changes a byte. The first edit of a part writes the defaults of that page into the layout as ordinary parts.
-- An engine turned on LATER shows its default part at the end until the company places it or takes it off (`partsOff`): a new
-  notice is never silent because a page was arranged before.
-- A source that is gone (its engine turned off) makes the entry idle: nothing is drawn, no change of the design is refused.
-- What a sentence of the engine says (left out, not shown, more than fits) is drawn with any columns: narrowing hides no notice.
+- A page is "arranged" once its layout holds `parts`; from then on it shows those and nothing comes to it by itself. The first change
+  of a part writes exactly what the page showed (`shownPage`). Until then `record-part-defaults.ts` (data) speaks and no byte changes.
+- A part: title, up to 24 entries, a condition in the one language (`when`). An entry: a source, shown as table, figures or sentence,
+  its columns and links in order, with the company's own words. Sources: an engine's answer for one record; any engine's list that can be
+  narrowed to one record (`rowsOfRecord`, e.g. "Due by a day"); `page:facts`, `page:figures`, `page:lines/…` and `page:linked/…`
+  (`page-entries.ts`): the record's own facts, engines' figures of it, its lines, the records that link to it, by the list's own read.
+- Never told as nothing: "Not shown to you.", "could not be read", "A part of what is known here is not shown to you.", the same words
+  whether something is there or not; also where the condition goes by a value the person may not see. Notes are said with any columns.
+- Every record page can be arranged, a line's too; where fields are not the company's (`closed`) only the parts and their place.
+- `page/notices` and `page/files` are what is still made by hand (last table), two members the parts keep their place around.
 
-## Doors that change
-| Door | Change |
+## Doors that changed
+`layout.ts` (parts, `pageLayout`, reader rung 265), `layout-admission.ts`, `projections.ts` (pins the placed `engineFigures` and
+`engineSources`), `customize-screen.ts`, `ai-draft*.ts`, `render.ts` (the approver reads parts, and on which arranged pages a new engine
+is not), `popup-actions.ts` (`STANDING_PLACES`), `staff_member_closed_part` (0380; 0378 and 0379 are the other lanes'),
+`apps/web/src/engine-answers/*` (one file an engine), `page-part-answers.ts`, `component-registry.ts` (one renderer).
+
+## Hand-made panels of section B: 48 at the start, 41 after slice 1, 37 after slice 2, 19 after slice 3
+Slice 1: 44, 52, 53, 54, 60, and 88, 89 (a record's own). Slice 2: 41 with all its tables, 64, 68, 69. Slice 3: 45 to 50, 55 to 58, 84, 92, and
+43, 77 to 81. In lists and on Today 43, 48, 84 and 88 still stand: a note or a column there is SMART-LIST-1's.
+| Still by hand | Waits for |
 |---|---|
-| `layout.ts` body, `layoutProblem` | `parts`, `partsOff`; each part one place in `order` |
-| `layout-revision.ts` | edits `placePart`, `removePart`; `move` and `rename` take a part; same expectation digest |
-| Surface reader rung, `layout-admission.ts` | an older reader refuses a design that holds parts |
-| `customize-screen.ts`, `ai-draft-kinds.ts`, `render.ts` | the form, the assistant and the approver's words, one member |
-| `staff_member_closed_part` | closed in the real sign-in (one migration, the function stated again from 0372) |
-| `component-registry.ts` `renderSections`, `surface-runtime.ts` | one renderer keyed by the kind of part; panels deleted |
+| 42 reversal; 51 credit for what came back; 76 void | actions: post the reversal; draft the credit; void, bill it again |
+| 70 open balances; 71 held money; 72 prices; 65 pay rates | apply a payment; use, let go; publish a price; add a rate |
+| 73 sent; 74 email; 75 kept at; 86 links; 90 clock in on work you name | mark as sent; write, send; change the place; change a link; clock in |
+| 61 signatures; 62, 93 files; 63 customer access; 66 approvals | sign; upload, take off, put back, and a cell that shows a picture; share, stop; decide |
+| 59 compare saved prices; 67 your clock | leaves with the built-in bills (BUILT-IN-OUT-1); no record page: a place in the top bar |
+"Order for this" and "Let go" open a page and do nothing there, so they are links a company names, orders and takes off; pressed in the part
+itself they are two entries for BUTTON-ACTS-1's catalogue (`orderFor`, `letGo`).
 
-## Slices (hand-made panels of section B: 48 at the start)
-1. Due; Ordered for this record; Held for this record; Who has it now; Changes. 2. Profit and loss with its tables; Charge so far;
-Billed so far; Time. 3. Those of the rest without a button that an entry alone replaces.
+## Protective notices, and the press that says it
+| Notice | Said at |
+|---|---|
+| 42, 43 reversal to post | closing the books is refused (`ledger.closeReversalDue`) |
+| 47 credit expected; 58 tax not charged | the review of the return; the review at Issue (`proofWords`) |
+| 49 taken and owed; 50 slip still out | Take and Put back name each line's quantity (`take-quantities.ts`); a rule "its parts are back" stops a move |
+| 56 held for others; 89 lines without an item | Take refuses what is held for another; the bill says "choose its item first" |
+| 61 signatures; 66 approvals | Hand over asks "not signed" (`exchange-asks.ts`), a signed move and an unapproved press are refused |
+| 78 held above the price; 79 not to be billed | refused, or both figures before the yes (`held-worth.ts`); the billing sentences |
+| 81 how to undo | advice; Void and Put back each have a review of their own |
+| 45 due before this booking ends; 84 more asked for than there is | NO press says it yet: the part STAYS (named and moved, not taken off or hidden) and Customize says why |
 
-## Conditions, and where other lanes meet
-- When a part shows: the record's stage now; a condition on its values waits for the one language (SMART-LIST-1, point 16).
-- Links out of "Ordered for this record" (order for this, let go) stay as ways on of the source until BUTTON-ACTS-1 has them.
-- `packet/SCREENS-UPGRADE-1` changes how a record page LOOKS (`renderSections` neighbours); this packet WHAT stands on it.
-
-## Figures by hand
-Repair order: parts 120.00, time 80.00, invoiced 150.00: result -50.00; who may not see amounts reads the hours and that amounts
-are not shown, never 0.00. Rental order: two units out, one back: two rows, titled "Still with the customer", above its lines.
+## Proof and gates
+Figures by hand: 120.00 + 80.00 − 150.00 = result -50.00; the technician reads 2.00 h and "not shown to you"; two units out, two rows "Still with
+the customer"; 10 days and 1 day late, each on its own page. Clicked (`record-parts-made-up`): a harbour and a pottery, an engine of the test,
+added, named, narrowed, conditioned, moved, taken off, a button in a part, a person without the right. `record-parts-budget`: every part placed
+costs no more statements or transactions than before. The page budget has one line over on the base itself (sales order detail 57 for 56).
+GATES
+## Where other lanes meet
+SCREENS-UPGRADE-1 changes how a list or form LOOKS in the same files; this packet WHAT stands on a record page. SMART-LIST-1's own "Due" list
+(`northstar.due`) stands beside this one's `northstar.reminders` (one record, words of the page); a part can show either.
+## Test it yourself
+Customize, "Arrange a form or record page", a type of your own, "detail": open "Add what the system knows", choose, "Add to this page", Approve,
+Activate; open a record. Then "What it shows" on a part: own names, order, "Show it only when", links; "Take off this page".

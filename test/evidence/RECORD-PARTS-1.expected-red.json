@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "RECORD-PARTS-1",
+  "entries": [
+    {
+      "name": "rp-condition-tells-amount",
+      "claim": "A part whose condition goes by a value the person may not see says so, whatever the value is; its being there tells nothing.",
+      "file": "packages/canonical-model/src/record-parts.ts",
+      "original": "record.withheld.has(one)",
+      "replacement": "false && record.withheld.has(one)",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a part shows by the one language of conditions: a stage, an amount in its currency, the company’s day",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-condition-other-currency",
+      "claim": "An amount in another currency than the one compared is never taken for it.",
+      "file": "packages/canonical-model/src/record-parts.ts",
+      "original": "currency: by ? text(by) : fixedCurrency(where, operand.fieldId),",
+      "replacement": "currency: fixedCurrency(where, operand.fieldId),",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a part shows by the one language of conditions: a stage, an amount in its currency, the company’s day",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-figure-without-right",
+      "claim": "A figure that rests on a list the person may not read is not told, and that is said.",
+      "file": "packages/postgres-provider/src/engine-figure-read.ts",
+      "original": "      if (may) allowed.push({ figure, ...may });",
+      "replacement": "      allowed.push({ figure, own: new Map(), hidden: new Set(), ...may });",
+      "test": {
+        "files": ["test/postgres/record-parts-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-parts-rows.test.ts",
+          "name": "who may not open the closed days is told that, whether there is a day or not",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-left-out-silently",
+      "claim": "Where a part of an engine's rows is kept from the person, the page says that something is left out.",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "        leftOut: partIds.length < source.parts.length,",
+      "replacement": "        leftOut: false,",
+      "test": {
+        "files": ["test/postgres/record-parts-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-parts-rows.test.ts",
+          "name": "who may not open the closed days is told that, whether there is a day or not",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-warning-taken-off",
+      "claim": "A warning that no press says yet cannot be taken off a page or hidden.",
+      "file": "packages/customization/src/layout-revision.ts",
+      "original": "    if (stays) throw new Error(stays);",
+      "replacement": "    if (stays && false) throw new Error(stays);",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a warning no press says yet is named and moved, and never taken off or hidden",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "rp-closed-for-staff",
+      "claim": "Arranging the parts of a page stays closed in the real sign-in until its own review.",
+      "file": "db/migrations/0380_record_parts_closed.sql",
+      "original": "      ('addLayoutRevision','$.**.kind ? (@ == \"placePart\")'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "what the owner keeps closed"
+        }
+      ]
+    }
+  ]
+}
