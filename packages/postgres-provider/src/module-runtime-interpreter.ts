@@ -1540,7 +1540,7 @@ export class PostgresModuleRuntimeInterpreter
   /** Whether the engine shows this person anything here (menus, links). */
   sourceReportReadable(
     request: Pick<GroupedExecution, 'view' | 'queries'> & {
-      readonly source: SourceReport;
+      readonly reads: SourceReport;
       readonly company: string;
     },
   ): Promise<boolean> {
@@ -1552,7 +1552,7 @@ export class PostgresModuleRuntimeInterpreter
         () => this.#reportLimits.deadlineMs,
         this.#reportLimits,
       ),
-      request.source,
+      request.reads,
     );
   }
 
@@ -1592,7 +1592,7 @@ export class PostgresModuleRuntimeInterpreter
       facts: Math.min(this.#reportLimits.facts, request.maximumFacts),
     };
     if (input.pageSize > limits.page) return { kind: 'narrow' };
-    const { source: engine } = request;
+    const { reads: engine } = request;
     if (engine === null) return { kind: 'gone' };
     if (engine)
       return open

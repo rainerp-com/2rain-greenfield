@@ -1,9 +1,9 @@
 import type { EngineSourceIndex } from '../../canonical-model/src/engine-sources.js';
 import {
   openedSourceReport,
+  sourceChoicesOf,
   type SourceReport,
-} from '../../canonical-model/src/source-report-body.js';
-import { sourceChoicesOf } from './source-report.js';
+} from './declared-report.js';
 import { restsAsker } from './engine-rests.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
@@ -643,11 +643,11 @@ export interface GroupedExecution {
   linkFilterPlans?: readonly (readonly QueryFilterLoweringPlan[] | null)[];
   scope: LegalEntityReadScope;
   remaining: () => number;
-  /** BOOKS-REPORT-1: the reads of this person, for an engine's own source. */
+  /** BOOKS-REPORT-1: the reads of this person, for an engine's own rows. */
   queries: SemanticQueryGateway;
   /** BOOKS-REPORT-1: what it reads; null: that is not there any more. Absent
    * for every other report. */
-  source?: SourceReport | null;
+  reads?: SourceReport | null;
 }
 export interface OpenItemDetailExecution {
   view: IssuedRequestRuntimeView;
@@ -668,10 +668,10 @@ export interface SemanticQueryExecutor {
   withReadSnapshot?<T>(work: () => Promise<T>): Promise<T>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
   /** REPORT-OPENS-1: the records behind one figure of that run. */
-  /** Whether an engine shows this person anything of a report's source. */
+  /** Whether an engine shows this person anything of what a report reads. */
   sourceReportReadable?(
     request: Pick<GroupedExecution, 'view' | 'queries'> & {
-      readonly source: SourceReport;
+      readonly reads: SourceReport;
       readonly company: string;
     },
   ): Promise<boolean>;
@@ -1157,7 +1157,7 @@ export class SemanticQueryGateway {
     });
   }
 
-  /** BOOKS-REPORT-1: a report over a source with that source as it is today;
+  /** BOOKS-REPORT-1: a report over an engine's rows, with what it reads as that is today;
    * null: it is not there any more, or the report is of another kind. */
   sourceReport(
     _view: IssuedRequestRuntimeView,
@@ -1211,7 +1211,7 @@ export class SemanticQueryGateway {
     if (!this.executor?.executeGrouped) return null;
     // COST-HIDDEN-1: a report that reads an item's standard cost or an agreed
     // price, in a column, a sum, a group or a filter, is withheld whole.
-    // BOOKS-REPORT-1: a report over a source asks each column by itself.
+    // BOOKS-REPORT-1: a report over an engine's rows asks each column by itself.
     if (
       !sourceChoicesOf(report) &&
       (
@@ -1713,13 +1713,13 @@ export class SemanticQueryGateway {
       );
       if (!authorized || !sourceChoicesOf(authorized.report))
         return !!authorized;
-      const source = await this.sourceReport(view, authorized.report);
-      // One whose source has gone is still found, to be taken off.
+      const reads = await this.sourceReport(view, authorized.report);
+      // One that reads nothing any more is still found, to be taken off.
       return (
-        source === null ||
+        reads === null ||
         (await this.executor?.sourceReportReadable?.({
           view,
-          source,
+          reads,
           company,
           queries: this,
         })) === true
@@ -1749,7 +1749,7 @@ export class SemanticQueryGateway {
       !Number.isSafeInteger(req.pageSize) ||
       req.pageSize < 1 ||
       req.pageSize > REPORT_READER_POLICY.page ||
-      // An engine's source has days of its own; the run checks those.
+      // An engine's rows have days of their own; the run checks those.
       (!sourceChoicesOf(report) && !validReportParameters(report, req))
     )
       return { kind: 'narrow' };
@@ -1810,7 +1810,7 @@ export class SemanticQueryGateway {
       remaining,
       queries: this,
       ...(sourceChoicesOf(report) && {
-        source: await this.sourceReport(view, report),
+        reads: await this.sourceReport(view, report),
       }),
     };
   }
@@ -2971,7 +2971,7 @@ export class SemanticQueryGateway {
     );
   }
 
-  /** BOOKS-REPORT-1: asks what a person may have of what an engine's source or
+  /** BOOKS-REPORT-1: asks what a person may have of what an engine's rows or
    * one of its columns rests on, in this company; the same list once. */
   askRests(
     view: IssuedRequestRuntimeView,
