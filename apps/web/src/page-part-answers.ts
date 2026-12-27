@@ -12,6 +12,7 @@ import {
   PAGE_FIGURES,
   PAGE_ROWS,
   pageRowsOf,
+  type PageRows,
 } from '../../../packages/canonical-model/src/page-entries.js';
 import {
   CELL_NOT_SHOWN,
@@ -33,60 +34,94 @@ import {
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { notTold } from './engine-answers/rows.js';
-import { presentedField } from './field-value-format.js';
 import { moneyText } from './list-declaration.js';
-import {
-  presentCells,
-  readRowsOf,
-  stepFieldLabels,
-  type CompositionData,
-  type CompositionGateways,
-} from './surface-composition.js';
-import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 
-export type PagePartGateways = CompositionGateways & {
+type OneRow = { readonly record: SemanticRecordDto };
+/** What the page does itself, handed in by it (`pageReadsOf`): it names, reads
+ * and writes values here as it does everywhere else. */
+export interface PageReads {
+  readonly label: (fieldId: string) => string;
+  /** How a compiled field is declared: its kind, and an amount's currency. */
+  readonly field: (fieldId: string) =>
+    | {
+        readonly kind: string;
+        readonly logical?: {
+          readonly currency?:
+            | { readonly kind: 'fixed' }
+            | {
+                readonly kind: 'stored';
+                readonly fieldId: string;
+                readonly via?: unknown;
+              }
+            | undefined;
+        };
+      }
+    | undefined;
+  readonly cells: (
+    record: SemanticRecordDto,
+    fieldIds: readonly string[],
+    header?: SemanticRecordDto,
+  ) => Promise<Readonly<Record<string, string>>>;
+  readonly rowsOf: (
+    asked: Omit<PageRows, 'source'>,
+  ) => Promise<
+    | { readonly records: readonly SemanticRecordDto[]; readonly more: boolean }
+    | 'company'
+    | null
+  >;
+}
+export interface PagePartGateways {
   readonly figuresOfRecord?: FiguresOfRecord;
   readonly rowsOfRecord?: SourceRowsOfRecord;
-  readonly companyCivilDays?: SurfaceRuntimeGateways['companyCivilDays'];
+  readonly companyCivilDays?: (
+    view: RequestRuntimeView,
+    company: string,
+    instant: Date,
+    offsets: readonly number[],
+  ) => Promise<ReadonlyMap<number, { readonly day: string }>>;
   readonly clock?: () => Date;
-};
+}
 export interface PagePartAt {
   readonly view: RequestRuntimeView;
   readonly record: SemanticRecordDto;
   readonly company: string | null;
-  readonly children: CompositionData['children'];
+  readonly page: PageReads;
+  /** The rows this page shows under the record already. */
+  readonly children: readonly {
+    readonly definition: {
+      readonly query: { readonly targetId: string };
+      readonly parent?:
+        | {
+            readonly relationId: string;
+            readonly value: { readonly source: string };
+          }
+        | undefined;
+    };
+    readonly status?: string | undefined;
+    readonly rows: readonly OneRow[];
+  }[];
 }
 
 /** A field as the pages call it. */
-const columnsOf = (view: RequestRuntimeView, fieldIds: readonly string[]) => {
-  const label = stepFieldLabels(view);
-  return fieldIds.map((columnId) => ({
+const columnsOf = ({ page }: PagePartAt, fieldIds: readonly string[]) =>
+  fieldIds.map((columnId) => ({
     columnId,
     label: columnId.includes(':derived_state_field.')
       ? 'Status'
-      : label(columnId),
+      : page.label(columnId),
   }));
-};
 
 async function cellsOf(
-  { view, company }: PagePartAt,
-  gateways: PagePartGateways,
+  { page }: PagePartAt,
   record: SemanticRecordDto,
   fieldIds: readonly string[],
   header?: SemanticRecordDto,
 ): Promise<Record<string, PartCell>> {
-  const texts = await presentCells(
-    view,
-    gateways,
-    company,
-    record,
-    fieldIds,
-    header,
-  );
+  const texts = await page.cells(record, fieldIds, header);
   return Object.fromEntries(
     fieldIds.map((fieldId) => {
       // An amount whose currency is kept from the person goes with it.
-      const currency = presentedField(view, fieldId)?.logical?.currency;
+      const currency = page.field(fieldId)?.logical?.currency;
       if (
         currency?.kind === 'stored' &&
         (currency.via ? header : record)?.withheldFieldIds?.includes(
@@ -186,13 +221,12 @@ async function figures(
 
 async function rows(
   at: PagePartAt,
-  gateways: PagePartGateways,
   source: string,
   fieldIds: readonly string[],
 ): Promise<RecordPartAnswer | null> {
   const asked = pageRowsOf(source);
   if (!asked) return null;
-  const base = { source, columns: columnsOf(at.view, fieldIds) };
+  const base = { source, columns: columnsOf(at, fieldIds) };
   // The page may hold these very rows already.
   const child = at.children.find(
     ({ definition: { query, parent }, status }) =>
@@ -206,7 +240,7 @@ async function rows(
         records: child.rows.slice(0, PAGE_ROWS).map(({ record }) => record),
         more: child.rows.length > PAGE_ROWS,
       }
-    : await readRowsOf(at.view, gateways, at.record, asked, at.company);
+    : await at.page.rowsOf(asked);
   if (read === 'company')
     return { ...base, rows: [], say: ['Choose a company to see these.'] };
   if (!read) return null;
@@ -217,7 +251,6 @@ async function rows(
       read.records.map(async (record) => {
         const cells = await cellsOf(
           at,
-          gateways,
           record,
           fieldIds,
           asked.kind === 'lines' ? at.record : undefined,
@@ -322,11 +355,11 @@ export async function pagePartAnswers(
         if (source === PAGE_FACTS)
           return {
             source,
-            columns: columnsOf(at.view, ids),
+            columns: columnsOf(at, ids),
             rows: [
               {
                 rowId: at.record.recordId,
-                cells: await cellsOf(at, gateways, at.record, ids),
+                cells: await cellsOf(at, at.record, ids),
               },
             ],
             say: [],
@@ -334,7 +367,7 @@ export async function pagePartAnswers(
         return await (source === PAGE_FIGURES
           ? figures(at, gateways, ids)
           : isPageEntry(source)
-            ? rows(at, gateways, source, ids)
+            ? rows(at, source, ids)
             : engineRows(at, gateways, source));
       } catch (error) {
         return notTold(
@@ -364,12 +397,11 @@ const KINDS: Readonly<Record<string, ReturnType<PartRecord['kindOf']>>> = {
  * asked for only where a condition goes by it.
  */
 export async function shownParts(
-  { view, record, company }: PagePartAt,
+  { view, record, company, page }: PagePartAt,
   gateways: PagePartGateways,
   parts: readonly RecordPart[],
 ): Promise<ReadonlyMap<string, ReturnType<typeof partShows>>> {
-  const kindOf = (fieldId: string) =>
-    KINDS[presentedField(view, fieldId)?.kind ?? ''];
+  const kindOf = (fieldId: string) => KINDS[page.field(fieldId)?.kind ?? ''];
   const days = new Map<string, string | null>();
   const dayAt = async (instant: Date) =>
     company === null

@@ -8,26 +8,23 @@ import {
   registerEngineSourceReader,
   type EngineRecordAt,
 } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
-import { readCompiledSurfaceManifest } from '../surface-contract.js';
 import { companyMomentWords } from '../../../../packages/runtime/src/company-time.js';
 import { parsePinnedOperationCatalog } from '../../../../packages/runtime/src/semantic-operation-gateway.js';
 import { linkedStepRunLine } from '../linked-step-review.js';
-import { recordDisplayName, recordTypeLabel } from '../surface-composition.js';
-import {
-  issuedNumber,
-  type SurfaceRuntimeGateways,
-} from '../surface-runtime.js';
+import type { SemanticOperationGateway } from '../../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { PressToldGateway } from '../press-told.js';
 import { composed } from './composed.js';
 import { named, row, toldOr } from './rows.js';
 
-type At = Pick<EngineRecordAt, 'view' | 'names'> & {
+type At = Pick<EngineRecordAt, 'view' | 'names' | 'page'> & {
   readonly record: { readonly entityId: string; readonly recordId: string };
   readonly company: string;
-  readonly gateways: Pick<
-    SurfaceRuntimeGateways,
-    'queryGateway' | 'operationGateway' | 'pressTold'
-  >;
+  readonly operationGateway: SemanticOperationGateway;
+  readonly pressTold?: PressToldGateway | undefined;
 };
+/** A type without a page of its own is named as any linked record. */
+const linkedType = (label: string) =>
+  label === 'unit' ? 'linked record' : label;
 const said = (
   source: string,
   rows: readonly (readonly [first: string, ...more: string[]])[],
@@ -93,15 +90,15 @@ async function howToUndo({
   view,
   record,
   company,
-  gateways,
+  page,
+  operationGateway,
 }: At): Promise<RecordPartAnswer | null> {
-  const postings = await gateways.operationGateway.readStepPostings(
+  const postings = await operationGateway.readStepPostings(
     view,
     record.entityId,
     record.recordId,
   );
   if (!postings.length) return null;
-  const { surfaces } = readCompiledSurfaceManifest(view);
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
@@ -111,20 +108,12 @@ async function howToUndo({
     for (const { kind, entityId, recordId } of posted)
       records.push({
         kind,
-        type: recordTypeLabel(view, entityId),
+        type: linkedType(page.typeLabel(entityId)),
         // An invoice is known by its number; a drafted one often has no name.
         name:
           (kind === 'issued'
-            ? await issuedNumber(view, gateways, entityId, recordId, company)
-            : null) ??
-          (await recordDisplayName(
-            view,
-            surfaces,
-            gateways,
-            entityId,
-            recordId,
-            company,
-          )),
+            ? await page.issuedNumber(entityId, recordId, company)
+            : null) ?? (await page.nameOf(entityId, recordId, company)),
       });
     told.push({
       action:
@@ -157,21 +146,20 @@ export async function linkedStepsAnswer({
   view,
   record: { entityId, recordId },
   company,
-  gateways,
   names,
+  page,
+  operationGateway,
+  pressTold,
 }: At): Promise<RecordPartAnswer | null> {
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const { surfaces } = readCompiledSurfaceManifest(view);
   // Read only where a run is told: most pages have none (SPEED-1 page budget).
   let read: Promise<string | null> | undefined;
   const zoneOf = () =>
-    (read ??= Promise.resolve(
-      gateways.pressTold?.zoneOf(view, company) ?? null,
-    ));
+    (read ??= Promise.resolve(pressTold?.zoneOf(view, company) ?? null));
   const runsOf = (operationId: string, relationId?: string) =>
-    gateways.operationGateway
+    operationGateway
       .readLinkedStepRuns(view, operationId, recordId, relationId)
       .catch(() => []);
   const here = new Set<string>();
@@ -199,14 +187,7 @@ export async function linkedStepsAnswer({
           ? move.effect.entity.targetId
           : null;
       const name = source
-        ? await recordDisplayName(
-            view,
-            surfaces,
-            gateways,
-            source,
-            run.aRecord,
-            company,
-          )
+        ? await page.nameOf(source, run.aRecord, company)
         : null;
       const type = (source && names.type(source)) ?? 'Record';
       lines.push(
@@ -239,18 +220,9 @@ registerEngineSourceReader({
   recordSources: [LINKED_STEPS_SOURCE, UNDO_SOURCE],
   record: async (at, wants) => {
     const company = at.company ?? at.companies[0] ?? at.working;
-    const { operationGateway, queryGateway, pressTold } = composed(at);
-    if (!company || !operationGateway || !queryGateway || at.record.archived)
-      return [];
-    const from: At = {
-      ...at,
-      company,
-      gateways: {
-        operationGateway,
-        queryGateway,
-        ...(pressTold && { pressTold }),
-      },
-    };
+    const { operationGateway, pressTold } = composed(at);
+    if (!company || !operationGateway || at.record.archived) return [];
+    const from: At = { ...at, company, operationGateway, pressTold };
     const answers = await Promise.all([
       wants(LINKED_STEPS_SOURCE)
         ? toldOr(LINKED_STEPS_SOURCE, () => linkedStepsAnswer(from))

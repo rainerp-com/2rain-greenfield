@@ -11,7 +11,6 @@ import { composed } from './composed.js';
 import { named, row } from './rows.js';
 import { changeHistoryOf } from '../../../../packages/canonical-model/src/change-history.js';
 import { changeWords } from '../record-changes.js';
-import { displayFieldValue, resourceLabel } from '../surface-composition.js';
 
 /** HISTORY-1: who changed what on this record, newest first. */
 export function changesAnswer(
@@ -84,9 +83,7 @@ registerEngineSourceReader({
           changesAnswer(
             changes,
             (found) =>
-              changeWords(view, found, displayFieldValue, (id) =>
-                resourceLabel(view, id),
-              ),
+              changeWords(view, found, at.page.value, at.page.typeLabel),
             all,
           ),
         ]

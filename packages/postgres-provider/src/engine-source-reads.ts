@@ -21,7 +21,10 @@ import type { EngineOnly } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { RecordPartAnswer } from '../../canonical-model/src/record-parts.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import type {
   SemanticQueryGateway,
   SemanticRecordDto,
@@ -128,6 +131,39 @@ export interface EngineRecordAt {
     readonly link: (relationId: string) => string | undefined;
     /** What a record this person may open is called. */
     readonly title: (record: SemanticRecordDto) => string;
+  };
+  /** What only the page knows, handed to the engines: none imports a page. Each
+   * reads as this person, and answers null for what they may not open. */
+  readonly page: {
+    /** A type as the sentences of the page call it. */
+    readonly typeLabel: (entityId: string) => string;
+    /** A value as its own page writes it. */
+    readonly value: (
+      view: RequestRuntimeView,
+      record: SemanticRecordDto,
+      fieldId: string,
+      value: ImmutableJsonValue,
+      header?: SemanticRecordDto,
+    ) => string;
+    readonly nameOf: (
+      entityId: string,
+      recordId: string,
+      company: string,
+    ) => Promise<string | null>;
+    readonly issuedNumber: (
+      entityId: string,
+      recordId: string,
+      company: string,
+    ) => Promise<string | null>;
+    /** The drafted credits among these that this person may open. */
+    readonly openDrafts: (
+      drafts:
+        | readonly { readonly entityId: string; readonly recordId: string }[]
+        | undefined,
+      company: string,
+    ) => Promise<
+      readonly { readonly entityId: string; readonly recordId: string }[]
+    >;
   };
 }
 

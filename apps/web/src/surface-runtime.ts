@@ -1,4 +1,8 @@
-import { pagePartAnswers, shownParts } from './page-part-answers.js';
+import {
+  pagePartAnswers,
+  shownParts,
+  type PageReads,
+} from './page-part-answers.js';
 import {
   sourcesOf,
   type RecordPartAnswer,
@@ -57,7 +61,12 @@ import {
 } from '../../../packages/runtime/src/role-reads.js';
 import { ownStart } from './own-record-words.js';
 import { timeClockSentence } from './time-clock.js';
-import { namedClockOf } from './surface-composition.js';
+import {
+  namedClockOf,
+  presentCells,
+  presentedField,
+  readRowsOf,
+} from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
@@ -1974,6 +1983,40 @@ async function openedRecords(
   );
 }
 
+/** What a page hands its engines, since none of them may import a page. */
+export function pageForEngines(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+): EngineRecordAt['page'] {
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  return {
+    typeLabel: (entityId) => resourceLabel(view, entityId),
+    value: displayFieldValue,
+    nameOf: (entityId, recordId, company) =>
+      recordDisplayName(view, surfaces, gateways, entityId, recordId, company),
+    issuedNumber: (entityId, recordId, company) =>
+      issuedNumber(view, gateways, entityId, recordId, company),
+    openDrafts: (drafts, company) =>
+      creditDraftsShown(view, surfaces, gateways, drafts, company),
+  };
+}
+/** What the page's own entries are named, read and written with. */
+export function pageReadsOf(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string | null,
+): PageReads {
+  let labels: ReturnType<typeof stepFieldLabels> | undefined;
+  return {
+    label: (fieldId) => (labels ??= stepFieldLabels(view))(fieldId),
+    field: (fieldId) => presentedField(view, fieldId),
+    cells: (of, fieldIds, header) =>
+      presentCells(view, gateways, company, of, fieldIds, header),
+    rowsOf: (asked) => readRowsOf(view, gateways, record, asked, company),
+  };
+}
+
 /**
  * RECORD-PARTS-1: what the engines know of the record on this page, for the
  * parts that stand on it and no other. The page names no engine: it takes the
@@ -1986,7 +2029,7 @@ async function readKnownParts(
     surfaces,
     composition,
     ...at
-  }: Omit<EngineRecordAt, 'engines' | 'beside' | 'names'> & {
+  }: Omit<EngineRecordAt, 'engines' | 'beside' | 'names' | 'page'> & {
     readonly surface: CompiledSurfaceDefinition;
     readonly surfaces: readonly CompiledSurfaceDefinition[];
     readonly composition: CompositionData | undefined;
@@ -2011,6 +2054,7 @@ async function readKnownParts(
     record: at.record,
     company: at.company,
     children: composition?.children ?? [],
+    page: pageReadsOf(at.view, gateways, at.record, at.company),
   };
   const placed = stands ? [] : (page.parts ?? []);
   const shows = await shownParts(own, gateways, placed);
@@ -2025,6 +2069,7 @@ async function readKnownParts(
       {
         ...at,
         engines: gateways,
+        page: pageForEngines(at.view, gateways),
         beside: {
           timeEntries: composition?.timeEntries,
           clocked: composition?.clocked,
@@ -10944,19 +10989,6 @@ async function creditDraftsShown(
       open.push(draft);
   return open;
 }
-/** The drafted credits among these that this person may open. */
-export const openCreditDrafts = (
-  { view, engines }: EngineRecordAt,
-  drafts: Parameters<typeof creditDraftsShown>[3],
-  company: string,
-) =>
-  creditDraftsShown(
-    view,
-    readCompiledSurfaceManifest(view).surfaces,
-    engines as SurfaceRuntimeGateways,
-    drafts,
-    company,
-  );
 async function creditDraftLinks(
   ...asked: Parameters<typeof creditDraftsShown>
 ): Promise<string> {
@@ -24336,7 +24368,7 @@ async function actionsWithout(
 }
 
 /** The number of an issued record, through the reader's own right, or null. */
-export async function issuedNumber(
+async function issuedNumber(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
   entityId: string,

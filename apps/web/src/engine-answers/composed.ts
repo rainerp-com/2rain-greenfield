@@ -1,7 +1,100 @@
+import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
+import type { ChargesSoFar } from '../../../../packages/canonical-model/src/billing-running-charge.js';
+import type { HasNowPanel } from '../../../../packages/canonical-model/src/has-now-words.js';
+import type { KindShortPanel } from '../../../../packages/canonical-model/src/kind-short-words.js';
+import type { TaxReasons } from '../../../../packages/canonical-model/src/tax-answer-words.js';
 import type { EngineRecordAt } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
-import type { SurfaceRuntimeGateways } from '../surface-runtime.js';
+import type { RecordFileImportGateway } from '../../../../packages/runtime/src/record-file-import.js';
+import type { RequestRuntimeView } from '../../../../packages/runtime/src/request-runtime-view.js';
+import type { SemanticOperationGateway } from '../../../../packages/runtime/src/semantic-operation-gateway.js';
+import type {
+  SemanticQueryGateway,
+  SemanticRecordDto,
+} from '../../../../packages/runtime/src/semantic-query-gateway.js';
+import type { UnbilledLinesGateway } from '../bill-stage-words.js';
+import type { BookedStockGateway } from '../booked-stock.js';
+import type { DuePageGateway } from '../due-again.js';
+import type { JournalReversalsGateway } from '../journal-reversal.js';
+import type {
+  LineStockPositionGateway,
+  SlipStockPositionGateway,
+} from '../line-position.js';
+import type { OrderedForGateway } from '../ordered-for.js';
+import type { PressToldGateway } from '../press-told.js';
+import type { RecordChangesGateway } from '../record-changes.js';
+import type {
+  LinkedFiguresGateway,
+  RaisedFromGateway,
+  RecordInvoicedGateway,
+} from '../record-invoiced.js';
+import type { RecordOrderedGateway } from '../record-ordered.js';
+import type { DraftProof } from '../tax-settings.js';
+import type { ItemVoidsGateway } from '../void-asks.js';
+
+type OneRecord = { readonly entityId: string; readonly recordId: string };
+
+/** The reads an engine's answer about one record may go through. A page is not
+ * among them: what only a page knows it hands over itself (`at.page`). */
+interface EngineReads {
+  readonly operationGateway: SemanticOperationGateway;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly recordInvoiced: RecordInvoicedGateway;
+  readonly recordOrdered: RecordOrderedGateway;
+  readonly raisedFrom: RaisedFromGateway;
+  readonly unbilledLines: UnbilledLinesGateway;
+  readonly orderedFor: OrderedForGateway;
+  readonly lineStockPosition: LineStockPositionGateway;
+  readonly slipStockPosition: SlipStockPositionGateway;
+  readonly journalReversals: JournalReversalsGateway;
+  readonly itemVoids: ItemVoidsGateway;
+  readonly dueAgain: DuePageGateway;
+  readonly recordChanges: RecordChangesGateway;
+  readonly fileImport: RecordFileImportGateway;
+  readonly linkedFigures: LinkedFiguresGateway;
+  readonly bookedStock: BookedStockGateway;
+  readonly pressTold: PressToldGateway;
+  readonly chargesSoFar: {
+    quoteFor(view: RequestRuntimeView, entityId: string): string | null;
+    read(
+      view: RequestRuntimeView,
+      input: {
+        readonly quoteQueryId: string;
+        readonly records: readonly {
+          readonly recordId: string;
+          readonly revision: number;
+        }[];
+        readonly company: string | null;
+      },
+    ): Promise<ChargesSoFar>;
+  };
+  readonly taxReasons: (
+    view: RequestRuntimeView,
+    record: OneRecord,
+    readId: string,
+  ) => Promise<TaxReasons | null>;
+  readonly draftProofs: (
+    view: RequestRuntimeView,
+    record: OneRecord,
+    readId: string,
+  ) => Promise<readonly DraftProof[]>;
+  readonly kindShort: (
+    view: RequestRuntimeView,
+    company: string,
+    of: { readonly entityId: string; readonly recordId?: string },
+  ) => Promise<KindShortPanel | null>;
+  readonly creditsWaiting: (
+    view: RequestRuntimeView,
+    company: string,
+    record: SemanticRecordDto,
+  ) => Promise<CreditsWaiting | null>;
+  readonly whoHas: (
+    view: RequestRuntimeView,
+    company: string,
+    record: OneRecord,
+  ) => Promise<HasNowPanel | null>;
+}
 
 /** The reads this process composed (`composition-root.ts`), for the engine
  * that owns one of them. */
 export const composed = ({ engines }: EngineRecordAt) =>
-  engines as Partial<SurfaceRuntimeGateways>;
+  engines as Partial<EngineReads>;

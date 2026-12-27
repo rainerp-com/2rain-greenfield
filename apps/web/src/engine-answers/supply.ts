@@ -47,13 +47,13 @@ import { registerEngineSourceReader } from '../../../../packages/postgres-provid
 import { composed } from './composed.js';
 import { named, notTold, row, toldOr } from './rows.js';
 import type { RequestRuntimeView } from '../../../../packages/runtime/src/request-runtime-view.js';
-import type { SurfaceRuntimeGateways } from '../surface-runtime.js';
+import type { SemanticOperationGateway } from '../../../../packages/runtime/src/semantic-operation-gateway.js';
 
 /** PART-FOR-JOB-1: offered only to somebody who may make such an order and its
  * lines here; saving it is decided again by those very rights. */
 async function mayMakeOrder(
   view: RequestRuntimeView,
-  operations: SurfaceRuntimeGateways['operationGateway'],
+  operations: SemanticOperationGateway,
   orderEntityId: string,
   company: string,
 ): Promise<boolean> {
@@ -75,7 +75,7 @@ async function mayMakeOrder(
  * make one, "Let go" only to somebody who may release a reservation. */
 async function supplyForPerson(
   view: RequestRuntimeView,
-  operations: SurfaceRuntimeGateways['operationGateway'],
+  operations: SemanticOperationGateway,
   supply: RecordSupply,
   company: string,
 ): Promise<RecordSupply> {
