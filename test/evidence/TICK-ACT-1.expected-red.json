@@ -118,8 +118,8 @@
       "name": "ta1-posting-move-unsaid",
       "claim": "A move a posting rule posts on says that it posts to the books, to approver and presser, and is done row by row (silent harm: one yes writes entries nobody was told of).",
       "file": "packages/canonical-model/src/tick-actions.ts",
-      "original": "      [postStepId, reverseStepId].flatMap((id) => (id ? [String(id)] : [])),\n",
-      "replacement": "      [postStepId, reverseStepId].flatMap(() => []),\n",
+      "original": "      const posts = actionWritesEntry(def, target(effect.transition));\n",
+      "replacement": "      const posts = actionWritesEntry(def, '');\n",
       "test": {
         "files": ["test/postgres/ticked-moves.test.ts"]
       },

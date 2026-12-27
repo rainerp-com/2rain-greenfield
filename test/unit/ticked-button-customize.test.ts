@@ -30,7 +30,7 @@ import {
   cleaningRule,
   HIRE,
   hireAuthored,
-  RETURNED_OP,
+  RETURNED,
 } from '../helpers/company-rule-fixture.js';
 import { lineTypes } from '../helpers/line-host-fixture.js';
 import {
@@ -40,6 +40,12 @@ import {
   supplierTypes,
   type Json,
 } from '../helpers/monthly-books-designs.js';
+import {
+  DEPOSIT,
+  forfeitMember,
+  postingRuleCustomized,
+  step as stepId,
+} from '../helpers/posting-rule-fixture.js';
 import { tickedButton } from '../helpers/ticked-buttons.js';
 
 type Request = Parameters<customization.DraftingModel['next']>[0];
@@ -179,30 +185,6 @@ test('what cannot be done on ticked rows is refused in words', () => {
   );
 });
 
-test('a move that asks for figures of its own page, or that a rule gives steps, is not offered on ticked rows', () => {
-  const moves = (design: unknown, type: string) =>
-    (tickedTypes(design).get(type)?.entries ?? [])
-      .filter(({ kind }) => kind === 'move')
-      .map(({ operationId }) => operationId);
-  // BATCH-283 (note 59): at the credit limit, let through after a warning.
-  const limited = structuredClone(plain) as {
-    stateMachines: { transitions: Json[] }[];
-  };
-  const JOB = `${NS}:entity.custom_job`;
-  assert.ok(moves(plain, JOB).includes(CLOSE.operationId));
-  for (const machine of limited.stateMachines)
-    for (const transition of machine.transitions)
-      transition.conditions = [{ kind: 'creditLimit', otherwise: 'warn' }];
-  assert.deepEqual(moves(limited, JOB), []);
-  // A step that only a company rule proposes counts like the action's own.
-  const hire = hireAuthored();
-  const ruled = hireAuthored([cleaningRule()]);
-  assert.deepEqual(
-    [hire, ruled].map((one) => moves(one, HIRE).includes(RETURNED_OP)),
-    [true, false],
-  );
-});
-
 test('a button whose action went is idle: it does nothing, says why, and stops no other change', () => {
   const on = booksAuthored([...shop, tickedButton(plain, closing)]);
   const without = structuredClone(on);
@@ -220,6 +202,77 @@ test('a button whose action went is idle: it does nothing, says why, and stops n
     tickedButtonSentences(on, without)[0]!,
     /the button “Close the ticked jobs” stops working/u,
   );
+});
+
+test('a move says what it writes and is offered as it can be done: by a posting rule, a warning, a credit limit, the steps of a company rule', () => {
+  type Row = Record<string, unknown>;
+  const rowsOf = (from: unknown, key: string) => (from as Row)[key] as Row[];
+  const moveOf = (design: Row, local: string) =>
+    rowsOf(design, 'stateMachines')
+      .flatMap((machine) => rowsOf(machine, 'transitions'))
+      .find(({ transitionId }) => transitionId === stepId(local))!;
+  const told = (design: Row, entity: string) =>
+    Object.fromEntries(
+      tickedTypes(design)
+        .get(entity)!
+        .entries.filter(({ kind }) => kind === 'move')
+        .map(({ name, effects, ticked }) => [
+          name,
+          [...effects, ticked.together.join(' ')].join(' '),
+        ]),
+    );
+  const POSTS = 'It posts to the books. each';
+  const { authored } = postingRuleCustomized([forfeitMember]);
+  assert.deepEqual(told(authored, DEPOSIT), {
+    Forfeit: POSTS,
+    Return: 'all each',
+    Restore: POSTS,
+    Recheck: 'all each',
+  });
+  // An ended rule posts nothing more, and still takes back what it posted.
+  const ended = structuredClone(authored);
+  rowsOf(ended, 'postingRules')[0]!.retired = true;
+  assert.equal(told(ended, DEPOSIT).Forfeit, 'all each');
+  assert.equal(told(ended, DEPOSIT).Restore, POSTS);
+  // A warning is worked out for one record, after the one before it.
+  const warned = structuredClone(authored);
+  moveOf(warned, 'deposit_return').conditions = [
+    { kind: 'clocksStopped', otherwise: 'warn' },
+  ];
+  assert.equal(told(warned, DEPOSIT).Return, 'each');
+  assert.throws(
+    () =>
+      tickedButton(warned, {
+        list: DEPOSIT.replace(':entity.', ':surface.') + '_list',
+        label: 'Return them',
+        action: DEPOSIT.replace(':entity.', ':operation.') + '_action_return',
+        together: 'all',
+      }),
+    /can only be done row by row/u,
+  );
+  // To let a record through at its credit limit, its own page is needed.
+  const limited = structuredClone(authored);
+  moveOf(limited, 'deposit_return').conditions = [
+    { kind: 'creditLimit', otherwise: 'warn' },
+  ];
+  assert.equal(told(limited, DEPOSIT).Return, undefined);
+  moveOf(limited, 'deposit_return').conditions = [
+    { kind: 'creditLimit', otherwise: 'refuse' },
+  ];
+  assert.equal(told(limited, DEPOSIT).Return, 'all each');
+  // Steps that only a company rule proposes are the move's as well.
+  const ruled = hireAuthored([
+    customization.preparePatchForRecording(
+      customization.CustomizationPatchSchema.parse(cleaningRule()),
+    ),
+  ]);
+  const returned = rowsOf(ruled, 'stateMachines')
+    .flatMap((machine) => rowsOf(machine, 'transitions'))
+    .find(({ transitionId }) => transitionId === RETURNED)!;
+  delete returned.linkedSteps;
+  assert.equal(told(ruled, HIRE)[String(returned.label)], undefined);
+  delete ruled.logicBlocks;
+  assert.ok(told(ruled, HIRE)[String(returned.label)]);
 });
 
 test('settling is offered only where a payment can be made whole by a press', () => {
