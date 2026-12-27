@@ -1,79 +1,55 @@
 Verdict: REVISE
-b9d0f089a12d578387a8d3bb687e0b15aa3eab04
+bf8a085d1b545c50077a68b512f0ac35e20b0bcc
 
-Design read, by reading alone; nothing was run. The shape is right: no second way to bill, ordinary steps, one yes, `marks` that the owner sets, no new role, permission, ledger role, account or tax rule. Eight points must be settled in the design; each cure is small. `P` is `packages/postgres-provider/src`.
+The one full code review of STAGE-BILLS-1 (the design read of b9d0f089a is at 78d450ee8). Read with git only; nothing was run, so every
+point below is from the code. All eight rulings are answered and the record names no code that is missing. Six points, all with small cures. Names and amounts are invented.
 
 ## Blocking
-
-**1. The agreed total stops standing after it is billed: 150.00, then 214.00 more.** The design covers "while a live line with an amount is marked". A line on an issued bill keeps only what the bill was made from (`billedFromIds`, `P/docgen-invoiced-guard.ts`); every other field stays free, so also the mark.
-- Job 7: 150.00 is issued. Somebody sets the mark back to blank. The next press bills 214.00: 364.00, and nobody is told.
-- An agreed total of 0.00 (goodwill) or one whose amount is still empty has no "amount": 214.00 is billed.
-- Two lines marked as total, 150.00 and a later 180.00: both bill, 330.00.
-- Cure: the mark of a line on an issued bill is held like its amount (add the field to `billedFromIds`). 0.00 covers as well and bills nothing; an empty amount bills nothing and says so. Two live totals are refused, both named.
-
-**2. "Covered", "never" and "waits" must be one answer for every reader, not for some buttons.** The list of doors leaves out two readers and one case.
-- `P/parts-out.ts` ("parts are billed") asks only `agreedPriceOf`, which knows shares alone. A job with a marked total of 150.00, issued, and 54.00 of covered parts can never be closed.
-- `P/credit-exposure.ts` adds up all lines where the owner's limit is told to: the job counts 364.00 as agreed, and after the 150.00 is issued 214.00 stays "agreed, not billed" while the job is in that stage. With a limit of 300.00 the customer is stopped wrongly. A line marked "ours" counts too.
-- `marks` stand on a button. Where "Bill lines" and "Bill taken parts" read one table and only one has marks, a filter of 32.00 marked "ours" is billed by the other.
-- Generate is also pressed by the daily run (`standingAuthorityOf`): the total has to cover it there too.
-- Cure: one function (what is this line: total, extra, never, waits, covered) asked by all buttons, Generate with its run, Issue, "Ready to bill", `parts-out.ts` and `credit-exposure.ts`. The marks hold for the table: Customize gives them to every button that bills it, or refuses.
-
-**3. With some buttons the stage can no longer be pressed at all.** "One ordinary step for each bill button, each `goOn` when it finds nothing" does not hold today. `goOn` passes over three exact sentences only (`nothingLeft`, `packages/runtime/src/semantic-operation-gateway.ts`).
-- A button that bills in shares refuses without a typed percent: "Say up to which percent each line is billed" (`P/docgen-bill.ts`). That is a refusal: "Completed" fails for every record of a type with such a button.
-- A button that has a note to give says it before "Nothing new to bill on ...". The sentence then no longer matches. A hire on which only the freight of 60.00 waits, or whose hours are covered, is refused instead of passed over: exactly the new notes of this packet.
-- Cure: "nothing to bill, and these notes" is an answer of its own, not a sentence that is compared; its notes stand in the review. A button in shares: the block either has a percent the owner sets (100 at this stage) or leaves the button out and says so to owner and approver.
-
-**4. A waiting line that never comes.** "Until every unit the record booked is back", by the booking's own state.
-- Three units booked, one cancelled before the start, two returned. A booking that is `cancelled`, `noShow` or `completed` (its hours ended, nobody handed it over) never becomes `returned`: the freight of 60.00 waits for ever.
-- Nothing booked at all: "every" is true at once and the 60.00 goes onto the first bill.
-- A line waits for a linked job; the record is closed first. No stage is pressed again, and "Ready to bill" looks only in the stages the owner named: 60.00 is billed never, silently.
-- "Waits" and "extra on top" are options of one choice. Freight on top of an agreed 1,000.00 that must also wait is either covered (never billed) or billed too early.
-- Cure: met when at least one unit was booked and none is still held, confirmed or out (lost and exchanged count as back). For a linked record: none linked, or only cancelled ones, is said and not guessed. "Ready to bill" shows a record as long as a line waits, with the reason, in whatever live stage; a move to an end names it before the yes. Waiting is a second fact beside total, extra and ordinary.
-
-**5. The difference is counted from costs that anybody may still change.** "The price of the actual less the price of the expected", but the bill took the line's own amount.
-- Expected 120.00, price 144.00, not billed yet. The cost comes in at 135.00 and somebody empties the price; it is filled again as 162.00 (MARKUP-1's own way). Billed 162.00 + 18.00 = 180.00; owed 162.00.
-- The expected cost is empty: 144.00 + 162.00 = 306.00.
-- 144.00 is issued and somebody corrects the expected cost to 135.00: the difference is 0.00 and 18.00 is billed never.
-- Cure: a difference is made only where the line's own amount is the price of its expected cost, and the expected cost of a line on an issued bill is held like its amount (as in 1). Everything else (another price typed, no expected cost, the line credited whole) makes none and is said: "look at it by hand". The difference has the tax code, role and customer of its line and is covered, never or waiting with it.
-
-**6. The customer and every reader of a bill are told the cost and the mark-up.** "cost 135.00 instead of 120.00, plus 20 %" is the text of a bill line. MARKUP-1 refuses a design in which a role sees a price made of a hidden cost and a percentage; here both stand on the invoice in clear text.
-- Cure: the bill says "Outside work on Job 7: came in higher than expected". The costs and the percentage are told only in the review and on the record, to a person who may read both cost fields.
-
-**7. Two circles of locks.** A list takes all its keys sorted by their text (`lockStepKeys`, `P/step-locks.ts`); a button takes them in its own order.
-- The new key: a button takes `docgen.covers` before `docgen.bill`; a sorted list takes `bill` before `covers`. One person presses "Bill lines", another "Completed": each holds what the other wants.
-- Clocked time, new as a step: its button takes `docgen.time`, then `docgen.draft` (`P/docgen-time.ts`); a sorted list takes `draft` before `time`. The same circle, also without any mark.
-- Cure: one written order for lists and buttons: covers, then bill or time, then draft, then shares, then the coverage of Generate, then rows; the list by rank, not by text. Generate and the undo take the covers key first too (the undo in `keysOfTakeBack`). Issue takes no key after a row: it holds the draft, then reads; the press reads "is covered work issued?" again after it holds the drafts it empties.
-
-**8. The deposit: which sections count, and a section billed in part.** 1,000.00 over 4,000.00 and 6,000.00 is 400.00 and 600.00: right.
-- A third section of 10,000.00 is only offered, or was declined: 200.00, 300.00 and 500.00, and the 500.00 never comes off.
-- The section of 6,000.00 is billed up to 90 % (540.00 of the deposit). A section of 2,000.00 is added: its share is now 500.00, less than used, and `nextShare` refuses the last 10 % ("depositOverused").
-- Cure: only sections that are taken up count, by the rule `restOf` in `P/billed-stands.ts` has already. A section of which a part is billed keeps the deposit it was billed with; the others share the rest, the last one not billed yet takes the odd cents. What no section can take any more is said by amount.
-
-## Build in
-1. **Undo.** It counts what stands, not what was once issued: a bill issued and made void since does not stop it. A line of the press that somebody drafted anew, corrected or moved to another draft is named, never left behind in silence. A covered draft of 54.00 that the press took off is not put back: say that it is ready to bill again.
-2. **One bill with the rent.** Lines join rent only where this very list generated it (`listCharges`). Rent of 270.00 that was drafted in the morning by hand or by the daily run stands alone, and the 60.00 makes a second bill. Look for that open draft too.
-3. **What "covered" reaches.** Only this record. Hours billed on a linked work order of its own (54.00) come beside the 150.00. Customize and the approver's text have to say so.
-4. The reason why a line waits names a linked record only to a person who may read it.
-5. An automation that presses this action today will be refused from then on (`LINKED_STEP_CHANNELS` is the page alone). The change says so to the owner and the approver.
+1. **Several units: the rent is billed beside the agreed total.** `#suppliedFence` (`open-item-capability-executor.ts`, "never both issued") asks for the total of `fence[0] ?? hold ?? sources[0]`. A charge has no header fence, and for an order with several units its `sources[0]` is the UNIT LINE (`billing-generate.ts`, `supplies`: line, then parent). A line type has no bill button, so no total is found and the rent counts as not covered. The press of the total does not catch it: `billedBeforeTotal` looks at issued bills only, and `openDraftsOf` puts the total on that very draft.
+   *Hire of two pumps; 540.00 of rent was drafted by the daily run; then "The whole hire 200.00" is marked as agreed total; Close; Issue: 740.00 goes out instead of 200.00.* With one unit `sources[0]` is the order and Issue refuses.
+   Cure: ask over every record the row names (fence, hold, then ALL sources) and take the one that has a total; `coveredSources` then answers rightly for a unit line. Test: two units, rent drafted before, once on the same draft and once on a draft of its own.
+2. **Credit limit: a changed mark, or a total that is removed, is never asked.** `credit-limit-kept.ts` was not touched. `lineChange` returns null when only the mark is written; `ownAmount` works from the marks as stored, and passes over an amount written on a line in `notOwed`.
+   *Limit 300.00. Work 314.00, agreed total 150.00, the job is opened: 150.00 counts. (a) The total line is archived: next is 0.00, nothing "rises", and 314.00 stands with no question. (b) The total becomes an extra: 464.00, not asked. (c) A covered line of 214.00 becomes an extra: 364.00, not asked.* The other way it refuses falsely: writing the total 150.00 beside 214.00 of open work is counted as 364.00 and refused, though 150.00 will be owed; so is one more covered line.
+   Cure: `RecordAfter` carries the mark of the written line as well; a written mark is a change; `notOwed` is worked out from the marks as they WILL stand. Tests: these three figures, and the total written on an open job.
+3. **A deposit on a button that names no stages goes wholly to the first section.** `followingDeposit.takenUp` counts a stage that a share button names, or one marked Success. `gateStateIds` is optional and `billRulesProblem` does not ask for it. The tests' button names "In work" and "Done".
+   *Deposit 1,000.00, sections 4,000.00 and 6,000.00, both in work, "Bill up to" allowed in every stage: the first bill says 1,000.00 (400.00 is right), the second 0.00 (600.00). In silence.*
+   Cure: `billRulesProblem` refuses a deposit on a share button without stages ("say first in which stages it bills").
+4. **A goodwill job of 0.00 with parts can never be closed** (ruling 1: 0.00 covers and bills nothing). `parts-out.ts`: covered only where a bill line of the total stands; 0.00 never makes one.
+   *Job with 54.00 of filters taken, "Goodwill 0.00, agreed total", File waits for "everything taken is billed": refused for ever, and it names a button that bills nothing.* The only way out is to charge the 54.00.
+   Cure: a marked total of exactly 0.00 covers by itself; an EMPTY one does not. Test both.
+5. **The undo tells the number of a bill to whoever may not read it.** `press-steps.ts`, `draftsOf`: "What it billed was issued since, on B-104." goes straight to `stop`, without `mayRead`, before the rights of the plan are asked. Its neighbours go through `stopNamed`, for exactly this (LOST-UNIT-2, `lu2-numbers-told-to-who-may-read`).
+   Cure: pass `mayRead` and use `stopNamed` with the bill's type. In the same lines: a bill made void with "do not bill it again", or credited in full and not freed, keeps `issued` and not `released`, so the undo keeps saying "Void that bill first, or credit it" when that was done. Go on where the header is void or nothing of the line stands. Test: a person without the right to read bills; one void that let go.
+6. **What was TAKEN and waits is not in "Ready to bill"** (ruling 4). `unbilled-lines-read.ts` returns `openTaken(...)` without `waits`; the list drops a record in an earlier stage without them, and the page of a closing action without this step (`bill-stage-words.ts`) reads the same answer.
+   *"Seal kit 54.00", billed once the unit is back; the job is closed by an action that has no such step: nothing says that 54.00 is still to come.*
+   Cure: `openTaken`'s answer carries `waitsOf` too. Test: that seal kit, in the list and in the words of the closing action.
 
 ## Checked and right
-- **Nothing is billed without a person's yes.** A list of steps runs from the page alone; an automation, a file and the assistant are refused, and an import that creates a record in the stage presses nothing. It has to be written down and tested, since nothing in the design says it.
-- Pressed twice: the once-only rows hold. The difference needs its own key and what earlier differences billed, read under the button's key.
-- A company without the block and without `marks`: no new key, no new step, the same declaration digest, so no draft goes stale. Keep it so for the locks of point 7: only the order changes.
-- A mark changed while the line is on a draft moves the line's revision, and Issue refuses. A total added beside a drafted line moves nothing: the new check in Issue is needed.
+- **Total:** one shared answer (`standingOf`); extras on top; never billed left out; empty bills nothing and says so; a second one is refused at save and at the press. Generate, preview, daily run and charge so far ask the RECORD first, also with several units. Work issued before is refused by its number; a void or freed credit lets it be billed again. Mark and expected cost are held once issued.
+- **Waiting:** ends however the bookings ended; never booked: billed with the rest, and said; amount lines stand in every live stage and in the closing words.
+- **Difference:** only at the price of the expected cost, once, a line of its own, neutral words; lower: said only. **Deposit** where stages are named: 400.00 / 600.00, last cent, partly billed, merely offered.
+- **Two people:** the total's key first, one order in lists, buttons, Generate and undo; coverage and rows after them. Issue against the total's press: the press holds the drafts FOR SHARE and reads again; Issue asks after its own locks. No circle found. ADR-0094 point 9 says so.
+- **Who:** steps run only from the page (`UI`), with one yes; an automation, file or assistant is refused. The lines pass the button's own rights and company; a missing right stops all of it. No new role, permission, ledger role, account or tax rule.
+- **Closed in the real sign-in:** `kind=rules` in the code and in both SQL functions; 0348 differs from 0347 by exactly those two rows; `whenNothing` and `undoes` were closed already.
+- **Older releases:** a design without rules takes no new key and bills the same amounts.
 
-## Tests owed, figures by hand
-1. Total 150.00 beside 214.00 of lines, hours, parts and charges: 150.00 by each button, by the stage, by Generate and by the daily run; with an extra of 32.00: 182.00. Mark changed after Issue: refused. Total 0.00: 0.00. Two totals: refused. Credited whole and billed again: 150.00.
-2. 54.00 of hours issued first, then the total: refused with the number; after the credit 150.00. The same with 270.00 of a 28-day rent.
-3. Close, "Ready to bill" and the credit limit of 300.00 with the total: closed, 150.00, let through.
-4. Difference: 18.00; then the cost at 140.00: 6.00 more; at 130.00: nothing, 12.00 to credit named; the price filled again: 162.00 in all; the expected cost empty: 144.00 in all. With a tax code: the tax of the line.
-5. Hire: 270.00 + 60.00 on one bill, 330.00, also when the rent was drafted before; one unit of three cancelled; one lost; nothing booked; the linked job done after the record is closed.
-6. Deposit 1,000.00: 400.00 and 600.00; the last section billed first; three sections of 3,333.33, 3,333.33 and 3,333.34: 333.33, 333.33, 333.34; a declined section; a section at 90 %; a section credited and billed again.
-7. Two people: stage against stage, against "Bill lines", "Bill time", Generate, Issue and the undo, both orders, ten rounds: billed once, nobody ended by PostgreSQL.
-8. Undo: draft gone; draft with a line of somebody else stays with that line; issued: refused by number; issued and void: goes back.
-9. An automation is refused in words; an import makes no draft, and its record stands in "Ready to bill" with 150.00.
-10. Two trades for each; company B reads and bills the same to the cent; a person without the right to one of the buttons is refused by its name and nothing happens.
+## Join notes
+- **277:** 0348, readers 256 and 257 collide. `staff_member_closed_part` and `staff_part_waits` start from the LAST text on the tip (0352 or later), with every row plus `kind=rules`; a merge without a conflict loses 277's rows in silence. The same with BILL-PRICE-1 and PRICE-LIST-ANY-1.
+- **278:** 0349 is taken. A link set later may be the one a line waits for: ask at the press, with a test.
+- **LINES-MOVE-1 (money):** `still` in `lines-moved.ts` knows only prices in shares. It must ask `standingOf` too: neither a covered line nor the total may move (150.00 billed, 214.00 freed on the other job; or 80.00 billed on both). The receiving record passes `requireOneTotal`, and both records the credit limit of point 2.
+- **LINES-FOLLOW-1 (money):** lowering, putting back and choosing an item are refused on a line that a stage bill bills or an agreed total covers.
+- **RENT-STOPS-1:** "back" is the booking's own state, the rent may stop earlier: collected on day 9, home on day 14, so the freight waits until day 14; one test. The undo of a list that holds a collection takes the stop back or is refused; its keys follow `billKeyOrder`.
+- **CLOCKS-1:** reader 256; the time key stands second, after the total's; running time under an agreed total is not billed and the page says so.
+- **FACTS-OF-DATES-1, LOST-SAYS-1:** closed-part text and reader 256; LOST-SAYS-1's undo is merged by hand with `draftsOf` in `takeBackPlan`.
+- All: pins, staff kinds, part pairs, schema picture, reachability and shards 675 to 682 are made again.
+
+## Tests owed
+The cases of points 1 to 6. At the join: LINES-MOVE-1 and LINES-FOLLOW-1 as above. A second company beside it: one company with a total, the same order in the other billed as before. New controls only for points 1, 2 and 5.
 
 ## Filed
-- An option added later to the marked choice counts as an ordinary line: the approver's text may name the options without a meaning.
-- A record with a price in shares and a marked total: each stops the other. Refuse the pair in Customize.
+- Rent of one unit already on a draft: Generate refuses but leaves it, the total joins that draft, and Issue is refused until the rent line is removed by hand. Said, not silent.
+- A bill step of an older design now joins an open rent draft (`besideCharges` in any list): same cents, one draft instead of two. Name it in the record.
+- A total in another table than the one the credit limit adds up is not seen there: 314.00 of work counts, not the total of 150.00 (or of 400.00). As the limit was set up before; Customize should say it.
+- A share drafted by hand up to 90 % is lowered to the stage's 50 % by the press; the review shows it.
+- An option marked "never" or "waits" after a line was drafted does not stop that draft unless the line changes.
+- An expired hold counts as open until it is released or swept; the line stays named.
+- `billedBefore` names bills of other types under the right for this button's bill type only.
