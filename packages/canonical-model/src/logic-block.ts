@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { LooksUpSchema, looksUpProblem } from './company-code.js';
 import { LinkedStepDefinition } from './linked-step.js';
 
 /**
@@ -63,16 +64,20 @@ const scalarPort = z.strictObject({
 const inputScalarPort = scalarPort.extend({
   optional: z.literal(true).optional(),
 });
-const rowsPort = z.strictObject({
-  key: portKey,
-  label: portLabel,
-  type: z.literal('rows'),
-  columns: z
-    .array(scalarPort)
-    .min(1)
-    .max(LOGIC_BLOCK_LIMITS.columns)
-    .refine(uniqueKeys, 'Column keys must be unique'),
-});
+const rowsPortOf = <Column extends typeof scalarPort>(column: Column) =>
+  z.strictObject({
+    key: portKey,
+    label: portLabel,
+    type: z.literal('rows'),
+    columns: z
+      .array(column)
+      .min(1)
+      .max(LOGIC_BLOCK_LIMITS.columns)
+      .refine(uniqueKeys, 'Column keys must be unique'),
+  });
+/** CODE-READ-1: a column may be empty only in a program that looks up
+ * (`looksUpProblem`): a stored record has empty fields. */
+const rowsPort = rowsPortOf(inputScalarPort);
 export const LogicBlockPortSchema = z.union([inputScalarPort, rowsPort]);
 export type LogicBlockPort = z.infer<typeof LogicBlockPortSchema>;
 
@@ -84,6 +89,18 @@ const portList = <T extends z.ZodType<{ key: string }>>(port: T) =>
     .refine(uniqueKeys, 'Port keys must be unique');
 const inputPorts = portList(LogicBlockPortSchema);
 const outputPorts = portList(z.union([scalarPort, rowsPort]));
+/** The lists of a calculation alone, as its form and the assistant know them. */
+const plainRowsPort = rowsPortOf(scalarPort);
+const CALCULATION_PARTS = {
+  inputs: portList(z.union([inputScalarPort, plainRowsPort])),
+  outputs: portList(z.union([scalarPort, plainRowsPort])),
+};
+/** CODE-READ-1: what a company's own query reads, asks and gives. */
+const EVERY_PART = {
+  inputs: inputPorts,
+  outputs: outputPorts,
+  looksUp: LooksUpSchema.optional(),
+};
 
 const values = z.record(z.string(), z.json());
 export const LogicBlockExampleSchema = z.strictObject({
@@ -179,7 +196,10 @@ export const LogicBlockUseSchema = CalculationUseSchema.extend({
 });
 export type LogicBlockUse = z.infer<typeof LogicBlockUseSchema>;
 
-const blockSchema = <Use extends typeof LogicBlockUseSchema>(use: Use) =>
+const blockSchema = (
+  use: typeof LogicBlockUseSchema,
+  parts: typeof EVERY_PART = EVERY_PART,
+) =>
   z
     .strictObject({
       logicBlockId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
@@ -194,8 +214,7 @@ const blockSchema = <Use extends typeof LogicBlockUseSchema>(use: Use) =>
           (text) => !LOGIC_BLOCK_UNSAFE_TEXT.test(text.replaceAll('\n', '')),
           'A description holds no control or text-direction characters',
         ),
-      inputs: inputPorts,
-      outputs: outputPorts,
+      ...parts,
       /** The statements inside `function compute(input: Input): Output { ... }`. */
       body: z
         .string()
@@ -229,6 +248,13 @@ const blockSchema = <Use extends typeof LogicBlockUseSchema>(use: Use) =>
       const rule = companyRuleShapeProblem(block);
       if (rule)
         context.addIssue({ code: 'custom', path: ['uses'], message: rule });
+      const lookUp = looksUpProblem(block);
+      if (lookUp)
+        context.addIssue({
+          code: 'custom',
+          path: ['looksUp'],
+          message: lookUp,
+        });
       for (const port of block.inputs)
         if (
           port.type !== 'rows' &&
@@ -272,6 +298,8 @@ export const LogicBlockDefinitionSchema = blockSchema(LogicBlockUseSchema);
  */
 export const CalculationDefinitionSchema = blockSchema(
   CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
+  // CODE-READ-1: nor does it know a query until its form is there (slice 4).
+  CALCULATION_PARTS as unknown as typeof EVERY_PART,
 );
 export type LogicBlockDefinition = z.infer<typeof LogicBlockDefinitionSchema>;
 
@@ -381,6 +409,8 @@ function own(value: unknown): value is Record<string, unknown> {
 export function logicBlockValuesProblem(
   declared: readonly LogicBlockPort[],
   value: unknown,
+  /** CODE-READ-1: a query is handed, and may give, more rows. */
+  mostRows: number = LOGIC_BLOCK_LIMITS.rows,
 ): string | null {
   if (!own(value)) return 'values must be an object';
   const keys = new Set(declared.map(({ key }) => key));
@@ -396,8 +426,8 @@ export function logicBlockValuesProblem(
       if (problem) return `${port.key} ${problem}`;
       continue;
     }
-    if (!Array.isArray(entry) || entry.length > LOGIC_BLOCK_LIMITS.rows)
-      return `${port.key} is not a list of at most ${String(LOGIC_BLOCK_LIMITS.rows)} rows`;
+    if (!Array.isArray(entry) || entry.length > mostRows)
+      return `${port.key} is not a list of at most ${String(mostRows)} rows`;
     for (const [index, row] of entry.entries()) {
       const problem = logicBlockValuesProblem(port.columns, row);
       if (problem) return `${port.key}[${String(index)}]: ${problem}`;

@@ -2,6 +2,7 @@
  * Customize patch application, workflow (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { looksUp } from '../../../canonical-model/src/company-code.js';
 import {
   logicBlockUseFieldProblem,
   type LogicBlockUseField,
@@ -42,6 +43,13 @@ export function saveLogicBlock(
     return refusal(
       'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
       `“${before.label}” is a ${what === 'rule' ? 'calculation' : 'company rule'} already. Give the ${what} an ID of its own.`,
+    );
+  // CODE-READ-1: the contract is here before what reads; until then no query
+  // is saved, so none stands in a design that nothing could run.
+  if (looksUp(patch.block))
+    return refusal(
+      'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+      `“${patch.block.label}” looks records up. That is not open yet.`,
     );
   // SANDBOXED-LOGIC-2: a use names a record type and active fields of it.
   for (const use of patch.block.uses ?? []) {
