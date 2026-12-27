@@ -1,5 +1,6 @@
 import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
 import { registerEngineSourceProvider } from './engine-sources.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 /** HAS-NOW-1 as others may list it: who has a record, what it still has, and
@@ -57,10 +58,11 @@ function custody(revision: unknown) {
       has(clock.entityId);
     }
   }
-  for (const machine of rows(revision, 'stateMachines'))
+  const design = mergedSteps(revision);
+  for (const machine of rows(design, 'stateMachines'))
     if (active(machine))
       for (const move of rows(machine, 'transitions'))
-        for (const step of rows(move, 'linkedSteps')) {
+        for (const step of stepsOfMove(design, move)) {
           const link = rows(revision, 'relations').find(
             (one) => one.relationId === step.relationId,
           );

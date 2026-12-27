@@ -1,5 +1,6 @@
 import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
 import { registerEngineSourceProvider } from './engine-sources.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { isHeldMoney, type OpenItemTypeBinding } from './open-item.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
@@ -46,9 +47,10 @@ registerEngineSourceProvider({
     );
     const pressed: string[] = [];
     const acted: string[] = [];
-    for (const machine of rows(revision, 'stateMachines').filter(active))
+    const design = mergedSteps(revision);
+    for (const machine of rows(design, 'stateMachines').filter(active))
       for (const step of rows(machine, 'transitions').flatMap((move) =>
-        rows(move, 'linkedSteps'),
+        stepsOfMove(design, move),
       )) {
         const own = target(machine.entity);
         pressed.push(own);
