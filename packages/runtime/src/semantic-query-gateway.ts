@@ -768,7 +768,8 @@ export class UnsupportedSemanticAggregateQueryError extends Error {
 
 /** The most rows of a source on one page, and in one file. */
 const SOURCE_LIST_PAGE = 100;
-const SOURCE_LIST_EXPORT = 10_000;
+/** The most rows of a source one file holds. */
+export const SOURCE_LIST_EXPORT = 10_000;
 /** SMART-LIST-1: reads a list over an engine's source. */
 export interface SourceListReader {
   /** Null: the person may be told nothing of it. */
@@ -780,11 +781,12 @@ export interface SourceListReader {
       readonly query: SharedListQueryRequest;
     },
   ): Promise<SemanticQueryResultEnvelope | null>;
+  /** The columns that are kept from the person, null when all of it is. */
   withheldColumns(
     view: IssuedRequestRuntimeView,
     sourceId: string,
     company: string,
-  ): Promise<ReadonlySet<string>>;
+  ): Promise<ReadonlySet<string> | null>;
 }
 
 /** Sole application read ingress for the request-pinned semantic contract. */
@@ -1954,17 +1956,16 @@ export class SemanticQueryGateway {
     this.#sources = reader;
   }
 
-  /** The columns of a source that are kept from the person; every column when
-   * the source is. A page leaves out what would show or go by one of them. */
+  /** The columns of a source that are kept from the person, null when the
+   * source is. A page leaves out what would show or go by one of them. */
   async previewSourceColumns(
     view: IssuedRequestRuntimeView,
     sourceId: string,
     company: string,
-  ): Promise<ReadonlySet<string>> {
+  ): Promise<ReadonlySet<string> | null> {
     assertRequestRuntimeView(view);
     return (
-      (await this.#sources?.withheldColumns(view, sourceId, company)) ??
-      new Set<string>()
+      (await this.#sources?.withheldColumns(view, sourceId, company)) ?? null
     );
   }
 

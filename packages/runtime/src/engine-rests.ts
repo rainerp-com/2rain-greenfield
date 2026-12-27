@@ -48,17 +48,17 @@ export function restsAsker(
     const known = lists.get(queryId);
     if (known) return known;
     const asked = (async () => {
+      // Asked first without recording a denial.
+      if (
+        (await gateway.previewEligibility(view as never, queryId, company)) !==
+        'eligible'
+      )
+        return null;
       const entityId = registeredSemanticQueryFromPinnedView(
         view,
         queryId,
       )?.sourceEntityId;
-      // Asked first without recording a denial.
-      if (
-        entityId === undefined ||
-        (await gateway.previewEligibility(view as never, queryId, company)) !==
-          'eligible'
-      )
-        return null;
+      if (entityId === undefined) return null;
       const allowed = await gateway.authorizeOwnOrWholeType(
         view as never,
         { queryId, entityId },

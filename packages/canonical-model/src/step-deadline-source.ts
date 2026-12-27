@@ -4,11 +4,13 @@
  * such a stage, with the day it is due and how many days that is ago; and those
  * two as figures beside a record of the type.
  */
+import type { Condition } from './condition.js';
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
   type EngineFigureDeclaration,
   type EngineRests,
+  type ReadySourceList,
 } from './engine-sources.js';
 import {
   bindStepDeadlines,
@@ -35,7 +37,9 @@ export const STEP_DUE = {
 } as const;
 /** Why no day can be told, by the option of the column. */
 export const STEP_GAPS = {
-  noDate: `${P}:gap.no_date`,
+  /** The date a rule goes by is empty; each says which one. */
+  noDate: (fieldId: string) =>
+    `${P}:gap.no_date_${fieldId.split(':field.')[1] ?? 'date'}`,
   noBegin: `${P}:gap.no_begin`,
   noDay: `${P}:gap.no_day`,
 } as const;
@@ -82,6 +86,53 @@ export function stepRules(revision: unknown): readonly BoundStepDeadline[] {
   }
 }
 
+/** What is late, what is due today, and what cannot be told. */
+const readyLate = (
+  columns: readonly EngineColumnDeclaration[],
+): ReadySourceList => {
+  const shown = (...left: readonly string[]) =>
+    columns.flatMap(({ columnId }) =>
+      columnId === STEP_DUE.record || left.includes(columnId) ? [] : [columnId],
+    );
+  const due = { kind: 'engine', schemaVersion: 'v6', valueId: STEP_DUE.due };
+  const today = { kind: 'today', schemaVersion: 'v6', of: 'day', add: 0 };
+  const when = (operator: 'lessThan' | 'equal') =>
+    ({
+      kind: 'comparison',
+      schemaVersion: 'v6',
+      operator,
+      left: due,
+      right: today,
+    }) as Condition;
+  const sort = [{ column: STEP_DUE.due, direction: 'ascending' as const }];
+  return {
+    label: 'Late',
+    views: [
+      {
+        label: 'Late',
+        columns: shown(STEP_DUE.gap),
+        sort,
+        conditions: when('lessThan'),
+      },
+      {
+        label: 'Due today',
+        columns: shown(STEP_DUE.gap, STEP_DUE.late),
+        sort,
+        conditions: when('equal'),
+      },
+      {
+        label: 'Not known',
+        columns: shown(STEP_DUE.due, STEP_DUE.late),
+        conditions: {
+          kind: 'not',
+          schemaVersion: 'v6',
+          term: { kind: 'required', schemaVersion: 'v6', operand: due },
+        } as Condition,
+      },
+    ],
+  };
+};
+
 registerEngineSourceProvider({
   provider: P,
   sources: (revision) => {
@@ -90,10 +141,17 @@ registerEngineSourceProvider({
     const types = new Map(
       rules.map(({ entityId, entityLabel }) => [entityId, entityLabel]),
     );
+    // Two stages of one name are told apart by their record type.
+    const shared = (rule: BoundStepDeadline) =>
+      rules.some(
+        (other) =>
+          other.stateLabel === rule.stateLabel &&
+          other.stateId !== rule.stateId,
+      );
     const stages = new Map(
       rules.map((rule) => [
         rule.stateId,
-        types.size > 1
+        shared(rule)
           ? `${rule.stateLabel} (${rule.entityLabel})`
           : rule.stateLabel,
       ]),
@@ -150,17 +208,27 @@ registerEngineSourceProvider({
         value: {
           kind: 'choice',
           options: [
-            {
-              optionId: STEP_GAPS.noDate,
-              label: 'The date is empty. Fill it in on the record.',
-            },
+            ...[
+              ...new Map(
+                rules.flatMap(({ by, fieldLabel }) =>
+                  by.kind === 'field'
+                    ? [[by.fieldId, fieldLabel ?? 'The date'] as const]
+                    : [],
+                ),
+              ),
+            ].map(([fieldId, label]) => ({
+              optionId: STEP_GAPS.noDate(fieldId),
+              label: `“${label}” is empty, so it cannot be said when it is late. Fill it in on the record.`,
+            })),
             {
               optionId: STEP_GAPS.noBegin,
-              label: 'It is not known when this stage began.',
+              label:
+                'It is not known when this stage began, so it cannot be said when it is late.',
             },
             {
               optionId: STEP_GAPS.noDay,
-              label: 'The closed days leave no working day. Correct them.',
+              label:
+                'The closed days leave no working day, so it cannot be said when it is late. Correct the closed days.',
             },
           ],
         },
@@ -198,6 +266,7 @@ registerEngineSourceProvider({
           { columnId: STEP_DUE.title, direction: 'ascending' },
         ],
         limits: { rows: STEP_DUE_LIMIT },
+        ready: [readyLate(columns)],
       },
     ];
   },

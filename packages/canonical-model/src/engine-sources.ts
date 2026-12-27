@@ -44,6 +44,7 @@
  *    ID, the row, and the version that was shown. `standsFor` only says which
  *    page opens from it: a time entry is corrected, not the job it is on.
  */
+import type { Condition } from './condition.js';
 import { compareCodeUnits } from './diagnostics.js';
 
 /** The canonical ID shape, kept local as in `engine-facts.ts`: an engine module
@@ -142,6 +143,24 @@ export interface EngineColumnDeclaration {
   readonly known?: 'shown';
 }
 
+/**
+ * A list its engine suggests, as a company would save it: ordinary design, with
+ * no wire back to the engine. The company takes it over and changes it.
+ */
+export interface ReadySourceList {
+  readonly label: string;
+  readonly views: readonly {
+    readonly label: string;
+    readonly columns: readonly string[];
+    readonly sort?: readonly {
+      readonly column: string;
+      readonly direction: 'ascending' | 'descending';
+    }[];
+    readonly conditions?: Condition;
+    readonly totals?: readonly string[];
+  }[];
+}
+
 /** Rows of an engine's own. */
 export interface EngineSourceDeclaration {
   readonly sourceId: string;
@@ -174,6 +193,8 @@ export interface EngineSourceDeclaration {
   /** `mine`: only what is the person's own. The reader takes the person from the
    * signed-in session, never from a request. */
   readonly rows?: 'mine';
+  /** Lists it suggests; Customize offers them, nothing appears by itself. */
+  readonly ready?: readonly ReadySourceList[];
   /** The engine itself leaves out, in its statement, each row this person may
    * not have, so that a count and a page agree. */
   readonly judged?: true;

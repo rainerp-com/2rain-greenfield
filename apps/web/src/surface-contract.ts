@@ -719,7 +719,11 @@ export function surfaceSourceEntityId(
   surface: CompiledSurfaceDefinition,
 ): string | null {
   try {
-    return readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId;
+    // SMART-LIST-1: rows an engine gives are no list of the query's records.
+    return (
+      surface.list?.source?.sourceId ??
+      readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId
+    );
   } catch {
     return null;
   }

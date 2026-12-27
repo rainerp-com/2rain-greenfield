@@ -245,6 +245,10 @@ const WORKFLOW_ID_PATTERN = String(
   ).properties.workflowId.pattern,
 );
 
+/** A list that is there; a source is one only once a change makes it. */
+const isMade = (list: CustomizationTargets['lists'][number]) =>
+  !list.ofSource?.isNew;
+
 function draftingTool(
   kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
   askable: readonly DrafterKindName[] = [],
@@ -1299,20 +1303,35 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           .join('; '),
     ),
     'Lists you can arrange:',
-    ...targets.lists.map(
-      (list) =>
-        `- ${list.surfaceId} — ${list.label}: ${list.columns
-          .map(
-            (column) =>
-              `${column.fieldId} "${column.label}"${column.hidden ? ' (available, hidden)' : ''}`,
-          )
-          .join(', ')}`,
-    ),
+    ...targets.lists
+      .filter(isMade)
+      .map(
+        (list) =>
+          `- ${list.surfaceId} — ${list.label}: ${list.columns
+            .map(
+              (column) =>
+                `${column.fieldId} "${column.label}"${column.hidden ? ' (available, hidden)' : ''}`,
+            )
+            .join(', ')}`,
+      ),
     'Saved view targets:',
     ...targets.lists.flatMap((list) =>
       list.savedView
         ? [
             `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}`).join(', ')}`,
+            ...(list.ofSource
+              ? [
+                  `  ${list.ofSource.isNew ? 'A source, not a list yet' : 'Rows an engine gives'}: ${list.ofSource.row}`,
+                ]
+              : []),
+            ...(list.savedView.columns.some(({ adds }) => adds)
+              ? [
+                  `  Can be added up: ${list.savedView.columns.flatMap(({ adds, columnId }) => (adds ? [columnId] : [])).join(', ')}`,
+                ]
+              : []),
+            ...(list.views ?? []).map(
+              (view) => `  Has the view ${view.viewId} "${view.label}"`,
+            ),
             ...list.savedView.filters.map(
               (filter) =>
                 `  Filter ${filter.field} "${filter.label}": ${filter.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
@@ -2025,7 +2044,7 @@ function draftContext(
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
-        : targets.lists.map(({ surfaceId, label, columns }) => ({
+        : targets.lists.filter(isMade).map(({ surfaceId, label, columns }) => ({
             surfaceId,
             label,
             columns,

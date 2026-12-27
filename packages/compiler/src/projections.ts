@@ -135,6 +135,7 @@ import { conditionWords } from '../../canonical-model/src/condition.js';
 import {
   hasSource,
   SOURCE_LIST_SURFACE_READER,
+  conditionValuesOf,
   surfacesListSources,
 } from '../../canonical-model/src/source-list.js';
 import {
@@ -142,9 +143,7 @@ import {
   type EngineCatalogue,
 } from '../../canonical-model/src/engine-sources.js';
 import {
-  engineColumnValues,
   hasCondition,
-  listConditionValues,
   surfacesHaveConditions,
   VIEW_CONDITION_SURFACE_READER,
 } from '../../canonical-model/src/list-conditions.js';
@@ -2744,9 +2743,12 @@ function surfaceManifestPayload(
       ...(uniqueFields.length ? { uniqueFields } : {}),
       ...(listed.size
         ? {
-            engineSources: [...engines().sources.values()].filter(
-              ({ sourceId }) => listed.has(sourceId),
-            ),
+            // What an engine suggests is for Customize, never for a page.
+            engineSources: [...engines().sources.values()].flatMap((one) => {
+              const { ready, ...source } = one;
+              void ready;
+              return listed.has(source.sourceId) ? [source] : [];
+            }),
           }
         : {}),
       ...(navigation ? { navigation } : {}),
@@ -3813,15 +3815,12 @@ function viewConditionWords(
   const query = model.queries.find(
     (one) => one.queryId === dataSource.targetId,
   );
-  const source = list.source && catalogue().sources.get(list.source.sourceId);
-  const values = source
-    ? engineColumnValues(source.columns)
-    : listConditionValues(
-        model,
-        String(query?.sourceEntity.targetId),
-        list.columns,
-        catalogue(),
-      );
+  const values = conditionValuesOf(
+    model,
+    String(query?.sourceEntity.targetId),
+    list,
+    catalogue(),
+  );
   return {
     conditionWords: Object.fromEntries(
       list.views.flatMap(({ viewId, conditions }) =>

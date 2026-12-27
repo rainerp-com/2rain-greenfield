@@ -160,13 +160,7 @@ import {
   changeWords,
   type RecordChangesGateway,
 } from './record-changes.js';
-import {
-  bookingEndDay,
-  DUE_SHOWS,
-  dueHref,
-  readDueAsk,
-  type DuePageGateway,
-} from './due-again.js';
+import { bookingEndDay, type DuePageGateway } from './due-again.js';
 import {
   BILLED_REST,
   BILLED_STANDS,
@@ -187,14 +181,12 @@ import {
   rememberedFirstPage,
   type HeldRolesPageGateway,
 } from './first-page.js';
-import { lateHref, type LatePageGateway } from './step-late.js';
 import {
   declaresFirstPages,
   firstPagePartKey,
   type FirstPage,
   type FirstPagePart,
 } from '../../../packages/canonical-model/src/first-page.js';
-import { declaresStepDeadlines } from '../../../packages/canonical-model/src/step-deadline.js';
 import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
@@ -767,6 +759,7 @@ import {
   totalsRead,
   MAXIMUM_RELATION_TARGETS,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SOURCE_LIST_EXPORT,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
@@ -800,9 +793,7 @@ import {
   myResultBody,
   openAccountsBody,
   taxReportBody,
-  duePageBody,
   firstPageBody,
-  latePageBody,
   taxSettingsBody,
   budgetPasteBody,
   type BudgetPasteState,
@@ -979,6 +970,12 @@ import type {
   StarterScreen,
 } from './starter-screen.js';
 import { sharedNamesPage } from './shared-names-page.js';
+import {
+  engineRowsWritten,
+  hiddenInList,
+  mayOpenList,
+  sourceOfList,
+} from './engine-list.js';
 import { surfaceWithoutFields } from './withheld-fields.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 import {
@@ -1759,7 +1756,6 @@ export interface SurfaceRuntimeGateways {
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain?: DuePageGateway;
   /** FIRST-PAGE-1: what is late, and which roles this person holds. */
-  readonly stepLate?: LatePageGateway;
   readonly heldRoles?: HeldRolesPageGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
   readonly ownResult?: MyResultPageGateway;
@@ -3318,7 +3314,10 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.documentSends,
         gateways.documentEmails,
       );
-      if (gateways.recordNumbers && data.status === 'READY') {
+      // What stands on a list of records is asked by its type; rows an engine
+      // gives are no records of one.
+      const ofRecords = !declaredList.list.source;
+      if (ofRecords && gateways.recordNumbers && data.status === 'READY') {
         const unnumbered = await gateways.recordNumbers
           .offer(
             view as never,
@@ -3331,6 +3330,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           data = { ...data, unnumbered };
       }
       if (
+        ofRecords &&
         gateways.bookedStock &&
         compositionScope &&
         data.status === 'READY' &&
@@ -3344,6 +3344,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         if (bookedStock) data = { ...data, bookedStock };
       }
       if (
+        ofRecords &&
         gateways.bookingPlaces &&
         compositionScope &&
         data.status === 'READY' &&
@@ -3361,6 +3362,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         if (places) data = { ...data, places };
       }
       if (
+        ofRecords &&
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list' &&
@@ -3376,6 +3378,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           ),
         };
       if (
+        ofRecords &&
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list' &&
@@ -3399,6 +3402,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           }),
         };
       if (
+        ofRecords &&
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list'
@@ -3425,6 +3429,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           };
       }
       if (
+        ofRecords &&
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list' &&
@@ -3447,6 +3452,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           ),
         };
       if (
+        ofRecords &&
         data.status === 'READY' &&
         gateways.kindShort &&
         legalEntitySelection.length === 1 &&
@@ -3460,6 +3466,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         if (kindShort) data = { ...data, kindShort };
       }
       if (
+        ofRecords &&
         data.status === 'READY' &&
         selection.selected.surfaceRole === 'list'
       ) {
@@ -5561,9 +5568,10 @@ async function declaredListData(
   documentEmails?: DocumentEmailGateway,
 ): Promise<SurfaceDataRenderState> {
   // MARK-SENT-1: only a list that shows the state of documents we send.
-  const send = documentSends
-    ? sendOperation(view, binding.query.sourceEntityId)?.documentSend
-    : undefined;
+  const send =
+    documentSends && !list.source
+      ? sendOperation(view, binding.query.sourceEntityId)?.documentSend
+      : undefined;
   const sendable =
     send &&
     binding.query.queryType === 'list' &&
@@ -5573,6 +5581,8 @@ async function declaredListData(
       ? send
       : null;
   if (!sendable && state.sending) state = { ...state, sending: undefined };
+  if (sourceOfList(view, list) === null)
+    return { code: 'LIST_SOURCE_GONE', status: 'DIAGNOSTIC' };
   const scopeArguments = legalEntityScopeArguments(binding, url);
   const argumentsFor = (
     mode: 'count' | 'page',
@@ -5593,9 +5603,32 @@ async function declaredListData(
       ...(viewCounts ? { viewCounts } : {}),
       ...withoutWithheld(withheld),
     });
+  const savedGroups = (of: SurfaceList['views']) =>
+    of.map((candidate) => ({
+      viewId: candidate.viewId,
+      filters: declaredViewFilters(list, state, candidate, true),
+      ...(declaredViewerFilters(candidate).length > 0
+        ? { viewerFilters: declaredViewerFilters(candidate) }
+        : {}),
+      ...(candidate.linked
+        ? { linkedFilters: declaredLinkedFilters(list, candidate) }
+        : {}),
+      ...(candidate.conditions ? { conditions: candidate.conditions } : {}),
+    }));
+  // SMART-LIST-1: an engine works its rows out once for the page and its tabs.
+  const withTabs = (listState: DeclaredListState) =>
+    list.source && listState.page === 1
+      ? savedGroups(list.views.filter((candidate) => candidate.layout))
+      : undefined;
   const readPage = (listState: DeclaredListState, withheld: WithheldFigures) =>
     queryGateway.invoke(view, {
-      arguments: argumentsFor('page', listState, withheld),
+      arguments: argumentsFor(
+        'page',
+        listState,
+        withheld,
+        undefined,
+        withTabs(listState),
+      ),
       queryId: binding.query.queryId,
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
     });
@@ -5646,17 +5679,7 @@ async function declaredListData(
     );
     if (savedViews.length > 0) {
       try {
-        const groups = savedViews.map((candidate) => ({
-          viewId: candidate.viewId,
-          filters: declaredViewFilters(list, state, candidate, true),
-          ...(declaredViewerFilters(candidate).length > 0
-            ? { viewerFilters: declaredViewerFilters(candidate) }
-            : {}),
-          ...(candidate.linked
-            ? { linkedFilters: declaredLinkedFilters(list, candidate) }
-            : {}),
-          ...(candidate.conditions ? { conditions: candidate.conditions } : {}),
-        }));
+        const groups = savedGroups(savedViews);
         const args = argumentsFor(
           'count',
           { ...state, filterValues: {} },
@@ -5742,7 +5765,12 @@ async function declaredListData(
     state = { ...state, page: lastPage };
     result = await readPage(state, withheld);
   }
-  const counts = await viewCounts(withheld);
+  const told = list.source ? result.listCoverage?.viewCounts : undefined;
+  const counts = told
+    ? Object.fromEntries(
+        told.map(({ viewId, totalCount }) => [viewId, totalCount]),
+      )
+    : await viewCounts(withheld);
   const data = dataState(result);
   return data.status === 'READY'
     ? {
@@ -11904,8 +11932,12 @@ async function exportDeclaredList(
   queryGateway: SemanticQueryGateway,
   now: Date,
 ): Promise<SurfaceRuntimeResponse> {
-  const exportMaximumResultCount =
-    'exportMaximumResultCount' in binding.query
+  const source = sourceOfList(view, list);
+  if (source === null)
+    return renderApplicationDiagnostic(422, { code: 'LIST_SOURCE_GONE' });
+  const exportMaximumResultCount = source
+    ? SOURCE_LIST_EXPORT
+    : 'exportMaximumResultCount' in binding.query
       ? binding.query.exportMaximumResultCount
       : undefined;
   if (!list.export || exportMaximumResultCount === undefined)
@@ -11963,7 +11995,13 @@ async function exportDeclaredList(
     download: Object.freeze({
       body: declaredListCsv(
         list,
-        result.records,
+        source
+          ? engineRowsWritten(source.columns, result.records, {
+              file: new Set(
+                orderedColumns(list, state.viewId).map(({ field }) => field),
+              ),
+            })
+          : result.records,
         (record, fieldId, value) => {
           // A band's value is a code; its declared label is what it means.
           const band = figureBandLabel(list, fieldId, value);
@@ -15844,7 +15882,10 @@ function companiesOfPage(
 async function withoutWithheldFields(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: Partial<
-    Pick<SemanticQueryGateway, 'previewWithheldFields' | 'previewOwnStart'>
+    Pick<
+      SemanticQueryGateway,
+      'previewWithheldFields' | 'previewOwnStart' | 'previewSourceColumns'
+    >
   >,
   selection: SelectedSurface,
   stored: boolean,
@@ -15869,9 +15910,13 @@ async function withoutWithheldFields(
     selected.dataSourceQueryId,
     ...(lines && forRole.size ? [lines] : []),
   ])
-    for (const id of (await gateway
-      .previewWithheldFields?.(view, queryId, companies)
-      .catch(() => null)) ?? [])
+    for (const id of await hiddenInList(
+      view,
+      gateway,
+      selected,
+      queryId,
+      companies,
+    ).catch(() => []))
       withheld.add(id);
   const hidden = fresh
     ? new Set([...withheld].filter((id) => forRole.has(id)))
@@ -21478,17 +21523,6 @@ export async function renderTaxSettings(
   });
 }
 
-/** The record types something is due on, for the page's own choice. */
-const dueTypes = (view: RuntimeViewContract.RequestRuntimeView) =>
-  [
-    ...new Map(
-      dueAgainOf(view.projections.surface.payload).rules.map((rule) => [
-        rule.entityId,
-        rule.entityLabel,
-      ]),
-    ),
-  ].map(([entityId, label]) => ({ entityId, label }));
-
 /**
  * SERVICE-DUE-1: what falls due on a booked unit before its booking ends, by
  * unit. A note on the page of the record that books it; nothing is refused.
@@ -21526,110 +21560,12 @@ async function dueBeforeBookingsEnd(
   return found;
 }
 
-/** SERVICE-DUE-1: everything that is due again in one company. */
-export async function renderDue(
-  view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'dueAgain' | 'queryGateway' | 'taxSettings'
-  >,
-): Promise<SurfaceRuntimeResponse> {
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  await loadShellMenu(view, gateways);
-  const ask = readDueAsk(url);
-  if (!ask || !gateways.dueAgain)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const companies = await openAccountsCompanies(view, gateways.queryGateway);
-  const company =
-    ask.company ?? (companies.length === 1 ? companies[0]!.recordId : null);
-  const answer =
-    company === null
-      ? null
-      : await gateways.dueAgain.read(view as never, {
-          company,
-          show: DUE_SHOWS[ask.show].statuses,
-          ...(ask.type && { type: ask.type }),
-        });
-  return Object.freeze({
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      duePageBody({ ...ask, company }, answer, companies, dueTypes(view), {
-        surfaces: selection.surfaces,
-        view,
-        ...(company && { legalEntitySelection: [company] }),
-      }),
-      null,
-      false,
-      null,
-      'Due',
-    ),
-    statusCode:
-      !answer || answer.kind === 'due' || answer.kind === 'undeclared'
-        ? 200
-        : answer.kind === 'unavailable'
-          ? 404
-          : 503,
-  });
-}
-
-/** FIRST-PAGE-1: what is late in one company, the oldest first. */
-export async function renderLate(
-  view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'stepLate' | 'queryGateway' | 'taxSettings'
-  >,
-): Promise<SurfaceRuntimeResponse> {
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  await loadShellMenu(view, gateways);
-  if (!gateways.stepLate || url.searchParams.getAll('company').length > 1)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const companies = await openAccountsCompanies(view, gateways.queryGateway);
-  const company =
-    url.searchParams.get('company')?.trim() ||
-    (companies.length === 1 ? companies[0]!.recordId : null);
-  const answer = company
-    ? await gateways.stepLate.read(view as never, { company })
-    : null;
-  return Object.freeze({
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      latePageBody(company, answer, companies, {
-        surfaces: selection.surfaces,
-        view,
-        ...(company && { legalEntitySelection: [company] }),
-      }),
-      null,
-      false,
-      null,
-      'Late',
-    ),
-    statusCode:
-      !answer || answer.kind === 'late' || answer.kind === 'undeclared'
-        ? 200
-        : answer.kind === 'unavailable'
-          ? 404
-          : 503,
-  });
-}
-
 interface FirstPageGateways {
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
     'previewTaskEligibility'
   >;
-  readonly stepLate?: LatePageGateway;
 }
 
 /** One part as this person meets it, null when it is not theirs to see, or
@@ -21643,14 +21579,6 @@ async function shownPart(
   now: Date,
 ): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(part);
-  if (part.kind === 'late') {
-    if (!gateways.stepLate) return null;
-    if (!company) return 'noCompany';
-    const answer = await gateways.stepLate.read(view as never, { company });
-    return answer.kind === 'unavailable' || answer.kind === 'undeclared'
-      ? null
-      : { kind: 'late', key, href: lateHref(company), answer };
-  }
   const surface = surfaces.find((one) => one.surfaceId === part.surface);
   if (!surface) return null;
   const { queryGateway } = gateways;
@@ -21700,8 +21628,15 @@ async function shownPart(
   // As the list page does: without the fields kept from this person, and
   // without a view that one of them narrows. What rests on such a value would
   // say something of it, if only that it is there.
-  const withheld = await queryGateway.previewWithheldFields(
+  if (
+    surface.list?.source &&
+    !(await mayOpenList(view, queryGateway, surface, company))
+  )
+    return null;
+  const withheld = await hiddenInList(
     view,
+    queryGateway,
+    surface,
     binding.query.queryId,
     company ? [company] : [],
   );
@@ -21751,6 +21686,7 @@ async function shownPart(
           label: card.label,
           href: card.href,
           value: card.value,
+          ...(card.note && { note: card.note }),
         }
       : null;
   }
@@ -21768,7 +21704,10 @@ async function shownPart(
           orderKey: 0,
           surface: part.surface,
           ...(inView && { view: inView }),
-          ...(page && { preview: { recordSurface: page.surfaceId } }),
+          // Rows an engine gives open each the page of its own record.
+          ...((page ?? surface.list?.source) && {
+            preview: { recordSurface: page?.surfaceId ?? '' },
+          }),
         },
       ],
     } as never,
@@ -21781,7 +21720,8 @@ async function shownPart(
     true,
   );
   if (!tile) return null;
-  if (page && !tile.preview) throw new Error('First page list unavailable');
+  if ((page ?? surface.list?.source) && !tile.preview)
+    throw new Error('First page list unavailable');
   return { kind: 'list', key, tile };
 }
 
@@ -23424,13 +23364,6 @@ function shellDocument(
         `<a href="${escapeHtml(openAccountsHref({ direction, company: workspaceContext?.selectedRecordId ?? null }))}">${OPEN_ACCOUNTS_WORDS[direction].title}</a>`,
     )
     .join('');
-  const due = dueAgainOf(view.projections.surface.payload).rules.length
-    ? `<a href="${escapeHtml(dueHref({ company: workspaceContext?.selectedRecordId ?? null }))}">Due</a>`
-    : '';
-  // FIRST-PAGE-1.
-  const late = declaresStepDeadlines(view.projections.surface.payload)
-    ? `<a href="${escapeHtml(lateHref(workspaceContext?.selectedRecordId ?? null))}">Late</a>`
-    : '';
   // SALES-TAX-T2: named only for a person who may open it.
   const salesTax = loadedShellMenus.get(view)?.salesTax
     ? `<a href="${escapeHtml(taxHref())}">${TAX_TITLE}</a>`
@@ -23485,7 +23418,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${taxReport}${myResult}${dailyStock}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -24247,11 +24180,7 @@ export async function assistantCompany(
         ids.length !== 1 ||
         !companyId ||
         !policy ||
-        (await queryGateway.previewEligibility(
-          view,
-          query.queryId,
-          companyId,
-        )) !== 'eligible'
+        !(await mayOpenList(view, queryGateway, own, companyId))
       )
         return null;
       const companies = await workspaceList(

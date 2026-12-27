@@ -82,6 +82,10 @@ import {
 } from '../../canonical-model/src/linked-names.js';
 import type { ConditionValue } from '../../canonical-model/src/condition.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { sourceListTargets, savedViewTargets } from './source-list-targets.js';
+import type { Condition } from '../../canonical-model/src/condition.js';
+import type { LinkedViewFilter } from '../../canonical-model/src/linked-view-filter.js';
+import { hasSource } from '../../canonical-model/src/source-list.js';
 import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
@@ -353,6 +357,25 @@ export interface TimeEntriesOffer {
   readonly day?: true;
   /** The block (and the recommended rules when none exist), drafted now. */
   readonly change: CustomizationPatch | null;
+}
+
+/** SMART-LIST-1: a saved view as the form shows it again. */
+export interface SavedViewTarget {
+  readonly viewId: string;
+  readonly label: string;
+  readonly columns: readonly string[];
+  readonly sort: readonly {
+    readonly columnId: string;
+    readonly direction: string;
+  }[];
+  readonly filters: readonly {
+    readonly field: string;
+    readonly value: string;
+  }[];
+  readonly linked?: readonly LinkedViewFilter[];
+  readonly conditions?: Condition;
+  readonly totals?: readonly string[];
+  readonly chargeSoFar?: true;
 }
 
 export interface CustomizationTargets {
@@ -749,12 +772,27 @@ export interface CustomizationTargets {
     }[];
     readonly label: string;
     readonly surfaceId: string;
+    /** SMART-LIST-1: its rows come from an engine: what one row is. `isNew`:
+     * the list is still to be made, and `surfaceId` is the source. */
+    readonly ofSource?: {
+      readonly row: string;
+      readonly isNew?: true;
+      /** Lists the engine suggests, as the changes that make them. */
+      readonly ready?: readonly {
+        readonly label: string;
+        readonly patches: readonly unknown[];
+      }[];
+    };
+    /** The saved views it has, which can be changed or taken off. */
+    readonly views?: readonly SavedViewTarget[];
     readonly savedView?: {
       readonly columns: readonly {
         readonly columnId: string;
         readonly label: string;
         readonly title: boolean;
         readonly sortable: boolean;
+        /** It can be added up under the rows. */
+        readonly adds?: true;
       }[];
       readonly filters: readonly {
         readonly field: string;
@@ -1963,6 +2001,7 @@ export function customizationTargets(definition: {
     .filter(
       (surface) =>
         surface.surfaceRole === 'list' &&
+        !hasSource(surface.list) &&
         eligible(
           queryEntity.get(String((surface.dataSource as Json).targetId)) ?? '',
         ),
@@ -2086,6 +2125,7 @@ export function customizationTargets(definition: {
         columns,
         label: String(surface.label),
         surfaceId,
+        ...savedViewTargets(surface),
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
@@ -2104,6 +2144,7 @@ export function customizationTargets(definition: {
           : {}),
       };
     })
+    .concat(sourceListTargets(definition as never, catalogue) as never)
     .sort((left, right) => left.label.localeCompare(right.label));
   const builtInLinkSources = definition.entities
     .flatMap((entity) => {

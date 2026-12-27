@@ -63,7 +63,6 @@ import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import './step-due-read.js';
-import { createStepLateGateway } from './step-late-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
@@ -849,13 +848,6 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
-  // FIRST-PAGE-1: what is late, and which roles a person holds.
-  const stepLate = createStepLateGateway({
-    pool: runtimePool,
-    queryGateway,
-    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
-    storage: async (releaseId) => (await servingFor(releaseId)).storage,
-  });
   // SMART-LIST-1: lists whose rows an engine gives.
   queryGateway.listSourcesWith(
     createSourceListReader({
@@ -865,6 +857,7 @@ export function composeServingGateways(
       storage: async (releaseId) => (await servingFor(releaseId)).storage,
     }),
   );
+  // FIRST-PAGE-1: which roles a person holds.
   const heldRoles = createHeldRolesGateway(runtimePool);
   const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
@@ -942,7 +935,6 @@ export function composeServingGateways(
     viewer,
     openAccounts,
     dueAgain,
-    stepLate,
     heldRoles,
     ownResult,
     recordChanges,

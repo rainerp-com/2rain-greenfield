@@ -1,6 +1,6 @@
 -- SMART-LIST-1: a saved view that compares days, numbers and amounts is a new part of a kind that may be
 -- opened in the real sign-in. It stays closed there until its own review: staff_member_closed_part (0372's
--- text), one line more. No table, no permission, no role and no grant.
+-- text), with its new parts. No table, no permission, no role and no grant.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -120,6 +120,12 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
       ('declareDocumentGeneration','$.**.kind ? (@ == "rules")'),
       -- SMART-LIST-1: a view that compares days, numbers and amounts.
-      ('saveListView','$.**.conditions')
+      ('saveListView','$.**.conditions'),
+      -- And a list of its own over an engine's rows, a changed or taken off
+      -- view, and what is added up.
+      ('saveListView','$.**.listLabel'),
+      ('saveListView','$.**.view'),
+      ('saveListView','$.**.off'),
+      ('saveListView','$.**.totals')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

@@ -5,20 +5,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import { conditionTruth } from '../../packages/canonical-model/src/condition.js';
 import {
   daysBetween,
-  lateParts,
   stepDueDay,
-  type LateRow,
 } from '../../packages/canonical-model/src/step-deadline.js';
-import { createStepLateGateway } from '../../packages/postgres-provider/src/step-late-read.js';
+import {
+  STEP_DUE,
+  STEP_DUE_SOURCE,
+} from '../../packages/canonical-model/src/step-deadline-source.js';
+import { createSourceListReader } from '../../packages/postgres-provider/src/engine-source-list.js';
 import {
   TRADES,
   byPromise,
+  lateList,
   pageManifest,
   roundsInTwo,
   roundsOut,
 } from '../helpers/first-page-fixture.js';
+import { shop } from '../helpers/role-reads-fixture.js';
 
 const working = (count: number, weekdays = [1, 2, 3, 4, 5]) => ({
   kind: 'workingDays' as const,
@@ -71,45 +77,48 @@ test('always closed: no day is invented', () => {
   );
 });
 
-test('late, today and not known stand apart, the oldest first', () => {
-  const row = (
-    title: string,
-    dueOn: string | null,
-    today: string,
-  ): LateRow => ({
-    entityId: 'e',
-    entityLabel: 'E',
-    recordId: title,
-    title,
-    stage: 'Open',
-    dueOn,
-    daysLate: dueOn === null ? null : daysBetween(dueOn, today),
-    began: null,
-    gap: dueOn === null ? 'noDate' : null,
-  });
+test('the ready list keeps late, today and not known apart', () => {
+  const { authored } = shop(...TRADES, byPromise);
+  const ready = engineCatalogue(authored).sources.get(STEP_DUE_SOURCE)!.ready!;
+  assert.equal(ready.length, 1);
   const today = '2026-12-10';
-  const parts = lateParts([
-    row('Wednesday', '2026-12-09', today),
-    row('Thursday', '2026-12-10', today),
-    row('Friday', '2026-12-11', today),
-    row('November', '2026-11-30', today),
-    row('Nothing typed', null, today),
+  const due = {
+    Wednesday: '2026-12-09',
+    Thursday: '2026-12-10',
+    Friday: '2026-12-11',
+    November: '2026-11-30',
+    'Nothing typed': null,
+  };
+  const kept = Object.fromEntries(
+    ready[0]!.views.map((view) => [
+      view.label,
+      Object.entries(due).flatMap(([title, day]) =>
+        conditionTruth(
+          view.conditions!,
+          (operand) => {
+            assert.ok(operand.kind === 'engine');
+            assert.equal(operand.valueId, STEP_DUE.due);
+            return day === null ? null : { kind: 'date', value: day };
+          },
+          today,
+        ) === 'true'
+          ? [title]
+          : [],
+      ),
+    ]),
+  );
+  assert.deepEqual(kept, {
+    Late: ['Wednesday', 'November'],
+    'Due today': ['Thursday'],
+    'Not known': ['Nothing typed'],
+  });
+  // The oldest stands first, and each row says how many days it is late.
+  assert.deepEqual(ready[0]!.views[0]!.sort, [
+    { column: STEP_DUE.due, direction: 'ascending' },
   ]);
-  assert.deepEqual(
-    parts.late.map((one) => [one.title, one.daysLate]),
-    [
-      ['November', 10],
-      ['Wednesday', 1],
-    ],
-  );
-  assert.deepEqual(
-    parts.dueToday.map((one) => one.title),
-    ['Thursday'],
-  );
-  assert.deepEqual(
-    parts.unknown.map((one) => one.title),
-    ['Nothing typed'],
-  );
+  assert.ok(ready[0]!.views[0]!.columns.includes(STEP_DUE.late));
+  assert.equal(daysBetween(due.November, today), 10);
+  assert.equal(daysBetween(due.Wednesday, today), 1);
 });
 
 test('five seconds hold for the questions about rights too, and each list is asked once', async () => {
@@ -118,11 +127,12 @@ test('five seconds hold for the questions about rights too, and each list is ask
     byPromise,
     roundsInTwo,
     roundsOut,
+    lateList,
   );
   const read = async (takes: number) => {
     let clock = 0;
     const asked: string[] = [];
-    const answer = await createStepLateGateway({
+    const kind = await createSourceListReader({
       now: () => clock,
       pool: {} as never,
       policy: async () => ({}) as never,
@@ -134,10 +144,17 @@ test('five seconds hold for the questions about rights too, and each list is ask
           return 'ineligible';
         },
       } as never,
-    }).read({ projections: { surface: { payload } } } as never, {
-      company: '74000000-0000-4000-8000-000000000001',
-    });
-    return { kind: answer.kind, asked };
+    })
+      .read({ projections: { surface: { payload } } } as never, {
+        queryId: 'none',
+        company: '74000000-0000-4000-8000-000000000001',
+        query: { source: STEP_DUE_SOURCE } as never,
+      })
+      .then(
+        (answer) => (answer === null ? 'unavailable' : 'shown'),
+        (error: { code?: string }) => error.code,
+      );
+    return { kind, asked };
   };
   // Three stages of two types, and nobody may open either list.
   const quick = await read(0);
@@ -145,6 +162,6 @@ test('five seconds hold for the questions about rights too, and each list is ask
   assert.equal(quick.asked.length, 2);
   assert.equal(new Set(quick.asked).size, 2);
   const slow = await read(6_000);
-  assert.equal(slow.kind, 'narrow', 'the clock is not looked at');
+  assert.equal(slow.kind, 'SOURCE_LIST_TOO_MANY', 'the clock is not looked at');
   assert.equal(slow.asked.length, 1);
 });

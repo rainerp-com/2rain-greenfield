@@ -35,6 +35,15 @@ import {
   type DueStatus,
   type TellAs,
 } from '../../canonical-model/src/due-again.js';
+import {
+  DUE,
+  duePartId,
+  dueRuleOption,
+  DUE_PROVIDER,
+  DUE_STATUS_OPTIONS,
+  listsBehindDue,
+} from '../../canonical-model/src/due-again-source.js';
+import { dueWords } from '../../canonical-model/src/due-again-words.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
 import {
@@ -57,6 +66,10 @@ import {
   sourcesOf,
   tellingType,
 } from './meter-readings.js';
+import {
+  registerEngineSourceReader,
+  type EngineReadAt,
+} from './engine-source-reads.js';
 import {
   verifyReportAuthority,
   withModuleRuntimeRole,
@@ -515,28 +528,134 @@ const late = (error: unknown) =>
   error instanceof Error && 'code' in error && error.code === '57014';
 class Withheld extends Error {}
 
-/** Every list a rule's answer is worked out from. */
-function listsOf(binding: DueAgainBinding, rule: BoundDueRule) {
-  const lists = [
-    rule,
-    rule.followUp,
-    ...(rule.about ? [rule.about] : []),
-    ...(rule.use
-      ? sourcesOf(
-          binding.readings,
-          rule.about?.entityId ?? rule.entityId,
-          rule.use.meter,
-        )
-      : []),
+/** The steps that work out what is due by these rules, ending in `all_due`,
+ * with their values; what follows binds after them. The caller has asked the
+ * rights and holds the snapshot and the module role. */
+async function dueGiven(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  binding: DueAgainBinding,
+  rules: readonly BoundDueRule[],
+  asked: DueRequest,
+  today: string,
+): Promise<
+  'narrow' | { readonly given: string; readonly values: readonly unknown[] }
+> {
+  // One statement of many short steps: compiling it first (JIT) costs
+  // more than running it over ten thousand records.
+  await client.query("SELECT set_config('jit','off',true)");
+  // A whole company is joined by hashing. Its steps are worked out in
+  // the statement, so the planner has no counts for them and would
+  // otherwise compare every record with every reading, one by one, or
+  // sort every reading to meet a few days.
+  if (!asked.record && !asked.subjects)
+    await client.query(
+      "SELECT set_config('enable_nestloop','off',true), set_config('enable_mergejoin','off',true), set_config('work_mem','64MB',true)",
+    );
+  const values: unknown[] = [];
+  const { steps, rows, drops } = dueSteps(
+    storage,
+    binding,
+    rules,
+    asked,
+    values,
+    (entityId) => ({
+      field: stageFieldOf(view, entityId),
+      states: cancelledStagesIn(view, storage, entityId),
+    }),
+  );
+  const fixed = [
+    asked.company,
+    today,
+    asked.record?.id ?? null,
+    asked.subjects ?? null,
   ];
-  return [
-    ...new Map(
-      lists.map(({ listQueryId, entityId }) => [
-        listQueryId,
-        { queryId: listQueryId, entityId },
-      ]),
-    ).values(),
-  ];
+  // Both statements hold the same steps and values; a step the asked
+  // rows do not name is never run.
+  const given = `WITH what AS (SELECT $1::uuid, $2::date, $3::uuid, $4::uuid[], $5::json),
+           ${steps},
+           all_due AS MATERIALIZED (${rows})`;
+  const { rows: fell } = drops
+    ? await client.query(
+        `${given} SELECT meter, owner_id, to_char(day, 'YYYY-MM-DD') AS day, id, markable FROM (${drops}) found LIMIT ${String(DROPS + 1)}`,
+        [...fixed, null, ...values],
+      )
+    : { rows: [] };
+  if (fell.length > DROPS) return 'narrow';
+  return { given, values: [...fixed, JSON.stringify(fell), ...values] };
+}
+
+/** Everything one row of the answer is worded from. */
+const STORED = `json_build_object(
+                   'rule_no', rule_no, 'record_id', record_id, 'title', title,
+                   'about_id', about_id, 'about_title', about_title, 'last_day', last_day,
+                   'done_by', done_by, 'done_title', done_title, 'due_on', due_on, 'left_days', left_days,
+                   'every_use', every_use::text, 'used', used::text, 'left_use', left_use::text,
+                   'reading', reading::text, 'reading_day', reading_day,
+                   'open_id', open_id, 'open_title', open_title,
+                   'missed_id', missed_id, 'missed_title', missed_title, 'missed_day', missed_day, 'missed', missed,
+                   'bad_count', bad_count::text, 'bad_use', bad_use::text, 'base', base::text, 'gap_day', gap_day, 'by_done', by_done, 'markable', markable, 'above', above, 'again_day', again_day, 'again_after', again_after, 'gap', gap, 'status', status)`;
+
+/** What is due by these rules, in the order it is read in: one page, with how
+ * many there are of each status. */
+async function dueFound(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  binding: DueAgainBinding,
+  rules: readonly BoundDueRule[],
+  asked: DueRequest,
+  today: string,
+): Promise<
+  | 'narrow'
+  | {
+      readonly counts: Readonly<Record<DueStatus, number>>;
+      readonly found: readonly DueRow[];
+    }
+> {
+  const made = await dueGiven(
+    client,
+    view,
+    storage,
+    binding,
+    rules,
+    asked,
+    today,
+  );
+  if (made === 'narrow') return made;
+  const { given, values } = made;
+  const show = '$' + String(values.length + 1);
+  const until = '$' + String(values.length + 2);
+  const { rows } = await client.query<{
+    counts: Partial<Record<DueStatus, number>> | null;
+    found: Stored[] | null;
+  }>(
+    `${given},
+         every_due AS (SELECT * FROM all_due WHERE ${until}::date IS NULL
+           OR status = 'overdue' OR due_on <= ${until}::date OR near_use),
+         shown AS (SELECT * FROM every_due WHERE status = ANY(${show}::text[])
+           ORDER BY array_position(ARRAY['overdue','soon','unknown','later'], status),
+             due_on NULLS LAST, left_use / NULLIF(every_use, 0) NULLS LAST, title, record_id
+           LIMIT ${String(DUE_PAGE)})
+         SELECT (SELECT json_object_agg(status, n) FROM
+                  (SELECT status, count(*)::integer AS n FROM every_due GROUP BY status) c) AS counts,
+                (SELECT json_agg(${STORED}
+                   ORDER BY array_position(ARRAY['overdue','soon','unknown','later'], status),
+                     due_on NULLS LAST, left_use / NULLIF(every_use, 0) NULLS LAST, title, record_id)
+                 FROM shown) AS found`,
+    [
+      ...values,
+      asked.show ?? ['overdue', 'soon', 'later', 'unknown'],
+      asked.until ?? null,
+    ],
+  );
+  return {
+    counts: { overdue: 0, soon: 0, later: 0, unknown: 0, ...rows[0]?.counts },
+    found: (rows[0]?.found ?? []).map((stored) =>
+      rowOf(rules[stored.rule_no]!, stored, binding.readings),
+    ),
+  };
 }
 
 export function createDueAgainGateway(options: {
@@ -585,7 +704,7 @@ export function createDueAgainGateway(options: {
     const rules: BoundDueRule[] = [];
     for (const rule of wanted) {
       const may = await Promise.all(
-        listsOf(binding, rule).map(({ queryId }) => mayOpen(queryId)),
+        listsBehindDue(binding, rule).map(({ queryId }) => mayOpen(queryId)),
       );
       if (may.every(Boolean)) rules.push(rule);
     }
@@ -596,7 +715,7 @@ export function createDueAgainGateway(options: {
       [
         ...new Map(
           rules
-            .flatMap((rule) => listsOf(binding, rule))
+            .flatMap((rule) => listsBehindDue(binding, rule))
             .map((list) => [list.queryId, list]),
         ).values(),
       ],
@@ -625,104 +744,22 @@ export function createDueAgainGateway(options: {
         await client.query("SELECT set_config('statement_timeout',$1,true)", [
           String(REPORT_READER_POLICY.statementMs),
         ]);
-        // One statement of many short steps: compiling it first (JIT) costs
-        // more than running it over ten thousand records.
-        await client.query("SELECT set_config('jit','off',true)");
-        // A whole company is joined by hashing. Its steps are worked out in
-        // the statement, so the planner has no counts for them and would
-        // otherwise compare every record with every reading, one by one, or
-        // sort every reading to meet a few days.
-        if (!asked.record && !asked.subjects)
-          await client.query(
-            "SELECT set_config('enable_nestloop','off',true), set_config('enable_mergejoin','off',true), set_config('work_mem','64MB',true)",
-          );
         const today = (await companyAccountHorizon(client, asked.company))
           .businessDate;
-        const values: unknown[] = [];
-        const {
-          steps,
-          rows: union,
-          drops,
-        } = dueSteps(storage, binding, rules, asked, values, (entityId) => ({
-          field: stageFieldOf(view, entityId),
-          states: cancelledStagesIn(view, storage, entityId),
-        }));
-        const show = '$' + String(FIXED + values.length + 1);
-        const until = '$' + String(FIXED + values.length + 2);
-        const fixed = [
-          asked.company,
-          today,
-          asked.record?.id ?? null,
-          asked.subjects ?? null,
-        ];
-        // Both statements hold the same steps and values; a step the asked
-        // rows do not name is never run.
-        const given = `WITH what AS (SELECT $1::uuid, $2::date, $3::uuid, $4::uuid[], $5::json),
-                 ${steps},
-                 all_due AS MATERIALIZED (${union})`;
-        const { rows } = await withModuleRuntimeRole(client, async () => {
-          if (
-            !(await activeReportCompany(
-              client,
-              storage.entities,
-              view.tenantId,
-              view.environmentId,
-              asked.company,
-            ))
-          )
-            return { rows: [] };
-          const { rows: fell } = drops
-            ? await client.query(
-                `${given} SELECT meter, owner_id, to_char(day, 'YYYY-MM-DD') AS day, id, markable FROM (${drops}) found LIMIT ${String(DROPS + 1)}`,
-                [...fixed, null, ...values],
-              )
-            : { rows: [] };
-          if (fell.length > DROPS) return { rows: ['narrow' as const] };
-          return client.query<{
-            counts: Partial<Record<DueStatus, number>> | null;
-            found: Stored[] | null;
-          }>(
-            `${given},
-                 every_due AS (SELECT * FROM all_due WHERE ${until}::date IS NULL
-                   OR status = 'overdue' OR due_on <= ${until}::date OR near_use),
-                 shown AS (SELECT * FROM every_due WHERE status = ANY(${show}::text[])
-                   ORDER BY array_position(ARRAY['overdue','soon','unknown','later'], status),
-                     due_on NULLS LAST, left_use / NULLIF(every_use, 0) NULLS LAST, title, record_id
-                   LIMIT ${String(DUE_PAGE)})
-                 SELECT (SELECT json_object_agg(status, n) FROM
-                          (SELECT status, count(*)::integer AS n FROM every_due GROUP BY status) c) AS counts,
-                        (SELECT json_agg(json_build_object(
-                           'rule_no', rule_no, 'record_id', record_id, 'title', title,
-                           'about_id', about_id, 'about_title', about_title, 'last_day', last_day,
-                           'done_by', done_by, 'done_title', done_title, 'due_on', due_on, 'left_days', left_days,
-                           'every_use', every_use::text, 'used', used::text, 'left_use', left_use::text,
-                           'reading', reading::text, 'reading_day', reading_day,
-                           'open_id', open_id, 'open_title', open_title,
-                           'missed_id', missed_id, 'missed_title', missed_title, 'missed_day', missed_day, 'missed', missed,
-                           'bad_count', bad_count::text, 'bad_use', bad_use::text, 'base', base::text, 'gap_day', gap_day, 'by_done', by_done, 'markable', markable, 'above', above, 'again_day', again_day, 'again_after', again_after, 'gap', gap, 'status', status)
-                           ORDER BY array_position(ARRAY['overdue','soon','unknown','later'], status),
-                             due_on NULLS LAST, left_use / NULLIF(every_use, 0) NULLS LAST, title, record_id)
-                         FROM shown) AS found`,
-            [
-              ...fixed,
-              JSON.stringify(fell),
-              ...values,
-              asked.show ?? ['overdue', 'soon', 'later', 'unknown'],
-              asked.until ?? null,
-            ],
-          );
-        });
-        const row = rows[0];
-        if (!row) return { kind: 'unavailable' };
-        if (row === 'narrow') return { kind: 'narrow' };
-        const counts = {
-          overdue: 0,
-          soon: 0,
-          later: 0,
-          unknown: 0,
-          ...row.counts,
-        };
-        const found = row.found ?? [];
+        const read = await withModuleRuntimeRole(client, async () =>
+          (await activeReportCompany(
+            client,
+            storage.entities,
+            view.tenantId,
+            view.environmentId,
+            asked.company,
+          ))
+            ? dueFound(client, view, storage, binding, rules, asked, today)
+            : null,
+        );
+        if (!read) return { kind: 'unavailable' };
+        if (read === 'narrow') return { kind: 'narrow' };
+        const { counts, found } = read;
         const matching = (
           asked.show ?? (['overdue', 'soon', 'later', 'unknown'] as const)
         ).reduce((sum, status) => sum + counts[status], 0);
@@ -731,9 +768,7 @@ export function createDueAgainGateway(options: {
           today,
           company: asked.company,
           counts,
-          rows: found.map((stored) =>
-            rowOf(rules[stored.rule_no]!, stored, binding.readings),
-          ),
+          rows: found,
           more: matching - found.length,
           withheld,
         };
@@ -900,3 +935,107 @@ function rowOf(
           },
   };
 }
+
+// SMART-LIST-1: the same answer as rows of a list, for a company or for some
+// records of it. Each rule is a part with rights of its own. The database works
+// all of it out; only the notes of the rows on a page are put into words here.
+registerEngineSourceReader({
+  provider: DUE_PROVIDER,
+  source: async (at: EngineReadAt, _sourceId, partIds, only) => {
+    const { client, view, storage } = at;
+    const { company, day } = at.companies[0]!;
+    const binding = dueAgainOf(view.projections.surface.payload);
+    const rules = binding.rules.filter((rule) =>
+      partIds.includes(duePartId(rule)),
+    );
+    const made = await dueGiven(
+      client,
+      view,
+      storage,
+      binding,
+      rules,
+      {
+        company,
+        ...(only?.by && {
+          subjects: only.by.values.map((one) => one.split(' ').at(-1)!),
+        }),
+      },
+      day,
+    );
+    if (made === 'narrow') return { kind: 'tooMany' };
+    const named = '$' + String(made.values.length + 1);
+    const status = '$' + String(made.values.length + 2);
+    return {
+      kind: 'statement',
+      text: `${made.given}
+        SELECT d.record_id::text || ':' || o.part AS row_id,
+               o.entity || ' ' || d.record_id::text AS of_record, d.title, o.entity AS type, o.option AS what,
+               d.about_title, o.about || ' ' || d.about_id::text AS about_record,
+               ${status}::jsonb->>d.status AS status, d.due_on, d.left_days,
+               d.left_use, d.reading + d.left_use AS due_at, d.used, d.reading, d.reading_day,
+               CASE WHEN d.every_use IS NOT NULL THEN o.meter END AS meter, d.last_day,
+               CASE WHEN d.open_id IS NOT NULL THEN COALESCE(NULLIF(d.open_title, ''), 'Open') END AS open_title,
+               o.follow_up || ' ' || d.open_id::text AS open_record,
+               ${STORED}::text AS notes
+          FROM all_due d
+          JOIN jsonb_to_recordset(${named}::jsonb) AS o(at integer, part text, entity text, option text, about text, meter text, follow_up text)
+            ON o.at = d.rule_no`,
+      values: [
+        ...made.values,
+        JSON.stringify(
+          rules.map((rule, at) => ({
+            at,
+            part: duePartId(rule),
+            entity: rule.entityId,
+            option: dueRuleOption(rule),
+            about: rule.about?.entityId ?? null,
+            meter: rule.use?.meter ?? null,
+            follow_up: rule.followUp.entityId,
+          })),
+        ),
+        JSON.stringify(DUE_STATUS_OPTIONS),
+      ],
+      columns: {
+        of_record: DUE.record,
+        title: DUE.title,
+        type: DUE.type,
+        what: DUE.what,
+        about_title: DUE.about,
+        about_record: DUE.aboutRecord,
+        status: DUE.status,
+        due_on: DUE.on,
+        left_days: DUE.daysLeft,
+        left_use: DUE.left,
+        due_at: DUE.at,
+        used: DUE.used,
+        reading: DUE.reading,
+        reading_day: DUE.readOn,
+        meter: DUE.meter,
+        last_day: DUE.last,
+        open_title: DUE.open,
+        open_record: DUE.openRecord,
+        notes: DUE.notes,
+      },
+    };
+  },
+  shown: ({ view }, _sourceId, rows) => {
+    const { rules, readings } = dueAgainOf(view.projections.surface.payload);
+    return Promise.resolve(
+      new Map(
+        rows.map(({ rowId, values }) => {
+          const rule = rules.find(
+            (one) => dueRuleOption(one) === values[DUE.what],
+          );
+          const stored = values[DUE.notes];
+          const words =
+            rule && typeof stored === 'string'
+              ? dueWords(
+                  rowOf(rule, JSON.parse(stored) as Stored, readings),
+                ).notes.join(' ')
+              : '';
+          return [rowId, { [DUE.notes]: words || null }];
+        }),
+      ),
+    );
+  },
+});

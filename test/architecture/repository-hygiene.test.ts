@@ -509,6 +509,7 @@ const suiteDefinitions = [
       'test/unit/signed-move.test.ts',
       'test/unit/small-gaps-275.test.ts',
       'test/unit/sole-owner-sentences.test.ts',
+      'test/unit/source-lists.test.ts',
       'test/unit/staff-activation-failure-text.test.ts',
       'test/unit/staff-customize.test.ts',
       'test/unit/staff-drafting-setting.test.ts',

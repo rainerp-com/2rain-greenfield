@@ -345,15 +345,19 @@ import {
   SIGNED_MOVE_WAY_OUT,
   signedMovePreview,
 } from '../../../packages/customization/src/guard-move.js';
+import type { SavedViewTarget } from '../../../packages/customization/src/targets.js';
 import { noLongerWaitsWords } from '../../../packages/customization/src/signed-terms.js';
 import {
+  conditionWords,
   operandKey,
+  type Condition,
   type ConditionValue,
 } from '../../../packages/canonical-model/src/condition.js';
 import {
   CONDITION_ROWS,
   conditionHows,
   conditionOfRows,
+  rowsOfCondition,
 } from '../../../packages/customization/src/condition-draft.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
@@ -558,12 +562,22 @@ interface CustomizationTargets {
     }[];
     readonly label: string;
     readonly surfaceId: string;
+    readonly ofSource?: {
+      readonly row: string;
+      readonly isNew?: true;
+      readonly ready?: readonly {
+        readonly label: string;
+        readonly patches: readonly unknown[];
+      }[];
+    };
+    readonly views?: readonly SavedViewTarget[];
     readonly savedView?: {
       readonly columns: readonly {
         readonly columnId: string;
         readonly label: string;
         readonly title: boolean;
         readonly sortable: boolean;
+        readonly adds?: true;
       }[];
       readonly filters: readonly {
         readonly field: string;
@@ -1074,7 +1088,11 @@ export async function renderCustomizeScreen(
       if (saveView)
         return page(
           'Save a list view',
-          await savedViewForm(loadTargets, saveView),
+          await savedViewForm(
+            loadTargets,
+            saveView,
+            url.searchParams.get('view'),
+          ),
         );
       const metric = url.searchParams.get('metric');
       if (metric)
@@ -4206,6 +4224,7 @@ function choiceForm(targets: CustomizationTargets): string {
 
 function arrangePicker(targets: CustomizationTargets): string {
   const options = targets.lists
+    .filter((list) => !list.ofSource?.isNew)
     .map(
       (list) =>
         `<option value="${escapeHtml(list.surfaceId)}">${escapeHtml(list.label)}</option>`,
@@ -4565,59 +4584,119 @@ async function metricForm(
 
 function savedViewPicker(targets: CustomizationTargets): string {
   const options = targets.lists
-    .filter((list) => list.savedView)
+    .filter((list) => list.savedView ?? list.views)
     .map(
       (list) =>
         `<option value="${escapeHtml(list.surfaceId)}">${escapeHtml(list.label)}</option>`,
     )
     .join('');
   return options
-    ? `<form method="get" data-customize-form="saveListView"><fieldset class="panel"><legend>Save a list view</legend><input type="hidden" name="customize" value=""><label for="saved-view-list">List</label> <select id="saved-view-list" name="saveView" required>${options}</select><p><button class="primary-action">Set up view</button></p></fieldset></form>`
+    ? `<form method="get" data-customize-form="saveListView"><fieldset class="panel"><legend>Save a list view</legend><input type="hidden" name="customize" value=""><label for="saved-view-list">List</label> <select id="saved-view-list" name="saveView" required>${options}</select><p class="muted">“New list” makes a list of its own, whose rows a part of your design works out.</p><p><button class="primary-action">Set up view</button></p></fieldset></form>`
     : '';
+}
+
+type SavedList = CustomizationTargets['lists'][number];
+
+/** SMART-LIST-1: the saved views a list has, to change or to take off. */
+function savedViewsOfList(list: SavedList): string {
+  if (!list.views?.length) return '';
+  return `<fieldset class="panel"><legend>Views of this list</legend><ul data-saved-views>${list.views
+    .map(
+      (view) =>
+        `<li>${escapeHtml(view.label)} <a class="secondary-action" href="/?${escapeHtml(new URLSearchParams({ customize: '', saveView: list.surfaceId, view: view.viewId }).toString())}" aria-label="Change the view ${escapeHtml(view.label)}">Change</a></li>`,
+    )
+    .join('')}</ul></fieldset>`;
+}
+
+/** The lists an engine suggests: one press drafts them, and all of it can be
+ * changed afterwards like any other list. */
+function readyLists(list: SavedList): string {
+  return (list.ofSource?.ready ?? [])
+    .map(
+      ({ label, patches }) =>
+        `<form class="panel" method="post" data-customize-form="readyList"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="ready" value="${escapeHtml(JSON.stringify(patches))}"><p>There is a list ready for this: “${escapeHtml(label)}”, with ${escapeHtml(
+          (patches as readonly { readonly label: string }[])
+            .map((patch) => `“${patch.label}”`)
+            .join(', '),
+        )}. You can change everything about it afterwards.</p><p><button class="primary-action">Draft “${escapeHtml(label)}”</button></p></form>`,
+    )
+    .join('');
 }
 
 async function savedViewForm(
   loadTargets: LoadTargets,
   surfaceId: string,
+  viewId: string | null,
 ): Promise<string> {
   const list = (await loadTargets()).lists.find(
     (candidate) => candidate.surfaceId === surfaceId,
   );
+  const now = viewId
+    ? list?.views?.find((candidate) => candidate.viewId === viewId)
+    : undefined;
   const view = list?.savedView;
-  if (!view)
+  if (!list || (viewId && !now) || (!view && !list.views))
     return `${pageHeading('Save a list view')}<p>Choose a list that can take another view.</p>${backLink()}`;
-  const rows = view.columns.map((column, index) => {
+  if (!view)
+    return `${pageHeading('Views of ' + list.label)}${savedViewsOfList(list)}<p>This list can take no more views. Change one, or take one off.</p>${backLink()}`;
+  const place = (columnId: string) => now?.columns.indexOf(columnId) ?? -1;
+  // The columns of the view first, as it has them; then the rest.
+  const ordered = now
+    ? [
+        ...view.columns
+          .filter(({ columnId }) => place(columnId) >= 0)
+          .sort((a, b) => place(a.columnId) - place(b.columnId)),
+        ...view.columns.filter(({ columnId }) => place(columnId) < 0),
+      ]
+    : view.columns;
+  const adds = ordered.some((column) => column.adds);
+  const rows = ordered.map((column, index) => {
     const n = index + 1;
     const heading = escapeHtml(column.label);
+    const hidden =
+      !column.title && (now ? place(column.columnId) < 0 : index >= 16);
     return {
       cells: [
         heading,
-        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="number" name="view_position_${n}" min="1" max="${view.columns.length}" value="${n}" aria-label="Position of ${heading}">`,
-        `<input type="checkbox" name="view_hide_${n}" aria-label="Hide ${heading}"${column.title ? ' disabled' : ''}>`,
+        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="number" name="view_position_${n}" min="1" max="${ordered.length}" value="${n}" aria-label="Position of ${heading}">`,
+        `<input type="checkbox" name="view_hide_${n}" aria-label="Hide ${heading}"${column.title ? ' disabled' : hidden ? ' checked' : ''}>`,
+        ...(adds
+          ? [
+              column.adds
+                ? `<input type="checkbox" name="view_total_${n}" aria-label="Add up ${heading}"${now?.totals?.includes(column.columnId) ? ' checked' : ''}>`
+                : '',
+            ]
+          : []),
       ],
     };
   });
-  const sortable = view.columns
-    .filter((column) => column.sortable)
-    .map(
-      (column) =>
-        `<option value="${escapeHtml(column.columnId)}">${escapeHtml(column.label)}</option>`,
-    )
-    .join('');
-  const sorts = sortable
+  const picked = (value: string | undefined, is: string) =>
+    value === is ? ' selected' : '';
+  const sortable = (chosen: string | undefined) =>
+    view.columns
+      .filter((column) => column.sortable)
+      .map(
+        (column) =>
+          `<option value="${escapeHtml(column.columnId)}"${picked(chosen, column.columnId)}>${escapeHtml(column.label)}</option>`,
+      )
+      .join('');
+  const sorts = view.columns.some((column) => column.sortable)
     ? `<fieldset class="panel"><legend>Sort</legend>${Array.from(
         { length: 3 },
         (_, index) => {
           const n = index + 1;
           const label = index === 0 ? 'Sort by' : `Then by (${n})`;
-          return `<p><label for="saved-view-sort-${n}">${label}</label> <select id="saved-view-sort-${n}" name="view_sort_${n}"><option value="">No column</option>${sortable}</select> <label for="saved-view-sort-direction-${n}">Order</label> <select id="saved-view-sort-direction-${n}" name="view_sort_direction_${n}"><option value="ascending">Ascending</option><option value="descending">Descending</option></select></p>`;
+          const chosen = now?.sort[index];
+          return `<p><label for="saved-view-sort-${n}">${label}</label> <select id="saved-view-sort-${n}" name="view_sort_${n}"><option value="">No column</option>${sortable(chosen?.columnId)}</select> <label for="saved-view-sort-direction-${n}">Order</label> <select id="saved-view-sort-direction-${n}" name="view_sort_direction_${n}"><option value="ascending">Ascending</option><option value="descending"${picked(chosen?.direction, 'descending')}>Descending</option></select></p>`;
         },
       ).join('')}</fieldset>`
     : '';
+  const pinned = (field: string) =>
+    now?.filters.find((filter) => filter.field === field)?.value;
   const filters = view.filters
     .map(
       (filter, index) =>
-        `<label for="saved-view-filter-${index}">${escapeHtml(filter.label)}</label> <select id="saved-view-filter-${index}" name="view_filter:${escapeHtml(filter.field)}"><option value="">All</option>${filter.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
+        `<label for="saved-view-filter-${index}">${escapeHtml(filter.label)}</label> <select id="saved-view-filter-${index}" name="view_filter:${escapeHtml(filter.field)}"><option value="">All</option>${filter.options.map((option) => `<option value="${escapeHtml(option.value)}"${picked(pinned(filter.field), option.value)}>${escapeHtml(option.label)}</option>`).join('')}</select>`,
     )
     .join(' ');
   // LIST-FILTERS: a choice or the status by value, and 'mine' through a link to
@@ -4625,13 +4704,13 @@ async function savedViewForm(
   const choices = (view.choices ?? [])
     .map(
       (choice, index) =>
-        `<label for="saved-view-choice-${index}">${escapeHtml(choice.status ? 'Status' : choice.label)}</label> <select id="saved-view-choice-${index}" name="view_filter:${escapeHtml(choice.field)}"><option value="">Any</option>${choice.options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('')}</select>`,
+        `<label for="saved-view-choice-${index}">${escapeHtml(choice.status ? 'Status' : choice.label)}</label> <select id="saved-view-choice-${index}" name="view_filter:${escapeHtml(choice.field)}"><option value="">Any</option>${choice.options.map((option) => `<option value="${escapeHtml(option.value)}"${picked(pinned(choice.field), option.value)}>${escapeHtml(option.label)}</option>`).join('')}</select>`,
     )
     .join(' ');
   const mine = (view.mine ?? [])
     .map(
       (link, index) =>
-        `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
+        `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"${pinned(link.field) === undefined ? '' : ' checked'}> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
   // SMALL-GAPS-271: by the stage or a choice of the records its links name.
@@ -4639,16 +4718,39 @@ async function savedViewForm(
     .map((choice, index) => {
       const key = `${choice.link}|${choice.field}`;
       const id = `saved-view-linked-${index}`;
-      return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except">all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
+      const said = now?.linked?.find(
+        ({ relation, field }) =>
+          relation === choice.link && field === choice.field,
+      );
+      return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except"${said?.except ? ' selected' : ''}>all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"${said?.values.includes(option.value) ? ' checked' : ''}> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
     })
     .join('');
-  const compared = conditionRows(view.compared ?? [], view.ofCompany === true);
+  const compared = conditionRows(
+    view.compared ?? [],
+    view.ofCompany === true,
+    now?.conditions,
+  );
   // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
   // charge so far.
   const charge = view.chargeSoFar
-    ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
+    ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"${now?.chargeSoFar ? ' checked' : ''}> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
     : '';
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  const isNew = list.ofSource?.isNew === true;
+  const what = list.ofSource
+    ? `<p>One row is: ${escapeHtml(list.ofSource.row)}</p>`
+    : '';
+  const naming = list.ofSource
+    ? `<label>Name of the list <input name="listLabel" required maxlength="80"${isNew ? '' : ` value="${escapeHtml(list.label)}"`}></label> `
+    : '';
+  const heading = now
+    ? `Change the view “${now.label}” of ${list.label}`
+    : isNew
+      ? list.label
+      : 'Save a view for ' + list.label;
+  const off = now
+    ? `<form class="panel" method="post" data-customize-form="savedViewOff"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><input type="hidden" name="view" value="${escapeHtml(now.viewId)}"><input type="hidden" name="label" value="${escapeHtml(now.label)}"><input type="hidden" name="off" value="on">${now.columns.map((columnId, index) => `<input type="hidden" name="view_column_${index + 1}" value="${escapeHtml(columnId)}"><input type="hidden" name="view_position_${index + 1}" value="${index + 1}">`).join('')}<p>Take this view off.${list.ofSource && list.views?.length === 1 ? ' It is the last one, so the list goes too.' : ''} No record is changed.</p><p><button class="secondary-action">Draft taking it off</button></p></form>`
+    : '';
+  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${charge}<p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
 }
 
 /**
@@ -4658,17 +4760,25 @@ async function savedViewForm(
 function conditionRows(
   values: readonly ConditionValue[],
   ofCompany: boolean,
+  now?: Condition,
 ): string {
   if (!values.length) return '';
-  const what = values
-    .map(
-      ({ operand, label }) =>
-        `<option value="${escapeHtml(operandKey(operand))}">${escapeHtml(label)}</option>`,
-    )
-    .join('');
-  const how = conditionHows(values, ofCompany)
-    .map(([is, words]) => `<option value="${is}">${escapeHtml(words)}</option>`)
-    .join('');
+  const said = now ? rowsOfCondition(now, values) : null;
+  // One that no rows can say stays as it is until the person says another.
+  const kept =
+    now && !said
+      ? `<input type="hidden" name="view_condition" value="${escapeHtml(JSON.stringify(now))}"><p role="status">This view keeps only records where ${escapeHtml(conditionWords(now, values))}. That stays as it is while the rows below say nothing.</p>`
+      : '';
+  const option = (value: string, words: string, chosen?: string) =>
+    `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
+  const what = (chosen?: string) =>
+    values
+      .map(({ operand, label }) => option(operandKey(operand), label, chosen))
+      .join('');
+  const how = (chosen?: string) =>
+    conditionHows(values, ofCompany)
+      .map(([is, words]) => option(is, words, chosen))
+      .join('');
   const codes = [
     ...new Set(
       values.flatMap(({ currency }) =>
@@ -4688,19 +4798,24 @@ function conditionRows(
       ...(values.some(({ kind }) => kind === 'yesNo') ? ['Yes', 'No'] : []),
     ]),
   ];
-  const row = (n: number) => ({
-    cells: [
-      `<select name="view_test_${n}_of" aria-label="Condition ${n}: what"><option value="">Nothing</option>${what}</select>`,
-      `<select name="view_test_${n}_is" aria-label="Condition ${n}: how">${how}</select>`,
-      `<input name="view_test_${n}_a" maxlength="240" list="view-test-choices" aria-label="Condition ${n}: number, day or choice">`,
-      `<input name="view_test_${n}_b" maxlength="40" aria-label="Condition ${n}: up to">`,
-      ...(codes.length
-        ? [
-            `<select name="view_test_${n}_currency" aria-label="Condition ${n}: currency"><option value="">None</option>${codes.map((code) => `<option value="${escapeHtml(code)}">${escapeHtml(code)}</option>`).join('')}</select>`,
-          ]
-        : []),
-    ],
-  });
+  const row = (n: number) => {
+    const at = said?.rows[n - 1];
+    const typed = (value?: string) =>
+      value ? ` value="${escapeHtml(value)}"` : '';
+    return {
+      cells: [
+        `<select name="view_test_${n}_of" aria-label="Condition ${n}: what"><option value="">Nothing</option>${what(at?.of)}</select>`,
+        `<select name="view_test_${n}_is" aria-label="Condition ${n}: how">${how(at?.is)}</select>`,
+        `<input name="view_test_${n}_a" maxlength="240" list="view-test-choices" aria-label="Condition ${n}: number, day or choice"${typed(at?.a)}>`,
+        `<input name="view_test_${n}_b" maxlength="40" aria-label="Condition ${n}: up to"${typed(at?.b)}>`,
+        ...(codes.length
+          ? [
+              `<select name="view_test_${n}_currency" aria-label="Condition ${n}: currency"><option value="">None</option>${codes.map((code) => option(code, code, at?.currency)).join('')}</select>`,
+            ]
+          : []),
+      ],
+    };
+  };
   const table = (from: number, to: number) =>
     customizeTable(
       [
@@ -4712,7 +4827,7 @@ function conditionRows(
       ],
       Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
     );
-  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p><input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="view-test-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="saved-view-match">Keep a record when</label> <select id="saved-view-match" name="view_match"><option value="all">all of these are true</option><option value="any">any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
+  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p>${kept}<input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="view-test-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="saved-view-match">Keep a record when</label> <select id="saved-view-match" name="view_match"><option value="all">all of these are true</option><option value="any"${said?.match === 'any' ? ' selected' : ''}>any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
 }
 
 /** The condition a form describes; Customize judges it. */
@@ -4740,7 +4855,15 @@ function conditionFromForm(form: CustomizeScreenSubmission) {
     form.view_match === 'any' ? 'any' : 'all',
     values,
   );
-  return condition ? { conditions: condition } : {};
+  if (condition) return { conditions: condition };
+  try {
+    // As it stood, where no rows say it; Customize judges it like any other.
+    return form.view_condition
+      ? { conditions: JSON.parse(String(form.view_condition)) as Condition }
+      : {};
+  } catch {
+    return {};
+  }
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -5160,10 +5283,28 @@ export function patchFromForm(
         kind: 'addChoice',
         option: String(form.option ?? '').trim(),
       };
-    case 'saveListView':
+    case 'saveListView': {
+      if (form.ready) {
+        // A list an engine suggests, as this form wrote it; Customize judges
+        // it like one that is typed.
+        const patches = JSON.parse(String(form.ready)) as unknown[];
+        return patches.length === 1
+          ? patches[0]
+          : { kind: 'changeSet', patches };
+      }
+      const totals = Array.from({ length: 16 }, (_, index) => index + 1)
+        .filter(
+          (n) =>
+            form[`view_total_${n}`] === 'on' && form[`view_hide_${n}`] !== 'on',
+        )
+        .map((n) => form[`view_column_${n}`]);
       return {
         kind: 'saveListView',
         surface: form.surface,
+        ...(form.view && { view: form.view }),
+        ...(form.off === 'on' && { off: true }),
+        ...(form.listLabel && { listLabel: form.listLabel }),
+        ...(totals.length && { totals }),
         label: form.label,
         columns: Array.from({ length: 16 }, (_, index) => index + 1)
           .filter(
@@ -5211,6 +5352,7 @@ export function patchFromForm(
         ...conditionFromForm(form),
         ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };
+    }
     case 'arrangeLayout': {
       if (form.formLayout)
         return {

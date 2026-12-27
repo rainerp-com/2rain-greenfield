@@ -904,6 +904,9 @@ export function moneyText(value: string): string {
 }
 
 /** The display text of one declared cell, from server-projected values only. */
+/** Whether a column shows what an engine declares, not a field of the record. */
+const isEngineValue = (field: string) => /:(?:column|figure)\./u.test(field);
+
 export function declaredCellText(
   column: DeclaredListColumn,
   record: SemanticRecordDto,
@@ -919,6 +922,11 @@ export function declaredCellText(
   // RUNNING-CHARGE: the page's read put the charge's text beside the row.
   // TOTALS-SHOWN-1: likewise a total, read through the record's own get.
   if (column.charge || column.total) {
+    const display = record.displayValues?.[column.field];
+    return typeof display === 'string' ? display : null;
+  }
+  // SMART-LIST-1: a value an engine gives, written by its declared kind.
+  if (isEngineValue(column.field)) {
     const display = record.displayValues?.[column.field];
     return typeof display === 'string' ? display : null;
   }

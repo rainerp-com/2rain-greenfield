@@ -9,6 +9,7 @@ import {
   engineColumnValues,
   hasCondition,
   listConditionProblem,
+  listConditionValues,
 } from './list-conditions.js';
 import type {
   EngineCatalogue,
@@ -60,6 +61,51 @@ export function sourceTitleColumn(source: ProvidedSource): string | undefined {
     title ?? source.columns.find(({ value }) => value.kind === 'text')?.columnId
   );
 }
+
+/** What the conditions of a List can go by: the columns of its source, or the
+ * values of its records. */
+export const conditionValuesOf = (
+  model: Parameters<typeof listConditionValues>[0],
+  entityId: string,
+  list: Pick<SurfaceList, 'columns' | 'source'>,
+  catalogue: EngineCatalogue,
+  any?: Parameters<typeof listConditionValues>[4],
+): ReturnType<typeof listConditionValues> =>
+  list.source
+    ? engineColumnValues(
+        (catalogue.sources.get(list.source.sourceId)?.columns ?? []).filter(
+          knownForAll,
+        ),
+      )
+    : listConditionValues(model, entityId, list.columns, catalogue, any);
+
+/** A column of a source as a List declares it. */
+export const sourceListColumn = (
+  source: ProvidedSource,
+  column: EngineColumnDeclaration,
+  index: number,
+): SurfaceList['columns'][number] => {
+  const format = sourceColumnFormat(column);
+  return {
+    columnId: column.columnId,
+    field: column.columnId,
+    label: column.label,
+    orderKey: (index + 1) * 10,
+    role: column.columnId === sourceTitleColumn(source) ? 'title' : 'value',
+    priority: index,
+    sortable: knownForAll(column),
+    ...(format && { format }),
+  } as SurfaceList['columns'][number];
+};
+
+/** The columns a list over a source offers. A column of records that is named
+ * by a text is the link that text carries, so it is not one more. */
+export const offeredSourceColumns = (
+  source: ProvidedSource,
+): readonly EngineColumnDeclaration[] =>
+  source.columns.filter(
+    ({ value }) => !(value.kind === 'record' && value.title),
+  );
 
 /** What a page says of a list whose source has gone. */
 export const SOURCE_GONE =

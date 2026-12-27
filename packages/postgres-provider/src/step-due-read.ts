@@ -233,7 +233,7 @@ async function stepRows(
             dueOn !== null
               ? null
               : by.kind === 'field'
-                ? STEP_GAPS.noDate
+                ? STEP_GAPS.noDate(by.fieldId)
                 : start === null
                   ? STEP_GAPS.noBegin
                   : STEP_GAPS.noDay,

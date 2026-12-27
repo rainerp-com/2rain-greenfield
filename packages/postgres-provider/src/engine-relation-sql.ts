@@ -125,6 +125,7 @@ export function columnText(
     case 'instant':
       return `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
     case 'count':
+    case 'quantity':
       return `trim_scale(${sql})::text`;
     default:
       return `${sql}::text`;

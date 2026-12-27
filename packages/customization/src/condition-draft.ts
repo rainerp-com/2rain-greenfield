@@ -188,6 +188,73 @@ function rowCondition(
   }
 }
 
+/** Where the parts of a stored condition are written in one order. */
+const written = (value: unknown): string =>
+  JSON.stringify(value, (_, one: unknown) =>
+    typeof one === 'object' && one !== null && !Array.isArray(one)
+      ? Object.fromEntries(
+          Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : one,
+  );
+
+/** The row that says this condition; null when no row of the form does. */
+function rowOf(
+  condition: Condition,
+  values: readonly ConditionValue[],
+): ConditionRow | null {
+  const typed: string[] = [];
+  let currency = '';
+  JSON.stringify(condition, (key, one: unknown) => {
+    if (key === 'scalar') {
+      const scalar = one as { value: unknown; currency?: string | null };
+      typed.push(String(scalar.value));
+      currency = scalar.currency ?? currency;
+    }
+    if (key === 'add' && one !== 0) typed.push(String(Math.abs(Number(one))));
+    return one;
+  });
+  const meant = written(condition);
+  for (const value of values)
+    for (const [is] of CONDITION_HOWS) {
+      const [a = '', b = ''] = typed;
+      for (const said of [
+        { a: '', b: '', currency: '' },
+        { a, b: '', currency },
+        { a, b, currency },
+        { a, b: '', currency: '' },
+      ]) {
+        const row = { of: operandKey(value.operand), is, ...said };
+        if (written(rowCondition(row, value)) === meant)
+          return {
+            ...row,
+            a:
+              value.options?.find(({ optionId }) => optionId === row.a)
+                ?.label ?? row.a,
+          };
+      }
+    }
+  return null;
+}
+
+/** The rows a stored condition was said in, so that a form can show it again;
+ * null for one that no rows say (one drafted in words, of several levels). */
+export function rowsOfCondition(
+  condition: Condition,
+  values: readonly ConditionValue[],
+): {
+  readonly match: 'all' | 'any';
+  readonly rows: readonly ConditionRow[];
+} | null {
+  const one = rowOf(condition, values);
+  if (one) return { match: 'all', rows: [one] };
+  if (condition.kind !== 'all' && condition.kind !== 'any') return null;
+  const rows = condition.terms.map((term) => rowOf(term, values));
+  return rows.length <= CONDITION_ROWS && rows.every((row) => row !== null)
+    ? { match: condition.kind, rows }
+    : null;
+}
+
 /** The condition the rows say, all of them or any; null when none is filled. */
 export function conditionOfRows(
   rows: readonly ConditionRow[],

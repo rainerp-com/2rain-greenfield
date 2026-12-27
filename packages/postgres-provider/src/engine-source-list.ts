@@ -171,17 +171,8 @@ export function createSourceListReader(options: {
   };
 
   return {
-    withheldColumns: async (view, sourceId, company) => {
-      const may = await allowed(view, sourceId, company);
-      return (
-        may?.withheld ??
-        new Set(
-          pinnedEngineEntries<ProvidedSource>(view, 'engineSources')
-            .find((one) => one.sourceId === sourceId)
-            ?.columns.map(({ columnId }) => columnId),
-        )
-      );
-    },
+    withheldColumns: async (view, sourceId, company) =>
+      (await allowed(view, sourceId, company))?.withheld ?? null,
     read: (view, request) =>
       // The page that shows this may hold a connection of its own; it is given
       // back first, so that nobody waits for a second one while holding one.
@@ -473,33 +464,8 @@ async function listRows(
         `${sqlOf(fieldId)} ${direction === 'descending' ? 'DESC' : 'ASC'} NULLS LAST, `,
     )
     .join('');
-  const pageValues = [...values];
-  const page = await client.query<Record<string, string | null>>(
-    `WITH r AS (${text})
-     SELECT r.row_id, r.version${columns
-       .map(
-         (column) =>
-           `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
-       )
-       .join('')}
-       FROM r WHERE ${searched(bindTo(pageValues))} AND ${kept(query.conditions, bindTo(pageValues))}
-      ORDER BY ${order}r.row_id
-      LIMIT ${bindTo(pageValues)(query.effectivePageSize + 1)}::int OFFSET ${bindTo(pageValues)(query.pageOffset)}::int`,
-    pageValues,
-  );
-  const hasMore = page.rows.length > query.effectivePageSize;
-  const shownRows = page.rows.slice(0, query.effectivePageSize).map((row) => ({
-    rowId: row.row_id!,
-    version: row.version ?? null,
-    values: Object.fromEntries(
-      columns.map(({ columnId }) => [
-        columnId,
-        row[columnName(columnId)] ?? null,
-      ]),
-    ) as EngineRow,
-  }));
-  const countValues = [...values];
-  const bind = bindTo(countValues);
+  const bind = bindTo(values);
+  const wanted = searched(bind);
   const isKept = kept(query.conditions, bind);
   const elsewhere = query.conditions
     ? notComparedSql(query.conditions.where, {
@@ -513,14 +479,27 @@ async function listRows(
       ? column
       : refuse(fieldId, 'a column that cannot be added up');
   });
+  // The engine's rows are worked out once: the page, how many there are, each
+  // tab and the totals all read the same ones, in this one statement.
   const counted = await client.query<{
     every: string;
     total: string;
     elsewhere: string;
     views: string[];
     sums: { at: number; in: string | null; value: string }[] | null;
+    page: Record<string, string | null>[] | null;
   }>(
-    `WITH r AS MATERIALIZED (${text}), s AS (SELECT r.*, ${isKept} AS is_kept FROM r WHERE ${searched(bind)})
+    `WITH r AS MATERIALIZED (${text}),
+          s AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM r WHERE ${wanted}),
+          page AS (SELECT r.row_id, r.version${columns
+            .map(
+              (column) =>
+                `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
+            )
+            .join('')}, row_number() OVER (ORDER BY ${order}r.row_id) AS row_at
+             FROM s r WHERE r.is_kept
+            ORDER BY ${order}r.row_id
+            LIMIT ${bind(query.effectivePageSize + 1)}::int OFFSET ${bind(query.pageOffset)}::int)
      SELECT (SELECT count(*) FROM (SELECT 1 FROM r LIMIT ${bind(source.limits.rows + 1)}::int) limited)::text AS every,
             count(*) FILTER (WHERE r.is_kept)::text AS total,
             count(*) FILTER (WHERE NOT r.is_kept AND ${elsewhere ?? 'false'})::text AS elsewhere,
@@ -539,14 +518,26 @@ async function listRows(
                     )
                     .join(' UNION ALL ')} ORDER BY 1, 2) added)`
                 : 'NULL::jsonb'
-            } AS sums
+            } AS sums,
+            (SELECT jsonb_agg(to_jsonb(page) ORDER BY row_at) FROM page) AS page
        FROM s r`,
-    countValues,
+    values,
   );
   const count = counted.rows[0]!;
   if (Number(count.every) > source.limits.rows)
     throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
   const totalCount = Number(count.total);
+  const page = count.page ?? [];
+  const hasMore = page.length > query.effectivePageSize;
+  const shownRows = page.slice(0, query.effectivePageSize).map((row) => ({
+    rowId: row.row_id!,
+    values: Object.fromEntries(
+      columns.map(({ columnId }) => [
+        columnId,
+        row[columnName(columnId)] ?? null,
+      ]),
+    ) as EngineRow,
+  }));
   const records = shownRows.map(({ rowId, values: known }) =>
     Object.freeze({
       archived: false,
@@ -572,6 +563,7 @@ async function listRows(
     pageOffset: query.pageOffset,
     parentScope: query.parentScope,
     source: source.sourceId,
+    on: { day: days[0]!.day, zone: days[0]!.zone },
     ...(query.conditions ? { conditions: query.conditions } : {}),
     ...(Number(count.elsewhere)
       ? { notCompared: Number(count.elsewhere) }

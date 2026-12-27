@@ -34,6 +34,7 @@ import {
   StepFieldValue,
   StepLine,
 } from '../../canonical-model/src/linked-step.js';
+import { MAXIMUM_VIEW_TOTALS } from '../../canonical-model/src/list-conditions.js';
 import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
@@ -670,6 +671,16 @@ const saveListView = z.strictObject({
   // The record type needs a price rule that drafts onto an invoice; apply
   // adds the column and writes nothing else.
   chargeSoFar: z.literal(true).optional(),
+  // SMART-LIST-1: `surface` may name a source of the catalogue
+  // (`engine-sources.ts`): a list of its own whose rows that engine gives, with
+  // this view as its first. `listLabel` names it, and later renames it.
+  listLabel: label.optional(),
+  // A saved view that is changed: everything said here takes its place.
+  view: canonicalId.optional(),
+  // It is taken off instead; with its last view a source's list goes too.
+  off: z.literal(true).optional(),
+  // Columns that are added up under the rows, each currency on its own.
+  totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
 });
 
 // ADR-0087: a versioned add-only member with a discriminated target that a

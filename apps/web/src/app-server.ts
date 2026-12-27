@@ -65,13 +65,11 @@ import {
 } from './surface-runtime.js';
 import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
-import { DUE_PARAMETER } from './due-again.js';
 import {
   LOT_EXPIRY_PARAMETER,
   PICK_LIST_PARAMETER,
   pickChoiceFor,
 } from './daily-stock.js';
-import { LATE_PARAMETER } from './step-late.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
@@ -138,10 +136,8 @@ import {
   renderApplicationDiagnostic,
   loadStaffNames,
   renderSurfaceRuntime,
-  renderDue,
   renderTaxReport,
   renderDailyStock,
-  renderLate,
   renderTaxSettings,
   loadShellMenu,
   renderMyResult,
@@ -1878,46 +1874,6 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderGiveNumbers(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    if (
-      gateways?.dueAgain &&
-      request.method === 'GET' &&
-      url.searchParams.has(DUE_PARAMETER)
-    ) {
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderDue(view, url, gateways),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    if (
-      gateways?.stepLate &&
-      request.method === 'GET' &&
-      url.searchParams.has(LATE_PARAMETER)
-    ) {
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLate(view, url, gateways),
       );
       writeHtml(
         response,

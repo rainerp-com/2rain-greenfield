@@ -12,6 +12,10 @@ import {
   printsLinkedNames,
   type PaperVia,
 } from '../../canonical-model/src/linked-names.js';
+import {
+  conditionValuesOf,
+  hasSource,
+} from '../../canonical-model/src/source-list.js';
 import { partlySeenFigures } from './linked-paper-words.js';
 import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/document-tax-schema.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
@@ -37,10 +41,7 @@ import {
 } from '../../canonical-model/src/engine-sources.js';
 import { conditionWords } from '../../canonical-model/src/condition.js';
 import type { BoundCondition } from '../../canonical-model/src/condition.js';
-import {
-  CONDITION_MEANING,
-  listConditionValues,
-} from '../../canonical-model/src/list-conditions.js';
+import { CONDITION_MEANING } from '../../canonical-model/src/list-conditions.js';
 import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -2849,6 +2850,17 @@ export function renderReleaseDiff(input: {
   }
 
   let catalogue: EngineCatalogue | undefined;
+  const engines = () => (catalogue ??= engineCatalogue(to));
+  for (const change of added('surfaceDefinition')) {
+    const made = to.surfaces.find((s) => s.surfaceId === change.subjectId);
+    if (!made || !hasSource(made.list)) continue;
+    lines.push(
+      ...sourceListLines(undefined, made, engines),
+      ...((made.list as unknown as Json).views as Json[]).flatMap((view) =>
+        savedViewLines(view, undefined, made, to, engines),
+      ),
+    );
+  }
   for (const change of changed('surfaceDefinition')) {
     const before = from.surfaces.find((s) => s.surfaceId === change.subjectId);
     const after = to.surfaces.find((s) => s.surfaceId === change.subjectId);
@@ -2992,136 +3004,45 @@ export function renderReleaseDiff(input: {
       }
       continue;
     }
-    const list = after.list as Json | undefined;
-    const previousViews = new Set(
-      ((before.list as Json | undefined)?.views as Json[] | undefined)?.map(
-        (view) => view.viewId,
-      ),
+    const viewsOf = (surface: Json) =>
+      (((surface.list as Json | undefined)?.views as Json[] | undefined) ??
+        []) as Json[];
+    const previousViews = new Map(
+      viewsOf(before).map((view) => [view.viewId, view]),
     );
-    const savedViews = ((list?.views ?? []) as Json[]).filter(
-      (view) => view.layout && !previousViews.has(view.viewId),
+    const savedViews = viewsOf(after).filter(
+      (view) =>
+        view.layout &&
+        JSON.stringify(previousViews.get(view.viewId)) !== JSON.stringify(view),
     );
-    if (savedViews.length) {
-      const headings = new Map(
-        (list!.columns as Json[]).map((column) => [
-          column.columnId,
-          column.label,
-        ]),
-      );
-      for (const view of savedViews) {
-        const layout = view.layout as {
-          columns: string[];
-          sort: { columnId: string; direction: string }[];
-        };
+    const takenOff = viewsOf(before).filter(
+      (view) =>
+        view.layout &&
+        !viewsOf(after).some(({ viewId }) => viewId === view.viewId),
+    );
+    const ofSource = hasSource(after.list)
+      ? sourceListLines(before, after, engines)
+      : [];
+    lines.push(...ofSource);
+    if (after.lifecycle === 'retired' && ofSource.length) continue;
+    if (savedViews.length || takenOff.length) {
+      for (const view of savedViews)
         lines.push(
-          `The "${String(after.label)}" list gains the "${String(view.label)}" view.`,
-          `  Columns in order: ${layout.columns.map((id) => String(headings.get(id))).join(', ')}.`,
+          ...savedViewLines(
+            view,
+            previousViews.get(view.viewId),
+            after,
+            to,
+            engines,
+          ),
         );
-        if (layout.sort.length)
-          lines.push(
-            `  Sort: ${layout.sort.map(({ columnId, direction }) => `${String(headings.get(columnId))} ${direction}`).join(', ')}.`,
-          );
-        // RUNNING-CHARGE: say where the number comes from and who sees it.
-        for (const column of list!.columns as Json[]) {
-          const quoteId = (
-            (column.charge as Json | undefined)?.query as Json | undefined
-          )?.targetId;
-          if (!quoteId || !layout.columns.includes(String(column.columnId)))
-            continue;
-          lines.push(
-            `  ${String(column.label)} is what each row shown has been charged so far: what is on an invoice already, drafts included, plus what Generate charges would still draft. The billing engine works it out for each person's own access. It is shown only, never posted; people who cannot see the prices and the invoices do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
-          );
-        }
-        for (const { field, value } of view.filters as {
-          field: string;
-          value: string;
-        }[]) {
-          const declared = (
-            list!.filters as {
-              field: string;
-              label: string;
-              options: { value: string; label: string }[];
-            }[]
-          ).find((filter) => filter.field === field);
-          // LIST-FILTERS: name the field and the value in the owner's words,
-          // never an identifier (the list's own column heading, the choice or
-          // status label), so "On rent" reads "Status is Out".
-          const heading = (list!.columns as Json[]).find(
-            (column) => column.field === field,
-          )?.label;
-          const stored = to.fields.find(
-            (candidate) => candidate.fieldId === field,
-          );
-          const optionLabel =
-            (
-              (stored?.fieldType as Json | undefined)?.options as
-                Json[] | undefined
-            )?.find((option) => option.optionId === value)?.label ??
-            ((to as unknown as Json).stateMachines as Json[] | undefined)
-              ?.flatMap((machine) => machine.states as Json[])
-              .find((state) => state.stateId === value)?.label;
-          const fieldLabel =
-            declared?.label ?? heading ?? stored?.label ?? field;
-          lines.push(
-            viewerOperandLabel(value) !== undefined
-              ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
-              : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
-          );
-        }
-        // SMART-LIST-1: by the values it compares.
-        if (view.conditions) {
-          const listed = String(
-            (
-              (to as unknown as { queries: Json[] }).queries.find(
-                (query) =>
-                  query.queryId === (after.dataSource as Json).targetId,
-              )?.sourceEntity as Json
-            ).targetId,
-          );
-          const values = listConditionValues(
-            to as never,
-            listed,
-            list!.columns as never,
-            (catalogue ??= engineCatalogue(to)),
-          );
-          lines.push(
-            `  It keeps only records where ${conditionWords(
-              (view.conditions as BoundCondition).where,
-              values,
-            )}. ${CONDITION_MEANING}`,
-          );
-        }
-        // SMALL-GAPS-271: by the records its rows link to.
-        for (const linked of (view.linked ?? []) as LinkedViewFilter[]) {
-          const choice = linkedViewChoices(
-            to as unknown as Json,
-            String(
-              (
-                (to as unknown as { relations: Json[] }).relations.find(
-                  (relation) => relation.relationId === linked.relation,
-                )?.sourceEntity as Json
-              ).targetId,
-            ),
-            list!.columns as Json[],
-          ).find(
-            (one) => one.link === linked.relation && one.field === linked.field,
-          )!;
-          lines.push(
-            `  It ${linkedFilterWords(
-              choice.linkLabel,
-              choice.label,
-              linked.values.map(
-                (value) =>
-                  choice.options.find((option) => option.value === value)!
-                    .label,
-              ),
-              linked.except === true,
-            )}. ${linkedFilterMeaning(choice.linkLabel, linked.except === true)}`,
-          );
-        }
-      }
+      for (const view of takenOff)
+        lines.push(
+          `The "${String(after.label)}" list loses the "${String(view.label)}" view. No record is changed.`,
+        );
       continue;
     }
+    if (ofSource.length) continue;
     const columns = (surface: Json) =>
       (
         ((surface.list as Json | undefined)?.columns as Json[] | undefined) ??
@@ -6315,5 +6236,156 @@ export function resourcePlanChangeSentences(
       'Bookings already made keep their times.',
     );
   }
+  return lines;
+}
+
+/** What one saved view shows, in what order, and which rows it keeps. */
+function savedViewLines(
+  view: Json,
+  was: Json | undefined,
+  after: Json,
+  to: DiffDefinition,
+  catalogue: () => EngineCatalogue,
+): string[] {
+  const lines: string[] = [];
+  const list = after.list as Json;
+  const headings = new Map(
+    (list.columns as Json[]).map((column) => [column.columnId, column.label]),
+  );
+  const layout = view.layout as {
+    columns: string[];
+    sort: { columnId: string; direction: string }[];
+  };
+  lines.push(
+    `The "${String(after.label)}" list ${was ? (was.label === view.label ? `changes the "${String(view.label)}" view. It now is:` : `calls the "${String(was.label)}" view "${String(view.label)}" and changes it. It now is:`) : `gains the "${String(view.label)}" view.`}`,
+    `  Columns in order: ${layout.columns.map((id) => String(headings.get(id))).join(', ')}.`,
+  );
+  if (layout.sort.length)
+    lines.push(
+      `  Sort: ${layout.sort.map(({ columnId, direction }) => `${String(headings.get(columnId))} ${direction}`).join(', ')}.`,
+    );
+  // RUNNING-CHARGE: say where the number comes from and who sees it.
+  for (const column of list!.columns as Json[]) {
+    const quoteId = (
+      (column.charge as Json | undefined)?.query as Json | undefined
+    )?.targetId;
+    if (!quoteId || !layout.columns.includes(String(column.columnId))) continue;
+    lines.push(
+      `  ${String(column.label)} is what each row shown has been charged so far: what is on an invoice already, drafts included, plus what Generate charges would still draft. The billing engine works it out for each person's own access. It is shown only, never posted; people who cannot see the prices and the invoices do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
+    );
+  }
+  for (const { field, value } of view.filters as {
+    field: string;
+    value: string;
+  }[]) {
+    const declared = (
+      list!.filters as {
+        field: string;
+        label: string;
+        options: { value: string; label: string }[];
+      }[]
+    ).find((filter) => filter.field === field);
+    // LIST-FILTERS: name the field and the value in the owner's words,
+    // never an identifier (the list's own column heading, the choice or
+    // status label), so "On rent" reads "Status is Out".
+    const heading = (list!.columns as Json[]).find(
+      (column) => column.field === field,
+    )?.label;
+    const stored = to.fields.find((candidate) => candidate.fieldId === field);
+    const optionLabel =
+      (
+        (stored?.fieldType as Json | undefined)?.options as Json[] | undefined
+      )?.find((option) => option.optionId === value)?.label ??
+      ((to as unknown as Json).stateMachines as Json[] | undefined)
+        ?.flatMap((machine) => machine.states as Json[])
+        .find((state) => state.stateId === value)?.label;
+    const fieldLabel = declared?.label ?? heading ?? stored?.label ?? field;
+    lines.push(
+      viewerOperandLabel(value) !== undefined
+        ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`
+        : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
+    );
+  }
+  // SMART-LIST-1: by the values it compares.
+  if (view.conditions) {
+    const listed = String(
+      (
+        (to as unknown as { queries: Json[] }).queries.find(
+          (query) => query.queryId === (after.dataSource as Json).targetId,
+        )?.sourceEntity as Json
+      ).targetId,
+    );
+    const values = conditionValuesOf(
+      to as never,
+      listed,
+      list as never,
+      catalogue(),
+    );
+    lines.push(
+      `  It keeps only records where ${conditionWords(
+        (view.conditions as BoundCondition).where,
+        values,
+      )}. ${CONDITION_MEANING}`,
+    );
+  }
+  // SMALL-GAPS-271: by the records its rows link to.
+  for (const linked of (view.linked ?? []) as LinkedViewFilter[]) {
+    const choice = linkedViewChoices(
+      to as unknown as Json,
+      String(
+        (
+          (to as unknown as { relations: Json[] }).relations.find(
+            (relation) => relation.relationId === linked.relation,
+          )?.sourceEntity as Json
+        ).targetId,
+      ),
+      list!.columns as Json[],
+    ).find(
+      (one) => one.link === linked.relation && one.field === linked.field,
+    )!;
+    lines.push(
+      `  It ${linkedFilterWords(
+        choice.linkLabel,
+        choice.label,
+        linked.values.map(
+          (value) =>
+            choice.options.find((option) => option.value === value)!.label,
+        ),
+        linked.except === true,
+      )}. ${linkedFilterMeaning(choice.linkLabel, linked.except === true)}`,
+    );
+  }
+  const totals = ((view.totals ?? []) as string[]).map((id) =>
+    String(headings.get(id) ?? id),
+  );
+  if (totals.length)
+    lines.push(
+      `  Adds up: ${totals.join(', ')}. Each currency on its own, under the rows.`,
+    );
+  return lines;
+}
+
+/** SMART-LIST-1: a list whose rows an engine gives, new or changed. */
+function sourceListLines(
+  before: Json | undefined,
+  after: Json,
+  catalogue: () => EngineCatalogue,
+): string[] {
+  const list = after.list as Json;
+  const source = catalogue().sources.get(
+    String((list.source as Json).sourceId),
+  );
+  const name = String(after.label);
+  if (after.lifecycle === 'retired')
+    return before && before.lifecycle !== 'retired'
+      ? [`The "${name}" list is taken off. No record is changed.`]
+      : [];
+  const lines: string[] = [];
+  if (!before || before.lifecycle === 'retired')
+    lines.push(
+      `A new list, "${name}", in the menu. One row is: ${source?.row ?? 'nothing any more.'} Its rows are worked out when somebody opens it: nothing is stored, sent or moved. It shows a row only to who may already see all it is worked out from; it gives nobody a right.`,
+    );
+  else if (before.label !== after.label)
+    lines.push(`The "${String(before.label)}" list is now called "${name}".`);
   return lines;
 }

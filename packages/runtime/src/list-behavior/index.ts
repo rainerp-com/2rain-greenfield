@@ -375,6 +375,8 @@ export interface SharedListCoverage {
   /** Something this list can show is left out: the person may not have all of
    * what it comes from. What it is, is not said. */
   readonly partly?: true;
+  /** The company's own day the rows of a source were worked out for. */
+  readonly on?: { readonly day: string; readonly zone: string };
   /** Rows a condition leaves out only because their amount is in another
    * currency than the one it names: said, never silently passed over. */
   readonly notCompared?: number;
