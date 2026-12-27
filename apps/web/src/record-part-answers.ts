@@ -1,3 +1,35 @@
+import { OVER_BILLED_UNSEEN } from '../../../packages/customization/src/rate-price-words.js';
+import {
+  hours,
+  wallDay,
+  wallTime,
+  type TimeEntryRowView,
+} from './time-clock.js';
+import {
+  TIME_VERSION_WORDS,
+  timeSpanWords,
+  type CorrectedEntryView,
+} from './time-correction.js';
+import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
+import {
+  dueNote,
+  type ChargesSoFar,
+} from '../../../packages/canonical-model/src/billing-running-charge.js';
+import {
+  CHARGE_COLUMNS,
+  CHARGE_SOURCE,
+  OVER_BILLED_COLUMNS,
+  OVER_BILLED_SOURCE,
+  SHARES_COLUMNS,
+  SHARES_SOURCE,
+} from '../../../packages/canonical-model/src/charge-source.js';
+import {
+  CORRECTED_COLUMNS,
+  CORRECTED_SOURCE,
+  TIME_COLUMNS,
+  TIME_SOURCE,
+} from '../../../packages/canonical-model/src/time-entries-source.js';
+import type { LineShares } from '../../../packages/postgres-provider/src/billed-shares-read.js';
 import {
   CHANGES_COLUMNS,
   CHANGES_SOURCE,
@@ -333,3 +365,177 @@ export const withoutItemAnswer = (
   ),
   say: [],
 });
+
+const at = (instant: string, zone: string | null) =>
+  `${wallDay(instant, zone)} ${wallTime(instant, zone)}`;
+/** TIME-CLOCK §6.3: the time recorded on this record; `null`: it could not be
+ * read. The hours are told to who may read time, with or without its cost. */
+export function timeAnswers(
+  entries: readonly TimeEntryRowView[] | null,
+  /** CLOCK-FIX-1: the page where an entry is put right, and what was. */
+  put: {
+    readonly correct?: Readonly<Record<string, string>>;
+    readonly corrected?: readonly CorrectedEntryView[];
+  } = {},
+): readonly RecordPartAnswer[] {
+  const base = { source: TIME_SOURCE, columns: named(TIME_COLUMNS) };
+  if (entries === null)
+    return [{ ...base, rows: [], say: ['Time could not be read. Try again.'] }];
+  const corrected = put.corrected ?? [];
+  return [
+    {
+      ...base,
+      rows: entries.map((one) => {
+        const from = wallTime(one.startedAt, one.zone);
+        const nextDay =
+          one.endedAt &&
+          wallDay(one.endedAt, one.zone) !== wallDay(one.startedAt, one.zone);
+        return {
+          ...row(TIME_COLUMNS, one.entryId, [
+            one.personName,
+            one.workDay,
+            from,
+            one.endedAt
+              ? `${wallTime(one.endedAt, one.zone)}${nextDay ? ' +1 day' : ''}`
+              : '',
+            one.seconds === null ? '' : hours(one.seconds),
+            one.state === 'open' ? `Open since ${from}` : 'Closed',
+            one.marks.join(' · '),
+            one.note ?? '',
+          ]),
+          ...(put.correct && {
+            ways: [
+              {
+                label: 'Correct',
+                about: `Correct the time of ${one.personName}, ${one.workDay}`,
+                opens: {
+                  address: { ...put.correct, correctTime: one.entryId },
+                },
+              },
+            ],
+          }),
+        };
+      }),
+      say: entries.length ? [] : ['No time recorded yet.'],
+    },
+    ...(corrected.length
+      ? [
+          {
+            source: CORRECTED_SOURCE,
+            columns: named(CORRECTED_COLUMNS),
+            rows: corrected.flatMap((entry) =>
+              entry.revisions.map((one, k) =>
+                row(
+                  CORRECTED_COLUMNS,
+                  `${entry.entryId}:${String(one.revision)}`,
+                  [
+                    k ? '' : entry.personName,
+                    TIME_VERSION_WORDS[one.cause],
+                    one.cause === 'void'
+                      ? 'Removed; it counts nowhere any more'
+                      : timeSpanWords(
+                          one.startedAt,
+                          one.endedAt,
+                          one.zone,
+                          one.seconds,
+                        ),
+                    one.by,
+                    at(one.at, one.zone),
+                    one.reason ?? '',
+                  ],
+                ),
+              ),
+            ),
+            say: [],
+          },
+        ]
+      : []),
+  ];
+}
+
+/** RUNNING-CHARGE-2: what the price rules have charged of this record so far.
+ * `null`: it could not be read now. */
+export function chargeAnswers(
+  read: ChargesSoFar | null,
+  recordId: string,
+  /** In the company's own words: the moment, and the credits drafted for it. */
+  told: {
+    readonly asOf: (instant: string) => string;
+    readonly credits: readonly PartWay[];
+  },
+): readonly RecordPartAnswer[] {
+  const base = {
+    source: CHARGE_SOURCE,
+    columns: named(CHARGE_COLUMNS),
+    rows: [],
+  };
+  if (!read)
+    return [
+      {
+        ...base,
+        say: ['The charge so far cannot be shown now. Try again.'],
+      },
+    ];
+  if (read.status === 'withheld')
+    return read.overBilled?.length
+      ? [
+          {
+            source: OVER_BILLED_SOURCE,
+            columns: named(OVER_BILLED_COLUMNS),
+            rows: [],
+            say: [OVER_BILLED_UNSEEN],
+          },
+        ]
+      : [];
+  if (read.status !== 'read') return [];
+  const charge = read.cells[recordId];
+  if (!charge) return [];
+  if (charge.status === 'refused')
+    return [{ ...base, say: [`No figure can be shown. ${charge.reason}`] }];
+  const money = (amount: string) => `${charge.currency} ${amount}`;
+  const due = dueNote(charge);
+  return [
+    {
+      ...base,
+      rows: [
+        row(CHARGE_COLUMNS, recordId, [
+          money(charge.billed),
+          money(charge.unbilled),
+          money(charge.total),
+        ]),
+      ],
+      say: [
+        ...(charge.overBilled ?? []),
+        ...(charge.byHand ?? []),
+        ...(charge.reasons?.length
+          ? ['How the part not yet billed is worked out:', ...charge.reasons]
+          : []),
+        `As of ${told.asOf(charge.asOf)}. Before tax. Generate charges drafts the part not yet billed, one billing period at a time.${due ? ` ${due}` : ''}`,
+      ],
+      ways: told.credits,
+    },
+  ];
+}
+
+/** EVERY-LINKED-1: what the bills of a record's lines charge so far, for each
+ * set of lines that is billed in shares; `null`: not this person's to see. */
+export function sharesAnswer(
+  sets: readonly (readonly LineShares[] | null)[],
+): RecordPartAnswer | null {
+  if (!sets.length) return null;
+  const known = sets.flatMap((lines) => lines ?? []);
+  return {
+    source: SHARES_SOURCE,
+    columns: named(SHARES_COLUMNS),
+    rows: known.map((line, k) => {
+      const [first = '', ...more] = billedSoFar(line);
+      return row(SHARES_COLUMNS, String(k), [line.name, first], more);
+    }),
+    say: [
+      ...(sets.includes(null) ? ['Not shown to you.'] : []),
+      ...(sets.some((lines) => lines?.length === 0)
+        ? ['There is no line yet.']
+        : []),
+    ],
+  };
+}

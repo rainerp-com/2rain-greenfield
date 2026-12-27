@@ -756,7 +756,7 @@ function placed(
   });
   if (!part.success)
     throw new Error(
-      'A part has a title and shows at least one column of something the system knows, at most twelve such things of sixteen columns.',
+      'A part has a title and shows at least one column of something the system knows, at most twenty-four such things of sixteen columns.',
     );
   return { id, part: part.data };
 }

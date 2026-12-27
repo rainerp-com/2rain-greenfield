@@ -239,7 +239,7 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       part: z
         .strictObject({
           label: name.optional(),
-          entries: z.array(RecordPartEntrySchema).min(1).max(12).optional(),
+          entries: z.array(RecordPartEntrySchema).min(1).max(24).optional(),
           stages: z.array(id).max(64).optional(),
         })
         .optional(),

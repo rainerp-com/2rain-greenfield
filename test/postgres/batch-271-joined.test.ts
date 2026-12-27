@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { orderedText } from '../helpers/record-part-pages.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { countsForJobs } from '../helpers/ordered-cost-designs.js';
 import { withDirect } from '../helpers/direct-delivery-designs.js';
@@ -93,9 +94,9 @@ test(
                 headers: { cookie: 'northstar-demo-actor=manager' },
               })
             ).text();
-            const at = html.indexOf('data-record-ordered=');
-            assert.ok(at > 0, 'the page says nothing of what is ordered');
-            return html.slice(at, html.indexOf('</div>', at));
+            const said = orderedText(html);
+            assert.ok(said, 'the page says nothing of what is ordered');
+            return said;
           };
           const item = await w.item('CRATE');
           const deliver = async (name: string) => {

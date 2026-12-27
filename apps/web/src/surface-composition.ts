@@ -34,7 +34,6 @@ import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctionNotes,
   correctionWords,
-  TIME_VERSION_WORDS,
   timeSpanWords,
   wallMinute,
   type CorrectedEntryView,
@@ -575,7 +574,7 @@ export interface CompositionData {
     /** What the same read answered of the record itself. */
     readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
     /** CLOCK-FIX-1: the page that corrects an entry, for who may. */
-    readonly correct?: string;
+    readonly correct?: Readonly<Record<string, string>>;
     readonly corrected?: readonly CorrectedEntryView[];
     /** The zone in which added time is read now. */
     readonly zone?: string;
@@ -2572,15 +2571,15 @@ async function loadCorrections(
   const eligible = await gateways.operationGateway
     .previewTaskEligibility(view, [operation.operationId], scope)
     .catch(() => 'denied');
-  const query = new URLSearchParams({
+  const correct = {
     type: record.entityId,
     record: record.recordId,
     ...(scope && { company: scope }),
-  }).toString();
+  };
   return {
     ...(put?.corrected.length && { corrected: put.corrected }),
     ...(put?.zone && { zone: put.zone }),
-    ...(eligible === 'eligible' && { correct: `/?${query}` }),
+    ...(eligible === 'eligible' && { correct }),
   };
 }
 /** The active Add a pay rate operation of a record type, or undefined. */
@@ -2722,16 +2721,6 @@ async function loadWorkLog(
 /** The Work log section of a record page (empty when the type has none). */
 export function renderCompositionWorkLog(data: CompositionData): string {
   return data.workLog ? renderWorkLog(data.workLog) : '';
-}
-/** The Time list section of a record page (empty when the type records no time). */
-export function renderCompositionTimeEntries(data: CompositionData): string {
-  return data.timeEntries
-    ? renderTimeEntries(
-        data.timeEntries.label,
-        data.timeEntries.rows,
-        data.timeEntries,
-      )
-    : '';
 }
 /** The Pay rates list of a record page (empty for everyone but a holder). */
 export function renderCompositionPayRates(data: CompositionData): string {
@@ -4046,6 +4035,8 @@ export function renderCompositionChildren(
   surface?: CompiledSurfaceDefinition,
   view?: RequestRuntimeView,
   region: 'all' | 'rail' | 'body' = 'all',
+  /** Parts of the page that stand after its lists. */
+  after = '',
 ): string {
   const rail: string[] = [];
   if (region !== 'body' && data.taskJournals?.length)
@@ -4145,12 +4136,12 @@ export function renderCompositionChildren(
       }${renderTotalsUnderRows(surface, data, child)}</section>`;
     })
     .join('');
-  // TIME-CLOCK §6.3: the record's Time list, after its other lists.
+  // RECORD-PARTS-1: what the engines know that stands after its lists.
   const children =
     datasets +
     (region === 'rail'
       ? ''
-      : renderCompositionTimeEntries(data) +
+      : after +
         renderCompositionPayRates(data) +
         renderCompositionWorkLog(data));
   return rail.length > 0
@@ -10430,25 +10421,6 @@ export const renderDailyStockPage = (
         ? renderPickChoice(page)
         : renderPickList(page);
 
-/** What was put right on a record: every version stays readable. */
-export function renderCorrections(
-  corrected: readonly CorrectedEntryView[],
-): string {
-  if (!corrected.length) return '';
-  const rows = corrected
-    .flatMap((entry) =>
-      entry.revisions.map((one, index) => {
-        const what =
-          one.cause === 'void'
-            ? 'Removed; it counts nowhere any more'
-            : timeSpanWords(one.startedAt, one.endedAt, one.zone, one.seconds);
-        return `<tr data-time-version="${h(entry.entryId)}:${String(one.revision)}"><td>${index ? '' : h(entry.personName)}</td><td>${h(TIME_VERSION_WORDS[one.cause])}</td><td>${h(what)}</td><td>${h(one.by)}</td><td>${h(`${wallDay(one.at, one.zone)} ${wallTime(one.at, one.zone)}`)}</td><td>${h(one.reason ?? '')}</td></tr>`;
-      }),
-    )
-    .join('');
-  return `<details data-time-corrections><summary>${corrected.length === 1 ? '1 entry was corrected, added or removed' : `${String(corrected.length)} entries were corrected, added or removed`}</summary><table><thead><tr><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Time</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead><tbody>${rows}</tbody></table></details>`;
-}
-
 const correctionFields = (values: Readonly<Record<string, string>>) =>
   Object.entries(values)
     .map(
@@ -10484,31 +10456,6 @@ export function renderCorrectionReview(
   const { rows, notes } = correctionWords(row, form, about);
   const values = { ...form, revision: String(row.revision) };
   return `<section class="panel" data-correct-time-review><dl>${rows.map(([name, value]) => `<dt>${h(name)}</dt><dd>${h(value)}</dd>`).join('')}</dl>${notes.map((note) => `<p>${h(note)}</p>`).join('')}<form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'confirm', key })}<button>${form.act === 'remove' ? 'Remove this time' : 'Correct this time'}</button></form><form method="post" action="${h(action)}">${correctionFields({ ...values, stage: 'edit' })}<button class="secondary-action">Edit</button></form></section>`;
-}
-
-/** The record page's Time list (§6.3), rendered from the read's rows. */
-export function renderTimeEntries(
-  label: string,
-  rows: readonly TimeEntryRowView[] | null,
-  /** CLOCK-FIX-1: the way to correct an entry, and what was put right. */
-  put: {
-    readonly correct?: string;
-    readonly corrected?: readonly CorrectedEntryView[];
-  } = {},
-): string {
-  if (rows === null)
-    return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
-  const body = rows
-    .map(
-      (row) =>
-        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${put.correct ? `<td><a href="${h(`${put.correct}&correctTime=${row.entryId}`)}" aria-label="${h(`Correct the time of ${row.personName}, ${row.workDay}`)}">Correct</a></td>` : ''}</tr>`,
-    )
-    .join('');
-  return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
-    rows.length === 0
-      ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}${put.correct ? '<th scope="col">Correct</th>' : ''}</tr></thead><tbody>${body}</tbody></table>`
-  }${renderCorrections(put.corrected ?? [])}</section>`;
 }
 
 /**

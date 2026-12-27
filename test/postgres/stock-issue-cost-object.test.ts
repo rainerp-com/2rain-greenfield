@@ -17,7 +17,8 @@ import {
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
-import { renderRecordProfitability } from '../../apps/web/src/component-registry.js';
+import { costAnswers } from '../../apps/web/src/record-cost-answers.js';
+import { drawnByDefault, knownRows } from '../helpers/record-part-pages.js';
 import {
   applyCustomizationPatches,
   customPermissionBindings,
@@ -46,6 +47,18 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+
+const POSTED = 'northstar.costing:source.posted';
+/** The posted part of the margin panel, as the page draws it. */
+const drawn = (report: unknown) =>
+  drawnByDefault(
+    costAnswers({
+      record: { values: {}, costObjectProfitAndLoss: report } as never,
+      typeLabel: () => undefined,
+      linkLabel: () => undefined,
+      ownLabel: 'Job',
+    }),
+  );
 
 const ns = 'northstar.app:';
 const source = 'custom_outgoing_requests';
@@ -427,13 +440,12 @@ test(
             ],
             'the panel counted a part twice or left it out',
           );
-          const html = renderRecordProfitability(pl as never);
+          const html = drawn(pl);
           assert.match(html, /the cost of parts taken from stock for it/u);
-          assert.match(
-            html,
-            /<td>CAD<\/td><td>0\.00<\/td><td>15\.00<\/td><td>0\.00<\/td><td>15\.00<\/td><td>-15\.00<\/td>/u,
-          );
-          assert.match(html, /<td>Stock taken<\/td>/u);
+          assert.deepEqual(knownRows(html, POSTED), [
+            ['CAD', '0.00', '15.00', '0.00', '15.00', '-15.00'],
+          ]);
+          assert.match(html, />Stock taken<\/td>/u);
         });
         await t.test(
           'FREIGHT-COST-1: a later cost of the goods taken counts on the record they were taken for',
@@ -576,7 +588,7 @@ test(
         'the panel did not count the part as not included',
       );
       assert.match(
-        renderRecordProfitability(pl as never),
+        drawn(pl),
         /1 part line taken from stock for this record has no cost here/u,
       );
       // COST-OBJECT-SOURCES-2 (review L1): a put back is not a part taken,
@@ -588,7 +600,7 @@ test(
         [[], 0, 0],
         'a put back counted as a part taken',
       );
-      assert.equal(renderRecordProfitability(back as never), '');
+      assert.doesNotMatch(drawn(back), /costing:source\.posted"/u);
     });
   },
 );
@@ -754,10 +766,9 @@ test(
               ],
               'parts and other cost did not partition the record’s cost',
             );
-            assert.match(
-              renderRecordProfitability(pl as never),
-              /<td>CAD<\/td><td>0\.00<\/td><td>15\.00<\/td><td>7\.00<\/td><td>22\.00<\/td><td>-22\.00<\/td>/u,
-            );
+            assert.deepEqual(knownRows(drawn(pl), POSTED), [
+              ['CAD', '0.00', '15.00', '7.00', '22.00', '-22.00'],
+            ]);
           },
         );
       },

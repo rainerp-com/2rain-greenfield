@@ -135,6 +135,13 @@ export interface EngineSourceDeclaration {
    */
   readonly narrowedBy?: readonly EngineColumnRef[];
   /**
+   * The engine itself decides, with rights `rests` cannot say (a cost read, a
+   * bill's own permission), what of its rows this person is told, and says that
+   * something is not shown. A reader that cannot ask the engine as this person
+   * offers no such source.
+   */
+  readonly judged?: true;
+  /**
    * The parts its rows come from, each with rights of its own. A part the
    * person may not read is left out whole, and only that something is left out
    * is said, never what. With one part that is withheld the source is refused.

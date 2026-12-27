@@ -23,6 +23,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { knownText } from '../helpers/record-part-pages.js';
 import { escapeIdentifier } from 'pg';
 
 import {
@@ -223,15 +224,13 @@ test(
           /** The margin panel's part about invoices, as words. */
           const invoiced = async (recordId: string) => {
             const html = await page(JOB, recordId);
-            const part =
-              /<div data-record-invoiced="[a-z]+">([\s\S]*?)<\/div>/u.exec(
-                html,
-              );
+            const part = knownText(
+              html,
+              'northstar.costing:source.invoiced',
+              'northstar.costing:source.invoices',
+            );
             assert.ok(part, 'the margin panel says nothing about invoices');
-            return part[1]!
-              .replace(/<[^>]+>/gu, ' ')
-              .replace(/\s+/gu, ' ')
-              .trim();
+            return part;
           };
           const issue = async (invoice: string, total: string) => {
             const { rows } = await pool.query<{ day: string }>(

@@ -9,7 +9,9 @@ import { randomUUID } from 'node:crypto';
 import { escapeIdentifier, type Pool } from 'pg';
 
 import type { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { billedSharesPanel } from '../../apps/web/src/surface-runtime.js';
+import { billedSharesTold } from '../../apps/web/src/bill-stage-words.js';
+import { sharesAnswer } from '../../apps/web/src/record-part-answers.js';
+import { drawnByDefault } from './record-part-pages.js';
 import { billButtonsOf } from '../../packages/runtime/src/bill-stages.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -242,14 +244,17 @@ export async function sharesWorld(
   /** The record page's own panel, for whoever is signed in. */
   const page = async (id: string) =>
     visibleText(
-      await runtime.entry.run(asManager, (view) =>
-        billedSharesPanel(
-          view,
-          runtime.unbilledLines,
-          { entityId: PROJECT, recordId: id },
-          COMPANY,
-        ),
-      ),
+      await runtime.entry.run(asManager, async (view) => {
+        const answer = sharesAnswer(
+          await billedSharesTold(
+            view,
+            runtime.unbilledLines,
+            { entityId: PROJECT, recordId: id },
+            COMPANY,
+          ),
+        );
+        return answer ? drawnByDefault([answer]) : '';
+      }),
     );
 
   return {

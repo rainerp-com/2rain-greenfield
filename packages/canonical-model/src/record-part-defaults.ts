@@ -12,30 +12,50 @@ import type { ArrangedParts, RecordPartEntry } from './record-parts.js';
 export interface DefaultPart {
   readonly title: string;
   /** Where on the page, among what stands there that is no part yet. */
-  readonly stands: 'early' | 'middle' | 'end';
+  readonly stands: 'top' | 'early' | 'middle' | 'costs' | 'end' | 'afterTables';
   readonly entries: readonly RecordPartEntry[];
 }
-const part = (
-  stands: DefaultPart['stands'],
-  title: string,
+type Said = readonly [
+  /** `<engine>/<source>` */
   source: string,
   show: RecordPartEntry['show'],
   columns: readonly string[],
+  heading?: string,
+];
+const entry = ([source, show, columns, heading]: Said): RecordPartEntry => ({
+  source: `northstar.${source.replace('/', ':source.')}`,
+  show,
+  ...(heading && { heading }),
+  columns: columns.map((column) => ({
+    columnId: `northstar.${source.split('/')[0]!}:column.${column}`,
+  })),
+});
+const part = (
+  stands: DefaultPart['stands'],
+  title: string,
+  ...entries: readonly (Said | Said[0] | Said[1] | Said[2])[]
 ): DefaultPart => ({
   title,
   stands,
-  entries: [
-    {
-      source: `northstar.${source.replace('/', ':source.')}`,
-      show,
-      columns: columns.map((column) => ({
-        columnId: `northstar.${source.split('/')[0]!}:column.${column}`,
-      })),
-    },
-  ],
+  entries: (typeof entries[0] === 'string'
+    ? [entries as unknown as Said]
+    : (entries as readonly Said[])
+  ).map(entry),
 });
 
 export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
+  part('top', 'Billed so far', 'billing/billed_shares', 'sentence', [
+    'line',
+    'said',
+  ]),
+  part('top', 'Charge so far', 'billing/charge_so_far', 'figures', [
+    'billed',
+    'unbilled',
+    'total',
+  ]),
+  part('top', 'Billed too much so far', 'billing/over_billed', 'sentence', [
+    'said',
+  ]),
   part('early', 'Due', 'due/due', 'table', [
     'due',
     'record',
@@ -72,6 +92,93 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'held',
     'said',
   ]),
+  part(
+    'costs',
+    'Profit and loss',
+    [
+      'costing/posted_by_month',
+      'table',
+      ['month', 'currency', 'income', 'expense'],
+    ],
+    [
+      'costing/posted',
+      'table',
+      ['currency', 'revenue', 'parts', 'other_cost', 'cost', 'margin'],
+    ],
+    [
+      'costing/by_account',
+      'table',
+      ['type', 'group', 'account', 'currency', 'amount'],
+    ],
+    [
+      'costing/postings',
+      'table',
+      ['entry', 'origin', 'day', 'account', 'currency', 'debit', 'credit'],
+    ],
+    ['costing/finished_goods', 'sentence', ['said']],
+    [
+      'costing/planned_and_actual',
+      'table',
+      [
+        'what',
+        'planned_quantity',
+        'planned_cost',
+        'used',
+        'cost_so_far',
+        'difference',
+      ],
+      'Planned and actual cost',
+    ],
+    ['costing/parts_by_month', 'table', ['month', 'currency', 'cost']],
+    ['costing/parts_by_name', 'table', ['name', 'currency', 'cost']],
+    [
+      'costing/ordered',
+      'table',
+      ['currency', 'posted_cost', 'ordered', 'together'],
+    ],
+    ['costing/ordered_lines', 'sentence', ['said']],
+    [
+      'costing/invoiced',
+      'table',
+      ['currency', 'invoiced', 'draft', 'posted_cost'],
+    ],
+    ['costing/invoices', 'sentence', ['invoice', 'said']],
+    ['costing/labour', 'table', ['currency', 'amount']],
+    [
+      'costing/result',
+      'table',
+      [
+        'currency',
+        'billed',
+        'posted_cost',
+        'parts',
+        'labour',
+        'all_cost',
+        'margin',
+      ],
+    ],
+    [
+      'costing/with_linked_records',
+      'table',
+      ['from', 'currency', 'invoiced', 'posted_cost', 'left'],
+      'With linked records',
+    ],
+  ),
+  part(
+    'afterTables',
+    'Time',
+    [
+      'time/entries',
+      'table',
+      ['who', 'day', 'from', 'to', 'hours', 'status', 'marks', 'note'],
+    ],
+    [
+      'time/corrected',
+      'table',
+      ['who', 'what', 'time', 'by', 'when', 'reason'],
+      'Time that was put right',
+    ],
+  ),
   part('end', 'Changes', 'history/changes', 'table', [
     'when',
     'who',

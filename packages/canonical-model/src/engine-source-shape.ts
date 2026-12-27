@@ -17,12 +17,24 @@ export interface ToldColumn {
 }
 export const toldColumns = (
   namespace: string,
-  columns: readonly (readonly [local: string, label: string])[],
+  /** `money`: an amount in the currency that stands in the column `currency`. */
+  columns: readonly (readonly [local: string, label: string, kind?: 'money'])[],
 ): readonly ToldColumn[] =>
-  columns.map(([local, label]) => ({
+  columns.map(([local, label, kind]) => ({
     columnId: `${namespace}:column.${local}`,
     label,
+    ...(kind && {
+      value: {
+        kind,
+        currency: { columnId: `${namespace}:column.currency` },
+      },
+    }),
   }));
+/** The column of a currency an amount goes with, for an answer about one. */
+export const currencyOf = ({ value }: ToldColumn): { currency?: string } =>
+  value?.kind === 'money' && typeof value.currency === 'object'
+    ? { currency: value.currency.columnId }
+    : {};
 
 export function sourceOfOneRecord(
   revision: unknown,
@@ -65,6 +77,7 @@ export function sourceOfOneRecord(
         ),
       ],
       narrowedBy: [{ columnId: of }],
+      judged: true,
       parts: [
         {
           partId: source.sourceId.replace(':source.', ':part.'),

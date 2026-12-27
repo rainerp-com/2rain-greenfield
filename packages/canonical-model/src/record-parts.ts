@@ -35,7 +35,7 @@ export const RecordPartEntrySchema = z.strictObject({
 export const RecordPartSchema = z.strictObject({
   id: z.string().regex(PART_ID),
   label: z.strictObject({ schemaVersion: z.literal('v6'), text: words }),
-  entries: z.array(RecordPartEntrySchema).min(1).max(12),
+  entries: z.array(RecordPartEntrySchema).min(1).max(24),
   /** Only while the record is in one of these stages; always when absent. */
   stages: z.array(id).min(1).max(64).optional(),
 });
@@ -82,7 +82,11 @@ export interface PartWay {
       }
     /** The form of a type, new or of a saved record. */
     | { readonly form: string; readonly recordId?: string }
-    | 'thisPage';
+    | 'thisPage'
+    /** A page of the app that is no page of a type, by its own address. */
+    | { readonly address: Readonly<Record<string, string>> };
+  /** What the way is about, for who hears the page instead of seeing it. */
+  readonly about?: string;
   readonly with?: Readonly<Record<string, string>>;
 }
 export interface RecordPartAnswer {
@@ -91,6 +95,9 @@ export interface RecordPartAnswer {
   readonly columns: readonly {
     readonly columnId: string;
     readonly label: string;
+    /** Of an amount: the column of its currency. Where that one is not shown,
+     * the amount says its currency itself. */
+    readonly currency?: string;
   }[];
   readonly rows: readonly {
     readonly rowId: string;
@@ -98,6 +105,7 @@ export interface RecordPartAnswer {
     readonly cells: Readonly<Record<string, PartCell>>;
     /** Said with the row whatever columns are shown. */
     readonly say?: readonly string[];
+    readonly ways?: readonly PartWay[];
   }[];
   /** What the rows are, for a table. */
   readonly caption?: string;

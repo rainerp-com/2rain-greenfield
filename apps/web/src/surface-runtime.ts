@@ -1,4 +1,15 @@
 import {
+  CHARGE_SOURCE,
+  OVER_BILLED_SOURCE,
+  SHARES_SOURCE,
+} from '../../../packages/canonical-model/src/charge-source.js';
+import { COST_SOURCES } from '../../../packages/canonical-model/src/cost-object-source.js';
+import {
+  CORRECTED_SOURCE,
+  TIME_SOURCE,
+} from '../../../packages/canonical-model/src/time-entries-source.js';
+import { costAnswers } from './record-cost-answers.js';
+import {
   partShows,
   sourcesOf,
   type RecordPartAnswer,
@@ -18,6 +29,9 @@ import {
 } from '../../../packages/canonical-model/src/ordered-for-source.js';
 import {
   changesAnswer,
+  chargeAnswers,
+  sharesAnswer,
+  timeAnswers,
   custodyAnswers,
   dueAnswer,
   heldInPartAnswer,
@@ -221,7 +235,6 @@ import {
   type FirstPagePart,
 } from '../../../packages/canonical-model/src/first-page.js';
 import { declaresStepDeadlines } from '../../../packages/canonical-model/src/step-deadline.js';
-import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
   chooseItems,
@@ -800,7 +813,6 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   centsAmount,
-  dueNote,
   type ChargesSoFar,
   type DatesPrice,
   type DatesPriceRequest,
@@ -816,6 +828,8 @@ import {
   renderSharedNames,
   FORM_EMPTY_INTENT_PREFIX,
   arrangedParts,
+  relationLabel,
+  renderDefaultParts,
   entityLabel,
   recordWorkspaceOwners,
   fieldLabel,
@@ -2021,6 +2035,11 @@ interface PartsAsked {
   readonly scope: string | null;
   /** That company, else the one a person works in. */
   readonly company: string | null;
+  /** The companies chosen, and the one a figure of one company is of. */
+  readonly selected: readonly string[];
+  readonly working: string | null;
+  readonly composition: CompositionData | undefined;
+  readonly surfaces: readonly CompiledSurfaceDefinition[];
   readonly url: URL;
 }
 /**
@@ -2035,8 +2054,142 @@ const PART_READS: readonly {
   read(
     gateways: SurfaceRuntimeGateways,
     asked: PartsAsked,
+    /** Whether one of these stands on the page: an engine with several reads
+     * leaves out the ones nobody looks at. */
+    wants: (...sources: readonly string[]) => boolean,
   ): Promise<readonly RecordPartAnswer[]>;
 }[] = [
+  {
+    sources: [SHARES_SOURCE],
+    everyPage: true,
+    read: async (gateways, { view, page, selected }) => {
+      const answer =
+        selected.length === 1 && !page.archived
+          ? sharesAnswer(
+              await billedSharesTold(
+                view,
+                gateways.unbilledLines,
+                page,
+                selected[0]!,
+              ),
+            )
+          : null;
+      return answer ? [answer] : [];
+    },
+  },
+  {
+    sources: [CHARGE_SOURCE, OVER_BILLED_SOURCE],
+    everyPage: true,
+    read: async (gateways, { view, page, selected, working, surfaces }) => {
+      // One company's figure: with several chosen there is none.
+      const gateway =
+        selected.length <= 1 && !page.archived
+          ? gateways.chargesSoFar
+          : undefined;
+      const quoteQueryId = gateway?.quoteFor(view, page.entityId);
+      if (!gateway || !quoteQueryId || !working) return [];
+      // A figure that cannot be read never takes the record page down.
+      const read = await gateway
+        .read(view, {
+          quoteQueryId,
+          records: [{ recordId: page.recordId, revision: page.revision }],
+          company: working,
+        })
+        .catch(() => null);
+      const charge =
+        read?.status === 'read' ? read.cells[page.recordId] : undefined;
+      const zone =
+        charge?.status === 'charge'
+          ? ((await gateways.pressTold?.zoneOf(view, working)) ?? null)
+          : null;
+      return chargeAnswers(read, page.recordId, {
+        asOf: (instant) => companyMomentWords(instant, zone),
+        credits:
+          charge?.status === 'charge'
+            ? (
+                await openCreditDrafts(
+                  view,
+                  surfaces,
+                  gateways,
+                  charge.creditDrafts,
+                  working,
+                )
+              ).map((record) => ({
+                label: 'Open the drafted credit',
+                opens: { record },
+              }))
+            : [],
+      });
+    },
+  },
+  {
+    // COST-MANY-1: a page of fields alone has the same margin.
+    sources: Object.values(COST_SOURCES).map(({ sourceId }) => sourceId),
+    everyPage: true,
+    read: async (gateways, asked, wants) => {
+      const { view, page, scope, surfaces } = asked;
+      if (!page.costObjectProfitAndLoss) return [];
+      const {
+        invoiced: billed,
+        invoices,
+        posted,
+        margin,
+        linked,
+        ordered: open,
+        orderedLines,
+      } = COST_SOURCES;
+      // Whether anything bills it decides which margin the page has, so every
+      // figure that depends on it asks.
+      const invoiced =
+        scope &&
+        wants(
+          ...[billed, invoices, posted, margin, linked].map(
+            ({ sourceId }) => sourceId,
+          ),
+        )
+          ? await gateways
+              .recordInvoiced?.(view, scope, page)
+              .catch(() => ({ status: 'withheld' }) as const)
+          : undefined;
+      const ordered =
+        scope && wants(open.sourceId, orderedLines.sourceId)
+          ? await gateways
+              .recordOrdered?.(view, scope, page)
+              .catch(() => ({ status: 'withheld' }) as const)
+          : undefined;
+      const linkedFigures =
+        scope && wants(linked.sourceId)
+          ? await gateways.linkedFigures?.(view, scope, page)
+          : undefined;
+      const pageOf = (entityId: string) =>
+        surfaces.find(
+          (surface) =>
+            surface.lifecycle === 'active' &&
+            surface.surfaceRole === 'record' &&
+            surfaceSourceEntityId(view, surface) === entityId,
+        );
+      return costAnswers({
+        record: page,
+        invoiced: invoiced ?? undefined,
+        ordered: ordered ?? undefined,
+        linkedFigures,
+        clocked: asked.composition?.clocked,
+        typeLabel: (entityId) => {
+          const found = pageOf(entityId);
+          return found && entityLabel(found);
+        },
+        linkLabel: (relationId) => relationLabel({ surfaces }, relationId),
+        ownLabel: entityLabel(asked.surface),
+      });
+    },
+  },
+  {
+    sources: [TIME_SOURCE, CORRECTED_SOURCE],
+    read: async (_gateways, { composition }) =>
+      composition?.timeEntries
+        ? timeAnswers(composition.timeEntries.rows, composition.timeEntries)
+        : [],
+  },
   {
     sources: [DUE_SOURCE],
     everyPage: true,
@@ -2142,37 +2295,16 @@ async function readKnownParts(
     (arranged.parts ?? []).filter((part) => partShows(part, asked.page.values)),
   );
   const standing = sourcesOf(defaultPartsFor(arranged));
+  const wants = (...sources: readonly string[]) =>
+    sources.some((source) => placed.has(source) || standing.has(source));
   const answers = await Promise.all(
     PART_READS.filter(({ sources, everyPage }) =>
-      sources.some(
-        (source) =>
-          placed.has(source) ||
-          (standing.has(source) && (asked.composed || everyPage)),
-      ),
-    ).map(({ read }) => read(gateways, asked)),
+      asked.composed || everyPage
+        ? wants(...sources)
+        : sources.some((source) => placed.has(source)),
+    ).map(({ read }) => read(gateways, asked, wants)),
   );
   return answers.flat();
-}
-
-async function besideMargin(
-  gateways: SurfaceRuntimeGateways,
-  view: RuntimeViewContract.RequestRuntimeView,
-  company: string,
-  page: SemanticRecordDto,
-) {
-  if (!page.costObjectProfitAndLoss) return {};
-  const invoiced = await gateways
-    .recordInvoiced?.(view, company, page)
-    .catch(() => ({ status: 'withheld' }) as const);
-  const ordered = await gateways
-    .recordOrdered?.(view, company, page)
-    .catch(() => ({ status: 'withheld' }) as const);
-  const linkedFigures = await gateways.linkedFigures?.(view, company, page);
-  return {
-    ...(invoiced && { invoiced }),
-    ...(ordered && { ordered }),
-    ...(linkedFigures?.types.length && { linkedFigures }),
-  };
 }
 
 /** PART-FOR-JOB-1: offered only to somebody who may make such an order and its
@@ -2298,7 +2430,29 @@ async function documentEditorPage(
       scope,
       gateways,
     );
-    childTables = renderCompositionChildren(data, related, view);
+    childTables = renderCompositionChildren(
+      data,
+      related,
+      view,
+      'all',
+      renderDefaultParts(
+        {
+          data: {
+            status: 'READY',
+            records: [page.record],
+            composition: data,
+            known: data.timeEntries
+              ? timeAnswers(data.timeEntries.rows, data.timeEntries)
+              : [],
+          },
+          slot: recordSurface.slots[0]!,
+          surface: recordSurface,
+          surfaces,
+          view,
+        },
+        'afterTables',
+      ),
+    );
   } else {
     childTables = children
       .map(
@@ -3834,8 +3988,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [margin, accountsAsked, raisedFrom] = await Promise.all([
-            besideMargin(gateways, view, compositionScope, page),
+          const [accountsAsked, raisedFrom] = await Promise.all([
             gateways.operationGateway
               .lineAccountsToChoose(view, page, compositionScope)
               .catch(() => null),
@@ -3851,7 +4004,6 @@ async function renderSurfaceRuntimeWithDataInContext(
           );
           data = {
             ...data,
-            ...margin,
             ...(dueBooked.length && { dueBooked }),
             ...(accountsAsked && { accountsAsked }),
             ...(raisedFrom?.records.length && { raisedFrom }),
@@ -3919,24 +4071,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             printed.complete ? 200 : 422,
           );
         }
-      } else if (
-        // COST-MANY-1: a plain page (a type with fields only) has the same
-        // margin panel, so it says the same beside it.
-        data.status === 'READY' &&
-        data.records[0] &&
-        compositionScope &&
-        selection.selected.surfaceRole === 'record' &&
-        !url.searchParams.has('print')
-      )
-        data = {
-          ...data,
-          ...(await besideMargin(
-            gateways,
-            view,
-            compositionScope,
-            data.records[0],
-          )),
-        };
+      }
       // IMPORT-FILE-1: which file this record came from, where its type's list
       // takes one.
       if (
@@ -3973,11 +4108,19 @@ async function renderSurfaceRuntimeWithDataInContext(
           surface: selection.selected,
           page: data.records[0],
           composed: selection.selected.composition !== undefined,
+          composition: data.composition,
+          surfaces: selection.surfaces,
           scope: compositionScope,
           company:
             compositionScope ??
             legalEntitySelection[0] ??
             entry?.selected ??
+            null,
+          selected: legalEntitySelection,
+          working:
+            legalEntitySelection[0] ??
+            entry?.selected ??
+            workspaceContext?.selectedRecordId ??
             null,
           url,
         });
@@ -4035,12 +4178,6 @@ async function renderSurfaceRuntimeWithDataInContext(
                     selection.surfaces,
                     url.searchParams.get('openBalances'),
                   )) +
-                  (await billedSharesPanel(
-                    view,
-                    gateways.unbilledLines,
-                    data.records[0],
-                    company,
-                  )) +
                   (await heldMoneyDetails(
                     view,
                     gateways,
@@ -4049,17 +4186,6 @@ async function renderSurfaceRuntimeWithDataInContext(
                     binding,
                     selection.surfaces,
                   ))
-                : '',
-            // One company's figure: with several chosen there is none.
-            chargeSoFar:
-              legalEntitySelection.length <= 1
-                ? await chargeSoFarPanel(
-                    view,
-                    selection.surfaces,
-                    gateways,
-                    data.records[0],
-                    company,
-                  )
                 : '',
             documentSent:
               legalEntitySelection.length === 1
@@ -11286,7 +11412,7 @@ async function checkRoute(
 
 /** BATCH-268: a link to each drafted credit the words beside it name, for who
  * may read it; nobody else learns that there is one to open. */
-async function creditDraftLinks(
+async function openCreditDrafts(
   view: RuntimeViewContract.RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
   gateways: SurfaceRuntimeGateways,
@@ -11294,31 +11420,41 @@ async function creditDraftLinks(
     | readonly { readonly entityId: string; readonly recordId: string }[]
     | undefined,
   company: string,
-): Promise<string> {
-  const links: string[] = [];
-  for (const { entityId, recordId } of drafts ?? []) {
-    const surface = surfaces.find(
-      (s) =>
-        s.surfaceRole === 'record' &&
-        s.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, s) === entityId,
-    );
+) {
+  const open = [];
+  for (const draft of drafts ?? [])
     if (
-      surface &&
-      (await readShownRecord(
+      await readShownRecord(
         view,
         surfaces,
         gateways,
-        entityId,
-        recordId,
+        draft.entityId,
+        draft.recordId,
         company,
-      ))
+      )
     )
-      links.push(
-        ` <a href="${escapeHtml(surfaceHref(surface, recordId, false, { view, legalEntitySelection: [company] }))}">Open the drafted credit</a>`,
+      open.push(draft);
+  return open;
+}
+async function creditDraftLinks(
+  ...asked: Parameters<typeof openCreditDrafts>
+): Promise<string> {
+  const [view, surfaces, , , company] = asked;
+  return (await openCreditDrafts(...asked))
+    .flatMap(({ entityId, recordId }) => {
+      const surface = surfaces.find(
+        (s) =>
+          s.surfaceRole === 'record' &&
+          s.lifecycle === 'active' &&
+          surfaceSourceEntityId(view, s) === entityId,
       );
-  }
-  return links.join('');
+      return surface
+        ? [
+            ` <a href="${escapeHtml(surfaceHref(surface, recordId, false, { view, legalEntitySelection: [company] }))}">Open the drafted credit</a>`,
+          ]
+        : [];
+    })
+    .join('');
 }
 
 async function readyToCheck(
@@ -11951,61 +12087,6 @@ async function prepareWhatIsDue(
   return again(outcomes, {
     words: preparedWords(prepared, outcomes.length),
   });
-}
-
-/** RUNNING-CHARGE-2: the same figure on the record's own page. */
-async function chargeSoFarPanel(
-  view: RuntimeViewContract.RequestRuntimeView,
-  surfaces: readonly CompiledSurfaceDefinition[],
-  gateways: SurfaceRuntimeGateways,
-  record: SemanticRecordDto,
-  company: string,
-): Promise<string> {
-  const gateway = gateways.chargesSoFar;
-  const quoteQueryId = gateway?.quoteFor(view, record.entityId);
-  if (!gateway || !quoteQueryId) return '';
-  // A figure that cannot be read never takes the record page down with it.
-  const read = await gateway
-    .read(view, {
-      quoteQueryId,
-      records: [{ recordId: record.recordId, revision: record.revision }],
-      company,
-    })
-    .catch(() => null);
-  if (!read)
-    return '<section class="panel" aria-label="Charge so far"><h2>Charge so far</h2><p>The charge so far cannot be shown now. Try again.</p></section>';
-  if (read.status === 'withheld' && read.overBilled?.length)
-    return `<section class="panel" aria-label="Billed too much so far"><h2>Billed too much so far</h2><p>${escapeHtml(OVER_BILLED_UNSEEN)}</p></section>`;
-  const charge =
-    read.status === 'read' ? read.cells[record.recordId] : undefined;
-  if (!charge) return '';
-  const links =
-    charge.status === 'charge'
-      ? await creditDraftLinks(
-          view,
-          surfaces,
-          gateways,
-          charge.creditDrafts,
-          company,
-        )
-      : '';
-  const drafted = links && `<p>${links.trim()}</p>`;
-  const body =
-    charge.status === 'refused'
-      ? `<p>No figure can be shown. ${escapeHtml(charge.reason)}</p>`
-      : `<table><tbody><tr><th scope="row">Already on an invoice, drafts included</th><td>${escapeHtml(`${charge.currency} ${charge.billed}`)}</td></tr><tr><th scope="row">Not yet billed</th><td>${escapeHtml(`${charge.currency} ${charge.unbilled}`)}</td></tr><tr><th scope="row">Charge so far</th><td><strong>${escapeHtml(`${charge.currency} ${charge.total}`)}</strong></td></tr></tbody></table>` +
-        [...(charge.overBilled ?? []), ...(charge.byHand ?? [])]
-          .map(
-            (words) =>
-              `<p role="note"><strong>${escapeHtml(words)}</strong></p>`,
-          )
-          .join('') +
-        drafted +
-        (charge.reasons?.length
-          ? `<p>How the part not yet billed is worked out:</p><ul>${charge.reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>`
-          : '') +
-        `<p class="muted">As of ${escapeHtml(companyMomentWords(charge.asOf, (await gateways.pressTold?.zoneOf(view, company)) ?? null))}. Before tax. Generate charges drafts the part not yet billed, one billing period at a time.${escapeHtml(dueNote(charge).replace(/^(?=.)/u, ' '))}</p>`;
-  return `<section class="panel" aria-label="Charge so far"><h2>Charge so far</h2>${body}</section>`;
 }
 
 /**
@@ -15864,7 +15945,7 @@ function renderSelectedSurface(
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + renderDefaultParts({ data, legalEntitySelection, slot: selected.slots[index], surface: selected, surfaces, view }, 'top') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -26031,30 +26112,6 @@ function guideChanges(document: GuideDocument): string {
     body,
   );
 }
-
-/** EVERY-LINKED-1: what the bills of a record's lines charge so far. */
-export const billedSharesPanel = async (
-  ...asked: Parameters<typeof billedSharesTold>
-): Promise<string> =>
-  (await billedSharesTold(...asked))
-    .map((lines) => {
-      const body = !lines
-        ? '<p>Not shown to you.</p>'
-        : lines.length
-          ? `<ul>${lines
-              .map(
-                (line) =>
-                  `<li><strong>${escapeHtml(line.name)}</strong> ${billedSoFar(
-                    line,
-                  )
-                    .map((one) => `<p>${escapeHtml(one)}</p>`)
-                    .join('')}</li>`,
-              )
-              .join('')}</ul>`
-          : '<p>There is no line yet.</p>';
-      return `<section class="panel" aria-label="Billed so far"><h2>Billed so far</h2>${body}</section>`;
-    })
-    .join('');
 
 function guidePlaces(document: GuideDocument): string {
   if (!document.places.length)
