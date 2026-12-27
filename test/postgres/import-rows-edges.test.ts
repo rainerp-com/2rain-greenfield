@@ -9,11 +9,17 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { hidden, said, withShop } from '../helpers/file-import-world.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import {
+  CLERK,
   field,
   harbour,
+  haul,
+  HAUL,
   LIST,
+  locker,
+  LOCKER,
   MOORING,
   rowsOf,
 } from '../helpers/mooring-rows.js';
@@ -21,7 +27,7 @@ import {
 test('a row that replaces: once, by right, in one company, as it was read', async (t) => {
   await withShop(async (w) => {
     const second = await w.secondCompany();
-    const { paste, keep, rows, sum } = rowsOf(w);
+    const { paste, keep, rows, sum, pageOf } = rowsOf(w);
     const may = (html: string) => hidden(html, 'confirmToken') !== undefined;
     const add = (berth: string, month: string, fee: string) =>
       w.f.invoke(
@@ -106,5 +112,198 @@ test('a row that replaces: once, by right, in one company, as it was read', asyn
       assert.equal(await sum(), before + 7);
       assert.equal((await w.live(MOORING)).length > 0, true);
     });
+
+    await t.test(
+      'a row whose record got another name is not made twice',
+      async () => {
+        const list = 'C-1\t2027-01\t700.00\nC-2\t2027-01\t30.00';
+        const before = await sum();
+        const first = await keep((await paste(list)).html);
+        assert.match(said(first.html), /Added 2 records/u, said(first.html));
+        const column = physicalNameFor('column', field('berth'));
+        const made = (await w.live(MOORING)).find(
+          (row) => row[column] === 'C-1',
+        )!;
+        const recordId = String(made.id);
+        const edited = await w.f.invoke(
+          `${LIST}_update`,
+          {
+            recordId,
+            expectedRevision: Number(made.revision),
+            patch: { [field('berth')]: 'C-1 North' },
+          },
+          randomUUID(),
+          'manager',
+        );
+        assert.equal(edited.outcome, 'succeeded', JSON.stringify(edited));
+        const again = await paste(list);
+        const words = said(again.html);
+        if (may(again.html)) await keep(again.html);
+        assert.equal(await sum(), before + 730, 'the same row came in twice');
+        assert.match(
+          words,
+          /This row was brought in before\. Its record is there as “.*”, and somebody changed its Place and Month since/u,
+        );
+        assert.match(words, /not added again 1 \(rows 3\)/u, words);
+      },
+    );
+
+    const count = async () => (await w.live(HAUL)).length;
+    const HAULS = 'Hauls with their fees';
+    const FEES = `total:${haul('fee')}`;
+    const CODE = { [`currency:${haul('fee')}`]: 'CAD' };
+
+    await t.test('each row makes its record and moves it on', async () => {
+      const stage = async () =>
+        (
+          await w.f.pool.query<{ s: string }>(
+            `SELECT DISTINCT to_state AS s FROM platform.record_creation_occurrences WHERE kind='transitioned' AND record_type=$1`,
+            [HAUL],
+          )
+        ).rows.map(({ s }) => s.split('_').at(-1));
+      // Without what makes two rows the same, a row goes by its own content.
+      const plain = await pageOf('custom_haul', 'Hauls of the week');
+      const list = 'Name,Fee\nSlow boat,\nOld tug,';
+      const read = await plain.upload(list);
+      const checked = await plain.post({
+        importAction: 'check',
+        artifact: Buffer.from(list).toString('base64'),
+        fileName: 'rows.csv',
+        'column-1': haul('name'),
+        'column-2': 'ignore',
+      });
+      assert.equal(read.status, 200, said(read.html));
+      assert.match(
+        said(checked.html),
+        /Ready to add 2 records/u,
+        said(checked.html),
+      );
+      assert.equal(await count(), 0, 'a check saved rows');
+      const done = await plain.keep(checked.html);
+      assert.match(said(done.html), /Added 2 records/u, said(done.html));
+      assert.deepEqual(await stage(), ['released']);
+      const twice = await plain.keep(checked.html);
+      assert.match(said(twice.html), /Already added/u, said(twice.html));
+      assert.equal(await count(), 2);
+    });
+
+    await t.test('a real file, with its currency and its total', async () => {
+      const page = await pageOf('custom_haul', HAULS);
+      const list = 'Name,Fee\nNew tug,1200.00\nBarge,300.00';
+      const wrong = await page.upload(list, { ...CODE, [FEES]: '1,600.00' });
+      assert.equal(wrong.status, 200, said(wrong.html));
+      assert.match(said(wrong.html), /100\.00 CAD is missing/u);
+      const good = await page.upload(list, { ...CODE, [FEES]: '1,500.00' });
+      assert.match(
+        said(good.html),
+        /The rows add up to 1,500\.00 CAD/u,
+        said(good.html),
+      );
+      const done = await page.keep(good.html);
+      assert.match(said(done.html), /Added 2 records/u, said(done.html));
+      assert.equal(await count(), 4);
+      const again = await page.upload(list, { ...CODE, [FEES]: '1,500.00' });
+      assert.match(said(again.html), /Nothing to add/u, said(again.html));
+      // What the page does not ask is no part of its form.
+      const body = new FormData();
+      body.append('importAction', 'upload');
+      body.append('artifact', new File([list], 'rows.csv'));
+      body.append('confirmToken', '0'.repeat(64));
+      const odd = await fetch(w.f.app.baseUrl + w.importPath('custom_haul'), {
+        method: 'POST',
+        headers: {
+          cookie: 'northstar-demo-actor=manager',
+          'sec-fetch-site': 'same-origin',
+        },
+        body,
+      });
+      assert.equal(odd.status, 400);
+    });
+
+    await t.test('a typed total without its column saves nothing', async () => {
+      const page = await pageOf('custom_haul', HAULS);
+      const before = await count();
+      const list = 'Name,Amout\nFerry,24000.00\nPilot,1.00';
+      const read = await page.upload(list, { ...CODE, [FEES]: '24,000.00' });
+      const checked = await page.post({
+        importAction: 'check',
+        artifact: Buffer.from(list).toString('base64'),
+        fileName: 'rows.csv',
+        'column-1': haul('name'),
+        'column-2': 'ignore',
+        [FEES]: '24,000.00',
+      });
+      for (const { html } of [read, checked]) {
+        if (may(html)) await page.keep(html);
+        assert.equal(await count(), before, 'saved without its total');
+      }
+      assert.match(
+        said(checked.html),
+        /You typed the total of “Fee”, and no column goes to it/u,
+        said(checked.html),
+      );
+    });
+
+    await t.test(
+      'taking a list back shows no value the role does not see',
+      async () => {
+        const page = await pageOf('custom_locker', 'Import from a file');
+        const bring = async (key: string, fee: string) => {
+          const list = `Name,Key,Fee\nLocker 1,${key},${fee}`;
+          const checked = await page.post({
+            importAction: 'check',
+            artifact: Buffer.from(list).toString('base64'),
+            fileName: 'lockers.csv',
+            'column-1': locker('name'),
+            'column-2': locker('key'),
+            'column-3': locker('fee'),
+            'currency-3': 'CAD',
+          });
+          const done = await page.keep(checked.html);
+          assert.equal(done.status, 200, said(done.html));
+          return done.html;
+        };
+        await bring('K-1', '2000.00');
+        const changed = await bring('K-2', '2100.00');
+        assert.match(said(changed), /Changed 1 record/u, said(changed));
+        const importId = /name="importId" value="([^"]+)"/u.exec(changed)![1]!;
+        const buyer = await rolesOf(
+          w.f.pool,
+          w.f.app.runtime.identity,
+          w.principals.buyer,
+        );
+        await buyer({ company: null, without: [] });
+        const back = async (actor?: 'buyer') =>
+          said(
+            (
+              await w.post(
+                'custom_locker',
+                { importAction: 'takeBack', importId },
+                actor,
+              )
+            ).html,
+          );
+        assert.match(
+          await back(),
+          /Before that stood on it: Key: K-1; Fee: 2,000\.00\. It is/u,
+        );
+        await w.f.pool.query(
+          `UPDATE platform.current_policy_roles r
+              SET role_key='staff-business:'||$2||':'||r.role_id::text
+             FROM platform.current_policy_memberships m
+            WHERE (m.tenant_id,m.environment_id,m.role_id)=(r.tenant_id,r.environment_id,r.role_id)
+              AND m.principal_id=$1 AND m.revoked_at IS NULL`,
+          [w.principals.buyer, CLERK],
+        );
+        const clerk = await back('buyer');
+        assert.doesNotMatch(clerk, /2,000|Fee/u, 'a hidden value was told');
+        assert.match(
+          clerk,
+          /Before that stood on it: Key: K-1; something you may not see\. It is/u,
+          clerk,
+        );
+        assert.equal((await w.live(LOCKER)).length, 1);
+      },
+    );
   }, harbour());
 });
