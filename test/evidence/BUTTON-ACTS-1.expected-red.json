@@ -45,7 +45,7 @@
         {
           "file": "test/unit/step-buttons.test.ts",
           "name": "an act in parts that ends early says what the parts before did, whatever ended it",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "The expression evaluated to a falsy value"
         },
         {
           "file": "test/unit/step-buttons.test.ts",
