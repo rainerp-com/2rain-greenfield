@@ -12613,7 +12613,12 @@ export function renderEmailReview(input: {
   readonly grant: string;
 }): string {
   const { draft, said } = input;
-  const { to, toFieldId, reminder, owed, ...rest } = said;
+  const { to, toFieldId, reminder, owed, ...others } = said;
+  // ROLE-SEND-1: '' says that the role sees the address.
+  const rest =
+    'customerRevision' in others
+      ? { ...others, customerRevision: others.customerRevision ?? '' }
+      : others;
   const which = input.statement ? { statement: input.statement } : {};
   return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to ?? ADDRESS_NOT_SHOWN)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to: to ?? '', ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: to ?? '', subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }

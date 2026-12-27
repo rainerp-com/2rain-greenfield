@@ -459,6 +459,9 @@ export type DocumentEmailArguments = z.infer<typeof DocumentEmailArguments>;
 export const DocumentPaperEmailArguments = DocumentEmailArguments.extend({
   to: DocumentEmailArguments.shape.to.nullable(),
   toFieldId: DocumentEmailArguments.shape.toFieldId.unwrap(),
+  /** Where `to` is null: the customer's record as it stood when the person
+   * read the page, so a change of the address is refused and never told. */
+  customerRevision: z.int().min(1).nullable(),
 });
 export type DocumentPaperEmailArguments = z.infer<
   typeof DocumentPaperEmailArguments
@@ -570,6 +573,8 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
       'The customer’s record holds no single email address, so nothing was sent. Ask somebody who may change the customer to enter it.',
     'openItem.emailPaperNotShown':
       'This paper shows something you may not see, so you cannot send it.',
+    'openItem.emailCustomerChanged':
+      'The customer’s record changed after you opened this page. Start again and read it once more.',
     'openItem.emailLimit':
       'You approved five emails in the last 15 minutes. Wait a few minutes, then send the next one.',
     'openItem.emailPerson':

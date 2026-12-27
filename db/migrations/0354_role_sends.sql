@@ -624,42 +624,22 @@ REVOKE ALL ON FUNCTION platform.contact_record_activity(uuid,text,uuid) FROM PUB
 GRANT EXECUTE ON FUNCTION platform.contact_record_activity(uuid,text,uuid) TO north_star_runtime;
 
 -- The email of a paper by the tick is an action of its own, `<action>.send_paper`,
--- so the history says by which right it went, and each check asks for that one.
+-- so the history says by which right it went. This one reads both endings, and
+-- every step of an email asks it: what 0284's entry says of the action, and which
+-- right is asked. By the tick that is the one for papers of this very type, and
+-- there is none for a statement. NULL: no email of this release.
+CREATE FUNCTION north_star_internal.document_email_stored(t uuid,e uuid,released uuid,operation text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE target jsonb; by_role boolean := operation LIKE '%.send\_paper'; BEGIN
+  IF NOT coalesce(by_role OR operation LIKE '%.send\_email',false) THEN RETURN NULL; END IF;
+  target := north_star_internal.document_email_target(t,e,released,regexp_replace(operation,'\.send_(email|paper)$',''));
+  IF NOT by_role THEN RETURN target; END IF;
+  IF target->'email' ? 'statementSurfaceId' THEN RETURN NULL; END IF;
+  RETURN target || jsonb_build_object('byRole',true,'permission',replace(target->'email'->>'entityId',':entity.',':permission.document_send_'),
+    'resource',target->'email'->>'entityId','excluded','[]'::jsonb); END $$;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_stored(uuid,uuid,uuid,text) FROM PUBLIC;
 -- Whether who said yes was not shown the address it goes to:
 ALTER TABLE platform.document_emails ADD COLUMN to_not_shown boolean NOT NULL DEFAULT false;
-CREATE INDEX document_emails_by_person ON platform.document_emails (tenant_id,environment_id,approved_by,approved_at);
--- 0284's entry of one release, with that action.
-CREATE OR REPLACE FUNCTION north_star_internal.document_email_target(t uuid,e uuid,released uuid,operation text) RETURNS jsonb
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE by_role boolean := operation LIKE '%.send\_paper'; catalog jsonb; storage jsonb; email jsonb; op jsonb; spec jsonb; party jsonb; BEGIN
-  operation := regexp_replace(operation,'\.send_paper$','');
-  catalog := north_star_internal.booking_projection(t,e,released,'operationCatalogPayload');
-  SELECT value INTO email FROM jsonb_array_elements(coalesce(catalog->'documentEmails','[]'::jsonb))
-    WHERE value->>'operationId' = operation;
-  IF email IS NULL THEN RETURN NULL; END IF;
-  storage := north_star_internal.booking_projection(t,e,released,'storageTargetPayload');
-  SELECT jsonb_build_object('table',p->>'physicalTableName','company',p->'legalEntity'->>'column',
-      'address',(SELECT c->>'physicalName' FROM jsonb_array_elements(p->'columns') c WHERE c->>'canonicalFieldId' = email->>'addressFieldId'))
-    INTO party FROM jsonb_array_elements(storage->'entities') p
-    WHERE p->>'entityId' = email->>'counterpartyEntityId' AND p->>'lifecycle' = 'active';
-  IF email ? 'statementSurfaceId' THEN
-    IF by_role THEN RETURN NULL; END IF;
-    RETURN jsonb_build_object('email',email,'party',party,'excluded','[]'::jsonb,'resource',email->>'statementSurfaceId',
-      'permission',replace(email->>'statementSurfaceId',':surface.',':permission.issue_statement_')); END IF;
-  SELECT value INTO op FROM jsonb_array_elements(catalog->'operations')
-    WHERE value->>'operationId' = operation AND value->>'lifecycle' = 'active';
-  SELECT value INTO spec FROM jsonb_array_elements(storage->'entities')
-    WHERE value->>'entityId' = email->>'entityId' AND value->>'lifecycle' = 'active';
-  IF op IS NULL OR spec IS NULL OR NOT spec ? 'legalEntity' THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('email',email,'party',party,'byRole',by_role,
-    'permission',CASE WHEN by_role THEN replace(email->>'entityId',':entity.',':permission.document_send_') ELSE op->>'permissionId' END,
-    'resource',email->>'entityId','excluded',CASE WHEN by_role THEN '[]'::jsonb ELSE coalesce(op->'excludedRoleKeys','[]'::jsonb) END,
-    'table',spec->>'physicalTableName','company',spec->'legalEntity'->>'column',
-    'state',(SELECT c->>'physicalName' FROM jsonb_array_elements(spec->'columns') c WHERE c->>'canonicalFieldId' = email->>'stateFieldId'),
-    'due',(SELECT c->>'physicalName' FROM jsonb_array_elements(spec->'columns') c WHERE c->>'canonicalFieldId' = email->'reminders'->>'dueDateFieldId'),
-    'owed',(SELECT c->>'physicalName' FROM jsonb_array_elements(spec->'columns') c WHERE c->>'canonicalFieldId' = email->'names'->>'owed'),
-    'link',(SELECT r->'relationColumn'->>'physicalName' FROM jsonb_array_elements(storage->'relations') r
-      WHERE r->>'relationId' = email->>'customerRelationId' AND r->>'sourceEntityId' = email->>'entityId')); END $$;
 
 -- 0284's writer, for that action too, and asking what the person's roles hide.
 CREATE OR REPLACE FUNCTION platform.document_email_apply(grant_key uuid,record uuid,said jsonb) RETURNS jsonb
@@ -678,13 +658,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR EXISTS (SELECT FROM platform.ai_employee_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,g.principal_id)) THEN
     RAISE EXCEPTION 'openItem.emailPerson'; END IF;
   args := g.input->'arguments';
-  -- ROLE-SEND-1: five a person in 15 minutes, as a person's links (`completion`).
+  -- ROLE-SEND-1: five a person in 15 minutes, as a person's links (`completion`),
+  -- counted here because this yes passes no passkey of its own everywhere.
   IF by_role THEN
     PERFORM pg_advisory_xact_lock(hashtextextended('emails:'||t||':'||e||':'||g.human_id,0));
     IF (SELECT count(*) FROM platform.document_emails m WHERE (m.tenant_id,m.environment_id,m.approved_by)=(t,e,g.human_id)
-        AND m.approved_at > clock_timestamp() - interval '15 minutes' AND m.operation_id LIKE '%.send\_paper') >= 5 THEN
+        AND m.approved_at > clock_timestamp() - interval '15 minutes') >= 5 THEN
       RAISE EXCEPTION 'openItem.emailLimit'; END IF; END IF;
-  target := north_star_internal.document_email_target(t,e,g.release_id,regexp_replace(g.operation_id,'\.send_email$',''));
+  target := north_star_internal.document_email_stored(t,e,g.release_id,g.operation_id);
   IF target IS NULL THEN RAISE EXCEPTION 'openItem.emailNotOffered'; END IF;
   email := target->'email';
   entity := email->>'entityId';
@@ -709,6 +690,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF by_role THEN
     IF args->>'toFieldId' IS NULL THEN RAISE EXCEPTION 'openItem.emailTyped'; END IF;
     IF NOT north_star_internal.is_email_address(party.address) THEN RAISE EXCEPTION 'openItem.emailNoAddress'; END IF;
+    -- Unseen, it is held to the customer's record as it stood when the page was read.
+    IF goes_to IS NULL AND (args->>'customerRevision') IS DISTINCT FROM platform.document_record_revision(t,e,platform.document_storage(t,e),
+        email->>'counterpartyEntityId',CASE WHEN target->'party'->>'company' IS NULL THEN 'shared' ELSE doc.company::text END,doc.customer)::text THEN
+      RAISE EXCEPTION 'openItem.emailCustomerChanged'; END IF;
     goes_to := coalesce(goes_to,party.address); END IF;
   -- An address said to be the customer's is the customer's, now.
   IF args->>'toFieldId' IS NOT NULL AND (args->>'toFieldId' IS DISTINCT FROM email->>'addressFieldId'
@@ -792,6 +777,69 @@ DECLARE m platform.document_emails; whom text; before text := coalesce(current_s
   RETURN jsonb_build_object('label','Send '||m.file_name||' to '||whom,'to',whom,'subject',m.subject,'words',m.words,
     'file',m.file_name,'fileDigest',m.digest,'email',m.message_id,'document',m.record_id,'mailService',m.sender); END $$;
 
+-- 0284's question who may sign it, its use of the passkey and the answer of the
+-- sender, for both endings.
+CREATE OR REPLACE FUNCTION north_star_internal.document_email_authority(t uuid,e uuid,p uuid,company uuid,kind text,answer text,ids uuid[])
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE m platform.document_emails; live uuid; target jsonb; BEGIN
+  SELECT * INTO m FROM platform.document_emails x
+    WHERE (x.tenant_id,x.environment_id,x.message_id,x.company_id,x.approved_by)=(t,e,ids[1],company,p);
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT a.release_id INTO live FROM platform.active_release_pointers a WHERE (a.tenant_id,a.environment_id)=(t,e);
+  target := north_star_internal.document_email_stored(t,e,live,m.operation_id);
+  RETURN target IS NOT NULL
+    AND north_star_internal.time_holds(t,e,p,company,target->>'permission',target->>'resource',target->'excluded'); END $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.document_email_consume(proof platform.staff_decision_proofs,facts jsonb) RETURNS text
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE m platform.document_emails; live uuid; BEGIN
+  IF proof.outcome IS DISTINCT FROM 'send' THEN RAISE EXCEPTION 'decision scope refused'; END IF;
+  -- Behind the document's lock, as a new yes is: either the new one sees that
+  -- this one waits for the worker, or this one sees that it was replaced.
+  SELECT * INTO STRICT m FROM platform.document_emails x
+    WHERE (x.tenant_id,x.environment_id,x.message_id)=(proof.tenant_id,proof.environment_id,proof.target_ids[1]);
+  SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(m.tenant_id,m.environment_id);
+  PERFORM FROM north_star_internal.document_email_document(m.tenant_id,m.environment_id,
+    north_star_internal.document_email_stored(m.tenant_id,m.environment_id,live,m.operation_id),m.record_id);
+  IF NOT north_star_internal.document_email_signable(m) THEN RAISE EXCEPTION 'decision scope refused'; END IF;
+  INSERT INTO platform.document_email_signatures (tenant_id,environment_id,message_id,proof_id)
+    VALUES (proof.tenant_id,proof.environment_id,proof.target_ids[1],proof.proof_id);
+  INSERT INTO platform.document_email_queue VALUES (proof.tenant_id,proof.environment_id,proof.target_ids[1],clock_timestamp());
+  RETURN 'complete'; END $$;
+
+CREATE OR REPLACE FUNCTION platform.document_email_answer(message uuid,holder uuid,answered text,why text,service_reference text) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  m platform.document_emails; last_event platform.document_email_events; live uuid; target jsonb; last_no integer; today date; company_day date; BEGIN
+  IF answered IS NULL OR answered NOT IN ('sent','notSent') THEN RAISE EXCEPTION 'email.answer'; END IF;
+  PERFORM FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,message) FOR UPDATE;
+  SELECT * INTO m FROM platform.document_emails x WHERE (x.tenant_id,x.environment_id,x.message_id)=(t,e,message) FOR UPDATE;
+  IF NOT EXISTS (SELECT FROM platform.document_email_events v
+      WHERE (v.tenant_id,v.environment_id,v.message_id,v.event_no,v.ticket)=(t,e,message,1,holder)) THEN RETURN false; END IF;
+  SELECT * INTO last_event FROM platform.document_email_events v
+    WHERE (v.tenant_id,v.environment_id,v.message_id)=(t,e,message) ORDER BY v.event_no DESC LIMIT 1;
+  IF last_event.state NOT IN ('handing','unknown') THEN RETURN false; END IF;
+  INSERT INTO platform.document_email_events (tenant_id,environment_id,message_id,event_no,state,reason,reference)
+    VALUES (t,e,message,last_event.event_no+1,answered,why,service_reference);
+  UPDATE platform.document_email_queue q SET due_at = 'infinity' WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,message);
+  IF answered <> 'sent' OR NOT m.marks_sent THEN RETURN true; END IF;
+  -- Behind the same lock as "Mark as sent", where the live release still has
+  -- the type; without it nobody can mark it either.
+  SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
+  target := north_star_internal.document_email_stored(t,e,live,m.operation_id);
+  IF target IS NOT NULL THEN
+    PERFORM FROM north_star_internal.document_email_document(t,e,target,m.record_id); END IF;
+  IF (SELECT x.send_no FROM north_star_internal.document_standing_send(t,e,m.entity_id,m.record_id) x) > 0 THEN RETURN true; END IF;
+  SELECT max(s.send_no) INTO last_no FROM platform.open_item_sends s
+    WHERE (s.tenant_id,s.environment_id,s.entity_id,s.record_id)=(t,e,m.entity_id,m.record_id);
+  company_day := north_star_internal.open_item_send_today(t,e,m.company_id);
+  today := coalesce(company_day,(clock_timestamp() AT TIME ZONE 'UTC')::date);
+  INSERT INTO platform.open_item_sends
+    (tenant_id,environment_id,entity_id,record_id,send_no,company_id,sent_on,way,sent_to,recorded_by,recorded_by_name,recorded_on,own_day,invocation_id)
+    VALUES (t,e,m.entity_id,m.record_id,coalesce(last_no,0)+1,m.company_id,today,
+      'email',m.to_address,m.approved_by,m.approved_by_name,today,company_day IS NOT NULL,m.invocation_id);
+  RETURN true; END $$;
+
 -- 0284's hand-over: the same is asked again before it leaves.
 CREATE OR REPLACE FUNCTION north_star_internal.document_email_hand_over(t uuid,e uuid,due uuid,with_sender text,answer_seconds integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
@@ -806,7 +854,7 @@ DECLARE m platform.document_emails; live uuid; target jsonb; doc record; party r
     RETURN jsonb_build_object('messageId',due,'state','unknown','reason','interrupted'); END IF;
   -- The release that is live now, held until this commit: a rollback waits.
   SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e) FOR SHARE;
-  target := north_star_internal.document_email_target(t,e,live,regexp_replace(m.operation_id,'\.send_email$',''));
+  target := north_star_internal.document_email_stored(t,e,live,m.operation_id);
   IF north_star_internal.email_needs_signature() AND NOT EXISTS (SELECT FROM platform.document_email_signatures s
       WHERE (s.tenant_id,s.environment_id,s.message_id)=(t,e,due)) THEN why := 'notSigned';
   ELSIF with_sender IS DISTINCT FROM m.sender THEN why := 'senderChanged';

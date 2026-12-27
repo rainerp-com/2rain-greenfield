@@ -5627,6 +5627,12 @@ async function remindersPage(
         true,
       ),
     ));
+  const addressShown = await mayReadAddress(
+    view,
+    gateways.queryGateway,
+    email,
+    [company],
+  );
   const rows: ReminderRow[] = [];
   let more = false;
   for await (const { recordId, days, late, record, scope } of readableReminders(
@@ -5684,8 +5690,8 @@ async function remindersPage(
       noAddress:
         typeof own === 'string' && isEmailAddress(own.trim())
           ? null
-          : byRole
-            ? 'Its email address is empty or not shown to you.'
+          : !addressShown
+            ? 'Its email address is not shown to you.'
             : 'No email address to fill in; you type it.',
       last: lastReminder(
         (await documentEmails.read(view, email, [company], [recordId])).get(
@@ -6963,6 +6969,15 @@ async function submitDocumentEmail(
       emailNamesIn(`${start.subject} ${start.words}`).names.includes('owed');
     if (namesOwed && document.owed === null)
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailAmount']!);
+    const customerRevision = addressShown ? null : customer.revision;
+    if (
+      byRole &&
+      form.action !== 'prepare' &&
+      form.draft.customerRevision !== customerRevision
+    )
+      return refusedPage(
+        DOCUMENT_EMAIL_REFUSALS['openItem.emailCustomerChanged']!,
+      );
     let draft: EmailDraft;
     let fileName: string;
     if (form.action === 'prepare') {
@@ -6989,6 +7004,7 @@ async function submitDocumentEmail(
         standingSend: standing?.sendNo ?? 0,
         reminder: reminding ? { days: reminding } : null,
         owed: namesOwed ? document.owed : null,
+        customerRevision,
       };
     } else {
       ({ draft } = form);
@@ -7041,6 +7057,7 @@ async function submitDocumentEmail(
       reminder: draft.reminder,
       owed: draft.owed,
       sender: documentEmails.sender.id,
+      ...(byRole && { customerRevision }),
     });
     if (!said.success)
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailInput']!);

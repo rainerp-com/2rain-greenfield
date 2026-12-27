@@ -61,6 +61,8 @@ export interface EmailDraft {
   readonly standingSend: number;
   readonly reminder: DocumentEmailArguments['reminder'];
   readonly owed: DocumentEmailArguments['owed'];
+  /** ROLE-SEND-1: the customer's record, where its address is not shown. */
+  readonly customerRevision: number | null;
 }
 export type EmailForm =
   | {
@@ -116,9 +118,18 @@ export function readEmailForm(
     'earlierGone',
     'standingSend',
     'owed',
+    'customerRevision',
   ];
   const { to, subject, versionId, digest } = submission;
   const { earlier, earlierGone, standingSend } = submission;
+  const customerRevision = submission.customerRevision
+    ? Number(submission.customerRevision)
+    : null;
+  if (
+    submission.customerRevision &&
+    !/^[1-9]\d{0,14}$/u.test(submission.customerRevision)
+  )
+    return null;
   // A browser sends the line breaks of a text box as CRLF.
   const words = submission.words?.replaceAll('\r\n', '\n');
   if (
@@ -133,9 +144,11 @@ export function readEmailForm(
   if (action === 'confirm') {
     if (!only(...fields, 'toFieldId', 'sender', 'confirmationGrant'))
       return null;
-    // By the tick of a role, an address the person was not shown is not named.
+    // ROLE-SEND-1: only the action of a role names the customer's record.
     const said = (
-      to ? DocumentEmailArguments : DocumentPaperEmailArguments
+      submission.customerRevision === undefined
+        ? DocumentEmailArguments
+        : DocumentPaperEmailArguments
     ).safeParse({
       to: to || null,
       toFieldId: submission.toFieldId || null,
@@ -149,6 +162,7 @@ export function readEmailForm(
       reminder,
       owed,
       sender: submission.sender,
+      ...(submission.customerRevision !== undefined && { customerRevision }),
     });
     return said.success
       ? {
@@ -183,6 +197,7 @@ export function readEmailForm(
       standingSend: Number(standingSend),
       reminder,
       owed,
+      customerRevision,
     },
   };
 }
@@ -203,6 +218,9 @@ export const draftValues = (draft: EmailDraft) => ({
   earlierGone: draft.earlierGone,
   standingSend: draft.standingSend,
   ...reminderValues(draft),
+  ...(draft.customerRevision !== null && {
+    customerRevision: draft.customerRevision,
+  }),
 });
 
 /** What the person has to know before the yes, on both pages. */
