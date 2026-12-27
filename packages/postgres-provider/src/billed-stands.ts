@@ -290,6 +290,74 @@ async function withWhatBelongs(
   return found;
 }
 
+/** Of these issued bill lines, whatever record they bill: the type of the bill
+ * each stands on, those that bill nobody, and whether anything of a line
+ * stands. One that is not found stands. */
+export async function whatStandsOf(
+  { client, storage, view }: Pick<StandsScope, 'client' | 'storage' | 'view'>,
+  lineIds: readonly string[],
+) {
+  const catalog = view.projections.operation.payload;
+  const types = invoiceTypesOf(catalog, '');
+  const left = new Map<string, bigint>();
+  const typeOf = new Map<string, string>();
+  /** Lines of a credit note or of what is paid out bill nobody. */
+  const others = new Set<string>();
+  for (const { item } of types) {
+    const header = entityOf(storage, item.entityId);
+    const lines = entityOf(storage, item.lines!.entityId);
+    const { rows: found } = await client.query<{
+      id: string;
+      amount: string | null;
+      void: boolean;
+    }>(
+      `SELECT l.record_id::text AS id, l.${columnOf(storage, lines, item.lines!.amountFieldId)}::text AS amount,
+              h.${columnOf(storage, header, item.stateFieldId)}::text IS NOT DISTINCT FROM $2 AS void
+         FROM ${fulfillmentTable(lines)} l
+         JOIN ${fulfillmentTable(header)} h
+           ON (h.tenant_id, h.environment_id, h.record_id)
+            = (l.tenant_id, l.environment_id, l.${columnOf(storage, lines, item.lines!.relationId)})
+        WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+          AND l.environment_id = north_star_internal.trusted_environment_id()
+          AND l.record_id = ANY($1::uuid[])`,
+      [lineIds, item.states.void],
+    );
+    for (const { id } of found) typeOf.set(id, item.entityId);
+    for (const { id, amount, void: isVoid } of found)
+      if (item.side === 'debit' && !item.credits)
+        // A line of a void bill may keep its claim, when it is never to be
+        // billed again: it is settled, and nothing of it stands.
+        left.set(id, isVoid ? 0n : decimalUnits(amount ?? '0'));
+      else others.add(id);
+  }
+  for (const { item } of creditTypesOf(catalog)) {
+    const header = entityOf(storage, item.entityId);
+    const lines = entityOf(storage, item.lines!.entityId);
+    const names = columnOf(storage, lines, item.credits!.lineRelationId);
+    const { rows: found } = await client.query<{ id: string; amount: string }>(
+      `SELECT l.${names}::text AS id, sum(coalesce(l.${columnOf(storage, lines, item.lines!.amountFieldId)}, 0))::text AS amount
+         FROM ${fulfillmentTable(lines)} l
+         JOIN ${fulfillmentTable(header)} h
+           ON (h.tenant_id, h.environment_id, h.record_id)
+            = (l.tenant_id, l.environment_id, l.${columnOf(storage, lines, item.lines!.relationId)})
+        WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+          AND l.environment_id = north_star_internal.trusted_environment_id()
+          AND l.archived_at IS NULL AND h.archived_at IS NULL
+          AND l.${names} = ANY($1::uuid[])
+          AND h.${columnOf(storage, header, item.stateFieldId)}::text <> ALL($2::text[])
+        GROUP BY 1`,
+      [lineIds, [item.states.draft, item.states.void]],
+    );
+    for (const { id, amount } of found)
+      if (left.has(id)) left.set(id, left.get(id)! - decimalUnits(amount));
+  }
+  return {
+    others,
+    typeOf,
+    stands: (lineId: string): boolean => (left.get(lineId) ?? 1n) > 0n,
+  };
+}
+
 /** Every invoice line made from these records that was issued and keeps its
  * claim, and whether anything of it stands. */
 export async function billedLines(
@@ -364,58 +432,10 @@ export async function billedLines(
   for (const row of found.rows) rows.set(row.line_id, row);
   if (!rows.size) return [];
   const lineIds = [...rows.keys()];
-  const left = new Map<string, bigint>();
-  const typeOf = new Map<string, string>();
-  /** Lines of a credit note or of what is paid out bill nobody. */
-  const others = new Set<string>();
-  for (const { item } of types) {
-    const header = entityOf(storage, item.entityId);
-    const lines = entityOf(storage, item.lines!.entityId);
-    const { rows: found } = await client.query<{
-      id: string;
-      amount: string | null;
-      void: boolean;
-    }>(
-      `SELECT l.record_id::text AS id, l.${columnOf(storage, lines, item.lines!.amountFieldId)}::text AS amount,
-              h.${columnOf(storage, header, item.stateFieldId)}::text IS NOT DISTINCT FROM $2 AS void
-         FROM ${fulfillmentTable(lines)} l
-         JOIN ${fulfillmentTable(header)} h
-           ON (h.tenant_id, h.environment_id, h.record_id)
-            = (l.tenant_id, l.environment_id, l.${columnOf(storage, lines, item.lines!.relationId)})
-        WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
-          AND l.environment_id = north_star_internal.trusted_environment_id()
-          AND l.record_id = ANY($1::uuid[])`,
-      [lineIds, item.states.void],
-    );
-    for (const { id } of found) typeOf.set(id, item.entityId);
-    for (const { id, amount, void: isVoid } of found)
-      if (item.side === 'debit' && !item.credits)
-        // A line of a void bill may keep its claim, when it is never to be
-        // billed again: it is settled, and nothing of it stands.
-        left.set(id, isVoid ? 0n : decimalUnits(amount ?? '0'));
-      else others.add(id);
-  }
-  for (const { item } of creditTypesOf(catalog)) {
-    const header = entityOf(storage, item.entityId);
-    const lines = entityOf(storage, item.lines!.entityId);
-    const names = columnOf(storage, lines, item.credits!.lineRelationId);
-    const { rows: found } = await client.query<{ id: string; amount: string }>(
-      `SELECT l.${names}::text AS id, sum(coalesce(l.${columnOf(storage, lines, item.lines!.amountFieldId)}, 0))::text AS amount
-         FROM ${fulfillmentTable(lines)} l
-         JOIN ${fulfillmentTable(header)} h
-           ON (h.tenant_id, h.environment_id, h.record_id)
-            = (l.tenant_id, l.environment_id, l.${columnOf(storage, lines, item.lines!.relationId)})
-        WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
-          AND l.environment_id = north_star_internal.trusted_environment_id()
-          AND l.archived_at IS NULL AND h.archived_at IS NULL
-          AND l.${names} = ANY($1::uuid[])
-          AND h.${columnOf(storage, header, item.stateFieldId)}::text <> ALL($2::text[])
-        GROUP BY 1`,
-      [lineIds, [item.states.draft, item.states.void]],
-    );
-    for (const { id, amount } of found)
-      if (left.has(id)) left.set(id, left.get(id)! - decimalUnits(amount));
-  }
+  const { others, typeOf, stands } = await whatStandsOf(
+    { client, storage, view },
+    lineIds,
+  );
   return lineIds.flatMap((lineId) => {
     if (others.has(lineId)) return [];
     const { item_id, share } = rows.get(lineId)!;
@@ -432,7 +452,7 @@ export async function billedLines(
         },
         // One of a kind the application no longer has stands: not known is
         // never "taken back".
-        stands: (left.get(lineId) ?? 1n) > 0n,
+        stands: stands(lineId),
       },
     ];
   });
