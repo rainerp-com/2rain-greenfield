@@ -78,3 +78,14 @@ the menu. Change it: the same place, the list, “Change” beside a view.
 ## Figures by hand
 Repair shop, day 2026-06-30: due 06-29 with 80.00 left, 06-30 50.00, 05-31 0.00, 05-30 120.00: "late" is 2 rows, 200.00, 1 and 31 days. Rental company, day two hours behind: at its midnight the row of 06-30 is not late. Who may not see amounts
 gets neither the column nor a view that filters by it.
+
+## Where this stands
+Done and pushed: slices 1 to 4, point 32 (`written`, `engine-written.ts`, `recorded-change.ts`, `engines-in-use.ts`), points 34, 36, 42, 43, 46, 47, 54.
+Half done: nothing in the code. Next: the last controls, the ten-thousand-rows time of `due-again-pages` alone on a quiet machine, then 'CODE FINAL'.
+Green at 4dd8e3e5d7 or since the file last changed: tsc, eslint, 267 web contracts; on PostgreSQL source-lists, engine-figures, step-late, first-page(-clicks),
+ready-lines, repeating-journals(-run), customer-link-days, read-link-clicks, source-list-clicks, charge-so-far (4 files), due-again(-clicks), view-conditions,
+small-gaps-clicks, linked-views, batch-280, proof2-make-contract, stage-bills-limits, stage-bills-hire, presentation-list, ready-to-bill-refusals,
+customize-ready-to-draft. All unit files at e435c51566: 6,537 pass; red there and cured since: `company-rule`, `language-coverage-recursion`.
+Red: `due-again-pages` “ten thousand records in under a second” (1.13 s, with four other test runs beside it). Unread yet: lines-follow-item,
+monthly-books-clicks, cash-flow, payment-run, bill-at-cap, ready-to-bill, owner-clicks-bill-at-cap, link-set-later, today-card.
+Controls red as they should be at 4dd8e3e5d7: sl1-written-when-drafted; the others of this packet are being run again.
