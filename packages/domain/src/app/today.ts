@@ -77,10 +77,7 @@ export function todaySurface(namespace: string): Record<string, unknown> {
       scan: {
         label: 'Find a stock document or item by its number or SKU',
         actionLabel: 'Open',
-        targets: [
-          target('inventory_transaction'),
-          target('item'),
-        ],
+        targets: [target('inventory_transaction'), target('item')],
       },
     },
     module: ref('moduleReference', id('module', 'inventory')),

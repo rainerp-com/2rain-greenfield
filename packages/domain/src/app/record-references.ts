@@ -6,9 +6,7 @@ const fieldsByTarget: Readonly<Record<string, readonly string[]>> = {
     'party_default_salesperson_party_id',
     'price_list_assignment_party_id',
   ],
-  party_address: [
-    'party_default_ship_to_address_id',
-  ],
+  party_address: ['party_default_ship_to_address_id'],
   item: [
     'inventory_transaction_line_item_id',
     'price_list_entry_item_id',
@@ -22,12 +20,8 @@ const fieldsByTarget: Readonly<Record<string, readonly string[]>> = {
     'reservation_location_id',
     'stock_count_location_id',
   ],
-  tax_code: [
-    'party_default_tax_code_id',
-  ],
-  inventory_movement: [
-    'stock_count_line_reversal_of_movement_id',
-  ],
+  tax_code: ['party_default_tax_code_id'],
+  inventory_movement: ['stock_count_line_reversal_of_movement_id'],
 };
 
 export const referenceTargets = new Map<string, string>(

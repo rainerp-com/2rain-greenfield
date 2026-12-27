@@ -261,12 +261,6 @@ interface ListSupplySpec {
   readonly whenDenied?: 'omit';
 }
 
-const CURRENCIES = [
-  ['CAD', 'CAD'],
-  ['USD', 'USD'],
-  ['EUR', 'EUR'],
-] as const;
-
 /**
  * Stock documents (INVENTORY-PARITY): the documents a person records --
  * adjustments and transfers -- newest first. The List reads them through a

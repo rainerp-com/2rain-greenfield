@@ -77,10 +77,7 @@ export function warehouseSurface(namespace: string): Record<string, unknown> {
       scan: {
         label: 'Scan or type a SKU or document number',
         actionLabel: 'Open',
-        targets: [
-          target('inventory_transaction'),
-          target('item'),
-        ],
+        targets: [target('inventory_transaction'), target('item')],
       },
     },
     module: ref('moduleReference', id('module', 'inventory')),
