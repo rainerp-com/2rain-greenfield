@@ -221,8 +221,8 @@
       "kills": [
         {
           "file": "test/postgres/own-company-bills.test.ts",
-          "name": "“This is our own company”, as pressed",
-          "expected": "named another record"
+          "name": "a naming that nobody read is not overwritten",
+          "expected": "the naming of somebody else was overwritten"
         }
       ]
     },

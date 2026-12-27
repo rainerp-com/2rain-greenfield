@@ -299,6 +299,29 @@ test(
         },
       );
 
+      await t.test('a naming that nobody read is not overwritten', async () => {
+        await assert.rejects(
+          w.as((view) =>
+            w.app.runtime.ownCompanyBills.name(
+              view,
+              w.shop,
+              [
+                {
+                  company: w.rental,
+                  side: 'customer',
+                  entity: w.id('entity', 'party'),
+                  record: stranger,
+                  shown: null,
+                },
+              ],
+              '3c1b1f5e-9d0c-4f52-8f43-0d0a5e0a7c55',
+            ),
+          ),
+          /intercompany\.changed/u,
+          'the naming of somebody else was overwritten',
+        );
+      });
+
       await t.test('one record stands for one company', async () => {
         const third = '6f0f5a54-0d5c-4c8e-9f43-2f7a1f0c9d11';
         await w.company(third, 'Lakeside Storage');
