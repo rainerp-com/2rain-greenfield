@@ -14,8 +14,28 @@
       "kills": [
         {
           "file": "test/postgres/companies-together-rights.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a company they may not read is not offered, not named, and refuses the whole",
+          "expected": "the database gave figures of a company this person may not read"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "the engine right alone, in one of the two, opens nothing",
+          "expected": "half of the right opened a company"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "steps between companies alone, in one of the two, opens nothing",
+          "expected": "half of the right opened a company"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "\"Read posted books\" without the engine right, in one of the two, opens nothing",
+          "expected": "half of the right opened a company"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "an older release or policy is refused by the database",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -31,8 +51,13 @@
       "kills": [
         {
           "file": "test/postgres/companies-together-rights.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "the engine right alone, in one of the two, opens nothing",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together-rights.test.ts",
+          "name": "steps between companies alone, in one of the two, opens nothing",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -48,8 +73,8 @@
       "kills": [
         {
           "file": "test/postgres/companies-together-rights.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a right that ends while it is read shows nothing",
+          "expected": "figures were shown to who had lost the right meanwhile"
         }
       ]
     },
@@ -65,8 +90,8 @@
       "kills": [
         {
           "file": "test/postgres/companies-together-rights.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a company they may not read is not offered, not named, and refuses the whole",
+          "expected": "the page names a company this person may not read"
         }
       ]
     },
@@ -82,8 +107,8 @@
       "kills": [
         {
           "file": "test/postgres/companies-together.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "another currency, or books not started: refused by name, without a figure",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -99,8 +124,23 @@
       "kills": [
         {
           "file": "test/postgres/companies-together.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "rent 5,000.00 and repairs 3,000.00: together 8,000.00, 2,600.00, 5,400.00, and nothing owed",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "one side is made to differ: the difference stands there with its direction, in no other line",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "the step is undone: every figure is back",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a third company that is not chosen: what is owed to it stays",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -116,8 +156,8 @@
       "kills": [
         {
           "file": "test/postgres/companies-together.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "one side is made to differ: the difference stands there with its direction, in no other line",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -133,8 +173,13 @@
       "kills": [
         {
           "file": "test/postgres/companies-together.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a management fee of 300.00 by the step: the result stays 5,400.00, and the 300.00 are listed",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "the step is undone: every figure is back",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -150,8 +195,18 @@
       "kills": [
         {
           "file": "test/postgres/companies-together.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "the step is undone: every figure is back",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a cost passed on as a cost counts once already: nothing is taken out",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a third company that is not chosen: what is owed to it stays",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -167,8 +222,13 @@
       "kills": [
         {
           "file": "test/postgres/companies-together.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a management fee of 300.00 by the step: the result stays 5,400.00, and the 300.00 are listed",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "the step is undone: every figure is back",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -184,8 +244,13 @@
       "kills": [
         {
           "file": "test/postgres/companies-together.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a cost passed on as a cost counts once already: nothing is taken out",
+          "expected": "{\"kind\":\"failed\"}"
+        },
+        {
+          "file": "test/postgres/companies-together.test.ts",
+          "name": "a third company that is not chosen: what is owed to it stays",
+          "expected": "{\"kind\":\"failed\"}"
         }
       ]
     },
@@ -201,8 +266,8 @@
       "kills": [
         {
           "file": "test/unit/companies-together-page.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "the same code with another name, or of another kind, is another line",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -218,8 +283,8 @@
       "kills": [
         {
           "file": "test/unit/companies-together-page.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "the page is closed in the real sign-in",
+          "expected": "the page is open outside the local demo"
         }
       ]
     }
