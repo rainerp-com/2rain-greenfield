@@ -113,7 +113,16 @@ export function engineButtonProblem(
     };
   try {
     checkEngineButton(options, revision);
-    return null;
+    // A part that was taken off since leaves its button idle, as a removed
+    // entry does.
+    return revision.part === undefined ||
+      option.parts?.some(({ id }) => id === revision.part)
+      ? null
+      : {
+          sentence:
+            'The part this button stands in is not on the page, or does not show what the button acts on. Choose another place.',
+          idle: true,
+        };
   } catch (error) {
     return {
       sentence: error instanceof Error ? error.message : String(error),

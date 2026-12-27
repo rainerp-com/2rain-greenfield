@@ -206,6 +206,12 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // RECORD-PARTS-1: what an engine knows of a record, placed on its page.
+    addLayoutRevision: [
+      'kind=arrangeParts',
+      'kind=placePart',
+      'kind=removePart',
+    ],
     // BUTTON-ACTS-1: a button that starts an engine's action.
     addPopupActionRevision: ['kind=engineAction'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.

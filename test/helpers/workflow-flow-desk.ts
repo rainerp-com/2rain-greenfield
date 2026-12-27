@@ -196,7 +196,6 @@ export async function flowDesk(
     work,
     as,
     engines: runtime.engines,
-    queryGateway: runtime.queryGateway,
     /** Somebody with exactly these rights, in this company. */
     async person(
       name: string,

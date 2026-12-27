@@ -122,10 +122,6 @@ function pagesOf(desk: FlowDesk) {
       workflowSourceRows(answers, {
         view,
         company: COMPANY,
-        queryGateway: desk.queryGateway,
-        own: new Map(),
-        hidden: new Set(),
-        remaining: () => 10_000,
         sourceId,
         partIds: ['outing', 'zibbet', 'quillon'].map(entity),
         only: {

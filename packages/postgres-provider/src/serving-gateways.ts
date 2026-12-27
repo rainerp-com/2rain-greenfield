@@ -67,6 +67,7 @@ import { createOwnResultGateway } from './own-result-read.js';
 import './step-due-read.js';
 import './workflow-source-reads.js';
 import { createStepLateGateway } from './step-late-read.js';
+import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
@@ -874,6 +875,13 @@ export function composeServingGateways(
       storage: async (releaseId) => (await servingFor(releaseId)).storage,
     }),
   );
+  // RECORD-PARTS-1: what engines work out about one record, for its page.
+  const figuresRead = figuresOfRecord({
+    pool: runtimePool,
+    queryGateway,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   const heldRoles = createHeldRolesGateway(runtimePool);
   const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
@@ -976,6 +984,7 @@ export function composeServingGateways(
     linkChanges,
     engines,
     stepButtons,
+    figuresOfRecord: figuresRead,
     operationGateway,
     queryGateway,
     recordApprovals,

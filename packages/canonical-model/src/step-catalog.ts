@@ -23,6 +23,7 @@
  */
 import type { LinkedStepRefusal } from './linked-step.js';
 import {
+  flowTypes,
   hasFlows,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_RUNS_SOURCE,
@@ -317,14 +318,25 @@ const BY_NAME =
 
 const ONLY_A_PERSON =
   'a workflow asks a person, and only that person answers, one row at a time';
-/** There where the design has a workflow that may ask or wait; the right is of
- * what each row names. */
+/** On the pages of the types a row can stand for, and on a list of the rows
+ * themselves; the right is of what each row names. */
 const answersWorkflows =
-  (sourceId: string) =>
-  ({ part }: DesignIndex): readonly StepOffer[] =>
-    hasFlows({ workflows: part('workflows') })
-      ? [{ sourceId, operationIds: [] }]
+  (sourceId: string, of: 'acted' | 'started') =>
+  ({ part }: DesignIndex): readonly StepOffer[] => {
+    const workflows = part('workflows');
+    if (!hasFlows({ workflows })) return [];
+    const types = flowTypes({
+      workflows,
+      operations: part('operations'),
+      queries: part('queries'),
+    })[of];
+    return types.length
+      ? [
+          { sourceId, operationIds: [] },
+          ...types.map((entityId) => ({ entityId, operationIds: [] })),
+        ]
       : [];
+  };
 const WORKFLOW_REFUSALS = {
   ...BUTTON_REFUSALS,
   notFound: 'This is not here for you to answer.',
@@ -574,7 +586,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       does: 'It does what a workflow of yours has prepared: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
       asks: [],
       rightsByRow: true,
-      offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE) },
+      offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
       reads: [
         'which workflow has prepared it, and what it says',
@@ -584,7 +596,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       refusals: WORKFLOW_REFUSALS,
       again:
         'A second press, also of another person, finds it done and changes nothing.',
-      undo: 'As the act itself is undone, on its record.',
+      undo: 'It is undone as the act itself is, on its record.',
       compared: 'underLocks',
     },
   }),
@@ -607,7 +619,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
       ],
       rightsByRow: true,
-      offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE) },
+      offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
       reads: ['which workflow has prepared it, and what it says'],
       refusals: WORKFLOW_REFUSALS,
@@ -626,7 +638,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       does: 'The run takes no further step, and nothing it still proposes can be answered. What was done stays.',
       asks: [],
       rightsByRow: true,
-      offered: { byDesign: answersWorkflows(WORKFLOW_RUNS_SOURCE) },
+      offered: { byDesign: answersWorkflows(WORKFLOW_RUNS_SOURCE, 'started') },
       keys: 'derived',
       reads: ['which run it is, what it did and what it waits for'],
       refusals: WORKFLOW_REFUSALS,
@@ -645,7 +657,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       does: 'A run that stopped because the design changed goes on where it stood, once that design is live again. Nothing it did is done a second time.',
       asks: [],
       rightsByRow: true,
-      offered: { byDesign: answersWorkflows(WORKFLOW_RUNS_SOURCE) },
+      offered: { byDesign: answersWorkflows(WORKFLOW_RUNS_SOURCE, 'started') },
       keys: 'derived',
       reads: ['which run it is, what it did and what it waits for'],
       refusals: WORKFLOW_REFUSALS,

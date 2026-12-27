@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { PART_ID } from './record-parts.js';
 import {
   baseLayout,
   layoutDigest,
   LayoutTextSchema,
   type LayoutDefinition,
+  type SurfaceLayout,
 } from './layout.js';
 import {
   buttonEntry,
@@ -49,9 +51,9 @@ const STANDING_PLACES: Readonly<
   Record<'task' | 'record' | 'line' | 'row' | 'list', readonly ButtonPlace[]>
 > = {
   task: ['record'],
-  record: ['record'],
+  record: ['record', 'part'],
   line: ['line'],
-  row: ['row'],
+  row: ['row', 'part'],
   list: ['list'],
 };
 const version = z.literal('v6');
@@ -92,7 +94,7 @@ export const PopupRevisionSchema = z.strictObject({
   place: z.enum(BUTTON_PLACES).optional(),
   /** The part of the record page it stands in: with the place `part`, and only
    * then. It is idle with its part. */
-  part: id.optional(),
+  part: z.string().regex(PART_ID).optional(),
   /** BUTTON-ACTS-1: the heading of its page, and the words of the yes. */
   words: z
     .strictObject({
@@ -177,6 +179,9 @@ export interface PopupOption {
   engine?: StepButtonEntry;
   /** Where its button stands. */
   place?: ButtonPlace;
+  /** RECORD-PARTS-1: the parts of this page it can stand in: every part for an
+   * act on the record, else the ones that show the rows it acts on. */
+  parts?: readonly { readonly id: string; readonly label: string }[];
   /** Why its buttons do nothing now; they can only be taken off. */
   idle?: string;
 }
@@ -306,6 +311,19 @@ export function stepOptions(
           .filter((f) => ref(f.entity) === entity && f.lifecycle !== 'retired')
           .map((f) => fieldOf(f, entity))
       : [];
+  const arranged =
+    ((surface.layouts ?? []) as SurfaceLayout[]).find(
+      ({ body }) => body.mode === 'detail',
+    )?.body.parts ?? [];
+  const partsFor = (on: StepOn) =>
+    arranged
+      .filter(
+        ({ entries }) =>
+          on === 'record' ||
+          (typeof on === 'object' &&
+            entries.some(({ source: shown }) => shown === on.row)),
+      )
+      .map((part) => ({ id: part.id, label: part.label.text }));
   const option = ({ entry, offer }: OfferedStep): PopupOption => ({
     ...common,
     label: entry.button.label,
@@ -317,6 +335,7 @@ export function stepOptions(
     existing: existingOf(entry.kind),
     engine: entry,
     place: placeOf(entry.button.on),
+    parts: partsFor(entry.button.on),
     target: {
       kind: 'engineAction',
       schemaVersion: 'v6',

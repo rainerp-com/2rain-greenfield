@@ -1,3 +1,7 @@
+import {
+  PAGE_ROWS,
+  type PageRows,
+} from '../../../packages/canonical-model/src/page-entries.js';
 import type { PressToldGateway } from './press-told.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import {
@@ -31,9 +35,7 @@ import type { ClockStageRule } from '../../../packages/canonical-model/src/time-
 import {
   correctedRecordWords,
   correctionNotes,
-  TIME_VERSION_WORDS,
   timeEntriesQuery,
-  timeSpanWords,
   correctTimeOperation,
   type CorrectedEntryView,
 } from '../../../packages/runtime/src/time-words.js';
@@ -472,12 +474,6 @@ type Row = {
   record: SemanticRecordDto;
   cells: Readonly<Record<string, string>>;
 };
-/** Buttons that stand beside each time entry, and the page they post to. */
-interface EntryButtons {
-  readonly url: string;
-  readonly buttons: readonly StepButtonShown[];
-}
-
 export interface CompositionData {
   /** BUTTON-ACTS-1: the buttons beside each line, by the type of the line. */
   lineButtons?: ReadonlyMap<string, readonly StepButtonShown[]>;
@@ -582,8 +578,6 @@ export interface CompositionData {
     readonly rows: readonly TimeEntryRowView[] | null;
     /** What the same read answered of the record itself. */
     readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
-    /** BUTTON-ACTS-1: the company's buttons beside each entry, for who may. */
-    readonly buttons?: EntryButtons;
     readonly corrected?: readonly CorrectedEntryView[];
     /** The zone in which added time is read now. */
     readonly zone?: string;
@@ -778,6 +772,74 @@ async function query(
     },
     ...(names ? [names] : []),
   );
+}
+
+/** RECORD-PARTS-1: fields of a record as its page and its lists write them. */
+export const presentCells = async (
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  scope: string | null,
+  record: SemanticRecordDto,
+  fieldIds: readonly string[],
+): Promise<Readonly<Record<string, string>>> =>
+  (
+    await present(
+      view,
+      gateways,
+      scope,
+      record,
+      fieldIds.map((field, orderKey) => ({
+        columnId: field as Column['columnId'],
+        field,
+        label: '',
+        orderKey,
+      })),
+    )
+  ).cells;
+
+/** The lines of a record, or the records that link to it, one page of their own
+ * list, narrowed by the database. Null: that list is no more; `company`: one
+ * has to be chosen first. */
+export async function readRowsOf(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  record: SemanticRecordDto,
+  { kind, relationId, queryId }: Omit<PageRows, 'source'>,
+  scope: string | null,
+): Promise<
+  | { readonly records: readonly SemanticRecordDto[]; readonly more: boolean }
+  | 'company'
+  | null
+> {
+  const list = registeredSemanticQueryFromPinnedView(view, queryId);
+  if (list?.queryType !== 'list') return null;
+  if (list.legalEntityScope && !scope) return 'company';
+  const key = kind === 'lines' ? 'parentScope' : 'referenceScope';
+  const result = requireSharedListResult(
+    await query(view, gateways, queryId, scope, {
+      includeArchived: false,
+      list: {
+        schemaVersion: SHARED_LIST_QUERY_VERSION,
+        cursor: null,
+        matchMode: 'substring',
+        pageSize: Math.min(PAGE_ROWS, list.maximumResultCount),
+        search: '',
+        sort: [],
+        relationLabels: [],
+        [key]: { recordId: record.recordId, relationId },
+      },
+    }),
+  );
+  const applied = result.listCoverage[key];
+  if (
+    applied?.recordId !== record.recordId ||
+    applied.relationId !== relationId
+  )
+    throw new Error('The query did not apply its exact record scope.');
+  return {
+    records: result.records as readonly SemanticRecordDto[],
+    more: result.listCoverage.hasMore,
+  };
 }
 
 /** A dataset column naming its rows' to-one link, read through the target's List. */
@@ -1768,7 +1830,6 @@ export async function loadSurfaceComposition(
     data.timeEntries = {
       ...timeEntries,
       ...(await loadCorrections(view, record, scope, gateways)),
-      ...(await entryButtons(view, surface, data.url, record, scope, gateways)),
     };
   const lineButtons = await buttonsOfLines(view, composition, scope, gateways);
   if (lineButtons.size) data.lineButtons = lineButtons;
@@ -2480,30 +2541,10 @@ async function loadCorrections(
   };
 }
 /** Whether a page has a button that starts an engine's action. */
-const hasEngineButtons = (surface: CompiledSurfaceDefinition) =>
+export const hasEngineButtons = (surface: CompiledSurfaceDefinition) =>
   surface.popupActions?.some(
     ({ revision }) => revision.target.kind === 'engineAction',
   ) === true;
-/** BUTTON-ACTS-1: the page's buttons that stand beside each time entry. */
-async function entryButtons(
-  view: RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
-  url: string,
-  record: SemanticRecordDto,
-  company: string | null,
-  gateways: CompositionGateways,
-): Promise<{ readonly buttons?: EntryButtons }> {
-  if (!gateways.stepButtons || !hasEngineButtons(surface)) return {};
-  const buttons = await gateways.stepButtons
-    .offered(view, {
-      surfaceId: surface.surfaceId,
-      company,
-      recordId: record.recordId,
-    })
-    .catch(() => []);
-  const beside = buttons.filter(({ place }) => place === 'row');
-  return beside.length ? { buttons: { url, buttons: beside } } : {};
-}
 /** The buttons of a line's own page that act on it, for every kind of line of
  * this page: they stand beside each line too. */
 async function buttonsOfLines(
@@ -2674,16 +2715,6 @@ async function loadWorkLog(
 /** The Work log section of a record page (empty when the type has none). */
 export function renderCompositionWorkLog(data: CompositionData): string {
   return data.workLog ? renderWorkLog(data.workLog) : '';
-}
-/** The Time list section of a record page (empty when the type records no time). */
-export function renderCompositionTimeEntries(data: CompositionData): string {
-  return data.timeEntries
-    ? renderTimeEntries(
-        data.timeEntries.label,
-        data.timeEntries.rows,
-        data.timeEntries,
-      )
-    : '';
 }
 /** The Pay rates list of a record page (empty for everyone but a holder). */
 export function renderCompositionPayRates(data: CompositionData): string {
@@ -3995,6 +4026,8 @@ export function renderCompositionChildren(
   surface?: CompiledSurfaceDefinition,
   view?: RequestRuntimeView,
   region: 'all' | 'rail' | 'body' = 'all',
+  /** Parts of the page that stand after its lists. */
+  after = '',
 ): string {
   const rail: string[] = [];
   if (region !== 'body' && data.taskJournals?.length)
@@ -4094,12 +4127,12 @@ export function renderCompositionChildren(
       }${renderTotalsUnderRows(surface, data, child)}</section>`;
     })
     .join('');
-  // TIME-CLOCK §6.3: the record's Time list, after its other lists.
+  // RECORD-PARTS-1: what the engines know that stands after its lists.
   const children =
     datasets +
     (region === 'rail'
       ? ''
-      : renderCompositionTimeEntries(data) +
+      : after +
         renderCompositionPayRates(data) +
         renderCompositionWorkLog(data));
   return rail.length > 0
@@ -9727,7 +9760,7 @@ interface NumbersOf {
   readonly onHand: StockNumbersAtPlace | 'withheld' | null;
 }
 
-interface CompositionGateways {
+export interface CompositionGateways {
   /** EXCHANGE-ASKS-1: whether a record is signed, before its hand-over. */
   readonly documents?: Pick<DocumentGateway, 'signatures'> | null;
   readonly receiptRootKids?: readonly string[];
@@ -10380,51 +10413,6 @@ export const renderDailyStockPage = (
       : page.kind === 'choice'
         ? renderPickChoice(page)
         : renderPickList(page);
-
-/** What was put right on a record: every version stays readable. */
-export function renderCorrections(
-  corrected: readonly CorrectedEntryView[],
-): string {
-  if (!corrected.length) return '';
-  const rows = corrected
-    .flatMap((entry) =>
-      entry.revisions.map((one, index) => {
-        const what =
-          one.cause === 'void'
-            ? 'Removed; it counts nowhere any more'
-            : timeSpanWords(one.startedAt, one.endedAt, one.zone, one.seconds);
-        return `<tr data-time-version="${h(entry.entryId)}:${String(one.revision)}"><td>${index ? '' : h(entry.personName)}</td><td>${h(TIME_VERSION_WORDS[one.cause])}</td><td>${h(what)}</td><td>${h(one.by)}</td><td>${h(`${wallDay(one.at, one.zone)} ${wallTime(one.at, one.zone)}`)}</td><td>${h(one.reason ?? '')}</td></tr>`;
-      }),
-    )
-    .join('');
-  return `<details data-time-corrections><summary>${corrected.length === 1 ? '1 entry was corrected, added or removed' : `${String(corrected.length)} entries were corrected, added or removed`}</summary><table><thead><tr><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Time</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead><tbody>${rows}</tbody></table></details>`;
-}
-
-/** The record page's Time list (§6.3), rendered from the read's rows. */
-export function renderTimeEntries(
-  label: string,
-  rows: readonly TimeEntryRowView[] | null,
-  /** The company's buttons beside an entry, and what was put right. */
-  put: {
-    readonly buttons?: EntryButtons;
-    readonly corrected?: readonly CorrectedEntryView[];
-  } = {},
-): string {
-  if (rows === null)
-    return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2><p>Time could not be read. Try again.</p></section>`;
-  const beside = put.buttons?.buttons ?? [];
-  const body = rows
-    .map(
-      (row) =>
-        `<tr data-time-entry="${h(row.entryId)}"><td>${h(row.personName)}</td>${timeEntryCells(row)}${beside.map((button) => `<td>${stepButton(put.buttons!.url, button, { rowId: row.entryId, described: `${row.personName}, ${row.workDay}` })}</td>`).join('')}</tr>`,
-    )
-    .join('');
-  return `<section class="panel time-entries" data-time-entries><h2>${h(label)}</h2>${
-    rows.length === 0
-      ? '<p>No time recorded yet.</p>'
-      : `<table><thead><tr><th scope="col">Who</th>${TIME_ENTRY_HEADS}${beside.map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`
-  }${renderCorrections(put.corrected ?? [])}</section>`;
-}
 
 /**
  * TIME-CLOCK §6.4: one read per page load of the viewer's own open clocks,

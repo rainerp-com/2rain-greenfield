@@ -26,6 +26,11 @@ import {
   type WorkflowAnswers,
 } from './workflow-answers.js';
 
+/** What the rows are asked with; the answers bring their own database. */
+type SourceAsk = Pick<
+  EnginePrepareAsk,
+  'view' | 'company' | 'sourceId' | 'partIds' | 'only'
+>;
 const TOO_MANY = { kind: 'tooMany' } as const;
 const recordIdOf = (value: string) => value.split(' ').at(-1)!;
 
@@ -49,7 +54,7 @@ const titles = (
 
 async function openRows(
   answers: WorkflowAnswers,
-  ask: Omit<EnginePrepareAsk, 'pool'>,
+  ask: SourceAsk,
 ): Promise<EngineRelation> {
   const { view, company, partIds, only } = ask;
   const records = only?.by?.values.map(recordIdOf);
@@ -103,7 +108,7 @@ const standsOf = (run: FlowRunTold, step: FlowStep): string => {
 
 async function runRows(
   answers: WorkflowAnswers,
-  ask: Omit<EnginePrepareAsk, 'pool'>,
+  ask: SourceAsk,
 ): Promise<EngineRelation> {
   const { view, company, partIds, only } = ask;
   const title = titles(answers, view, company);
@@ -182,7 +187,7 @@ async function runRows(
 /** The rows of either source, for the answers of one server. */
 export const workflowSourceRows = (
   answers: WorkflowAnswers,
-  ask: Omit<EnginePrepareAsk, 'pool'>,
+  ask: SourceAsk,
 ): Promise<EngineRelation> =>
   ask.sourceId === WORKFLOW_OPEN_SOURCE
     ? openRows(answers, ask)

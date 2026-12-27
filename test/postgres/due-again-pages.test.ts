@@ -91,7 +91,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           await recordPage('plan', plan.recordId),
           await recordPage('machine', press.recordId),
         ]) {
-          assert.match(html, /data-due-panel="due"/u);
+          assert.match(html, /data-known="northstar\.due:source\.due"/u);
           assert.match(text(html), /22\.5 over/u);
         }
         assert.doesNotMatch(
@@ -102,7 +102,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const job = await w.add('job', {});
         assert.doesNotMatch(
           await recordPage('job', job.recordId),
-          /data-due-panel/u,
+          /northstar\.due:source\.due/u,
         );
       });
 
@@ -131,7 +131,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           await w.list({ record: { entityId: DUE.plan, id: monthly.recordId } })
         ).rows[0]!;
         const daysTo = (Date.parse(dueOn!) - Date.parse(today)) / 86_400_000;
-        const note = /data-due-booked/u;
+        const note = /due:source\.before_booking_ends/u;
         // It ends the day before the belts are due: nothing is said.
         assert.doesNotMatch(await book(mill.recordId, 2, daysTo - 1), note);
         // It ends on the day itself.
@@ -313,7 +313,11 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         );
         assert.ok(rowCount);
         const html = await recordPage('hire', hires.at(-1)!);
-        assert.match(html, /data-due-booked/u, 'nothing was said');
+        assert.match(
+          html,
+          /due:source\.before_booking_ends/u,
+          'nothing was said',
+        );
         assert.match(text(html), /you may not open every list/u);
       });
     },
@@ -380,7 +384,7 @@ test(
         );
         assert.match(
           await page('hire', hire.recordId),
-          /data-due-booked.*Truck is booked until .*at 350 Hours, 50 over/u,
+          /due:source\.before_booking_ends.*Truck is booked until .*at 350 Hours, 50 over/u,
           'the booking says nothing of what is overdue',
         );
 
@@ -470,7 +474,7 @@ test(
         booking = await step('start', { ...booking, reason: null });
         assert.doesNotMatch(
           await page('hire', visit.recordId),
-          /data-due-booked/u,
+          /due:source\.before_booking_ends/u,
         );
         booking = await step('exchange', {
           ...booking,
@@ -479,7 +483,7 @@ test(
         });
         assert.match(
           await page('hire', visit.recordId),
-          /data-due-booked.*Truck is booked until .*at 350 Hours, 50 over/u,
+          /due:source\.before_booking_ends.*Truck is booked until .*at 350 Hours, 50 over/u,
           'the note is not about the one that is out now',
         );
         await step('exchange', {
@@ -489,7 +493,7 @@ test(
         });
         assert.doesNotMatch(
           await page('hire', visit.recordId),
-          /data-due-booked/u,
+          /due:source\.before_booking_ends/u,
           'the note is still about the one that came back',
         );
       },

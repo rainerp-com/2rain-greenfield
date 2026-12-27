@@ -1,3 +1,4 @@
+import { knownForPages } from './known-for-page.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
@@ -2120,6 +2121,7 @@ export function customizationTargets(definition: {
         : [];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+  const knownOf = knownForPages(definition, catalogue);
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
@@ -2382,7 +2384,17 @@ export function customizationTargets(definition: {
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {
         const target = currentLayout(definition, s, mode);
-        return target ? [target] : [];
+        return target
+          ? [
+              mode === 'detail'
+                ? {
+                    ...target,
+                    known: knownOf(s as Json),
+                    composed: (s as Json).composition !== undefined,
+                  }
+                : target,
+            ]
+          : [];
       }),
     ),
     choiceFields,

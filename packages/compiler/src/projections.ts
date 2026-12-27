@@ -141,6 +141,7 @@ import {
   engineCatalogue,
   type EngineCatalogue,
 } from '../../canonical-model/src/engine-sources.js';
+import { PAGE_FIGURES } from '../../canonical-model/src/page-entries.js';
 import {
   engineColumnValues,
   hasCondition,
@@ -362,6 +363,8 @@ import {
   LAYOUT_SURFACE_READER,
   hidesFillFromFile,
   LAYOUT_FILL_SURFACE_READER,
+  LAYOUT_PARTS_SURFACE_READER,
+  holdsParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -2717,6 +2720,7 @@ function surfaceManifestPayload(
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
+    holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
@@ -2752,6 +2756,21 @@ function surfaceManifestPayload(
         : [],
     ),
   );
+  // RECORD-PARTS-1: of the figures, only those a part of this design shows.
+  const placedFigures = new Set(
+    original.surfaces.flatMap((surface) =>
+      ('layouts' in surface ? (surface.layouts ?? []) : []).flatMap(
+        ({ body }) =>
+          (body.parts ?? []).flatMap(({ entries }) =>
+            entries.flatMap(({ source, columns }) =>
+              source === PAGE_FIGURES
+                ? columns.map(({ columnId }) => columnId)
+                : [],
+            ),
+          ),
+      ),
+    ),
+  );
   return {
     payload: {
       kind: 'surfaceManifestPayload',
@@ -2760,6 +2779,13 @@ function surfaceManifestPayload(
         ? {
             engineSources: [...engines().sources.values()].filter(
               ({ sourceId }) => listed.has(sourceId),
+            ),
+          }
+        : {}),
+      ...(placedFigures.size
+        ? {
+            engineFigures: [...engines().figures.values()].filter(
+              ({ figureId }) => placedFigures.has(figureId),
             ),
           }
         : {}),

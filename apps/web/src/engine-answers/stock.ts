@@ -1,0 +1,158 @@
+import {
+  BOOKED_COLUMNS,
+  BOOKED_SOURCE,
+  CREDIT_EXPECTED_COLUMNS,
+  CREDIT_EXPECTED_SOURCE,
+  SLIP_COLUMNS,
+  SLIP_SOURCE,
+  TAKEN_COLUMNS,
+  TAKEN_SOURCE,
+} from '../../../../packages/canonical-model/src/stock-facts-source.js';
+import type { BookedStock } from '../../../../packages/canonical-model/src/booked-stock.js';
+import type { CreditsWaiting } from '../../../../packages/canonical-model/src/credits-waiting.js';
+import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
+import { bookedStockWords } from '../booked-stock.js';
+import {
+  linePositionWords,
+  slipPositionWords,
+  type LinePositionWords,
+} from '../line-position.js';
+import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+import { composed } from './composed.js';
+import { named, notTold, row, toldOr } from './rows.js';
+
+type Source = Pick<RecordPartAnswer, 'source' | 'columns'>;
+/** The stock engine words its tables itself, a column only where it says
+ * something; each stands under the column of the catalogue it is. */
+function worded(
+  { source, columns }: Source,
+  tables: readonly LinePositionWords[],
+): RecordPartAnswer | null {
+  const [first] = tables;
+  if (!first) return null;
+  if (tables.every(({ status }) => status === 'withheld'))
+    return {
+      ...notTold(source, 'withheld'),
+      title: first.heading,
+      say: first.notes,
+    };
+  return {
+    source,
+    columns: named(columns),
+    ...(tables.length > 1
+      ? { caption: tables.map(({ heading }) => heading).join('; ') }
+      : { title: first.heading }),
+    rows: tables.flatMap((table, t) =>
+      table.rows.map(({ line, cells }, k) =>
+        row(
+          columns,
+          `${String(t)}/${String(k)}`,
+          columns.map(({ label }) => {
+            const at = table.columns.indexOf(label);
+            return at < 0 ? null : at === 0 ? line : cells[at - 1];
+          }),
+        ),
+      ),
+    ),
+    say: tables.flatMap(({ notes }) => notes),
+  };
+}
+
+/** BOOKED-STOCK-1: what bookings hold of this item. */
+function bookedAnswer(stock: BookedStock): RecordPartAnswer | null {
+  const words = bookedStockWords(stock);
+  if (!words) return null;
+  if (words.status !== 'ready')
+    return {
+      ...notTold(
+        BOOKED_SOURCE,
+        words.status === 'withheld' ? 'withheld' : 'unread',
+      ),
+      say: [words.note],
+    };
+  return {
+    source: BOOKED_SOURCE,
+    columns: named(BOOKED_COLUMNS),
+    rows: words.rows.map((cells, k) => row(BOOKED_COLUMNS, String(k), cells)),
+    say: [words.note],
+  };
+}
+
+/** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */
+const creditAnswer = (waiting: CreditsWaiting): RecordPartAnswer => ({
+  source: CREDIT_EXPECTED_SOURCE,
+  columns: named(CREDIT_EXPECTED_COLUMNS),
+  caption: 'Goods the supplier billed that went back and are not credited yet',
+  rows: waiting.rows.map((one, k) =>
+    row(CREDIT_EXPECTED_COLUMNS, String(k), [
+      one.name,
+      `${one.quantity} ${one.unit}`,
+      `${one.sentBack} ${one.unit}`,
+      one.amount,
+    ]),
+  ),
+  say: [
+    `Credit expected in all: ${waiting.totals.join(', ')}. Enter the supplier’s credit against the goods sent back, or take the goods in again.`,
+  ],
+});
+
+registerEngineSourceReader({
+  provider: 'northstar.stock',
+  recordSources: [
+    TAKEN_SOURCE,
+    SLIP_SOURCE,
+    BOOKED_SOURCE,
+    CREDIT_EXPECTED_SOURCE,
+  ],
+  record: async (at, wants) => {
+    const { view, record, company, companies, working } = at;
+    const engines = composed(at);
+    const read = (
+      source: string,
+      told: () => Promise<RecordPartAnswer | null>,
+    ) => (wants(source) ? toldOr(source, told) : null);
+    // A supplier belongs to every company, so its page asks for the one
+    // company chosen; with several chosen there is none to answer for.
+    const owing =
+      company ?? (companies.length > 1 ? null : (companies[0] ?? working));
+    const answers = await Promise.all([
+      read(TAKEN_SOURCE, async () => {
+        const figures =
+          (company &&
+            (await engines.lineStockPosition?.(view, company, record))) ||
+          [];
+        const credits = at.beside.returnCredits as Parameters<
+          typeof linePositionWords
+        >[1];
+        return worded(
+          { source: TAKEN_SOURCE, columns: TAKEN_COLUMNS },
+          figures.flatMap((one) => linePositionWords(one, credits) ?? []),
+        );
+      }),
+      read(SLIP_SOURCE, async () => {
+        const slip =
+          company && (await engines.slipStockPosition?.(view, company, record));
+        const words = slipPositionWords(slip || null);
+        return worded(
+          { source: SLIP_SOURCE, columns: SLIP_COLUMNS },
+          words ? [words] : [],
+        );
+      }),
+      read(BOOKED_SOURCE, async () => {
+        const stock =
+          company && record.entityId.endsWith(':entity.item')
+            ? await engines.bookedStock?.(view, company, record.recordId)
+            : null;
+        return stock ? bookedAnswer(stock) : null;
+      }),
+      read(CREDIT_EXPECTED_SOURCE, async () => {
+        const waiting =
+          owing && !record.archived
+            ? await engines.creditsWaiting?.(view, owing, record)
+            : null;
+        return waiting ? creditAnswer(waiting) : null;
+      }),
+    ]);
+    return answers.flatMap((one) => one ?? []);
+  },
+});

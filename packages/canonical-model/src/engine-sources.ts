@@ -189,6 +189,15 @@ export interface EngineSourceDeclaration {
     readonly columnId: string;
     readonly direction: 'ascending' | 'descending';
   }[];
+  /**
+   * RECORD-PARTS-1: the ways on from its rows, each to a page that exists; going
+   * there does nothing by itself (an act is an entry of `step-catalog.ts`). A
+   * company gives them its own words, orders them and takes them off.
+   */
+  readonly ways?: readonly {
+    readonly wayId: string;
+    readonly label: string;
+  }[];
   readonly limits: EngineLimits;
 }
 
@@ -393,4 +402,40 @@ export function engineCatalogue(revision: unknown): EngineCatalogue {
       figure,
     ]);
   return { figures, figuresOf, sources, problems };
+}
+
+/** The column, last part of its ID, that names the one record a source is asked
+ * about (`sourceOfOneRecord`): it says nothing on that record's own page. */
+export const ASKED_RECORD = ':column.of_record';
+/** The columns that only say which record was asked for: never shown. */
+const asked = ({ narrowedBy }: EngineSourceDeclaration) =>
+  new Set(
+    (narrowedBy ?? []).filter((columnId) => columnId.endsWith(ASKED_RECORD)),
+  );
+
+/** The columns of a source that a reader may show. */
+export const shownColumns = (
+  source: EngineSourceDeclaration,
+): readonly EngineColumnDeclaration[] =>
+  source.columns.filter(({ columnId }) => !asked(source).has(columnId));
+
+/**
+ * The sources that can tell of one record, by the record's type. It is given
+ * the catalogue of a design and never asks for it again for a page.
+ */
+export function sourcesByRecordType({
+  sources,
+}: EngineCatalogue): ReadonlyMap<string, readonly ProvidedSource[]> {
+  const byType = new Map<string, ProvidedSource[]>();
+  for (const source of sources.values()) {
+    const ids = asked(source);
+    const types = new Set(
+      source.columns.flatMap(({ columnId, value }) =>
+        ids.has(columnId) && value.kind === 'record' ? value.typeIds : [],
+      ),
+    );
+    for (const typeId of types)
+      byType.set(typeId, [...(byType.get(typeId) ?? []), source]);
+  }
+  return byType;
 }

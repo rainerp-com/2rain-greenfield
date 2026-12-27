@@ -87,8 +87,11 @@ test(
               );
               assert.ok(Math.abs(Date.parse(first.asOf) - Date.now()) < 60_000);
               const record = await pages.record(id);
-              assert.match(record, /aria-label="Charge so far"/u);
-              assert.match(record, /Not yet billed<\/th><td>CAD 445\.00/u);
+              assert.match(
+                record,
+                /data-known="northstar\.billing:source\.charge_so_far"/u,
+              );
+              assert.match(record, /Not yet billed<\/dt><dd>CAD 445\.00/u);
               assert.match(
                 await pages.list(),
                 /0\.00 billed, 445\.00 not yet/u,

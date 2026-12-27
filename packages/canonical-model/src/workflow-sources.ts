@@ -72,6 +72,44 @@ export const hasFlows = (revision: unknown): boolean =>
       undefined,
   );
 
+/** The record types the proposed acts are about, and those whose records start
+ * such a workflow: a row of each source stands for a record of these. */
+export function flowTypes(revision: unknown): {
+  readonly acted: readonly string[];
+  readonly started: readonly string[];
+} {
+  const acts = new Set(proposedActs(revision));
+  const readsOne = new Map(
+    acts.size
+      ? rowsOf(revision, 'queries').flatMap((one) =>
+          one.queryType === 'get' && one.lifecycle !== 'retired'
+            ? [[one.queryId, target(one.sourceEntity)] as const]
+            : [],
+        )
+      : [],
+  );
+  const each = (types: readonly (string | undefined)[]) =>
+    [...new Set(types)].filter((one) => one !== undefined).sort();
+  return {
+    acted: each(
+      acts.size
+        ? rowsOf(revision, 'operations').map((one) =>
+            acts.has(String(one.operationId))
+              ? readsOne.get(target(one.readBack))
+              : undefined,
+          )
+        : [],
+    ),
+    started: each(
+      rowsOf(revision, 'workflows').map(({ trigger, grants }) =>
+        (grants as { readonly proposes?: unknown } | undefined)?.proposes
+          ? (trigger as { readonly recordTypeId?: string }).recordTypeId
+          : undefined,
+      ),
+    ),
+  };
+}
+
 const text = (
   columnId: string,
   label: string,
@@ -97,17 +135,75 @@ const recordColumns = (
   text(WORKFLOW_COLUMN.title, 'Name'),
 ];
 
+/** The columns of a source, its records being of these types. */
+export const workflowColumns = (
+  sourceId: string,
+  typeIds: readonly string[],
+): readonly EngineColumnDeclaration[] =>
+  sourceId === WORKFLOW_OPEN_SOURCE
+    ? [
+        ...recordColumns(typeIds),
+        text(WORKFLOW_COLUMN.act, 'What it would do', false),
+        text(WORKFLOW_COLUMN.says, 'What the workflow says'),
+        text(WORKFLOW_COLUMN.workflow, 'Workflow', false),
+        {
+          columnId: WORKFLOW_COLUMN.since,
+          label: 'Since',
+          value: { kind: 'instant' as const },
+        },
+      ]
+    : [
+        ...recordColumns(typeIds),
+        text(WORKFLOW_COLUMN.workflow, 'Workflow', false),
+        text(WORKFLOW_COLUMN.run, 'Run', false),
+        {
+          columnId: WORKFLOW_COLUMN.since,
+          label: 'When',
+          value: { kind: 'instant' as const },
+        },
+        {
+          columnId: WORKFLOW_COLUMN.step,
+          label: 'Step',
+          value: { kind: 'count' as const, unit: 'steps' },
+        },
+        text(WORKFLOW_COLUMN.what, 'What', false),
+        text(WORKFLOW_COLUMN.who, 'Who'),
+        {
+          columnId: WORKFLOW_COLUMN.stands,
+          label: 'How it stands',
+          value: {
+            kind: 'choice' as const,
+            options: [
+              { optionId: WORKFLOW_STANDS.done, label: 'Done' },
+              { optionId: WORKFLOW_STANDS.waits, label: 'Waits' },
+              { optionId: WORKFLOW_STANDS.declined, label: 'Declined' },
+              {
+                optionId: WORKFLOW_STANDS.withdrawn,
+                label: 'Taken back',
+              },
+              {
+                optionId: WORKFLOW_STANDS.lapsed,
+                label: 'Can no longer be answered',
+              },
+              { optionId: WORKFLOW_STANDS.ended, label: 'Ended' },
+              {
+                optionId: WORKFLOW_STANDS.stopped,
+                label: 'Stopped by a person',
+              },
+              {
+                optionId: WORKFLOW_STANDS.suspended,
+                label: 'Stopped, because your design changed',
+              },
+              { optionId: WORKFLOW_STANDS.failed, label: 'Failed' },
+            ],
+          },
+        },
+      ];
+
 registerEngineSourceProvider({
   provider: P,
   sources(revision): readonly EngineSourceDeclaration[] {
     if (!hasFlows(revision)) return [];
-    const readsOne = new Map(
-      rowsOf(revision, 'queries').flatMap((one) =>
-        one.queryType === 'get' && one.lifecycle !== 'retired'
-          ? [[one.queryId, target(one.sourceEntity)] as const]
-          : [],
-      ),
-    );
     const listOf = new Map(
       rowsOf(revision, 'queries').flatMap((one) =>
         one.queryType === 'list' && one.lifecycle !== 'retired'
@@ -121,9 +217,9 @@ registerEngineSourceProvider({
         String(one.label),
       ]),
     );
-    const acts = new Set(proposedActs(revision));
-    const parts = (types: Iterable<string>) =>
-      [...new Set(types)].sort().flatMap((entityId) => {
+    const types = flowTypes(revision);
+    const parts = (of: readonly string[]) =>
+      of.flatMap((entityId) => {
         const list = listOf.get(entityId);
         return list
           ? [
@@ -135,23 +231,8 @@ registerEngineSourceProvider({
             ]
           : [];
       });
-    const acted = parts(
-      rowsOf(revision, 'operations').flatMap((one) => {
-        const type = acts.has(String(one.operationId))
-          ? readsOne.get(target(one.readBack))
-          : undefined;
-        return type ? [type] : [];
-      }),
-    );
-    const started = parts(
-      rowsOf(revision, 'workflows').flatMap(({ trigger, grants }) => {
-        const type = (trigger as { readonly recordTypeId?: string })
-          .recordTypeId;
-        return type && (grants as { readonly proposes?: unknown }).proposes
-          ? [type]
-          : [];
-      }),
-    );
+    const acted = parts(types.acted);
+    const started = parts(types.started);
     const typeIds = (of: readonly { readonly partId: string }[]) =>
       of.map(({ partId }) => partId);
     const common = {
@@ -170,17 +251,7 @@ registerEngineSourceProvider({
               sourceId: WORKFLOW_OPEN_SOURCE,
               label: 'Proposed by a workflow',
               row: 'One act that a workflow of your own has prepared and that waits for a person.',
-              columns: [
-                ...recordColumns(typeIds(acted)),
-                text(WORKFLOW_COLUMN.act, 'What it would do', false),
-                text(WORKFLOW_COLUMN.says, 'What the workflow says'),
-                text(WORKFLOW_COLUMN.workflow, 'Workflow', false),
-                {
-                  columnId: WORKFLOW_COLUMN.since,
-                  label: 'Since',
-                  value: { kind: 'instant' as const },
-                },
-              ],
+              columns: workflowColumns(WORKFLOW_OPEN_SOURCE, typeIds(acted)),
               parts: acted,
               order: [
                 {
@@ -198,53 +269,7 @@ registerEngineSourceProvider({
               sourceId: WORKFLOW_RUNS_SOURCE,
               label: 'What your workflows did',
               row: 'One step of a run of a workflow of your own.',
-              columns: [
-                ...recordColumns(typeIds(started)),
-                text(WORKFLOW_COLUMN.workflow, 'Workflow', false),
-                text(WORKFLOW_COLUMN.run, 'Run', false),
-                {
-                  columnId: WORKFLOW_COLUMN.since,
-                  label: 'When',
-                  value: { kind: 'instant' as const },
-                },
-                {
-                  columnId: WORKFLOW_COLUMN.step,
-                  label: 'Step',
-                  value: { kind: 'count' as const, unit: 'steps' },
-                },
-                text(WORKFLOW_COLUMN.what, 'What', false),
-                text(WORKFLOW_COLUMN.who, 'Who'),
-                {
-                  columnId: WORKFLOW_COLUMN.stands,
-                  label: 'How it stands',
-                  value: {
-                    kind: 'choice' as const,
-                    options: [
-                      { optionId: WORKFLOW_STANDS.done, label: 'Done' },
-                      { optionId: WORKFLOW_STANDS.waits, label: 'Waits' },
-                      { optionId: WORKFLOW_STANDS.declined, label: 'Declined' },
-                      {
-                        optionId: WORKFLOW_STANDS.withdrawn,
-                        label: 'Taken back',
-                      },
-                      {
-                        optionId: WORKFLOW_STANDS.lapsed,
-                        label: 'Can no longer be answered',
-                      },
-                      { optionId: WORKFLOW_STANDS.ended, label: 'Ended' },
-                      {
-                        optionId: WORKFLOW_STANDS.stopped,
-                        label: 'Stopped by a person',
-                      },
-                      {
-                        optionId: WORKFLOW_STANDS.suspended,
-                        label: 'Stopped, because your design changed',
-                      },
-                      { optionId: WORKFLOW_STANDS.failed, label: 'Failed' },
-                    ],
-                  },
-                },
-              ],
+              columns: workflowColumns(WORKFLOW_RUNS_SOURCE, typeIds(started)),
               parts: started,
               together: { columnId: WORKFLOW_COLUMN.run },
               order: [

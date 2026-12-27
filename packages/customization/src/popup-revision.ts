@@ -42,6 +42,8 @@ export const PopupCommandSchema = z.strictObject({
   /** The heading of the page, and the words of the yes; else the label. */
   title: z.string().optional(),
   yes: z.string().optional(),
+  /** RECORD-PARTS-1: the ID of the part of the page it stands in. */
+  part: z.string().optional(),
   inputs: z.array(selection).max(24),
   actionId: z.string().optional(),
   predecessor: z.string().optional(),
@@ -70,6 +72,12 @@ export function popupCommand(options: readonly PopupOption[], input: unknown) {
       status: 'retired' as const,
     };
   if (o.idle) throw new Error(o.idle);
+  // An empty choice is the place its act has by itself.
+  const part = c.part || undefined;
+  if (part && !o.parts?.some(({ id }) => id === part))
+    throw new Error(
+      'Choose a part of this page that shows what the button acts on.',
+    );
   const own = (words: string | undefined) =>
     words?.trim() && words.trim() !== c.label.trim()
       ? { schemaVersion, text: words.trim() }
@@ -84,7 +92,9 @@ export function popupCommand(options: readonly PopupOption[], input: unknown) {
     status: 'active',
     surface: o.surface,
     slot: o.slot,
-    ...(o.place && o.place !== 'record' && { place: o.place }),
+    ...(part
+      ? { place: 'part' as const, part }
+      : o.place && o.place !== 'record' && { place: o.place }),
     label: { schemaVersion, text: c.label },
     ...(o.engine && (own(c.title) ?? own(c.yes))
       ? {

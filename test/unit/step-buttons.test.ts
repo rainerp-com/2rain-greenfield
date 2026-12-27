@@ -32,6 +32,7 @@ import {
   type StepButtonEntry,
   type StepCatalogEntry,
 } from '../../packages/canonical-model/src/step-catalog.js';
+import { engineButtonProblem } from '../../packages/customization/src/apply/popup.js';
 import { engineButtonSentences } from '../../packages/customization/src/engine-button-words.js';
 import {
   applyCustomizationPatches,
@@ -51,6 +52,8 @@ import {
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
+import { levyOver250 } from '../helpers/workflow-flow-levy.js';
+import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 
 type Row = Record<string, unknown>;
@@ -84,10 +87,27 @@ const design = (steps: readonly unknown[]) =>
     })),
   ).authored as Row;
 const kilns = design(firings);
+/** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */
+const flows = () => {
+  const { workflowId, trigger, grants } = levyOver250();
+  return flowRelease([
+    {
+      kind: 'saveWorkflow',
+      workflow: {
+        schemaVersion: 'v6',
+        workflowId,
+        trigger,
+        bodyDigest: 'a'.repeat(64),
+        grants,
+      },
+    },
+  ]).authored as Row;
+};
 const DESIGNS = [
   kilns,
   composeSteps(SECTION_STEPS).authored as Row,
   correctionsAuthored().authored as Row,
+  flows(),
 ];
 const defOf = (authored: Row) => authored as unknown as LayoutDefinition;
 const surfaceOf = (authored: Row, surfaceId: string) =>
@@ -298,6 +318,33 @@ test('every entry says all a button needs, or in words why it stands behind none
   }
 });
 
+test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer to a workflow is ever a step, a rule or prepared', () => {
+  const all = Object.values(STEP_CATALOG) as StepCatalogEntry[];
+  assert.deepEqual(
+    all.filter((one) => one.workflowMayPrepare).map(({ kind }) => kind),
+    ['move', 'setField', 'makeRecord'],
+  );
+  for (const one of all) {
+    const answers =
+      typeof one.button !== 'string' && one.button.rightsByRow === true;
+    assert.equal(
+      answers,
+      ['sayYes', 'sayNo', 'stopRun', 'tryAgain'].includes(one.kind),
+      one.kind,
+    );
+    if (answers)
+      assert.ok(
+        one.onlyByYes &&
+          one.notAStep &&
+          !one.proposable &&
+          !one.workflowMayPrepare,
+        one.kind,
+      );
+    // Paying, posting and sending wait for a person at the act itself.
+    if (one.onlyByYes) assert.ok(!one.workflowMayPrepare, one.kind);
+  }
+});
+
 for (const entry of entries)
   test(`${entry.kind}: behind a button in Customize, drawn by the one form and review, refused without its right`, async () => {
     const { authored, option } = placeOf(entry);
@@ -315,19 +362,31 @@ for (const entry of entries)
     assert.ok(said.includes(entry.button.does));
     assert.match(
       said,
-      /The button gives nobody a right\. Only who holds “[^”:]+”/u,
+      entry.button.rightsByRow
+        ? /The button gives nobody a right\. For each row it asks the right of what that row names/u
+        : /The button gives nobody a right\. Only who holds “[^”:]+”/u,
     );
     const press = pressOf(option, revision);
     const view = viewOf(after);
     const did: string[] = [];
-    const engine = engineOf(entry, did);
+    // With keys of its own it says itself what a form did.
+    const engine = engineOf(
+      entry,
+      did,
+      entry.button.keys === 'derived'
+        ? { did: () => Promise.resolve(null) }
+        : {},
+    );
 
     const denied = gatewayOf(engine, { eligible: () => false });
     const elsewhere = gatewayOf({
       ...engine,
       may: () => Promise.resolve(false),
     });
-    for (const gateway of [denied, elsewhere]) {
+    // Where each row names the right, only its engine can say it (`may`).
+    for (const gateway of entry.button.rightsByRow
+      ? [elsewhere]
+      : [denied, elsewhere]) {
       const at = {
         surfaceId: option.surface,
         company: COMPANY,
@@ -1042,13 +1101,9 @@ test('a row is named by its source, and may stand for no record', async () => {
 test('a button stands where its act can, and nowhere else', () => {
   const { authored, option } = placeOf(buttonEntry('removeTime')!);
   const made = popupCommand([option], command(option));
-  for (const place of ['record', 'line', 'list', 'tickedRows', 'part']) {
+  for (const place of ['record', 'line', 'list', 'tickedRows']) {
     const outcome = applyCustomizationPatches(authored, [
-      CustomizationPatchSchema.parse({
-        ...made,
-        place,
-        ...(place === 'part' && { part: `${N}part.time` }),
-      }),
+      CustomizationPatchSchema.parse({ ...made, place }),
     ]);
     assert.equal(outcome.status, 'refused', place);
     assert.match(
@@ -1056,6 +1111,24 @@ test('a button stands where its act can, and nowhere else', () => {
       /does not stand in that place/u,
     );
   }
+  // RECORD-PARTS-1: a part is a place, once it stands on this page and shows
+  // what the button acts on; a button cannot be drafted into any other.
+  const inPart = CustomizationPatchSchema.parse({
+    ...made,
+    place: 'part',
+    part: 'part/11111111-1111-4111-8111-111111111111',
+  });
+  const surface = (authored.surfaces as Record<string, unknown>[]).find(
+    ({ surfaceId }) => surfaceId === made.surface,
+  )!;
+  assert.match(
+    engineButtonProblem(
+      defOf(authored),
+      surface,
+      inPart as unknown as PopupRevision,
+    )?.sentence ?? '',
+    /The part this button stands in is not on the page/u,
+  );
 });
 
 test('100 record types and 100 buttons: the design is walked once for all entries', () => {

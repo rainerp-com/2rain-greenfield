@@ -139,7 +139,7 @@ import {
   mapPlacementMember,
   uploadCategoryMember,
 } from './field-member-draft.js';
-import { layoutCommand } from './layout-revision.js';
+import { knownPartLines, layoutCommand } from './layout-revision.js';
 import { draftMapRevision } from './map-revision.js';
 import {
   AddDateTimeFieldSchema,
@@ -1291,7 +1291,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         ' ' +
         t.body.mode +
         ' ' +
-        t.body.sections
+        (t.closed ? '(only parts and their place) ' : '') +
+        (t.closed ? [] : t.body.sections)
           .map(
             (s) =>
               s.id +
@@ -1302,6 +1303,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ']',
           )
           .concat(t.body.blocks.map((b) => b.id + ' ' + b.label.text))
+          .concat(knownPartLines(t))
           .join('; '),
     ),
     'Lists you can arrange:',
@@ -2888,6 +2890,7 @@ function mapMember(
   const layouts = (targets.layouts ?? []).filter(
     (t) =>
       t.body.mode === 'detail' &&
+      !t.closed &&
       (req.surface === undefined || t.body.surfaceId === req.surface),
   );
   const layout =

@@ -263,6 +263,8 @@ export async function createPilotApplication(options: {
       recordMerges,
       linkChanges,
       stepButtons,
+      figuresOfRecord,
+      workflowAnswers,
     } = composeServingGateways(
       pool,
       evidence,
@@ -536,6 +538,8 @@ export async function createPilotApplication(options: {
         recordMerges: recordMerges as never,
         linkChanges: linkChanges as never,
         stepButtons,
+        figuresOfRecord,
+        workflowAnswers,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

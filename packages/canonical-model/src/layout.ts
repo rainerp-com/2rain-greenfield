@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { CalculatedDisplayField } from './calculated-display-schema.js';
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
+import {
+  HAND_MADE_MEMBERS,
+  MAX_PARTS,
+  RecordPartSchema,
+} from './record-parts.js';
 import type {
   SurfaceComposition,
   SurfaceDocumentEditor,
@@ -13,6 +18,9 @@ export const REPLAYED_LAYOUT_SURFACE_READER = 34;
 export const REPLAYED_LAYOUT_READER = REPLAYED_LAYOUT_SURFACE_READER;
 /** FILL-FROM-FILE-2: a form layout that hides "Fill from file". */
 export const LAYOUT_FILL_SURFACE_READER = 147;
+/** RECORD-PARTS-1: a record page that holds parts an engine fills. An older
+ * runtime refuses the key. Provisional; renumbered at integration. */
+export const LAYOUT_PARTS_SURFACE_READER = 265;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',
@@ -69,9 +77,15 @@ export const LayoutBodySchema = z.strictObject({
       }),
     )
     .max(2),
-  order: z.array(id).min(1).max(42),
+  order: z
+    .array(id)
+    .min(1)
+    .max(42 + MAX_PARTS + HAND_MADE_MEMBERS.length),
   /** Present only when the owner hid "Fill from file" on this form. */
   fillFromFile: z.literal(false).optional(),
+  /** RECORD-PARTS-1: what the system knows, where the company placed it.
+   * Absent until a company arranges a part: until then the defaults speak. */
+  parts: z.array(RecordPartSchema).max(MAX_PARTS).optional(),
 });
 /** Whether any stored layout says so; the reader that knows it must serve it. */
 export const hidesFillFromFile = (surfaces: readonly object[]) =>
@@ -112,11 +126,38 @@ const ref = (value: unknown) =>
   (value as { targetId?: string } | undefined)?.targetId;
 const byOrder = (a: { orderKey: number }, b: { orderKey: number }) =>
   a.orderKey - b.orderKey;
-export function baseLayout(
+export const baseLayout = (
   def: LayoutDefinition,
   surface: Row,
   mode: LayoutMode,
   contracts?: Map<string, Record<string, unknown>>,
+): LayoutBody | null => bodyOf(def, surface, mode, contracts, false);
+
+/**
+ * RECORD-PARTS-1: the page a company can arrange. Where the fields of a type
+ * are not its own to arrange (a line, a built-in record) `closed` is true: such
+ * a page takes parts and their place, and its sections stay as they are.
+ */
+export function pageLayout(
+  def: LayoutDefinition,
+  surface: Row,
+  mode: LayoutMode,
+  contracts?: Map<string, Record<string, unknown>>,
+): { readonly body: LayoutBody; readonly closed: boolean } | null {
+  const body = baseLayout(def, surface, mode, contracts);
+  if (body) return { body, closed: false };
+  const closed =
+    mode === 'detail' ? bodyOf(def, surface, mode, contracts, true) : null;
+  return closed && { body: closed, closed: true };
+}
+
+function bodyOf(
+  def: LayoutDefinition,
+  surface: Row,
+  mode: LayoutMode,
+  contracts: Map<string, Record<string, unknown>> | undefined,
+  /** Also a page whose fields nobody arranges. */
+  closed: boolean,
 ): LayoutBody | null {
   if (
     def.languageVersion !== 'v6' ||
@@ -128,8 +169,9 @@ export function baseLayout(
   const query = def.queries.find((q) => q.queryId === ref(surface.dataSource));
   const entity = ref(query?.sourceEntity);
   if (!entity || query?.queryType !== 'get') return null;
-  if (!isCustomizableRecordType(entity)) return null;
+  if (!closed && !isCustomizableRecordType(entity)) return null;
   if (
+    !closed &&
     def.relations?.some(
       (r) =>
         r.ownership === 'parentScopedChild' && ref(r.sourceEntity) === entity,
@@ -370,9 +412,15 @@ export function baseLayout(
 export function layoutProblem(
   layout: SurfaceLayout,
   base: LayoutBody | null,
+  /** The fields of this page are not the company's to arrange. */
+  closed = false,
 ): string | null {
   if (!base) return 'This surface and mode do not declare a compatible slot.';
   const { body } = layout;
+  const placed = (sections: LayoutBody['sections']) =>
+    canonicalize(sections.map((s) => [s.id, s.fields.map((f) => f.id)]));
+  if (closed && placed(body.sections) !== placed(base.sections))
+    return 'The fields of this page stay as they are; only what the system knows can be arranged on it.';
   if (layoutDigest(body) !== layout.resultLayoutDigest)
     return 'The effective layout digest differs.';
   if (
@@ -382,9 +430,20 @@ export function layoutProblem(
     return 'The declared slot or protected block bindings differ.';
   if (body.mode === 'detail' && Object.hasOwn(body, 'fillFromFile'))
     return 'Only a form can be filled from a file.';
+  if (body.mode !== 'detail' && body.parts)
+    return 'Only a record page shows what the system knows.';
   const ids = body.sections.map((s) => s.id);
   const baseIds = base.sections.map((s) => s.id);
-  const order = [...ids, ...body.blocks.map((b) => b.id)];
+  const order = [
+    ...ids,
+    ...body.blocks.map((b) => b.id),
+    ...(body.parts
+      ? [
+          ...body.parts.map((part) => part.id),
+          ...HAND_MADE_MEMBERS.map((member) => member.id),
+        ]
+      : []),
+  ];
   if (
     new Set(order).size !== order.length ||
     baseIds.some((id) => !ids.includes(id)) ||
@@ -394,7 +453,7 @@ export function layoutProblem(
     ) ||
     canonicalize([...order].sort()) !== canonicalize([...body.order].sort())
   )
-    return 'Every section and protected block needs one placement in the body.';
+    return 'Every section, part and protected block needs one placement in the body.';
   const contracts = (b: LayoutBody) =>
     b.sections
       .flatMap((s) => s.fields)

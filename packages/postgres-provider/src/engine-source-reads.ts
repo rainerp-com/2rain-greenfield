@@ -19,8 +19,12 @@ import type { Pool, PoolClient } from 'pg';
 import type { EngineOnly } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import type { RecordPartAnswer } from '../../canonical-model/src/record-parts.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import type {
+  SemanticQueryGateway,
+  SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
 import type { CompanyDay } from './condition-sql.js';
 
 export interface EngineReadAt {
@@ -95,8 +99,49 @@ export type EngineRelation =
   /** More than the declared limit. Nothing of it is told. */
   | { readonly kind: 'tooMany' };
 
+/**
+ * RECORD-PARTS-1: one record, as the page of a signed-in person asks for it.
+ * Here the ENGINE decides what this person is told (`judged`), with its own
+ * reads, and says it when something is not theirs to see.
+ */
+export interface EngineRecordAt {
+  readonly view: RequestRuntimeView;
+  readonly record: SemanticRecordDto;
+  /** The one company the record belongs to; null when no company is named. */
+  readonly company: string | null;
+  /** The companies the page is open for, and the one the person works in. */
+  readonly companies: readonly string[];
+  readonly working: string | null;
+  /** What the address of the page asks for beside the record. */
+  readonly query: URLSearchParams;
+  /** The reads the serving process composed. An engine takes its own out of
+   * them, and answers nothing where this process has none. */
+  readonly engines: unknown;
+  /** What the page read together with the record, by name. */
+  readonly beside: Readonly<Record<string, unknown>>;
+  readonly names: {
+    readonly own: string;
+    readonly type: (entityId: string) => string | undefined;
+    readonly link: (relationId: string) => string | undefined;
+    /** What a record this person may open is called. */
+    readonly title: (record: SemanticRecordDto) => string;
+  };
+}
+
 export interface EngineSourceReader {
   readonly provider: string;
+  /** The sources `record` answers for. */
+  readonly recordSources?: readonly string[];
+  /**
+   * What the engine knows of ONE record, one answer for each source that has
+   * something to say. `wants` says which of its sources anybody looks at, so
+   * that a read nobody needs is not made. A rejection is told as "could not be
+   * read", never as nothing.
+   */
+  record?(
+    at: EngineRecordAt,
+    wants: (...sources: readonly string[]) => boolean,
+  ): Promise<readonly RecordPartAnswer[]>;
   /** Each `rowId` is a record of the type; one without a row has no value.
    * `recordIds`: these alone, the same answer the whole read gives for them. A
    * figure that is known for shown records only is never asked without. */
@@ -131,7 +176,7 @@ export interface EngineSourceReader {
 }
 
 const readers = new Map<string, EngineSourceReader>();
-const HALVES = ['figure', 'source', 'prepare', 'shown'] as const;
+const HALVES = ['figure', 'source', 'prepare', 'shown', 'record'] as const;
 
 /** One registration for each provider and half; the halves may be registered
  * apart, and none can take the place of another. */
@@ -158,4 +203,33 @@ export function engineSourceReader(provider: string): EngineSourceReader {
   if (!reader)
     throw new Error(`Engine source provider ${provider} has no reader`);
   return reader;
+}
+
+/**
+ * What every engine that is wanted knows of one record. Nothing here knows an
+ * engine: a source ID leads to whoever registered it. One that cannot be read
+ * says so for each of its sources that somebody looks at.
+ */
+export async function answersOfRecord(
+  at: EngineRecordAt,
+  wanted: ReadonlySet<string>,
+): Promise<readonly RecordPartAnswer[]> {
+  const wants = (...sources: readonly string[]) =>
+    sources.some((source) => wanted.has(source));
+  const answers = await Promise.all(
+    [...readers.values()].map(async ({ record, recordSources = [] }) => {
+      if (!record || !wants(...recordSources)) return [];
+      const found = await record(at, wants).catch(() =>
+        recordSources.map((source) => ({
+          source,
+          state: 'unread' as const,
+          columns: [],
+          rows: [],
+          say: [],
+        })),
+      );
+      return found.filter(({ source }) => wanted.has(source));
+    }),
+  );
+  return answers.flat();
 }

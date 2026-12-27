@@ -280,6 +280,10 @@ export interface StepButtonShown {
   readonly title: string;
   readonly yes: string;
   readonly place: string;
+  /** The part of the page it stands in, with the place `part`. */
+  readonly part?: string;
+  /** The source whose rows it acts on, one at a time. */
+  readonly rowsOf?: string;
   readonly count?: number;
 }
 export interface StepAskShown {
@@ -529,12 +533,16 @@ export function createStepButtonGateway(options: {
     });
   };
 
-  const shown = ({ revision }: Button): StepButtonShown => ({
+  const shown = ({ revision, entry }: Button): StepButtonShown => ({
     actionId: revision.actionId,
     label: revision.label.text,
     title: revision.words?.title?.text ?? revision.label.text,
     yes: revision.words?.yes?.text ?? revision.label.text,
     place: buttonPlace(revision),
+    ...(revision.part && { part: revision.part }),
+    ...(typeof entry.button.on === 'object' && {
+      rowsOf: entry.button.on.row,
+    }),
   });
 
   const mayPress = async (

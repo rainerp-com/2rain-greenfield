@@ -605,13 +605,16 @@ test(
               const clamp = await w.stockItem('CLAMP-1', '5');
               const open = await job('JOB-P', '1', '1');
               w.succeeded(await press(open.recordId, 'quick_parts'));
-              const inPart = () =>
-                w.app.runtime.entry.run(MANAGER, (view) =>
+              const inPart = async () => {
+                const lines = await w.app.runtime.entry.run(MANAGER, (view) =>
                   w.app.runtime.orderedFor.heldInPart(view, COMPANY, {
                     entityId: ent('repair_order'),
                     recordId: open.recordId,
                   }),
                 );
+                assert.ok(lines !== 'withheld');
+                return lines;
+              };
               assert.deepEqual(await inPart(), []);
               const added = randomUUID();
               w.succeeded(

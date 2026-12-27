@@ -245,10 +245,12 @@ test('the changes of a record, its lines and an item, as each person may read th
         const before = await counted();
         assert.doesNotMatch(
           await page('custom_plain', plain.recordId),
-          /data-record-changes/u,
+          /history:source\.changes/u,
         );
         const shown = await page('custom_order', order.recordId);
-        assert.ok(shown.includes('data-record-changes="shown"'));
+        assert.ok(
+          shown.includes('data-known="northstar.history:source.changes"'),
+        );
         assert.ok(shown.includes(BEN));
         assert.equal(await counted(), before);
       },
