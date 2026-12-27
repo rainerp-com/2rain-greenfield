@@ -31,4 +31,8 @@ Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075. Critical: one migratio
 - `added_by` and `removed_by` say who did it, as a history does; they are no person's yes to anything.
 
 ## Gates
-Pending.
+- `test/postgres/record-codes.test.ts`, 6 parts, made-up types only (kettle, shelf, broom): any spelling, taken, made here, taken off and free again, two companies, no right given, scanned from another type's list. Green here and on GitHub: https://github.com/rainerp-com/2rain-greenfield/actions/runs/52072625071 (with the unit test of the block and all pairs of parts: 0 refused).
+- Neighbours green on GitHub: file-import, standing-authority (run 52070480329); customization-upgrade, ai-builder-parity, ai-draft-gates, link-start, staff-review-kinds, line-host, change-kind-descriptors (run 52068171962).
+- Three controls, all caught: https://github.com/rainerp-com/2rain-greenfield/actions/runs/52072620216.
+- Typecheck of `apps` and `packages`: 0 errors. Lint and format of the touched files: clean.
+- Not run: the full CI (rides a batch), a browser, a real scanner, an independent review.
