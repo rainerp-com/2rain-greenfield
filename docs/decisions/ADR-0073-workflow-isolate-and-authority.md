@@ -1191,6 +1191,13 @@ of `engine-sources.ts`, through the reader a list uses, asked with the policy th
 where both the robot and the approver may. Whoever is kept to a part is told nothing. More than
 500 rows is the answer `unsupported`. A source whose rows depend on who looks is refused.
 
+**A workflow rests instead of stopping a change.** Whether its start, its grants, its acts and
+its reads are there is asked with force when it is saved. Later one of them may go: then the
+workflow is left out of the release, whose workflow projection names it under `resting`. Nothing
+starts it; whoever approves the change and the card in Customize read why; when the ground is
+back it starts again. It refuses no upgrade and no other change. Still a conflict, by ADR-0085's
+table and the examples this decision runs before a release: a body whose examples no longer pass.
+
 **The page of approvals is gone.** What a run asks a yes for (`requestApproval`) stands with the
 proposals in one source, `northstar.workflow:source.open`; what runs did, and starts that wait,
 in `source.runs`. Stop and Let it go on are for the people who could retry and cancel before.
