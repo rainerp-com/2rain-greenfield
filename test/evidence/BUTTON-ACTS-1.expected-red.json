@@ -113,6 +113,21 @@
           "file": "test/unit/step-buttons.test.ts",
           "name": "makeBillThere: behind a button in Customize, drawn by the one form and review, refused without its right",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveToCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeMoveBack: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -176,6 +191,21 @@
         {
           "file": "test/unit/step-buttons.test.ts",
           "name": "makeBillThere: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "moveToCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "takeMoveBack: behind a button in Customize, drawn by the one form and review, refused without its right",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "nameOwnCompany: behind a button in Customize, drawn by the one form and review, refused without its right",
           "expected": "The expression evaluated to a falsy value"
         }
       ]
@@ -327,6 +357,11 @@
         {
           "file": "test/unit/engine-buttons-stored.test.ts",
           "name": "corrections of time: written into the change once, for whoever reads it",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/engine-buttons-stored.test.ts",
+          "name": "parts by section: written into the change once, for whoever reads it",
           "expected": "Expected values to be strictly equal"
         }
       ]
