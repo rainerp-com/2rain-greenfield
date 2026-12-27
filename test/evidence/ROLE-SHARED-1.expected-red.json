@@ -70,7 +70,7 @@
         {
           "file": "test/unit/role-shared.test.ts",
           "name": "the input of a press holds only what its tick may write",
-          "expected": "!kind('worker')"
+          "expected": "The expression evaluated to a falsy value"
         }
       ]
     },
