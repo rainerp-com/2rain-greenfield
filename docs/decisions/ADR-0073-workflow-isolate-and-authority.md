@@ -1195,8 +1195,14 @@ where both the robot and the approver may. Whoever is kept to a part is told not
 its reads are there is asked with force when it is saved. Later one of them may go: then the
 workflow is left out of the release, whose workflow projection names it under `resting`. Nothing
 starts it; whoever approves the change and the card in Customize read why; when the ground is
-back it starts again. It refuses no upgrade and no other change. Still a conflict, by ADR-0085's
-table and the examples this decision runs before a release: a body whose examples no longer pass.
+back it starts again. The examples of a body are tried before each release, as before: one that
+passed for an earlier release and no longer does gets no definition and no evidence, so nothing
+can start it, and it rests too; one that is new is refused. So no workflow refuses an upgrade or a
+publish. This takes the place of the conflicts `RETIRED_TARGET`, `REMOVED_ACTION` and
+`WORKFLOW_FIXTURE_FAILED` of ADR-0085 for what a saved workflow names (ruling of 27 December).
+
+**A company's own query** (ADR-0096) is one of the engines' sources to a workflow that names it.
+Each run asks every list beneath it whole, as the robot and as the approver.
 
 **The page of approvals is gone.** What a run asks a yes for (`requestApproval`) stands with the
 proposals in one source, `northstar.workflow:source.open`; what runs did, and starts that wait,

@@ -304,7 +304,17 @@ test('a recordCreated workflow compiles at its reader rung, and only on a compan
   }
 });
 
-test('recordCreated replays clean over a label rename and names a retired record type', () => {
+/** Ruling 1 of batch 284 (CODE-FLOW-1): what a workflow names stops no upgrade.
+ * It is replayed as it was saved; the compiler then lets it rest (last test). */
+const giveWay = (replayed: ReturnType<typeof replayCustomizationPatches>) => {
+  assert.ok(replayed.status === 'applied', JSON.stringify(replayed));
+  assert.deepEqual(
+    (replayed.authored.workflows as Json[]).map(({ workflowId }) => workflowId),
+    ['appointment-follow-up'],
+  );
+};
+
+test('recordCreated replays clean over a label rename, and a retired record type is no conflict: it rests', () => {
   const renamed = structuredClone(clinic);
   const entities = renamed.entities as Json[];
   const target = entities.find((e) => e.entityId === appointment)!;
@@ -320,16 +330,12 @@ test('recordCreated replays clean over a label rename and names a retired record
   (retired.entities as Json[]).find(
     (e) => e.entityId === appointment,
   )!.lifecycle = 'retired';
-  const conflict = replayCustomizationPatches(
+  const without = replayCustomizationPatches(
     retired,
     [patch(save(recordCreated))],
     origin,
   );
-  assert.equal(conflict.status, 'replayConflict');
-  assert.deepEqual(
-    conflict.findings.map((f) => [f.code, f.subject]),
-    [['RETIRED_TARGET', appointment]],
-  );
+  giveWay(without);
 });
 
 test('each general-trigger eval case names a company-owned type its base creates', () => {
@@ -715,7 +721,7 @@ test('an occurrence starts only the definitions its kind and states match', () =
   );
 });
 
-test('recordTransitioned replays clean over a state label rename and names a retired record type', () => {
+test('recordTransitioned replays clean over a state label rename, and a retired record type is no conflict: it rests', () => {
   const renamed = structuredClone(inspections);
   const machine = (renamed.stateMachines as Json[]).find(
     (m) => (m.entity as Json).targetId === inspection,
@@ -735,16 +741,12 @@ test('recordTransitioned replays clean over a state label rename and names a ret
   (retired.entities as Json[]).find(
     (e) => e.entityId === inspection,
   )!.lifecycle = 'retired';
-  const conflict = replayCustomizationPatches(
+  const without = replayCustomizationPatches(
     retired,
     [patch(save(failed))],
     origin,
   );
-  assert.equal(conflict.status, 'replayConflict');
-  assert.deepEqual(
-    conflict.findings.map((f) => [f.code, f.subject]),
-    [['RETIRED_TARGET', inspection]],
-  );
+  giveWay(without);
 });
 
 test('each recordTransitioned eval case names a state an admitted transition enters', () => {

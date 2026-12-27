@@ -2,12 +2,11 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-0073, "Proposals, and waits with branches". Critical: money, rights, once only, sandbox walls. No new role, permission or grant. **RULE ZERO, the test:** the workflow (`saveWorkflow`), a list or record part on an engine's source and a button on a row make this; yes, a company writes, changes and takes off the same workflow, its part and its buttons in Customize without us, on types it made itself. No page is added; one hand-made page is gone (`/?approvals`).
+Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282, with RECORD-PARTS-1 013ac73b94 and CODE-READ-1 3823d77c25. Decision: ADR-0073, "Proposals, and waits with branches". Critical: money, rights, once only, sandbox walls. No new role, permission or grant. **RULE ZERO, the test:** the workflow (`saveWorkflow`), a list or record part on an engine's source and a button on a row make this; yes, a company writes, changes and takes off the same workflow, its part and its buttons in Customize without us, on types it made itself. No page is added; one hand-made page is gone (`/?approvals`).
 
 ## Questions
 - **Owner, stops nothing.** Any change that goes live in Customize stops all runs that are open (your rule of 18 November), also those that wait for weeks. May a run go on when its own workflow and everything it uses did not change? Until you say so it stops, the list says why, and it goes on only if the earlier design is live again.
-- **Orchestrator, points 32 and 35.** A workflow whose act, source, start or grant is gone rests and stops nothing. One case still refuses a publish or an upgrade: its start and grants are there, but its own code or examples no longer fit them (a field that must be filled in was added to a record it makes). ADR-0085's table and ADR-0073 call that a conflict, and tests pin it, so I left it. May such a workflow rest too? It needs the outcome of the examples to be part of the release.
-- **Orchestrator.** (a) `contract(COMPANY-CODE)` refuses an automation as the reader of a company's own query. A workflow asks as the robot AND its approver, both whole, and journals the answer; may that be a reader? The call is there (`grants.reads`), the refusal is CODE-READ-1's. (b) When BLOCKS-ONLY-1 joins, the line of `/?approvals` leaves `general-blocks.baseline.json`. (c) `rightsByRow` (a button whose right each row names) is one more optional field of `contract(ENGINE-ACTIONS)`; `operationIds` may then be empty.
+- **For the join of 284 (both confirmed on 27 December).** When BLOCKS-ONLY-1 joins, the line of `/?approvals` leaves `general-blocks.baseline.json`. `rightsByRow` (a button whose right each row names) is one more optional field of `contract(ENGINE-ACTIONS)`; `operationIds` may then be empty.
 
 ## Ten special workflows of three trades: before, now, and with which block without code
 | # | Workflow | Before | Now | Without code today |
@@ -15,7 +14,7 @@ Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-00
 | 1 | Unit back with 260 hours: Needs service, charge 150.00 | stops | works | company rule on Returned; a workflow only when the yes comes later |
 | 2 | For every late hire a call-back | stops | by the same calls, eight open at a time; not tried live | list with a condition and a ticked act |
 | 3 | Wait until the hire is back, or 3 days | stops | works (a record saved, a day, a time) | none |
-| 4 | Which hires have this loader | stops | question (a) above | list of a query (CODE-READ-1) |
+| 4 | Which hires have this loader | stops | works: it reads the company's own query | list of a query (CODE-READ-1) |
 | 5 | Estimate over 500.00: ask, then Finish | stops | refused, with the way: the approval stands on the move | approval by amount |
 | 6 | Job done: a call-back a week later | works | works | reminder rule |
 | 7 | Set the promised day | stops | works | a step that sets a field |
@@ -29,6 +28,7 @@ Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-00
 | Workflow body, journal, replay, limits (`workflow-sdk.ts`, `workflow-execution.ts`) | WIDENED | three calls (`propose`, `withdraw`, `waitFor`) and engines' rows and figures in `query` |
 | `requestApproval` + create | left | the one thing a run does itself; not widened by a line. Its question now stands in the same list |
 | `STEP_CATALOG`, `step-engines.ts`, `engine-sources.ts`, record parts | used | four entries, two sources; `workflowMayPrepare` only on move, setField, makeRecord |
+| A company's own query (`company-query-source.ts`) | WIDENED | one more reader, the run of a workflow that names it |
 | Company rule, logic block, approval on a move | left | they answer inside one press and cannot wait; the assistant is told to offer them first |
 | `/?approvals` and its service | DELETED | the source `workflow.open`; its tests and controls ask the same of `workflow-asked.ts` |
 
@@ -41,14 +41,15 @@ Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282. Decision: ADR-00
 | 5 who | approvals, moves with steps and acts of several commits refused when drafted; nobody may do it: said to the approver and before going live, who may answer no; stop and go on: who could retry before |
 | 6 changed since | said first and in the digest, asked again at the commit; archived or called off refused |
 | 7, 8 told and read | words, figures and reasons only to who may read all the run had read; engines whole or not at all, robot and approver both |
-| 32, 35 rest | asked with force only when it is saved; later it rests, named in the release, told to the approver and in Customize; it stops no upgrade and no other change |
+| 32, 35, 284.1 gives way | asked with force only when it is saved. Later its act, list, start or grant goes, or its own examples no longer pass: it rests, is told to the approver and in Customize, and stops no upgrade and no publish. Rule in `company-code.ts` (`WORKFLOW_GIVES_WAY_PARTS`) |
+| 284.2 a company's query | read through its source: every list beneath it whole for robot AND approver at each run, or the run stops in words; kept to a part counts as not whole, also with `onlyOwn`; a limit is the answer `unsupported`; the approver reads the lists. `contract(COMPANY-CODE)` 4, a commit of its own |
 | 9, 10 | 500 open runs for one workflow and company, the next waits its turn and is listed; one list for both kinds |
 
 ## Figures by hand
 260 hours: two proposals; yes to the first, no to the second: one move, no charge, the run says both. The answer lost and two people at once: one move. 3a: yes on day two, run looks on day four with time up: told done, not time. 6: 260 put right to 206 while the yes is under way: refused, 0 moves; read again it says 260.00 → 206.00 first.
 
 ## Proof
-Made-up types that no code names, two trades (Zibbet, Outing, Levy; Quillon, Probe), all through Customize's own kinds: pure `test/integration/workflow-flow.test.ts`; on PostgreSQL `workflow-proposals` (what can happen to a proposal), `-told` (who is told what, called off, raised by hand, nobody, too many, ten thousand waits), `-design` (a changed design; a record waited for; the engine read; an act that needs an approval from now on: the change goes live and the workflow rests); in Chromium `-clicks`: the part and its button placed by clicking, the move done and the charge declined on the page, the run read in words.
+Made-up types that no code names, two trades (Zibbet, Outing, Levy; Quillon, Probe), all through Customize's own kinds: pure `test/integration/workflow-flow.test.ts`; on PostgreSQL `workflow-proposals` (what can happen to a proposal), `-told` (who is told what, called off, raised by hand, nobody, too many, ten thousand waits), `-design` (a changed design; a record waited for; the engine read; an act that needs an approval from now on: the change goes live and the workflow rests); `workflow-company-query` (a company's own query, whole or not at all; it goes; a field that must be filled in); in Chromium `-clicks`: the part and its button placed by clicking, the move done and the charge declined on the page, the run read in words.
 
 ## Test it yourself (local demo, as the manager)
 1. Customize, ask: "When a unit comes back with more than 250 hours, propose Needs service and a charge of 150.00, and wait three days for each answer." Read the change: it names both acts, says that a person does each, and on which pages nobody can answer yet. Approve, make it live.
@@ -60,6 +61,6 @@ Made-up types that no code names, two trades (Zibbet, Outing, Levy; Quillon, Pro
 
 ## Not verified, and open
 - **The one list of open work, by clicking.** Its rows are there for any list ("Proposed by a workflow"); making a list over a source comes with SMART-LIST-1, whose last commits and those of RECORD-PARTS-1 conflict. After that join: the same clicks on a list.
-- A company's own query in a workflow: question (a). Workflow 2 of the table was not tried live.
+- Workflow 2 of the table was not tried live. A query that asks a question without a starting value stops the run in words.
 - Filed by the read, not built: the change a yes makes does not name the run as its cause; the assistant writes a workflow and takes one off, but does not place its part.
 - Customers' programs still wait for the separate process without logins (ADR-0073, "Pure compute while a person waits"). Closed in the real sign-in: `saveWorkflow`, every answer, stop and go on.

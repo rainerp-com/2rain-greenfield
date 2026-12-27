@@ -105,9 +105,11 @@ export const dayForEach = (queryId: string, workflowId: string) => {
     body: `
   const heavy = sdk.query(${J(source)}, {});
   if (heavy.outcome !== 'exact') return;
-  for (const { values } of heavy.records)
-    sdk.propose(${J(UPDATE)}, { recordId: String(values[${J(which)}]).split(' ')[1]!, patch: ${J(DAY)} }, ${J(says)});
+  const asked = heavy.records.map(({ values }) =>
+    sdk.propose(${J(UPDATE)}, { recordId: String(values[${J(which)}]).split(' ')[1]!, patch: ${J(DAY)} }, ${J(says)}));
+  if (!asked.length) return;
   sdk.waitFor([{ day: '2027-02-01' }]);
+  for (const ticket of asked) sdk.withdraw(ticket);
 `,
     fixtures: [
       {
@@ -144,6 +146,7 @@ export const dayForEach = (queryId: string, workflowId: string) => {
             call: { kind: 'waitFor', branches: [{ day: '2027-02-01' }] },
             result: { branch: 0, tickets: [] },
           },
+          { call: { kind: 'withdraw', ticket: 1 }, result: 'withdrawn' },
         ],
       },
     ],
