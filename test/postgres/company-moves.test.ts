@@ -1,4 +1,4 @@
-// postgres-suite: postgres-800 (estimate 120 s)
+// postgres-suite: postgres-787 (estimate 120 s)
 /**
  * INTERCO-STOCK-1: goods go from one of your own companies to another with one
  * press, at cost, in both or in neither. The amounts are this file's own
