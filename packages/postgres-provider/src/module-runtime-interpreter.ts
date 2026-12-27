@@ -19188,8 +19188,8 @@ async function assertWorkflowWriteFence(
 
 /**
  * ROLE-SHARED-1: a press only a tick allows. The database asks the tick again
- * for the company the press names, which fields it touches, and that no other
- * company uses the contact it changes; all before anything is written.
+ * for the company the press names, what it writes, handed over whole, and that
+ * no other company uses the record it changes; all before anything is written.
  */
 async function askRolePress(
   client: PoolClient,
@@ -19198,20 +19198,13 @@ async function askRolePress(
 ): Promise<void> {
   const press = request.rolePress?.();
   if (!press) return;
-  const value = (local: string) =>
-    Object.entries(input.patch).find(([id]) =>
-      id.endsWith(`:field.${local}`),
-    )?.[1];
-  const parents = Object.values(input.relations);
-  const kind = value('party_role_kind');
   await client
-    .query('SELECT platform.role_party_press($1,$2,$3,$4,$5,$6)', [
+    .query('SELECT platform.role_shared_press($1,$2,$3,$4,$5)', [
       press.companyId,
       request.definition.operationId,
       input.recordId,
-      parents.length === 1 ? parents[0] : null,
-      Object.keys(input.patch),
-      typeof kind === 'string' ? kind : null,
+      JSON.stringify(input.patch),
+      JSON.stringify(input.relations),
     ])
     .catch((error: unknown) => {
       const code = /^rolePress\.\w+$/u.exec(

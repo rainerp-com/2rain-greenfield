@@ -37,6 +37,7 @@ import {
 import { recordWithoutFields } from './item-costs.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
+  pressOfOperation,
   pressTickAllows,
   pressTickOf,
   sharedRecordFieldIds,
@@ -3881,7 +3882,10 @@ export class SemanticOperationGateway {
     companyId: string,
   ): Promise<'eligible' | 'ineligible'> {
     assertRequestRuntimeView(view);
-    return pressTickOf(operationId) === null
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    return !definition || pressTickOf(pressOfOperation(definition)) === null
       ? 'ineligible'
       : this.#previewEligibility(view, [operationId], null, true, companyId);
   }
@@ -8555,7 +8559,8 @@ export class SemanticOperationGateway {
       // ROLE-SHARED-1: only the press itself, and the company's own page behind
       // it, may go by a tick, for the company the invocation names. What is
       // pressed inside another press has an invocation of its own without one.
-      const tick = pressTickOf(definition.operationId);
+      const pressed = pressOfOperation(definition);
+      const tick = pressTickOf(pressed);
       const tickCompanyId =
         tick && invocation.channel === 'UI'
           ? invocation.tickCompanyId
@@ -8634,7 +8639,7 @@ export class SemanticOperationGateway {
               ? capabilityAuthorization.legalEntityReadScopeIds.every(
                   (id) => id === tickCompanyId,
                 )
-              : pressTickAllows(definition.operationId, request.input)));
+              : pressTickAllows(pressed, request.input)));
       const authorizeRequired = async (
         permissionId: string,
         decisionInput: ImmutableJsonValue,
@@ -8723,7 +8728,7 @@ export class SemanticOperationGateway {
         },
         ...(dateTimeWorkingCompany ? { dateTimeWorkingCompany } : {}),
         ...(recordCompanyId ? { recordCompanyId } : {}),
-        ...(tick === 'addParties' ? { rolePress: () => rolePress } : {}),
+        ...(tick && pressed.verb ? { rolePress: () => rolePress } : {}),
         channel: invocation.channel,
         ...(invocation.opening?.moves.includes(definition.operationId)
           ? { namedFirstMove: true as const }
@@ -9088,7 +9093,7 @@ export class SemanticOperationGateway {
   }
 }
 
-/** ROLE-SHARED-1: the saved contact, with what the person's tick shows alone. */
+/** ROLE-SHARED-1: the saved record, with what the person's tick shows alone. */
 function answerOfTickPress(
   result: SemanticOperationResultEnvelope,
 ): SemanticOperationResultEnvelope {

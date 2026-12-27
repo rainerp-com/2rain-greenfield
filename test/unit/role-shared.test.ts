@@ -14,6 +14,7 @@ import {
   RoleChoicesSchema,
   normalizeApplicationPackage,
   postingOperationReaderFloors,
+  pressOfOperation,
   pressTickAllows,
   pressTickOf,
   roleChoiceGrants,
@@ -38,6 +39,11 @@ import {
 const ns = 'northstar.app:';
 const op = (name: string) => `${ns}operation.${name}`;
 const f = (name: string) => `${ns}field.${name}`;
+/** The operation of that name in the release, as a tick sees it. */
+const press = (name: string) =>
+  pressOfOperation(
+    definition.operations.find(({ operationId }) => operationId === op(name))!,
+  );
 const right = (name: string) => `${ns}permission.${name}`;
 const authored = JSON.parse(
   readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
@@ -59,7 +65,10 @@ const compose = (
 
 test('a tick opens exactly its own presses', () => {
   const opened = definition.operations
-    .map(({ operationId }) => [operationId, pressTickOf(operationId)] as const)
+    .map(
+      (one) =>
+        [String(one.operationId), pressTickOf(pressOfOperation(one))] as const,
+    )
     .filter(([, tick]) => tick !== null);
   assert.deepEqual(
     Object.fromEntries(
@@ -91,7 +100,7 @@ test('a tick opens exactly its own presses', () => {
 test('the input of a press holds only what its tick may write', () => {
   const recordId = '71000000-0000-4000-8000-000000000001';
   const add = (values: Record<string, unknown>, more: object = {}) =>
-    pressTickAllows(op('party_create'), {
+    pressTickAllows(press('party_create'), {
       recordId,
       values,
       relations: {},
@@ -110,7 +119,7 @@ test('the input of a press holds only what its tick may write', () => {
   ]) {
     assert.ok(!add({ [f(name)]: 'x' }), name);
     assert.ok(
-      !pressTickAllows(op('party_update'), {
+      !pressTickAllows(press('party_update'), {
         recordId,
         expectedRevision: 1,
         patch: { [f(name)]: null },
@@ -124,14 +133,14 @@ test('the input of a press holds only what its tick may write', () => {
   assert.ok(!add({}, { values: null }));
   // The number is given once.
   assert.ok(
-    !pressTickAllows(op('party_update'), {
+    !pressTickAllows(press('party_update'), {
       recordId,
       expectedRevision: 1,
       patch: { [f('party_number')]: 'C-2' },
     }),
   );
   const kind = (value: string, status = 'active') =>
-    pressTickAllows(op('party_role_create'), {
+    pressTickAllows(press('party_role_create'), {
       recordId,
       values: {
         [f('party_role_kind')]: `${ns}option.${value}`,
@@ -143,7 +152,7 @@ test('the input of a press holds only what its tick may write', () => {
   assert.ok(!kind('worker') && !kind('salesperson'));
   assert.ok(!kind('customer', 'inactive'));
   // A press no tick opens is never allowed by one.
-  assert.ok(!pressTickAllows(op('party_archive'), { recordId }));
+  assert.ok(!pressTickAllows(press('party_archive'), { recordId }));
   // The list is no wider than what the tick beside it shows.
   const shown = sharedRecordFieldIds(`${ns}entity.party`);
   for (const name of ['party_number', 'party_name', 'party_contact_summary'])

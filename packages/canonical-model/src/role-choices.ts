@@ -138,63 +138,70 @@ const SHARED_LISTS = {
 } as const satisfies Partial<
   Record<RoleChoice, Readonly<Record<string, readonly string[]>>>
 >;
-/** What a tick may write of each shared type: adding one, correcting one. */
-const CONTACT_PRESSES = {
+/**
+ * ROLE-SHARED-2: what a tick may write of a shared record type, and nothing
+ * else: adding one, correcting one; each field, and of a choice the options.
+ * `within`: the link by which such a record is a part of another listed one.
+ */
+export interface SharedPressList {
+  readonly [type: string]: {
+    readonly within?: string;
+    readonly create?: Readonly<Record<string, true | readonly string[]>>;
+    readonly update?: Readonly<Record<string, true | readonly string[]>>;
+  };
+}
+const plain = (fields: readonly string[]): Readonly<Record<string, true>> =>
+  Object.fromEntries(fields.map((field) => [field, true]));
+/** The owner's yes of 26 December 2026: customers and suppliers. Never the
+ * kind of a worker (a sign-in can be linked to one) or of a salesperson.
+ * `role_press_list` holds the same for the database, and a test compares. */
+export const CONTACT_PRESS_LIST: SharedPressList = Object.freeze({
   party: {
-    create: ['party_number', 'party_name', 'party_contact_summary'],
-    update: ['party_name', 'party_contact_summary'],
+    create: plain(['party_number', 'party_name', 'party_contact_summary']),
+    update: plain(['party_name', 'party_contact_summary']),
   },
-  party_role: { create: ['party_role_kind', 'party_role_status'] },
+  party_role: {
+    within: 'party_role_party',
+    create: {
+      party_role_kind: ['customer', 'supplier'],
+      party_role_status: ['active'],
+    },
+  },
   party_address: {
-    create: SHARED_LISTS.customers.party_address,
-    update: SHARED_LISTS.customers.party_address,
+    within: 'party_address_party',
+    create: plain(SHARED_LISTS.customers.party_address),
+    update: plain(SHARED_LISTS.customers.party_address),
   },
-} as const satisfies {
-  readonly [Type in keyof typeof SHARED_LISTS.customers]: Readonly<
-    Partial<Record<'create' | 'update', readonly string[]>>
-  >;
-};
-/** A record type's own operations bear its name and what they do. */
-const ownPresses = (
-  types: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>,
-): Readonly<Record<string, readonly string[]>> =>
-  Object.fromEntries(
-    Object.entries(types).flatMap(([type, presses]) =>
-      Object.entries(presses).map(([verb, fields]) => [
-        `${type}_${verb}`,
-        fields,
-      ]),
-    ),
-  );
+});
 
 /**
  * ROLE-SHARED-1: a role is held in one company, and the policy asks which
  * company a press is for. A press on a record every company shares, or on the
  * company itself, names none, so it is denied to such a role. These are the
- * only presses a tick opens, each by its operation; migration 0378 holds the
- * same list and asks again in the transaction that writes. Whatever is not
- * here stays denied.
+ * only presses a tick opens: of the ledger each by its operation, of a shared
+ * record by its type and by what is done to it. The database holds the same and
+ * asks again in the transaction that writes. Whatever is not here stays denied.
  */
 const PRESS_TICKS = {
   addParties: {
     mark: 'adds_parties',
-    presses: ownPresses(CONTACT_PRESSES),
+    presses: [],
   },
   prepareMonth: {
     mark: 'prepares_month',
     // These write no field: their arguments are the ledger's to judge.
-    presses: {
-      bookkeeping_recognition_run: null,
-      bookkeeping_bank_statement: null,
-      bookkeeping_bank_match: null,
-    },
+    presses: [
+      'bookkeeping_recognition_run',
+      'bookkeeping_bank_statement',
+      'bookkeeping_bank_match',
+    ],
   },
 } as const satisfies Partial<
   Record<
     RoleChoice,
     {
       readonly mark: string;
-      readonly presses: Readonly<Record<string, readonly string[] | null>>;
+      readonly presses: readonly string[];
     }
   >
 >;
@@ -210,32 +217,70 @@ export const pressTickGrant = (tick: PressTick) =>
     `northstar.roles:scope.${PRESS_TICKS[tick].mark}`,
   ] as const;
 
-/** The tick that opens this very operation; null: none does. */
-export function pressTickOf(operationId: string): PressTick | null {
-  const local = operationId.split(':operation.')[1] ?? '';
+/** An operation as a tick sees it: its name, and what it does to which type. */
+export interface TickedPress {
+  readonly operationId: string;
+  readonly entityId?: string | undefined;
+  readonly verb?: string | undefined;
+}
+/** Read from the operation's own effect, authored or compiled. A move, an
+ * archive or a link set later is neither adding nor correcting. */
+export function pressOfOperation(operation: {
+  readonly operationId?: unknown;
+  readonly effect?: unknown;
+}): TickedPress {
+  const effect = operation.effect as
+    { kind?: unknown; entity?: { targetId?: unknown } } | undefined;
+  const verb =
+    effect?.kind === 'createRecordEffect'
+      ? 'create'
+      : effect?.kind === 'updateRecordEffect'
+        ? 'update'
+        : undefined;
+  return {
+    operationId: String(operation.operationId),
+    ...(verb && { entityId: String(effect?.entity?.targetId ?? ''), verb }),
+  };
+}
+const listedPress = (press: TickedPress, list: SharedPressList) => {
+  const type = split(press.entityId ?? '')?.local;
+  const found =
+    type !== undefined && Object.hasOwn(list, type) ? list[type]! : null;
+  const fields =
+    press.verb === 'create' || press.verb === 'update'
+      ? found?.[press.verb]
+      : undefined;
+  return found && fields ? { within: found.within, fields } : null;
+};
+
+/** The tick that opens this very press; null: none does. */
+export function pressTickOf(
+  press: TickedPress,
+  list: SharedPressList = CONTACT_PRESS_LIST,
+): PressTick | null {
+  const local = press.operationId.split(':operation.')[1] ?? '';
   return (
     PRESS_TICK_NAMES.find((tick) =>
-      Object.hasOwn(PRESS_TICKS[tick].presses, local),
-    ) ?? null
+      (PRESS_TICKS[tick].presses as readonly string[]).includes(local),
+    ) ?? (listedPress(press, list) ? 'addParties' : null)
   );
 }
 
 /**
  * Whether the input of such a press holds only what its tick may write: the
- * closed list of fields, the link to the contact it belongs to, and no kind of
- * contact but a customer or a supplier (a worker can be linked to a sign-in).
- * Everything not listed is refused, a field the company added with it.
+ * listed fields, of a choice the listed options, and the link to the record it
+ * is a part of. Everything not listed is refused, a field the company added
+ * with it.
  */
-export function pressTickAllows(operationId: string, input: Json): boolean {
-  const tick = pressTickOf(operationId);
-  const local = operationId.split(':operation.')[1] ?? '';
-  const fields =
-    tick &&
-    (PRESS_TICKS[tick].presses as Record<string, readonly string[] | null>)[
-      local
-    ];
-  if (!tick || fields === undefined) return false;
-  if (!fields) return true;
+export function pressTickAllows(
+  press: TickedPress,
+  input: Json,
+  list: SharedPressList = CONTACT_PRESS_LIST,
+): boolean {
+  if (pressTickOf(press, list) === null) return false;
+  const listed = listedPress(press, list);
+  // The arguments of a ledger's press are the ledger's to judge.
+  if (!listed) return true;
   const record = (value: Json): Record<string, Json> | null =>
     value === undefined
       ? {}
@@ -247,7 +292,6 @@ export function pressTickAllows(operationId: string, input: Json): boolean {
   const patch = given && record(given.patch);
   const links = given && record(given.relations);
   if (!given || !values || !patch || !links) return false;
-  const child = /^(party_role|party_address)_create$/u.exec(local)?.[1];
   const known = [
     'recordId',
     'expectedRevision',
@@ -257,19 +301,23 @@ export function pressTickAllows(operationId: string, input: Json): boolean {
   ];
   return (
     Object.keys(given).every((key) => known.includes(key)) &&
-    [...Object.keys(values), ...Object.keys(patch)].every((id) =>
-      fields.includes(id.split(':field.')[1] ?? ''),
+    [...Object.entries(values), ...Object.entries(patch)].every(
+      ([id, value]) => {
+        const field = id.split(':field.')[1] ?? '';
+        const may = Object.hasOwn(listed.fields, field)
+          ? listed.fields[field]!
+          : null;
+        return (
+          may === true ||
+          (may !== null && may.includes(String(value).split(':option.')[1]!))
+        );
+      },
     ) &&
     Object.keys(links).every(
       (id) =>
-        child !== undefined && id.split(':relation.')[1] === `${child}_party`,
-    ) &&
-    Object.entries(values).every(([id, value]) =>
-      id.endsWith(':field.party_role_kind')
-        ? /:option\.(?:customer|supplier)$/u.test(String(value))
-        : id.endsWith(':field.party_role_status')
-          ? /:option\.active$/u.test(String(value))
-          : true,
+        press.verb === 'create' &&
+        listed.within !== undefined &&
+        id.split(':relation.')[1] === listed.within,
     )
   );
 }

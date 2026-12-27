@@ -228,7 +228,11 @@ function tickAsked(
   )
     return null;
   // Named by the press itself, never read out of what was posted.
-  const tick = pressTickOf(input.operationId);
+  const tick = pressTickOf({
+    operationId: input.operationId,
+    entityId: binding.resourceId,
+    verb: binding.action,
+  });
   const named = input.pressCompanyId;
   return tick && typeof named === 'string' && uuid(named)
     ? { tick, companyId: named.toLowerCase() }

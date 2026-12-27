@@ -42,8 +42,8 @@
       "name": "role-shared-closed-list-of-fields",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "claim": "The gateway refuses every field the tick does not name, before anything is written.",
-      "original": "              : pressTickAllows(definition.operationId, request.input)));",
-      "replacement": "              : pressTickAllows(definition.operationId, {})));",
+      "original": "              : pressTickAllows(pressed, request.input)));",
+      "replacement": "              : pressTickAllows(pressed, {})));",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
@@ -60,8 +60,8 @@
       "name": "role-shared-never-a-worker",
       "file": "packages/canonical-model/src/role-choices.ts",
       "claim": "A role never makes a worker of a contact: a sign-in can be linked to one.",
-      "original": "/:option\\.(?:customer|supplier)$/u",
-      "replacement": "/:option\\.(?:customer|supplier|worker)$/u",
+      "original": "      party_role_kind: ['customer', 'supplier'],\n",
+      "replacement": "      party_role_kind: ['customer', 'supplier', 'worker'],\n",
       "test": {
         "files": ["test/unit/role-shared.test.ts"],
         "namePattern": "the input of a press holds only what its tick may write"
@@ -78,8 +78,8 @@
       "name": "role-shared-reverse-stays-closed",
       "file": "packages/canonical-model/src/role-choices.ts",
       "claim": "Taking back a booked month is not in the tick, though the same right names both.",
-      "original": "      bookkeeping_recognition_run: null,\n",
-      "replacement": "      bookkeeping_recognition_run: null,\n      bookkeeping_recognition_reverse: null,\n",
+      "original": "      'bookkeeping_recognition_run',\n",
+      "replacement": "      'bookkeeping_recognition_run',\n      'bookkeeping_recognition_reverse',\n",
       "test": {
         "files": ["test/unit/role-shared.test.ts"],
         "namePattern": "a tick opens exactly its own presses"
@@ -96,8 +96,8 @@
       "name": "role-shared-complete-stays-closed",
       "file": "packages/canonical-model/src/role-choices.ts",
       "claim": "Completing a reconciliation is not in the tick, though the same right names it.",
-      "original": "      bookkeeping_bank_match: null,\n",
-      "replacement": "      bookkeeping_bank_match: null,\n      bookkeeping_bank_complete: null,\n",
+      "original": "      'bookkeeping_bank_match',\n",
+      "replacement": "      'bookkeeping_bank_match',\n      'bookkeeping_bank_complete',\n",
       "test": {
         "files": ["test/unit/role-shared.test.ts"],
         "namePattern": "a tick opens exactly its own presses"
@@ -112,7 +112,7 @@
     },
     {
       "name": "role-shared-database-asks-the-tick",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_shared_wall.sql",
       "claim": "The database asks the tick again in the transaction that writes a contact.",
       "original": "  IF NOT north_star_internal.role_press_held('addParties',company) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;\n",
       "replacement": "",
@@ -135,10 +135,10 @@
     },
     {
       "name": "role-shared-database-fields",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_shared_wall.sql",
       "claim": "The database refuses a field outside the closed list, whatever the gateway let through.",
-      "original": "  IF EXISTS (SELECT FROM unnest(fields) f WHERE split_part(f,':field.',2)<>ALL(may)) THEN RAISE EXCEPTION 'rolePress.field'; END IF;\n",
-      "replacement": "",
+      "original": "  IF EXISTS (SELECT FROM jsonb_object_keys(vals) f WHERE NOT may ? split_part(f,':field.',2))\n     OR EXISTS",
+      "replacement": "  IF EXISTS",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
@@ -153,10 +153,10 @@
     },
     {
       "name": "role-shared-database-kind",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_shared_wall.sql",
       "claim": "The database refuses to make a worker of a contact.",
-      "original": " IF type='party_role' AND coalesce(",
-      "replacement": " IF false AND coalesce(",
+      "original": "      WHERE jsonb_typeof(m.value)='array' AND (adds",
+      "replacement": "      WHERE false AND (adds",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"
@@ -171,9 +171,9 @@
     },
     {
       "name": "role-shared-other-company-uses-it",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_shared_wall.sql",
       "claim": "A contact another company uses is not changed: all companies read one record, so it would change there at once.",
-      "original": "  IF NOT north_star_internal.party_of_one_company(owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
+      "original": "  IF NOT north_star_internal.shared_of_one_company(root,owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
       "replacement": "  IF false THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF;",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
@@ -199,7 +199,7 @@
     },
     {
       "name": "role-shared-nobody-uses-it-yet",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_shared_wall.sql",
       "claim": "A contact the owner added and nobody uses yet may be meant for any company, so it stays the owner's.",
       "original": "  RETURN NOT elsewhere AND (ours OR here);",
       "replacement": "  RETURN NOT elsewhere;",
@@ -217,7 +217,7 @@
     },
     {
       "name": "role-shared-one-lock",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_shared_wall.sql",
       "claim": "A correction waits for another company's first order for the same contact, and then sees it.",
       "original": "  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.record.merge:'",
       "replacement": "  PERFORM pg_advisory_xact_lock_shared(hashtextextended('northstar.record.merge:'",
@@ -235,10 +235,10 @@
     },
     {
       "name": "role-shared-email-address-kept",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0379_role_shared_wall.sql",
       "claim": "Who may send papers cannot first change where they go: a field the design sends emails to is filled once, when the contact is added.",
-      "original": "  IF type='party' AND NOT adds AND fields && north_star_internal.party_email_fields() THEN RAISE EXCEPTION 'rolePress.email'; END IF;\n",
-      "replacement": "",
+      "original": "coalesce(design->'documentEmails','[]')) m WHERE NOT adds)",
+      "replacement": "coalesce(design->'documentEmails','[]')) m WHERE false)",
       "test": {
         "files": ["test/postgres/role-shared-parties.test.ts"],
         "namePattern": "a role adds customers and suppliers for its own company"

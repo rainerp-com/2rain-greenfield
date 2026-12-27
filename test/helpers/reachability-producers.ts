@@ -541,6 +541,7 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan.test.ts',
+    'test/unit/role-shared-tables.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',

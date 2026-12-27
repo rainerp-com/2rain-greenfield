@@ -1629,7 +1629,7 @@ export function tickCompanyOf(
   operationId: string,
 ): string | null {
   return isCompanyEntity(record.entityId) &&
-    pressTickOf(operationId) === 'prepareMonth'
+    pressTickOf({ operationId }) === 'prepareMonth'
     ? record.recordId
     : null;
 }
