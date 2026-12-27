@@ -328,6 +328,9 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ACTIVATION_FAILED'
   // WRITE-FENCE-1: the swap is still waiting for in-flight changes (retryable).
   | 'CUSTOMIZE_ACTIVATION_WAITING'
+  // ROLLBACK-DRIFT-2: a storage step met a busy table, or lost its database;
+  // nothing was switched and the same approval goes on where it stopped.
+  | 'CUSTOMIZE_ACTIVATION_DATABASE_BUSY'
   // Fix round F4: a RECONCILING swap whose durable receipt could not be read.
   | 'CUSTOMIZE_ACTIVATION_UNCONFIRMED'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
@@ -6641,8 +6644,8 @@ export class PostgresCustomizationService {
           });
         if (executed.disposition !== 'READY_TO_SWAP') {
           throw new CustomizationServiceRefusal(
-            'CUSTOMIZE_ACTIVATION_FAILED',
-            `the storage change did not become ready: ${executed.disposition}`,
+            'CUSTOMIZE_ACTIVATION_DATABASE_BUSY',
+            'Waiting for the database: a table this change needs is busy. Nothing was switched, and the approval stays. Make this change live again in a moment.',
           );
         }
       }

@@ -73,8 +73,9 @@ const TABLE_LOCK_TIMEOUT = '5s';
 /**
  * ROLLBACK-DRIFT-1: a go-live's step that met a busy table lets go of the
  * storage lock, pauses and is tried again this often. Only then does the
- * attempt end as "try again later", which the staff worker counts as one of a
- * go-live's three failures; one long save must not spend one.
+ * attempt end as "try again later": the change stays approved and the staff
+ * worker's next pass goes on where it stopped (ROLLBACK-DRIFT-2: never counted
+ * as one of a go-live's failures).
  */
 const BUSY_STEP_TRIES = 4;
 const BUSY_STEP_PAUSE_MILLISECONDS = 1_000;
