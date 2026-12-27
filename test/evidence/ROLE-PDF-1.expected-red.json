@@ -188,6 +188,24 @@
       ]
     },
     {
+      "name": "role-papers-hidden-not-emailed",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "claim": "A role that may send a document by email sends no file that shows what is hidden from it, whoever made the file.",
+      "original": "    if (hidden.some((fieldId) => printed.has(fieldId))) return true;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/role-papers-email.test.ts"],
+        "namePattern": "a role sends no paper by email that shows what is hidden from it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-papers-email.test.ts",
+          "name": "a role sends no paper by email that shows what is hidden from it",
+          "expected": "the file of somebody else"
+        }
+      ]
+    },
+    {
       "name": "role-papers-signed-stays",
       "file": "db/migrations/0353_role_papers.sql",
       "claim": "A signed paper stays with who could open it: the tick neither names nor opens it.",
