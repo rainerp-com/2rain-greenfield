@@ -318,9 +318,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       WHERE (b.tenant_id, b.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
         AND company IN (b.selling_company_id, b.buying_company_id) AND b.replaced_at IS NULL
       ORDER BY b.made_at DESC, b.bill_record_id LIMIT least(most, 1000) + 1),
+    groups AS MATERIALIZED (SELECT DISTINCT selling_company_id, invoice_entity_id, buying_company_id, bill_entity_id FROM own),
     kinds AS MATERIALIZED (SELECT k.*, north_star_internal.intercompany_pair_may(released, k.selling_company_id, k.invoice_entity_id, k.buying_company_id, k.bill_entity_id) AS ok,
         north_star_internal.ledger_may_read(k.selling_company_id) AND north_star_internal.ledger_may_read(k.buying_company_id) AS holds
-      FROM (SELECT DISTINCT selling_company_id, invoice_entity_id, buying_company_id, bill_entity_id FROM own) k)
+      FROM groups k)
   SELECT jsonb_build_object(
     'links', (SELECT coalesce(jsonb_agg(jsonb_build_object('invoiceEntity', o.invoice_entity_id, 'invoice', o.invoice_record_id, 'seller', o.selling_company_id,
         'billEntity', o.bill_entity_id, 'bill', o.bill_record_id, 'buyer', o.buying_company_id) ORDER BY o.n), '[]')
@@ -334,10 +335,11 @@ $$;
 CREATE FUNCTION platform.intercompany_bill_between(released uuid, seller uuid, buyer uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
-  IF NOT coalesce(north_star_internal.ledger_may_read(seller) AND north_star_internal.ledger_may_read(buyer), false) OR EXISTS (
-      SELECT FROM (SELECT DISTINCT b.invoice_entity_id, b.bill_entity_id FROM platform.intercompany_bills b
-        WHERE (b.tenant_id, b.environment_id, b.selling_company_id, b.buying_company_id) = (t, e, seller, buyer)) k
-      WHERE NOT north_star_internal.intercompany_pair_may(released, seller, k.invoice_entity_id, buyer, k.bill_entity_id)) THEN RETURN NULL; END IF;
+  IF NOT coalesce(north_star_internal.ledger_may_read(seller) AND north_star_internal.ledger_may_read(buyer), false) THEN RETURN NULL; END IF;
+  -- MATERIALIZED, or the planner may ask the rights below the DISTINCT: once for every link again.
+  IF EXISTS (WITH k AS MATERIALIZED (SELECT DISTINCT b.invoice_entity_id, b.bill_entity_id FROM platform.intercompany_bills b
+        WHERE (b.tenant_id, b.environment_id, b.selling_company_id, b.buying_company_id) = (t, e, seller, buyer))
+      SELECT FROM k WHERE NOT north_star_internal.intercompany_pair_may(released, seller, k.invoice_entity_id, buyer, k.bill_entity_id)) THEN RETURN NULL; END IF;
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('invoice', b.invoice_record_id, 'bill', b.bill_record_id)), '[]') FROM platform.intercompany_bills b
     WHERE (b.tenant_id, b.environment_id, b.selling_company_id, b.buying_company_id) = (t, e, seller, buyer)); END $$;
 

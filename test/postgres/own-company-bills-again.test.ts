@@ -8,9 +8,12 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import test from 'node:test';
+import test, { mock } from 'node:test';
+
+import pg from 'pg';
 
 import { setTrustedIdentity } from '../../packages/postgres-provider/src/request-context.js';
+import { commitConfirmedSteps } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   BILL,
@@ -18,6 +21,31 @@ import {
   today,
   withOwnBills,
 } from '../helpers/own-company-bills-world.js';
+
+const { connect } = pg.Pool.prototype;
+/** The pool the application itself writes with. */
+async function poolOf(use: () => Promise<unknown>): Promise<pg.Pool> {
+  const found = new Set<pg.Pool>();
+  const spy = mock.method(pg.Pool.prototype, 'connect', function (
+    this: pg.Pool,
+    ...args: unknown[]
+  ): unknown {
+    if (
+      this.options.max === 6 &&
+      String(this.options.connectionString).includes('north_star_runtime@')
+    )
+      found.add(this);
+    return Reflect.apply(connect, this, args);
+  } as never);
+  try {
+    await use();
+  } finally {
+    spy.mock.restore();
+  }
+  const [pool, ...more] = found;
+  assert.ok(pool && !more.length, `not one pool but ${String(found.size)}`);
+  return pool;
+}
 
 test(
   'INTERCO-BILL-1: one standing bill for each invoice, and nothing that nobody read',
@@ -348,6 +376,49 @@ test(
         },
       );
 
+      await t.test('inside a list that is written as a whole', async () => {
+        const invoice = await w.invoiceTo(customer);
+        const own = w.app.runtime.ownCompanyBills;
+        const on = {
+          entityId: w.id('entity', INVOICE),
+          recordId: invoice.recordId,
+        };
+        const { digest } = w.drafted((await w.review(invoice.recordId)).press);
+        const pool = await poolOf(() => w.offer(invoice.recordId));
+        const count = (await w.bills()).length;
+        const list = (with_: string, more?: () => Promise<unknown>) =>
+          w.as((view) =>
+            commitConfirmedSteps(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+              randomUUID(),
+              async () => {
+                await more?.();
+                return own.make(view, w.shop, on, randomUUID(), with_);
+              },
+            ),
+          );
+        await assert.rejects(
+          list('a'.repeat(64)),
+          'the list went on after a refused bill was written',
+        );
+        assert.equal((await w.bills()).length, count);
+        await assert.rejects(
+          w.as((view) =>
+            commitConfirmedSteps(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+              randomUUID(),
+              () => own.review(view, w.shop, on),
+            ),
+          ),
+          /would not be undone/u,
+        );
+        assert.equal((await w.bills()).length, count);
+        assert.equal((await list(digest))?.status, 'made');
+        assert.equal((await w.bills()).length, count + 1);
+      });
+
       await t.test('two hundred links are read in time', async () => {
         const { pairs } = await w.pairs(w.shop);
         const one = pairs.find((p) => p.invoice.company === w.shop)!;
@@ -386,17 +457,21 @@ test(
           await client.query('ROLLBACK');
           client.release();
         }
-        const from = performance.now();
-        const read = await w.pairs(w.shop);
-        const middle = performance.now();
-        const owed = await w.owed(w.shop, w.rental);
-        const end = performance.now();
-        t.diagnostic(
-          `200 links: pairs ${String(Math.round(middle - from))} ms, owedOnDay ${String(Math.round(end - middle))} ms`,
-        );
-        assert.deepEqual([read.pairs.length, read.more], [200, true]);
-        assert.ok(owed);
-        assert.ok(end - from < 15_000, 'too slow for one page');
+        // Whatever the database knows of its tables by now.
+        for (const known of ['nothing new', 'all']) {
+          if (known === 'all') await w.pool.query('ANALYZE');
+          const from = performance.now();
+          const read = await w.pairs(w.shop);
+          const middle = performance.now();
+          const owed = await w.owed(w.shop, w.rental);
+          const end = performance.now();
+          t.diagnostic(
+            `200 links, ${known}: pairs ${String(Math.round(middle - from))} ms, owedOnDay ${String(Math.round(end - middle))} ms`,
+          );
+          assert.deepEqual([read.pairs.length, read.more], [200, true]);
+          assert.ok(owed);
+          assert.ok(end - from < 15_000, `too slow for one page: ${known}`);
+        }
       });
 
       await t.test(
