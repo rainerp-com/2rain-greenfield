@@ -72,6 +72,7 @@ import { PresentationDraftSchema } from './presentation-revision.js';
 import { ReportDraftSchema } from './report-revision.js';
 import { MeasureDraftSchema } from './measure-revision.js';
 import { VALIDATION_COMPARISONS } from './validation-draft.js';
+import { RecordFact } from './when-then.js';
 import { WorkflowDraftSchema } from './workflow-draft.js';
 import {
   DocumentTemplateDraftSchema,
@@ -174,7 +175,7 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     kind: z.literal('addValidation'),
     entity: id,
     validation: z.strictObject({
-      fieldId: id,
+      fieldId: id.optional(),
       check: z.enum([
         'required',
         'minimum',
@@ -183,10 +184,14 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'notBeforeToday',
         'compareFields',
         'atLeastOne',
+        'whenThen',
       ]),
+      /** With whenThen: listed facts of the record; without when, always. */
+      when: RecordFact.optional(),
+      then: RecordFact.optional(),
       fieldIds: z.array(id).min(2).max(12).optional(),
       limit: z.string().optional(),
-      message: z.string().min(1).max(240),
+      message: z.string().min(1).max(240).optional(),
       operator: z
         .enum(VALIDATION_COMPARISONS.map(([value]) => value) as [string])
         .optional(),
@@ -320,6 +325,9 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     signature: id.optional(),
     /** Instead: a listed files field of that type holds a file. */
     filesGiven: id.optional(),
+    /** Instead: "When …, then …" over listed facts; without when, always. */
+    when: RecordFact.optional(),
+    then: RecordFact.optional(),
     message: z.string().min(1).max(240).optional(),
   }),
   addUploadCategory: z.strictObject({
@@ -517,7 +525,7 @@ export const DRAFTER_KINDS = {
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
-      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. For check atLeastOne ("a machine needs a serial or a plate") give fieldIds, two or more listed fields, the first also as fieldId; leave out a field that is always required. message is shown when saving. Needs its own draft.',
+      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. For check atLeastOne ("a machine needs a serial or a plate") give fieldIds, two or more listed fields, the first also as fieldId; leave out a field that is always required. For check whenThen give then, and when unless it always holds, from the listed facts of the record type: {kind: "choice", field, options}, {kind: "link", link, is: "filled" | "empty"}, {kind: "field", field, is}, {kind: "linkedStage", link, stages} or {kind: "yes", field, link?}, IDs only; "For a customer needs a customer, for ourselves must have none" is two rules, and "required only when" is one with then filled. A linked stage only where stageOnSave is true. message is shown when saving; with whenThen leave it out unless the person gave a sentence. Needs its own draft.',
   },
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,

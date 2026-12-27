@@ -50,6 +50,7 @@ export function logicBlockUseFieldProblem(
   fieldOf: (fieldId: string) => LogicBlockUseField | undefined,
 ): string | null {
   for (const binding of use.inputs) {
+    if (binding.link) continue; // a link, no field: yes while it is filled in
     const port = block.inputs.find(({ key }) => key === binding.port);
     const field = fieldOf(binding.fieldId);
     if (!port || port.type === 'rows' || !field) continue;

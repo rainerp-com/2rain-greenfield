@@ -106,6 +106,7 @@ import { slotPauseChangeSentences } from './booking-slot-pause.js';
 import { slotMomentsChangeSentences } from './booking-slot-moments.js';
 import { slotStopChangeSentences } from './booking-slot-stop.js';
 import { relationLabels } from './relation-labels.js';
+import { factOffers, factWords, whenThenSentence } from './when-then.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import { UNUSED_TIME_SENTENCE } from './unused-time-draft.js';
 import {
@@ -200,6 +201,11 @@ import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { openingBillsSentences } from './apply/opening-bills.js';
 import { dueTermsSentences } from './due-terms-offers.js';
 import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
+import { bookedRoleWords } from './booked-time-draft.js';
+import {
+  bookedTimeWords,
+  type BookedTimeCount,
+} from '../../canonical-model/src/booked-time.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { linkLaterSentences } from './apply/declare-link-later.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
@@ -217,6 +223,7 @@ import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { readySentence } from './ready-to-bill-draft.js';
+import { buttonConditionSentence } from './button-condition-draft.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
   CORRECTED_TIME_SENTENCE,
@@ -1514,6 +1521,7 @@ export function renderReleaseDiff(input: {
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
         ...changedReadySentences(to, before, generation),
+        ...changedConditionSentences(to, before, generation),
       );
       // RECORD-FOLLOWS-2: a live button that writes a choice from now on.
       const now = buttonMarkWords(to, generation);
@@ -2202,7 +2210,15 @@ export function renderReleaseDiff(input: {
           ? `(if ${when(term.when as Json)} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; empty while a compared value is empty)`
           : term.kind === 'dayCount'
             ? `(the ${term.days === 'weekdays' ? 'weekdays (Monday to Friday)' : 'weekend days (Saturday and Sunday)'} from ${formula(term.from as Json)} up to ${formula(term.to as Json)})`
-            : formulaBase(term, exact);
+            : term.kind === 'calendarCount'
+              ? `(${
+                  {
+                    months: 'the whole calendar months',
+                    weeks: 'the whole weeks left after its whole months',
+                    days: 'the days left after its whole months and weeks',
+                  }[String(term.count) as 'months']
+                } from ${formula(term.from as Json)} to ${formula(term.to as Json)}, a started day counting as a day (the same date twice is 0 days); empty when the second is before the first)`
+              : formulaBase(term, exact);
   const formulaBase = (term: Json, exact = false): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
@@ -2285,6 +2301,11 @@ export function renderReleaseDiff(input: {
         ?.makes.find((m) => m.entityId === made.entityId);
       return `the ${entry.operator === 'count' ? 'number' : 'sum'} of ${entry.aggregandFieldId === undefined ? '' : `“${valueLabel(String(entry.aggregandFieldId))}” of `}${type ? madeTotalWords(type) : 'what its own buttons made'}; a person who may not read them is told so instead of a figure`;
     }
+    if (made?.kind === 'booking')
+      return bookedTimeWords(
+        made.count as BookedTimeCount,
+        bookedRoleWords(to, String(made.slotId)),
+      );
     if ((entry.source as Json | undefined)?.kind === 'timeEntries')
       return entry.operator === 'count'
         ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'
@@ -2478,12 +2499,20 @@ export function renderReleaseDiff(input: {
     const yesNo = readsYesNo((rule as unknown as Json).predicate, to.fields)
       ? ` ${UNANSWERED_COUNTS_AS_NO}`
       : '';
+    const facts =
+      guard === null
+        ? whenThenSentence(
+            to as never,
+            rule.targetId,
+            (rule as unknown as Json).predicate,
+          )
+        : null;
     lines.push(
       (guard ??
-        `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.${
+        `Checks ${entityLabel(to, rule.targetId)} on save${facts ? `, in the form, an import and the assistant alike: ${facts}` : '.'} The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.
-          JSON.stringify(rule).includes('"relationIds":[')
+          facts === null && JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
         }`) +
@@ -3595,7 +3624,9 @@ function describeCondition(
       ? JSON.stringify(o.scalar.value)
       : o.kind === 'field'
         ? `${label(o.fieldId)}${o.select === 'textLength' ? ' length' : ''}`
-        : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
+        : o.kind === 'link'
+          ? label(o.relationId)
+          : `${o.relationIds.join(' > ')} > ${label(o.fieldId)}`;
   switch (when.kind) {
     case 'comparison':
       return `${operand(when.left)} ${COMPARISON_WORDS[when.operator] ?? when.operator} ${operand(when.right)}`;
@@ -5178,6 +5209,27 @@ function changedReadySentences(
   ];
 }
 
+/** FACTS-OF-DATES-1: when a live button is there from now on. */
+function changedConditionSentences(
+  to: DiffDefinition,
+  before: DocumentGenerationDeclaration,
+  after: DocumentGenerationDeclaration,
+): string[] {
+  const now = after.gateWhen?.facts ?? [];
+  return JSON.stringify(before.gateWhen?.facts ?? []) === JSON.stringify(now)
+    ? []
+    : [
+        buttonConditionSentence(
+          String(
+            to.entities.find((e) => e.entityId === after.sourceEntityId)?.label,
+          ),
+          after.label,
+          factOffers(to as never, after.sourceEntityId),
+          now,
+        ),
+      ];
+}
+
 /** INVOICE-WORDS-1: what a new draft of this button is called. */
 function draftNameWords(
   def: DiffDefinition,
@@ -5293,9 +5345,16 @@ function documentGenerationSentence(
         return `“${String(state?.label ?? stateId)}”`;
       }),
     );
-  const gate = generation.gateStateIds?.length
-    ? ` (when it is ${stateNames(generation.gateStateIds)})`
-    : '';
+  const facts = generation.gateWhen?.facts;
+  const gate = [
+    generation.gateStateIds?.length
+      ? ` (when it is ${stateNames(generation.gateStateIds)})`
+      : '',
+    // FACTS-OF-DATES-1: what must hold of the record beside its stage.
+    facts
+      ? ` (only while ${and(facts.map((fact) => factWords(factOffers(to as never, generation.sourceEntityId), fact)))}; the page leaves it out otherwise, and a press is refused)`
+      : '',
+  ].join('');
   const target = generation.target;
   // RETURN-CREDIT-1: the author and the approver read the same words.
   if (target.kind === 'credit')

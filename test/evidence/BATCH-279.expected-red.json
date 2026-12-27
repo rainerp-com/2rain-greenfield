@@ -35,6 +35,31 @@
           "expected": "booking."
         }
       ]
+    },
+    {
+      "name": "b279-hours-until-the-return",
+      "claim": "The hours that come with a hire count until its charge ended: out on 3 June, stopped on 13 July, back on 20 July is 224 hours, not 264.",
+      "file": "db/migrations/0357_booking_moments.sql",
+      "original": "CASE WHEN c.ended <= north_star_internal.booking_now() THEN c.ended ELSE coalesce(u.effective_end,'infinity') END AS charged_until",
+      "replacement": "coalesce(u.effective_end,'infinity') AS charged_until",
+      "test": { "files": ["test/postgres/batch-279-charged-time.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-charged-time.test.ts",
+          "name": "stopped on 13 July, back on 20 July: 224 hours, not 264; the stop put right moves them",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-279-charged-time.test.ts",
+          "name": "collected on 10 July without a stop: until then, 160 + 40",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/batch-279-charged-time.test.ts",
+          "name": "time that was stopped and went on is not taken out",
+          "expected": "deep-equal"
+        }
+      ]
     }
   ]
 }

@@ -73,11 +73,14 @@ import {
   LINE_TIME_TOTAL_NOTE,
   WORK_PLAN_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  BOOKED_TIME_QUERY_READER,
   MADE_TOTAL_QUERY_READER,
   normalizeApplicationPackage,
   timeClockEngineFacts,
   TIME_TOTAL_OPEN_NOTE,
 } from '../../packages/canonical-model/src/index.js';
+import { LINK_CONDITION_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
+import { CALENDAR_COUNT_OPERATION_READER } from '../../packages/canonical-model/src/derived-calculation.js';
 import {
   bindLineTotals,
   parseCompiledRollups,
@@ -260,9 +263,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
   // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, NUMBER-OWN-1, HIRE-CORRECT-1 with
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
-  // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1) stands above it, and no two of a
+  // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1, FACTS-OF-DATES-1) stands above it, and no two of a
   // family share one.
-  assert.equal(QUERY_READER_MAXIMUM, MADE_TOTAL_QUERY_READER);
+  assert.equal(QUERY_READER_MAXIMUM, BOOKED_TIME_QUERY_READER);
   const joined = [
     191,
     LINE_TIME_TOTAL_QUERY_READER,
@@ -370,6 +373,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINKED_STEP_PRESS_OPERATION_READER,
     // BILL-PRICE-1, in the family of operations.
     BILL_PRICE_OPERATION_READER,
+    // FACTS-OF-DATES-1, in the family of queries.
+    BOOKED_TIME_QUERY_READER,
     // PAPER-NAMES-1.
     LINKED_NAME_SURFACE_READER,
     // PRICE-LIST-ANY-1, in the family of operations.
@@ -379,6 +384,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LINK-SET-LATER S3, in the family of operations.
     LINK_LATER_OPERATION_READER,
     BOOKING_MOMENTS_OPERATION_READER,
+    // FACTS-OF-DATES-1, in the family of operations.
+    CALENDAR_COUNT_OPERATION_READER,
+    LINK_CONDITION_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

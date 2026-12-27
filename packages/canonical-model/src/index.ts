@@ -8,6 +8,7 @@ export * from './bill-stages.js';
 export * from './cancel-effects.js';
 export * from './made-totals.js';
 export * from './time-totals.js';
+export * from './booked-time.js';
 export * from './calendar-view.js';
 export * from './resource-timeline.js';
 export * from './work-plan.js';

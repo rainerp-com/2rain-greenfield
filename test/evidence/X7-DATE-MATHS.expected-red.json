@@ -6,8 +6,8 @@
       "name": "x7-absent-withheld",
       "claim": "An absent date or date-time withholds every duration and charge that reads it; it is never counted as zero (a charge priced from no return).",
       "file": "packages/canonical-model/src/date-maths.ts",
-      "original": "  if (from.kind === 'absent' || to.kind === 'absent') return { kind: 'absent' };",
-      "replacement": "  if (from.kind === 'absent' || to.kind === 'absent') return { kind: 'value', coefficient: 0n };",
+      "original": "  if (from.kind === 'absent' || to.kind === 'absent') return { kind: 'absent' };\n  const factor = 10n ** BigInt(scale);\n",
+      "replacement": "  if (from.kind === 'absent' || to.kind === 'absent') return { kind: 'value', coefficient: 0n };\n  const factor = 10n ** BigInt(scale);\n",
       "test": {
         "files": ["test/unit/date-maths.test.ts"],
         "namePattern": "^X7 evaluator: an absent date or date-time withholds every value that reads it, never zero$"
@@ -78,8 +78,8 @@
       "name": "x7-mixed-type-refused",
       "claim": "A duration between a date and a date-time is refused at compile; nothing is converted implicitly.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "        if (from.kind !== to.kind) {",
-      "replacement": "        if (false) {",
+      "original": "        if (from.kind !== to.kind) {\n          refusal =\n            'A duration reads",
+      "replacement": "        if (false) {\n          refusal =\n            'A duration reads",
       "test": {
         "files": ["test/unit/date-maths.test.ts"],
         "namePattern": "^X7 binder: a date and a date-time are never converted$"

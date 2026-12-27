@@ -164,6 +164,13 @@ function syntheticScalars(
         }));
     }
     case 'text': {
+      // FACTS-OF-DATES-1: a choice takes its options, a linked record's stage
+      // the one it is made in.
+      if (field.fieldType.kind === 'enumFieldType')
+        return (allowedTexts.get(field.fieldId) ?? []).map((value) => ({
+          kind: 'text',
+          value,
+        }));
       if (field.fieldType.kind !== 'textFieldType') return [];
       // A field with declared allowed values is only ever written with one
       // of them, so its witnesses are drawn from that list alone.
@@ -297,16 +304,18 @@ export function synthesizeRelatedRows(
       related.set(path.relationId, watched);
     }
   }
-  if (!related.size) return [];
+  // FACTS-OF-DATES-1: a link asked for itself is tried empty and filled in.
+  const links = new Set(
+    bindings.flatMap(({ linkRelationIds }) => linkRelationIds ?? []),
+  );
+  if (!related.size && !links.size) return [];
   let rows: ValidationRelatedValues[] = [{}];
-  for (const relationId of [...related.keys()].sort()) {
-    const candidates = synthesizeRows(
-      related.get(relationId)!,
-      fields,
-      new Map(),
-      businessDate,
-      allowedTexts,
-    );
+  for (const relationId of [...new Set([...related.keys(), ...links])].sort()) {
+    const read = related.get(relationId);
+    const filled = read
+      ? synthesizeRows(read, fields, new Map(), businessDate, allowedTexts)
+      : [{}];
+    const candidates = links.has(relationId) ? [null, ...filled] : filled;
     const expanded: ValidationRelatedValues[] = [];
     for (const row of rows) {
       for (const values of candidates) {

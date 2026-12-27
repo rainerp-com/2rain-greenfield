@@ -12,6 +12,7 @@
  * its revision. The refusal sentences come from the same binder the compiler
  * calls (`documentGenerationProblem`), so an applied generation compiles.
  */
+import { buttonCondition, factOffers } from '../when-then.js';
 import { readyStagesProblem } from '../../../canonical-model/src/document-generation.js';
 import {
   DOCGEN_CAPABILITY,
@@ -149,6 +150,8 @@ function buildGeneration(
   const target = patch.target;
   if (target.kind === 'words') return setLineWords(authored, patch, target);
   if (target.kind === 'ready') return setReadyStages(authored, patch, target);
+  if (target.kind === 'condition')
+    return setButtonCondition(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
   // BILLABLE-SOURCES-1: a collect button sits on the invoice type itself.
@@ -966,6 +969,42 @@ function setLineWords(
   );
   if (problem) return invalid(problem);
   authored.documentGenerations = work.documentGenerations;
+  return null;
+}
+
+/** FACTS-OF-DATES-1: what must hold of the record for a button to be there. */
+function setButtonCondition(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'condition' }>,
+): Outcome | null {
+  const buttons = (authored.documentGenerations ??
+    []) as unknown as DocumentGenerationDeclaration[];
+  const at = buttons.findIndex(
+    (one) =>
+      one.operationId === asked.button &&
+      one.sourceEntityId === patch.source &&
+      one.label === patch.label,
+  );
+  const button = buttons[at];
+  if (!button) return invalid('Choose a button that makes a record.');
+  const { gateWhen: before, ...rest } = button;
+  const gateWhen = asked.facts.length
+    ? buttonCondition(
+        factOffers(authored as Parameters<typeof factOffers>[0], patch.source),
+        button.label,
+        asked.facts,
+      )
+    : undefined;
+  if (typeof gateWhen === 'string') return invalid(gateWhen);
+  if (JSON.stringify(before?.facts) === JSON.stringify(gateWhen?.facts))
+    return invalid(
+      `“${button.label}” already says that. Choose something else.`,
+    );
+  authored.documentGenerations = buttons.with(at, {
+    ...rest,
+    ...(gateWhen && { gateWhen }),
+  }) as unknown as Json['documentGenerations'];
   return null;
 }
 

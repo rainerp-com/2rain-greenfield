@@ -1,11 +1,16 @@
 import { instant } from '../../../canonical-model/src/billing-selection.js';
-import { CivilCalendar as SharedCivilCalendar } from '../../../canonical-model/src/civil-calendar.js';
+import {
+  AnchoredCalendar,
+  CivilCalendar as SharedCivilCalendar,
+  monthShift,
+} from '../../../canonical-model/src/civil-calendar.js';
 
-export { instant };
+export { instant, monthShift };
 
+const UNRESOLVED = 'Unresolvable billing day';
 export class CivilCalendar extends SharedCivilCalendar {
   constructor(zone: string) {
-    super(zone, 'Unresolvable billing day');
+    super(zone, UNRESOLVED);
   }
 }
 export const hourMs = 3_600_000;
@@ -14,14 +19,6 @@ const dayMs = 24 * hourMs;
 // Integer wall-clock coordinates are used only for civil date arithmetic.
 // Offset resolution always comes from the enrollment's IANA zone.
 export const iso = (v: number) => new Date(v).toISOString();
-export function monthShift(wall: number, months: number) {
-  const d = new Date(wall),
-    original = d.getUTCDate();
-  d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + months + 1, 0);
-  d.setUTCDate(Math.min(original, d.getUTCDate()));
-  return d.valueOf();
-}
 
 /** Midnight at the start of the first day of a civil time's month, `months` on. */
 export const monthStart = (wall: number, months = 0) => {
@@ -41,7 +38,7 @@ export interface CalendarPin {
    * own first charged moment (`serviceTerm`); the first is that moment. */
   pricing?: CalendarPin['boundaries'];
 }
-export class BillingCalendar extends CivilCalendar {
+export class BillingCalendar extends AnchoredCalendar {
   readonly wallAnchor: number;
   private readonly cache = new Map<number, number>();
   constructor(
@@ -49,7 +46,7 @@ export class BillingCalendar extends CivilCalendar {
     readonly zone: string,
     private readonly pinned?: CalendarPin,
   ) {
-    super(zone);
+    super(zone, UNRESOLVED);
     if (pinned) {
       if (pinned.zone !== zone || pinned.boundaries.length > 4097)
         throw new Error('Incompatible pinned calendar');
@@ -65,7 +62,7 @@ export class BillingCalendar extends CivilCalendar {
     } else this.wallAnchor = this.wallAt(start);
     this.cache.set(this.wallAnchor, start); // The source gives the first instant explicitly.
   }
-  resolve(wall: number): number {
+  override resolve(wall: number): number {
     const cached = this.cache.get(wall);
     if (cached !== undefined) return cached;
     if (this.pinned) throw new Error('Billing replay lacks a pinned boundary');
@@ -74,12 +71,6 @@ export class BillingCalendar extends CivilCalendar {
     const ms = this.resolveBoundary(wall);
     this.cache.set(wall, ms);
     return ms;
-  }
-  day(index: number) {
-    return this.resolve(this.wallAnchor + dayMs * index);
-  }
-  monthDay(index: number) {
-    return (monthShift(this.wallAnchor, index) - this.wallAnchor) / dayMs;
   }
   monthLength(dayIndex: number) {
     const wall = this.wallAnchor + dayIndex * dayMs;

@@ -10,6 +10,10 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import {
+  recordConditionHolds,
+  type RecordCondition,
+} from '../../canonical-model/src/record-condition.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { LinkedMaking } from './docgen-per-linked.js';
@@ -22,7 +26,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
  * copies what the linked record's own button copies, by this same reading, and
  * never goes further than that button: a linked record is left out, and named
  * with the reason, when its own button would copy nothing, would refuse the
- * stage it is in, or is not this person's to press.
+ * stage it is in or what it says, or is not this person's to press.
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
 type CreateTarget = Extract<
@@ -52,6 +56,55 @@ const columnOf = (entity: Entity, fieldId: string) => {
   if (!found) throw unbound();
   return identifier(found);
 };
+
+/**
+ * FACTS-OF-DATES-1: whether what an owner asked of a record for its button
+ * holds, for each of these records as they are now. The one reading for a press
+ * on the record itself and for a press that makes one for many. Runs under the
+ * module role; a record that is not there is not in the answer.
+ */
+export async function conditionHolds(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: Entity,
+  condition: RecordCondition,
+  scope: Scope,
+  company: string,
+  recordIds: readonly string[],
+): Promise<ReadonlyMap<string, boolean>> {
+  const ids = [
+    ...new Set(
+      condition.facts.map((fact) =>
+        fact.kind === 'link' ? fact.link : fact.field,
+      ),
+    ),
+  ];
+  const cells = ids.map((id) => {
+    const link = storage.relations.find((r) => r.relationId === id);
+    return link
+      ? identifier(link.relationColumn.physicalName)
+      : columnOf(entity, id);
+  });
+  const { rows } = await client.query<{
+    id: string;
+    values: (string | null)[];
+  }>(
+    `SELECT record_id::text AS id, ARRAY[${cells.map((c) => `${c}::text`).join(',')}]::text[] AS values
+       FROM ${fulfillmentTable(entity)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3::uuid[])
+        AND ${identifier(entity.legalEntity!.column)}=$4 AND archived_at IS NULL`,
+    [...scope, [...recordIds], company],
+  );
+  return new Map(
+    rows.map(({ id, values }) => [
+      id,
+      recordConditionHolds(
+        condition,
+        (one) => values[ids.indexOf(one)] ?? null,
+      ) === true,
+    ]),
+  );
+}
 
 /** Where each copied cell goes, in the order `copiedLines` reads them. */
 export const copiedInto = (lines: Lines): readonly string[] => [
@@ -205,6 +258,8 @@ export async function copiedLines(
 
 /** What the linked record's own buttons add to one press for all of them. */
 export interface OwnButton {
+  /** The linked record type the buttons stand on. */
+  readonly entity: Entity;
   /** Header values the press does not map itself. */
   readonly header: CreateTarget['header'];
   /** One for each own button that copies into the same line table. */
@@ -214,6 +269,8 @@ export interface OwnButton {
     readonly targetEntityId: string;
     /** The stages it works in; undefined for every stage. */
     readonly stateIds?: readonly string[] | undefined;
+    /** FACTS-OF-DATES-1: what must hold of the linked record itself. */
+    readonly when?: RecordCondition | undefined;
     readonly lines: Lines;
   }[];
   /** Own buttons that copy into another line table: said, never dropped. */
@@ -250,20 +307,24 @@ export function ownButton(
   );
   const mapped = new Set<string>(target.header.map(({ to }) => to));
   return {
+    entity,
     header: same
       .flatMap(({ made }) => made.header)
       .filter(({ to }) => !mapped.has(to) && mapped.add(to)),
-    buttons: same.map(({ label, operationId, gateStateIds, lines }) => {
-      const operation = operations.find((o) => o.operationId === operationId);
-      if (!operation) throw unbound();
-      return {
-        label,
-        permissionId: operation.permissionId,
-        targetEntityId: target.entityId,
-        ...(gateStateIds?.length && { stateIds: gateStateIds }),
-        lines,
-      };
-    }),
+    buttons: same.map(
+      ({ label, operationId, gateStateIds, gateWhen, lines }) => {
+        const operation = operations.find((o) => o.operationId === operationId);
+        if (!operation) throw unbound();
+        return {
+          label,
+          permissionId: operation.permissionId,
+          targetEntityId: target.entityId,
+          ...(gateStateIds?.length && { stateIds: gateStateIds }),
+          ...(gateWhen && { when: gateWhen }),
+          lines,
+        };
+      },
+    ),
     notCopied: own.filter((one) => !same.includes(one)).map((x) => x.label),
   };
 }
@@ -294,8 +355,29 @@ export async function withCopies<
 ): Promise<(Row & Copies)[]> {
   const read: (readonly [Lines, ReadonlyMap<string, CopiedLines>])[] = [];
   const refused = new Set<string>();
-  for (const { label, permissionId, targetEntityId, lines } of own?.buttons ??
-    []) {
+  const unmet: (readonly [string, ReadonlyMap<string, boolean>])[] = [];
+  for (const {
+    label,
+    permissionId,
+    targetEntityId,
+    lines,
+    when,
+  } of own?.buttons ?? []) {
+    if (when)
+      unmet.push([
+        when.message.replace(/\.$/u, ''),
+        await withModuleRuntimeRole(client, () =>
+          conditionHolds(
+            client,
+            storage,
+            own!.entity,
+            when,
+            scope,
+            company,
+            rows.map(({ id }) => id),
+          ),
+        ),
+      ]);
     // Read from the policy as it is now, as the button itself is asked.
     const { rows: allowed } = await client.query<{ allowed: boolean }>(
       'SELECT platform.docgen_target_permitted($1,$2,$3) AS allowed',
@@ -327,6 +409,7 @@ export async function withCopies<
     const stopped = own?.buttons.find(
       ({ stateIds }) => stateIds && !stateIds.includes(row.state ?? ''),
     );
+    const asked = unmet.find(([, holds]) => holds.get(row.id) !== true);
     return {
       ...row,
       copies,
@@ -334,9 +417,11 @@ export async function withCopies<
         ? `you may not press ${[...refused].map((one) => `“${one}”`).join(' and ')}, which makes it with its lines`
         : stopped
           ? `“${stopped.label}” is not available in the stage it is in`
-          : own && !copies.length
-            ? NO_LINES
-            : undefined,
+          : asked
+            ? asked[0]
+            : own && !copies.length
+              ? NO_LINES
+              : undefined,
       problem: mine.find(([, found]) => found?.problem)?.[1]?.problem,
     };
   });

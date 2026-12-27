@@ -12,6 +12,7 @@ import {
 } from './customize-tax-rules-form.js';
 import { StockLeaves } from '../../../packages/canonical-model/src/move-condition.js';
 import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
+import { draftBookedTime } from '../../../packages/customization/src/booked-time-draft.js';
 import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
@@ -345,6 +346,7 @@ import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
   oneOfSeveralValidationDraft,
+  whenThenValidationDraft,
   UNANSWERED_COUNTS_AS_NO,
   VALIDATION_COMPARISONS,
   type LiteralValidationTarget,
@@ -416,6 +418,7 @@ interface CustomizationTargets {
   readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly readyButtons?: ServiceTargets['readyButtons'];
+  readonly conditionButtons?: ServiceTargets['conditionButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly salesTax?: ServiceTargets['salesTax'];
   readonly taxRules?: ServiceTargets['taxRules'];
@@ -440,6 +443,7 @@ interface CustomizationTargets {
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly madeTotals?: ServiceTargets['madeTotals'];
+  readonly bookedTimes?: ServiceTargets['bookedTimes'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly clockedLines?: ServiceTargets['clockedLines'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -629,6 +633,16 @@ import {
 } from '../../../packages/canonical-model/src/documents.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
+import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
+import {
+  buttonConditionSentence,
+  draftButtonCondition,
+  type ConditionButton,
+} from '../../../packages/customization/src/button-condition-draft.js';
+import {
+  factLines,
+  type FactOffers,
+} from '../../../packages/customization/src/when-then.js';
 import {
   formulaSampleId,
   formulaSampleKey,
@@ -1626,6 +1640,29 @@ export async function renderCustomizeScreen(
                 actor,
               ),
             );
+          // FACTS-OF-DATES-1: what must hold of the record for a button.
+          if (submission.conditionButton !== undefined) {
+            const buttons = (await loadTargets()).conditionButtons ?? [];
+            const button = buttons.find(
+              (one) => one.button === submission.conditionButton,
+            );
+            const facts = [1, 2, 3].flatMap((n) => {
+              const fact = factSubmitted(submission, `only${String(n)}`);
+              if (!fact && submission[`only${String(n)}`])
+                throw new Error(
+                  'The second line must be another option of the same choice.',
+                );
+              return fact ? [fact] : [];
+            });
+            const member = draftButtonCondition(buttons, {
+              button: String(submission.conditionButton),
+              facts,
+            });
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Button preview"><p>${escapeHtml(buttonConditionSentence(button!.description.split(' · ')[0]!, button!.label, button!.facts, facts))}</p></section>`,
+            );
+          }
           // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
           if (submission.timeMapping !== undefined) {
             const targets = (await loadTargets()).timeBilling ?? [];
@@ -2196,6 +2233,7 @@ export async function renderCustomizeScreen(
                   action: move.label,
                   requires: own,
                   ...(warn ? { otherwise: 'warn' } : {}),
+                  ...(own.kind === 'whenThen' && message ? { message } : {}),
                 },
                 'visualBuilder',
                 undefined,
@@ -2535,6 +2573,44 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
               timeTotalSentence(offer.label, label, count, places),
             )}</p></section>`,
+          );
+        }
+        // FACTS-OF-DATES-1: the time a booking was really out, on the record.
+        if (submission.kind === 'addBookedTime') {
+          const [entityId = '', slotId = ''] = String(
+            submission.of ?? '',
+          ).split('|');
+          const text = (name: string) => String(submission[name] ?? '').trim();
+          const change = draftBookedTime(
+            (await loadTargets()).bookedTimes ?? [],
+            {
+              entityId,
+              slotId,
+              labels: {
+                months: text('months'),
+                weeks: text('weeks'),
+                days: text('days'),
+              },
+              ...(text('allowance')
+                ? {
+                    allowance: {
+                      label: text('allowance'),
+                      months: text('perMonth') || '0',
+                      weeks: text('perWeek') || '0',
+                      days: text('perDay') || '0',
+                    },
+                  }
+                : {}),
+              ...shownOn(submission),
+            },
+          );
+          if (!change)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>Choose a booking, give each figure a name of its own, and write what a month, a week and a day allow as numbers.</p>${backLink()}`,
+            );
+          return drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
           );
         }
         // MADE-PLAN-1: what the record's own buttons made, on the record.
@@ -3140,6 +3216,7 @@ function overviewGroups(
         lineHoursForm(targets) +
         timeTotalForm(targets) +
         madeTotalForm(targets) +
+        bookedTimeForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
         listedChangeKindForms(targets) +
@@ -3173,6 +3250,7 @@ function overviewGroups(
         lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
         readyButtonForms(targets.readyButtons ?? []),
+        conditionButtonForms(targets.conditionButtons ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
           lineTimeNotBilled(targets),
         collectForms(targets.collect ?? []),
@@ -4216,6 +4294,42 @@ function laterLinkForm(targets: CustomizationTargets): string {
   return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A built-in record links only to a record type you built; an item or location, which every company shares, only to a shared one.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
 }
 
+/** FACTS-OF-DATES-1: "When …, then …" as two lists in the owner's own words,
+ * the same before a save, before an action and for a button. */
+const factSelect = (
+  name: string,
+  title: string,
+  lines: ReturnType<typeof factLines>,
+  none?: string,
+) =>
+  `<label>${escapeHtml(title)} <select name="${name}"${none === undefined ? ' required' : ''}><option value="">${escapeHtml(none ?? 'Choose')}</option>${lines.map((one) => `<option value="${escapeHtml(one.value)}">${escapeHtml(one.label)}</option>`).join('')}</select></label>`;
+
+/** One fact, with a second line for "or this option, or this stage". */
+const factFields = (
+  name: string,
+  title: string,
+  offers: FactOffers,
+  place: 'save' | 'action',
+  none?: string,
+): string => {
+  const lines = factLines(offers, place);
+  return (
+    factSelect(name, title, lines, none) +
+    factSelect(
+      `${name}Or`,
+      'or (another option of the same choice, another stage of the same link)',
+      lines,
+      'Nothing else',
+    )
+  );
+};
+
+const WHEN_THEN_HINT =
+  'A link or a field that is empty has no option, no stage and no yes. The rule is asked in the form, in an import and of the assistant alike, and its sentence stands beside the field before anything is saved.';
+
+const whenThenFields = (offers: FactOffers, place: 'save' | 'action'): string =>
+  `<p class="hint">${escapeHtml(WHEN_THEN_HINT)}</p>${factFields('when', 'When', offers, place, 'Always')}${factFields('then', 'Then it must be so that', offers, place)}<label>Your own sentence (optional) <input name="message" maxlength="240"></label>`;
+
 function validationSelector(targets: CustomizationTargets): string {
   if (!targets.validationTargets?.length) return '';
   const options = targets.validationTargets
@@ -4262,7 +4376,10 @@ function validationForm(
     several.length > 1
       ? `<form method="post" data-customize-form="oneOfSeveral">${subject}<input type="hidden" name="check" value="atLeastOne"><fieldset class="panel"><legend>At least one of several fields</legend><p class="hint">Tick two or more. A record that has none of them is not saved. Leave out a field that must always be filled in: with it the rule would never refuse anything.</p>${several.map((f) => `<label><input type="checkbox" name="one_of:${escapeHtml(f.fieldId)}" value="on"> ${escapeHtml(f.label)}</label>`).join(' ')}<label>Message when none is filled in <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
       : '';
-  return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${oneOf}${backLink()}`;
+  const whenThen = target.facts
+    ? `<form method="post" data-customize-form="whenThen">${subject}<input type="hidden" name="check" value="whenThen"><fieldset class="panel"><legend>When …, then …</legend><p class="hint">For example: a field or a link that is required only when a choice has one option, and a link that must be empty when it has another.</p>${whenThenFields(target.facts, 'save')}<p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
+    : '';
+  return `${pageHeading('Add validation for ' + target.label)}${target.fields.length ? literal : ''}${whenThen}${comparison}${oneOf}${backLink()}`;
 }
 
 function permissionForm(targets: CustomizationTargets): string {
@@ -4687,6 +4804,11 @@ export function patchFromForm(
           message: String(form.message ?? ''),
         });
       }
+      if (form.check === 'whenThen')
+        return whenThenValidationDraft(validationTarget, {
+          rule: whenThenSubmitted(form),
+          message: String(form.message ?? ''),
+        });
       if (form.check === 'atLeastOne')
         return oneOfSeveralValidationDraft(validationTarget, {
           fieldIds: Object.keys(form)
@@ -7202,6 +7324,29 @@ function madeTotalForm(targets: CustomizationTargets): string {
 }
 
 /**
+ * FACTS-OF-DATES-1: "Time of a booking": months, weeks and days from hand-over
+ * to return, and what that time allows.
+ */
+function bookedTimeForm(targets: CustomizationTargets): string {
+  const offers = targets.bookedTimes ?? [];
+  if (!offers.length) return '';
+  const name = (label: string, field: string, value: string) =>
+    `<label>${label} <input name="${field}" maxlength="80" required value="${value}"></label>`;
+  const number = (label: string, field: string) =>
+    `<label>${label} <input name="${field}" inputmode="decimal" maxlength="14"></label>`;
+  return `<form method="post" data-customize-form="addBookedTime"><fieldset class="panel"><legend>Time of a booking</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookedTime"><label>Of what <select name="of">${offers
+    .flatMap(({ entityId, label, roles }) =>
+      roles.map(
+        (role) =>
+          `<option value="${escapeHtml(`${entityId}|${role.slotId}`)}">${escapeHtml(`${label}: ${role.label}`)}</option>`,
+      ),
+    )
+    .join(
+      '',
+    )}</select></label>${name('Name of the whole months', 'months', 'Months out')}${name('Name of the weeks left', 'weeks', 'Weeks out')}${name('Name of the days left', 'days', 'Days out')}<label>Name of what this time allows (leave empty for none) <input name="allowance" maxlength="80"></label>${number('Allowed for a month', 'perMonth')}${number('for a week', 'perWeek')}${number('for a day', 'perDay')}<p class="hint">Counted from hand-over to return on the company’s clock, as prices are: months by the calendar, then weeks, then days, and a started day is a day. From 3 June to 20 July is 1 month, 2 weeks and 3 days. It follows a corrected hand-over or return; what is already billed stays. Empty while it is still out. People who cannot see the bookings read Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this time</button></fieldset></form>`;
+}
+
+/**
  * LINE-HOST-1: "Hours of its lines", for each record whose lines people clock
  * on and which does not show those hours yet. Offered, never added by itself.
  */
@@ -7257,6 +7402,8 @@ export function ownWorkSubmission(
       ? target.files?.find((one) => one.fieldId === form.files)
       : undefined;
   if (files) return { kind: 'filesGiven', field: files.fieldId };
+  if (form.requires === 'whenThen' && target.facts)
+    return { kind: 'whenThen', ...whenThenSubmitted(form) };
   const credit = creditLimitSubmission(target, form);
   if (credit) return credit;
   if (form.requires === 'partsTaken' && target.parts)
@@ -7298,6 +7445,18 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
   ) =>
     `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)}${alone ? '' : ' Every action into the same stage is looked at too.'}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${refuses ? '' : OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
   return [
+    ...(target.facts
+      ? [
+          form(
+            `an action on ${target.label} asks for something first`,
+            `For example: when a choice has one option, a link must be filled in; when it has another, that link must be empty; or the linked record is in one of these stages.`,
+            'whenThen',
+            whenThenFields(target.facts, 'action'),
+            false,
+            true,
+          ),
+        ]
+      : []),
     ...(target.files ?? []).map((files) =>
       form(
         `an action on ${target.label} needs a file under “${files.label}”`,
@@ -7528,6 +7687,16 @@ function readyButtonForms(buttons: readonly ReadyButton[]): string {
     .map(
       (one) =>
         `<form method="post"><fieldset class="panel"><legend>Ready to bill: ${escapeHtml(one.description)}</legend><p>Tick the stages that mean the work is done. The list then has a page “Ready to bill” with the records in them that “${escapeHtml(one.label)}” has not billed in full, and what is still to bill. Tick none to take the page away.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="readyButton" value="${escapeHtml(one.button)}">${one.stages.map((stage) => `<label><input type="checkbox" name="stage:${escapeHtml(stage.id)}"${one.now.includes(stage.id) ? ' checked' : ''}> ${escapeHtml(stage.label)}</label>`).join(' ')}<button type="submit">Preview change</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+/** FACTS-OF-DATES-1: one form for each button that makes something. */
+function conditionButtonForms(buttons: readonly ConditionButton[]): string {
+  return buttons
+    .map(
+      (one) =>
+        `<form method="post"><fieldset class="panel"><legend>When a button is there: ${escapeHtml(one.description)}</legend><p>Say what must be so of the record itself. The page leaves “${escapeHtml(one.label)}” out otherwise, and a press by the assistant or another action is refused with the same words. Choose nothing to have it there always.${one.now ? ` Now: ${escapeHtml(one.now)}` : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="conditionButton" value="${escapeHtml(one.button)}">${factFields('only1', 'Only while', one.facts, 'action', 'Always')}${factFields('only2', 'and', one.facts, 'action', 'Nothing else')}${factFields('only3', 'and', one.facts, 'action', 'Nothing else')}<button type="submit">Preview change</button></fieldset></form>`,
     )
     .join('');
 }
@@ -9282,7 +9451,7 @@ export function logicBlockEditor(
     problem
       ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
       : ''
-  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved) <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved; a rule of an action may also read whether a link is filled in: the link's ID as fieldId, with link "filled") <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
 }
 
 /** UNIVERSAL-CALCULATIONS-1: what the owner typed in the formula editor. */

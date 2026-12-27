@@ -1,5 +1,9 @@
 import type { PressToldGateway } from './press-told.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
+import {
+  recordConditionHolds,
+  type RecordCondition,
+} from '../../../packages/canonical-model/src/record-condition.js';
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
 import {
   NOT_SHOWN_FOR_ROLE,
@@ -85,6 +89,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
   type SemanticQueryGateway,
+  MAXIMUM_RELATION_TARGETS,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
@@ -634,7 +639,7 @@ export function compositionRelationTargets(
       ({ declaration }) => declaration.fieldId,
     ),
   ]);
-  return [
+  const named: string[] = [
     ...new Set(
       [
         ...composition.fields.map((column) => column.field),
@@ -646,6 +651,19 @@ export function compositionRelationTargets(
       ].filter((field) => !results.has(field)),
     ),
   ];
+  // FACTS-OF-DATES-1: and the links its buttons ask about, as far as one read
+  // states them; a button whose link is not stated is offered and asks itself.
+  const conditions = buttonConditions(view);
+  for (const action of composition.actions)
+    for (const step of action.steps)
+      for (const fact of conditions.get(step.operation.targetId)?.facts ?? [])
+        if (
+          fact.kind === 'link' &&
+          !named.includes(fact.link) &&
+          named.length < MAXIMUM_RELATION_TARGETS
+        )
+          named.push(fact.link);
+  return named;
 }
 
 /** The record read a composition page and its Tasks make: the record, with the relations it names. */
@@ -1057,6 +1075,10 @@ export function firstStepGuardHolds(
   ).find((candidate) => candidate.operationId === step.operation.targetId);
   const entityId = surfaceSourceEntityId(view, surface);
   if (!operation || entityId === null) return true;
+  // FACTS-OF-DATES-1: what the owner asked of the record for this button.
+  const gate = buttonConditions(view).get(operation.operationId);
+  if (gate && recordConditionHolds(gate, statedOn(record)) === false)
+    return false;
   // BOOKED-STAGES-1: Generate charges stays offered in a stage it refuses:
   // its own review says why, and which action comes first.
   if (isGenerateCharges(operation)) return true;
@@ -1417,6 +1439,41 @@ async function stockStepRefusal(
   );
   return back && lineStockStepRefusal(view, back, 'put back');
 }
+
+/** FACTS-OF-DATES-1: what a page knows of its record for a button's condition:
+ * a value, a linked record's ID, null for an empty one, undefined for one the
+ * page does not state. "Not visible to you" is said only of a link that stands,
+ * so it is filled in, for everybody; never whose it is. */
+export const statedOn =
+  (record: Pick<SemanticRecordDto, 'values' | 'relationLabels'>) =>
+  (id: string): unknown => {
+    if (Object.hasOwn(record.values, id)) return record.values[id];
+    const link = record.relationLabels?.[id];
+    return link?.label === NOT_VISIBLE_TO_YOU
+      ? NOT_VISIBLE_TO_YOU
+      : link && link.recordId;
+  };
+
+/** FACTS-OF-DATES-1: what each button of a design asks of its record. */
+const buttonConditions = (
+  view: RequestRuntimeView,
+): ReadonlyMap<string, RecordCondition> =>
+  new Map(
+    (
+      (
+        view.projections.surface?.payload as
+          | {
+              documentGenerations?: readonly {
+                operationId: string;
+                gateWhen?: RecordCondition;
+              }[];
+            }
+          | undefined
+      )?.documentGenerations ?? []
+    ).flatMap((one) =>
+      one.gateWhen ? [[one.operationId, one.gateWhen] as const] : [],
+    ),
+  );
 
 /** START-UNDO-1: whether this takes back what a press made: its review says so
  * beside the reason a person typed, which changes nothing of it. */

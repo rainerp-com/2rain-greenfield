@@ -32,6 +32,7 @@ import type { UnreadTotal } from '../../canonical-model/src/made-totals.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   derivedOperandIds,
+  isBookedTimeRollup,
   isMadeRollup,
   isTimeEntryRollup,
   parseCompiledDerivedTotals,
@@ -61,6 +62,7 @@ import {
 } from './report-authorization.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
+  BOOKING_USAGE_CAPABILITY,
   PROGRESS_REMAINING_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
   derivedStateFieldId,
@@ -3038,7 +3040,7 @@ async function authorizeRollups(
   if (!definition.rollups?.length) return undefined;
   const authorized: string[] = [];
   const withheld: string[] = [];
-  // Clocked time uses a registered get. Check each company against the
+  // Clocked time, and the time of a booking, use a registered get. Check each company against the
   // principal's grants and the workflow approver's original and live grants.
   const mayReadTime = async (total: CompiledRollup) => {
     const time = registeredQueryFromPinnedView(view, total.lineQueryId);
@@ -3047,7 +3049,10 @@ async function authorizeRollups(
       !time?.legalEntityScope ||
       time.lifecycle !== 'active' ||
       time.queryType !== 'get' ||
-      time.readModel?.capability.targetId !== TIME_ENTRIES_READ_CAPABILITY ||
+      time.readModel?.capability.targetId !==
+        (isBookedTimeRollup(total)
+          ? BOOKING_USAGE_CAPABILITY
+          : TIME_ENTRIES_READ_CAPABILITY) ||
       time.sourceEntityId !== total.lineEntityId ||
       time.permissionId !== total.timePermissionId
     )
@@ -3082,9 +3087,10 @@ async function authorizeRollups(
     const others = [rollup, rollup.aggregandTotal].some(
       (total) =>
         total &&
-        // The hours clocked on this very record are the record's own.
+        // The hours clocked on this very record are the record's own, and so
+        // is the time of its booking.
         !(
-          isTimeEntryRollup(total) &&
+          (isTimeEntryRollup(total) || isBookedTimeRollup(total)) &&
           total.lineEntityId === definition.sourceEntityId
         ) &&
         readsOthersRecords(own, definition.sourceEntityId, total.lineEntityId),
@@ -3098,7 +3104,7 @@ async function authorizeRollups(
       withheld.push(rollup.fieldId);
       continue;
     }
-    if (isTimeEntryRollup(rollup)) {
+    if (isTimeEntryRollup(rollup) || isBookedTimeRollup(rollup)) {
       ((await mayReadTime(rollup)) ? authorized : withheld).push(
         rollup.fieldId,
       );

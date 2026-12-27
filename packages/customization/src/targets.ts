@@ -40,6 +40,7 @@ import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.j
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
 import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
+import { bookedTimeOffers, type BookedTimeOffer } from './booked-time-draft.js';
 import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
 import type { MadePlanOffer } from './change-kinds/declare-made-plan.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
@@ -120,6 +121,10 @@ import {
 } from './billing-binding-draft.js';
 import { wordedButtons, type WordedButton } from './line-words-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
+import {
+  conditionButtons,
+  type ConditionButton,
+} from './button-condition-draft.js';
 import { pressUndoTargets, type PressUndoTarget } from './press-undo-draft.js';
 import {
   lineBillingTargets,
@@ -260,6 +265,7 @@ import {
   type LinkedViewChoice,
 } from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
+import { asksMore, factOffers } from './when-then.js';
 
 /**
  * What a person may point a change at, read from the live release's own
@@ -362,6 +368,7 @@ export interface CustomizationTargets {
   readonly wordedButtons?: readonly WordedButton[];
   /** SMALL-GAPS-275: live buttons that can say what is ready to bill. */
   readonly readyButtons?: readonly ReadyButton[];
+  readonly conditionButtons?: readonly ConditionButton[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
@@ -513,6 +520,8 @@ export interface CustomizationTargets {
   readonly costPlanOffers?: readonly CostPlanOffer[];
   /** MADE-PLAN-1: what a record's buttons make, to total on the record. */
   readonly madeTotals?: readonly MadeTotalOffer[];
+  /** FACTS-OF-DATES-1: booking roles whose real time a total can count. */
+  readonly bookedTimes?: readonly BookedTimeOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];
@@ -1541,6 +1550,15 @@ export function customizationTargets(definition: {
                 : [];
             }),
           ];
+          // FACTS-OF-DATES-1: or a date of them, for a time between two dates.
+          const datedField = (field: Json): true | undefined =>
+            (field.fieldType as Json | undefined)?.kind === 'dateFieldType' ||
+            (
+              (definition as { dateTimeFields?: readonly Json[] })
+                .dateTimeFields ?? []
+            ).some(({ fieldId }) => fieldId === field.fieldId)
+              ? true
+              : undefined;
           // G16-LINKED-READS-S2: a stored value reads a number of the
           // record's own header (its parent link) and no other link.
           const computedTotals = new Set(
@@ -1578,12 +1596,14 @@ export function customizationTargets(definition: {
                   >[0],
                   field as unknown as Parameters<typeof decimalOperandType>[1],
                 );
-                return type && type.currency === null
+                const date = datedField(field);
+                return (type && type.currency === null) || date
                   ? [
                       {
                         relationId: String(relation.relationId),
                         fieldId: String(field.fieldId),
                         label: String(field.label),
+                        ...(date ? { date } : {}),
                       },
                     ]
                   : [];
@@ -1621,13 +1641,15 @@ export function customizationTargets(definition: {
                   >[0],
                   field as unknown as Parameters<typeof decimalOperandType>[1],
                 );
-                return type && type.currency === null
+                const date = datedField(field);
+                return (type && type.currency === null) || date
                   ? [
                       {
                         relationId: String(relation.relationId),
                         link,
                         fieldId: String(field.fieldId),
                         label: String(field.label),
+                        ...(date ? { date } : {}),
                       },
                     ]
                   : [];
@@ -1691,7 +1713,8 @@ export function customizationTargets(definition: {
               });
             },
           );
-          return fields.length
+          const facts = factOffers(definition, entityId, linkLabel);
+          return fields.length || asksMore(facts)
             ? [
                 {
                   ...(collections.length ? { collections } : {}),
@@ -1704,6 +1727,7 @@ export function customizationTargets(definition: {
                   ...(headerFields.length ? { headerFields } : {}),
                   ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
+                  ...(asksMore(facts) ? { facts } : {}),
                 },
               ]
             : [];
@@ -2446,11 +2470,13 @@ function formOffers(definition: unknown): {
   shareBilling?: readonly LineBillingTarget[];
   wordedButtons?: readonly WordedButton[];
   readyButtons?: readonly ReadyButton[];
+  conditionButtons?: readonly ConditionButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   taxRules?: readonly TaxRulesTarget[];
   salesTax?: readonly SalesTaxTarget[];
   madeTotals?: readonly MadeTotalOffer[];
+  bookedTimes?: readonly BookedTimeOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   pressUndos?: readonly PressUndoTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -2540,9 +2566,19 @@ function formOffers(definition: unknown): {
     () => readyButtons(definition),
     [],
   );
+  const conditioned = safe(
+    'when a button is there',
+    () => conditionButtons(definition),
+    [],
+  );
   const worded = safe(
     'words of billing buttons',
     () => wordedButtons(definition),
+    [],
+  );
+  const bookedTimes = safe(
+    'the time of a booking',
+    () => bookedTimeOffers(definition),
     [],
   );
   const madeTotals = safe(
@@ -2629,8 +2665,10 @@ function formOffers(definition: unknown): {
     ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(readied.length ? { readyButtons: readied } : {}),
+    ...(conditioned.length ? { conditionButtons: conditioned } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(madeTotals.length ? { madeTotals } : {}),
+    ...(bookedTimes.length ? { bookedTimes } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
     ...(taxRules.length ? { taxRules } : {}),

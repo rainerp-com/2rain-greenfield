@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import {
+  recordConditionSchema,
+  type RecordCondition,
+} from './record-condition.js';
+import {
   collectPriceTermSchema,
   type CollectPriceTerm,
 } from './line-totals-schema.js';
@@ -36,6 +40,8 @@ export interface DocumentGenerationDeclaration {
   readonly sourceEntityId: string;
   /** The source states a press is allowed in; absent: every state. */
   readonly gateStateIds?: readonly string[] | undefined;
+  /** FACTS-OF-DATES-1: what must hold of the record beside its state. */
+  readonly gateWhen?: RecordCondition | undefined;
   /** SMALL-GAPS-275: the stages of the record that mean its work is done, as
    * its owner named them. Its list "Ready to bill" shows the records in them
    * that this button has not billed in full. */
@@ -542,6 +548,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
     label: z.string().min(1).max(60),
     sourceEntityId: canonicalId,
     gateStateIds: z.array(canonicalId).min(1).max(12).optional(),
+    gateWhen: recordConditionSchema(canonicalId).optional(),
     readyStateIds: z.array(canonicalId).min(1).max(12).optional(),
     target: z.discriminatedUnion('kind', [
       z.strictObject({
