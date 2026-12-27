@@ -346,7 +346,7 @@
         {
           "file": "test/unit/step-deadline.test.ts",
           "name": "five seconds hold for the questions about rights too, and each list is asked once",
-          "expected": "the clock is not looked at"
+          "expected": "a right was asked after the time was over"
         }
       ]
     },
