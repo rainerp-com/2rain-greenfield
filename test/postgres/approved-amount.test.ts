@@ -219,6 +219,7 @@ test(
           order_date: '2026-01-01T00:00:00.000Z',
           expected_date: null,
           currency: 'CAD',
+          supplier_reference: 'Offer 12',
           notes: null,
         });
         const line = await world.create(
@@ -254,14 +255,22 @@ test(
             Number(await at(`${PO}_line`, line, 'ordered_quantity')),
             6,
           );
-          assert.equal(await changedSince(order), undefined);
+          assert.equal(
+            await changedSince(order),
+            undefined,
+            'APPROVED-AMOUNT-1 closed short: the page asks for an approval of 540.00 again',
+          );
           assert.equal(
             await deliver(order),
             'succeeded',
             'APPROVED-AMOUNT-1 closed short: 540.00 of an approved 900.00 could not be used',
           );
           // The approval stands: 8 is another amount, 10 is what was approved.
-          assert.match(await amend(line, '8'), new RegExp(`^${KEPT}`, 'u'));
+          assert.match(
+            await amend(line, '8'),
+            new RegExp(`^${KEPT}`, 'u'),
+            'APPROVED-AMOUNT-1 after closing: 720.00 was saved on an approval of 900.00',
+          );
           assert.equal(await amend(line, '10'), 'succeeded');
         },
       );

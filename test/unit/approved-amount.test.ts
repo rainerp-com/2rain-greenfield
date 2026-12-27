@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { recordApprovalFacts } from '../../apps/web/src/surface-composition.js';
+import { insideApproved } from '../../packages/canonical-model/src/approval-amount.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import {
   APPROVED_AMOUNT_KEPT,
@@ -72,6 +73,33 @@ test('the figure is told only where the person’s own read shows the amount', a
     await tellingApprovedAmount({} as SemanticQueryGateway, view, other),
     other,
   );
+});
+
+test('an order’s total is inside what was approved only at or below it, in the same currency', () => {
+  const at = (amount: string | null, currency = 'CAD') => ({
+    amount,
+    currency,
+  });
+  const inside = (
+    now: ReturnType<typeof at>,
+    kind: Parameters<typeof insideApproved>[0] = 'orderTotal',
+  ) => insideApproved(kind, at('900.00'), now);
+  assert.equal(inside(at('540.00')), true);
+  assert.equal(inside(at('900')), true);
+  assert.equal(
+    inside(at('900.01')),
+    false,
+    'APPROVED-AMOUNT-1 bound: 900.01 passed for an approved 900.00',
+  );
+  assert.equal(
+    inside(at('540.00', 'USD')),
+    false,
+    'APPROVED-AMOUNT-1 currency: 540.00 USD passed for an approved 900.00 CAD',
+  );
+  assert.equal(inside(at(null)), false);
+  // A record's own amount or total was approved as it is, down as well as up.
+  for (const kind of ['field', 'total'] as const)
+    assert.equal(inside(at('540.00'), kind), false);
 });
 
 test('the refusal reaches the page in its own words', () => {

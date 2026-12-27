@@ -13,6 +13,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   approvalStepsNeeded,
+  insideApproved,
   type ApprovalAmountNow,
 } from '../../canonical-model/src/approval-amount.js';
 import {
@@ -375,8 +376,11 @@ async function wayBack(
       one.effect.toStateId === move.effect.fromStateId,
   );
   const take = ' Take the approval back to change the amount.';
+  // Customize adds actions to a record type the owner made, to no other.
   if (!back.length)
-    return `${take} No action does that here yet: add one in Customize, or make a new record.`;
+    return /:entity\.custom_/u.test(held.entity.entityId)
+      ? `${take} No action does that here yet: add one in Customize, or make a new record.`
+      : ' No action of this record takes the approval back, so its amount stays.';
   const stage = (
     await rowOf(
       client,
@@ -452,16 +456,19 @@ export async function amountsChangedSince(
     if (!given.approved || given.amount === null) continue;
     const move = own.find((one) => one.operationId === operation)!;
     const now = await amountOf(client, scope, move, held);
-    if (same(given, now)) continue;
+    if (
+      same(given, now) ||
+      insideApproved(move.effect.approval!.amount!.kind, given, now)
+    )
+      continue;
     const changed =
       now.amount === null
         ? 'now without an amount'
         : `now ${approvedFigure(now.amount)}`;
     const then =
-      `. Nothing was made from it.${await wayBack(client, catalog, move, held)}`.replace(
-        'to change the amount',
-        'and ask for it again',
-      );
+      `. Nothing was made from it.${await wayBack(client, catalog, move, held)}`
+        .replace('to change the amount', 'and ask for it again')
+        .replace(', so its amount stays', '');
     found.push({
       move,
       now,

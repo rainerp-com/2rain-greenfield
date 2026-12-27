@@ -119,6 +119,11 @@
           "file": "test/postgres/approved-amount.test.ts",
           "name": "a released purchase order: whoever may amend a line does not move its total",
           "expected": "APPROVED-AMOUNT-1 order: 900.00 became 1,800.00 by an amendment"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "an order closed short, 900.00 to 540.00, is inside what was approved",
+          "expected": "APPROVED-AMOUNT-1 after closing: 720.00 was saved on an approval of 900.00"
         }
       ]
     },
@@ -136,6 +141,11 @@
           "file": "test/postgres/approved-amount.test.ts",
           "name": "changed before this version: it is shown, no order is made from it, and taken back it is asked again",
           "expected": "APPROVED-AMOUNT-1 next step: an order was made at 1,020.00 on an approval of 980.00"
+        },
+        {
+          "file": "test/postgres/approved-amount.test.ts",
+          "name": "an order at 900.01, or at 540.00 in another currency, is not",
+          "expected": "APPROVED-AMOUNT-1 bound: 900.01 passed for an approved 900.00"
         }
       ]
     },
@@ -221,6 +231,40 @@
           "file": "test/unit/approved-amount.test.ts",
           "name": "the figure is told only where the person’s own read shows the amount",
           "expected": "APPROVED-AMOUNT-1 told: a person who may not read the amount was told it"
+        }
+      ]
+    },
+    {
+      "name": "apa-inside-bound",
+      "claim": "No order above what was approved counts as inside it: 900.01 of 900.00 asks again (money).",
+      "file": "packages/canonical-model/src/approval-amount.ts",
+      "original": "    above(now.amount, approved.amount) === false\n",
+      "replacement": "    above(now.amount, approved.amount) !== null\n",
+      "test": {
+        "files": ["test/unit/approved-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approved-amount.test.ts",
+          "name": "an order’s total is inside what was approved only at or below it, in the same currency",
+          "expected": "APPROVED-AMOUNT-1 bound: 900.01 passed for an approved 900.00"
+        }
+      ]
+    },
+    {
+      "name": "apa-inside-currency",
+      "claim": "An order in another currency is never inside what was approved (money).",
+      "file": "packages/canonical-model/src/approval-amount.ts",
+      "original": "    now.currency === approved.currency &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/approved-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approved-amount.test.ts",
+          "name": "an order’s total is inside what was approved only at or below it, in the same currency",
+          "expected": "APPROVED-AMOUNT-1 currency: 540.00 USD passed for an approved 900.00 CAD"
         }
       ]
     }
