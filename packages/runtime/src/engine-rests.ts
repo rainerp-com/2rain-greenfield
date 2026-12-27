@@ -115,15 +115,3 @@ export function restsAsker(
     };
   };
 }
-
-/** The entries a release's design uses, from its pinned surface manifest. */
-export function pinnedEngineEntries<T>(
-  view: Pick<RequestRuntimeView, 'projections'>,
-  key: 'engineSources' | 'engineFigures',
-): readonly T[] {
-  const payload = view.projections.surface.payload as Readonly<
-    Record<string, unknown>
-  > | null;
-  const found = payload?.[key];
-  return Array.isArray(found) ? (found as readonly T[]) : [];
-}

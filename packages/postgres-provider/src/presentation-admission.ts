@@ -1,7 +1,3 @@
-import {
-  engineCatalogue,
-  type EngineCatalogue,
-} from '../../canonical-model/src/engine-sources.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import {
   compilePresentation,
@@ -30,15 +26,11 @@ export function presentationDeclarationProblem(
   );
   if (declared.length !== actual.length)
     return 'The declared presentation and the compiled surfaces disagree.';
-  let catalogue: EngineCatalogue | undefined;
-  const engines = () => (catalogue ??= engineCatalogue(def));
   for (const surface of declared) {
     const content = actual.find((a) => a.surfaceId === surface.surfaceId);
     let expected: string;
     try {
-      expected = canonicalize(
-        compilePresentation(def, surface, 'structural', engines),
-      );
+      expected = canonicalize(compilePresentation(def, surface));
     } catch (error) {
       return String(error);
     }

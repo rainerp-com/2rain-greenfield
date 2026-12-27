@@ -19,8 +19,13 @@
  *   of which may stand for a record.
  *
  * The declaration is computed from the package revision's own bindings, as
- * `engine-facts.ts` does, so a release that adds no part declares nothing and
- * keeps its bytes. The reading half, keyed by the same `provider`, is
+ * `engine-facts.ts` does. It stands in no design and in no release: what a
+ * change takes over of it is written into that change when it is drafted
+ * (`engine-written.ts`), and a page reads what is declared today beside its
+ * release (`engines-in-use.ts`). So labels, order, options, limits and entries
+ * may change here at any time; a list keeps what it was made with, and what is
+ * gone is not shown. An ID never comes to mean another kind of value: that is a
+ * new ID. The reading half, keyed by the same `provider`, is
  * `packages/postgres-provider/src/engine-source-reads.ts`.
  *
  * What a reader may rely on, and an engine has to keep:

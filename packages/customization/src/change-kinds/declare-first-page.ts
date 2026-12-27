@@ -42,22 +42,27 @@ export function firstPageOffers(
   const choices = firstPageChoices(definition);
   const pages = firstPagesOf(definition);
   return roles
-    .map(({ roleKey, label, applicationPermissions: may }) => ({
-      roleKey,
-      roleLabel: label,
-      // A part the role has no right to would never be on its page.
-      parts: choices
-        .filter(
-          ({ permissionId }) =>
-            may === 'all' ||
-            permissionId === null ||
-            may.includes(permissionId),
-        )
-        .map(({ value, label: name }) => ({ value, label: name })),
-      now: (pages.find((page) => page.roleKey === roleKey)?.parts ?? []).map(
-        firstPagePartKey,
-      ),
-    }))
+    .map(({ roleKey, label, applicationPermissions: may }) => {
+      const now = (
+        pages.find((page) => page.roleKey === roleKey)?.parts ?? []
+      ).map(firstPagePartKey);
+      return {
+        roleKey,
+        roleLabel: label,
+        // A part the role has no right to would never be on its page. SMART-LIST-1:
+        // Late is a list like any other now; the older part stays where it is.
+        parts: choices
+          .filter(
+            ({ permissionId, part, value }) =>
+              (part.kind !== 'late' || now.includes(value)) &&
+              (may === 'all' ||
+                permissionId === null ||
+                may.includes(permissionId)),
+          )
+          .map(({ value, label: name }) => ({ value, label: name })),
+        now,
+      };
+    })
     .filter(({ parts, now }) => parts.length > 0 || now.length > 0)
     .sort((a, b) => a.roleLabel.localeCompare(b.roleLabel));
 }

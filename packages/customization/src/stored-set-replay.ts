@@ -1,10 +1,10 @@
 import { canonicalize } from '../../canonical-model/src/index.js';
 import {
   pinCompiledPostings,
-  preparePatchForRecording,
   type CustomizationPatch,
   type SingleCustomizationPatch,
 } from './patch.js';
+import { recordedChange } from './recorded-change.js';
 
 /**
  * SIGNIN-KINDS-1 (S2): a stored change as its author sent it, for the staff
@@ -41,11 +41,11 @@ export function authoredFromStored(
 export function recordsAsStored(
   admitted: CustomizationPatch,
   stored: CustomizationPatch,
-  parent: Parameters<typeof preparePatchForRecording>[1],
+  parent: Parameters<typeof recordedChange>[1],
   candidate: Parameters<typeof pinCompiledPostings>[1],
 ): boolean {
   const again = pinCompiledPostings(
-    preparePatchForRecording(admitted, parent),
+    recordedChange(admitted, parent),
     candidate,
   );
   return again !== null && canonicalize(again) === canonicalize(stored);

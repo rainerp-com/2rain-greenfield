@@ -316,7 +316,17 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SMART-LIST-1: or by the values it compares.
     // And a list of its own over rows an engine gives, a view that is changed
     // or taken off, and what is added up under it.
-    saveListView: ['link', 'conditions', 'listLabel', 'view', 'off', 'totals'],
+    // `written`: whatever a change takes over of an engine.
+    saveListView: [
+      'link',
+      'conditions',
+      'listLabel',
+      'view',
+      'off',
+      'totals',
+      'written',
+    ],
+    arrangeLayout: ['written'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
     // PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
     // FACTS-OF-DATES-1: and the months, weeks and days between two dates.

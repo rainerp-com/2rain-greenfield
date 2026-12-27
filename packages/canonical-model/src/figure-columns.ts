@@ -5,7 +5,6 @@
  */
 import { conditionReads, type BoundCondition } from './condition.js';
 import type {
-  EngineCatalogue,
   EngineColumnDeclaration,
   EngineFigureDeclaration,
 } from './engine-sources.js';
@@ -85,60 +84,47 @@ export const figuresInList = (
         ],
   );
 
-/** What of a List's figures cannot stand, or null. One that has gone leaves its
- * column and what goes by it idle, as a source does (`sourceListProblem`). */
+/** What of a List's figures is not well formed, or null. The stored shape alone
+ * is asked, as of a list over a source (`sourceListProblem`). */
 export function figureColumnProblem(
   list: SurfaceList,
-  entityId: string,
-  { figures }: Pick<EngineCatalogue, 'figures'>,
   ofOneCompany: boolean,
 ): { readonly subject: string; readonly rule: string } | null {
-  for (const id of figuresInList(list)) {
-    const figure = figures.get(id);
-    if (!figure) continue;
-    if (figure.ofTypeId !== entityId)
-      return {
-        subject: id,
-        rule: `“${figure.label}” is a figure of another record type.`,
-      };
-    if (!ofOneCompany)
-      return {
-        subject: id,
-        rule: `“${figure.label}” is worked out in one company, and these records are not kept for each company.`,
-      };
-  }
-  for (const column of list.columns) {
-    if (!column.figure) continue;
-    const figure = figures.get(column.field);
-    if (figure?.limits.page !== undefined && list.pageSize > figure.limits.page)
-      return {
-        subject: column.columnId,
-        rule: `A list with “${figure.label}” shows at most ${String(figure.limits.page)} rows a page.`,
-      };
+  const [first] = figuresInList(list);
+  if (first !== undefined && !ofOneCompany)
+    return {
+      subject: first,
+      rule: 'A figure is worked out in one company, and these records are not kept for each company.',
+    };
+  for (const column of list.columns)
     if (
-      figure &&
+      column.figure &&
       (column.role !== 'value' ||
         column.relation ||
         column.reference ||
         column.overdue ||
         column.total ||
         column.statusRoles ||
-        (column.sortable && figure.known !== 'every') ||
-        column.format !== sourceColumnFormat(figureAsColumn(figure)))
+        column.charge ||
+        column.columnId !== column.field ||
+        (column.format !== undefined &&
+          !['date', 'money'].includes(column.format)))
     )
       return {
         subject: column.columnId,
         rule: 'A figure is shown as its engine declares it.',
       };
-  }
   for (const view of list.views)
-    for (const id of view.totals ?? []) {
-      const figure = figures.get(id);
-      if (figure && !figureAdds(figure))
-        return {
-          subject: view.viewId,
-          rule: `“${figure.label}” cannot be added up.`,
-        };
-    }
+    if (
+      view.totals?.some(
+        (id) =>
+          !view.layout?.columns.includes(id) ||
+          !list.columns.some(({ field, figure }) => figure && field === id),
+      )
+    )
+      return {
+        subject: view.viewId,
+        rule: 'A view adds up figures that it shows.',
+      };
   return null;
 }

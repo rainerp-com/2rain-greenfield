@@ -26,14 +26,18 @@ this one takes its place, narrowed by `column.of_record`; the list halves of its
 all/any/not, the three-valued answer, amounts with their currency, a linked record's field and one evaluator, and the assistant
 writes it already. New operands: `today` (day, week, month, moved) and `engine` (a figure or a source's column).
 
+**Stored bytes** (BATCH-283 point 32). What a change takes over of an engine (columns with their labels, page size, query, currency)
+is written into it when it is drafted (`written`); applying copies it. No design and no release holds anything of the catalogue: the
+loader adds what is declared today (`engines-in-use.ts`). Proof: `engine-written.test.ts`.
+
 ## Blocks that exist near this one
 | Block | |
 |---|---|
 | `saveListView` | widened: `conditions`, `listLabel`, `view`, `off`, `totals`; no new change kind |
 | Validation predicate (`formula-validation.ts`) | widened: the one language; stored rules keep their bytes |
 | `addPresentationRevision` | a colour goes by an engine's value too; one with a currency in each row has no amount to compare with |
-| `chargeSoFar` on a view | absorbed: a figure of the catalogue; the old spelling adds its column, its private wire is gone |
-| The first page's part `late` | absorbed: a card or a list of the list “Late”, like any other list |
+| `chargeSoFar` on a view | absorbed: a figure of the catalogue; a stored change still writes the column it wrote, which readers meet as that figure |
+| The first page's part `late` | absorbed: a card or a list of the list “Late”; a stored page keeps its part and shows that list once it is made |
 | `linked`, `filters`, `before`, `band`, `record-condition.ts`, `ReportFilterV2Schema`, `DerivedValueConditionSchema` | left with their bytes; to be read into the one language, a later slice |
 
 ## Made again from the block, the hand-made code deleted

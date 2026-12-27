@@ -505,6 +505,7 @@ test('a colour goes by a value of the engine, on its own list and beside records
   const targets = () =>
     presentationTargets(
       definition(base) as unknown as Parameters<typeof presentationTargets>[0],
+      () => engineCatalogue(definition(base)),
     );
   const rule = (surface: string, fieldId: string, more: Json = {}) => ({
     kind: 'addPresentationRevision',

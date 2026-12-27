@@ -1,3 +1,4 @@
+import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -962,12 +963,10 @@ import type {
   StarterScreen,
 } from './starter-screen.js';
 import { sharedNamesPage } from './shared-names-page.js';
-import type { ProvidedFigure } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   comparedFigures,
   figuresInList,
 } from '../../../packages/canonical-model/src/figure-columns.js';
-import { pinnedEngineEntries } from '../../../packages/runtime/src/engine-rests.js';
 import {
   engineColumnsOf,
   engineRowsWritten,
@@ -15683,9 +15682,7 @@ function withheldFieldsNote(
 ): string {
   // A figure that is kept from the person is not named either.
   const figures = new Set(
-    pinnedEngineEntries<ProvidedFigure>(view, 'engineFigures').map(
-      ({ figureId }) => figureId,
-    ),
+    (view.engines?.figures ?? []).map(({ figureId }) => figureId),
   );
   const withheldFieldIds = withheld?.filter((id) => !figures.has(id));
   if (!withheldFieldIds?.length) return '';
@@ -21219,13 +21216,15 @@ interface FirstPageGateways {
  * word that it belongs to a company and none is open to them. */
 async function shownPart(
   view: RuntimeViewContract.RequestRuntimeView,
-  part: FirstPagePart,
+  stored: FirstPagePart,
   surfaces: readonly CompiledSurfaceDefinition[],
   company: string | null,
   gateways: FirstPageGateways,
   now: Date,
 ): Promise<FirstPageShown | 'noCompany' | null> {
-  const key = firstPagePartKey(part);
+  const key = firstPagePartKey(stored);
+  const part = stored.kind === 'late' ? lateCard(surfaces) : stored;
+  if (!part) return null;
   const surface = surfaces.find((one) => one.surfaceId === part.surface);
   if (!surface) return null;
   const { queryGateway } = gateways;

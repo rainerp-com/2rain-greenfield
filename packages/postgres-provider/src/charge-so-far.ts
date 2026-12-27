@@ -3,9 +3,7 @@ import {
   CHARGE,
   CHARGE_PROVIDER,
 } from '../../canonical-model/src/charge-figure-source.js';
-import type { ProvidedFigure } from '../../canonical-model/src/engine-sources.js';
 import { moneyText } from '../../canonical-model/src/money-text.js';
-import { pinnedEngineEntries } from '../../runtime/src/engine-rests.js';
 import { registerEngineSourceReader } from './engine-source-reads.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
@@ -1584,10 +1582,9 @@ const chargeSplit = (
 /** The quote a figure is read through: of the first of its type's rules that
  * drafts onto an invoice. */
 const quoteOf = (view: RequestRuntimeView, figureId: string): string => {
-  const entityId = pinnedEngineEntries<ProvidedFigure>(
-    view,
-    'engineFigures',
-  ).find((figure) => figure.figureId === figureId)?.ofTypeId;
+  const entityId = (view.engines?.figures ?? []).find(
+    (figure) => figure.figureId === figureId,
+  )?.ofTypeId;
   const quotes = billingPlansIn(view.projections.surface.payload).flatMap(
     ({ id, bindings }) =>
       bindings?.drafts &&

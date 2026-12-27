@@ -11,10 +11,9 @@ import {
   type ValidationPredicate,
   type ValidationScalar,
 } from './formula-validation.js';
-import {
-  engineCatalogue,
-  type EngineCatalogue,
-  type EngineColumnDeclaration,
+import type {
+  EngineCatalogue,
+  EngineColumnDeclaration,
 } from './engine-sources.js';
 import { bindLineTotals } from './line-totals.js';
 import {
@@ -151,6 +150,9 @@ export interface PresentationOperand {
   readonly fieldId: string;
   readonly label: string;
   readonly type: PresentationOperandType;
+  /** SMART-LIST-1: a value of an engine: it is compared with a value a person
+   * types, which says of what type it is. */
+  readonly engine?: true;
   /** For a choice or lifecycle state: the option IDs it may equal. */
   readonly options?: readonly { readonly id: string; readonly label: string }[];
 }
@@ -163,13 +165,13 @@ export interface PresentationOperand {
 export function presentationOperands(
   def: PresentationSource,
   surface: Row,
-  /** What the engines of this design declare, asked once by whoever looks at
-   * several lists. */
-  engines: () => EngineCatalogue = () => engineCatalogue(def),
+  /** What the engines of this design declare, for whoever offers a rule. A
+   * stored design is read without it (`typedByRule`). */
+  engines?: () => EngineCatalogue,
 ): PresentationOperand[] {
   const over = (surface.list as ListLike | undefined)?.source;
   if (over)
-    return (engines().sources.get(over.sourceId)?.columns ?? []).flatMap(
+    return (engines?.().sources.get(over.sourceId)?.columns ?? []).flatMap(
       engineOperand,
     );
   const query = def.queries.find(
@@ -264,7 +266,7 @@ export function presentationOperands(
     });
   }
   for (const { field, figure, label: name } of list?.columns ?? []) {
-    const of = figure ? engines().figures.get(field) : undefined;
+    const of = figure ? engines?.().figures.get(field) : undefined;
     if (of)
       out.push(
         ...engineOperand({
@@ -303,6 +305,49 @@ export function presentationOperands(
   return out;
 }
 
+/**
+ * SMART-LIST-1: the values of an engine a stored rule reads, each of the type of
+ * the literal it is compared with: what the engine declares today is no part of
+ * a stored design. A value that is of another type by then shows no colour.
+ */
+export function typedByRule(
+  surface: Row,
+  when: ValidationPredicate,
+): PresentationOperand[] {
+  const list = surface.list as ListLike | undefined;
+  const engine = (fieldId: string) =>
+    !!list?.source ||
+    !!list?.columns.some((column) => column.figure && column.field === fieldId);
+  const found: PresentationOperand[] = [];
+  const walk = (term: ValidationPredicate): void => {
+    if (term.kind === 'all' || term.kind === 'any') term.terms.forEach(walk);
+    else if (term.kind === 'not') walk(term.term);
+    else if (term.kind === 'comparison')
+      for (const [side, other] of [
+        [term.left, term.right],
+        [term.right, term.left],
+      ] as const) {
+        if (
+          side.kind !== 'field' ||
+          other.kind !== 'literal' ||
+          other.scalar.kind === 'dateTime' ||
+          !engine(side.fieldId)
+        )
+          continue;
+        const { value, ...type } = other.scalar;
+        void value;
+        found.push({
+          fieldId: side.fieldId,
+          label: side.fieldId,
+          type: type as PresentationOperandType,
+          engine: true,
+        });
+      }
+  };
+  walk(when);
+  return found;
+}
+
 /** SMART-LIST-1: a value of an engine as a colour rule reads it. A moment, a
  * record and an amount whose currency each row stores have no one value to
  * compare with. */
@@ -318,6 +363,7 @@ function engineOperand({
     {
       fieldId,
       label,
+      engine: true as const,
       type: {
         kind: 'decimal' as const,
         precision: 38,
@@ -331,13 +377,14 @@ function engineOperand({
     {
       fieldId,
       label,
+      engine: true as const,
       type: { kind: 'text' as const },
       ...(options && { options }),
     },
   ];
   switch (value.kind) {
     case 'date':
-      return [{ fieldId, label, type: { kind: 'date' } }];
+      return [{ fieldId, label, engine: true, type: { kind: 'date' } }];
     case 'count':
       return number(0);
     case 'quantity':
@@ -507,7 +554,6 @@ export function compilePresentation(
   def: PresentationSource,
   surface: Row,
   mode: 'authoring' | 'structural' = 'structural',
-  engines?: () => EngineCatalogue,
 ): {
   revision: SurfacePresentationRevision;
   operands?: Record<string, Record<string, PresentationOperandType>>;
@@ -542,7 +588,7 @@ export function compilePresentation(
       inert.push({ id, subject: error.subject, reason: error.message });
     }
   };
-  const operands = presentationOperands(def, surface, engines);
+  const operands = presentationOperands(def, surface);
   const bound: Record<string, Record<string, PresentationOperandType>> = {};
   for (const rule of revision.toneRules)
     check(rule.ruleId, () => {
@@ -556,7 +602,11 @@ export function compilePresentation(
           rule.target.kind === 'listCell' ? rule.target.fieldId : rule.ruleId,
           'The tone targets a placement this surface does not have',
         );
-      bound[rule.ruleId] = bindToneCondition(operands, rule.ruleId, rule.when);
+      bound[rule.ruleId] = bindToneCondition(
+        [...operands, ...typedByRule(surface, rule.when)],
+        rule.ruleId,
+        rule.when,
+      );
     });
   const sized = new Set<string>();
   for (const entry of revision.sizing) {

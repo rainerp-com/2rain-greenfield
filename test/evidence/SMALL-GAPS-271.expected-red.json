@@ -252,8 +252,8 @@
       "name": "small-gaps-271-view-part-closed",
       "claim": "A view by a linked record stays closed in the real sign-in until its own review.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    saveListView: ['link', 'conditions', 'listLabel', 'view', 'off', 'totals'],\n",
-      "replacement": "    saveListView: ['conditions', 'listLabel', 'view', 'off', 'totals'],\n",
+      "original": "    saveListView: [\n      'link',\n",
+      "replacement": "    saveListView: [\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },

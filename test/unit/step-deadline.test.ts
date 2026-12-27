@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import { enginesInUse } from '../../packages/canonical-model/src/engines-in-use.js';
 import { conditionTruth } from '../../packages/canonical-model/src/condition.js';
 import {
   daysBetween,
@@ -20,7 +21,6 @@ import {
   TRADES,
   byPromise,
   lateList,
-  pageManifest,
   roundsInTwo,
   roundsOut,
 } from '../helpers/first-page-fixture.js';
@@ -122,13 +122,14 @@ test('the ready list keeps late, today and not known apart', () => {
 });
 
 test('five seconds hold for the questions about rights too, and each list is asked once', async () => {
-  const { payload } = pageManifest(
+  const { authored } = shop(
     ...TRADES,
     byPromise,
     roundsInTwo,
     roundsOut,
     lateList,
   );
+  const engines = enginesInUse(authored)!;
   const read = async (takes: number) => {
     let clock = 0;
     const asked: string[] = [];
@@ -145,7 +146,7 @@ test('five seconds hold for the questions about rights too, and each list is ask
         },
       } as never,
     })
-      .read({ projections: { surface: { payload } } } as never, {
+      .read({ engines } as never, {
         queryId: 'none',
         company: '74000000-0000-4000-8000-000000000001',
         query: { source: STEP_DUE_SOURCE } as never,

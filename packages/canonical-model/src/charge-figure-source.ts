@@ -22,6 +22,32 @@ export const CHARGE = {
   note: `${P}:column.note`,
 } as const;
 
+/**
+ * A list with the older spelling of this figure (`charge`, RUNNING-CHARGE-2) read
+ * as the one every other figure has. Companies stored it, so it stays as it is
+ * in their designs and releases; readers meet a figure.
+ */
+export function withChargeAsFigure<
+  T extends {
+    readonly columns: readonly {
+      readonly field: string;
+      readonly charge?: unknown;
+    }[];
+  },
+>(list: T, entityOf: () => string): T {
+  return list.columns.some(({ charge }) => charge)
+    ? {
+        ...list,
+        columns: list.columns.map((column) => {
+          if (!column.charge) return column;
+          const { charge, ...rest } = column;
+          void charge;
+          return { ...rest, field: chargeFigureId(entityOf()), figure: true };
+        }),
+      }
+    : list;
+}
+
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {
   const found = (def as Row | null | undefined)?.[key];

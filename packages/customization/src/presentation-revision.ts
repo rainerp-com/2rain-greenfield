@@ -15,6 +15,7 @@ import {
   bindToneCondition,
   compilePresentation,
   presentationOperands,
+  typedByRule,
   PresentationProblem,
   type PresentationOperand,
   type PresentationSource,
@@ -85,9 +86,9 @@ export function presentationTargets(
     let inert: string[] = [];
     if (current?.status === 'active')
       try {
-        inert = (
-          compilePresentation(def, surface, 'structural', engines).inert ?? []
-        ).map((entry) => entry.id);
+        inert = (compilePresentation(def, surface).inert ?? []).map(
+          (entry) => entry.id,
+        );
       } catch (error) {
         if (!(error instanceof PresentationProblem)) throw error;
       }
@@ -257,6 +258,15 @@ export function presentationMember(
   const used = new Set<string>();
   const toneRules = (draft.tones ?? []).map((tone) => {
     const left = operand(tone.fieldId);
+    // What an engine works out has its type from its engine, which a stored
+    // design does not ask: the value beside it says it.
+    if (
+      'fieldId' in tone.compareTo &&
+      (left.engine || operand(tone.compareTo.fieldId).engine)
+    )
+      throw new Error(
+        `Compare ${(left.engine ? left : operand(tone.compareTo.fieldId)).label} with a value you type, not with another column.`,
+      );
     const right: ValidationOperand =
       'fieldId' in tone.compareTo
         ? field(operand(tone.compareTo.fieldId).fieldId)
@@ -402,7 +412,11 @@ export function presentationReplayProblem(
   const operands = presentationOperands(def, surface);
   try {
     for (const rule of patch.toneRules)
-      bindToneCondition(operands, rule.ruleId, rule.when);
+      bindToneCondition(
+        [...operands, ...typedByRule(surface, rule.when)],
+        rule.ruleId,
+        rule.when,
+      );
   } catch (error) {
     if (error instanceof PresentationProblem)
       return { subject: error.subject, message: error.message };

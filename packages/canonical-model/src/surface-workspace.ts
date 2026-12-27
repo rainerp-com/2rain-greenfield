@@ -10,7 +10,6 @@ import {
 import { timelineDigest, timelineProblem } from './resource-timeline.js';
 import { mapBindingConflicts, mapDigest } from './map-view.js';
 import { compiledPopups } from './popup-actions.js';
-import { engineCatalogue, type EngineCatalogue } from './engine-sources.js';
 import { compilePresentation } from './surface-presentation.js';
 import { boardBindingConflicts, boardSelfProblem } from './board.js';
 import { SURFACE_SLOTS } from './constants.js';
@@ -48,8 +47,6 @@ export function validateSurfaceWorkspaces(
       ),
     ]);
   };
-  let catalogue: EngineCatalogue | undefined;
-  const engines = () => (catalogue ??= engineCatalogue(model));
   for (const surface of model.surfaces) {
     if ('recordTemplateBinding' in surface && surface.recordTemplateBinding) {
       const binding = surface.recordTemplateBinding;
@@ -106,8 +103,6 @@ export function validateSurfaceWorkspaces(
         compilePresentation(
           model as unknown as Parameters<typeof compilePresentation>[0],
           surface as unknown as Record<string, unknown>,
-          'structural',
-          engines,
         );
       } catch (error) {
         fail(surface.surfaceId, String(error));

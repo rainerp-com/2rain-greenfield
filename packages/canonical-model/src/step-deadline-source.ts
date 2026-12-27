@@ -309,3 +309,32 @@ registerEngineSourceProvider({
     });
   },
 });
+
+/** What an older first page that shows Late shows: how many are on the first
+ * view of the company's own list of what is due, once it has made one. */
+export function lateCard<T extends string>(
+  surfaces: readonly {
+    readonly surfaceId: T;
+    readonly lifecycle?: unknown;
+    readonly list?:
+      | {
+          readonly source?: { readonly sourceId: string } | undefined;
+          readonly views: readonly { readonly viewId: string }[];
+        }
+      | undefined;
+  }[],
+) {
+  const due = surfaces.find(
+    ({ lifecycle, list }) =>
+      lifecycle !== 'retired' && list?.source?.sourceId === STEP_DUE_SOURCE,
+  );
+  const view = due?.list?.views[0]?.viewId;
+  return due
+    ? {
+        kind: 'card' as const,
+        surface: due.surfaceId,
+        ...(view !== undefined && { view }),
+        sumField: undefined,
+      }
+    : null;
+}

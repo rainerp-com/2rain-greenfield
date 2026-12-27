@@ -96,7 +96,8 @@ import {
   matchesPriceRule,
   recordsAsStored,
   savedRecordAdditions,
-  preparePatchForRecording,
+  recordedChange,
+  withoutWritten,
   pinCompiledPostings,
   authoredBindingIdsProblem,
   authoredLineStockIdsProblem,
@@ -3626,6 +3627,8 @@ export class PostgresCustomizationService {
     parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
     // NUMBER-OWN-1: a count is made below, never taken from a change.
     parsed = { ...parsed, patch: withNotCounted(parsed.patch, new Map()) };
+    // SMART-LIST-1: nor what it takes over of an engine.
+    parsed = { ...parsed, patch: withoutWritten(parsed.patch) };
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (preview && !matchesStaffPreview(active, preview))
@@ -3693,7 +3696,7 @@ export class PostgresCustomizationService {
       if (admitted.status !== 'admitted') return admitted;
       await this.#assertCurrentBase(context, active);
       const reproduced = await this.#reproduce(context, active);
-      const provisional = preparePatchForRecording(
+      const provisional = recordedChange(
         admitted.change,
         parseNormalizedApplicationPackageJson(
           reproduced.candidate.normalizedDefinitionBytes,
@@ -4677,8 +4680,8 @@ export class PostgresCustomizationService {
         record.resultingReleaseId,
       );
       const pinned = pinCompiledPostings(
-        preparePatchForRecording(
-          parsed.patch,
+        recordedChange(
+          withoutWritten(parsed.patch),
           parseNormalizedApplicationPackageJson(
             parent.normalizedDefinitionBytes,
           ),
@@ -5268,7 +5271,7 @@ export class PostgresCustomizationService {
         parent.normalizedDefinitionBytes,
       );
       const repinned = pinCompiledPostings(
-        preparePatchForRecording(stored, parentDefinition),
+        recordedChange(stored, parentDefinition),
         parseNormalizedApplicationPackageJson(
           candidate.normalizedDefinitionBytes,
         ),

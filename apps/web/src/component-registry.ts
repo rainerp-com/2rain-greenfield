@@ -1972,9 +1972,8 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ),
               except === true,
             ),
-          ...(context.surface.conditionWords && {
-            conditionWords: context.surface.conditionWords,
-          }),
+          conditionWords:
+            context.view.engines?.conditionWords[context.surface.surfaceId],
           ...(data.declaredList.labelsWithheld
             ? { labelsWithheld: data.declaredList.labelsWithheld }
             : {}),
@@ -10076,7 +10075,7 @@ export interface DeclaredListRenderInput {
     ) => string | null;
   };
   /** SMART-LIST-1: the condition of each view that has one, in words. */
-  readonly conditionWords?: Readonly<Record<string, string>>;
+  readonly conditionWords?: Readonly<Record<string, string>> | undefined;
   /** The label queries current policy withheld (SHARED-LISTS-2). */
   readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */

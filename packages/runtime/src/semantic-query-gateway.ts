@@ -1,5 +1,5 @@
 import type { ProvidedFigure } from '../../canonical-model/src/engine-sources.js';
-import { pinnedEngineEntries, restsAsker } from './engine-rests.js';
+import { restsAsker } from './engine-rests.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
@@ -2011,10 +2011,7 @@ export class SemanticQueryGateway {
     ofTypeId?: string,
   ): Promise<AuthorizedEngineFigures['figures']> {
     const asked = new Set(figureIds);
-    const declared = pinnedEngineEntries<ProvidedFigure>(
-      view,
-      'engineFigures',
-    ).filter(
+    const declared = (view.engines?.figures ?? []).filter(
       (figure) =>
         asked.has(figure.figureId) &&
         (ofTypeId === undefined || figure.ofTypeId === ofTypeId),

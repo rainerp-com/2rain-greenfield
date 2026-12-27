@@ -87,6 +87,8 @@ import type { Condition } from '../../canonical-model/src/condition.js';
 import type { LinkedViewFilter } from '../../canonical-model/src/linked-view-filter.js';
 import { hasSource } from '../../canonical-model/src/source-list.js';
 import { figureAdds } from '../../canonical-model/src/figure-columns.js';
+import { chargeFigureId } from '../../canonical-model/src/charge-figure-source.js';
+import type { SurfaceList } from '../../canonical-model/src/schemas.js';
 import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
@@ -1957,9 +1959,20 @@ export function customizationTargets(definition: {
     .filter((form) => form.fields.length > 0);
   // Once for the whole design (`engine-sources.ts`), not once for each list.
   const catalogue = engineCatalogue(definition);
-  const figuresOffered = (query: Json | undefined, entityId: string) =>
+  const figuresOffered = (
+    query: Json | undefined,
+    entityId: string,
+    list: unknown,
+  ) =>
     (query?.legalEntityScope as Json | undefined)?.cardinality === 'exactlyOne'
-      ? (catalogue.figuresOf.get(entityId) ?? [])
+      ? (catalogue.figuresOf.get(entityId) ?? []).filter(
+          // Once: the older spelling of a figure is that figure.
+          ({ figureId }) =>
+            figureId !== chargeFigureId(entityId) ||
+            !((list as SurfaceList | undefined)?.columns ?? []).some(
+              ({ charge }) => charge,
+            ),
+        )
       : [];
   const availableColumns = (surface: Json) => {
     const query = definition.queries.find(
@@ -1984,7 +1997,7 @@ export function customizationTargets(definition: {
     return [
       ...columns,
       // SMART-LIST-1: figures an engine declares of these records.
-      ...figuresOffered(query, String(entityId))
+      ...figuresOffered(query, String(entityId), surface.list)
         .filter(({ figureId }) => !columns.some((c) => c.fieldId === figureId))
         .map(({ figureId, label }) => ({
           fieldId: figureId,
@@ -2050,6 +2063,7 @@ export function customizationTargets(definition: {
           (q) => q.queryId === (surface.dataSource as Json).targetId,
         ),
         entity,
+        declared,
       );
       const addable = new Set(
         figures.filter(figureAdds).map(({ figureId }) => figureId),

@@ -600,6 +600,38 @@ const addLineTable = z.strictObject({
   fields: z.array(CustomLineFieldSchema).min(1).max(15),
 });
 
+/**
+ * SMART-LIST-1: what a change takes over from an engine's declaration, settled
+ * once when it is drafted (`settleEngineParts`) and never taken from a change
+ * that is sent in. Applying copies it: today's catalogue is not asked again, so
+ * a label we change later changes no design that a company has.
+ */
+const EngineWrittenSchema = z.strictObject({
+  /** Of a new list over a source: the query that says in which company it is. */
+  query: canonicalId.optional(),
+  /** The columns the list gains, in this order. */
+  columns: z
+    .array(
+      z.strictObject({
+        columnId: canonicalId,
+        label: z.string().min(1).max(240),
+        title: z.literal(true).optional(),
+        sortable: z.boolean(),
+        format: z.enum(['date', 'money']).optional(),
+      }),
+    )
+    .max(16)
+    .optional(),
+  /** The most rows a page may have, where a figure costs a read for each. */
+  page: z.int().min(1).max(100).optional(),
+  /** The column that holds the currency of a compared amount. */
+  currencies: z
+    .array(z.strictObject({ of: canonicalId, by: canonicalId }))
+    .max(20)
+    .optional(),
+});
+export type EngineWritten = z.infer<typeof EngineWrittenSchema>;
+
 const arrangeLayout = z
   .strictObject({
     kind: z.literal('arrangeLayout'),
@@ -611,6 +643,7 @@ const arrangeLayout = z
       .array(z.strictObject({ field: canonicalId, label }))
       .max(16)
       .optional(),
+    written: EngineWrittenSchema.optional(),
   })
   .superRefine((patch, context) => {
     if (!patch.order && !patch.hide && !patch.relabel && !patch.upFront) {
@@ -681,6 +714,7 @@ const saveListView = z.strictObject({
   off: z.literal(true).optional(),
   // Columns that are added up under the rows, each currency on its own.
   totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
+  written: EngineWrittenSchema.optional(),
 });
 
 // ADR-0087: a versioned add-only member with a discriminated target that a
