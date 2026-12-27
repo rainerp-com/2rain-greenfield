@@ -134,7 +134,12 @@
         {
           "file": "test/postgres/source-lists.test.ts",
           "name": "the card on Today and the file hold the same",
-          "expected": "SharedListContractError"
+          "expected": "goes by is not shown to this person"
+        },
+        {
+          "file": "test/postgres/source-lists.test.ts",
+          "name": "who may open one of its lists alone reads those rows, and that something is left out",
+          "expected": "Not everything is shown to this person"
         }
       ]
     }
