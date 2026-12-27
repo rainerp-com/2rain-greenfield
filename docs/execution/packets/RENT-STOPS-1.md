@@ -1,6 +1,6 @@
 # RENT-STOPS-1 — Four moments of a booking: out, stopped, collected, back
 
-Status: code final (neighbour files still running; see Gates)
+Status: BUILT (accepted by the code review at 212e007a6; full CI rides the batch)
 CI tier: pending full
 Branch `packet/RENT-STOPS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money, bookings. No new role, permission, ledger role, account or tax rule. No question to the owner. Trades: hire of machines; a workshop that lends a replacement; tools sent out to a site.
 
@@ -49,13 +49,14 @@ Branch `packet/RENT-STOPS-1` from `packet/BATCH-276` 0b441ccf4. Critical: money,
 
 ## Gates
 No Docker here: PostgreSQL 16 beside the tests, three files at a time.
-- Typecheck, eslint, prettier, boundaries, `regen-shared --check`, schema snapshot, expected-red validate: green.
+- Typecheck, eslint, prettier, boundaries, app release, `regen-shared --check`, schema snapshot, expected-red validate: green.
 - **Own files:** `rent-stops-money` 7, `-moments` 13, `-jobs` 8, `-stock` 5, `-bills` 4, `-readings` 3, `-together` 5, `-lost` 1, unit `rent-stops-customize` 7: all pass.
 - **Unit:** 7,217 tests; 22 failed in the full run. Fourteen were pins or slips of this piece and are put right; seven ran out of time or memory beside other work and one refused a tree with open changes. Every such file passes alone.
 - **Compiler, integration, architecture, agent:** pass, but `performance-budget` (2, needs an idle machine), and 6 that need Docker or a user other than root: `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 2.
 - **Controls:** 10 of 10 red and restored, one by one. The older ones were pointed again and validated, not run again.
-- **Neighbour PostgreSQL files:** 75 of 134 so far, and the corrections, the stops, the pauses and the losses a second time on the code after the review; what ran out of time or memory runs again alone. The numbers follow.
+- **Neighbour PostgreSQL files:** 134 files with this piece's own, 757 tests, all pass on their last run. Eight files failed once or more before that: four ran out of time or memory beside others and pass alone, three ran while the code under them was changed, and one is the next point. About 72 of the 134 ran before the four cures of the review; of those the stops, the pauses, the corrections, `lost-unit` and `lost-unit-dates` ran again after them.
 - `hire-corrections-edges` failed twice here and passed on the base: it moves a hand-over back by one second, and fails when the unit was in stock for less (measured: 983 ms on the base, 1,356 ms here). Nothing of this piece is in that path; the test waits 1.2 seconds now, as it does elsewhere.
+- **After the acceptance, one line of type and no behaviour:** `billing-quote.ts` had its own copy of the shape that the page sends and did not know the new `stop`, so the typecheck was red at 212e007a6. It reads the one declaration now; `rent-stops-moments` and `hire-corrections-dates` ran again.
 
 ## Filed
 - An advance fee of a written plan runs on during a stop, as today.
