@@ -8,6 +8,7 @@ Branch `packet/BATCH-282` from `packet/BATCH-281`. Integrator lane: no new featu
 
 ## Where this stands
 - Done: all five pieces, the reading of linked papers in the combined report, the small cure, the guards. Pushed.
+- INTERCO-BILL-1 has one words change after its last review: the guidance's first sentence (point 10).
 - Next step: read the full run below; cure what is red; set the numbers here; then `docs(BATCH-282): record BUILT`.
 - Runs and commits: see Gates.
 
@@ -32,6 +33,7 @@ What changed in BUTTON-ACTS-1 and INTERCO-BILL-1 after their ACCEPT was read by 
 7. **"Not known yet"** has a sentence that never claims that nothing was done (`refusal-words`).
 8. **"Opens a record" on a design still being drafted:** cured; made totals were empty in the same way (`opened-fills`).
 9. **ONE-SHOP-ROLE-1:** only "own result" reads neither balances nor lines (`ledger-file`).
+10. **The assistant's first call** came to 16,445 bytes on the joined tree, the limit is 16,384: the first sentence of `declareOwnCompanyBills` is shorter. Batch 283 has 8 bytes left there: its new kinds need room made first.
 
 ## Stayed out by RULE ZERO (LEDGER-FILE-1, at `f0171c9f6`)
 The "Download" links, `/?wholeLedger`, `ledger-file.ts` (words of the file), reading a report page by page, the tests that only click those. `lf-changed-between-pages` left with its code; `lf-broken-off` holds the reader's half. An account's ledger in one read stands in the engine and joined.

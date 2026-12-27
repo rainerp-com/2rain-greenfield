@@ -134,7 +134,7 @@ export const ownCompanyBillsKind = defineChangeKind({
   drafter: {
     input: OwnCompanyBillsDraft,
     guidance:
-      'Use declareOwnCompanyBills when an owner has several companies that invoice each other and does not want to type the bill again. invoice and bill are a listed pair. cells holds, for each cell of a line to copy, the listed "from" and "to" with one space between them; leave out what the owner did not ask for, except what is required. show true adds it, show false takes it off (cells empty). It makes drafts only, after a person’s yes. It does not post, pay, move stock, work out tax or say which customer is which company: a person says that. It writes one button on the invoice and one on the customers and suppliers, which the owner can change like any other button. It adds no page or list. Publishing adds no permissions.',
+      'Use declareOwnCompanyBills for bills between own companies. An owner has several companies that invoice each other and does not want to type the bill again. invoice and bill are a listed pair. cells holds, for each cell of a line to copy, the listed "from" and "to" with one space between them; leave out what the owner did not ask for, except what is required. show true adds it, show false takes it off (cells empty). It makes drafts only, after a person’s yes. It does not post, pay, move stock, work out tax or say which customer is which company: a person says that. It writes one button on the invoice and one on the customers and suppliers, which the owner can change like any other button. It adds no page or list. Publishing adds no permissions.',
     examples: [
       {
         kind: 'declareOwnCompanyBills',
