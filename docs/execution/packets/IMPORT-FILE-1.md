@@ -1,6 +1,6 @@
 # IMPORT-FILE-1 — a list takes a file of records: the good rows are saved, the wrong ones come back as a file, and an import can be taken back
 
-Status: BUILDING (code final; the cures wait for their read)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/IMPORT-FILE-1` from `packet/BATCH-277` 13bc904ac. Finding F1 of TASKS-BOOKS (task 4). Critical by content: one migration, grants, records written and archived. No role, right, ledger role, account or tax rule; no assistant, no model call. No question for the owner.
 
@@ -28,10 +28,10 @@ Left out: the assistant's part (the brief forbids it); the "$" question, since t
 - The check and the saving of a file have 15 seconds, not the 5 of an import job, whose limit is unchanged: a hundred rows took about four here, and a busy server refused them.
 - One currency for each column of a file: rows in another are refused and come back as a file.
 
-## Review (e0fb663c0, at eb4211579): REVISE, two points, both reproduced red first and cured
+## Review: ACCEPT at d98981456 (e58272811). Before it REVISE at eb4211579 (e0fb663c0), two points, both reproduced red first and cured
 - **P1, true.** A customer put on credit hold with a limit of 500.00 was archived in silence. It stays and is named; an untouched one goes; a pump changed while the press ran its first part stays too. The first version of claim 7 was wrong.
 - **P2, true.** 10.00, 20.00 and a blank that starts at 80.00 showed 30.00 against 110.00 and no button. Now "1 record has no Price in the file and starts at 80.00 CAD.", and the three are saved.
-- For the join: a type billed by a stage (STAGE-BILLS-1) is not on this base; its declaration's name goes into `BOOKED_SECTIONS` or `BOOKED_ACTIONS` of `file-import.ts`, with a test.
+- For the join: a link changed later (batch 278) keeps its record by the same rule, one test is owed there; and a type billed by a stage (STAGE-BILLS-1) is not on this base; its declaration's name goes into `BOOKED_SECTIONS` or `BOOKED_ACTIONS` of `file-import.ts`, with a test.
 
 ## Where it meets others
 FILE-OFF-1 also takes migration 0353 and the record's page: the join renumbers one; if a file can be taken off, `press_touched` decides whether it still counts. ROLE-LINE-1: lines are not offered here. The snapshot was made with C.utf8, as batch 277 made its own.
@@ -41,6 +41,7 @@ FILE-OFF-1 also takes migration 0353 and the record's page: the join renumbers o
 - A person who may add customers but not their roles sees the link and then "not found".
 - From the review, not built: the page does not say that a row "added before" is archived, nor that one of the same name exists; the same file first as customers and then as suppliers adds no second role; the list of files is shown to a role that sees only its own records; an archive refused outside the interpreter ends in an error page.
 - Date-time and address fields, Excel files and updating records from a file are not built.
+- From the second read: a file holds a type's number series for up to 15 seconds; an amount the design fills in is told only when its column is matched.
 - Rows are not scanned for viruses; they are only read as CSV and stored as the person's own entries.
 
 ## Controls (11, each run red for its reason and restored on the final code)
