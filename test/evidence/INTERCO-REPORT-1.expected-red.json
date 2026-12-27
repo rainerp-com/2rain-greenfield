@@ -245,12 +245,12 @@
         {
           "file": "test/postgres/companies-together.test.ts",
           "name": "a cost passed on as a cost counts once already: nothing is taken out",
-          "expected": "{\"kind\":\"failed\"}"
+          "expected": "\"kind\":\"failed\""
         },
         {
           "file": "test/postgres/companies-together.test.ts",
           "name": "a third company that is not chosen: what is owed to it stays",
-          "expected": "{\"kind\":\"failed\"}"
+          "expected": "\"kind\":\"failed\""
         }
       ]
     },
