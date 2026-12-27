@@ -6,8 +6,9 @@
  * page and no record type by name.
  *
  * A yes, in this order, for one thing:
- * 1. the right (`may`), asked when a button is drawn, read and pressed;
- * 2. whether this very form did it already: then it says so and does nothing;
+ * 1. whether this very form of this person did it already: then it says so and
+ *    does nothing, also when the act was closed or a right went away since;
+ * 2. the right (`may`), asked when a button is drawn, read and pressed;
  * 3. one digest over the release, the button and what its entry was, the thing,
  *    the answers and everything the engine read, against what was shown;
  * 4. the engine, which compares again under its own locks where it says so.
@@ -46,6 +47,7 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -246,7 +248,8 @@ export interface StepEngine {
     }[],
     given: Parameters<StepEngine['read']>[3],
   ): ReturnType<StepEngine['read']>;
-  /** What the form with this key did already; null where it did nothing. An
+  /** What THIS PERSON'S form with this key did already; null where it did
+   * nothing. It is asked also when the right or the act is gone since. An
    * act whose keys are derived from the form's has to say it. For a group it
    * gets the group's first thing and the group's own key. */
   did?(
@@ -338,6 +341,14 @@ export type StepAnswer =
         /** What the parts before did, and stays. */
         readonly before?: readonly string[];
       })
+  /** A wait ran out, a connection broke, or the answer was lost: nobody knows
+   * yet whether it was done, so the SAME yes is offered again, under its key. */
+  | (Named & {
+      readonly kind: 'unknown';
+      readonly sentence: string;
+      readonly yes: StepConfirm;
+      readonly before?: readonly string[];
+    })
   | (Named & {
       readonly kind: 'ask';
       readonly parts: readonly StepPart[];
@@ -383,6 +394,8 @@ export interface StepButtonGateway {
     typed: StepTyped | null,
     /** The form again, with what was filled in. */
     editing?: boolean,
+    /** What this form was sent with before; a `digest` where a yes was given. */
+    sent?: StepConfirm,
   ): Promise<StepAnswer | null>;
   confirm(
     view: RequestRuntimeView,
@@ -511,6 +524,24 @@ export const formReceipts =
       'read committed',
     );
 
+/** Never "nothing was done": another press of the same form may still be at
+ * work. An engine has no words of its own for this. */
+const NOT_KNOWN =
+  'It is not known yet whether this was done: somebody else is working on the same records, or the answer got lost. Press again to find out. However often you press, it is done once at most.';
+/** An engine that found out itself that it cannot know (it catches the errors of
+ * the database) answers with the reason `notKnown`; every other one throws. */
+const settled = <T extends { readonly reason: string }>(why: T): T => {
+  if (why.reason === 'notKnown')
+    throw Object.assign(new Error('step.notKnown'), { code: 'STEP_BUSY' });
+  return why;
+};
+const YES_RAN_OUT: ReadonlySet<string> = new Set([
+  'SEMANTIC_OPERATION_CONFIRMATION_INVALID',
+  'SEMANTIC_OPERATION_CONFIRMATION_STALE',
+]);
+const BUSY =
+  'Somebody else is working on the same records just now. Look again in a moment.';
+
 export function createStepButtonGateway(options: {
   readonly receipts: FormReceipts;
   readonly operationGateway: Pick<
@@ -522,8 +553,8 @@ export function createStepButtonGateway(options: {
 }): StepButtonGateway {
   const { engines } = options;
 
-  /** The buttons of a page that start an act and still are what was agreed. */
-  const buttonsOf = (view: RequestRuntimeView, surfaceId: string) => {
+  /** A page of the release, its record type and every button it was given. */
+  const pageOf = (view: RequestRuntimeView, surfaceId: string) => {
     const surface = (
       view.projections.surface.payload as {
         readonly surfaces?: readonly {
@@ -546,24 +577,35 @@ export function createStepButtonGateway(options: {
     ).queries?.find(
       ({ queryId }) => queryId === surface?.dataSourceQueryId,
     )?.sourceEntityId;
-    return (surface?.popupActions ?? []).flatMap(({ revision }): Button[] => {
+    return {
+      entityId: entityId ?? null,
+      revisions: (surface?.popupActions ?? []).map(({ revision }) => revision),
+    };
+  };
+  /** The buttons of a page that start an act and still are what was agreed. */
+  const buttonsOf = (view: RequestRuntimeView, surfaceId: string) => {
+    const { entityId, revisions } = pageOf(view, surfaceId);
+    return revisions.flatMap((revision): Button[] => {
       const { target, status } = revision;
       const entry =
         status === 'active' && target.kind === 'engineAction'
           ? buttonEntry(target.action)
           : null;
       return entry && buttonStands(revision) && engines.of(entry.kind)
-        ? [{ revision, entry, entityId: entityId ?? null }]
+        ? [{ revision, entry, entityId }]
         : [];
     });
   };
 
-  const shown = ({ revision, entry }: Button): StepButtonShown => ({
+  const shownAs = (revision: PopupRevision): StepButtonShown => ({
     actionId: revision.actionId,
     label: revision.label.text,
     title: revision.words?.title?.text ?? revision.label.text,
     yes: revision.words?.yes?.text ?? revision.label.text,
     place: buttonPlace(revision),
+  });
+  const shown = ({ revision, entry }: Button): StepButtonShown => ({
+    ...shownAs(revision),
     ...(typeof entry.button.on === 'object' && { source: entry.button.on.row }),
   });
 
@@ -633,12 +675,11 @@ export function createStepButtonGateway(options: {
       agreed,
     }).contentHash;
 
-  const open = (view: RequestRuntimeView, press: StepPress) => {
-    const button = buttonsOf(view, press.surfaceId).find(
-      ({ revision }) => revision.actionId === press.actionId,
-    );
-    if (!button) return null;
-    const place = shown(button).place;
+  const thingOf = (
+    entityId: string | null,
+    place: string,
+    press: StepPress,
+  ): StepThing | null => {
     const named = (value: string | null) => value !== null && UUID.test(value);
     const rowNamed = (value: string | null) =>
       value !== null && /^[\x21-\x7e]{1,200}$/u.test(value);
@@ -652,13 +693,67 @@ export function createStepButtonGateway(options: {
       (place === 'row' ? !rowNamed(press.rowId) : press.rowId !== null)
     )
       return null;
-    const thing: StepThing = {
-      entityId: button.entityId,
+    return {
+      entityId,
       company: press.company,
       recordId: press.recordId,
       rowId: press.rowId,
     };
-    return { button, engine: engines.of(button.entry.kind)!, thing };
+  };
+  const open = (view: RequestRuntimeView, press: StepPress) => {
+    const button = buttonsOf(view, press.surfaceId).find(
+      ({ revision }) => revision.actionId === press.actionId,
+    );
+    const thing =
+      button && thingOf(button.entityId, buttonPlace(button.revision), press);
+    return thing
+      ? { button, engine: engines.of(button.entry.kind)!, thing }
+      : null;
+  };
+
+  /** What this very form of this person did already, however things stand now:
+   * the act may be closed, the button taken off, a right gone. An act in parts
+   * finds by itself what is done. */
+  const already = async (
+    view: RequestRuntimeView,
+    press: StepPress,
+    { requestKey, digest }: Pick<StepConfirm, 'requestKey' | 'digest'>,
+  ): Promise<StepAnswer | null> => {
+    const page = pageOf(view, press.surfaceId);
+    const revision = page.revisions.find(
+      ({ actionId }) => actionId === press.actionId,
+    );
+    if (!UUID.test(requestKey) || revision?.target.kind !== 'engineAction')
+      return null;
+    const { action, operationIds } = revision.target;
+    const entry = buttonEntry(action);
+    const thing = thingOf(page.entityId, buttonPlace(revision), press);
+    if (!thing || entry?.button.inParts) return null;
+    const engine = engines.of(action);
+    let did: StepDone | null = null;
+    if (engine?.did)
+      try {
+        did = await engine.did(view, thing, requestKey);
+      } catch (error) {
+        // What it says of the thing may be out of reach; whether it was done is
+        // asked below. Not knowing even that is an answer of its own.
+        if (uncertainFailure(error)) throw error;
+      }
+    if (!did && (await options.receipts(view, operationIds, requestKey)))
+      did = { kind: 'done', says: [] };
+    if (!did) return null;
+    const { carry: _carry, ...told } = did;
+    void _carry;
+    return {
+      ...told,
+      button: shownAs(revision),
+      says: [
+        'This was done already by this very form. Nothing was done a second time.',
+        ...did.says,
+      ],
+      goesOn: null,
+      digest,
+    };
   };
 
   /** What is asked, in the company's order; the asks of a group in theirs. */
@@ -1016,14 +1111,6 @@ export function createStepButtonGateway(options: {
     }
   };
 
-  const didBefore = async (
-    view: RequestRuntimeView,
-    { revision: { target } }: Button,
-    requestKey: string,
-  ) =>
-    target.kind === 'engineAction' &&
-    options.receipts(view, target.operationIds, requestKey);
-
   return Object.freeze({
     async offered(
       view: RequestRuntimeView,
@@ -1058,50 +1145,20 @@ export function createStepButtonGateway(options: {
       press: StepPress,
       typed: StepTyped | null,
       editing = false,
+      sent?: StepConfirm,
     ) {
-      const found = open(view, press);
-      if (!found) return null;
-      const { thing } = found;
-      // With what was answered so far, and again with all of it below: a right in
-      // another company is known only once that company is.
-      if (
-        !(await mayPress(
-          view,
-          found.button,
-          thing,
-          typed ? taken(found.button, typed.answers) : {},
-        ))
-      )
-        return refused(found.button, { reason: 'notAllowed' });
-      const { seen, answers, problem, button, act } = await reading(
-        view,
-        found,
-        press,
-        typed,
-        editing,
-      );
-      if (seen?.kind === 'refused') return refused(button, seen);
-      if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
-      if (seen?.kind === 'ask')
-        return asked(button, seen, answers, typed !== null, problem);
-      if (seen && !(await mayPress(view, button, thing, answers)))
-        return refused(button, { reason: 'notAllowed' });
-      if (!seen)
-        return asked(
-          button,
-          { kind: 'ask', parts: [], starts: {}, problem },
-          answers,
-          typed !== null,
-          problem,
-        );
-      return {
-        kind: 'review' as const,
-        button: shown(button),
-        act: act(answers),
-        parts: seen.parts,
-        digest: digestOf(view, button, press, answers, seen.agreed),
-        proof: seen.proof?.() ?? null,
-      };
+      try {
+        // "Look again" first says whether this form has done it by now.
+        const told = sent && (await already(view, press, sent));
+        return told ?? (await look(view, press, typed, editing));
+      } catch (error) {
+        if (!uncertainFailure(error)) throw error;
+        const found = open(view, press);
+        if (!found) return null;
+        return sent?.digest
+          ? notKnown(found.button.revision, sent)
+          : refused(found.button, { reason: 'busy', sentence: BUSY });
+      }
     },
     async confirm(
       view: RequestRuntimeView,
@@ -1109,85 +1166,173 @@ export function createStepButtonGateway(options: {
       typed: StepAnswers,
       yes: StepConfirm,
     ) {
-      const found = open(view, press);
-      if (!found || !UUID.test(yes.requestKey)) return null;
-      const { button, engine, thing } = found;
-      const { inParts } = button.entry.button;
-      const carry = inParts ? carried(yes.carry) : null;
-      const before = carry ? engine.soFar?.(carry) : undefined;
-      if (!(await mayPress(view, button, thing, taken(button, typed))))
-        return refused(button, { reason: 'notAllowed' }, before);
-      // Sent again because an answer was lost: what it did is told, and nothing
-      // is done a second time, however things stand now. An act in parts finds
-      // by itself what is done.
-      const already = async (): Promise<StepAnswer | null> => {
-        if (inParts) return null;
-        const did = engine.did
-          ? await engine.did(view, thing, yes.requestKey)
-          : (await didBefore(view, button, yes.requestKey))
-            ? { kind: 'done' as const, says: [] }
-            : null;
-        if (!did) return null;
-        const { carry: _carry, ...told }: StepDone = did;
-        void _carry;
-        return {
-          ...told,
-          button: shown(button),
-          says: [
-            'This was done already by this very form. Nothing was done a second time.',
-            ...did.says,
-          ],
-          goesOn: null,
-          digest: yes.digest,
-        };
+      if (!UUID.test(yes.requestKey)) return null;
+      const before = () => {
+        const found = open(view, press);
+        const carry = found && carried(yes.carry);
+        return found?.button.entry.button.inParts && carry
+          ? found.engine.soFar?.(carry)
+          : undefined;
       };
-      const told = await already();
-      if (told) return told;
-      // The same form pressed twice at the same moment: what the later press
-      // finds changed is the work of the other, so it is asked once more.
-      const stopped = async (why: Omit<StepRefused, 'kind'>) =>
-        (why.reason !== 'notAllowed' && (await already())) ||
-        refused(button, why, before);
-      const { seen, answers, problem } = await reading(
-        view,
-        found,
-        press,
-        { answers: typed, search: {} },
-        false,
-      );
-      if (seen?.kind === 'refused') return stopped(seen);
-      if (seen?.kind === 'nothing')
-        return (
-          (await already()) ?? {
-            ...seen,
-            button: shown(button),
-            ...(before?.length && { before }),
-          }
+      const unknown = (error: unknown) => {
+        const revision = pageOf(view, press.surfaceId).revisions.find(
+          ({ actionId }) => actionId === press.actionId,
         );
-      if (!seen || seen.kind === 'ask')
-        return stopped({
-          reason: 'changed',
-          ...(problem && { sentence: problem }),
-        });
-      if (!(await mayPress(view, button, thing, answers)))
-        return refused(button, { reason: 'notAllowed' }, before);
-      const sameAs = (agreed: unknown) =>
-        digestOf(view, button, press, answers, agreed) === yes.digest;
-      if (!sameAs(seen.agreed)) return stopped({ reason: 'changed' });
-      const done = await seen.run({
+        if (!revision || !uncertainFailure(error)) throw error;
+        return notKnown(revision, yes, before());
+      };
+      try {
+        // Sent again because an answer was lost: what it did is told, and
+        // nothing is done a second time, however things stand now.
+        const told = await already(view, press, yes);
+        if (told) return told;
+        const answer = await act(view, press, typed, yes);
+        // The same form pressed twice at the same moment: what the later press
+        // finds changed is the work of the other, so it is asked once more.
+        if (answer?.kind === 'refused' || answer?.kind === 'nothing')
+          return (await already(view, press, yes)) ?? answer;
+        return answer;
+      } catch (error) {
+        // The other press may have gone through; if nobody can say, that is the
+        // answer.
+        try {
+          const told = await already(view, press, yes);
+          if (told) return told;
+        } catch (again) {
+          return unknown(again);
+        }
+        return unknown(error);
+      }
+    },
+  });
+
+  function notKnown(
+    revision: PopupRevision,
+    yes: StepConfirm,
+    before?: readonly string[],
+  ): StepAnswer {
+    return {
+      kind: 'unknown',
+      button: shownAs(revision),
+      sentence: NOT_KNOWN,
+      yes,
+      ...(before?.length && { before }),
+    };
+  }
+
+  /** The form, or what follows from it. */
+  async function look(
+    view: RequestRuntimeView,
+    press: StepPress,
+    typed: StepTyped | null,
+    editing: boolean,
+  ): Promise<StepAnswer | null> {
+    const found = open(view, press);
+    if (!found) return null;
+    const { thing } = found;
+    // With what was answered so far, and again with all of it below: a right in
+    // another company is known only once that company is.
+    if (
+      !(await mayPress(
+        view,
+        found.button,
+        thing,
+        typed ? taken(found.button, typed.answers) : {},
+      ))
+    )
+      return refused(found.button, { reason: 'notAllowed' });
+    const { seen, answers, problem, button, act } = await reading(
+      view,
+      found,
+      press,
+      typed,
+      editing,
+    );
+    if (seen?.kind === 'refused') return refused(button, settled(seen));
+    if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
+    if (seen?.kind === 'ask')
+      return asked(button, seen, answers, typed !== null, problem);
+    if (seen && !(await mayPress(view, button, thing, answers)))
+      return refused(button, { reason: 'notAllowed' });
+    if (!seen)
+      return asked(
+        button,
+        { kind: 'ask', parts: [], starts: {}, problem },
+        answers,
+        typed !== null,
+        problem,
+      );
+    return {
+      kind: 'review' as const,
+      button: shown(button),
+      act: act(answers),
+      parts: seen.parts,
+      digest: digestOf(view, button, press, answers, seen.agreed),
+      proof: seen.proof?.() ?? null,
+    };
+  }
+
+  /** One yes, given once: the right, the comparison, and then the engine. */
+  async function act(
+    view: RequestRuntimeView,
+    press: StepPress,
+    typed: StepAnswers,
+    yes: StepConfirm,
+  ): Promise<StepAnswer | null> {
+    const found = open(view, press);
+    if (!found) return null;
+    const { button, engine, thing } = found;
+    const { inParts } = button.entry.button;
+    const carry = inParts ? carried(yes.carry) : null;
+    const before = carry ? engine.soFar?.(carry) : undefined;
+    if (!(await mayPress(view, button, thing, taken(button, typed))))
+      return refused(button, { reason: 'notAllowed' }, before);
+    const stopped = (why: Omit<StepRefused, 'kind'>) =>
+      refused(button, settled(why), before);
+    const { seen, answers, problem } = await reading(
+      view,
+      found,
+      press,
+      { answers: typed, search: {} },
+      false,
+    );
+    if (seen?.kind === 'refused') return stopped(seen);
+    if (seen?.kind === 'nothing')
+      return {
+        ...seen,
+        button: shown(button),
+        ...(before?.length && { before }),
+      };
+    if (!seen || seen.kind === 'ask')
+      return stopped({
+        reason: 'changed',
+        ...(problem && { sentence: problem }),
+      });
+    if (!(await mayPress(view, button, thing, answers)))
+      return refused(button, { reason: 'notAllowed' }, before);
+    const sameAs = (agreed: unknown) =>
+      digestOf(view, button, press, answers, agreed) === yes.digest;
+    if (!sameAs(seen.agreed)) return stopped({ reason: 'changed' });
+    const done = await seen
+      .run({
         requestKey: yes.requestKey,
         proof: yes.proof,
         stillAgreed: sameAs,
         carry,
+      })
+      .catch((error: unknown): StepRefused => {
+        // The yes ran out while the page stood open: nothing was started.
+        if (YES_RAN_OUT.has(String((error as { code?: unknown } | null)?.code)))
+          return { kind: 'refused', reason: 'changed' };
+        throw error;
       });
-      if (done.kind === 'refused') return stopped(done);
-      const { carry: next, ...result } = done;
-      return {
-        ...result,
-        button: shown(button),
-        goesOn: next ? JSON.stringify(next) : null,
-        digest: yes.digest,
-      };
-    },
-  });
+    if (done.kind === 'refused') return stopped(done);
+    const { carry: next, ...result } = done;
+    return {
+      ...result,
+      button: shown(button),
+      goesOn: next ? JSON.stringify(next) : null,
+      digest: yes.digest,
+    };
+  }
 }

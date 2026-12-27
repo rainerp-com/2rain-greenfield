@@ -827,11 +827,41 @@ test('a yes: the right, then what this form did already, then what was shown, th
   const late = await gateway.confirm(view, press, answers, other);
   assert.ok(late?.kind === 'refused' && late.reason === 'changed');
   assert.equal(stock, 4);
-  // Without the right nothing is told, not even that it was done.
+  // A lost answer is given again also when the right went away since; whoever
+  // did nothing is told nothing.
   right = false;
-  const denied = await gateway.confirm(view, press, answers, yes);
+  const since = await gateway.confirm(view, press, answers, yes);
+  assert.ok(since?.kind === 'done', JSON.stringify(since));
+  const denied = await gateway.confirm(view, press, answers, other);
   assert.ok(denied?.kind === 'refused');
   assert.doesNotMatch(denied.sentence, /done/u);
+  assert.equal(stock, 4);
+  // And when the company took the button off, or the act went.
+  right = true;
+  const gone = viewOf(
+    applied(
+      authored,
+      made,
+      popupCommand(
+        [
+          allPopupOptions(defOf(applied(authored, made))).find(({ existing }) =>
+            existing.some(({ actionId }) => actionId === made.actionId),
+          )!,
+        ],
+        {
+          ...command(option),
+          actionId: made.actionId,
+          predecessor: made.revisionId,
+          retire: true,
+        },
+      ),
+    ),
+  );
+  assert.equal(
+    (await gateway.confirm(gone, press, answers, yes))?.kind,
+    'done',
+  );
+  assert.equal(await gateway.confirm(gone, press, answers, other), null);
 });
 
 test('a form sent again is not done again, also where nothing it showed has changed', async () => {
@@ -922,6 +952,205 @@ test('one form pressed twice at the same moment: the later one says it was done,
     assert.match(later.says.join(' '), /already by this very form.*4 are/u);
     assert.equal(stock, 4);
   }
+});
+
+test('a wait that ran out or a broken connection is “not known yet”, with the same yes under the same key; then it is done once', async () => {
+  const entry = buttonEntry('removeTime')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, { ...made } as unknown as PopupRevision);
+  const answers = { reason: 'Because' };
+  const faults: readonly (() => Promise<never>)[] = [
+    () =>
+      Promise.reject(
+        Object.assign(new Error('x', { cause: { code: '55P03' } }), {}),
+      ),
+    () =>
+      Promise.reject(
+        Object.assign(new Error('x'), {
+          code: 'INVENTORY_POSTING_LOCK_TIMEOUT',
+        }),
+      ),
+    () => Promise.reject(new Error('Connection terminated unexpectedly')),
+  ];
+  for (const fault of faults)
+    for (const at of ['reading', 'run', 'said'] as const) {
+      let stock = 5;
+      let busy = false;
+      const sent = new Set<string>();
+      const engine = engineOf(entry, [], {
+        read: () => {
+          if (busy && at === 'reading') return fault();
+          return Promise.resolve({
+            kind: 'review' as const,
+            parts: [],
+            agreed: { stock },
+            locks: [],
+            run: ({ requestKey }) => {
+              if (busy && at === 'run') return fault();
+              // An engine that catches the errors of the database itself.
+              if (busy)
+                return Promise.resolve({
+                  kind: 'refused' as const,
+                  reason: 'notKnown',
+                });
+              if (!sent.has(requestKey)) stock -= 1;
+              sent.add(requestKey);
+              return Promise.resolve({
+                kind: 'done' as const,
+                says: ['Sent.'],
+              });
+            },
+          });
+        },
+        did: (_view, _thing, key) =>
+          Promise.resolve(sent.has(key) ? { kind: 'done', says: [] } : null),
+      });
+      const gateway = gatewayOf(engine, { receipts: (key) => sent.has(key) });
+      const review = await gateway.read(view, press, { answers, search: {} });
+      assert.ok(review?.kind === 'review');
+      const yes = {
+        digest: review.digest,
+        proof: 'p',
+        requestKey: randomUUID(),
+        carry: null,
+      };
+      busy = true;
+      const unknown = await gateway.confirm(view, press, answers, yes);
+      assert.ok(unknown?.kind === 'unknown', JSON.stringify(unknown));
+      assert.doesNotMatch(unknown.sentence, /nothing/iu);
+      assert.deepEqual(unknown.yes, yes);
+      const shown = stepPage(
+        unknown,
+        { rowId: null, answers, search: {}, yes },
+        { url: '/', link: () => null, requestKey: randomUUID() },
+      );
+      assert.equal(shown.status, 409);
+      for (const [name, value] of [
+        ['stepDigest', yes.digest],
+        ['stepProof', 'p'],
+        ['stepKey', yes.requestKey],
+        ['ask:reason', 'Because'],
+      ])
+        assert.ok(
+          shown.html.includes(`name="${name!}" value="${value!}"`),
+          `${name!} is not the same`,
+        );
+      assert.doesNotMatch(shown.html, /Look again/u);
+      // Looking again while nobody knows is no other answer.
+      if (at === 'reading') {
+        const looked = await gateway.read(
+          view,
+          press,
+          { answers, search: {} },
+          true,
+          yes,
+        );
+        assert.equal(looked?.kind, 'unknown');
+        // And where no yes was given yet, nothing is said of one.
+        const first = await gateway.read(view, press, { answers, search: {} });
+        assert.ok(first?.kind === 'refused' && first.reason === 'busy');
+        assert.doesNotMatch(first.sentence, /done/u);
+      }
+      // The first press ends meanwhile, or never came: the same yes, once.
+      busy = false;
+      assert.equal(
+        (await gateway.confirm(view, press, answers, yes))?.kind,
+        'done',
+      );
+      assert.equal(
+        (await gateway.confirm(view, press, answers, yes))?.kind,
+        'done',
+      );
+      assert.equal(stock, 4);
+      const looked = await gateway.read(view, press, null, true, yes);
+      assert.ok(looked?.kind === 'done', 'looking again tells it was done');
+    }
+  // A fault of ours is no such answer.
+  const broken = gatewayOf(
+    engineOf(entry, [], { read: () => Promise.reject(new Error('ours')) }),
+  );
+  await assert.rejects(
+    broken.confirm(view, press, answers, {
+      digest: 'd',
+      proof: null,
+      requestKey: randomUUID(),
+      carry: null,
+    }),
+    /ours/u,
+  );
+});
+
+test('a form keeps its key until it has done its work', () => {
+  const requestKey = randomUUID();
+  const button = {
+    actionId: 'a',
+    label: 'x',
+    title: 'x',
+    yes: 'x',
+    place: 'row',
+  };
+  const yes = { digest: 'd', proof: 'p', requestKey, carry: null };
+  const html = (answer: StepAnswer) =>
+    stepPage(
+      answer,
+      { rowId: null, answers: { a: 'b' }, search: {}, yes },
+      { url: '/', link: () => null, requestKey },
+    ).html;
+  const forms = (page: string) =>
+    page
+      .split('<form')
+      .slice(1)
+      .map((one) => one.includes(`name="stepKey" value="${requestKey}"`));
+  assert.deepEqual(
+    forms(
+      html({
+        kind: 'review',
+        button,
+        act: { label: 'x', does: 'x', effects: [], fixed: [] },
+        parts: [],
+        digest: 'd',
+        proof: null,
+      }),
+    ),
+    [true, true],
+  );
+  assert.deepEqual(
+    forms(
+      html({
+        kind: 'ask',
+        button,
+        parts: [],
+        asks: [],
+        hints: [],
+        problem: null,
+      }),
+    ),
+    [true],
+  );
+  const refused = html({
+    kind: 'refused',
+    button,
+    reason: 'changed',
+    sentence: 'x',
+  });
+  assert.deepEqual(forms(refused), [true]);
+  assert.match(refused, /name="stepDigest" value="d"/u);
+  // Done: the button on that page starts another form.
+  assert.deepEqual(
+    forms(
+      html({
+        kind: 'done',
+        button,
+        says: [],
+        more: 'x',
+        goesOn: null,
+        digest: 'd',
+      }),
+    ),
+    [false],
+  );
 });
 
 test('an act in parts that ends early says what the parts before did, whatever ended it', async () => {
