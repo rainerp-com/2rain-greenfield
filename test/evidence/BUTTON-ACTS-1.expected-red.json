@@ -197,6 +197,23 @@
       ]
     },
     {
+      "name": "ba1-fault-taken-for-a-no",
+      "claim": "Where only the engine knows whether a form did its work, a fault while asking it is 'not known yet', never 'nothing was done'.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        if (entry?.button.keys !== 'form') throw notSettled(error);",
+      "replacement": "        if (entry?.button.keys === undefined) throw notSettled(error);",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "a fault while asking whether it was done is never a “no”",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
       "name": "ba1-another-button-same-yes",
       "claim": "A yes is given to one button as it read: a changed one is read again.",
       "file": "packages/postgres-provider/src/step-engines.ts",
