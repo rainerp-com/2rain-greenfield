@@ -166,12 +166,13 @@ export async function openTasksWorld(
       await pool.query(
         sql.replace(reads, '(SELECT instant FROM public.tasks_clock)'),
       );
-    // And the day a record says it was issued or voided on.
+    // And the day a record says it was issued or voided on. Not of a contact:
+    // an import counts only what its own transaction wrote, by the real time.
     await pool.query(
       `CREATE FUNCTION public.tasks_day() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN SELECT instant INTO NEW.recorded_at FROM public.tasks_clock; RETURN NEW; END $$;
        CREATE TRIGGER aaa_tasks_day BEFORE INSERT ON platform.trust_business_change_documents
-         FOR EACH ROW EXECUTE FUNCTION public.tasks_day()`,
+         FOR EACH ROW WHEN (NEW.record_type<>'northstar.app:entity.party') EXECUTE FUNCTION public.tasks_day()`,
     );
   };
   /** It is now this time of that day, in the company's zone (-07:00). */
