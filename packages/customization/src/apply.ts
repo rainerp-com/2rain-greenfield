@@ -216,21 +216,42 @@ export function applyCustomizationPatches(
    * refused today could otherwise never save another.
    */
   recorded = false,
+  /**
+   * WRITTEN-AT-APPLY-1: how many of the changes `base` already holds. They
+   * are not applied again: they are only what later changes may ask about.
+   * `base` is then the authored form of the stored release they made.
+   */
+  held = 0,
 ): CustomizationApplication {
   const decisions = chainDecisions(patches, origins);
-  const resumed = onLastSetMember
-    ? undefined
-    : applier?.[resumeFrom](
-        base,
-        patches,
-        origins,
-        checkLinksOnLastChange,
-        recheckHeaderReads,
-        decisions,
-      );
+  const resumed: ReturnType<ChainApplier[typeof resumeFrom]> = held
+    ? {
+        authored: structuredClone(base) as Json,
+        previous: heldChanges(base, patches.slice(0, held), origins),
+        length: held,
+      }
+    : onLastSetMember
+      ? undefined
+      : applier?.[resumeFrom](
+          base,
+          patches,
+          origins,
+          checkLinksOnLastChange,
+          recheckHeaderReads,
+          decisions,
+        );
   const authored = resumed?.authored ?? (structuredClone(base) as Json);
   const previous: SingleCustomizationPatch[] = resumed?.previous ?? [];
   if (applier && !resumed) applier.work.fullReplays += 1;
+  const takesOff = held ? takenOff(decisions, patches, held, origins) : [];
+  const unknown = takesOff.find((kind) => !(kind in REMOVALS));
+  if (unknown)
+    return Object.freeze({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
+      message: removalSentence,
+      patchIndex: held,
+    });
   /** BOOKING-EDGES-1: what waited for each other before the last change. */
   let waitedBefore: ReturnType<typeof mutualWaits> | undefined;
   /** JOB-RIGHT-1: actions that already went past a posting before it. */
@@ -299,6 +320,14 @@ export function applyCustomizationPatches(
         ? rebindArchivedPopup(authored, patch)
         : patch;
       if (applier) applier.work.patchApplications += 1;
+      // WRITTEN-AT-APPLY-1: a removal that takes nothing off is never "done".
+      const standing =
+        takesOff.includes(patch.kind) &&
+        REMOVALS[patch.kind] === 'takesOff' &&
+        'choices' in patch &&
+        patch.choices === null
+          ? JSON.stringify(authored)
+          : undefined;
       const outcome = applyOne(
         authored,
         effectivePatch,
@@ -311,6 +340,14 @@ export function applyCustomizationPatches(
       if (outcome)
         return Object.freeze({
           ...outcome,
+          patchIndex: index,
+          ...memberOf(change, memberIndex),
+        });
+      if (standing !== undefined && JSON.stringify(authored) === standing)
+        return Object.freeze({
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
+          message: removalSentence,
           patchIndex: index,
           ...memberOf(change, memberIndex),
         });
@@ -520,6 +557,80 @@ export function applyCustomizationPatches(
     permissionBindings: customPermissionBindings(authored),
     status: 'applied' as const,
   });
+}
+
+/**
+ * WRITTEN-AT-APPLY-1: the kinds whose EARLIER change is passed over once a
+ * later one supersedes or removes it (`MemberDecision`), and why the stored
+ * design is right without passing it over again. A kind that is not here is
+ * refused in words when that happens: its removal would change nothing.
+ */
+const REMOVALS: Readonly<
+  Partial<
+    Record<
+      SingleCustomizationPatch['kind'],
+      /** The removal takes off what the declaration wrote. */
+      | 'takesOff'
+      /** The later revision stands in its place; only its checks are passed. */
+      | 'replaces'
+      /** The declaration writes nothing into the design. */
+      | 'wroteNothing'
+    >
+  >
+> = Object.freeze({
+  declareResourceBlock: 'takesOff',
+  declareResourceEligibility: 'takesOff',
+  declareBookingClass: 'takesOff',
+  addReportRevision: 'replaces',
+  addMeasureRevision: 'replaces',
+  addRecordTemplateBindingRevision: 'replaces',
+  addMapViewRevision: 'replaces',
+  addCalendarViewRevision: 'replaces',
+  addBoardViewRevision: 'replaces',
+  addCalendarResourceRowsRevision: 'replaces',
+  addTimelineViewRevision: 'replaces',
+  addWorkPlan: 'replaces',
+  declareBookableResource: 'wroteNothing',
+});
+const removalSentence =
+  'This would take off something that stands in your live design, and the change does not take it out. Nothing was changed.';
+
+/** The kinds of the held changes that the new one passes over from now on. */
+function takenOff(
+  decisions: readonly (readonly MemberDecision[])[],
+  patches: readonly CustomizationPatch[],
+  held: number,
+  origins: readonly ReplayOrigin[] | undefined,
+): SingleCustomizationPatch['kind'][] {
+  const stood = chainDecisions(patches.slice(0, held), origins);
+  return stood.flatMap((members, index) =>
+    members.flatMap((decision, member) => {
+      const now = decisions[index]![member]!;
+      const passedOver =
+        (now.identityOnly && !decision.identityOnly) ||
+        (now.check === 'identity' && decision.check !== 'identity');
+      if (!passedOver) return [];
+      const change = patches[index]!;
+      return [
+        (change.kind === 'changeSet' ? change.patches : [change])[member]!.kind,
+      ];
+    }),
+  );
+}
+
+/** The members of changes a stored release holds, as applying them left them. */
+function heldChanges(
+  authored: Readonly<Json>,
+  patches: readonly CustomizationPatch[],
+  origins: readonly ReplayOrigin[] | undefined,
+): SingleCustomizationPatch[] {
+  return patches.flatMap((change, index) =>
+    (change.kind === 'changeSet' ? change.patches : [change]).map((member) =>
+      origins?.[index]?.differentBase
+        ? rebindArchivedPopup(authored as Json, member)
+        : member,
+    ),
+  );
 }
 
 /**

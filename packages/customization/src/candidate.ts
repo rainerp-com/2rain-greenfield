@@ -39,6 +39,7 @@ import {
   type ChangeSetPreview,
 } from './change-set-preview.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
+import { authoredOfStored } from './stored-design.js';
 import {
   renderReleaseDiff,
   type DiffDefinition,
@@ -105,6 +106,21 @@ function draftProfile(input: {
     : MODULE_COMPILER_PROFILE.compilerSemanticProfileVersion;
 }
 
+/**
+ * WRITTEN-AT-APPLY-1: asked at every start, here in the isolated worker: the
+ * design the change is applied to is the stored one, to the byte.
+ */
+function startOf(stored: Uint8Array): Readonly<Record<string, unknown>> {
+  const authored = authoredOfStored(stored);
+  if (
+    !Buffer.from(
+      canonicalizeNormalized(normalizeApplicationPackage(authored)),
+    ).equals(stored)
+  )
+    throw new TypeError('the stored design does not convert back to itself');
+  return authored;
+}
+
 export function compileCustomizationCandidate(input: {
   readonly acknowledgement: AcknowledgementInput;
   readonly upgradeReplay?: boolean;
@@ -119,7 +135,8 @@ export function compileCustomizationCandidate(input: {
    * adopted one.
    */
   readonly compilerSemanticProfileVersion?: CompilerSemanticProfileVersion;
-  readonly base: Readonly<Record<string, unknown>>;
+  /** WRITTEN-AT-APPLY-1: `'tip'`, the parent as it is stored (`SandboxRequest`). */
+  readonly base: Readonly<Record<string, unknown>> | 'tip';
   readonly chain: readonly CustomizationPatch[];
   readonly parent: CompiledCustomization;
   /**
@@ -140,6 +157,13 @@ export function compileCustomizationCandidate(input: {
   readonly changeSetPreview?: boolean;
 }): CustomizationCandidateResult {
   const last = input.chain.at(-1);
+  const stored = input.base === 'tip';
+  if (stored && input.upgradeReplay)
+    throw new TypeError('an upgrade is replayed on the new base');
+  const base =
+    input.base === 'tip'
+      ? startOf(input.parent.normalizedDefinitionBytes)
+      : input.base;
   const preview =
     input.changeSetPreview && !input.upgradeReplay && last?.kind === 'changeSet'
       ? changeSetPreviewBuilder(
@@ -151,27 +175,28 @@ export function compileCustomizationCandidate(input: {
       : undefined;
   const applied = input.upgradeReplay
     ? replayCustomizationPatches(
-        input.base,
+        base,
         input.chain,
         input.origins,
         input.activeRoleKeys,
       )
     : applyCustomizationPatches(
-        input.base,
+        base,
         input.chain,
         input.origins,
         !input.historical,
         undefined,
-        input.applier,
+        stored ? undefined : input.applier,
         preview?.add,
         input.recorded,
+        stored ? input.chain.length - 1 : 0,
       );
   if (applied.status !== 'applied')
     // PAIRS-FIX-1: the code stays; the person reads the sentence.
     return 'message' in applied
       ? {
           ...applied,
-          message: plainWords(applied.message, { definition: input.base }),
+          message: plainWords(applied.message, { definition: base }),
         }
       : applied;
   let normalizedDefinitionBytes: Uint8Array;

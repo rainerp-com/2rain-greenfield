@@ -13,6 +13,7 @@ import {
 import { z } from 'zod';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import { bookingAvailabilitySelectionId } from './booking-slot.js';
+import { takeOffBookingRule } from './booking-take-off.js';
 import {
   askedStep,
   asksWhoHas,
@@ -993,10 +994,12 @@ export function applyBookingRule(
     (a): a is Patch =>
       a.kind === p.kind && isBookingRule(a) && a.targetId === p.targetId,
   );
-  if (!p.choices)
-    return prior?.choices && prior.declarationRevision === p.declarationRevision
-      ? null
-      : p.declarationRevision;
+  if (!p.choices) {
+    if (!prior?.choices || prior.declarationRevision !== p.declarationRevision)
+      return p.declarationRevision;
+    takeOffBookingRule(authored, prior as never, previous);
+    return null;
+  }
   if (
     prior?.choices ||
     revision(p.kind, p.targetId, p.choices) !== p.declarationRevision
