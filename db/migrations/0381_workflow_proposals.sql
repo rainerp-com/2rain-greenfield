@@ -432,12 +432,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       ORDER BY v.policy_version DESC LIMIT 1),false)
 $$;
 
--- The type of the record that started a run: kept with the run, or, of a posted receipt (0036), on its change document.
+-- The type of the record that started a run: kept with the run; the one start that keeps none is a posted receipt (0070).
 CREATE FUNCTION north_star_internal.workflow_started_type(i platform.workflow_instances) RETURNS text
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(i.record_type,(SELECT c.record_type FROM platform.trust_domain_events v JOIN platform.trust_business_change_documents c
-      ON (c.tenant_id,c.environment_id,c.change_document_id)=(v.tenant_id,v.environment_id,v.change_document_id)
-    WHERE (v.tenant_id,v.environment_id,v.domain_event_id,v.outbox_id)=(i.tenant_id,i.environment_id,i.event_id,i.outbox_id)))
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(i.record_type,'northstar.app:entity.goods_receipt')
 $$;
 
 -- The runs of a company's workflows, newest first, each with its steps. A read is named by its
