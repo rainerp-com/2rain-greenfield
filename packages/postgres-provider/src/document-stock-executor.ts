@@ -16,6 +16,7 @@ import {
   readStockCosts,
   stockCostUnseen,
 } from './document-stock-cost-inputs.js';
+import { requireIncomingNumbers } from './incoming-numbers.js';
 import { display, fraction } from './inventory-valuation.js';
 import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
 import { fulfillmentQuantity } from './fulfillment.js';
@@ -49,6 +50,7 @@ import {
   unavailable,
   type DocumentStockBinding,
   type DocumentStockImage,
+  type DocumentStockLine,
 } from './document-stock.js';
 import {
   PostgresInventoryPostingService,
@@ -417,6 +419,19 @@ export class DocumentStockExecutor {
       found,
       await this.#leads(request.context, binding, request.company, found),
     );
+    // NUMBERS-MANY-1: what is wrong with a number is named before the yes.
+    if (binding.block.effect === 'receive')
+      await withRecordWrite(this.service.pool, request.context, (client) =>
+        withModuleRuntimeRole(client, () =>
+          requireIncomingNumbers(
+            client,
+            this.storage,
+            binding,
+            request.company,
+            image.lines,
+          ),
+        ),
+      );
     const costed =
       binding.block.costing !== 'quantityOnly'
         ? await this.#costOf(
@@ -622,6 +637,14 @@ export class DocumentStockExecutor {
         .map((words) => ' ' + words)
         .join('');
     };
+    // NUMBERS-MANY-1: what each line takes, or gives back, of the one amount.
+    const centsOf = (line: DocumentStockLine): string =>
+      (gathered?.act === 'finish'
+        ? gathered.parts.find(({ id }) => id === line.id)
+        : gathered?.additions.find(
+            ({ movement }) => movement === line.originalMovementId,
+          )
+      )?.amount ?? '0';
     const giving = await this.#givingWay(request, binding, image);
     // LINES-FOLLOW-1: a slip has no part and no answers; its lines may help.
     const helped =
@@ -688,6 +711,7 @@ export class DocumentStockExecutor {
                 item: items.get(image.lines[0]!.itemId)!,
                 place: locations.get(image.lines[0]!.locationId)!,
                 record: costs.get(image.lines[0]!.costId)!,
+                lots: image.lines.some((l) => l.quantity !== '1'),
               })
             : finishUndoSentence(
                 gathered,
@@ -750,7 +774,7 @@ export class DocumentStockExecutor {
         costs.get(l.costId)!,
         ...(binding.price ? [l.currency + ' ' + l.unitCost] : []),
         ...(gathered
-          ? [finishMoney(gathered.amount, gathered)]
+          ? [finishMoney(centsOf(l), gathered)]
           : valued
             ? (() => {
                 const c = valued.costs[l.id]!;

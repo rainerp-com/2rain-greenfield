@@ -103,19 +103,19 @@ export async function cartsWithoutLabour(
     await moneyOf(w, job.id),
     /0 of 2 finished and in stock\. CAD 653\.00 of cost stands on this record/u,
   );
-  // 41: a number is asked for, and one line at a time.
+  // 41: a number is asked for, and each piece has its own.
   assert.match(
     await refused(w.finish(job.id, cart, [['1']])),
-    /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+    /goes into stock with its own number/u,
   );
   assert.match(
     await refused(
       w.finish(job.id, cart, [
         ['1', 'CART-01'],
-        ['1', 'CART-02'],
+        ['1', 'cart-01'],
       ]),
     ),
-    /one line at a time: one item, one quantity/u,
+    /Number cart-01 is here twice/iu,
   );
   assert.equal(await w.shelf(cart), NONE);
   const first = await w.finish(job.id, cart, [['1', 'CART-01']]);
@@ -221,7 +221,7 @@ export async function unitRecords(w: Workshop) {
     [...(await fleetOf(w)).keys()].filter((name) => !before.has(name)).sort();
   assert.match(
     await refused(w.finish(job.id, cart, [['1']])),
-    /INVENTORY_TRACKING_NUMBER_REQUIRED/u,
+    /goes into stock with its own number/u,
   );
   assert.deepEqual(await made(), []);
   await w.finish(job.id, cart, [['1', 'SN-1']]);

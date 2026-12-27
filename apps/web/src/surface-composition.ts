@@ -5,6 +5,7 @@ import {
   type RecordCondition,
 } from '../../../packages/canonical-model/src/record-condition.js';
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
+import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
 import {
   NOT_SHOWN_FOR_ROLE,
   NOT_VISIBLE_TO_YOU,
@@ -147,6 +148,7 @@ import {
   canonicalDecimal,
   decimalProblem,
   renderChoice,
+  renderSeries,
 } from './control-semantics.js';
 import {
   offsetLabel,
@@ -282,7 +284,9 @@ import {
   namedNumbers,
   NO_NUMBERS_HERE,
   type StockNumbersAtPlace,
+  sentNumbers,
   submittedNumbers,
+  typedNumbers,
   type StockNumberEntry,
   type StockNumberMode,
   type StockNumberOnHand,
@@ -5082,7 +5086,7 @@ async function stockImpactRows(
 const finished = (session: TaskSession) =>
   session.plan !== null && session.next === session.plan.length;
 /** The most rows one multi-row Task confirms at once. */
-const MAXIMUM_TASK_ROWS = 100;
+const MAXIMUM_TASK_ROWS = 200;
 // Tokens retain the exact plan and retry inputs. They are not business authority:
 // each step still goes through current policy, confirmation and the registered gateway.
 const sessions = new Map<string, TaskSession>();
@@ -7131,19 +7135,43 @@ async function submitTaskStage(
             mode: 'none' as const,
             onHand: null,
           };
-          const read = readNumbers(
-            values[numbersInput.inputId] ?? '',
-            mode,
-            canonicalDecimal(canonical[numbersPlan.quantity] ?? '') ?? '0',
+          // NUMBERS-MANY-1: a series that cannot be counted is said first.
+          const typed = typedNumbers(
+            rowField(numbersInput.inputId, rowId),
+            submission,
           );
+          const read =
+            'problem' in typed
+              ? typed
+              : readNumbers(
+                  values[numbersInput.inputId] ?? '',
+                  mode,
+                  canonicalDecimal(canonical[numbersPlan.quantity] ?? '') ??
+                    '0',
+                );
+          // NUMBERS-MANY-1: a piece that comes in must not be here already.
+          const incoming =
+            'entries' in read && mode === 'unit' && !numbersPlan.location
+              ? numbersValue(numbersPlan.item, row, collected)
+              : null;
+          const there =
+            incoming && current.data.scope && 'entries' in read
+              ? ((await stockNumbers?.inStock?.(view as never, {
+                  company: current.data.scope,
+                  itemId: incoming,
+                  numbers: read.entries.map(({ number }) => number),
+                })) ?? [])
+              : [];
           const problem =
             'problem' in read
               ? read.problem
-              : onHand === 'withheld'
-                ? NUMBERS_WITHHELD
-                : onHand &&
-                  (numbersNotFree(read.entries, onHand) ??
-                    sharedLots.take(read.entries, onHand));
+              : there.length
+                ? inStockAlready(there)
+                : onHand === 'withheld'
+                  ? NUMBERS_WITHHELD
+                  : onHand &&
+                    (numbersNotFree(read.entries, onHand) ??
+                      sharedLots.take(read.entries, onHand));
           if (problem)
             rowErrors.set(rowField(numbersInput.inputId, rowId), problem);
           else if ('entries' in read) entries = read.entries;
@@ -9136,7 +9164,7 @@ async function submitTaskStage(
                   mode: 'none' as const,
                   onHand: null,
                 };
-                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? ''), attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
+                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (onHand === null ? sentNumbers(key, submission) : undefined) ?? ((current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? '')), sent: submission, attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
               }
               const numeric = numericRowInput(input);
               return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
@@ -10001,14 +10029,16 @@ export function renderNumbers(options: {
   /** Null when the numbers are typed; the place's stock when they are chosen. */
   readonly onHand: StockNumbersAtPlace | 'withheld' | null;
   readonly value: string;
+  /** What this very request sent, so a refused series stays in its boxes. */
+  readonly sent?: Readonly<Record<string, string>>;
   readonly attributes: string;
 }): string {
-  const { key, label, mode, onHand, value, attributes } = options;
+  const { key, label, mode, onHand, value, attributes, sent } = options;
   if (mode === 'none')
     return '<span class="muted" data-stock-numbers="none">Not tracked</span>';
   const example = mode === 'unit' ? 'One serial to a line' : 'L-17 = 12';
   if (onHand === null)
-    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>`;
+    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>${mode === 'unit' ? renderSeries(key, label, '', sent) : ''}`;
   if (onHand === 'withheld')
     return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
   const rows = onHand.rows.filter((row) => row.free !== '0');

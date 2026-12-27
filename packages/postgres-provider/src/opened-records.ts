@@ -18,6 +18,7 @@ import {
   exchangeRecordId,
   openedRecordRefusal,
   pieceKey,
+  pieceLines,
   type ExchangeUndone,
   type ExchangeWritten,
   type OpenedRecordHost,
@@ -953,7 +954,12 @@ export async function planOpenedRecord(
     const ofReturned = (id: string) => returned !== null && owns(returned, id);
     // MADE-UNIT-1: the finished line, and the record it was made on.
     const line =
-      piece && !done ? await finishedLine(client, piece, request) : null;
+      piece && !done
+        ? ((await finishedLines(client, piece, request)).find(({ id }, at) =>
+            request.lineId === undefined ? at === 0 : id === request.lineId,
+          ) ?? null)
+        : null;
+    if (piece && !done && !line) throw gone();
     const ofPiece = (id: string) =>
       piece === null
         ? undefined
@@ -1130,17 +1136,19 @@ async function civilDay(
   return rows[0] && { cells: [rows[0].day] };
 }
 
-/** The one line of a finish: its record, and whether its item is followed by
+/** The lines of a finish: each its record, and whether its item is followed by
  * unit. The posting before this read and locked them. */
-async function finishedLine(
+async function finishedLines(
   client: PoolClient,
   piece: DocumentStockBinding,
   request: Pick<PlanRequest, 'recordId'>,
-): Promise<{
-  id: string;
-  madeOn: string;
-  byUnit: boolean;
-}> {
+): Promise<
+  {
+    id: string;
+    madeOn: string;
+    byUnit: boolean;
+  }[]
+> {
   const tracking = piece.item.target.columns.find((c) =>
     c.canonicalFieldId?.endsWith(':field.item_tracking'),
   );
@@ -1162,16 +1170,15 @@ async function finishedLine(
         AND i.record_id=l.${q(piece.item.rel.relationColumn.physicalName)}
       WHERE h.tenant_id = north_star_internal.trusted_tenant_id()
         AND h.environment_id = north_star_internal.trusted_environment_id()
-        AND h.record_id = $1`,
+        AND h.record_id = $1
+      ORDER BY l.record_id`,
     [request.recordId],
   );
-  const [line, ...more] = rows;
-  if (!line || more.length) throw gone();
-  return {
+  return rows.map((line) => ({
     id: line.id,
     madeOn: line.madeOn,
     byUnit: line.tracking?.endsWith(':option.item_tracking_unit') === true,
-  };
+  }));
 }
 
 /** What a person reads before the yes to a finish, about its piece. */
@@ -1184,13 +1191,17 @@ export async function pieceAhead(
     storage,
     request.definition as RegisteredCapabilityOperationDefinition,
   );
-  const line = await withModuleRuntimeRole(client, () =>
-    finishedLine(client, binding, request),
+  const lines = await withModuleRuntimeRole(client, () =>
+    finishedLines(client, binding, request),
   );
   return {
     label: labelOf(storage, request.opens.entityId),
-    made: line.byUnit,
+    made: lines.length > 0 && lines.every((line) => line.byUnit),
     create: createOf(catalogOf(request), request.opens.entityId),
+    lines: pieceLines(
+      request.recordId,
+      lines.map(({ id }) => id),
+    ),
   };
 }
 
@@ -1243,7 +1254,9 @@ export async function piecesOfUndo(
     );
     const finish = rows[0]?.finish;
     if (!finish) return null;
-    const id = pieceKey(finish, 'record');
+    // NUMBERS-MANY-1: the lines this undo names, or all of them.
+    const keys = await undoneLines(client, binding, request.recordId, finish);
+    const ids = keys.map((key) => pieceKey(key, 'record'));
     const types = new Set(
       storage.relations
         .filter(
@@ -1257,25 +1270,37 @@ export async function piecesOfUndo(
     const archived: StoodOnPiece[] = [];
     for (const entity of storage.entities) {
       if (!types.has(entity.entityId) || !entity.legalEntity) continue;
-      const found = await client.query<{ revision: string; live: boolean }>(
-        `SELECT ${q(entity.optimisticRevision.column)}::text AS revision,
+      const found = await client.query<{
+        id: string;
+        revision: string;
+        live: boolean;
+      }>(
+        `SELECT ${q(entity.recordIdentity.column)}::text AS id,
+                ${q(entity.optimisticRevision.column)}::text AS revision,
                 ${q(entity.archive.archivedAtColumn)} IS NULL AS live
            FROM north_star_module.${q(entity.physicalTableName)}
-          WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = $1
-            AND ${q(entity.legalEntity.column)} = $2`,
-        [id, request.company],
+          WHERE ${SCOPE} AND ${q(entity.recordIdentity.column)} = ANY($1::uuid[])
+            AND ${q(entity.legalEntity.column)} = $2 ORDER BY 1`,
+        [ids, request.company],
       );
-      const [row] = found.rows;
-      if (!row) continue;
-      if (!row.live) archived.push({ entityId: entity.entityId, recordId: id });
-      else
-        pieces.push({
-          entityId: entity.entityId,
-          recordId: id,
-          revision: Number(row.revision),
-        });
+      for (const { id, live, revision } of found.rows)
+        if (!live) archived.push({ entityId: entity.entityId, recordId: id });
+        else
+          pieces.push({
+            entityId: entity.entityId,
+            recordId: id,
+            revision: Number(revision),
+          });
     }
-    return { finish, pieces, archived };
+    // Those of no type this application has: made once, and gone now.
+    const known = new Set(
+      [...pieces, ...archived].map(({ recordId }) => recordId),
+    );
+    return {
+      pieces,
+      archived,
+      missing: keys.filter((_, at) => !known.has(ids[at]!)),
+    };
   });
   if (!read) return none;
   for (const from of read.archived) {
@@ -1297,18 +1322,62 @@ export async function piecesOfUndo(
         merged: { from, into: { ...from, recordId: kept } },
       };
   }
-  if (read.pieces.length || read.archived.length)
-    return { pieces: read.pieces, gone: false };
+  if (!read.missing.length) return { pieces: read.pieces, gone: false };
   const { rowCount } = await client.query(
     `SELECT 1 FROM platform.semantic_operation_receipts
-      WHERE (tenant_id, environment_id, idempotency_key) = ($1, $2, $3)`,
+      WHERE (tenant_id, environment_id) = ($1, $2)
+        AND idempotency_key = ANY($3::uuid[]) LIMIT 1`,
     [
       request.context.tenantId,
       request.context.environmentId,
-      pieceKey(read.finish, 'create'),
+      read.missing.map((key) => pieceKey(key, 'create')),
     ],
   );
-  return { pieces: [], gone: rowCount !== 0 };
+  return rowCount
+    ? { pieces: [], gone: true }
+    : { pieces: read.pieces, gone: false };
+}
+
+/** What the records of the lines an undo takes out are known by. */
+async function undoneLines(
+  client: PoolClient,
+  binding: DocumentStockBinding,
+  undo: string,
+  finish: string,
+): Promise<readonly string[]> {
+  const linesOf = async (
+    entity: Entity,
+    parent: string,
+    of: string,
+    what: string,
+  ) =>
+    (
+      await client.query<{ id: string | null }>(
+        `SELECT ${what}::text AS id FROM north_star_module.${q(entity.physicalTableName)}
+          WHERE ${SCOPE} AND ${q(parent)} = $1 AND archived_at IS NULL ORDER BY 1`,
+        [of],
+      )
+    ).rows.flatMap(({ id }) => id ?? []);
+  const all = pieceLines(
+    finish,
+    await linesOf(
+      binding.line,
+      binding.parent.relationColumn.physicalName,
+      finish,
+      'record_id',
+    ),
+  );
+  const { part } = binding;
+  if (all.length < 2 || !part) return all.map(({ key }) => key);
+  const named = await linesOf(
+    part.line,
+    part.parent.relationColumn.physicalName,
+    undo,
+    q(part.originalLine.relationColumn.physicalName),
+  );
+  return all
+    .filter(({ lineId }) => !named.length || named.includes(lineId!))
+    .map(({ key }) => key);
 }
 
 /** The first live record that names `piece`, as its archive will ask. */
