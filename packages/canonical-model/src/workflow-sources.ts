@@ -9,7 +9,6 @@
  * own right, the record's own read and all that the run had read before.
  */
 import {
-  ASKED_RECORD,
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
@@ -21,8 +20,6 @@ export const WORKFLOW_OPEN_SOURCE = `${P}:source.open`;
 export const WORKFLOW_RUNS_SOURCE = `${P}:source.runs`;
 export const WORKFLOW_COLUMN = {
   record: `${P}:column.record`,
-  /** What a record's own page asks by; the same record. */
-  of: `${P}${ASKED_RECORD}`,
   title: `${P}:column.title`,
   act: `${P}:column.act`,
   says: `${P}:column.says`,
@@ -88,8 +85,12 @@ export function flowTypes(revision: unknown): {
   const each = (types: readonly (string | undefined)[]) =>
     [...new Set(types)].filter((one) => one !== undefined).sort();
   const starts = rowsOf(revision, 'workflows').map(({ trigger, grants }) => ({
-    type: (trigger as { readonly recordTypeId?: string } | undefined)
-      ?.recordTypeId,
+    // The one trigger from before the types were named in it (ADR-0073 A1).
+    type:
+      trigger === 'goodsReceiptPosted'
+        ? 'northstar.app:entity.goods_receipt'
+        : (trigger as { readonly recordTypeId?: string } | undefined)
+            ?.recordTypeId,
     does: !!(grants as { readonly operations?: readonly string[] } | undefined)
       ?.operations?.length,
   }));
@@ -131,11 +132,6 @@ const recordColumns = (
     },
   },
   text(WORKFLOW_COLUMN.title, 'Name'),
-  {
-    columnId: WORKFLOW_COLUMN.of,
-    label: 'Of the record',
-    value: { kind: 'record', typeIds },
-  },
 ];
 
 /** The columns of a source, its records being of these types. */
@@ -244,7 +240,7 @@ registerEngineSourceProvider({
       speaksOf: 'now' as const,
       companies: 'one' as const,
       judged: true as const,
-      narrowedBy: [WORKFLOW_COLUMN.of],
+      narrowedBy: [WORKFLOW_COLUMN.record],
       limits: { rows: WORKFLOW_ROWS_LIMIT },
     };
     return [
@@ -292,3 +288,53 @@ registerEngineSourceProvider({
     ];
   },
 });
+
+/**
+ * The record types of a workflow whose pages do not show yet what it asks of a
+ * person, or show it without a button to say yes. Empty where a list shows it.
+ */
+export function unshownFlowTypes(
+  revision: unknown,
+  workflow: unknown,
+): readonly string[] {
+  const { acted } = flowTypes({
+    ...(revision as Row),
+    workflows: [workflow],
+  });
+  const surfaces = rowsOf(revision, 'surfaces').filter(
+    ({ lifecycle }) => lifecycle !== 'retired',
+  );
+  if (!acted.length) return [];
+  const listed = surfaces.some(
+    ({ list }) =>
+      (list as { readonly source?: { readonly sourceId?: string } } | undefined)
+        ?.source?.sourceId === WORKFLOW_OPEN_SOURCE,
+  );
+  if (listed) return [];
+  const typeOf = new Map(
+    rowsOf(revision, 'queries').map((one) => [
+      one.queryId,
+      target(one.sourceEntity),
+    ]),
+  );
+  const shown = new Set(
+    surfaces.flatMap((page) => {
+      const parts = rowsOf(page, 'layouts').flatMap(({ body }) =>
+        rowsOf(body, 'parts'),
+      );
+      const tells = parts.some((part) =>
+        rowsOf(part, 'entries').some(
+          ({ source }) => source === WORKFLOW_OPEN_SOURCE,
+        ),
+      );
+      const answers = rowsOf(page, 'popupActions').some(
+        ({ status, target: does }) =>
+          status === 'active' &&
+          (does as { readonly action?: string }).action === 'sayYes',
+      );
+      const type = typeOf.get(target(page.dataSource));
+      return tells && answers && type ? [type] : [];
+    }),
+  );
+  return acted.filter((type) => !shown.has(type));
+}

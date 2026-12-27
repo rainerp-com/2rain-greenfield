@@ -15,6 +15,7 @@ import {
 import type { WorkflowVerificationRequest } from './workflow-draft-worker.js';
 import { sha256 } from './workflow-execution.js';
 import { MAXIMUM_WORKFLOW_SOURCE_BYTES } from './workflow-isolate.js';
+import type { WorkflowReads } from './workflow-engine-reads.js';
 import { generateWorkflowSdk, type WorkflowGrants } from './workflow-sdk.js';
 import {
   flowEndProblem,
@@ -88,8 +89,16 @@ export async function verifyWorkflowBundle(
   bundle: Pick<WorkflowBodyBundle, 'body' | 'fixtures'>,
   options: SandboxRunnerOptions = {},
   trigger: WorkflowTrigger = 'goodsReceiptPosted',
+  known?: WorkflowReads,
 ) {
-  const sdk = generateWorkflowSdk(view, grants, undefined, undefined, trigger);
+  const sdk = generateWorkflowSdk(
+    view,
+    grants,
+    undefined,
+    undefined,
+    trigger,
+    known,
+  );
   if (
     bundle.fixtures.some(
       ({ event }) => !fixtureEventMatchesTrigger(event, trigger),

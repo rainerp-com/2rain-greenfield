@@ -101,7 +101,6 @@
       ],
       "adr": "docs/decisions/ADR-0073-workflow-isolate-and-authority.md",
       "files": [
-        "apps/web/src/workflow-approvals.ts",
         "db/migrations/0036_workflow_substrate.sql",
         "db/migrations/0038_workflow_review_fixes.sql",
         "db/migrations/0041_workflow_authority.sql",

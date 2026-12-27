@@ -677,5 +677,7 @@ export function workflowSdkBindingDigest(
     ...(grants.proposes && {
       proposes: selectProposed(operations, grants.proposes),
     }),
+    // What each gives is pinned with the release (`engineSources`).
+    ...(grants.reads && { reads: grants.reads }),
   }).digest;
 }

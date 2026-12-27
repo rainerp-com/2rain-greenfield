@@ -237,7 +237,7 @@ const showing = (composed: boolean): LayoutTarget => ({
     values: [],
   },
 });
-const DUE = 'default/northstar.due:source.due';
+const DUE = 'default/northstar.reminders:source.due';
 const CHANGES = 'default/northstar.history:source.changes';
 
 test('the first change of a part writes exactly what the page showed, and moves nothing else', () => {
@@ -553,7 +553,7 @@ test('narrowing a part hides no notice, and what is withheld stays withheld', ()
     'r',
   );
   assert.match(
-    render(due, 'northstar.due:column.status'),
+    render(due, 'northstar.reminders:column.status'),
     /2 other kinds of due work are not shown/u,
   );
   const supply = orderedForAnswer(
@@ -777,6 +777,45 @@ test('a page whose fields nobody arranges takes parts and their place, and its f
     JSON.stringify(refused),
     /fields of this page stay as they are/u,
   );
+});
+
+test('a warning no press says yet is named and moved, and never taken off or hidden', () => {
+  const why = 'It stays: nothing else tells it.';
+  const target = targetIn(authored);
+  const known = {
+    ...target.known!,
+    sources: target.known!.sources.map((one) =>
+      one.sourceId === TIDES ? { ...one, stays: why } : one,
+    ),
+  };
+  const add = () =>
+    ({
+      action: 'addPart',
+      part: { label: 'Water', entries: [tides()] },
+    }) as const;
+  const at = { ...targetIn(arranged(add)), known };
+  const member = at.body.parts![0]!.id;
+  const [value] = at.known.values;
+  for (const command of [
+    { action: 'removePart' },
+    {
+      action: 'changePart',
+      part: {
+        when: {
+          kind: 'required' as const,
+          schemaVersion: 'v6' as const,
+          operand: value!.operand,
+        },
+      },
+    },
+  ])
+    assert.throws(
+      () => layoutCommand(at, { ...command, member }),
+      new RegExp(why, 'u'),
+      command.action,
+    );
+  layoutCommand(at, { action: 'rename', member, label: 'Tide' });
+  layoutCommand(at, { action: 'up', member });
 });
 
 test('the page of a line can be arranged', () => {

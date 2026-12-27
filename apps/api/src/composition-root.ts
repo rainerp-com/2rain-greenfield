@@ -440,6 +440,7 @@ export async function startComposedApplication(
         linkChanges: runtime.linkChanges as never,
         stepButtons: runtime.stepButtons,
         figuresOfRecord: runtime.figuresOfRecord,
+        rowsOfRecord: runtime.rowsOfRecord,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,
@@ -460,7 +461,6 @@ export async function startComposedApplication(
         ...(options.formFill
           ? { formFill: formFillEndpoint(runtime, options.formFill) }
           : {}),
-        ...(workflows ? { workflowApprovals: workflows.worker } : {}),
         // LEARN-1 S1: the role guide reads the Customize service's release
         // loader, so it is served where Customize is (local demo).
         ...(runtime.identityMode === 'LOCAL_DEMO'

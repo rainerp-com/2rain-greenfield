@@ -52,6 +52,7 @@ export function sourceOfOneRecord(
     readonly restsOn?: readonly string[];
     readonly rows?: number;
     readonly ways?: EngineSourceDeclaration['ways'];
+    readonly stays?: string;
   },
 ): readonly EngineSourceDeclaration[] {
   const typeIds = [...new Set(source.typeIds)].sort();
@@ -96,6 +97,7 @@ export function sourceOfOneRecord(
       speaksOf: 'now',
       order: [],
       ...(source.ways && { ways: source.ways }),
+      ...(source.stays && { stays: source.stays }),
       limits: { rows: source.rows ?? 1_000 },
     },
   ];

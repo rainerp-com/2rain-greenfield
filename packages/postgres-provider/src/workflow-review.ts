@@ -103,6 +103,7 @@ export function renderWorkflowReview(
     ...[
       ...workflow.grants.operations,
       ...workflow.grants.queries,
+      ...(workflow.grants.reads ?? []),
       ...(workflow.grants.proposes ?? []),
     ]
       .filter((id) => !sites.some((site) => site.target === id))

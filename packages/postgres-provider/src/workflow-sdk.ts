@@ -24,6 +24,12 @@ import {
   requiredSearchText,
   requiredUuid,
 } from './module-runtime-interpreter.js';
+import {
+  assertReadInput,
+  pinnedReads,
+  readDeclaration,
+  type WorkflowReads,
+} from './workflow-engine-reads.js';
 import type { WorkflowTrigger } from '../../canonical-model/src/schemas.js';
 import { workflowEventDeclaration } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
@@ -42,6 +48,8 @@ export interface WorkflowGrants {
   /** CODE-FLOW-1: what it may propose to a person; absent, it proposes and
    * waits for nothing. */
   readonly proposes?: readonly string[] | undefined;
+  /** Sources and figures of engines the body reads. */
+  readonly reads?: readonly string[] | undefined;
 }
 
 /** Generated per member from WORKFLOW_TRIGGER_EVENT_FIELDS (ADR-0073 A1). */
@@ -143,6 +151,8 @@ export function generateWorkflowSdk(
   version: WorkflowSdk['version'] = WORKFLOW_SDK_VERSION,
   legacyApproval = false,
   trigger: WorkflowTrigger = 'goodsReceiptPosted',
+  /** What the engines of a design give; a draft hands in its own design's. */
+  known: WorkflowReads = pinnedReads(view),
 ): WorkflowSdk {
   if (typeof trigger !== 'string' && version === LEGACY_WORKFLOW_SDK_VERSION)
     throw new Error('A general workflow trigger needs the current SDK');
@@ -212,7 +222,7 @@ export function generateWorkflowSdk(
     interface WorkflowSdk {
       now(): string;
       ${version === LEGACY_WORKFLOW_SDK_VERSION ? "sleep(milliseconds: number): void;\n      waitForEvent(type: ReceiptEvent['type'], timeoutMs: number): ReceiptEvent | null;" : '/** Maximum 90 days (7776000000 ms). */\n      sleep(milliseconds: number): void;'}
-      ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...queries.values()].map((one) => queryDeclaration(one, flows)).join('\n')}
+      ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...[...queries.values()].map((one) => queryDeclaration(one, flows)), ...(grants.reads ?? []).map((id) => readDeclaration(known, id))].join('\n')}
       ${[...operations.values()].map(operationDeclaration).join('\n')}
     ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}}
   `;
@@ -267,6 +277,10 @@ export function generateWorkflowSdk(
           const argumentsValue = input as Record<string, ImmutableJsonValue>;
           if (kind === 'query') {
             const query = queries.get(id);
+            if (!query && grants.reads?.includes(id)) {
+              assertReadInput(known, id, argumentsValue);
+              return { kind, id, input: argumentsValue };
+            }
             if (!query) throw new Error(`Workflow query grant refused: ${id}`);
             assertQueryInput(query, argumentsValue, flows);
           } else {

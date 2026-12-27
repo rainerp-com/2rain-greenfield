@@ -6371,6 +6371,10 @@ function layoutEditor(target: LayoutTarget) {
     siblings: string[],
     standing?: RecordPart,
   ) => {
+    const stays = known?.sources.find(
+      (one) =>
+        one.stays && entries.some(({ source: its }) => its === one.sourceId),
+    )?.stays;
     const more = (known?.sources ?? []).filter(
       ({ sourceId }) => !entries.some(({ source: one }) => one === sourceId),
     );
@@ -6378,7 +6382,7 @@ function layoutEditor(target: LayoutTarget) {
       more.length
         ? `<label>Also show <select name="addSource"><option value="">Nothing more</option>${more.map((one) => `<option value="${escapeHtml(one.sourceId)}">${escapeHtml(one.label)}</option>`).join('')}</select></label> `
         : ''
-    }<button class="primary-action" name="edit" value="changePart">Save this part</button></form></details><form method="post">${source}${input('member', id)}<button class="secondary-action" name="edit" value="removePart">Take off this page</button></form></section>`;
+    }<button class="primary-action" name="edit" value="changePart">Save this part</button></form></details>${stays ? `<p data-part-stays>${escapeHtml(stays)}</p>` : `<form method="post">${source}${input('member', id)}<button class="secondary-action" name="edit" value="removePart">Take off this page</button></form>`}</section>`;
   };
   const addForms = known?.sources.length
     ? `<section data-part-add><h2>Add what the system knows</h2>${known.sources

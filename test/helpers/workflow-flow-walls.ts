@@ -9,6 +9,11 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
+  STEP_DUE,
+  STEP_DUE_SOURCE,
+  STEP_GAPS,
+} from '../../packages/canonical-model/src/step-deadline-source.js';
+import {
   WORKFLOW_COLUMN,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_RUNS_SOURCE,
@@ -29,12 +34,20 @@ import {
   trade,
   yes,
 } from './workflow-flow-levy.js';
-import { entity, field, operation, query } from './workflow-flow-world.js';
+import {
+  entity,
+  field,
+  operation,
+  query,
+  relation,
+} from './workflow-flow-world.js';
 
 const UPDATE = operation('quillon_update');
 const PROMISED = field('quillon_promised');
-/** A new quillon: wait until somebody weighs it or ten days pass, then propose
- * the day it is promised for. */
+/** The list and the figure of what is late, as the engine of stages gives them. */
+const LATE = `northstar.steps:figure.late_custom_quillon`;
+/** A new quillon: wait until somebody weighs it or ten days pass; where the
+ * engine says that nobody has promised a day, propose one. */
 export const promiseWhenWeighed = () => {
   const trigger = {
     kind: 'recordCreated',
@@ -54,10 +67,14 @@ export const promiseWhenWeighed = () => {
       operations: [],
       queries: [query('quillon_get')],
       proposes: [UPDATE],
+      reads: [LATE, STEP_DUE_SOURCE],
     },
     body: `
   const met = sdk.waitFor([{ milliseconds: ${String(10 * DAY)} }, { recordTypeId: ${J(entity('quillon'))}, recordId: event.recordId, after: 1 }]);
   if (met.branch === 0) return;
+  const [due] = sdk.query(${J(STEP_DUE_SOURCE)}, { of: { recordTypeId: ${J(entity('quillon'))}, recordId: event.recordId } }).records;
+  const late = sdk.query(${J(LATE)}, { recordId: event.recordId }).records[0]?.values[${J(LATE)}];
+  if (due?.values[${J(STEP_DUE.gap)}] !== ${J(STEP_GAPS.noDate)} || late) return;
   const day = sdk.propose(${J(UPDATE)}, { recordId: event.recordId, patch: ${J(patch)} }, ${J(says)});
   const said = sdk.waitFor([{ ticket: day }, { day: '2027-02-01' }]);
   if (said.branch === 1) sdk.withdraw(day);
@@ -78,21 +95,97 @@ export const promiseWhenWeighed = () => {
           },
           {
             call: {
+              kind: 'query',
+              id: STEP_DUE_SOURCE,
+              input: { of: { recordTypeId: entity('quillon'), recordId } },
+            },
+            result: {
+              outcome: 'exact',
+              records: [
+                {
+                  recordId: '1',
+                  values: { [STEP_DUE.gap]: STEP_GAPS.noDate },
+                },
+              ],
+            },
+          },
+          {
+            call: { kind: 'query', id: LATE, input: { recordId } },
+            result: { outcome: 'exact', records: [] },
+          },
+          {
+            call: {
               kind: 'propose',
               act: UPDATE,
               input: { recordId, patch },
               says,
             },
-            result: 1,
+            result: 3,
           },
           {
             call: {
               kind: 'waitFor',
-              branches: [{ ticket: 1 }, { day: '2027-02-01' }],
+              branches: [{ ticket: 3 }, { day: '2027-02-01' }],
             },
             result: {
               branch: 0,
-              tickets: [{ ticket: 1, answer: 'done', recordId }],
+              tickets: [{ ticket: 3, answer: 'done', recordId }],
+            },
+          },
+        ],
+      },
+    ],
+  };
+};
+
+const PROBE = operation('probe_create');
+/** A new quillon: the workflow makes its probe itself, once somebody agrees. */
+export const probeAfterYes = () => {
+  const recordId = randomUUID();
+  const inputOf = (quillon: string) => ({
+    recordId: quillon,
+    legalEntityId: COMPANY,
+    values: {
+      [field('probe_name')]: 'First probe',
+      [field('probe_reading')]: '7.5',
+    },
+    relations: { [relation('probe_quillon')]: quillon },
+  });
+  const summary = 'Every new quillon is probed.';
+  const code = J(inputOf('@')).replaceAll('"@"', 'event.recordId');
+  return {
+    workflowId: 'probe-after-yes',
+    trigger: {
+      kind: 'recordCreated',
+      triggerVersion: 'v1',
+      recordTypeId: entity('quillon'),
+    },
+    grants: { operations: [PROBE], queries: [] },
+    body: `if (sdk.requestApproval(${J(summary)}, ${J(PROBE)}, ${code})) sdk.operation(${J(PROBE)}, ${code});`,
+    fixtures: [
+      {
+        event: {
+          type: 'recordCreated',
+          eventId: randomUUID(),
+          recordTypeId: entity('quillon'),
+          recordId,
+          legalEntityId: COMPANY,
+        },
+        effects: [
+          {
+            call: {
+              kind: 'requestApproval',
+              summary,
+              operationId: PROBE,
+              input: inputOf(recordId),
+            },
+            result: true,
+          },
+          {
+            call: { kind: 'operation', id: PROBE, input: inputOf(recordId) },
+            result: {
+              outcome: 'succeeded',
+              readBack: { recordId, revision: 1, values: {} },
             },
           },
         ],
@@ -126,7 +219,7 @@ function pagesOf(desk: FlowDesk) {
         partIds: ['outing', 'zibbet', 'quillon'].map(entity),
         only: {
           by: {
-            columnId: WORKFLOW_COLUMN.of,
+            columnId: WORKFLOW_COLUMN.record,
             values: [`${typeId} ${recordId}`],
           },
         },
@@ -413,6 +506,94 @@ export async function toldScenarios(t: TestContext, desk: FlowDesk) {
       );
     },
   );
+
+  await t.test(
+    'what a workflow does itself after a yes stands in the same list',
+    async () => {
+      const make = async (name: string) =>
+        (await desk.world.create('custom_quillon', { name })).recordId;
+      const [agreed, refused] = [await make('Agreed'), await make('Refused')];
+      await desk.work();
+      const askedOn = async (record: string) =>
+        (await desk.approver((answers, view) => answers.open(view, { record })))
+          .rows;
+      const [one] = await askedOn(agreed);
+      assert.deepEqual(
+        [one?.act, one?.says, one?.asked, one?.record.recordId],
+        [PROBE, 'Every new quillon is probed.', true, agreed],
+      );
+      // Whoever may not decide is told of nothing.
+      const visitor = await desk.person('quillon-visitor', [
+        ['quillon', 'read'],
+      ]);
+      assert.equal(
+        (
+          await visitor((answers, view) =>
+            answers.open(view, { record: agreed }),
+          )
+        ).rows.length,
+        0,
+      );
+      assert.equal(
+        await visitor((answers, view) =>
+          answers.yes(view, one!.proposalId, 'a'.repeat(64)),
+        ),
+        null,
+      );
+      const review = await desk.approver((answers, view) =>
+        answers.read(view, one!.proposalId),
+      );
+      assert.ok(review?.status === 'review', J(review));
+      assert.deepEqual(
+        review.does.makes.map(({ recordTypeId, values }) => [
+          recordTypeId,
+          values[field('probe_reading')],
+        ]),
+        [[entity('probe'), '7.5']],
+      );
+      const yesTo = (digest: string) =>
+        desk.approver((answers, view) =>
+          answers.yes(view, one!.proposalId, digest),
+        );
+      assert.equal((await yesTo('a'.repeat(64)))?.status, 'changed');
+      const said = await yesTo(review.digest);
+      assert.ok(
+        said?.status === 'answered' && said.answer === 'agreed',
+        J(said),
+      );
+      // A lost answer: the same press finds it answered.
+      const again = await yesTo(review.digest);
+      assert.ok(again?.status === 'answered' && !('now' in again), J(again));
+      const [other] = await askedOn(refused);
+      const no = await desk.approver((answers, view) =>
+        answers.no(view, other!.proposalId, ''),
+      );
+      assert.ok(no?.status === 'answered' && no.answer === 'declined', J(no));
+      await desk.work();
+      const probes = async () =>
+        (
+          await desk.pool.query(
+            `SELECT 1 FROM platform.trust_business_change_documents
+            WHERE tenant_id=$1 AND record_type=$2 AND record_id=ANY($3::text[]) AND revision=1`,
+            [desk.tenantId, entity('probe'), [agreed, refused]],
+          )
+        ).rows.length;
+      assert.equal(await probes(), 1);
+      const story = await desk.approver((answers, view) =>
+        answers.runs(view, { record: refused }),
+      );
+      assert.deepEqual(
+        story.runs.map(({ steps }) =>
+          steps.map(({ kind, answer }) => [kind, answer]),
+        ),
+        [[['requestApproval', 'declined']]],
+      );
+      const waiting = await desk.approver((answers, view) =>
+        answers.waiting(view),
+      );
+      assert.deepEqual(waiting, []);
+    },
+  );
 }
 
 /** What a change of the design does to a run that waits. */
@@ -495,7 +676,10 @@ export async function designScenarios(t: TestContext, desk: FlowDesk) {
         (await desk.world.create('custom_quillon', { name })).recordId;
       const [weighed, left] = [await make('Weighed'), await make('Left')];
       await desk.work();
-      assert.equal((await desk.runs(weighed))[0]?.status, 'WAITING');
+      assert.equal(
+        (await desk.runs(weighed, 'promise-when-weighed'))[0]?.status,
+        'WAITING',
+      );
       await desk.world.invoke('custom_quillon_update', {
         recordId: weighed,
         expectedRevision: 1,
@@ -511,16 +695,36 @@ export async function designScenarios(t: TestContext, desk: FlowDesk) {
         seen.does.changes.map(({ fieldId, becomes }) => [fieldId, becomes]),
         [[PROMISED, '2027-01-04']],
       );
+      // What it read of the engine is told by its name, never with a value.
+      const [run] = (
+        await desk.as('manager', (answers, view) =>
+          answers.runs(view, { record: weighed }),
+        )
+      ).runs.filter(({ workflowId }) => workflowId === 'promise-when-weighed');
+      assert.deepEqual(
+        run!.steps.map(({ kind, id }) => [kind, id]).slice(1, 3),
+        [
+          ['query', STEP_DUE_SOURCE],
+          ['query', LATE],
+        ],
+      );
+      // The robot and its approver may read quillons, so the engine told them.
       await yes(desk, day.proposalId);
       await desk.work();
-      assert.equal((await desk.runs(weighed))[0]?.status, 'COMPLETED');
+      assert.equal(
+        (await desk.runs(weighed, 'promise-when-weighed'))[0]?.status,
+        'COMPLETED',
+      );
       assert.equal(
         (await desk.world.read('custom_quillon', weighed)).values[PROMISED],
         '2027-01-04',
       );
       desk.later(10 * DAY + 1_000);
       await desk.work();
-      assert.equal((await desk.runs(left))[0]?.status, 'COMPLETED');
+      assert.equal(
+        (await desk.runs(left, 'promise-when-weighed'))[0]?.status,
+        'COMPLETED',
+      );
     },
   );
 }

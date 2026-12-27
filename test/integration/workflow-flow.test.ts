@@ -16,6 +16,17 @@ import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/sch
 import { workflowGrantReaderFloor } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
 import { workflowSdkBindingDigest } from '../../packages/compiler/src/index.js';
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import {
+  unshownFlowTypes,
+  WORKFLOW_OPEN_SOURCE,
+  WORKFLOW_RUNS_SOURCE,
+} from '../../packages/canonical-model/src/workflow-sources.js';
+import {
+  catalogueReads,
+  pinnedReads,
+} from '../../packages/postgres-provider/src/workflow-engine-reads.js';
+import { renderReleaseDiff } from '../../packages/customization/src/index.js';
 import { actWords } from '../../packages/customization/src/workflow-start-words.js';
 import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
@@ -27,6 +38,8 @@ import {
   type WorkflowSdk,
 } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { levyOver250 } from '../helpers/workflow-flow-levy.js';
+import { flowPage } from '../helpers/workflow-flow-pages.js';
 import {
   companyOf,
   entity,
@@ -530,4 +543,108 @@ test('the approver reads each act by its button and its record type', () => {
     '“Needs service” on “Zibbet”',
   );
   assert.equal(actWords(RAISE, release.authored), '“Raise levy” on “Outing”');
+});
+
+test('whoever approves reads on which pages nobody can answer yet, until they show it', async () => {
+  const { workflowId, trigger: started, grants: granted } = levyOver250();
+  const workflow = {
+    schemaVersion: 'v6',
+    workflowId,
+    trigger: started,
+    bodyDigest: 'a'.repeat(64),
+    grants: granted,
+  };
+  const saved = { kind: 'saveWorkflow', workflow };
+  const unshown = (more: readonly unknown[]) =>
+    unshownFlowTypes(flowRelease([saved, ...more]).authored, workflow);
+  assert.deepEqual(unshown([]), [entity('outing'), entity('zibbet')]);
+  const page = (type: string, buttons: Record<string, string>) =>
+    flowPage(saved, type, ['open'], buttons);
+  // The part alone, without a yes beside it, answers nothing.
+  assert.deepEqual(unshown(page('zibbet', {})), [
+    entity('outing'),
+    entity('zibbet'),
+  ]);
+  const yes = { sayYes: 'Do it' };
+  assert.deepEqual(unshown(page('zibbet', yes)), [entity('outing')]);
+  // A part of a page over it is read as a list of it is: pinned either way.
+  const shows = (await flowView(
+    flowRelease([saved, ...page('zibbet', yes)]).compiled,
+  )) as never;
+  assert.ok(pinnedReads(shows).sources.has(WORKFLOW_OPEN_SOURCE));
+  assert.match(
+    JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] } as never,
+        storage: [],
+        from: release.authored as never,
+        to: flowRelease([saved]).authored as never,
+      }),
+    ),
+    /Nobody can answer yet what it asks about a “Zibbet”: add the part “Proposed by a workflow”/u,
+  );
+});
+
+test('rows and figures of engines are read by the call for records, and nothing else opens', async () => {
+  const [source, late] = [
+    'northstar.steps:source.due',
+    'northstar.steps:figure.late_custom_quillon',
+  ];
+  const known = catalogueReads(engineCatalogue(release.authored));
+  const given = { operations: [], queries: [], reads: [late, source] };
+  const made = generateWorkflowSdk(
+    view,
+    given,
+    undefined,
+    undefined,
+    trigger as never,
+    known,
+  );
+  assert.match(
+    made.declarations,
+    /Due by a day\. \*\/ query\(id: "northstar\.steps:source\.due", input: Readonly<\{ .*of\?: Readonly<\{ recordTypeId: "northstar\.app:entity\.custom_quillon"; recordId: string \}>/u,
+  );
+  const ask = (id: string, input: unknown) =>
+    made.admitCall({ kind: 'query', id, input });
+  const recordId = event.recordId;
+  ask(source, {});
+  ask(source, { of: { recordTypeId: entity('quillon'), recordId } });
+  ask(late, { recordId });
+  for (const [id, input] of [
+    [source, { of: { recordTypeId: entity('outing'), recordId } }],
+    [source, { of: { recordTypeId: entity('quillon'), recordId: '1' } }],
+    [source, { legalEntityId: event.legalEntityId }],
+    [late, {}],
+    [late, { recordId, more: 1 }],
+    [query('outing_get'), { recordId }],
+  ] as const)
+    assert.throws(() => ask(id, input), id);
+  // The live design has them only once something in it reads them.
+  assert.throws(
+    () =>
+      generateWorkflowSdk(view, given, undefined, undefined, trigger as never),
+    /does not resolve/u,
+  );
+  const design = (reads: readonly string[]) =>
+    flowRelease([
+      {
+        kind: 'saveWorkflow',
+        workflow: {
+          schemaVersion: 'v6',
+          workflowId: 'late',
+          trigger,
+          bodyDigest: 'a'.repeat(64),
+          grants: { ...given, reads },
+        },
+      },
+    ]).compiled;
+  const pinned = pinnedReads(await flowView(design([source, late])));
+  assert.deepEqual([...pinned.sources.keys()], [source]);
+  assert.deepEqual([...pinned.figures.keys()], [late]);
+  // What a source tells depends on who looks: a workflow is nobody.
+  assert.throws(
+    () => design([WORKFLOW_RUNS_SOURCE]),
+    /depends on the person who looks|WORKFLOW/u,
+  );
+  assert.throws(() => design(['northstar.steps:source.nothing']));
 });

@@ -1,3 +1,4 @@
+import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
 import type { FiguresOfRecord } from '../../../packages/postgres-provider/src/engine-figure-read.js';
 import { pagePartAnswers, shownParts } from './page-part-answers.js';
 import {
@@ -11,7 +12,6 @@ import {
 } from '../../../packages/postgres-provider/src/engine-source-reads.js';
 // The engines this app is composed with register themselves.
 import './engine-answers/index.js';
-import type { WorkflowAnswers } from '../../../packages/postgres-provider/src/workflow-answers.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -334,7 +334,6 @@ import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-car
 import {
   cleanOldNumber,
   countsAsCredit,
-  isHeldMoney,
   isOpenItemIssue,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
@@ -379,7 +378,6 @@ import {
   linkedStepEngineRefusal,
   linkedStepRefusalMessage,
   linkedStepRefusalReason,
-  linkedStepRunLine,
   linkedStepSummary,
   stateLabelFromId,
   opensSentence,
@@ -488,7 +486,6 @@ import {
   readShownRecord,
   stepDraftPages,
   stepFiguresHtml,
-  stepUndoHtml,
   resolveFormFillTarget as resolveCompositionFillTarget,
 } from './surface-composition.js';
 import {
@@ -696,7 +693,6 @@ import type {
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import {
-  APPROVAL_READ_CHANGE_SENTENCE,
   APPROVAL_READ_UNDECLARED_SENTENCE,
   APPROVAL_AMOUNT_HIDDEN_SENTENCE,
   APPROVAL_AMOUNT_MISSING_SENTENCE,
@@ -832,9 +828,6 @@ import {
   type SurfaceRelationPickerState,
   formFieldLabels,
   renderStillToCome,
-  creditFreedPanel,
-  heldAbovePanel,
-  letGoPanel,
   voidDueHtml,
   voidQuestionHtml,
   voidSaidPanel,
@@ -955,11 +948,6 @@ import {
   type SurfaceOperationIntent,
 } from './surface-contract.js';
 import { NAVIGATION_ICONS, declaredIcon, svgIcon } from './navigation-icons.js';
-import {
-  WORKFLOW_APPROVALS_HREF,
-  type ApprovalPlan,
-  type WorkflowApprovalsData,
-} from './workflow-approvals.js';
 import type {
   StaffRefundChoice,
   StaffRefundResult,
@@ -1767,10 +1755,10 @@ export interface SurfaceRuntimeGateways {
   readonly recordMerges?: RecordMergePageGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons?: StepButtonGateway;
-  /** CODE-FLOW-1: what a company's own workflows propose and did. */
-  readonly workflowAnswers?: WorkflowAnswers;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord?: FiguresOfRecord;
+  /** The rows of an engine's list that are about one record. */
+  readonly rowsOfRecord?: SourceRowsOfRecord;
   readonly linkChanges?: LinkChangePageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
@@ -3704,18 +3692,10 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ?.ofJournal(view, waitingFor, data.records[0])
                 .catch(() => null)
             : undefined;
-        const reversalsWaiting =
-          !url.searchParams.has('print') &&
-          data.records[0].entityId.endsWith(':entity.legal_entity')
-            ? await gateways.journalReversals
-                ?.waiting(view, data.records[0].recordId)
-                .catch(() => undefined)
-            : undefined;
         if (company)
           data = {
             ...data,
             ...(journalReversal && { journalReversal }),
-            ...(reversalsWaiting?.total && { reversalsWaiting }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(
@@ -3746,7 +3726,6 @@ async function renderSurfaceRuntimeWithDataInContext(
                     company,
                     binding,
                     selection.selected,
-                    selection.surfaces,
                   )) +
                   (await documentSentPanel(
                     view,
@@ -3801,22 +3780,6 @@ async function renderSurfaceRuntimeWithDataInContext(
               company,
               gateways,
             ),
-            linkedStepRuns:
-              (await linkedStepRunsSection(
-                view,
-                selection.surfaces,
-                data.records[0].entityId,
-                data.records[0].recordId,
-                company,
-                gateways,
-              )) +
-              (await stepUndoSection(
-                view,
-                selection.surfaces,
-                data.records[0],
-                company,
-                gateways,
-              )),
           };
       }
       if (
@@ -6377,10 +6340,8 @@ async function submitDocumentSend(
   }
 }
 
-/**
- * MONEY-ASKS-1: what its void said on a voided document's page, and on the
- * page of a record the work that a void left as not to be billed.
- */
+/** MONEY-ASKS-1: what its void said on a voided document's page, with the way
+ * to bill it after all. */
 async function itemVoidPanels(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -6388,7 +6349,6 @@ async function itemVoidPanels(
   company: string,
   detail: CompiledSurfaceDataBinding,
   surface: CompiledSurfaceDefinition,
-  surfaces: readonly CompiledSurfaceDefinition[],
 ): Promise<string> {
   const read = gateways.itemVoids;
   const scope = detail.query.legalEntityScope?.operand.parameterId;
@@ -6417,24 +6377,7 @@ async function itemVoidPanels(
         })
       : '<section class="panel" aria-label="Void"><h2>Void</h2><p>Why this was voided cannot be shown now. Try again.</p></section>';
   }
-  if (own && isHeldMoney(own.item))
-    html += await read
-      .heldAbove(view, company, record)
-      .then(heldAbovePanel)
-      .catch(() => heldAbovePanel(undefined));
-  if (own?.item.credits)
-    html += await read
-      .freed(view, company, record.recordId)
-      .then(creditFreedPanel)
-      .catch(() => '');
-  const letGo = await read.letGo(view, company, record).catch(() => undefined);
-  return (
-    html +
-    letGoPanel(
-      letGo,
-      (one) => recordPageHref(view, surfaces, one, company) ?? null,
-    )
-  );
+  return html;
 }
 
 /** MONEY-ASKS-1: "Bill it again", reviewed and then confirmed, through the
@@ -15630,7 +15573,7 @@ function renderSelectedSurface(
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.
@@ -20818,70 +20761,6 @@ export function renderAppBeingUpdated(retry: string): SurfaceRuntimeResponse {
   });
 }
 
-export function renderWorkflowApprovals(
-  view: RuntimeViewContract.RequestRuntimeView,
-  { worklist, message, results }: WorkflowApprovalsData,
-): SurfaceRuntimeResponse {
-  assertRequestRuntimeView(view);
-  const plans = worklist.approvals.map(renderApprovalPlan).join('');
-  const waiting = (worklist.waitingStarts ?? [])
-    .map(
-      ({ instanceId, workflowId, disposition, notBefore }) =>
-        `<li>${escapeHtml(workflowId)} · <code>${escapeHtml(instanceId)}</code> · ${disposition === 'rate-limit-overflow' ? 'Queue full. A platform operator must release or dismiss this start.' : `Waiting for capacity. Eligible from ${escapeHtml(notBefore.toISOString())}.`}</li>`,
-    )
-    .join('');
-  const runs = worklist.suspended
-    .map(
-      ({ runId, workflowId, reason }) =>
-        `<li><label><input name="run-${escapeHtml(runId)}" type="checkbox"> ${escapeHtml(workflowId)} · <code>${escapeHtml(runId)}</code></label> <span>${escapeHtml(reason)}</span></li>`,
-    )
-    .join('');
-  const notice = message
-    ? `<section class="panel" role="status" ${messageAttributes(message)}>${messageBody(message, '', 'h2')}</section>`
-    : '';
-  const outcome = results
-    ? `<section class="panel" role="status"><h2>Run results</h2><ul>${results
-        .map(
-          ({ runId, outcome }) =>
-            `<li><code>${escapeHtml(runId)}</code> · ${escapeHtml(outcome)}</li>`,
-        )
-        .join('')}</ul></section>`
-    : '';
-  const content = `<h1>Approvals</h1><div data-workflow-approvals>${notice}${outcome}
-    <section class="panel"><h2>Pending plans</h2>
-      ${plans || workflowWorklistEmpty('WORKFLOW_APPROVALS_EMPTY')}
-    </section>
-    ${waiting ? `<section class="panel"><h2>Waiting workflow starts</h2><ul>${waiting}</ul></section>` : ''}
-    <section class="panel"><h2>Suspended runs</h2>
-      ${
-        runs
-          ? `<form action="${WORKFLOW_APPROVALS_HREF}" method="post">
-        <ul>${runs}</ul>
-        <button name="action" value="retry">Retry selected</button>
-        <button name="action" value="cancel">Cancel selected</button>
-      </form>`
-          : workflowWorklistEmpty('WORKFLOW_SUSPENDED_EMPTY')
-      }
-    </section></div>
-  `;
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  return {
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      content,
-      null,
-      false,
-      null,
-      'Approvals',
-    ),
-    statusCode: 200,
-  };
-}
-
 /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
 export async function renderMyResult(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -22479,7 +22358,7 @@ export function renderRecordApprovals(
     view.projections.operation.payload,
   );
   const messages: Record<string, string> = {
-    decided: `${surfaceMessage('WORKFLOW_APPROVAL_DECIDED').sentence}.`,
+    decided: 'Decision recorded.',
     stale:
       'The record changed after submission. Decline this request to clear it.',
     selfRefused: 'Another authorized person must decide this request.',
@@ -22840,72 +22719,6 @@ export async function renderStockNumberPage(
       STOCK_NUMBER_TITLE,
     ),
   };
-}
-
-/**
- * BATCH-250A fix (review M2-b, M2-c): a workflow step on a record the
- * operator may not read, or that could not be read. No owner is named: who
- * else may approve a workflow step is not known here.
- */
-export const WORKFLOW_READ_REQUIRED_SENTENCE =
-  'You may not read this record, so you cannot approve this step. You can decline it; another person who may read the record and approve workflow steps approves it.';
-export const WORKFLOW_READ_UNAVAILABLE_SENTENCE =
-  'This record could not be read just now, so this step cannot be approved. Try again in a moment, or decline it.';
-
-/** READ-RIGHT-1: nothing in the release reads a record of that type. */
-export const WORKFLOW_READ_UNDECLARED_SENTENCE =
-  'This application has nothing that reads a record of this type for a person, so nobody can approve this step. You can decline it.';
-const WORKFLOW_READ_REFUSALS = {
-  policy: [
-    'A step on a record you may not read',
-    'you may not read this record',
-    WORKFLOW_READ_REQUIRED_SENTENCE,
-  ],
-  undeclared: [
-    'A step on a record nobody can read here',
-    'nobody can read this record here',
-    WORKFLOW_READ_UNDECLARED_SENTENCE,
-  ],
-  unavailable: [
-    'A step on a record that could not be read just now',
-    'this record could not be read just now',
-    WORKFLOW_READ_UNAVAILABLE_SENTENCE,
-  ],
-} as const;
-
-function renderApprovalPlan(plan: ApprovalPlan): string {
-  const [title, hidden, refusal] =
-    WORKFLOW_READ_REFUSALS[plan.readRefused ?? 'policy'];
-  const identity = {
-    runId: plan.runId,
-    cursor: String(plan.cursor),
-    fence: plan.fence,
-    digest: plan.digest,
-  };
-  return `<article class="panel" data-workflow-approval>
-    <h3>${plan.valuesHidden ? title : escapeHtml(plan.summary || 'A step of a workflow')}</h3>
-    <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
-        <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
-    <h4>Exact inputs</h4>
-    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: ${hidden}.</p><p data-approval-read-required>${escapeHtml(refusal)}</p>${(plan.readRefused ?? 'policy') === 'policy' ? `<p data-approval-read-change>${escapeHtml(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>${plan.withheldFieldIds ? `<p data-approval-value-hidden>${escapeHtml(APPROVAL_VALUE_HIDDEN_SENTENCE)}</p>` : ''}`}
-    <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
-      ${Object.entries(identity)
-        .map(
-          ([key, value]) =>
-            `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
-        )
-        .join('')}
-      ${plan.valuesHidden || plan.withheldFieldIds ? '' : '<button name="action" value="approve">Approve</button>'}
-      <button name="action" value="decline">Decline</button>
-    </form>
-  </article>`;
-}
-
-function workflowWorklistEmpty(
-  code: 'WORKFLOW_APPROVALS_EMPTY' | 'WORKFLOW_SUSPENDED_EMPTY',
-): string {
-  const ref = { code };
-  return `<div ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</div>`;
 }
 
 /**
@@ -24451,12 +24264,6 @@ function statedTimeForm(
   return `<form method="post" action="${escapeHtml(pathname + search)}">${kept}${statedTimeFields(when)}</form>`;
 }
 
-/** B's block: a titled list, or nothing when no run names this record. */
-export function renderLinkedStepRuns(lines: readonly string[]): string {
-  if (lines.length === 0) return '';
-  return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
-}
-
 const LEFT_UNDONE: Readonly<Record<string, 'bill' | 'take' | undefined>> = {
   billLines: 'bill',
   makeSlip: 'take',
@@ -24513,7 +24320,7 @@ async function actionsWithout(
 }
 
 /** The number of an issued record, through the reader's own right, or null. */
-async function issuedNumber(
+export async function issuedNumber(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
   entityId: string,
@@ -24549,223 +24356,6 @@ async function issuedNumber(
     return typeof number === 'string' && number ? number : null;
   }
   return null;
-}
-
-/** STEPS-2: how to undo what this record's own presses posted. A read that
- * fails shows nothing: it is advice, not a figure. */
-async function stepUndoSection(
-  view: RuntimeViewContract.RequestRuntimeView,
-  surfaces: readonly CompiledSurfaceDefinition[],
-  record: SemanticRecordDto,
-  company: string,
-  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'operationGateway'>,
-): Promise<string> {
-  const postings = await gateways.operationGateway
-    .readStepPostings(view, record.entityId, record.recordId)
-    .catch(() => []);
-  if (!postings.length) return '';
-  const catalog = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  const named = [];
-  for (const { operationId, posted } of postings) {
-    const records = [];
-    for (const { kind, entityId, recordId } of posted)
-      records.push({
-        kind,
-        type: recordTypeLabel(view, entityId),
-        // An invoice is known by its number; a drafted one often has no name.
-        name:
-          (kind === 'issued'
-            ? await issuedNumber(view, gateways, entityId, recordId, company)
-            : null) ??
-          (await recordDisplayName(
-            view,
-            surfaces,
-            gateways,
-            entityId,
-            recordId,
-            company,
-          )),
-      });
-    named.push({
-      action:
-        catalog.find((op) => op.operationId === operationId)?.label ??
-        'This action',
-      takenBackBy: catalog.find(
-        ({ effect, lifecycle }) =>
-          lifecycle === 'active' &&
-          effect.kind === 'transitionStateEffect' &&
-          effect.linkedSteps?.some(
-            (step) =>
-              step.acts === 'takeBack' && step.operationId === operationId,
-          ),
-      )?.label,
-      posted: records,
-    });
-  }
-  return stepUndoHtml(named);
-}
-
-/**
- * LINKED-STEP S1 (note §7, owner ruling "recorded and shown on both
- * records"): the generic block a record shows when some move's linked step
- * lands on its type -- which record's move handed over, who, and when. Each
- * linkable operation's runs are read through `linked_step_runs_for`, which
- * the definer authorises by this record's own read; a refused read shows
- * nothing. Any record type, any linked step: no rental wiring.
- */
-export async function linkedStepRunsSection(
-  view: RuntimeViewContract.RequestRuntimeView,
-  surfaces: readonly CompiledSurfaceDefinition[],
-  entityId: string,
-  recordId: string,
-  company: string,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'queryGateway' | 'operationGateway' | 'pressTold'
-  >,
-): Promise<string> {
-  const catalog = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
-  // Read only where a run is told: most pages have none (SPEED-1 page budget).
-  let read: Promise<string | null> | undefined;
-  const zoneOf = () =>
-    (read ??= Promise.resolve(
-      gateways.pressTold?.zoneOf(view, company) ?? null,
-    ));
-  const undone = await takenBackSection(
-    view,
-    catalog,
-    entityId,
-    recordId,
-    gateways,
-    zoneOf,
-  );
-  const steps = new Map<string, string>();
-  for (const op of catalog)
-    if (
-      op.effect.kind === 'transitionStateEffect' &&
-      'linkedSteps' in op.effect
-    )
-      for (const step of (op.effect.linkedSteps ?? []) as readonly {
-        operationId: string;
-        targetEntityId: string;
-        operationKind?: 'move' | 'action';
-      }[])
-        // LINKED-STEP-MOVE: a move step's run is B's own move in B's
-        // history (its child invocation), not a line here.
-        if (
-          step.targetEntityId === entityId &&
-          step.operationKind === undefined
-        )
-          steps.set(step.operationId, step.targetEntityId);
-  if (steps.size === 0) return undone;
-  const typeLabel = (id: string) => {
-    const surface = surfaces.find((candidate) => {
-      try {
-        return (
-          readCompiledSurfaceDataBinding(view, candidate).query
-            .sourceEntityId === id
-        );
-      } catch {
-        return false;
-      }
-    });
-    return surface ? entityLabel(surface) : 'Record';
-  };
-  const lines: string[] = [];
-  for (const operationId of steps.keys()) {
-    let runs: Awaited<
-      ReturnType<
-        SurfaceRuntimeGateways['operationGateway']['readLinkedStepRuns']
-      >
-    >;
-    try {
-      runs = await gateways.operationGateway.readLinkedStepRuns(
-        view,
-        operationId,
-        recordId,
-      );
-    } catch {
-      continue;
-    }
-    for (const run of runs) {
-      const move = catalog.find((op) => op.operationId === run.aOperation);
-      const source =
-        move && move.effect.kind === 'transitionStateEffect'
-          ? move.effect.entity.targetId
-          : null;
-      const name = source
-        ? await recordDisplayName(
-            view,
-            surfaces,
-            gateways,
-            source,
-            run.aRecord,
-            company,
-          )
-        : null;
-      const type = source ? typeLabel(source) : 'Record';
-      lines.push(
-        linkedStepRunLine(
-          run,
-          name ? `${type} ${name}` : `a ${type.toLowerCase()} you cannot see`,
-          move && 'label' in move && typeof move.label === 'string'
-            ? move.label
-            : 'moved',
-          await zoneOf(),
-        ),
-      );
-    }
-  }
-  return renderLinkedStepRuns(lines) + undone;
-}
-
-/**
- * HIRE-CORRECT-1: the record whose own move handed something over or returned
- * it says so when that was taken back afterwards: its stage does not go back
- * by itself. Read under the linked record's own read; a refused read says
- * nothing.
- */
-async function takenBackSection(
-  view: RuntimeViewContract.RequestRuntimeView,
-  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
-  entityId: string,
-  recordId: string,
-  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
-  zoneOf: () => Promise<string | null>,
-): Promise<string> {
-  const steps = catalog.flatMap((op) =>
-    op.effect.kind === 'transitionStateEffect' &&
-    op.effect.entity.targetId === entityId
-      ? (op.effect.linkedSteps ?? []).filter(
-          (step) => step.operationKind === undefined && step.relationId,
-        )
-      : [],
-  );
-  try {
-    const undone: string[] = [];
-    for (const { operationId, relationId } of new Map(
-      steps.map((step) => [`${step.operationId} ${step.relationId!}`, step]),
-    ).values())
-      for (const run of await gateways.operationGateway.readLinkedStepRuns(
-        view as never,
-        operationId,
-        recordId,
-        relationId!,
-      ))
-        if (run.takenBackAt)
-          undone.push(
-            `The ${run.outcome === 'returned' ? 'return' : 'hand-over'} this recorded was taken back at ${companyMomentWords(run.takenBackAt, await zoneOf())}: it never happened. The stage of this record did not go back with it; move it yourself where that no longer fits.`,
-          );
-    return undone.length
-      ? `<section class="panel" data-linked-step-taken-back>${undone.map((line) => `<p role="note">${escapeHtml(line)}</p>`).join('')}</section>`
-      : '';
-  } catch {
-    return '';
-  }
 }
 
 async function bookingSetActions(

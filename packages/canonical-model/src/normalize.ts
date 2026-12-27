@@ -490,6 +490,9 @@ function normalizeParsed(
               ...(workflow.grants.proposes && {
                 proposes: sortedStrings(workflow.grants.proposes),
               }),
+              ...(workflow.grants.reads && {
+                reads: sortedStrings(workflow.grants.reads),
+              }),
             },
           }))
           .sort((left, right) =>

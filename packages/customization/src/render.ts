@@ -300,6 +300,7 @@ import { sharedNamesOpens } from './shared-name-words.js';
 import { ROLE_CHOICE_LABELS, roleChoicesOpen } from './role-choice-words.js';
 import { roleReadLines } from './role-read-words.js';
 import { actWords, workflowStartWords } from './workflow-start-words.js';
+import { unshownFlowTypes } from '../../canonical-model/src/workflow-sources.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -1953,6 +1954,17 @@ export function renderReleaseDiff(input: {
       ...(workflow.grants.queries.length
         ? [`Reads: ${workflow.grants.queries.join(', ')}.`]
         : []),
+      ...(workflow.grants.reads?.length
+        ? [
+            `Reads what the system works out: ${(({ sources, figures }) =>
+              workflow.grants.reads
+                .map(
+                  (id) => sources.get(id) ?? figures.get(id) ?? { label: id },
+                )
+                .map(({ label }) => `“${label}”`)
+                .join(', '))(engineCatalogue(to))}.`,
+          ]
+        : []),
       ...(workflow.grants.proposes?.length
         ? [
             `It may propose: ${workflow.grants.proposes
@@ -1962,6 +1974,13 @@ export function renderReleaseDiff(input: {
               )}. It does none of these itself: each waits until a person who may do it reads it and says yes.`,
           ]
         : []),
+      ...unshownFlowTypes(to, workflow).map((typeId) => {
+        const label = String(
+          to.entities.find(({ entityId }) => entityId === typeId)?.label ??
+            typeId,
+        );
+        return `Nobody can answer yet what it asks about a “${label}”: add the part “Proposed by a workflow” and the buttons “Say yes” and “Say no” to its page in Customize.`;
+      }),
     ];
     lines.push(summary.join(' '));
   }

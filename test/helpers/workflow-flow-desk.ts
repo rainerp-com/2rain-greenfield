@@ -230,6 +230,15 @@ export async function flowDesk(
           await gateway.loadView({ tenantId, environmentId, principalId }),
         );
     },
+    /** As who approves releases, through the same views as anybody. */
+    async approver<T>(
+      act: (answers: WorkflowAnswers, view: RequestRuntimeView) => Promise<T>,
+    ): Promise<T> {
+      return act(
+        runtime.workflowAnswers,
+        await gateway.loadView(await approver()),
+      );
+    },
     /** One yes-or-no question of the database, as who approves releases. */
     async asApprover(
       ask: (
@@ -287,7 +296,7 @@ export async function flowDesk(
       now = new Date(now.getTime() + milliseconds);
     },
     /** The runs a record started, with what each call gave. */
-    async runs(recordId: string) {
+    async runs(recordId: string, workflowId?: string) {
       const { rows } = await pool.query<{
         run_id: string;
         status: string;
@@ -299,11 +308,11 @@ export async function flowDesk(
                 FROM platform.workflow_journal q JOIN platform.workflow_journal a USING (tenant_id,environment_id,run_id,cursor)
                WHERE q.run_id=r.run_id AND q.kind='REQUEST' AND a.kind='RESULT'),'[]'::jsonb) AS journal
            FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
-          WHERE r.tenant_id=$1 AND (SELECT s.trigger_record_id FROM platform.record_creation_occurrences o,
+          WHERE r.tenant_id=$1 AND ($3::text IS NULL OR r.workflow_id=$3) AND (SELECT s.trigger_record_id FROM platform.record_creation_occurrences o,
                   LATERAL (SELECT o.record_id AS trigger_record_id) s
                  WHERE o.occurrence_id=i.creation_occurrence_id)=$2::uuid
           ORDER BY r.created_at`,
-        [tenantId, recordId],
+        [tenantId, recordId, workflowId ?? null],
       );
       return rows;
     },

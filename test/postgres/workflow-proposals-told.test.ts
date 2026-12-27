@@ -11,7 +11,10 @@ import {
 } from '../helpers/postgres.js';
 import { flowDesk } from '../helpers/workflow-flow-desk.js';
 import { levyOver250 } from '../helpers/workflow-flow-levy.js';
-import { toldScenarios } from '../helpers/workflow-flow-walls.js';
+import {
+  probeAfterYes,
+  toldScenarios,
+} from '../helpers/workflow-flow-walls.js';
 
 test(
   'who is told what a workflow proposes and did, and no more',
@@ -24,9 +27,12 @@ test(
           'outing',
           'zibbet',
           'levy',
+          'quillon',
+          'probe',
         ]);
         try {
           await desk.automate(levyOver250());
+          await desk.automate(probeAfterYes());
           await toldScenarios(t, desk);
         } finally {
           await desk.close();

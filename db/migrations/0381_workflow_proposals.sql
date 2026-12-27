@@ -430,13 +430,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       ORDER BY v.policy_version DESC LIMIT 1),false)
 $$;
 
+-- The type of the record that started a run: kept with the run, or, of a posted receipt (0036), on its change document.
+CREATE FUNCTION north_star_internal.workflow_started_type(i platform.workflow_instances) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(i.record_type,(SELECT c.record_type FROM platform.trust_domain_events v JOIN platform.trust_business_change_documents c
+      ON (c.tenant_id,c.environment_id,c.change_document_id)=(v.tenant_id,v.environment_id,v.change_document_id)
+    WHERE (v.tenant_id,v.environment_id,v.domain_event_id,v.outbox_id)=(i.tenant_id,i.environment_id,i.event_id,i.outbox_id)))
+$$;
+
 -- The runs of a company's workflows, newest first, each with its steps. A read is named by its
 -- query alone: no value and no count of what it gave ever leaves here. The application decides who is told what.
 CREATE FUNCTION platform.workflow_run_rows(only_company uuid, only_record uuid, only_run uuid, most integer)
 RETURNS TABLE (run_id uuid, workflow_id text, company_id uuid, status text, reason text, began_at timestamptz,
   record_type text, record_id uuid, waits_until timestamptz, waits_day date, steps jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT r.run_id,r.workflow_id,i.legal_entity_id,r.status,r.reason,r.created_at,o.record_type,o.record_id,w.due_at,w.due_day,
+  SELECT r.run_id,r.workflow_id,i.legal_entity_id,r.status,r.reason,r.created_at,north_star_internal.workflow_started_type(i),i.trigger_record_id,w.due_at,w.due_day,
       (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('cursor',q.cursor,'at',q.recorded_at,'kind',call.body->>'kind',
           'id',coalesce(call.body->>'id',call.body->>'act',call.body->>'operationId'),
           'says',coalesce(call.body->>'says',call.body->>'summary'),'milliseconds',call.body->'milliseconds',
@@ -461,14 +469,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
        WHERE (q.tenant_id,q.environment_id,q.run_id,q.kind)=(r.tenant_id,r.environment_id,r.run_id,'REQUEST'))
     FROM platform.workflow_runs r
     JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
-    JOIN platform.record_creation_occurrences o ON (o.tenant_id,o.environment_id,o.occurrence_id)
-      =(r.tenant_id,r.environment_id,i.creation_occurrence_id)
     LEFT JOIN LATERAL (SELECT x.due_at,x.due_day FROM platform.workflow_waits x WHERE (x.tenant_id,x.environment_id,x.run_id)
       =(r.tenant_id,r.environment_id,r.run_id) AND NOT x.ended ORDER BY x.cursor DESC LIMIT 1) w ON r.status IN ('WAITING','SUSPENDED')
    WHERE (r.tenant_id,r.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
      AND NOT north_star_internal.is_not_a_person(r.tenant_id,r.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid)
      AND (only_company IS NULL OR i.legal_entity_id=only_company) AND (only_run IS NULL OR r.run_id=only_run)
-     AND (only_record IS NULL OR o.record_id=only_record OR EXISTS (SELECT FROM platform.workflow_proposals p
+     AND (only_record IS NULL OR i.trigger_record_id=only_record OR EXISTS (SELECT FROM platform.workflow_proposals p
        WHERE (p.tenant_id,p.environment_id,p.run_id,p.record_id)=(r.tenant_id,r.environment_id,r.run_id,only_record)))
    ORDER BY r.created_at DESC,r.run_id LIMIT least(most,501)
 $$;
@@ -487,7 +493,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
      WHERE only_run IS NOT NULL AND (x.tenant_id,x.environment_id,x.run_id)
          =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),only_run)
        AND x.status IN ('APPROVED','DECLINED') AND x.decided_by=nullif(current_setting('north_star.principal_id',true),'')::uuid)
-  SELECT f.run_id,f.cursor,f.fence,f.plan_digest,r.workflow_id,i.legal_entity_id,plan.body#>>'{request,operationId}',o.record_type,o.record_id,
+  SELECT f.run_id,f.cursor,f.fence,f.plan_digest,r.workflow_id,i.legal_entity_id,plan.body#>>'{request,operationId}',
+      north_star_internal.workflow_started_type(i),i.trigger_record_id,
       plan.body#>'{request,input}',plan.body#>>'{request,summary}',f.stands,q.recorded_at,
       (SELECT coalesce(jsonb_agg(jsonb_build_object('call',call.body) ORDER BY j.cursor),'[]'::jsonb) FROM platform.workflow_journal j
         CROSS JOIN LATERAL (SELECT convert_from(j.canonical_bytes,'UTF8')::jsonb AS body) call
@@ -497,9 +504,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     JOIN platform.workflow_runs r ON (r.tenant_id,r.environment_id,r.run_id)
       =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),f.run_id)
     JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
-    JOIN platform.record_creation_occurrences o ON (o.tenant_id,o.environment_id,o.occurrence_id)=(r.tenant_id,r.environment_id,i.creation_occurrence_id)
     JOIN platform.workflow_journal q ON (q.tenant_id,q.environment_id,q.run_id,q.cursor,q.kind)=(r.tenant_id,r.environment_id,r.run_id,f.cursor,'REQUEST')
-   WHERE (only_company IS NULL OR i.legal_entity_id=only_company) AND (only_record IS NULL OR o.record_id=only_record)
+   WHERE (only_company IS NULL OR i.legal_entity_id=only_company) AND (only_record IS NULL OR i.trigger_record_id=only_record)
      AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')
    ORDER BY q.recorded_at,f.run_id,f.cursor,f.fence DESC
 $$;
@@ -508,13 +514,12 @@ $$;
 CREATE FUNCTION platform.workflow_waiting_rows(only_company uuid, only_record uuid)
 RETURNS TABLE (instance_id uuid, workflow_id text, company_id uuid, record_type text, record_id uuid, dropped boolean, not_before timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT s.instance_id,s.workflow_id,i.legal_entity_id,o.record_type,o.record_id,s.disposition='rate-limit-overflow',s.not_before
+  SELECT s.instance_id,s.workflow_id,i.legal_entity_id,north_star_internal.workflow_started_type(i),i.trigger_record_id,s.disposition='rate-limit-overflow',s.not_before
     FROM platform.workflow_deferred_starts s JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
-    JOIN platform.record_creation_occurrences o ON (o.tenant_id,o.environment_id,o.occurrence_id)=(s.tenant_id,s.environment_id,i.creation_occurrence_id)
    WHERE platform.workflow_may_stop() AND (s.tenant_id,s.environment_id)
        =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
      AND s.disposition IN ('deferred','rate-limit-overflow')
-     AND (only_company IS NULL OR i.legal_entity_id=only_company) AND (only_record IS NULL OR o.record_id=only_record)
+     AND (only_company IS NULL OR i.legal_entity_id=only_company) AND (only_record IS NULL OR i.trigger_record_id=only_record)
    ORDER BY s.disposition DESC,s.not_before,s.instance_id LIMIT 100
 $$;
 
@@ -541,7 +546,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 REVOKE ALL ON FUNCTION north_star_internal.workflow_record_now(uuid,uuid,uuid,text,uuid),north_star_internal.workflow_seen_now(uuid,uuid,uuid,jsonb),
   north_star_internal.workflow_run_stands(platform.workflow_runs),north_star_internal.workflow_run_proposals(),
   north_star_internal.workflow_answerable(uuid,text),north_star_internal.workflow_proposal_done(),north_star_internal.workflow_proposal_kept(),
-  north_star_internal.workflow_limit_flow(),platform.workflow_open_proposal(uuid,integer,uuid,text,jsonb),
+  north_star_internal.workflow_limit_flow(),north_star_internal.workflow_started_type(platform.workflow_instances),platform.workflow_open_proposal(uuid,integer,uuid,text,jsonb),
   platform.workflow_withdraw_proposal(uuid,integer),platform.workflow_take_proposal(uuid,text),platform.workflow_decline_proposal(uuid,text,text),
   platform.workflow_begin_wait(uuid,integer,timestamptz,timestamptz,date,jsonb),platform.workflow_wait_day(uuid,timestamptz),
   platform.workflow_end_wait(uuid,integer),platform.workflow_wake_waits(timestamptz,integer),platform.workflow_stop_run(uuid),

@@ -1508,7 +1508,7 @@ export function workflowPromptSection(
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
 ): string {
   return [
-    'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?}}, a TypeScript body and fixtures. The trigger is one of these members:',
+    'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?,reads?}}, a TypeScript body and fixtures. grants.reads names the rows and figures of engines the body reads with sdk.query (those whose query call below answers with columns). The trigger is one of these members:',
     ...workflowTriggerDrafterLines(
       recordTypes,
       transitions,

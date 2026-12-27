@@ -264,6 +264,8 @@ import {
   workflowDraftOperationIds,
   workflowDraftProposedIds,
 } from './workflow-sdk.js';
+import { catalogueReads } from './workflow-engine-reads.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
 import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
@@ -2716,6 +2718,15 @@ export class PostgresCustomizationService {
     const { targets: listed, definition } =
       await this.#targetsAndDefinition(actor);
     const targets = scope ? scope.targets(listed) : listed;
+    // CODE-FLOW-1: rows and figures of engines a body may read.
+    const catalogue = engineCatalogue(definition);
+    const engineReads = catalogueReads(catalogue);
+    const reads = [
+      ...[...catalogue.sources.values()].flatMap((one) =>
+        one.judged ? [] : [one.sourceId],
+      ),
+      ...catalogue.figures.keys(),
+    ].slice(0, 32);
     const refund = await this.#guidedRefund(actor, guided, definition);
     // The draft, its compile and its verification are one loop: a draft the
     // compiler or the workflow verifier refuses goes back to the model with
@@ -2751,6 +2762,7 @@ export class PostgresCustomizationService {
             bundle,
             undefined,
             workflow.trigger,
+            engineReads,
           );
           digest = await withTrustedRequestTransaction(
             this.connection.runtimePool,
@@ -2856,11 +2868,19 @@ export class PostgresCustomizationService {
         ...targets,
         ...(operations.length && !scope
           ? {
-              workflowSdk: generateWorkflowSdk(view, {
-                queries,
-                operations,
-                proposes,
-              }).declarations,
+              workflowSdk: generateWorkflowSdk(
+                view,
+                {
+                  queries,
+                  operations,
+                  proposes,
+                  ...(reads.length && { reads }),
+                },
+                undefined,
+                undefined,
+                undefined,
+                engineReads,
+              ).declarations,
               // The same create-operation rule the compiler admits by.
               workflowRecordTypeIds: parsePinnedOperationCatalog(
                 view.projections.operation.payload,
@@ -4453,6 +4473,11 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_DRAFT_STALE',
         'The release changed. Review this workflow again.',
       );
+    const definition = parseNormalizedApplicationPackageJson(
+      base.normalizedDefinitionBytes,
+    );
+    // The release pins only what is read already; this one's may be new.
+    const catalogue = engineCatalogue(definition);
     const bundle = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
@@ -4464,12 +4489,10 @@ export class PostgresCustomizationService {
       bundle,
       undefined,
       workflow.trigger,
+      catalogueReads(catalogue),
     );
     if (verified.executable !== bundle.executable)
       throw new Error('Workflow executable does not match the pinned bundle');
-    const definition = parseNormalizedApplicationPackageJson(
-      base.normalizedDefinitionBytes,
-    );
     const labels = new Map<string, string>(
       definition.fields.map((f) => [f.fieldId, f.label]),
     );
@@ -4479,6 +4502,11 @@ export class PostgresCustomizationService {
       if (operation.label) labels.set(operation.operationId, operation.label);
     for (const { entityId, label } of definition.entities)
       labels.set(entityId, label);
+    for (const id of workflow.grants.reads ?? [])
+      labels.set(
+        id,
+        (catalogue.sources.get(id) ?? catalogue.figures.get(id))?.label ?? id,
+      );
     for (const query of definition.queries) {
       const entity = definition.entities.find(
         (e) => e.entityId === query.sourceEntity.targetId,

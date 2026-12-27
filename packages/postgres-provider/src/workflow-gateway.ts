@@ -57,6 +57,7 @@ import {
   type WorkflowGateway,
   type WorkflowRunPin,
 } from './workflow-execution.js';
+import { readEngine } from './workflow-engine-reads.js';
 import type { WorkflowCall } from './workflow-sdk.js';
 
 /** The worker gets only the same Semantic gateways a request would use. */
@@ -124,7 +125,9 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     idempotencyKey: string,
   ): Promise<ImmutableJsonValue> {
     const declared =
-      call.kind === 'query' ? run.grants.queries : run.grants.operations;
+      call.kind === 'query'
+        ? [...run.grants.queries, ...(run.grants.reads ?? [])]
+        : run.grants.operations;
     if (!declared.includes(call.id))
       throw new WorkflowEffectRefusal('definition-grant-refused');
     const scope = {
@@ -273,6 +276,22 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     if (this.queryPolicyNarrowing !== undefined)
       interpreter.observeQueryPolicyNarrowing(this.queryPolicyNarrowing);
     try {
+      if (call.kind === 'query' && run.grants.reads?.includes(call.id)) {
+        const read = await readEngine(
+          {
+            pool: this.pool,
+            queryGateway: new SemanticQueryGateway(intersection, interpreter),
+            policy: intersection,
+          },
+          actor,
+          run.legal_entity_id,
+          call.id,
+          call.input as Readonly<Record<string, ImmutableJsonValue>>,
+        );
+        if (read === 'withheld')
+          throw new WorkflowEffectRefusal('current-policy-refused');
+        return read;
+      }
       if (call.kind === 'query') {
         const definition = registeredSemanticQueryFromPinnedView(
           actor,

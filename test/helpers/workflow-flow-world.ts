@@ -105,6 +105,13 @@ export function flowDesign(): CustomizationPatch[] {
       ['Welded', 'Probed', 'Pass'],
       ['Welded', 'Cut', 'Send back'],
     ]),
+    // A quillon is promised for a day; until it is welded it can be late.
+    {
+      kind: 'declareStepDeadline',
+      entity: entity('quillon'),
+      state: state('quillon_cut'),
+      dayField: field('quillon_promised'),
+    },
     type('Probe', [number('Reading')]),
     link('probe', 'Quillon', 'quillon'),
   ] as unknown as CustomizationPatch[];

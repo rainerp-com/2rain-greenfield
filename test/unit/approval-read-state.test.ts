@@ -2,9 +2,9 @@
  * BATCH-250A fix (review M2-a, M2-b, M2-c, M2-d; rulings): only a policy
  * denial of the record's read is "may not read"; any other read failure
  * refuses Approve with its own sentence and never names the owner; the owner
- * is named only where the owner can approve this request; the workflow
- * approval page hides the summary and inputs and refuses Approve, before the
- * worker is asked, where the read gateway refuses.
+ * is named only where the owner can approve this request; a waiting
+ * workflow step hides its summary and inputs and refuses the yes, before the
+ * database is asked, where the read gateway refuses.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,10 +15,10 @@ import {
 import { readStateOf } from '../../packages/runtime/src/record-read-state.js';
 import { SemanticQueryPolicyDeniedError } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
-  loadWorkflowApprovals,
-  type ApprovalPlan,
-  type WorkflowApprovalsService,
-} from '../../apps/web/src/workflow-approvals.js';
+  createAsked,
+  type AskedHost,
+  type AskedRow,
+} from '../../packages/postgres-provider/src/workflow-asked.js';
 
 const GET = 'northstar.app:query.custom_pay_note_get';
 const TYPE = 'northstar.app:entity.custom_pay_note';
@@ -128,118 +128,132 @@ test('review M2-a, M2-c: the sentence names the owner only where the owner can a
   );
 });
 
-test('review M2-b, M2-d: the workflow approval page hides the summary and inputs and refuses Approve where the read gateway refuses', async () => {
-  const plan: ApprovalPlan = {
-    runId: '00000000-0000-4000-8000-000000000001',
-    cursor: 0,
-    fence: '7',
-    digest: 'a'.repeat(64),
-    companyId: null,
-    operationId: 'northstar.app:operation.custom_pay_note_update',
-    summary: 'Raise Ben to 42/h',
-    input: { recordId: 'rec-1', patch: { rate: '42' } },
-  };
-  let decided = 0;
-  const service: WorkflowApprovalsService = {
-    worklist: async () => ({ approvals: [plan], suspended: [] }),
-    decide: async () => {
-      decided += 1;
-      return true;
+/** One waiting step, and how a person may read it (`written`, `asRead`). */
+const waiting: AskedRow = {
+  run_id: '00000000-0000-4000-8000-000000000001',
+  cursor: 0,
+  fence: '7',
+  digest: 'a'.repeat(64),
+  workflow_id: 'raise-pay',
+  company_id: '00000000-0000-4000-8000-000000000002',
+  act: 'northstar.app:operation.custom_pay_note_update',
+  record_type: TYPE,
+  record_id: '00000000-0000-4000-8000-000000000003',
+  input: {
+    recordId: 'rec-1',
+    patch: {
+      'northstar.app:field.custom_pay_note_rate': '42',
+      'northstar.app:field.custom_pay_note_note': 'New',
     },
-    remedy: async () => null,
-  };
-  const submission = {
-    action: 'approve',
-    runId: plan.runId,
-    cursor: '0',
-    fence: plan.fence,
-    digest: plan.digest,
-  };
-  for (const state of ['policy', 'unavailable'] as const) {
-    const page = await loadWorkflowApprovals(
-      {} as never,
-      service,
-      submission,
-      async () => state,
+  },
+  says: 'Raise Ben to 42/h',
+  status: 'open',
+  asked_at: new Date('2026-12-01T10:00:00Z'),
+  reads: [],
+};
+const KEY = `${waiting.run_id}.0`;
+const askedAs = (decided: string[], reads: Partial<AskedHost<null>>) =>
+  createAsked<null>({
+    rows: () => Promise.resolve([waiting]),
+    decide: (_view, _row, decision) => {
+      decided.push(decision);
+      return Promise.resolve(true);
+    },
+    writes: () => TYPE,
+    mayRead: () => Promise.resolve(true),
+    readStep: (_view, { input }) => Promise.resolve({ input }),
+    written: () => Promise.resolve('read'),
+    mayReadRests: () => Promise.resolve(true),
+    ...reads,
+  });
+
+test('review M2-b, M2-d: a waiting workflow step hides its summary and inputs and refuses the yes where the read gateway refuses', async () => {
+  const decided: string[] = [];
+  for (const state of ['policy', 'unavailable', 'undeclared'] as const) {
+    const asked = askedAs(decided, { written: () => Promise.resolve(state) });
+    const said = await asked.decide(null, KEY, 'APPROVED', waiting.digest);
+    assert.deepEqual(
+      decided,
+      [],
+      `Approve reached the worker on a ${state} read`,
     );
-    assert.equal(decided, 0, `Approve reached the worker on a ${state} read`);
-    assert.equal(page.message?.code, 'WORKFLOW_APPROVAL_REFUSED');
-    const shown = page.worklist.approvals[0]!;
-    assert.equal(shown.summary, '', 'the step summary was shown');
-    assert.equal(shown.input, null, 'the step inputs were shown');
-    assert.equal(shown.readRefused, state);
+    assert.equal(said?.status, 'withheld');
+    assert.equal(
+      (await asked.open(null, {}))[0]?.says,
+      null,
+      'the step summary was shown',
+    );
+    const read = await asked.read(null, KEY);
+    assert.equal(read?.status, 'withheld');
+    assert.doesNotMatch(
+      JSON.stringify(read),
+      /42/u,
+      'the step inputs were shown',
+    );
   }
-  const readable = await loadWorkflowApprovals(
-    {} as never,
-    service,
-    submission,
-    async () => 'read',
+  const readable = askedAs(decided, {});
+  assert.equal((await readable.open(null, {}))[0]!.says, waiting.says);
+  // What was read is what is agreed to: no other digest, and none left out.
+  for (const digest of ['b'.repeat(64), undefined])
+    assert.equal(
+      (await readable.decide(null, KEY, 'APPROVED', digest))?.status,
+      'changed',
+    );
+  assert.deepEqual(decided, []);
+  await readable.decide(null, KEY, 'APPROVED', waiting.digest);
+  assert.deepEqual(decided, ['APPROVED']);
+  // A no is never refused for want of the read.
+  await askedAs(decided, { written: () => Promise.resolve('policy') }).decide(
+    null,
+    KEY,
+    'DECLINED',
   );
-  assert.equal(decided, 1);
-  assert.equal(readable.worklist.approvals[0]!.summary, plan.summary);
-  // Decline is never refused for want of the read.
-  await loadWorkflowApprovals(
-    {} as never,
-    service,
-    { ...submission, action: 'decline' },
-    async () => 'policy',
-  );
-  assert.equal(decided, 2);
+  assert.deepEqual(decided, ['APPROVED', 'DECLINED']);
 });
 
-test('READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor Approve; somebody else’s is not there', async () => {
-  const plan: ApprovalPlan = {
-    runId: '00000000-0000-4000-8000-000000000001',
-    cursor: 0,
-    fence: '7',
-    digest: 'a'.repeat(64),
-    companyId: null,
-    operationId: 'northstar.app:operation.custom_pay_note_update',
-    summary: 'Raise Ben to 42/h',
-    input: { recordId: 'rec-1', patch: { rate: '42', note: 'New' } },
-  };
+test('READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor a yes; somebody else’s is not there', async () => {
   const decided: string[] = [];
-  const service: WorkflowApprovalsService = {
-    worklist: async () => ({ approvals: [plan], suspended: [] }),
-    decide: async (_actor, _selection, decision) => {
-      decided.push(decision);
-      return true;
-    },
-    remedy: async () => null,
-  };
-  const press = (
-    action: string,
-    asRead: (one: ApprovalPlan) => Promise<ApprovalPlan | null>,
-  ) =>
-    loadWorkflowApprovals(
-      {} as never,
-      service,
-      {
-        action,
-        runId: plan.runId,
-        cursor: '0',
-        fence: plan.fence,
-        digest: plan.digest,
-      },
-      async () => 'read',
-      asRead,
-    );
-  const unseen = async (one: ApprovalPlan) => ({
-    ...one,
-    summary: '',
-    input: { recordId: 'rec-1', patch: { note: 'New' } },
-    withheldFieldIds: ['rate'],
+  const unseen = askedAs(decided, {
+    readStep: () =>
+      Promise.resolve({
+        input: { recordId: 'rec-1', patch: { note: 'New' } },
+        withheldFieldIds: ['rate'],
+      }),
   });
-  const page = await press('approve', unseen);
+  await unseen.decide(null, KEY, 'APPROVED', waiting.digest);
   assert.deepEqual(decided, [], 'an unseen value was approved');
-  assert.equal(page.message?.code, 'WORKFLOW_APPROVAL_REFUSED');
-  assert.doesNotMatch(JSON.stringify(page.worklist.approvals), /42/u);
-  await press('decline', unseen);
+  assert.doesNotMatch(
+    JSON.stringify([await unseen.open(null, {}), await unseen.read(null, KEY)]),
+    /42/u,
+  );
+  await unseen.decide(null, KEY, 'DECLINED');
   assert.deepEqual(decided, ['DECLINED']);
-  for (const action of ['approve', 'decline']) {
-    const none = await press(action, async () => null);
-    assert.equal(none.message?.code, 'WORKFLOW_APPROVAL_REFUSED');
-    assert.deepEqual(none.worklist.approvals, []);
+  // Neither the step nor the record that started it may be somebody else's.
+  for (const reads of [
+    { readStep: () => Promise.resolve(null) },
+    { mayRead: () => Promise.resolve(false) },
+  ]) {
+    const none = askedAs(decided, reads);
+    for (const decision of ['APPROVED', 'DECLINED'] as const)
+      assert.equal(
+        await none.decide(null, KEY, decision, waiting.digest),
+        null,
+      );
+    assert.deepEqual(await none.open(null, {}), []);
+    assert.equal(await none.told(null, KEY), null);
   }
   assert.deepEqual(decided, ['DECLINED'], 'somebody else’s was decided');
+});
+
+test('CODE-FLOW-1: a step whose run read what this person may not see has no words and no yes', async () => {
+  const decided: string[] = [];
+  const asked = askedAs(decided, {
+    mayReadRests: () => Promise.resolve(false),
+  });
+  assert.equal((await asked.open(null, {}))[0]?.says, null);
+  assert.equal(
+    (await asked.decide(null, KEY, 'APPROVED', waiting.digest))?.status,
+    'withheld',
+  );
+  assert.deepEqual(decided, []);
 });

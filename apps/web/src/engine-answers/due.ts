@@ -1,13 +1,13 @@
-import { DUE_BOOKED_SOURCE } from '../../../../packages/canonical-model/src/due-again-source.js';
+import { REMINDERS_BOOKED_SOURCE } from '../../../../packages/canonical-model/src/reminders-source.js';
 import type { EngineRecordAt } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import { slotBinding } from '../booking-task.js';
 import type { LiveBookings } from '../booking-task.js';
 import { bookingEndDay } from '../due-again.js';
 import type { DueAnswer } from '../../../../packages/canonical-model/src/due-again.js';
 import {
-  DUE_COLUMNS,
-  DUE_SOURCE,
-} from '../../../../packages/canonical-model/src/due-again-source.js';
+  REMINDERS_COLUMNS,
+  REMINDERS_SOURCE,
+} from '../../../../packages/canonical-model/src/reminders-source.js';
 import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
 import { DUE_REFUSALS, dueWords } from '../due-again.js';
 import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
@@ -20,9 +20,9 @@ const NOTHING_DUE = 'Nothing is due again on this record.';
 export function dueAnswer(
   due: DueAnswer,
   own: string,
-  source = DUE_SOURCE,
+  source = REMINDERS_SOURCE,
 ): RecordPartAnswer {
-  const base = { source, columns: named(DUE_COLUMNS), rows: [] };
+  const base = { source, columns: named(REMINDERS_COLUMNS), rows: [] };
   if (due.kind !== 'due')
     return {
       ...base,
@@ -42,7 +42,7 @@ export function dueAnswer(
     rows: due.rows.map((one, at) => {
       const words = dueWords(one);
       return row(
-        DUE_COLUMNS,
+        REMINDERS_COLUMNS,
         `${one.record.id}/${String(at)}`,
         [
           one.label,
@@ -128,7 +128,7 @@ async function dueBooked(at: EngineRecordAt): Promise<RecordPartAnswer[]> {
     // Nothing due says nothing; an answer that is not whole is said.
     if (due.kind === 'due' && !due.rows.length && !due.withheld) continue;
     const unit = bookings.titles.get(booking.bookingId);
-    const answer = dueAnswer(due, '', DUE_BOOKED_SOURCE);
+    const answer = dueAnswer(due, '', REMINDERS_BOOKED_SOURCE);
     found.push({
       ...answer,
       ...(answer.caption && {
@@ -153,10 +153,10 @@ async function dueBooked(at: EngineRecordAt): Promise<RecordPartAnswer[]> {
 }
 
 registerEngineSourceReader({
-  provider: 'northstar.due',
-  recordSources: [DUE_SOURCE, DUE_BOOKED_SOURCE],
+  provider: 'northstar.reminders',
+  recordSources: [REMINDERS_SOURCE, REMINDERS_BOOKED_SOURCE],
   record: async (at, wants) => [
-    ...(wants(DUE_SOURCE) ? await dueHere(at) : []),
-    ...(wants(DUE_BOOKED_SOURCE) ? await dueBooked(at) : []),
+    ...(wants(REMINDERS_SOURCE) ? await dueHere(at) : []),
+    ...(wants(REMINDERS_BOOKED_SOURCE) ? await dueBooked(at) : []),
   ],
 });

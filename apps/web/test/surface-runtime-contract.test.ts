@@ -3138,7 +3138,6 @@ test('every registered code has a raise site outside the catalog', () => {
     'surface-composition.ts',
     'surface-launcher.ts',
     'surface-runtime.ts',
-    'workflow-approvals.ts',
   ].map((name) =>
     stripComments(readFileSync(`${webRoot}/src/${name}`, 'utf8')),
   );

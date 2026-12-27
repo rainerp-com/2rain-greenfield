@@ -16,6 +16,7 @@ import type {
   EngineColumnDeclaration,
   ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
+import { narrowsTo } from '../../canonical-model/src/engine-sources.js';
 import { knownForAll } from '../../canonical-model/src/source-list.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
@@ -89,6 +90,30 @@ const refuse = (subject: string, message: string): never => {
   );
 };
 
+/** RECORD-PARTS-1: the rows of a source that are about ONE record, for a part
+ * of its page; null: a right is missing. The same rights, reader and snapshot
+ * as the list over the source. */
+export type SourceRowsOfRecord = (
+  view: RequestRuntimeView,
+  asked: {
+    readonly sourceId: string;
+    readonly company: string;
+    /** Which record; without it all the source's rows (CODE-FLOW-1). */
+    readonly entityId?: string;
+    readonly recordId?: string;
+    readonly most: number;
+  },
+) => Promise<{
+  readonly columns: readonly EngineColumnDeclaration[];
+  /** Columns that are kept from this person. */
+  readonly withheld: readonly EngineColumnDeclaration[];
+  readonly rows: readonly {
+    readonly rowId: string;
+    readonly values: EngineRow;
+  }[];
+  readonly more: boolean;
+} | null>;
+
 /** What this person may have of one source in one company. */
 interface AllowedSource {
   readonly source: ProvidedSource;
@@ -109,7 +134,7 @@ export function createSourceListReader(options: {
   readonly mayDo?: RestsAsker['mayDo'];
   /** The monotonic clock the read is held to. */
   readonly now?: () => number;
-}): SourceListReader {
+}): SourceListReader & { readonly rowsOfRecord: SourceRowsOfRecord } {
   const { pool, queryGateway, mayDo, now = () => performance.now() } = options;
 
   const allowed = async (
@@ -170,7 +195,138 @@ export function createSourceListReader(options: {
     };
   };
 
+  const rowsOfRecord: SourceRowsOfRecord = (view, asked) =>
+    withoutReadSnapshot(async () => {
+      const { company, sourceId, most } = asked;
+      const end = now() + REPORT_READER_POLICY.deadlineMs;
+      const remaining = () => Math.max(1, Math.floor(end - now()));
+      const may = await allowed(view, sourceId, company, remaining);
+      if (!may) return null;
+      const { source, columns, partIds, own, hidden } = may;
+      const by =
+        asked.entityId === undefined
+          ? undefined
+          : narrowsTo(source, asked.entityId);
+      const storage = await options.storage(view.release.releaseId);
+      if ((!by && asked.entityId !== undefined) || !storage)
+        throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+      const only = by && {
+        by: {
+          columnId: by,
+          values: [`${asked.entityId!} ${asked.recordId!}`],
+        },
+      };
+      const at = { view, company, pool, queryGateway };
+      const reader = engineSourceReader(source.provider);
+      const before = await once(
+        view,
+        JSON.stringify([sourceId, company, partIds, only]),
+        async () =>
+          (await reader.prepare?.({
+            ...at,
+            sourceId,
+            partIds,
+            own,
+            hidden,
+            remaining,
+            ...(only && { only }),
+          })) ?? null,
+      );
+      const rows = await withReportReadSnapshot(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client, held) => {
+          if (
+            currentPolicyVersionOf(held.policyVersion) !==
+            view.entryPolicyVersion
+          )
+            throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+          await client.query("SELECT set_config('statement_timeout',$1,true)", [
+            String(Math.min(REPORT_READER_POLICY.statementMs, remaining())),
+          ]);
+          return withModuleRuntimeRole(client, async () => {
+            const relation =
+              before ??
+              (await reader.source!(
+                {
+                  client,
+                  view,
+                  storage,
+                  companies: await companyDays(client, [company]),
+                  person: await personOf(client),
+                  own,
+                  hidden,
+                  remaining,
+                },
+                sourceId,
+                partIds,
+                only || undefined,
+              ));
+            if (relation.kind === 'tooMany')
+              throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+            const values: unknown[] = [];
+            const bind = (value: unknown) => `$${String(values.push(value))}`;
+            const { text, columnName } = engineRelationSql(
+              relation,
+              columns,
+              bind,
+            );
+            const order = source.order
+              .filter(({ columnId }) =>
+                columns.some((one) => one.columnId === columnId),
+              )
+              .map(
+                ({ columnId, direction }) =>
+                  `r.${columnName(columnId)} ${direction === 'descending' ? 'DESC' : 'ASC'} NULLS LAST, `,
+              )
+              .join('');
+            // Narrowed again here, so that a reader that gives more than it was
+            // asked for tells nothing of another record.
+            const found = await client.query<Record<string, string | null>>(
+              `SELECT r.row_id${columns
+                .map(
+                  (column) =>
+                    `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
+                )
+                .join('')}
+                 FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}
+                ORDER BY ${order}r.row_id LIMIT ${bind(most + 1)}::int`,
+              values,
+            );
+            return found.rows.map((row) => ({
+              rowId: row.row_id!,
+              values: Object.fromEntries(
+                columns.map(({ columnId }) => [
+                  columnId,
+                  row[columnName(columnId)] ?? null,
+                ]),
+              ) as EngineRow,
+            }));
+          });
+        },
+      );
+      const page = rows.slice(0, most);
+      const late =
+        reader.shown &&
+        page.length &&
+        columns.some(({ known }) => known === 'shown')
+          ? await reader.shown(at, sourceId, page)
+          : new Map<string, EngineRow>();
+      return {
+        columns,
+        withheld: source.columns.filter(({ columnId }) =>
+          may.withheld.has(columnId),
+        ),
+        rows: page.map((one) => ({
+          ...one,
+          values: { ...one.values, ...late.get(one.rowId) },
+        })),
+        more: rows.length > most,
+      };
+    });
+
   return {
+    rowsOfRecord,
     withheldColumns: async (view, sourceId, company) => {
       const may = await allowed(view, sourceId, company);
       return (

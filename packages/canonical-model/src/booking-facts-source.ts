@@ -22,6 +22,8 @@ registerEngineSourceProvider({
       sourceId: SHORT_OF_KIND_SOURCE,
       label: 'More is asked for than there is',
       row: 'One booking by kind of which something is missing.',
+      stays:
+        'It stays on this page: when a unit is lost or taken out of use after it was promised, nothing else tells it here.',
       columns: SHORT_OF_KIND_COLUMNS,
       typeIds: rows(revision, 'operations').flatMap((one) => {
         const booking = one.booking as Json | undefined;

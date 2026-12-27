@@ -361,12 +361,10 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import {
-  type CreditFreed,
   BILL_AGAIN_LABEL,
   isLetGo,
   VOID_AGAIN_LABEL,
   VOID_REASON_MAXIMUM,
-  type LetGo,
   type VoidAgain,
   type VoidSaid,
 } from '../../../packages/canonical-model/src/open-item-void.js';
@@ -764,8 +762,6 @@ export type SurfaceDataRenderState =
       };
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
       readonly journalReversal?: JournalReversalPanel;
-      /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
-      readonly reversalsWaiting?: ReversalsWaiting;
       /** KIND-COUNT-1: bookings by kind that can no longer be served. */
       readonly kindShort?: KindShortPanel;
       /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
@@ -937,7 +933,6 @@ export type SurfaceDataRenderState =
       readonly planForMade?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
-      readonly linkedStepRuns?: string;
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
@@ -6909,8 +6904,8 @@ function renderJournalReversal(context: SurfaceComponentContext): string {
   }</section>`;
 }
 
-/** SIGNIN-CARE-1: the reversals that wait for a person, on Today and on the
- * company's page, until each is in the books. */
+/** SIGNIN-CARE-1: the reversals that wait for a person, on Today, until each
+ * is in the books. */
 function renderReversalsWaiting(
   context: SurfaceComponentContext,
   waiting: ReversalsWaiting | undefined,
@@ -7261,7 +7256,7 @@ export function renderKnownPart(
       : answers.find((one) => one.source === entries[0]?.source)?.title) ??
     title;
   return html
-    ? `<section class="panel" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(heading)}</h2>${html}${ofPart}</section>`
+    ? `<section class="panel" aria-label="${escapeHtml(heading)}" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(heading)}</h2>${html}${ofPart}</section>`
     : '';
 }
 export const renderPlacedPart = (
@@ -7303,7 +7298,6 @@ function renderHandMade(context: SurfaceComponentContext, id: string): string {
         ? `<p class="panel" data-record-note>${escapeHtml(data.recordNote)}${data.recordNoteHref ? ` <a href="${escapeHtml(data.recordNoteHref)}">Where did a number go</a>` : ''}${data.recordNoteExpiry ? ` <a href="${escapeHtml(data.recordNoteExpiry)}">Expiry dates of its lots</a>` : ''}</p>`
         : '') +
         renderJournalReversal(context) +
-        renderReversalsWaiting(context, data.reversalsWaiting) +
         renderAccountsAsked(context) +
         renderReturnCredit(context) +
         renderChargeSources(data.chargeSources)
@@ -12212,12 +12206,6 @@ export function voidQuestionHtml(input: {
   );
 }
 
-/** CREDIT-FREES-1: on the page of a credit whose lines are billed again. */
-export const creditFreedPanel = (freed: CreditFreed | null): string =>
-  freed
-    ? `<section class="panel" aria-label="Billed again" data-credit-freed><h2>Billed again</h2><p>${escapeHtml(`What this credit takes back whole, ${freed.lineIds.length === 1 ? 'one line' : `${String(freed.lineIds.length)} lines`}, became due to be billed again on ${freed.on}, said by ${byWhom(freed.by)}.`)}${freed.takenBack ? ' That was taken back when a credit of it was voided: it counts as billed.' : ''}</p></section>`
-    : '';
-
 /** On the page of the voided document itself. */
 export function voidSaidPanel(input: {
   readonly said: VoidSaid | undefined;
@@ -12237,41 +12225,4 @@ export function voidSaidPanel(input: {
         : '<p>Only somebody who may void this document can take that back.</p>')
     : '';
   return `<section class="panel" aria-label="Void" data-void-said="${said.again}"><h2>Void</h2><p>${escapeHtml(voidSaidWords(said))}</p>${undone}${mark}</section>`;
-}
-
-/** On the page of money held above what its record billed; undefined: whether
- * it was cannot be read now. */
-export const heldAbovePanel = (said: string | null | undefined): string =>
-  said === null
-    ? ''
-    : `<section class="panel" aria-label="Held above the price" data-held-above><h2>Held above the price</h2><p>${escapeHtml(said === undefined ? 'What was said when this was held cannot be shown now. Try again.' : `When this was held: ${said}`)}</p></section>`;
-
-/** On the page of the record whose work it was. */
-export function letGoPanel(
-  /** Null: there is some that this person may not read; undefined: not read. */
-  found: readonly LetGo[] | null | undefined,
-  hrefOf: (one: LetGo) => string | null,
-): string {
-  const section = (body: string) =>
-    `<section class="panel" aria-label="Not to be billed" data-let-go><h2>Not to be billed</h2>${body}</section>`;
-  if (found === undefined)
-    return section(
-      '<p>Whether work of this record was left as not to be billed cannot be shown now. Try again.</p>',
-    );
-  if (found === null)
-    return section(
-      '<p>Some work of this record is on a voided invoice you may not read, so whether it is billed again cannot be shown to you.</p>',
-    );
-  if (!found.length) return '';
-  return section(
-    `<ul>${found
-      .map((one) => {
-        const href = hrefOf(one);
-        const number = escapeHtml(one.number || 'the voided invoice');
-        return `<li><strong>${escapeHtml(`${one.currency} ${voidAmountText(one.amount)}`)}</strong> on ${href ? `<a href="${escapeHtml(href)}">${number}</a>` : number}. ${escapeHtml(voidSaidWords(one.said))}</li>`;
-      })
-      .join(
-        '',
-      )}</ul><p>No button bills it. To bill it after all, open that invoice and choose “${BILL_AGAIN_LABEL}”.</p>`,
-  );
 }

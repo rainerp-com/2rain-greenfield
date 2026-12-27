@@ -4,8 +4,8 @@ import { registerEngineSourceProvider } from './engine-sources.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 /** SERVICE-DUE-1 as others may list it: what is due on, or about, a record. */
-export const DUE_SOURCE = 'northstar.due:source.due';
-export const DUE_COLUMNS = toldColumns('northstar.due', [
+export const REMINDERS_SOURCE = 'northstar.reminders:source.due';
+export const REMINDERS_COLUMNS = toldColumns('northstar.reminders', [
   ['due', 'Due'],
   ['record', 'Record'],
   ['about', 'About'],
@@ -14,10 +14,11 @@ export const DUE_COLUMNS = toldColumns('northstar.due', [
   ['last_done', 'Last done'],
   ['in_progress', 'In progress'],
 ]);
-export const DUE_BOOKED_SOURCE = 'northstar.due:source.before_booking_ends';
+export const REMINDERS_BOOKED_SOURCE =
+  'northstar.reminders:source.before_booking_ends';
 
 registerEngineSourceProvider({
-  provider: 'northstar.due',
+  provider: 'northstar.reminders',
   sources: (revision) => {
     const relations = new Map(
       rows(revision, 'relations').map((one) => [
@@ -35,10 +36,12 @@ registerEngineSourceProvider({
     );
     return [
       ...sourceOfOneRecord(revision, {
-        sourceId: DUE_BOOKED_SOURCE,
+        sourceId: REMINDERS_BOOKED_SOURCE,
         label: 'Due before this booking ends',
         row: 'One thing that falls due on what this record booked.',
-        columns: DUE_COLUMNS,
+        stays:
+          'It stays on this page: nothing else tells that something falls due on the booked unit before it is back.',
+        columns: REMINDERS_COLUMNS,
         typeIds: rows(revision, 'operations').flatMap((one) => {
           const booking = one.booking as Json | undefined;
           return active(one) &&
@@ -49,10 +52,10 @@ registerEngineSourceProvider({
         }),
       }),
       ...sourceOfOneRecord(revision, {
-        sourceId: DUE_SOURCE,
+        sourceId: REMINDERS_SOURCE,
         label: 'Due',
         row: 'One thing that is due again on this record, or about it.',
-        columns: DUE_COLUMNS,
+        columns: REMINDERS_COLUMNS,
         typeIds: dueRulesOf(revision).flatMap((rule) => {
           const about =
             rule.aboutRelationId && relations.get(rule.aboutRelationId);

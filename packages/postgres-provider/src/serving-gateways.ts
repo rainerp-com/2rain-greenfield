@@ -56,6 +56,7 @@ import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { workflowEngines } from './workflow-acts.js';
+import { mayReadEngine } from './workflow-engine-reads.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
   createOpenAccountsGateway,
@@ -64,7 +65,7 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
-import './step-due-read.js';
+import './engine-readers.js';
 import './workflow-source-reads.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
@@ -867,14 +868,13 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   // SMART-LIST-1: lists whose rows an engine gives.
-  queryGateway.listSourcesWith(
-    createSourceListReader({
-      pool: runtimePool,
-      queryGateway,
-      policy: async (view) => (await servingFor(view.release.releaseId)).policy,
-      storage: async (releaseId) => (await servingFor(releaseId)).storage,
-    }),
-  );
+  const sourceLists = createSourceListReader({
+    pool: runtimePool,
+    queryGateway,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
+  queryGateway.listSourcesWith(sourceLists);
   // RECORD-PARTS-1: what engines work out about one record, for its page.
   const figuresRead = figuresOfRecord({
     pool: runtimePool,
@@ -943,6 +943,16 @@ export function composeServingGateways(
     operations: operationGateway,
     mediation: operationMediation,
     queries: queryGateway,
+    mayReadEngine: async (view, id, company) =>
+      mayReadEngine(
+        {
+          gateway: queryGateway,
+          policy: (await servingFor(view.release.releaseId)).policy,
+        },
+        view,
+        id,
+        company,
+      ),
     readStep: async (view, step) =>
       (await recordApprovals.readStep!(view as never, step)) ?? null,
   });
@@ -987,6 +997,7 @@ export function composeServingGateways(
     engines,
     stepButtons,
     figuresOfRecord: figuresRead,
+    rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,
     queryGateway,
     recordApprovals,

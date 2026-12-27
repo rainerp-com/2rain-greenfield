@@ -4223,6 +4223,11 @@ export const WorkflowDefinitionSchema = z.strictObject({
      * Absent: the workflow is what it was, to the byte.
      */
     proposes: workflowGrantIds.optional(),
+    /**
+     * CODE-FLOW-1: sources and figures of engines (`engine-sources.ts`) the
+     * body may read, as `queries` are. Absent: none.
+     */
+    reads: workflowGrantIds.min(1).optional(),
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;

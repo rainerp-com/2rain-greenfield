@@ -78,7 +78,6 @@ async function openRows(
         version: 'open',
         values: {
           [WORKFLOW_COLUMN.record]: `${one.record.recordTypeId} ${one.record.recordId}`,
-          [WORKFLOW_COLUMN.of]: `${one.record.recordTypeId} ${one.record.recordId}`,
           [WORKFLOW_COLUMN.title]: await title(one.record),
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
           [WORKFLOW_COLUMN.says]: one.says,
@@ -152,7 +151,6 @@ async function runRows(
       };
       const values: EngineRow = {
         [WORKFLOW_COLUMN.record]: `${run.record.recordTypeId} ${run.record.recordId}`,
-        [WORKFLOW_COLUMN.of]: `${run.record.recordTypeId} ${run.record.recordId}`,
         [WORKFLOW_COLUMN.title]: await title(run.record),
         [WORKFLOW_COLUMN.workflow]: run.workflowId,
         [WORKFLOW_COLUMN.run]: run.runId,

@@ -138,10 +138,14 @@ import {
   surfacesListSources,
 } from '../../canonical-model/src/source-list.js';
 import {
+  asksItsRecord,
   engineCatalogue,
   type EngineCatalogue,
 } from '../../canonical-model/src/engine-sources.js';
-import { PAGE_FIGURES } from '../../canonical-model/src/page-entries.js';
+import {
+  isPageEntry,
+  PAGE_FIGURES,
+} from '../../canonical-model/src/page-entries.js';
 import {
   engineColumnValues,
   hasCondition,
@@ -1612,6 +1616,20 @@ export function appendWorkflowProjection(
     const problem = proposalProblem(revision, act);
     if (problem) throw new WorkflowGrantBindingError(act, problem);
   }
+  const reads = new Set(
+    revision.workflows.flatMap(({ grants }) => grants.reads ?? []),
+  );
+  const catalogue = reads.size ? engineCatalogue(revision) : null;
+  for (const id of reads) {
+    const source = catalogue!.sources.get(id);
+    if (source ? source.judged : !catalogue!.figures.has(id))
+      throw new WorkflowGrantBindingError(
+        id,
+        source
+          ? `A workflow cannot read “${source.label}”: what it tells depends on the person who looks.`
+          : `A workflow cannot read ${id}: no engine of this design gives it.`,
+      );
+  }
   surface.requiredRuntimeCapability = {
     ...surface.requiredRuntimeCapability,
     minimumVersion: Math.max(
@@ -2748,29 +2766,41 @@ function surfaceManifestPayload(
       : FLAT_SURFACE_MANIFEST_PAYLOAD_VERSION;
   let catalogue: EngineCatalogue | undefined;
   const engines = () => (catalogue ??= engineCatalogue(original));
-  // SMART-LIST-1: of the sources, only those a List of this design is over.
-  const listed = new Set<string>(
-    original.surfaces.flatMap((surface) =>
+  /** RECORD-PARTS-1: what the parts of this design's record pages name. */
+  const placedEntries = original.surfaces.flatMap((surface) =>
+    ('layouts' in surface ? (surface.layouts ?? []) : []).flatMap(({ body }) =>
+      (body.parts ?? []).flatMap(({ entries }) => entries),
+    ),
+  );
+  const workflowReads =
+    'workflows' in original
+      ? (original.workflows ?? []).flatMap(({ grants }) => grants.reads ?? [])
+      : [];
+  // SMART-LIST-1: of the sources, only those a List of this design is over, or
+  // a part of a record page shows rows of.
+  const listed = new Set<string>([
+    ...original.surfaces.flatMap((surface) =>
       'list' in surface && hasSource(surface.list)
         ? [surface.list.source.sourceId]
         : [],
     ),
-  );
+    ...placedEntries.flatMap(({ source }) =>
+      isPageEntry(source) ||
+      [engines().sources.get(source)].some((one) => one && asksItsRecord(one))
+        ? []
+        : [source],
+    ),
+    // CODE-FLOW-1: and those a workflow reads.
+    ...workflowReads.filter((id) => engines().sources.has(id)),
+  ]);
   // RECORD-PARTS-1: of the figures, only those a part of this design shows.
   const placedFigures = new Set(
-    original.surfaces.flatMap((surface) =>
-      ('layouts' in surface ? (surface.layouts ?? []) : []).flatMap(
-        ({ body }) =>
-          (body.parts ?? []).flatMap(({ entries }) =>
-            entries.flatMap(({ source, columns }) =>
-              source === PAGE_FIGURES
-                ? columns.map(({ columnId }) => columnId)
-                : [],
-            ),
-          ),
-      ),
+    placedEntries.flatMap(({ source, columns }) =>
+      source === PAGE_FIGURES ? columns.map(({ columnId }) => columnId) : [],
     ),
   );
+  for (const id of workflowReads)
+    if (engines().figures.has(id)) placedFigures.add(id);
   return {
     payload: {
       kind: 'surfaceManifestPayload',
