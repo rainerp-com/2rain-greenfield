@@ -1,0 +1,55 @@
+Verdict: REVISE
+37c04e9796c3ddbfb2db1e43393a6216d52222bc
+
+Design read, code read with git only; nothing was run. Go on building slice 1; points 1 to 7 change it, 8 to 10 belong to slices 2 and 3 and must stand in the record before those start.
+RULE ZERO holds: three providers in the shared catalogue, lists saved by the company, no page, no source that knows one. The gap is what the lists cannot carry yet (9, 10).
+
+**Slice 1: sources and figures**
+
+1. **A long history closes the list, also for what waits.** The list counts EVERY row of the source against `limits.rows`, before the view's condition (engine-source-list.ts:582, 618), and hands a source neither a period nor a narrowing (the read at :421 passes the company's day only). "Waiting and decided" in one source and "time entries" without an end both grow for good. Example: 10 people, 5 clockings a day, 250 days = 12,500 rows a year; with a limit of 20,000 "My time" is refused in the second year, and old decisions would one day hide the approvals that wait.
+   Cure: two sources for approvals, WAITING (small for good) and DECIDED. For decided, time entries, days and issued papers the source itself must be bounded: write "WISH ENGINE-SOURCES: a list gives its source a period (or pushes a condition on a day down)". Until it is there, declare a fixed window in the source, said in its `row` sentence and label ("of the last 92 days"), never a silent cut. Test: more old rows than the limit, the waiting one still shows.
+
+2. **`move_approval_worklist` does not answer what the table says.** Asked for a company (`p_record` null) it gives only what waits and approvals that no longer count (0300_approve_by_amount.sql:355), and not to whoever asked: the branches "asked it" and "decided, and may decide" both need `p_record` (:363 to :373). So "decided", "asked by me" and "may decide, or asked it" are new reading, not reuse.
+   Cure: the new function takes the per-record branches word for word (asker: still holds the asking right, `requester_excluded` too; decided: `move_approval_holds` of the decider right), and the record says so. Test for a company's rows = the sum of the per-record answers, person by person.
+
+3. **Half of the approval right is in TypeScript, not in SQL.** `worklist` also drops requests on records that are not the person's own (move-approval-service.ts:642), hides the values when the record cannot be read (:671), keeps the owner's "nobody can decide" row to an owner who may read it (:683), withholds the amount, and drops roles by `deciderNarrowing`/`requesterNarrowing`. "Not restated in code: the function decides" would lose all five.
+   Cure: name them in the design; own records through `at.own` in the statement (so count, tab, sort and CSV agree), the narrowings through the same bindings builder, made one shared function. "Mine to decide" = exactly `viewerMayDecide` (a basis, not `selfRefused`, no `instead`), so a second step by the same person says no. No amount in `what`, `reason` or `step` beyond what the page tells today.
+
+4. **Company-wide time needs the own-records rule and the assistant's rule.** `time_entries_for_record` asks only the Time right of the company; that the record is the person's own is decided by the gateway's read of that one record before it. A function "of a company at once" that asks "the same right as the one for a record" gives a person kept to their own jobs the hours of everybody.
+   Cure: join the record's table with `at.own.get(queryId)` inside the statement, before days are grouped and summed. Take the right from 0285_time_seconds_by_company.sql:37, not from 0303:246: 0285 also asks the person behind an assistant. The function must not be callable for a whole company without that: grant it to the module role alone and return the record's ID, or let it take the allowed record IDs. Control: own records only, on the day's SUM, not only on the rows.
+
+5. **The clock of a whole day is counted twice.** A whole-day clock is an entry like any other (`is_day`), and `time_entries_for_record` does not say which it is; My time takes them out by hand (time-clock.ts:1098). In the design "entries" and "days" would add 8 h of the day and 7 h of its jobs to 15 h.
+   Cure: "entries", "days" and the figure Hours leave `is_day` out; "whole days" has only those. The figure Hours follows 0285 (closed, not removed) and says what of a running clock; one test with both clocks on one day: 8:00, 7:00 on jobs, 1:00 on none.
+
+6. **"On no job" can be false.** Today it says "Not worked out" when time inside the day lies where the person may not see it, or was not looked at (time-clock.ts:616 to 636). The list reads ONE company: a person who clocks in two would see the other company's hours as "on no job", and learn from the rest that something hidden is there.
+   Cure: carry `known = false` as an empty value with its sentence, also for time in another company, on a type without the Time right, on a record not their own, and before the window of point 1. Same for "days": a day with a part left out says so, never a smaller sum without a word. A record without a company (shared types; both engines have them) is in no company's list: say where it is found, or give it to the list of the company that is open.
+
+7. **"Sent" and "Waits for approval" must not say no when they mean "not told" or "does not apply".** Sent today has five answers: sent, not sent, taken over from the old system, draft (nothing), voided after sending (apps/web/src/document-send.ts:222 to 226). As yes/no "Issued, not sent" would list drafts, or papers taken over at cut-over.
+   Cure: a choice (sent / not sent / taken over), empty for a draft; "not sent" asks state issued AND `open_items_not_waiting`; `rests.fieldIds` holds the state field. "To" is a customer's name in free words: `mayReadAddressee` per type (document-send-operations.ts:73), and a column's `rests` cannot differ by part, so with two kinds of paper it is withheld unless ALL are allowed, or it is empty with "not shown to you" for that row; it must not be searchable otherwise. "Waits for approval" for a person who neither asked nor may decide is empty with "not shown to you", never "no", and a view by it says that something is left out.
+
+**Approvals of automations (slice 1 and 3)**
+
+8. **They do not fit "the list of the record's type".** `workflow_approval_worklist` gives run, plan, fence, digest and company: no moment ("since"), no decided ones, and an automation that is to MAKE a record has none to stand for. It needs approver eligibility and the act's own right; whoever may not read the record still sees that it waits and may decline (workflow-worker.ts:168 to 176). It is granted to the runtime role, the list reads as the module role.
+   Cure: a source of its own (or a part per target type with "record" empty), its missing columns empty or added in the one migration, "asked by" = the automation's name. The same page also holds **Suspended runs (Retry, Cancel) and Waiting workflow starts** (surface-runtime.ts:20668 to 20674), which the design does not name: they need a source and two acts, or that page is not deleted in this lane. Do not lose them.
+
+**Slice 2: deciding**
+
+9. **The design has one line for the riskiest slice.** `decide(view, approvalId, decision, reason)` reads the request again and uses today's revision and figures as "what was reviewed" (serving-gateways.ts:731); it cannot notice that the approver was shown something else. The list drops the row's version (`revision: 1`, engine-source-list.ts, though the statement selects `r.version`). Write before building:
+   a. The row's version is made of the request, its status and step, the record's revision and the amount now; the yes sends it back; changed = shown again, not decided. If the list does not pass the version on: "WISH ENGINE-SOURCES".
+   b. The review before the yes shows, for EACH row, what today's card shows: old and new values, the line, the amount and the amount now, linked steps with their figures, move warnings and stops (surface-runtime.ts:22287), "comes in as another part", who else gives the other step. A row whose values, amount or linked step the person may not read offers no Approve, only Send back.
+   c. All refusals of `decide` stay (`readRequired`, `valueHidden`, `sameDecider`, `earlierStep`, `stale`, ...), asked under the lock. "Who asked never decides" is the engine's `selfRefused`, with its two exceptions as they stand (`requester_may_decide`, the only owner); no second rule in the act.
+   d. Approving a proposed CHANGE applies it: the entry says so (`also`), each row by itself, never all or none. `did` = this person's decision on this request, so the same form twice and two approvers at once say what happened.
+   e. Automations: the digest and fence shown are the ones sent, as today.
+
+**Slice 3: pages away**
+
+10. **Today's two lists are not issued papers.** "Recent documents" are the newest records of every list with a tile, drafts and orders too; "Due this week" is the open work of a tile's view with a due date in seven days (surface-launcher.ts `launcherDigest`, line 249 on). The papers source has neither a due day nor drafts, so deleting them on it loses purchase orders, jobs and quotes.
+    Cure: no new source. "Due this week" = an ordinary view with SMART-LIST-1's condition on the day, one for each list, as a card or list of the first page; "Recent" = the same list by date. If one table over several record types is wanted, that is a general source "records of these lists" and a wish, not `northstar.papers`. Say in the record which it is. Also to carry: Decline without Approve, the sentence who can decide, "Reminders to send" beside the Sent filter, the addresses `/?recordApprovals`, `/?myTime`, `sending=notSent` and the automation address, which must lead to the company's list, or to a sentence when it has none (approvers must never lose waiting requests between the deletion and the press that adds the list: offer it before the page goes).
+
+Filed:
+- The migration line "granted to the reading role only": name the role (north_star_module_runtime) and add the functions to test/postgres/standing-authority.test.ts.
+- Speed: the approval function works out who else could decide for each row; for a list of a company ask it only for shown rows (`known: 'shown'`), and measure 10,000 decided rows against the time limit, not only the number of statements.
+- My time says how many own entries are on archived records; the list needs "archived" as a column or a sentence.
+- `clockTotals` and Hours stand side by side: two names a person can tell apart, and one test that both give the same number for closed time.
+- "Send number" is not the version of a paper that the brief asks for; say that it is left out, or take it from the issued file.
+- A person's name in time rows comes from the staff account, as today; the note is free text and is read by whoever holds the Time right, as today. No wage or cost column found in the design.
