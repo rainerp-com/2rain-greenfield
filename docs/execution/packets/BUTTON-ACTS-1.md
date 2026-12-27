@@ -1,7 +1,7 @@
 # BUTTON-ACTS-1: any act of any engine behind a company's own button
 
 Status: CODE FINAL (gates green in lane; waits for the code review)
-CI tier: pending full
+CI tier: pull request
 Branch `packet/BUTTON-ACTS-1` from `packet/BATCH-281` 8ff7509bbb. Critical: money read, rights, company separation. No PR, no full run.
 
 **The test of RULE ZERO.** Blocks: the button block (`addPopupActionRevision`), the general form and the general review. A company makes, renames, orders, copies and takes off the same buttons in Customize, on its own record types, without us. The three pages failed the test; they are deleted.
@@ -16,10 +16,10 @@ Branch `packet/BUTTON-ACTS-1` from `packet/BATCH-281` 8ff7509bbb. Critical: mone
 | Row buttons and looks of SCREENS-UPGRADE-1 (PR 379) | they meet at `lineLink` and `renderTimeEntries` (`stepButton`) and at `popup-actions.ts`: the join draws these buttons with its `rowButtonsHtml` |
 | Conditions ("when is a button there") | none here and no language of its own: `when` comes in SMART-LIST-1's language |
 
-## The contract (`contract(ENGINE-ACTIONS) 2`, 6c459ef95d)
+## The contract (`contract(ENGINE-ACTIONS) 2` 6c459ef95d, `3` 4a38c1a4a2, and point 41 e905e90596)
 1. **Entry** (`step-catalog.ts`): `on` (record, line, list, or a row of a source), `asks` (nine types, groups of lines, one that hangs on another), `offered` (by operation, field or the whole design; one walk for all), `reads`, `refusals` in words, `again`, `undo`, `compared`, `keys`, `company`, `inParts`; `notAStep`, `onlyByYes`.
 2. **Engine half** (`step-engines.ts`): `may`, `there`, `read`, `readGroup`, `run`, `did`, `soFar`, `locks`, `companies`. It answers in general parts. `serving-gateways.ts` hands over the list.
-3. **A yes**: the right; did this very form do it already; one digest of release, button and what it was, thing, answers and everything read; then the engine, which compares again under its locks where it says so.
+3. **A yes**: did this very form of this person do it already (told also when the button or the right is gone since); the right; one digest of release, button and what it was, thing, answers and everything read; then the engine, which compares again under its locks where it says so. After every refusal the first question is asked once more. A wait that ran out or a lost answer is "not known yet" and gives back the same yes; a form keeps one key until it has done its work. Above every yes stand our name of the act, that it pays, posts, sends, books or moves stock, and what the company filled in; the approver reads the same.
 4. **Member**: `place` on every button, `part`, `words` (title, yes), and for each ask its words, order, a fixed or a starting value. A release compiles nothing from an entry: one that went or changed makes the button idle, said in Customize with the way out, and stops no later change and no upgrade.
 5. **Web** (`step-button.ts`): one form, one review, one result, drawn by the kind of part. The button posts to the page it stands on.
 
@@ -30,7 +30,7 @@ Branch `packet/BUTTON-ACTS-1` from `packet/BATCH-281` 8ff7509bbb. Critical: mone
 | `?correctTime=` | `correctTime`, `removeTime`, beside each entry |
 | `?numbers=` and the note on the list | `giveNumbers`, above the list, with how many wait |
 
-The change that turns an engine on writes its buttons once, with IDs made from page and entry: a replay gives the same bytes. **A company that has the engine on already** gets the buttons at its next upgrade, when its changes are played again; three buttons of its own on that page are in no one's way (three for each place). Changed or taken off, it stays so. Between a new server and that upgrade the three acts have no button; no company is live (ADR-0066).
+The change that turns an engine on holds its buttons, whole, from the moment it is DRAFTED (`engine-button-draft.ts`); applying it copies them and asks no catalogue. A design stored as the base wrote it gives the same digest as on 8ff7509bbb, for all three kinds; a better word, one question more or an entry that goes changes no design and stops no change and no upgrade (`engine-buttons-stored`). **A company that has the engine on already** gets nothing by itself: Customize lists its "Actions without a button" and adds them in one press (a change set may hold such buttons, and only such). A full place takes none. Changed or taken off, it stays so. Until then the three acts have no button there; no company is live (ADR-0066).
 
 ## Rights and separation
 No role, permission, account or tax is new. The operations an act rests on and the engine's own right are asked when a button is drawn, read and pressed. Who designs need not hold the right (Q1, ruled yes). Closed in the real sign-in: `engineAction` in `staff_member_closed_part` (0378, provisional). Reader 272 (surface, provisional).
@@ -51,8 +51,8 @@ Give numbers asks for one press more after it stopped or something changed (the 
 - **On a list or report:** Ready to bill `billPress`, Ready to check `checkPress`, Order from this list, plan dates `PLAN_DATES_STEP` (TICK-ACT-1); open bills `BILLS_STEP`, paste a budget `?budgetRows=`, files `importFile` (IMPORT-BOOKS-1); journals that repeat, pay several bills `BOOKS_STEP` (TICK-ACT-1); expired lots `?lotExpiry=` (rows of a source); decide an approval `?recordApprovals`, `?approvals` (rows of a source, a reason in each).
 - **They only show:** where did this number go `?stockNumber=`, tax report, open accounts, my result, my time, due again, late, pick list, changes (sources and reports). **Settings:** sales tax `?salesTax=`: an engine's own tables; no block.
 
-## Controls (`test/evidence/BUTTON-ACTS-1.expected-red.json`, 8, each red for its declared reason)
-The right of its operations, of its engine, in the company answered; only what was shown; a lost answer done twice; another button under the same yes; a changed act behind an old button; closed in the sign-in. 24 older controls follow moved text (19 to 0378, 5 to the new files), all red again. **Dropped:** `no1-right-to-press`: the right is now asked in two places, so one mutation survives; `ba1-right-of-its-operations` and the own-records control of BATCH-270 hold it.
+## Controls (`test/evidence/BUTTON-ACTS-1.expected-red.json`, 12, each red for its declared reason)
+The right of its operations, of its engine, in the company answered; only what was shown; a lost answer done twice; another button under the same yes; a changed act behind an old button; closed in the sign-in; one form at the same moment twice; not known under a new key; a forged button in a stored change; an act that posts without a word. 24 older controls follow moved text (19 to 0378, 5 to the new files), all red again. `no1-right-to-press` and `clock-fix-page-asks-the-right` now take the right away in the engine itself, called without a button.
 
 ## What a yes compares, and what it does not
 Move a line compares all of it again under its locks. For time, stage and approval are compared just before the run; `time_apply` itself compares the entry's revision only. For Give numbers the count is shown, not compared: other people add records, and the yes goes on in parts.
