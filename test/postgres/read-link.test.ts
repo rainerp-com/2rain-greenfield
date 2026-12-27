@@ -663,7 +663,8 @@ test('READ-LINK-90-1', { timeout: 1_200_000 }, async (t) => {
       await t.test(
         'how many links to send again is told only to who may send them',
         async () => {
-          await w.clock(Date.now());
+          // A change goes live only over the tables the product knows.
+          await w.clockBack();
           const q = await w.quote('Ended by a change');
           await w.send(q.record, q.version, LOOK);
           await f.live({
