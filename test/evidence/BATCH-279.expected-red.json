@@ -101,6 +101,28 @@
           "expected": "strictly equal"
         }
       ]
+    },
+    {
+      "name": "b279-a-left-record-holds-on",
+      "claim": "Stock: a record whose last held line went to another record goes on holding: a line of 2 added there later is held.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "      await rememberHolding(client, cols, scope, company, from, mine[0]!);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-279-lines-move-follow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-279-lines-move-follow.test.ts",
+          "name": "custom_jobs: the line of 6 goes with its hold; 2 more on the old record are held",
+          "expected": "the record that was left forgot that it holds"
+        },
+        {
+          "file": "test/postgres/batch-279-lines-move-follow.test.ts",
+          "name": "custom_counter_sales: the line of 6 goes with its hold; 2 more on the old record are held",
+          "expected": "the record that was left forgot that it holds"
+        }
+      ]
     }
   ]
 }

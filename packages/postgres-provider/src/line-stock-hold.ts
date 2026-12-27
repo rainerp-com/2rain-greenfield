@@ -749,6 +749,10 @@ async function lowerHold(
  * (`holds`) a hold has the reason it had, and what the move itself added is let
  * go, unless the record it comes back to holds for its lines now. Returns what
  * was let go.
+ *
+ * LINES-FOLLOW-1: a record that holds by a move of its own, and by no stage,
+ * goes on holding when its last held line leaves: a line added there later is
+ * held. That is remembered on the record that was left, never on the new one.
  */
 export async function holdsFollowLine(
   client: PoolClient,
@@ -773,6 +777,23 @@ export async function holdsFollowLine(
     (hold) => hold.line === line.recordId,
   );
   if (!mine.length) return [];
+  const holding: LineStockBinding[] = [];
+  for (const { binding } of holdingBindings(catalog))
+    if (
+      binding.host.lineEntity === line.entityId &&
+      binding.host.linesFollow?.held === true &&
+      (await holdsByMove(
+        client,
+        target,
+        catalog,
+        binding,
+        cols,
+        scope,
+        company,
+        from,
+      ))
+    )
+      holding.push(binding);
   const stands = await holdsForLinesOf(
     client,
     target,
@@ -820,7 +841,46 @@ export async function holdsFollowLine(
     if (moved.rowCount !== 1)
       throw new Error('line-stock hold changed while its line was moved');
   }
+  for (const binding of holding)
+    if (
+      !(await holdsByMove(
+        client,
+        target,
+        catalog,
+        binding,
+        cols,
+        scope,
+        company,
+        from,
+      ))
+    ) {
+      await rememberHolding(client, cols, scope, company, from, mine[0]!);
+      break;
+    }
   return freed;
+}
+
+/** The record a held line left holds on: a released hold says so, as one that
+ * its line gave up does (`FOLLOWED`). It holds nothing itself. */
+async function rememberHolding(
+  client: PoolClient,
+  cols: HoldColumns,
+  scope: Scope,
+  company: string,
+  hostId: string,
+  hold: LiveHold,
+): Promise<void> {
+  await insertHold(client, cols, scope, company, hostId, {
+    item: hold.item,
+    location: hold.location,
+    quantity: hold.quantity,
+    unit: hold.unit,
+    line: hold.line,
+    label: null,
+    lineNumber: '0',
+    reason: FOLLOWED,
+    released: true,
+  });
 }
 
 /** LINES-MOVE-1: whether this record holds for lines of this type as they are
@@ -911,6 +971,8 @@ export async function insertHold(
     readonly from?: string;
     readonly label: string | null;
     readonly lineNumber: string;
+    /** Never held: it only remembers (`rememberHolding`). */
+    readonly released?: true;
   },
 ): Promise<{ id: string; number: string }> {
   // Reservation numbers are unique: the record's label, then the hold's
@@ -936,7 +998,7 @@ export async function insertHold(
       scope.environmentId,
       company,
       number,
-      cols.active,
+      hold.released ? cols.released : cols.active,
       hold.item,
       hold.location,
       fulfillmentDecimal(hold.quantity),
@@ -947,14 +1009,16 @@ export async function insertHold(
     ],
   );
   const id = inserted.rows[0]!.id;
-  await recordCreations(client, cols.binding.reservation, company, [id]);
+  // Nothing was reserved, so nothing is told of it.
+  if (!hold.released)
+    await recordCreations(client, cols.binding.reservation, company, [id]);
   await writeReservationCoverage(
     client,
     cols.binding,
     scope,
     company,
     id,
-    fulfillmentDecimal(hold.quantity),
+    hold.released ? '0' : fulfillmentDecimal(hold.quantity),
     hold.unit,
   );
   return { id, number };
