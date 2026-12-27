@@ -13,6 +13,7 @@ registerEngineSourceReader({
   provider: 'northstar.journals',
   recordSources: [REVERSALS_SOURCE],
   record: async (at) => {
+    if (!at.record.entityId.endsWith(':entity.legal_entity')) return [];
     const waiting = await composed(at).journalReversals?.waiting(
       at.view,
       at.record.recordId,
