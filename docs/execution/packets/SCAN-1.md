@@ -12,7 +12,7 @@ Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075. Critical: one migratio
 | Item aliases of kind barcode (`catalogExtras`) | to be absorbed | items only, one fixed kind of record; a code of any record does the same |
 | Warehouse scan box (`surface.launcher.scan`) | replaced | `resolveLauncherScan` is gone; the box asks the one lookup, which knows every type with a page. Its list of targets leaves the language in slice 2 |
 | Unique text field (`addField`, `unique`) | left | one code a record, no history, on the type's own form; cannot hold a batch or a unit |
-| `addPopupActionRevision` | widened in slice 4 | "when scanned" is a place of a button, not a block of its own |
+| `addPopupActionRevision` | widened in slice 5 | "when scanned" is a place of a button, not a block of its own |
 
 ## Built in slice 1
 1. The part of a design (`recordCodes`): which types have codes, and whether codes are also made here. Without it a design compiles to the bytes it had. Reader 272, provisional.
