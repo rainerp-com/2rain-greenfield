@@ -2,7 +2,7 @@
 
 Status: BUILDING (all pieces joined; quick checks running)
 CI tier: pending full
-Branch `packet/BATCH-279` from `packet/BATCH-278`, its heads merged up to `0802053dc`, main at `9eba30306`. Integrator lane: no new feature. Critical: money, stock, bookings, permissions. No new role, permission, ledger role, account or tax rule; no question for the owner.
+Branch `packet/BATCH-279` from `packet/BATCH-278`, its heads merged up to `dc5c545d2`, main at `9eba30306`. Integrator lane: no new feature. Critical: money, stock, bookings, permissions. No new role, permission, ledger role, account or tax rule; no question for the owner.
 
 ## Pieces
 | Piece | Joined | Migration, reader | For the owner |
@@ -15,7 +15,7 @@ Branch `packet/BATCH-279` from `packet/BATCH-278`, its heads merged up to `08020
 | LINES-FOLLOW-1 | `14c8890fc`, BUILT | 0361, operation 266 | Lower a line and the goods held for it are free in the same save; take more back than was used and the page asks where to put it. A part can be written in words first and its item chosen later. |
 | STAGE-BILLS-1 | `9a35fcac3`, BUILT | 0362, operation 267, page 259 | Finishing a job prepares its bill in the same yes. One agreed total can stand for all the work, with extras on top and lines that wait until the machine is back. |
 
-**Join review at `221f1dad7`:** rights, database and merge ACCEPT (`origin/claude/review-BATCH-279-rights`). Money, bookings and time REVISE with one point (`-money`), cured in `5d2d6a781` by its cure (a), as ruled; that cure waits to be read.
+**Join review at `221f1dad7`:** rights, database and merge ACCEPT (`origin/claude/review-BATCH-279-rights`). Money, bookings and time (`-money`): REVISE with one point, cured by its cure (a); **ACCEPT at `5d2d6a781`**. After it: point 11 below, one shorter sentence in the assistant's catalogue, tests, and 278's last heads.
 
 ## Found and changed by the join (each with a test)
 1. A list that recorded a collection is not undone while the collection stands: day 9 by mistake, home day 14, 420.00 and not 270.00. After many corrections only the last stop of the hand-over that stands comes back.
@@ -28,6 +28,8 @@ Branch `packet/BATCH-279` from `packet/BATCH-278`, its heads merged up to `08020
 8. A job under a total can be finished while a clock runs on it; the page says that the total stands for that time as well. Before, the finish was refused.
 9. A link that a waiting line names may be changed later; the line waits for the one linked last.
 10. A line that waits is named beside one that has no item yet, and an item not chosen makes no difference line.
+11. An action sent again answers as the first time: why a step billed nothing is read before the yes and not told after it, for such a step leaves no receipt (LOST-SAYS-1).
+12. The assistant's catalogue was 29 bytes over its 16 kB with batch 278 and CLOCKS-1 together. One sentence ends before its examples; the ceiling stays.
 
 ## The binding notes, answered
 - **Migrations:** 0356 to 0362, no number twice; both closing functions of the staff sign-in start from the last text each time, and the last (0362) holds every row. **Readers:** above; the work plan's page reader stays 248, as ruled.
@@ -60,6 +62,9 @@ Node 22.22.2, 0 failed unless said; so far:
 - A first item for a line that a total stands for stays refused, so such a part is taken on another line.
 - With "The price of an hour" read through the customer, the customer cannot be changed later: nobody has ruled on that use. The page says so.
 - A deposit read from a linked record keeps that link closed, with a sentence about buttons that does not fit.
+
+## DEBT TO REPLACE (rule zero, `lane-briefs/RULE-ZERO.md`)
+Four hand-made screens come with this batch, to be made from general blocks later: "Use these dates" (work plan, SHOP-PLAN-2); "Where it is" (panel and list column, RENT-STOPS-1); "... lines have no item yet" (record page, LINES-FOLLOW-1); "Clock in on work you name" (box on a record, CLOCKS-1).
 
 ## Test it yourself
 1. Customize, Jobs: "When this stage is reached, prepare the bill" for Complete, and a choice that says "Agreed total". A job with 214.00 of work and 150.00 agreed: press Complete, and read 150.00 before you confirm.
