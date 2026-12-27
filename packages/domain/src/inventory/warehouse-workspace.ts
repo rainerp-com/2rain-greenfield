@@ -1,9 +1,8 @@
 /**
  * Warehouse mode (WAREHOUSE-MODE): the Task floor staff open first, entered
  * in one company like any workspace. Large tiles open the work the Lists
- * already hold -- the purchase orders with something still to arrive, the
- * transfers that put stock away, the sales orders with something still to
- * ship -- each with that List view's count; the scan box opens the document a
+ * already hold -- the transfers that put stock away -- each with that List
+ * view's count; the scan box opens the document a
  * scanned or typed number names, or the item a SKU names, at its stock.
  *
  * The Task reads the on-hand lookup's own company-scoped query, the read its
@@ -48,7 +47,7 @@ export function warehouseSurface(namespace: string): Record<string, unknown> {
     surface: id('surface', list),
     view: id('list_view', `${list}_${view}`),
   });
-  // Documents by their server-assigned numbers (PO-, SO-, RCV-, SHP-, STK-),
+  // Stock documents by their server-assigned numbers (STK-),
   // then an item by its SKU: the first exact identifier, in this order, opens.
   const target = (local: string, page = `${local}_detail`) => ({
     query: id('query', `${local}_resolve`),
@@ -67,14 +66,6 @@ export function warehouseSurface(namespace: string): Record<string, unknown> {
       schemaVersion: 'v6',
       tiles: [
         tile(
-          'receive',
-          'Receive',
-          'Purchase orders with something still to arrive. Open one to receive its lines.',
-          10,
-          'expected_receipt_list',
-          'to_receive',
-        ),
-        tile(
           'put_away',
           'Put away',
           'Transfers that move stock to where it is kept. New starts a transfer document.',
@@ -82,23 +73,11 @@ export function warehouseSurface(namespace: string): Record<string, unknown> {
           'inventory_transaction_list',
           'transfers',
         ),
-        tile(
-          'pick_ship',
-          'Pick and ship',
-          'Sales orders with something still to ship. Open one to reserve and ship its lines.',
-          30,
-          'sales_order_list',
-          'to_ship',
-        ),
       ],
       scan: {
         label: 'Scan or type a SKU or document number',
         actionLabel: 'Open',
         targets: [
-          target('purchase_order'),
-          target('sales_order'),
-          target('goods_receipt'),
-          target('shipment'),
           target('inventory_transaction'),
           target('item'),
         ],

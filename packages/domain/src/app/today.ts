@@ -1,9 +1,9 @@
 /**
  * Today (LOOP-1): the page an office person lands on -- the day's work in the
  * loop, each tile a List view the application already declares with that
- * view's count: purchase orders with goods still to arrive, sales orders with
- * lines still to ship, invoices not yet paid and items to reorder; and a box
- * that opens a document by its number or an item by its SKU. Like the
+ * view's count: items to reorder; and a box that opens a stock document by its
+ * number or an item by its SKU. A company's own lists join it through
+ * Customize (a saved view with a card on Today). Like the
  * Warehouse launcher it reads nothing but those Lists and resolve queries,
  * each under current policy, and posts nothing.
  */
@@ -64,36 +64,6 @@ export function todaySurface(namespace: string): Record<string, unknown> {
       kind: 'surfaceLauncher',
       schemaVersion: 'v6',
       tiles: [
-        {
-          ...tile(
-            'receive',
-            'To receive',
-            'Purchase orders with goods still to arrive.',
-            10,
-            'expected_receipt_list',
-            'to_receive',
-            'inbox',
-          ),
-          preview: { recordSurface: id('surface', 'purchase_order_detail') },
-        },
-        tile(
-          'ship',
-          'To ship',
-          'Sales orders with lines still to ship.',
-          20,
-          'sales_order_list',
-          'to_ship',
-          'truck',
-        ),
-        tile(
-          'get_paid',
-          'Not yet paid',
-          'Invoices with a balance still to be paid.',
-          30,
-          'customer_invoice_list',
-          'open',
-          'invoice',
-        ),
         tile(
           'reorder',
           'To reorder',
@@ -105,13 +75,9 @@ export function todaySurface(namespace: string): Record<string, unknown> {
         ),
       ],
       scan: {
-        label: 'Find an order, document or item by its number or SKU',
+        label: 'Find a stock document or item by its number or SKU',
         actionLabel: 'Open',
         targets: [
-          target('purchase_order'),
-          target('sales_order'),
-          target('goods_receipt'),
-          target('shipment'),
           target('inventory_transaction'),
           target('item'),
         ],

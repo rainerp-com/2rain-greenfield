@@ -10,30 +10,12 @@ const child = (
   relation: string,
   scope: ChildRead['scope'] = 'parentScope',
 ): ChildRead => ({ query: entity + '_list', relation, scope });
-const purchaseLines = child('purchase_order_line', 'purchase_order_line_order');
-const purchaseLineReceipts = child(
-  'goods_receipt_line',
-  'goods_receipt_line_order_line',
-  'referenceScope',
-);
-const salesLines = child('sales_order_line', 'sales_order_line_order');
-const invoiceLines = child(
-  'customer_invoice_line',
-  'customer_invoice_line_invoice',
-);
-const billLines = child('vendor_bill_line', 'vendor_bill_line_bill');
 const countLines = child('stock_count_line', 'stock_count_line_session');
 const journalLines = child(
   'bookkeeping_draft_line',
   'bookkeeping_draft_line_draft',
 );
 const reads: Record<string, readonly ChildRead[]> = {
-  goods_receipt_post: [
-    child('goods_receipt_line', 'goods_receipt_line_receipt'),
-  ],
-  goods_receipt_return: [
-    child('goods_receipt_line', 'goods_receipt_line_receipt'),
-  ],
   inventory_transaction_post: [
     child(
       'inventory_transaction_line',
@@ -45,25 +27,6 @@ const reads: Record<string, readonly ChildRead[]> = {
   stock_count_post: [countLines],
   stock_count_reopen: [],
   stock_count_cancel: [],
-  shipment_post: [child('shipment_line', 'shipment_line_shipment')],
-  // The receiving writer derives the receipt floor through these line references.
-  purchase_order_line_amend: [purchaseLineReceipts],
-  purchase_order_line_apply_amendment: [purchaseLineReceipts],
-  purchase_order_cancel: [purchaseLines],
-  purchase_order_close: [purchaseLines],
-  purchase_order_reopen: [purchaseLines],
-  sales_order_release: [salesLines],
-  sales_order_close: [salesLines],
-  sales_order_cancel: [salesLines],
-  sales_order_reopen: [salesLines],
-  customer_invoice_post: [invoiceLines],
-  customer_invoice_void: [invoiceLines],
-  vendor_bill_post: [billLines],
-  vendor_bill_void: [billLines],
-  customer_credit_post: [],
-  customer_payment_post: [],
-  vendor_credit_post: [],
-  vendor_payment_post: [],
   reservation_reserve: [],
   reservation_release: [],
   // Books start acts on the company record alone (ACCOUNTING-1 1a-ii).

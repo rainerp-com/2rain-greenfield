@@ -2,14 +2,7 @@ import {
   valuationQueries,
   valuationSurfaces,
   VALUATION_CAPABILITY_ID,
-  withShipmentValuation,
 } from '../inventory/valuation.js';
-import {
-  invoiceWorkspace,
-  salesWorkspace,
-  salesWorkspaceQueries,
-  packingWorkspace,
-} from '../sales/workspace.js';
 import { journalInquiryQueries } from '../bookkeeping/reports.js';
 import { bookkeepingModuleDefinition } from '../bookkeeping/definition.js';
 import { bookkeepingCompanyWorkspace } from '../bookkeeping/workspace.js';
@@ -18,16 +11,11 @@ import { catalogModuleDefinition } from '../catalog/definition.js';
 import { catalogPricing } from '../catalog/price-source.js';
 import { priceListWorkspace } from '../catalog/workspace.js';
 import { inventoryModuleDefinition } from '../inventory/definition.js';
+import { stockHoldQueries, withStockHolds } from '../inventory/holds.js';
+import { customerCreditQueries } from '../party/credit.js';
 import { locationModuleDefinition } from '../location/definition.js';
 import { partyModuleDefinition } from '../party/definition.js';
 import { partyWorkspace } from '../party/workspace.js';
-import { purchasingModuleDefinition } from '../purchasing/definition.js';
-import { withPurchaseOrderApprovals } from '../purchasing/approvals.js';
-import { withApprovalWorkspace } from '../purchasing/approval-workspace.js';
-import {
-  salesModuleDefinition,
-  salesResolvedValues,
-} from '../sales/definition.js';
 import { orderEntrySurfaces } from './order-entry.js';
 import {
   composedListSpecs,
@@ -35,11 +23,6 @@ import {
   worklistQueries,
   worklistSurfaces,
 } from './list-declarations.js';
-import {
-  billWorkspace,
-  purchasingWorkspace,
-  receivingWorkspaceQueries,
-} from '../purchasing/workspace.js';
 import {
   inventoryDocumentWorkspace,
   stockCountWorkspaceQueries,
@@ -85,30 +68,18 @@ type CollectionName =
  */
 const MODULE_REGISTRY = Object.freeze([
   Object.freeze({
+    // Stock documents recorded like the other documents (INVENTORY-PARITY),
+    // a company's reorder rule (CATALOG-EXTRAS), and the goods held for any
+    // record a company built (BUILT-IN-OUT-1).
     create: (namespace: string) =>
-      salesModuleDefinition(namespace, `${namespace}:entity.party`),
-    moduleName: 'sales',
-  }),
-  Object.freeze({
-    create: (namespace: string) =>
-      withPurchaseOrderApprovals(
-        purchasingModuleDefinition(namespace, {
-          commercialTerms: true,
-          payables: true,
+      withStockHolds(
+        inventoryModuleDefinition(namespace, {
+          companyReorderRule: true,
+          listPricingPolicy: true,
+          documentEntry: true,
         }),
         namespace,
       ),
-    moduleName: 'purchasing',
-  }),
-  Object.freeze({
-    // Stock documents recorded like the other documents (INVENTORY-PARITY),
-    // and a company's reorder rule (CATALOG-EXTRAS).
-    create: (namespace: string) =>
-      inventoryModuleDefinition(namespace, {
-        companyReorderRule: true,
-        listPricingPolicy: true,
-        documentEntry: true,
-      }),
     moduleName: 'inventory',
   }),
   Object.freeze({
@@ -171,8 +142,6 @@ const COMPOSED_MODULE_LABELS: Readonly<Record<string, string>> = Object.freeze({
 
 /** Each menu group's icon (LOOK-1), from the language's closed icon set. */
 const COMPOSED_MODULE_ICONS: Readonly<Record<string, string>> = Object.freeze({
-  sales: 'tag',
-  purchasing: 'cart',
   inventory: 'boxes',
   party: 'users',
   catalog: 'box',
@@ -207,12 +176,6 @@ const COMPOSED_DESTINATIONS: Readonly<
     }
   >
 > = Object.freeze({
-  sales_order_list: { icon: 'tag' },
-  customer_invoice_list: { icon: 'invoice' },
-  counter_sale_list: { icon: 'receipt' },
-  purchase_order_list: { icon: 'cart' },
-  expected_receipt_list: { icon: 'inbox' },
-  vendor_bill_list: { icon: 'invoice' },
   inventory_today: { icon: 'home' },
   inventory_warehouse: { icon: 'building' },
   item_stock_list: { icon: 'boxes' },
@@ -237,12 +200,6 @@ const RECORD_COMPOSITIONS: Readonly<
   Record<string, (namespace: string) => Record<string, unknown>>
 > = Object.freeze({
   party_detail: partyWorkspace,
-  sales_order_detail: salesWorkspace,
-  purchase_order_detail: (namespace) =>
-    withApprovalWorkspace(namespace, purchasingWorkspace(namespace)),
-  shipment_detail: packingWorkspace,
-  customer_invoice_detail: invoiceWorkspace,
-  vendor_bill_detail: billWorkspace,
   // A price list with its prices and customers (SALES-EXTRAS).
   price_list_detail: priceListWorkspace,
   inventory_transaction_detail: (namespace: string) =>
@@ -276,58 +233,21 @@ const RECORD_COMPOSITIONS: Readonly<
     }),
 });
 
-/**
- * Commercial documents whose lines lead the page (ruling B): their details --
- * ship-to, terms, charges, carrier -- follow the line tables, so the lines are
- * on the first screen however many details a document carries.
- */
-const LINES_LEAD: ReadonlySet<string> = new Set([
-  'sales_order_detail',
-  'purchase_order_detail',
-  'customer_invoice_detail',
-  'vendor_bill_detail',
-]);
-
 /** Workspaces that read their record through a read-model query. */
 const RECORD_DATA_SOURCES: Readonly<Record<string, string>> = Object.freeze({
-  sales_order_detail: 'commercial_order_get',
-  vendor_bill_detail: 'bill_comparison_get',
-  purchase_order_detail: 'commercial_purchase_order_get',
   // A customer's page states its credit (SALES-EXTRAS).
   party_detail: 'party_credit_get',
 });
 
 /**
  * Lists that read their rows through a read-model clone of their query, such
- * as purchase orders with their totals (ORDER-PARITY). Swapped after the
+ * as stock documents without their posting companions. Swapped after the
  * worklists are cut from their source Lists, which keep reading plain clones.
  */
 const LIST_DATA_SOURCES: Readonly<Record<string, string>> = Object.freeze({
-  purchase_order_list: 'commercial_purchase_order_list',
   // Only adjustments and transfers: no posting companion (STOCK-COUNTS).
   inventory_transaction_list: 'inventory_document_list',
 });
-
-/**
- * PRICES-HOME-1: how lines are priced. The built-in sales order line says it
- * where it is there; without it the catalog says it for the owner's own lines.
- */
-export function linePricing(
-  namespace: string,
-  entities: readonly unknown[],
-): Record<string, unknown> {
-  const company = {
-    entityId: `${namespace}:entity.legal_entity`,
-    restrictFallbackFieldId: `${namespace}:field.legal_entity_lists_only`,
-  };
-  return entities.some(
-    (entity) =>
-      isRecord(entity) &&
-      entity.entityId === `${namespace}:entity.sales_order_line`,
-  )
-    ? { resolvedValues: salesResolvedValues(namespace, company) }
-    : { catalogPricing: catalogPricing(namespace, company) };
-}
 
 /** The mounted module names, in composition order, for callers that assert on the set. */
 export const COMPOSED_MODULE_NAMES = Object.freeze(
@@ -402,10 +322,12 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     collection(definition, 'capabilityRequirements').slice(1),
   );
 
-  const moduleQueries = salesWorkspaceQueries(
-    APPLICATION_NAMESPACE,
-    merged(definitions, 'queries') as Record<string, unknown>[],
-  );
+  const declared = merged(definitions, 'queries') as Record<string, unknown>[];
+  // The stock lists read the holds, so those reads join before them.
+  const moduleQueries = [
+    ...declared,
+    ...stockHoldQueries(APPLICATION_NAMESPACE, declared),
+  ];
   const inquiries = journalInquiryQueries(
     APPLICATION_NAMESPACE,
     moduleQueries.find(
@@ -425,17 +347,18 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     ...moduleQueries,
     // A worklist reads its own clone of its source List's query.
     ...worklistQueries(APPLICATION_NAMESPACE, moduleQueries),
-    // A receipt's lines with what each can still reverse (ORDER-PARITY).
-    ...receivingWorkspaceQueries(
-      APPLICATION_NAMESPACE,
-      merged(definitions, 'queries') as Record<string, unknown>[],
-    ),
+    // A customer's credit, on the customer's own page.
+    ...customerCreditQueries(APPLICATION_NAMESPACE, moduleQueries),
     ...stockCountWorkspaceQueries(APPLICATION_NAMESPACE, moduleQueries),
   ];
 
   const application = withDeclaredLists({
     assertions: merged(definitions, 'assertions'),
-    ...linePricing(APPLICATION_NAMESPACE, merged(definitions, 'entities')),
+    // PRICES-HOME-1: how a company's own lines are priced from the catalog.
+    catalogPricing: catalogPricing(APPLICATION_NAMESPACE, {
+      entityId: `${APPLICATION_NAMESPACE}:entity.legal_entity`,
+      restrictFallbackFieldId: `${APPLICATION_NAMESPACE}:field.legal_entity_lists_only`,
+    }),
     capabilityRequirements: [
       sharedCapability,
       ...moduleCapabilities,
@@ -501,7 +424,7 @@ export function composedApplicationDefinition(): Record<string, unknown> {
           );
           if (!composition) return surface;
           // A workspace may read its record with a read model's figures, such as
-          // a sales order's totals; the record query stays the plain get.
+          // a customer's credit; the record query stays the plain get.
           const dataSource = RECORD_DATA_SOURCES[local];
           const slots = surface.slots as Record<string, unknown>[];
           const slot = (name: string, suffix: string, orderKey: number) => ({
@@ -532,20 +455,13 @@ export function composedApplicationDefinition(): Record<string, unknown> {
               ...slots.map((slot) => ({
                 ...slot,
                 ...(slot.slot === 'keyFacts' ? { orderKey: 90 } : {}),
-                ...(slot.slot === 'sections' && LINES_LEAD.has(local)
-                  ? { orderKey: 70 }
-                  : {}),
               })),
               // A composition renders its fields in `sections`; a read-only
               // document that never declared one gains it here.
               ...(slots.some((value) => value.slot === 'sections')
                 ? []
                 : [
-                    slot(
-                      'sections',
-                      'sections',
-                      LINES_LEAD.has(local) ? 70 : 50,
-                    ),
+                    slot('sections', 'sections', 50),
                   ]),
               // ... and its record commands in the command bar, which a
               // read-only record never declared (the period lock's).
@@ -568,9 +484,8 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     ),
   });
   // Warehouse mode (WAREHOUSE-MODE): a launcher over the Lists above, declared
-  // beside them with its own workspace; then internal cost facts on the
-  // shipment and invoice pages (VALUATION).
-  return withShipmentValuation(APPLICATION_NAMESPACE, {
+  // beside them with its own workspace.
+  return {
     ...application,
     surfaces: [
       ...application.surfaces,
@@ -579,7 +494,7 @@ export function composedApplicationDefinition(): Record<string, unknown> {
       // The landing page (LOOP-1): the day's work in the loop.
       todaySurface(APPLICATION_NAMESPACE),
     ].map(withDestinationPresentation),
-  });
+  };
 }
 
 // Mount a contextual Builder over the exact same registered read as its
@@ -854,89 +769,6 @@ export const APPLICATION_IDS = Object.freeze({
       }),
       partyRelationId: `${APPLICATION_NAMESPACE}:relation.party_role_party`,
     }),
-  }),
-  purchasing: Object.freeze({
-    cancelOperationId: `${APPLICATION_NAMESPACE}:operation.purchase_order_cancel`,
-    createOperationId: `${APPLICATION_NAMESPACE}:operation.purchase_order_create`,
-    detailSurfaceId: `${APPLICATION_NAMESPACE}:surface.purchase_order_detail`,
-    entityIds: Object.freeze({
-      purchaseOrder: `${APPLICATION_NAMESPACE}:entity.purchase_order`,
-      purchaseOrderLine: `${APPLICATION_NAMESPACE}:entity.purchase_order_line`,
-    }),
-    fieldIds: Object.freeze({
-      currency: `${APPLICATION_NAMESPACE}:field.purchase_order_currency`,
-      expectedDate: `${APPLICATION_NAMESPACE}:field.purchase_order_expected_date`,
-      itemId: `${APPLICATION_NAMESPACE}:field.purchase_order_line_item_id`,
-      lineNumber: `${APPLICATION_NAMESPACE}:field.purchase_order_line_line_number`,
-      notes: `${APPLICATION_NAMESPACE}:field.purchase_order_notes`,
-      number: `${APPLICATION_NAMESPACE}:field.purchase_order_number`,
-      orderDate: `${APPLICATION_NAMESPACE}:field.purchase_order_order_date`,
-      orderedQuantity: `${APPLICATION_NAMESPACE}:field.purchase_order_line_ordered_quantity`,
-      supplierPartyId: `${APPLICATION_NAMESPACE}:field.purchase_order_supplier_party_id`,
-      unitPrice: `${APPLICATION_NAMESPACE}:field.purchase_order_line_unit_price`,
-    }),
-    formSurfaceId: `${APPLICATION_NAMESPACE}:surface.purchase_order_form`,
-    lineCreateOperationId: `${APPLICATION_NAMESPACE}:operation.purchase_order_line_create`,
-    lineDetailSurfaceId: `${APPLICATION_NAMESPACE}:surface.purchase_order_line_detail`,
-    lineFormSurfaceId: `${APPLICATION_NAMESPACE}:surface.purchase_order_line_form`,
-    lineListQueryId: `${APPLICATION_NAMESPACE}:query.purchase_order_line_list`,
-    lineListSurfaceId: `${APPLICATION_NAMESPACE}:surface.purchase_order_line_list`,
-    lineRelationId: `${APPLICATION_NAMESPACE}:relation.purchase_order_line_order`,
-    lineUpdateOperationId: `${APPLICATION_NAMESPACE}:operation.purchase_order_line_update`,
-    listQueryId: `${APPLICATION_NAMESPACE}:query.purchase_order_list`,
-    listSurfaceId: `${APPLICATION_NAMESPACE}:surface.purchase_order_list`,
-    releaseOperationId: `${APPLICATION_NAMESPACE}:operation.purchase_order_release`,
-    // Materialized by normalization from the machine identity, not authored.
-    // The composed application re-instantiates the module under
-    // `northstar.app`, so the machine id -- and therefore this field id --
-    // carry that namespace too.
-    stateFieldId: `${APPLICATION_NAMESPACE}:derived_state_field.machine.purchase_order_lifecycle`,
-    stateIds: Object.freeze({
-      cancelled: `${APPLICATION_NAMESPACE}:state.purchase_order_cancelled`,
-      draft: `${APPLICATION_NAMESPACE}:state.purchase_order_draft`,
-      released: `${APPLICATION_NAMESPACE}:state.purchase_order_released`,
-    }),
-    updateOperationId: `${APPLICATION_NAMESPACE}:operation.purchase_order_update`,
-  }),
-  sales: Object.freeze({
-    cancelOperationId: `${APPLICATION_NAMESPACE}:operation.sales_order_cancel`,
-    createOperationId: `${APPLICATION_NAMESPACE}:operation.sales_order_create`,
-    detailSurfaceId: `${APPLICATION_NAMESPACE}:surface.sales_order_detail`,
-    entityIds: Object.freeze({
-      salesOrder: `${APPLICATION_NAMESPACE}:entity.sales_order`,
-      salesOrderLine: `${APPLICATION_NAMESPACE}:entity.sales_order_line`,
-    }),
-    fieldIds: Object.freeze({
-      currency: `${APPLICATION_NAMESPACE}:field.sales_order_currency`,
-      customerPartyId: `${APPLICATION_NAMESPACE}:field.sales_order_customer_party_id`,
-      itemId: `${APPLICATION_NAMESPACE}:field.sales_order_line_item_id`,
-      lineNumber: `${APPLICATION_NAMESPACE}:field.sales_order_line_line_number`,
-      notes: `${APPLICATION_NAMESPACE}:field.sales_order_notes`,
-      number: `${APPLICATION_NAMESPACE}:field.sales_order_number`,
-      orderDate: `${APPLICATION_NAMESPACE}:field.sales_order_order_date`,
-      orderedQuantity: `${APPLICATION_NAMESPACE}:field.sales_order_line_ordered_quantity`,
-      requestedDate: `${APPLICATION_NAMESPACE}:field.sales_order_requested_date`,
-      unitId: `${APPLICATION_NAMESPACE}:field.sales_order_line_unit_id`,
-      unitPrice: `${APPLICATION_NAMESPACE}:field.sales_order_line_unit_price`,
-    }),
-    formSurfaceId: `${APPLICATION_NAMESPACE}:surface.sales_order_form`,
-    lineCreateOperationId: `${APPLICATION_NAMESPACE}:operation.sales_order_line_create`,
-    lineDetailSurfaceId: `${APPLICATION_NAMESPACE}:surface.sales_order_line_detail`,
-    lineFormSurfaceId: `${APPLICATION_NAMESPACE}:surface.sales_order_line_form`,
-    lineListQueryId: `${APPLICATION_NAMESPACE}:query.sales_order_line_list`,
-    lineListSurfaceId: `${APPLICATION_NAMESPACE}:surface.sales_order_line_list`,
-    lineRelationId: `${APPLICATION_NAMESPACE}:relation.sales_order_line_order`,
-    lineUpdateOperationId: `${APPLICATION_NAMESPACE}:operation.sales_order_line_update`,
-    listQueryId: `${APPLICATION_NAMESPACE}:query.sales_order_list`,
-    listSurfaceId: `${APPLICATION_NAMESPACE}:surface.sales_order_list`,
-    releaseOperationId: `${APPLICATION_NAMESPACE}:operation.sales_order_release`,
-    stateFieldId: `${APPLICATION_NAMESPACE}:derived_state_field.machine.sales_order_lifecycle`,
-    stateIds: Object.freeze({
-      cancelled: `${APPLICATION_NAMESPACE}:state.sales_order_cancelled`,
-      draft: `${APPLICATION_NAMESPACE}:state.sales_order_draft`,
-      released: `${APPLICATION_NAMESPACE}:state.sales_order_released`,
-    }),
-    updateOperationId: `${APPLICATION_NAMESPACE}:operation.sales_order_update`,
   }),
 });
 

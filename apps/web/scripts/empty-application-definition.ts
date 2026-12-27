@@ -4,6 +4,7 @@ export function emptyApplicationDefinition(
   const definition = structuredClone(source);
   // The bootstrap has no fields, storage mappings or operations to price.
   delete definition.resolvedValues;
+  delete definition.catalogPricing;
   for (const family of [
     'assertions',
     'entities',

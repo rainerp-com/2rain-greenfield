@@ -56,8 +56,6 @@ const IMMEDIATE_FIELDS: Readonly<Record<string, readonly ImmediateField[]>> = {
   location: plain('location', 'name'),
   // Not the credit hold or limit: confirmation reads them (AI-UNDO-1 slice 1).
   party: plain('party', 'contact_summary', 'name', 'payment_terms'),
-  purchasing: plain('purchase_order', 'notes'),
-  sales: plain('sales_order', 'notes'),
 };
 
 let declarations: readonly ImmediateEditDeclaration[] | undefined;
