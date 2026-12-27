@@ -489,11 +489,12 @@ function approvalDeclaration(operation: RegisteredOperationDefinition): string {
 /**
  * CODE-FLOW-1: what a body says of an act it proposes, by the act's effect.
  * Never the revision, the company or the grant: whoever says yes does so to
- * the record as it stands then. `arguments` may be given in part; the person
- * fills in the rest on the act's own form.
+ * the record as it stands then. A new record is not among them: one is made by
+ * a button of the record it belongs to, which makes it once, or by the run
+ * itself (`requestApproval`). `arguments` may be given in part; what is
+ * missing is said to the body's author when the act cannot do without it.
  */
 const PROPOSED_INPUT = Object.freeze({
-  createRecordEffect: ['relations', 'values'],
   updateRecordEffect: ['patch', 'recordId'],
   transitionStateEffect: ['arguments', 'recordId'],
   archiveRecordEffect: ['recordId'],
@@ -535,13 +536,9 @@ function assertProposedInput(
   );
   assertKeys(
     input,
-    allowed.filter(
-      (key) =>
-        (key !== 'arguments' && key !== 'relations') ||
-        Object.hasOwn(input, key),
-    ),
+    allowed.filter((key) => key !== 'arguments' || Object.hasOwn(input, key)),
   );
-  if (effect !== 'createRecordEffect') requiredUuid(input.recordId, 'recordId');
+  requiredUuid(input.recordId, 'recordId');
   if (operation.tier !== 'o0') return;
   // The rest of a move's fields is the person's to fill in: only what is given
   // is held against the contract.
@@ -563,23 +560,11 @@ function assertProposedInput(
     { ...operation, inputContract: contract } as Parameters<
       typeof parseMutationInput
     >[0],
-    {
-      ...input,
-      ...(effect === 'createRecordEffect'
-        ? {
-            recordId: NOBODY,
-            ...(contract.closedArgumentKeys.includes('legalEntityId') && {
-              legalEntityId: NOBODY,
-            }),
-          }
-        : { expectedRevision: 1 }),
-    },
+    { ...input, expectedRevision: 1 },
     view.projections.surface.payload,
     view.projections.operation.payload,
   );
 }
-/** Stands for what only the yes knows: the new record's ID, the company. */
-const NOBODY = '00000000-0000-4000-8000-000000000000';
 
 function assertQueryInput(
   query: RegisteredSemanticQueryDefinition,

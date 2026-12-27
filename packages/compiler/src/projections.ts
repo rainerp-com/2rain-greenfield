@@ -393,6 +393,8 @@ import {
 import { workflowGrantReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   assertWorkflowTriggers,
+  proposalProblem,
+  WorkflowGrantBindingError,
   workflowSdkBindingDigest,
 } from './workflows.js';
 import { hasStockCountWorkflow } from './conformance.js';
@@ -1582,6 +1584,12 @@ export function appendWorkflowProjection(
     operations,
     revision,
   );
+  for (const act of new Set(
+    revision.workflows.flatMap(({ grants }) => grants.proposes ?? []),
+  )) {
+    const problem = proposalProblem(revision, act);
+    if (problem) throw new WorkflowGrantBindingError(act, problem);
+  }
   surface.requiredRuntimeCapability = {
     ...surface.requiredRuntimeCapability,
     minimumVersion: Math.max(

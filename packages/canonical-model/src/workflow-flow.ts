@@ -5,10 +5,11 @@
  * SDK's types, the admission of a call, the check of a drafter's example, the
  * waking of a run and the words of a review read it here.
  *
- * A proposal gives the body nothing: it is a row a person reads. Whoever says
- * yes does the act themselves, with their own rights, through the act's own
- * door and after its own review. This file knows no act, no engine and no
- * record type by name.
+ * A proposal is a PREPARED PRESS, never an approval. It gives the body nothing:
+ * it is a row a person reads, and whoever says yes does the act themselves,
+ * with their own rights, through the act's own door and after its own review.
+ * "done" says that it was done, not that anybody approved what it rests on.
+ * This file knows no act, no engine and no record type by name.
  */
 
 /** The most proposals of one run that wait for an answer at one time. */
@@ -44,14 +45,23 @@ export const flowBranchKind = (branch: FlowBranch): FlowBranchKind =>
         ? 'day'
         : 'record';
 
-export type FlowAnswer = 'done' | 'declined' | 'lapsed';
-/** What `waitFor` gives: the first branch, in the body's order, that is met. */
-export interface FlowMet {
-  readonly branch: number;
-  /** Only of a ticket. */
-  readonly answer: FlowAnswer | null;
+/** How a proposal stands. `open` is no answer yet; `lapsed`: it can no longer
+ * be answered, and nothing was done. */
+export type FlowAnswer = 'done' | 'declined' | 'withdrawn' | 'lapsed';
+export interface FlowTicket {
+  readonly ticket: number;
+  readonly answer: FlowAnswer | 'open';
   /** The record the act changed or made, where it was done. */
   readonly recordId: string | null;
+}
+/**
+ * What `waitFor` gives: the branch that is met, and how EVERY ticket it names
+ * stands. An answer comes before time and before a change of a record, wherever
+ * it is written: a yes that was said is never told as "nobody answered".
+ */
+export interface FlowMet {
+  readonly branch: number;
+  readonly tickets: readonly FlowTicket[];
 }
 
 export type FlowCall =
@@ -154,30 +164,56 @@ export const saysProblem = (says: unknown): string | null =>
 
 /** What is known about the calls before one, by their place in the run. */
 export interface FlowPast {
-  readonly proposed: ReadonlySet<number>;
+  /** The proposals made, each by what it asks (`flowSame`). */
+  readonly proposed: ReadonlyMap<number, string>;
   /** Proposals that were answered, taken back or lapsed. */
   readonly closed: ReadonlySet<number>;
 }
+/** The same act on the same record with the same values asked twice is one
+ * proposal: while the first is open, the second is given its ticket. The words
+ * beside it do not make it another one. */
+export const flowSame = (call: {
+  readonly act: string;
+  readonly input: unknown;
+}): string => JSON.stringify([call.act, sortedKeys(call.input)]);
+const sortedKeys = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(sortedKeys)
+    : plain(value)
+      ? Object.keys(value)
+          .sort()
+          .map((key) => [key, sortedKeys(value[key])])
+      : value;
+
 /** The past a list of finished calls gives; the host and the check of an
  * example read it the same way. */
 export function flowPast(
   finished: readonly { readonly call: unknown; readonly result: unknown }[],
 ): FlowPast {
-  const proposed = new Set<number>();
+  const proposed = new Map<number, string>();
   const closed = new Set<number>();
   finished.forEach(({ call, result }, cursor) => {
     if (!plain(call)) return;
-    if (call.kind === 'propose') proposed.add(cursor);
+    if (call.kind === 'propose' && result === cursor)
+      proposed.set(cursor, flowSame(call as never));
     if (call.kind === 'withdraw') closed.add(call.ticket as number);
-    if (call.kind === 'waitFor' && plain(result) && result.answer !== null) {
-      const met = (call.branches as readonly FlowBranch[])[
-        result.branch as number
-      ];
-      if (met && 'ticket' in met) closed.add(met.ticket);
-    }
+    if (call.kind === 'waitFor' && plain(result))
+      for (const { ticket, answer } of result.tickets as readonly FlowTicket[])
+        if (answer !== 'open') closed.add(ticket);
   });
   return { proposed, closed };
 }
+/** The proposals of a run that nobody answered and that stand. */
+export const flowOpen = ({ proposed, closed }: FlowPast): readonly number[] =>
+  [...proposed.keys()].filter((ticket) => !closed.has(ticket));
+/** The open proposal that asks the very same, or null. */
+export const flowTwin = (
+  call: { readonly act: string; readonly input: unknown },
+  past: FlowPast,
+): number | null =>
+  flowOpen(past).find(
+    (ticket) => past.proposed.get(ticket) === flowSame(call),
+  ) ?? null;
 
 /** Why a call cannot be made at this place of the run, or null. */
 export function flowPlaceProblem(
@@ -195,13 +231,14 @@ export function flowPlaceProblem(
     return 'the ticket is of no proposal of this run';
   if (
     flow.kind === 'propose' &&
-    [...past.proposed].filter((one) => !past.closed.has(one)).length >=
-      FLOW_OPEN_PROPOSALS
+    flowTwin(flow, past) === null &&
+    flowOpen(past).length >= FLOW_OPEN_PROPOSALS
   )
     return `at most ${String(FLOW_OPEN_PROPOSALS)} proposals of a run wait at one time`;
   return null;
 }
 
+const ANSWERS: readonly string[] = ['done', 'declined', 'withdrawn', 'lapsed'];
 /**
  * Why a result a drafter wrote for an example could never come from the host,
  * or null: an example that passes on an impossible answer proves nothing.
@@ -210,62 +247,107 @@ export function flowResultProblem(
   call: { readonly kind: string },
   result: unknown,
   cursor: number,
+  past: FlowPast,
 ): string | null {
   const flow = call as FlowCall;
-  if (flow.kind === 'propose')
-    return result === cursor
+  if (flow.kind === 'propose') {
+    const ticket = flowTwin(flow, past) ?? cursor;
+    return result === ticket
       ? null
-      : `propose gives its ticket: ${String(cursor)}, the place of the call`;
+      : ticket === cursor
+        ? `propose gives its ticket: ${String(cursor)}, the place of the call`
+        : `the same is proposed already and is open: propose gives its ticket, ${String(ticket)}`;
+  }
   if (flow.kind === 'withdraw')
-    return typeof result === 'boolean' ? null : 'withdraw gives true or false';
+    return ANSWERS.includes(String(result))
+      ? null
+      : 'withdraw gives withdrawn, or done, declined or lapsed when that came first';
   if (flow.kind !== 'waitFor') return null;
-  if (!plain(result) || !exactly(result, ['branch', 'answer', 'recordId']))
-    return 'waitFor gives {branch, answer, recordId}';
+  if (
+    !plain(result) ||
+    !exactly(result, ['branch', 'tickets']) ||
+    !Array.isArray(result.tickets)
+  )
+    return 'waitFor gives {branch, tickets}';
   const met = whole(result.branch, 0) && flow.branches[result.branch as number];
   if (!met) return 'waitFor gives the place of one of its branches';
-  if (!('ticket' in met))
-    return result.answer === null && result.recordId === null
-      ? null
-      : 'only a ticket has an answer';
-  if (!['done', 'declined', 'lapsed'].includes(String(result.answer)))
-    return 'a ticket is answered done, declined or lapsed';
-  return result.answer === 'done'
-    ? typeof result.recordId === 'string' && UUID.test(result.recordId)
-      ? null
-      : 'an act that is done names the record it changed or made'
-    : result.recordId === null
-      ? null
-      : 'nothing was changed, so there is no record to name';
+  const asked = flow.branches.flatMap((one) =>
+    'ticket' in one ? [one.ticket] : [],
+  );
+  const told = result.tickets as readonly unknown[];
+  if (
+    told.length !== asked.length ||
+    told.some(
+      (one, at) =>
+        !plain(one) ||
+        !exactly(one, ['ticket', 'answer', 'recordId']) ||
+        one.ticket !== asked[at],
+    )
+  )
+    return 'waitFor tells how each ticket it names stands, in their order';
+  for (const { answer, recordId } of told as readonly FlowTicket[]) {
+    if (answer !== 'open' && !ANSWERS.includes(answer))
+      return 'a ticket is open, done, declined, withdrawn or lapsed';
+    if (
+      answer === 'done'
+        ? typeof recordId !== 'string' || !UUID.test(recordId)
+        : recordId !== null
+    )
+      return 'an act that is done names the record it changed or made, and no other does';
+  }
+  const answered = (told as readonly FlowTicket[]).find(
+    ({ answer }) => answer !== 'open',
+  );
+  if ('ticket' in met ? answered?.ticket !== met.ticket : answered)
+    return 'an answer comes before time and before a change, the first one written first';
+  return null;
 }
+/** What a run that ends leaves behind, or null: nobody could answer it. */
+export const flowEndProblem = (past: FlowPast): string | null =>
+  flowOpen(past).length
+    ? `the run ends while proposal ${flowOpen(past).map(String).join(', ')} is open, and then nobody can answer it: wait for it or withdraw it`
+    : null;
 
 /** How one branch stands now, as the host has read it. */
-export interface FlowStanding {
-  readonly met: boolean;
-  readonly answer?: FlowAnswer;
-  readonly recordId?: string | null;
-}
-/** The first branch that is met, in the body's order; null: go on waiting. */
+export type FlowStanding =
+  { readonly ticket: FlowTicket } | { readonly met: boolean };
+/** The branch that is met: the first answered ticket, else the first other one
+ * in the body's order; null: go on waiting. */
 export function flowFirstMet(
   standings: readonly FlowStanding[],
 ): FlowMet | null {
-  const branch = standings.findIndex(({ met }) => met);
-  if (branch < 0) return null;
-  const { answer = null, recordId = null } = standings[branch]!;
-  return { branch, answer, recordId };
+  const answered = standings.findIndex(
+    (one) => 'ticket' in one && one.ticket.answer !== 'open',
+  );
+  const branch =
+    answered >= 0
+      ? answered
+      : standings.findIndex((one) => 'met' in one && one.met);
+  return branch < 0
+    ? null
+    : {
+        branch,
+        tickets: standings.flatMap((one) =>
+          'ticket' in one ? [one.ticket] : [],
+        ),
+      };
 }
 
 /** The types the calls add to the generated SDK. `readable`: record types. */
 export const flowDeclarations = (readable: readonly string[]): string => `
-    /** The first of the branches that is met. An answer is only of a ticket: "lapsed" when it can no longer be answered. */
-    type Met = Readonly<{ branch: number; answer: "done" | "declined" | "lapsed" | null; recordId: string | null }>;
+    /** How a proposal stands. "done" means the act was done by a person's press; it is no approval. "lapsed": nobody can answer it any more. */
+    type Answer = "done" | "declined" | "withdrawn" | "lapsed";
+    type Ticket = Readonly<{ ticket: number; answer: Answer | "open"; recordId: string | null }>;
+    /** The branch that is met, and how every ticket it names stands, in their order. */
+    type Met = Readonly<{ branch: number; tickets: readonly Ticket[] }>;
     type Branch = Readonly<{ ticket: number }> | Readonly<{ milliseconds: number }> | Readonly<{ day: string }>${
       readable.length
         ? ` | Readonly<{ recordTypeId: ${readable.map((id) => JSON.stringify(id)).join(' | ')}; recordId: string; after: number }>`
         : ''
     };`;
 export const FLOW_METHODS = `
-      /** Takes a proposal back; false when it was answered before. */
-      withdraw(ticket: number): boolean;
+      /** Takes a proposal back, or tells the answer that came first. */
+      withdraw(ticket: number): Answer;
       /** 1 to ${String(FLOW_BRANCHES)} branches, each at most 90 days. */
       waitFor(branches: readonly Branch[]): Met;`;
 

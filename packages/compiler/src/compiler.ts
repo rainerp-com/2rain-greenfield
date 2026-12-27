@@ -1232,7 +1232,7 @@ function compileApplicationInternal(
             '$.workflows',
             error.grantId,
           ),
-          rule: 'Workflow grant does not resolve to a supported callable.',
+          rule: error.rule,
         },
       ],
       maximumDiagnostics,

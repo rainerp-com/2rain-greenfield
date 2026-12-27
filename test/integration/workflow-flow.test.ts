@@ -10,7 +10,7 @@ import {
   flowFirstMet,
   flowPast,
   flowPlaceProblem,
-  flowResultProblem,
+  flowTwin,
 } from '../../packages/canonical-model/src/workflow-flow.js';
 import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/schemas.js';
 import { workflowGrantReaderFloor } from '../../packages/canonical-model/src/workflow-trigger-events.js';
@@ -60,12 +60,7 @@ const trigger = {
 const grants = {
   operations: [],
   queries: [query('outing_get')],
-  proposes: [
-    NEEDS_SERVICE,
-    RAISE,
-    operation('quillon_update'),
-    operation('probe_create'),
-  ],
+  proposes: [NEEDS_SERVICE, RAISE, operation('quillon_update')],
 };
 let release: ReturnType<typeof flowRelease>;
 let view: RequestRuntimeView;
@@ -91,7 +86,8 @@ const body = `
   const levy = sdk.propose(${JSON.stringify(RAISE)}, { recordId: outing.recordId }, 'More than 250 hours are charged.');
   const first = sdk.waitFor([{ ticket: service }, { milliseconds: 259200000 }]);
   if (first.branch === 1) { sdk.withdraw(service); sdk.withdraw(levy); return; }
-  sdk.waitFor([{ ticket: levy }, { recordTypeId: ${JSON.stringify(entity('outing'))}, recordId: outing.recordId, after: outing.revision }]);
+  const then = sdk.waitFor([{ ticket: levy }, { recordTypeId: ${JSON.stringify(entity('outing'))}, recordId: outing.recordId, after: outing.revision }]);
+  if (then.branch === 1) sdk.withdraw(levy);
 `;
 const read = (hours: string) => ({
   call: {
@@ -156,8 +152,12 @@ const waits = (first: unknown, second: unknown) => [
     result: second,
   },
 ];
-const done = { branch: 0, answer: 'done', recordId: zibbet };
-const declined = { branch: 0, answer: 'declined', recordId: null };
+const answer = (ticket: number, said: string, recordId: string | null) => ({
+  branch: 0,
+  tickets: [{ ticket, answer: said, recordId }],
+});
+const done = answer(1, 'done', zibbet);
+const declined = answer(2, 'declined', null);
 const verify = (effects: readonly unknown[], source = body) =>
   verifyWorkflowBundle(
     view,
@@ -196,7 +196,7 @@ test('a body proposes, waits with branches, and is told each answer by itself', 
     'Proposes Needs service and says "It ran more than 250 hours.". Nothing happens until a person who may do it says yes.',
     'Waits for an answer to the proposal Needs service, or for 3 days to pass, whichever comes first.',
     'Waits for an answer to the proposal Raise levy, or for a change of the Outing, whichever comes first.',
-    `${operation('probe_create')} — declared but never called`,
+    `${operation('quillon_update')} — declared but never called`,
   ])
     assert.ok(review.includes(said), `${said}\n---\n${review}`);
 });
@@ -212,15 +212,26 @@ test('an example that could never happen is refused, with what is wrong', async 
     /call 2: propose gives its ticket: 1/u,
   );
   for (const [result, said] of [
-    [{ branch: 0, answer: null, recordId: null }, /answered done, declined/u],
-    [{ branch: 1, answer: 'done', recordId: zibbet }, /only a ticket/u],
-    [{ branch: 0, answer: 'done', recordId: null }, /names the record/u],
-    [{ branch: 9, answer: null, recordId: null }, /one of its branches/u],
+    [{ branch: 0, tickets: [] }, /how each ticket it names stands/u],
+    [answer(1, 'yes', null), /open, done, declined/u],
+    [answer(1, 'done', null), /names the record/u],
+    [answer(1, 'open', null), /comes before time/u],
+    // A yes that was said is never told as "3 days, nobody".
+    [{ ...done, branch: 1 }, /comes before time/u],
+    [{ ...done, branch: 9 }, /one of its branches/u],
   ] as const)
     await assert.rejects(
       verify([read('260.00'), ...proposals, ...waits(result, declined)]),
       said,
     );
+  // The levy is still open at the end: nobody could ever answer it.
+  await assert.rejects(
+    verify(
+      [read('260.00'), ...proposals, waits(done, declined)[0]!],
+      body.slice(0, body.indexOf('const then')),
+    ),
+    /ends while proposal 2 is open/u,
+  );
 });
 
 test('only a granted act with its own input is proposed, and only a readable record waited for', () => {
@@ -233,20 +244,6 @@ test('only a granted act with its own input is proposed, and only a readable rec
       input: {
         recordId: zibbet,
         patch: { [field('quillon_promised')]: '2027-01-04' },
-      },
-      says,
-    }),
-  );
-  assert.doesNotThrow(
-    admit({
-      kind: 'propose',
-      act: operation('probe_create'),
-      input: {
-        values: {
-          [field('probe_name')]: 'First',
-          [field('probe_reading')]: '1.5',
-        },
-        relations: { [relation('probe_quillon')]: zibbet },
       },
       says,
     }),
@@ -388,7 +385,7 @@ test('a ticket is of this run, and eight proposals wait at one time', async () =
     /no proposal of this run/u,
   );
   const run = guest(
-    `for (let i = 0; i < 9; i++) sdk.propose(${JSON.stringify(NEEDS_SERVICE)}, { recordId: event.recordId }, 'Number ' + i);`,
+    `for (let i = 0; i < 9; i++) sdk.propose(${JSON.stringify(NEEDS_SERVICE)}, { recordId: '00000000-0000-4000-8000-00000000010' + i }, 'Because.');`,
   );
   for (let ticket = 0; ticket < 8; ticket += 1) {
     const step = await run.step();
@@ -396,38 +393,133 @@ test('a ticket is of this run, and eight proposals wait at one time', async () =
     run.recordResult(step as never, ticket);
   }
   await assert.rejects(run.step(), /at most 8 proposals/u);
+  // The very same, asked again while it is open, is the same proposal.
+  const again = guest(
+    `const a = sdk.propose(${JSON.stringify(NEEDS_SERVICE)}, { recordId: event.recordId }, 'One'); sdk.propose(${JSON.stringify(NEEDS_SERVICE)}, { recordId: event.recordId }, 'Two');`,
+  );
+  again.recordResult((await again.step()) as never, 0);
+  const twice = await again.step();
+  assert.equal(
+    flowTwin(
+      (twice as unknown as { call: never }).call,
+      flowPast([
+        {
+          call: {
+            kind: 'propose',
+            act: NEEDS_SERVICE,
+            input: { recordId: event.recordId },
+          },
+          result: 0,
+        },
+      ]),
+    ),
+    0,
+  );
   const eight = Array.from({ length: 8 }, (_, cursor) => ({
-    call: { kind: 'propose' },
+    call: { kind: 'propose', act: 'a', input: { recordId: String(cursor) } },
     result: cursor,
   }));
   const place = (more: { call: unknown; result: unknown }[]) =>
-    flowPlaceProblem({ kind: 'propose' }, flowPast([...eight, ...more]));
+    flowPlaceProblem(
+      { kind: 'propose', act: 'a', input: { recordId: '9' } } as never,
+      flowPast([...eight, ...more]),
+    );
   assert.match(String(place([])), /at most 8/u);
   assert.equal(
-    place([{ call: { kind: 'withdraw', ticket: 3 }, result: true }]),
+    place([{ call: { kind: 'withdraw', ticket: 3 }, result: 'withdrawn' }]),
     null,
   );
   assert.equal(
     place([
-      { call: { kind: 'waitFor', branches: [{ ticket: 5 }] }, result: done },
+      {
+        call: { kind: 'waitFor', branches: [{ ticket: 5 }] },
+        result: answer(5, 'declined', null),
+      },
     ]),
     null,
   );
 });
 
-test('the first branch in the order of the body wins when several are met', () => {
-  assert.equal(flowFirstMet([{ met: false }, { met: false }]), null);
+test('an answer comes before time, and every ticket is told', () => {
+  const ticket = (at: number, said: 'open' | 'done') => ({
+    ticket: {
+      ticket: at,
+      answer: said,
+      recordId: said === 'done' ? zibbet : null,
+    },
+  });
+  assert.equal(flowFirstMet([{ met: false }, ticket(1, 'open')]), null);
+  // Three days passed AND the shop said yes on day two: the yes is told.
   assert.deepEqual(
-    flowFirstMet([
-      { met: false },
-      { met: true, answer: 'done', recordId: zibbet },
-      { met: true },
-    ]),
-    { branch: 1, answer: 'done', recordId: zibbet },
+    flowFirstMet([{ met: true }, ticket(1, 'open'), ticket(2, 'done')]),
+    {
+      branch: 2,
+      tickets: [
+        { ticket: 1, answer: 'open', recordId: null },
+        { ticket: 2, answer: 'done', recordId: zibbet },
+      ],
+    },
   );
+  assert.equal(flowFirstMet([{ met: false }, { met: true }])!.branch, 1);
+});
+
+test('a design with an act that cannot be a prepared press is refused, and says why', () => {
+  const save = (...proposes: string[]) => ({
+    kind: 'saveWorkflow',
+    workflow: {
+      schemaVersion: 'v6',
+      workflowId: 'asks',
+      trigger,
+      bodyDigest: 'a'.repeat(64),
+      grants: { operations: [], queries: [], proposes },
+    },
+  });
+  const refusal = (more: readonly unknown[]) => {
+    try {
+      flowRelease(more);
+      return null;
+    } catch (error) {
+      return String((error as Error).message);
+    }
+  };
   assert.equal(
-    flowResultProblem({ kind: 'withdraw' }, 'yes', 3),
-    'withdraw gives true or false',
+    refusal([save(...grants.proposes, operation('outing_action_reopen'))]),
+    null,
+  );
+  assert.match(
+    String(refusal([save(operation('probe_create'))])),
+    /makes a new record by itself or proposes a button/u,
+  );
+  // Every press of this button makes another probe.
+  const again = {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Take a probe',
+    source: entity('quillon'),
+    target: {
+      kind: 'create',
+      entity: entity('probe'),
+      backLink: relation('probe_quillon'),
+      header: [{ from: field('quillon_name'), to: field('probe_name') }],
+    },
+  };
+  assert.match(
+    String(refusal([again, save(operation('quillon_probe_generate'))])),
+    /makes its record once for each record; “Take a probe” makes another/u,
+  );
+  // An act somebody has to approve is asked for on the record itself.
+  assert.match(
+    String(
+      refusal([
+        {
+          kind: 'requireApproval',
+          entity: entity('zibbet'),
+          action: 'Needs service',
+        },
+        save(NEEDS_SERVICE),
+      ]),
+    ),
+    /needs an approval/u,
   );
 });
 
