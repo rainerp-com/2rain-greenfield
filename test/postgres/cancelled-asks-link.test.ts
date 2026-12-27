@@ -6,8 +6,11 @@
  * customer goes on asking.
  */
 import assert from 'node:assert/strict';
+import { createServer, request as ask, type RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { contactHandler } from '../../apps/api/src/contact-http.js';
 import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { renderSignaturesSection } from '../../apps/web/src/surface-runtime.js';
@@ -71,7 +74,19 @@ test(
         maximumLifetimeHours: 2,
         signatureFieldId: form.slot,
       });
-      await f.live({ kind: 'changeSet', patches: [decide, signing] });
+      // READ-LINK-90-1: the same question, on a link that stays readable.
+      const readable = draftCustomerLink(targets, {
+        kind: 'declareCustomerLink',
+        revisionId: quote.revisionId,
+        label: 'Approve and keep',
+        contactRelationId: quote.customer,
+        maximumLifetimeHours: 2,
+        maximumLifetimeDays: 14,
+        readableDays: 90,
+        approveOperationId: id(`operation.${QUOTE}_action_accept_at_once`),
+        declineOperationId: id(`operation.${QUOTE}_action_refuse`),
+      });
+      await f.live({ kind: 'changeSet', patches: [decide, signing, readable] });
       for (const [permission, resource] of [
         ...[...quote.printed, ...form.printed].map((field) => [
           field.replace(':field.', ':permission.customer_disclose_'),
@@ -126,7 +141,10 @@ test(
       ];
 
       // The quote's own link, issued by a person.
-      const send = async (record: string): Promise<Invite> => {
+      const send = async (
+        record: string,
+        definition = decide.definitionId,
+      ): Promise<Invite> => {
         const version = await sheet(QUOTE, record);
         const result = await scoped(f.identityPool, f.staff, async (c) => {
           const choice = {
@@ -135,7 +153,7 @@ test(
             version,
             predecessor: null,
             company,
-            definition: decide.definitionId,
+            definition,
           };
           const review = await f.identity.review(c, f.staffSession, choice);
           return f.identity.confirm(
@@ -185,6 +203,69 @@ test(
       await move(QUOTE, mine, 'take_up_again');
       assert.equal(await asks(sent), 'changed');
       assert.equal(await asks(await send(mine)), 'the answer');
+
+      // BATCH-281: a link that stays readable for 90 days says it too. The paper
+      // can be read, and there is nothing to press.
+      const kept = await offered(QUOTE, 'Kept to read');
+      const days = await send(kept, readable.definitionId);
+      const server = createServer(
+        contactHandler(f.realm, f.reader, () =>
+          Promise.reject(new Error('no passkey here')),
+        ) as RequestListener,
+      );
+      await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+      const page = (i: Invite) =>
+        new Promise<string>((resolve, reject) => {
+          ask(
+            {
+              host: '127.0.0.1',
+              port: (server.address() as AddressInfo).port,
+              path: '/task/' + i.grant,
+              headers: {
+                host: new URL(f.realm.origin).host,
+                cookie: '__Host-contact-session=' + i.handle,
+              },
+            },
+            (res) => {
+              let text = '';
+              res.setEncoding('utf8');
+              res.on('data', (part: string) => (text += part));
+              res.on('end', () => {
+                resolve(text);
+              });
+            },
+          )
+            .on('error', reject)
+            .end();
+        });
+      try {
+        const open = await page(days);
+        assert.match(open, /You can answer until/u);
+        assert.match(open, /value="approve"/u);
+        const paper = (await f.read(days.handle)).rows[0]?.bytes;
+        assert.ok(paper);
+        await move(QUOTE, kept, 'drop');
+        assert.equal(await asks(days), 'over');
+        const shut = await page(days);
+        assert.match(shut, /This no longer waits for your answer/u);
+        assert.match(shut, /You read it as it was sent/u);
+        assert.doesNotMatch(
+          shut,
+          /value="(?:approve|decline)"|You can answer until/u,
+          'a dropped quote still offers its two answers',
+        );
+        assert.deepEqual((await f.read(days.handle)).rows[0]?.bytes, paper);
+        // The link of one day says it at once too.
+        const short = await offered(QUOTE, 'One day');
+        const brief = await send(short);
+        await move(QUOTE, short, 'drop');
+        const said = await page(brief);
+        assert.match(said, /This no longer waits for your answer/u);
+        assert.doesNotMatch(said, /value="(?:approve|decline)"/u);
+      } finally {
+        server.closeAllConnections();
+        await new Promise((closed) => server.close(closed));
+      }
 
       // The form's signature.
       const { request, sign } = signerOf(f);

@@ -1131,7 +1131,8 @@ export async function machineIncome(r: Rental) {
       .slice(1)
       .map(([, row]) =>
         [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
-          words(cell!).trim(),
+          // Beside a figure stands how many records have no such amount.
+          words(cell!.replace(/<small>[\s\S]*?<\/small>/gu, '')).trim(),
         ),
       );
     // The yard place, 160.00, has an invoice of its own kind and is not in it.

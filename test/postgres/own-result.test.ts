@@ -336,6 +336,8 @@ test(
               "platform.ledger_statement_page($1,r,f,v,'balance','2025-12-31',NULL,NULL,NULL)",
               "platform.ledger_statement_page($1,r,f,v,'income','2025-12-31','2025-01-01',NULL,NULL)",
               "platform.ledger_cash_flow_page($1,r,f,v,'2025-01-01','2025-12-31')",
+              // BUDGET-GROUPS-1, asked beside a statement of the whole.
+              'platform.ledger_account_kinds($1,r,f,v)',
             ])
               assert.equal(await direct(sql, owner), null, sql);
           },

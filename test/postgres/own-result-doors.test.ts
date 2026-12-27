@@ -9,7 +9,12 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
-import { ownResults, withManagers } from '../helpers/own-result-world.js';
+import {
+  FEES_BY_SHOP,
+  ownResults,
+  withFeesByShop,
+  withManagers,
+} from '../helpers/own-result-world.js';
 import {
   BILL_SHOP,
   JOURNAL_LINE_SHOP,
@@ -23,6 +28,9 @@ const text = (html: string) =>
     .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gu, ' ')
     .replaceAll(/<[^>]*>/gu, ' ')
     .replaceAll(/(\d),(?=\d{3})/gu, '$1');
+/** Without the IDs, whose digits are chance. */
+const noIds = (said: string) =>
+  said.replaceAll(/[0-9a-f]{8}-[0-9a-f-]{27}|\b[0-9a-f]{64}\b/gu, '#');
 /** What each figure would tell him: another shop, not marked, or the whole. */
 const FOREIGN = {
   'the name of another shop': /South/u,
@@ -193,6 +201,45 @@ test(
               assert.match(text(own.body), /1800\.00/u);
             },
           );
+          await t.test(
+            'BATCH-281: a report of the papers, and the papers behind its figures, open for the one who keeps the books alone',
+            async () => {
+              const found = await o.run((view) => {
+                const { surfaces } = view.projections.surface
+                  .payload as unknown as {
+                  surfaces: {
+                    surfaceId: string;
+                    label: string;
+                    report?: unknown;
+                    dataSourceQueryId: string;
+                  }[];
+                };
+                return surfaces.find(
+                  (one) => one.report && one.label === FEES_BY_SHOP,
+                )!;
+              });
+              const address = `/?surface=${encodeURIComponent(found.surfaceId)}&${encodeURIComponent(
+                `${found.dataSourceQueryId.replace(':query.', ':parameter.')}_legal_entity_scope`,
+              )}=${owner}`;
+              const books = await get('manager', address);
+              assert.match(text(books.body), /South/u);
+              const opened = /<a\b[^>]*href="([^"]+)"[^>]*>\s*777\.00/u
+                .exec(books.body)?.[1]
+                ?.replaceAll('&amp;', '&');
+              assert.ok(opened, text(books.body).slice(-900));
+              const behind = await get('manager', opened);
+              assert.match(text(behind.body), /777\.00/u);
+              for (const door of [address, opened]) {
+                const his = await get('buyer', door);
+                assert.ok(his.status < 500, String(his.status));
+                assert.doesNotMatch(
+                  noIds(text(his.body)),
+                  /North|South|777|5000\.00|5828/u,
+                  'a report opens for the one with the tick alone',
+                );
+              }
+            },
+          );
           await t.test('nor does the assistant he asks', async () => {
             const ask = async (actor: 'buyer' | 'manager') => {
               const assistant = new OperationsAgentSession({
@@ -226,7 +273,7 @@ test(
                 answers.push(
                   JSON.stringify(await assistant.call('erp_query', asked)),
                 );
-              return answers.join(' ');
+              return noIds(answers.join(' '));
             };
             assert.match(await ask('manager'), /South/u);
             assert.doesNotMatch(
@@ -242,7 +289,7 @@ test(
       },
       false,
       undefined,
-      withManagers,
+      (authored) => withFeesByShop(withManagers(authored)),
     );
   },
 );
