@@ -1,5 +1,5 @@
 -- TICK-ACT-1: a button over the ticked rows of a list stays closed for a signed-in owner until a
--- review of its own (STAFF_PARTS_CLOSED holds the same). 0372 whole, plus that row;
+-- review of its own (STAFF_PARTS_CLOSED holds the same). 0378 whole, plus that row;
 -- CREATE OR REPLACE keeps the grants.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -11,6 +11,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
       ('addLink','$.**.recipientScope'),
       ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      -- BUTTON-ACTS-1: a button that starts an engine's action.
+      ('addPopupActionRevision','$.**.kind ? (@ == "engineAction")'),
       -- TICK-ACT-1: a button over the ticked rows of a list.
       ('addPopupActionRevision','$.**.kind ? (@ == "tickedRows")'),
       ('declareDocumentGeneration','$.**.taxCode'),

@@ -233,7 +233,7 @@ import {
   type RecordTemplateOffer,
 } from '@north-star/canonical-model';
 import {
-  popupOptions,
+  allPopupOptions,
   type PopupOption,
 } from '../../canonical-model/src/popup-actions.js';
 import type {
@@ -2353,9 +2353,7 @@ export function customizationTargets(definition: {
     presentation: presentationTargets(
       definition as unknown as Parameters<typeof presentationTargets>[0],
     ),
-    popupActions: definition.surfaces.flatMap((s) =>
-      popupOptions(definition, s),
-    ),
+    popupActions: allPopupOptions(definition),
     tickedButtons: tickedButtonOffers(definition),
     // CHANGE-KIND-SCAFFOLD-1: the offers of every descriptor kind.
     ...changeKindTargets(

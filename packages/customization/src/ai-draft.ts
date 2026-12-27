@@ -1211,24 +1211,30 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.popupActions?.length
       ? [
-          ...targets.popupActions.map((o) =>
-            JSON.stringify({
-              option: popupOptionId(o),
-              page: o.page,
-              operation: o.label,
-              inputs: o.fields.map((f) => ({
-                binding: f.id,
-                label: f.label,
-                sources: f.automatic
-                  ? ['entry', 'constant', 'record']
-                  : ['entry'],
-              })),
-              recordFields: o.sources.map((s) => ({
-                fieldId: s.id,
-                label: s.label,
-              })),
-            }),
-          ),
+          ...targets.popupActions
+            .filter(({ idle }) => !idle)
+            .map((o) =>
+              JSON.stringify({
+                option: popupOptionId(o),
+                page: o.page,
+                operation: o.label,
+                ...(o.engine && {
+                  does: o.engine.button.does,
+                  on: o.engine.button.on,
+                }),
+                inputs: o.fields.map((f) => ({
+                  binding: f.id,
+                  label: f.label,
+                  sources: f.automatic
+                    ? ['entry', 'constant', 'record']
+                    : ['entry'],
+                })),
+                recordFields: o.sources.map((s) => ({
+                  fieldId: s.id,
+                  label: s.label,
+                })),
+              }),
+            ),
         ]
       : []),
     ...(targets.tickedButtons?.length

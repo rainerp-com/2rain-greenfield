@@ -93,6 +93,7 @@ function paidFromTheList(
               predecessor: null,
               status: 'active',
               label: { schemaVersion: 'v6', text: 'Pay' },
+              place: 'tickedRows',
               target: {
                 schemaVersion: 'v6',
                 kind: 'tickedRows',

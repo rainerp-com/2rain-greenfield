@@ -209,9 +209,9 @@ test('settling is offered only where a payment can be made whole by a press', ()
 test('an entry that pays is started by a yes to ticked rows and by nothing else', () => {
   const office = booksAuthored([supplierTypes()]);
   for (const entry of Object.values(STEP_CATALOG)) {
-    if (entry.on === 'rows') {
+    if (entry.onlyByYes) {
       assert.equal(entry.proposable, undefined, entry.kind);
-      assert.equal(entry.ticked?.by, 'link', entry.kind);
+      assert.ok(entry.notAStep, entry.kind);
       for (const { operationId } of office.operations as {
         operationId: string;
       }[])

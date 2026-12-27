@@ -1,4 +1,5 @@
 // postgres-suite: postgres-83 (estimate 589 s)
+import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -172,7 +173,7 @@ test(
             await import('../../packages/customization/src/popup-revision.js');
           const place = (await opened.service.targets()).popupActions!.find(
             (o) =>
-              o.target.operationId.endsWith(
+              popupOperationId(o)?.endsWith(
                 ':operation.purchase_order_release',
               ),
           )!;

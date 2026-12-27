@@ -141,6 +141,7 @@ export function tickedButtonMember(
     surface: offer.surface,
     slot: offer.slot,
     label: { schemaVersion, text: command.label },
+    place: 'tickedRows',
     target: {
       schemaVersion,
       kind: 'tickedRows',

@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import type { LineCostMoveGateway } from './line-cost-move.js';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
@@ -8,7 +7,6 @@ import { recordOrderedRead } from './record-ordered-read.js';
 import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
 import { cashFlowRead } from './cash-flow-read.js';
-import { settleRows } from './settle-rows.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
@@ -29,7 +27,7 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
-import type { RecordNumberingGateway } from './give-numbers.js';
+import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -364,10 +362,11 @@ export interface ComposedApplicationRuntime {
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
-  /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
-  readonly lineCostMoves: LineCostMoveGateway;
   readonly linkChanges: LinkChangeGateway;
-  readonly recordNumbers: RecordNumberingGateway;
+  /** BUTTON-ACTS-1: every engine action behind a company's own button. */
+  readonly stepButtons: StepButtonGateway;
+  /** The same halves, for whoever runs an act over many things. */
+  readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -694,9 +693,9 @@ export async function createComposedApplicationRuntime(
       fileImports,
       pressTold,
       recordMerges,
-      lineCostMoves,
       linkChanges,
-      recordNumbers,
+      engines,
+      stepButtons,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -763,9 +762,9 @@ export async function createComposedApplicationRuntime(
       fileImport: fileImports(randomBytes(32)),
       pressTold,
       recordMerges,
-      lineCostMoves,
       linkChanges,
-      recordNumbers,
+      engines,
+      stepButtons,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
@@ -833,17 +832,13 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
-      // TICK-ACT-1: the runner knows no engine; one that puts rows together
-      // is handed to it here.
-      tickRun: tickRun(runtimePool, operationGateway, operationMediation, [
-        settleRows(
-          runtimePool,
-          policy,
-          queryGateway,
-          operationGateway,
-          operationMediation,
-        ),
-      ]),
+      // TICK-ACT-1: it finds an engine by the entry's kind, as a button does.
+      tickRun: tickRun(
+        runtimePool,
+        operationGateway,
+        operationMediation,
+        engines,
+      ),
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),
       bookingPlaces: bookingPlacesRead(runtimePool, queryGateway),

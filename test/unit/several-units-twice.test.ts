@@ -385,7 +385,11 @@ test('no step of another press agrees a price; the one that generates charges ta
   // Such a step would hold records before it takes the coverage rows, which
   // Generate takes first: `billTime` has them taken in `lockStepKeys`, and in
   // `lockFollows` (LOST-UNIT-2; `lost-of-several-locks` on PostgreSQL).
-  assert.deepEqual(Object.keys(STEP_CATALOG).sort(), [
+  // The acts of engines behind a button of their own are never a step.
+  const steps = Object.values(STEP_CATALOG).filter(
+    ({ family }) => family !== 'engine',
+  );
+  assert.deepEqual(steps.map(({ kind }) => kind).sort(), [
     'addLine',
     'billLines',
     'billTime',
@@ -401,7 +405,6 @@ test('no step of another press agrees a price; the one that generates charges ta
     'moveBooked',
     'return',
     'setField',
-    'settle',
     'takeBack',
     'takeStock',
   ]);

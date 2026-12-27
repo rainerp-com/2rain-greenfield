@@ -345,7 +345,12 @@ function applyRefusal(
         observed: problem.message,
       };
   }
-  if (patch.kind === 'addPopupActionRevision') {
+  // A button of a catalogue's entry is idle where the entry went or changed; it
+  // never stops an upgrade.
+  if (
+    patch.kind === 'addPopupActionRevision' &&
+    patch.target.kind !== 'engineAction'
+  ) {
     const model = normalizeApplicationPackage(
       target,
     ) as unknown as LayoutDefinition;

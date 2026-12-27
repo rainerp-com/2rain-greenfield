@@ -9,7 +9,7 @@
  *
  * Rows go through the ordinary doors, with the person's own rights: this file
  * gives none, and it knows no engine by name. One that puts rows together
- * brings its own `TickEngine`; every other entry of the catalogue is done row
+ * brings that part of its engine half (`StepEngine.ticked`); every other entry of the catalogue is done row
  * by row here (`rowEngine`).
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -40,7 +40,7 @@ import {
   TickStopped,
   type TickAnswers,
   type TickedRow,
-  type TickEngine,
+  type TickedHalf,
   type TickQuestion,
   type TickResult,
   type TickRun,
@@ -55,6 +55,7 @@ import {
   withRecordWrite,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
+import type { StepEngines } from './step-engines.js';
 import { lockStepRecords } from './step-locks.js';
 
 type Operations = Pick<
@@ -182,7 +183,7 @@ export function tickRun(
   pool: Pool,
   operations: Operations,
   mediation: Mediation,
-  engines: readonly TickEngine[],
+  engines: StepEngines,
 ) {
   const rowKey = (key: string, recordId: string) =>
     openedRecordKey(key, `row ${recordId}`);
@@ -407,8 +408,8 @@ export function tickRun(
     if (left.length) throw new TickRowsLeft(left.map((row) => row.recordId));
   };
 
-  const engineOf = (action: CompiledTickAction): TickEngine | undefined =>
-    engines.find((one) => one.kind === action.kind);
+  const engineOf = (action: CompiledTickAction): TickedHalf | undefined =>
+    engines.of(action.kind)?.ticked;
   const operationIds = async (
     view: RequestRuntimeView,
     action: CompiledTickAction,

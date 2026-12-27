@@ -1,5 +1,4 @@
 import type { CompiledTickAction } from '../../canonical-model/src/tick-actions.js';
-import type { StepKind } from '../../canonical-model/src/step-catalog.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -63,8 +62,9 @@ export interface TickRun {
   readonly answers: TickAnswers;
 }
 
-export interface TickEngine {
-  readonly kind: StepKind;
+/** The part of an engine's half (`step-engines.ts` of the provider package) that
+ * puts ticked rows together. It is found by the entry's kind, as all of it is. */
+export interface TickedHalf {
   /** Every operation a press starts, or null when this release cannot. */
   operationIds(
     view: RequestRuntimeView,

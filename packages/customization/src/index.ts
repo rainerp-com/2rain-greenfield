@@ -245,6 +245,7 @@ export * from './billing-binding.js';
 export * from './line-stock.js';
 export * from './line-fill.js';
 export * from './structure.js';
+export { engineButtonProblem } from './apply/popup.js';
 export { STRUCTURE_APPLY_SENTENCES } from './apply/structure.js';
 export {
   draftedRoleMissingRead,

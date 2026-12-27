@@ -43,7 +43,6 @@ import {
   TickRefusal,
   TickRowsLeft,
   TickStopped,
-  type TickEngine,
   type TickResult,
   type TickRun,
 } from '../../runtime/src/tick-engine.js';
@@ -59,6 +58,7 @@ import {
   withRecordWrite,
 } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { tickedOnly, type StepEngine } from './step-engines.js';
 import { lockStepRecords } from './step-locks.js';
 
 interface Shape {
@@ -173,7 +173,7 @@ export function settleRows(
     SemanticOperationMediationAuthority,
     'issueInvocation' | 'issueConfirmationGrant'
   >,
-): TickEngine {
+): StepEngine {
   type OperationView = Parameters<typeof operations.invoke>[0];
   /** Whole documents only: who sees only their own, or not one of these
    * fields, settles none rather than a part of what is owed. */
@@ -486,8 +486,7 @@ export function settleRows(
     return results;
   };
 
-  return {
-    kind: 'settle',
+  return tickedOnly('settle', {
     async operationIds(view, action) {
       const shape = shapeOf(view, await storageOf(pool, view), action);
       return shape && [shape.create, shape.issue, shape.apply];
@@ -560,5 +559,5 @@ export function settleRows(
         : null;
     },
     run,
-  };
+  });
 }
