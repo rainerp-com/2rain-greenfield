@@ -43,7 +43,17 @@ interface Standing extends Alike {
   })[];
 }
 type Refusal =
-  'denied' | 'field' | 'kind' | 'usedElsewhere' | 'changed' | 'numberTaken';
+  | 'denied'
+  | 'field'
+  | 'kind'
+  | 'email'
+  | 'usedElsewhere'
+  | 'changed'
+  | 'numberTaken';
+interface Correctable {
+  readonly keepsName: boolean;
+  readonly keepsContact: boolean;
+}
 type Answer =
   | { readonly kind: 'done'; readonly recordId: string }
   | {
@@ -67,7 +77,7 @@ export interface RolePartyPressPageGateway {
     view: never,
     companyId: string,
     recordId: string,
-  ): Promise<boolean>;
+  ): Promise<Correctable | null>;
   add(
     view: never,
     press: Press & {
@@ -96,8 +106,11 @@ export const PARTY_PRESS_REFUSALS: Readonly<Record<Refusal, string>> = {
     'Your role may not do this for this company now. Nothing was saved. Ask the owner.',
   field: 'Your role may not write one of these fields. Nothing was saved.',
   kind: 'Your role adds customers and suppliers only. Nothing was saved.',
+  email:
+    'Emails to this contact go to the address in this text, so only the owner may correct it. Nothing was saved.',
+  // One sentence for every reason, so that it does not tell which.
   usedElsewhere:
-    'Another company uses this contact too, or it may be used by all of them. A change here would show there at once, so only the owner may make it. Nothing was saved.',
+    'Another company uses this contact, or may use it. All companies share one record, so a change here would show there at once. Only the owner may make it. Nothing was saved.',
   changed:
     'Somebody changed this contact after you opened it. Nothing was saved. Look at it again.',
   numberTaken:
@@ -182,6 +195,10 @@ const field = (
 ) =>
   `<div class="form-field"><label><span>${h(label)}${required ? ' *' : ''}</span><input name="${h(name)}" value="${h(value)}" maxlength="${String(limit)}" autocomplete="off"${required ? ' required' : ''}></label></div>`;
 
+/** Shown, and sent back as it stands. */
+const kept = (name: string, label: string, value: string) =>
+  `<p data-party-kept>${h(label)}: ${h(value)}. Emails go to this address, so only the owner may correct it.</p><input type="hidden" name="${h(name)}" value="${h(value)}">`;
+
 /** One company is written out; several are chosen from, and none for them. */
 function companyField(companies: readonly Company[], chosen: string): string {
   const [only] = companies;
@@ -252,13 +269,16 @@ export async function partyPressPage(options: {
   if (!companies.length) return refused('denied', 403);
   const standing = correcting ? await gateway.standing(view, recordId) : null;
   if (correcting && !standing) return refused('denied', 404);
+  let keeps: Correctable = { keepsName: false, keepsContact: false };
   if (standing) {
     const may = await Promise.all(
       companies.map((one) =>
         gateway.correctable(view, one.companyId, standing.recordId),
       ),
     );
-    if (!may.includes(true)) return refused('usedElsewhere', 409);
+    const [first] = may.filter((one) => one !== null);
+    if (!first) return refused('usedElsewhere', 409);
+    keeps = first;
   }
   const addressId = form
     ? typed(form, 'addressId')
@@ -312,20 +332,24 @@ export async function partyPressPage(options: {
       (correcting
         ? `<p>Number: ${h(standing!.number)}</p><input type="hidden" name="partyRevision" value="${String(form ? Number(typed(form, 'partyRevision')) || 0 : standing!.revision)}"><input type="hidden" name="addressId" value="${h(addressId)}"><input type="hidden" name="addressRevision" value="${String(form ? Number(typed(form, 'addressRevision')) || 0 : (stored?.revision ?? 0))}">`
         : field('partyNumber', 'Number', sent?.number ?? '', 40, true)) +
-      field(
-        'partyName',
-        'Name',
-        sent?.name ?? standing?.name ?? '',
-        240,
-        true,
-      ) +
-      field(
-        'partyContact',
-        'Contact (phone, contact person)',
-        sent?.contact ?? standing?.contact ?? '',
-        500,
-        false,
-      ) +
+      (keeps.keepsName
+        ? kept('partyName', 'Name', standing!.name)
+        : field(
+            'partyName',
+            'Name',
+            sent?.name ?? standing?.name ?? '',
+            240,
+            true,
+          )) +
+      (keeps.keepsContact
+        ? kept('partyContact', 'Contact', standing!.contact)
+        : field(
+            'partyContact',
+            'Contact (phone, contact person)',
+            sent?.contact ?? standing?.contact ?? '',
+            500,
+            false,
+          )) +
       (correcting
         ? ''
         : `<fieldset><legend>It is a *</legend>${(

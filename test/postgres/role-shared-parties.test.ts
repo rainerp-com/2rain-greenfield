@@ -85,7 +85,7 @@ test('a role adds customers and suppliers for its own company', async (t) => {
       'without the tick the right itself opens nothing, named company or not',
       async () => {
         await w.giveRole(north, RIGHTS, ['customers']);
-        for (const options of [{}, { company: north }])
+        for (const options of [{}, { company: north }, { tick: north }])
           assert.equal(
             await w.said(
               w.press(PRIYA, 'party_create', party('C-0', 'Nobody'), options),
@@ -103,7 +103,9 @@ test('a role adds customers and suppliers for its own company', async (t) => {
     await t.test('Priya adds Ruben Oak on the page', async () => {
       const blank = await w.page(PRIYA, { roleContact: 'new' });
       assert.equal(blank.statusCode, 200);
-      const text = pageText(blank.html);
+      const text = pageText(
+        /<section class="panel"><header>[\s\S]*?<\/form>/u.exec(blank.html)![0],
+      );
       assert.match(text, /For North Yard \(CO1\)/u);
       assert.doesNotMatch(
         text,
@@ -195,7 +197,7 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         patch: values as never,
       });
       const now = await revision('party', ruben);
-      const inNorth = { company: north };
+      const inNorth = { tick: north };
       // No company named, or another company's: refused.
       assert.equal(
         await w.said(w.press(PRIYA, 'party_create', party('C-1', 'A'))),
@@ -203,21 +205,41 @@ test('a role adds customers and suppliers for its own company', async (t) => {
       );
       assert.equal(
         await w.said(
-          w.press(PRIYA, 'party_create', party('C-1', 'A'), { company: south }),
+          w.press(PRIYA, 'party_create', party('C-1', 'A'), { tick: south }),
         ),
         DENIED,
       );
-      // Only a person on a page.
-      for (const channel of ['AGENT', 'API'] as const)
+      // Named in what is posted, it is no company of the press.
+      assert.notEqual(
+        await w.said(
+          w.press(
+            PRIYA,
+            'party_create',
+            { ...party('C-1', 'A'), legalEntityId: north },
+            inNorth,
+          ),
+        ),
+        'done',
+      );
+      // Only a page's own press: an import, the assistant, a program and a
+      // step inside another press have an invocation without the tick.
+      for (const channel of ['UI', 'IMPORT', 'AGENT', 'API'] as const)
         assert.equal(
           await w.said(
             w.press(PRIYA, 'party_create', party('C-1', 'A'), {
-              ...inNorth,
+              company: north,
               channel,
             }),
           ),
           DENIED,
+          channel,
         );
+      assert.equal(
+        (await live('A')).filter(
+          (one) => one.values[field('party_number')] === 'C-1',
+        ).length,
+        0,
+      );
       // Never the limit, the hold, the terms, the tax code, the number.
       for (const [name, value] of [
         ['party_credit_limit', '5000'],
@@ -235,7 +257,7 @@ test('a role adds customers and suppliers for its own company', async (t) => {
               inNorth,
             ),
           ),
-          'MODULE_ROLE_PRESS_REFUSED',
+          DENIED,
           name,
         );
       assert.equal(
@@ -254,12 +276,12 @@ test('a role adds customers and suppliers for its own company', async (t) => {
             inNorth,
           ),
         ),
-        'MODULE_ROLE_PRESS_REFUSED',
+        DENIED,
       );
       // Never a worker: a sign-in can be linked to one.
       for (const [kind, outcome] of [
-        ['worker', 'MODULE_ROLE_PRESS_REFUSED'],
-        ['salesperson', 'MODULE_ROLE_PRESS_REFUSED'],
+        ['worker', DENIED],
+        ['salesperson', DENIED],
         ['supplier', 'done'],
       ] as const)
         assert.equal(
@@ -380,7 +402,7 @@ test('a role adds customers and suppliers for its own company', async (t) => {
           assert.equal(page.statusCode, 409);
           assert.match(
             pageText(page.html),
-            /Another company uses this contact too/u,
+            /Another company uses this contact, or may use it/u,
           );
           assert.doesNotMatch(pageText(page.html), /South Yard/u);
         }
@@ -396,7 +418,7 @@ test('a role adds customers and suppliers for its own company', async (t) => {
                 expectedRevision: revision,
                 patch: { [field('party_name')]: 'Changed for both' },
               },
-              { company: north },
+              { tick: north },
             ),
           ),
           'MODULE_ROLE_PRESS_REFUSED',
@@ -415,7 +437,7 @@ test('a role adds customers and suppliers for its own company', async (t) => {
       async () => {
         await w.giveRole(south, RIGHTS, ['addParties', 'customers']);
         const added = party('C-300', 'Southern Tile');
-        await w.press(PRIYA, 'party_create', added, { company: south });
+        await w.press(PRIYA, 'party_create', added, { tick: south });
         assert.equal(
           (await w.page(PRIYA, { roleContact: added.recordId })).statusCode,
           200,
@@ -424,6 +446,109 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         assert.equal(
           (await w.page(PRIYA, { roleContact: added.recordId })).statusCode,
           409,
+        );
+        // Nor one the owner added and nobody uses yet: it may be meant for
+        // anybody. As soon as only this company's papers name it, it is theirs.
+        const owners = party('C-301', 'Owner Added');
+        await w.ok('party_create', owners);
+        const shown = () => w.page(PRIYA, { roleContact: owners.recordId });
+        assert.equal((await shown()).statusCode, 409);
+        await order(north, owners.recordId);
+        assert.equal((await shown()).statusCode, 200);
+      },
+    );
+
+    await t.test(
+      'the database holds the same list, and one lock with the other company',
+      async () => {
+        const ask = (
+          operation: string,
+          fields: readonly string[],
+          options: {
+            readonly record?: string;
+            readonly party?: string;
+            readonly kind?: string;
+            readonly company?: string;
+          } = {},
+        ) =>
+          w.trusted(
+            (client) =>
+              client.query(
+                'SELECT platform.role_party_press($1,$2,$3,$4,$5,$6)',
+                [
+                  options.company ?? north,
+                  `${NS}operation.${operation}`,
+                  options.record ?? randomUUID(),
+                  options.party ?? null,
+                  fields.map(field),
+                  options.kind ?? null,
+                ],
+              ),
+            w.priyaId,
+          );
+        await ask('party_create', ['party_number', 'party_name']);
+        await assert.rejects(
+          ask('party_create', ['party_name'], { company: south }),
+          /rolePress\.denied/u,
+        );
+        for (const operation of ['party_archive', 'item_create'])
+          await assert.rejects(ask(operation, []), /rolePress\.denied/u);
+        for (const [operation, name] of [
+          ['party_create', 'party_credit_limit'],
+          ['party_update', 'party_credit_hold'],
+          ['party_update', 'party_number'],
+          ['party_create', 'custom_bank_account'],
+        ] as const)
+          await assert.rejects(ask(operation, [name]), /rolePress\.field/u);
+        await assert.rejects(
+          ask('party_role_create', ['party_role_kind'], {
+            party: ruben,
+            kind: `${NS}option.worker`,
+          }),
+          /rolePress\.kind/u,
+        );
+        // An address on a contact the other company uses is a correction too.
+        await assert.rejects(
+          ask('party_address_create', ['party_address_street'], {
+            party: ruben,
+          }),
+          /rolePress\.usedElsewhere/u,
+        );
+        // Two at once: the other company's first order for her contact is being
+        // written while she corrects it. She waits, then sees it.
+        const shared = party('C-302', 'Both At Once');
+        await w.press(PRIYA, 'party_create', shared, { tick: north });
+        const other = await w.pool.connect();
+        try {
+          await other.query('BEGIN');
+          await other.query(
+            `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)`,
+            w.scope,
+          );
+          await other.query(
+            `SELECT pg_advisory_xact_lock_shared(hashtextextended('northstar.record.merge:'||$1::text||':'||$2::text||':'||$3::text,0))`,
+            [...w.scope, shared.recordId],
+          );
+          const correcting = ask('party_update', ['party_name'], {
+            record: shared.recordId,
+          }).then(
+            () => 'done',
+            (error: Error) => error.message,
+          );
+          const first = await Promise.race([
+            correcting,
+            new Promise((resolve) => setTimeout(() => resolve('waits'), 1500)),
+          ]);
+          assert.equal(first, 'waits');
+          await other.query('COMMIT');
+          assert.equal(await correcting, 'done');
+        } finally {
+          other.release();
+        }
+        await order(south, shared.recordId);
+        await assert.rejects(
+          ask('party_update', ['party_name'], { record: shared.recordId }),
+          /rolePress\.usedElsewhere/u,
         );
       },
     );
@@ -447,7 +572,7 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         assert.equal(
           await w.said(
             w.press(PRIYA, 'party_create', party('C-400', 'Too Late'), {
-              company: north,
+              tick: north,
             }),
           ),
           DENIED,

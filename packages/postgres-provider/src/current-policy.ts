@@ -205,7 +205,6 @@ const recordMarkOf = (
 function tickAsked(
   input: ImmutableJsonValue,
   binding: CurrentPolicyPermissionBinding | undefined,
-  legalEntityIds: readonly string[],
 ): { readonly tick: PressTick; readonly companyId: string } | null {
   if (!binding || binding.scopeMode === 'membershipOnly' || !isRecord(input))
     return null;
@@ -226,13 +225,9 @@ function tickAsked(
     typeof input.operationId !== 'string'
   )
     return null;
+  // Named by the press itself, never read out of what was posted.
   const tick = pressTickOf(input.operationId);
-  const named =
-    legalEntityIds.length === 1
-      ? legalEntityIds[0]
-      : legalEntityIds.length === 0
-        ? input.pressCompanyId
-        : null;
+  const named = input.pressCompanyId;
   return tick && typeof named === 'string' && uuid(named)
     ? { tick, companyId: named.toLowerCase() }
     : null;
@@ -335,7 +330,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       binding?.scopeMode === 'membershipOnly' ? null : request.decisionInput,
     );
     const input = request.decisionInput;
-    const asked = tickAsked(input, binding, scope.legalEntityIds);
+    const asked = tickAsked(input, binding);
     const operation =
       isRecord(input) && typeof input.operationId === 'string'
         ? this.#operations.get(input.operationId)
@@ -764,8 +759,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           (row) =>
             row.press_mark === true &&
             row.grant_role_id !== null &&
-            (row.legal_entity_id === null ||
-              row.legal_entity_id.toLowerCase() === asked.companyId),
+            row.legal_entity_id?.toLowerCase() === asked.companyId,
         );
       const ownPage = pressed && binding.action === 'read';
       return Object.freeze({

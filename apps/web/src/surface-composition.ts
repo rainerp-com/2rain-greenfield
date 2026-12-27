@@ -1452,21 +1452,40 @@ const returnCreditOperations = (
   );
 
 /**
- * ROLE-SHARED-1: the company a Task of the company's own page is pressed for is
- * that company, named by its address. Only for a press a tick opens; every other
- * Task there names none, and is refused to a role of one company as before.
+ * ROLE-SHARED-1: the company a Task of the company's own page is pressed for by
+ * a tick: that very company, named by the page's address. Null: no tick opens
+ * this press here, and it is refused to a role of one company as before.
  */
-function pressCompany(
-  record: SemanticRecordDto,
-  scope: string | null,
-  operationIds: readonly string[],
+export function tickCompanyOf(
+  record: { readonly entityId: string; readonly recordId: string },
+  operationId: string,
 ): string | null {
-  return scope === null &&
-    isCompanyEntity(record.entityId) &&
-    operationIds.length > 0 &&
-    operationIds.every((id) => pressTickOf(id) === 'prepareMonth')
+  return isCompanyEntity(record.entityId) &&
+    pressTickOf(operationId) === 'prepareMonth'
     ? record.recordId
-    : scope;
+    : null;
+}
+
+/** Whether the person may press these: by their rights, or one by a tick. */
+async function mayPress(
+  view: RequestRuntimeView,
+  gateway: CompositionGateways['operationGateway'],
+  record: SemanticRecordDto,
+  operationIds: readonly string[],
+  scope: string | null,
+): Promise<boolean> {
+  if (
+    (await gateway.previewTaskEligibility(view, operationIds, scope)) ===
+    'eligible'
+  )
+    return true;
+  const [only, ...more] = operationIds;
+  const company =
+    only !== undefined && !more.length ? tickCompanyOf(record, only) : null;
+  return (
+    company !== null &&
+    (await gateway.previewTickEligibility(view, only!, company)) === 'eligible'
+  );
 }
 
 export async function loadSurfaceComposition(
@@ -1528,15 +1547,13 @@ export async function loadSurfaceComposition(
               (step) => !requiresIssueReview(view, step.operation.targetId),
             ) &&
             firstStepGuardHolds(view, surface, record, action) &&
-            (await gateways.operationGateway.previewTaskEligibility(
+            (await mayPress(
               view,
+              gateways.operationGateway,
+              record,
               action.steps.map((step) => step.operation.targetId),
-              pressCompany(
-                record,
-                scope,
-                action.steps.map((step) => step.operation.targetId),
-              ),
-            )) === 'eligible' &&
+              scope,
+            )) &&
             !(await putBackStepBlock(
               view,
               surface,
@@ -1666,11 +1683,13 @@ export async function loadSurfaceComposition(
               binding.value.source === 'record' &&
               binding.value.field === 'recordId',
           ) &&
-          (await gateways.operationGateway.previewTaskEligibility(
+          (await mayPress(
             view,
+            gateways.operationGateway,
+            record,
             [reviewed.operation.targetId],
-            pressCompany(record, scope, [reviewed.operation.targetId]),
-          )) === 'eligible'
+            scope,
+          ))
         )
           doors.push({
             actionId: action.actionId,
@@ -8160,6 +8179,10 @@ async function submitTaskStage(
             : null;
         runningOperationId = operation.operationId;
         invokedRun = current.next;
+        const tickCompany = tickCompanyOf(
+          current.data.record,
+          operation.operationId,
+        );
         const result = await gateways.operationGateway.invoke(
           view,
           {
@@ -8169,14 +8192,16 @@ async function submitTaskStage(
             confirmationGrant: grant,
             idempotencyKey: current.keys[current.next]!,
           },
-          gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            current.data.scope,
-            undefined,
-            (current.prepared?.dates?.follows ?? current.prepared?.follows)
-              ?.digest,
-          ),
+          tickCompany
+            ? gateways.operationMediation.issueTickPress(view, tickCompany)
+            : gateways.operationMediation.issueInvocation(
+                view,
+                'UI',
+                current.data.scope,
+                undefined,
+                (current.prepared?.dates?.follows ?? current.prepared?.follows)
+                  ?.digest,
+              ),
         );
         if (result.outcome !== 'succeeded')
           throw new Error('The operation was refused.');

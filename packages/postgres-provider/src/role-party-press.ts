@@ -76,7 +76,13 @@ export interface PartyStanding extends AlikeParty {
   })[];
 }
 export type PartyPressRefusal =
-  'denied' | 'field' | 'kind' | 'usedElsewhere' | 'changed' | 'numberTaken';
+  | 'denied'
+  | 'field'
+  | 'kind'
+  | 'email'
+  | 'usedElsewhere'
+  | 'changed'
+  | 'numberTaken';
 export type PartyPressAnswer =
   | { readonly kind: 'done'; readonly recordId: string }
   /** The same name stands there already; `seen` goes back with the next yes. */
@@ -120,12 +126,16 @@ export interface RolePartyPressGateway {
     view: RequestRuntimeView,
     recordId: string,
   ): Promise<PartyStanding | null>;
-  /** Whether no other company uses it: asked for the page, and again at the press. */
+  /** Null: it is not this company's alone. Else what stays as it is: `contact`
+   * where the design sends emails to that field. Asked again at the press. */
   correctable(
     view: RequestRuntimeView,
     companyId: string,
     recordId: string,
-  ): Promise<boolean>;
+  ): Promise<{
+    readonly keepsName: boolean;
+    readonly keepsContact: boolean;
+  } | null>;
   add(view: RequestRuntimeView, press: PartyAdd): Promise<PartyPressAnswer>;
   correct(
     view: RequestRuntimeView,
@@ -162,12 +172,10 @@ export function createRolePartyPress(options: {
   readonly operationGateway: Pick<SemanticOperationGateway, 'invoke'>;
   readonly mediation: Pick<
     SemanticOperationMediationAuthority,
-    'issueInvocation'
+    'issueTickPress'
   >;
   readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
-  readonly storage: (
-    releaseId: string,
-  ) => Promise<StorageTargetPayloadV1 | null>;
+  readonly storage: (releaseId: string) => Promise<StorageTargetPayloadV1>;
 }): RolePartyPressGateway {
   const { pool, operationGateway, mediation, queryGateway } = options;
   const read = <T>(
@@ -182,7 +190,7 @@ export function createRolePartyPress(options: {
   /** The contact type of this release, and its namespace; null: it has none. */
   const partyOf = async (view: RequestRuntimeView) => {
     const storage = await options.storage(view.release.releaseId);
-    const entity = storage?.entities.find(
+    const entity = storage.entities.find(
       (one) =>
         one.entityId.split(':entity.')[1] === 'party' &&
         one.lifecycle === 'active',
@@ -281,7 +289,7 @@ export function createRolePartyPress(options: {
               idempotencyKey: openedRecordKey(press.key, part),
               confirmationGrant: null,
             },
-            mediation.issueInvocation(child as never, 'UI', press.companyId),
+            mediation.issueTickPress(child as never, press.companyId),
           );
           if (done.outcome !== 'succeeded')
             throw new Error('The contact could not be saved.');
@@ -370,15 +378,23 @@ export function createRolePartyPress(options: {
         })),
       };
     },
-    correctable: async (view, companyId, recordId) =>
-      (
-        await read(view, (client) =>
-          client.query<{ may: boolean }>(
-            'SELECT platform.role_party_correctable($1,$2) AS may',
-            [companyId, recordId],
-          ),
-        )
-      ).rows[0]!.may,
+    async correctable(view, companyId, recordId) {
+      const { rows } = await read(view, (client) =>
+        client.query<{ may: { kept: string[] } | null }>(
+          'SELECT platform.role_party_correctable($1,$2) AS may',
+          [companyId, recordId],
+        ),
+      );
+      const kept = rows[0]!.may?.kept;
+      const keeps = (name: string) =>
+        kept!.some((id) => id.split(':field.')[1] === name);
+      return kept
+        ? {
+            keepsName: keeps('party_name'),
+            keepsContact: keeps('party_contact_summary'),
+          }
+        : null;
+    },
     async add(view, press) {
       const party = await partyOf(view);
       if (!party) return { kind: 'refused', reason: 'denied' };

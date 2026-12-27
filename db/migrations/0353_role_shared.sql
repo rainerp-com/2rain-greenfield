@@ -2,23 +2,26 @@
 -- through. A press on a record every company shares, or on the company itself,
 -- stays denied to such a role unless its tick names that very door; then the
 -- press names a company, and the tick must be held in that company. Asked here
--- again, in the transaction that writes. The owner's yes of 26 December 2026:
+-- again, in the transaction that writes. Neither tick grants an engine's right
+-- (`bank_reconcile`, `recognition_run`): those would open far more than its door. The owner's yes of 26 December 2026:
 -- a role may add customers and suppliers; a role may book the month's due costs
 -- and prepare the bank match. Each is off until a company ticks it.
 -- No table, and nothing granted to a database role but EXECUTE on two functions.
 
 -- Whether the person of this request holds this tick in this live company.
--- Never an AI employee: a tick is for a person who presses.
+-- Held in THAT company: a role held everywhere passes by its ordinary right.
+-- Never an AI employee or a robot: a tick is for a person who presses.
 CREATE FUNCTION north_star_internal.role_press_held(tick text,company uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   p uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; mark text; BEGIN
   mark:=CASE tick WHEN 'addParties' THEN 'adds_parties' WHEN 'prepareMonth' THEN 'prepares_month' END;
-  IF mark IS NULL OR company IS NULL OR p IS NULL OR platform.is_ai_employee(t,e,p) THEN RETURN false; END IF;
+  IF mark IS NULL OR company IS NULL OR p IS NULL OR platform.is_ai_employee(t,e,p)
+     OR EXISTS (SELECT FROM platform.standing_robots b WHERE (b.tenant_id,b.environment_id,b.principal_id)=(t,e,p)) THEN RETURN false; END IF;
   RETURN EXISTS (SELECT FROM platform.current_policy_memberships m
       JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
       JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-     WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,p) AND (m.legal_entity_id IS NULL OR m.legal_entity_id=company)
+     WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,p) AND m.legal_entity_id=company
        AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
        AND (g.permission_id,g.resource_id)=('northstar.roles:permission.'||mark,'northstar.roles:scope.'||mark))
     AND north_star_internal.ledger_company_live(company,false) IS NOT NULL; END $$;
@@ -52,15 +55,18 @@ DECLARE master jsonb; BEGIN
     master->>'physicalTableName')
     USING north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),tick; END $$;
 
--- Whether anything but this company may use a customer or supplier: a record of
--- another company, or one that no company owns, names it or one of its addresses
--- by a link or by its stored id; an engine keeps something of it for another
--- company; a sign-in is linked to it; or somebody added it for another company.
--- A record in the archive counts too: it can come back.
-CREATE FUNCTION north_star_internal.party_used_elsewhere(party uuid,company uuid) RETURNS boolean
+-- Whether a customer or supplier is this company's alone, so that a change of
+-- it shows nowhere else. It is when no other company uses it, and this company
+-- does: a record of its own names it, or a press of its own added it. One that
+-- nobody uses yet may be meant for anybody. Used means: a record of a company,
+-- or one that no company owns, names it or one of its addresses by a link or by
+-- its stored id, in the archive too; an engine keeps something of it for a
+-- company; a sign-in is linked to it; somebody pressed for it by a tick.
+CREATE FUNCTION north_star_internal.party_of_one_company(party uuid,company uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  storage jsonb:=north_star_internal.ledger_release_storage(); ids uuid[]:=ARRAY[party]; more uuid[]; own text[]; one record; found_one boolean; BEGIN
+  storage jsonb:=north_star_internal.ledger_release_storage(); ids uuid[]:=ARRAY[party]; more uuid[]; own text[]; one record;
+  elsewhere boolean; ours boolean:=false; here boolean; BEGIN
   -- Its own roles and addresses are a part of it.
   SELECT coalesce(array_agg(r->>'sourceEntityId'),'{}') INTO own FROM jsonb_array_elements(storage->'relations') r
     WHERE r->>'ownership'='parentScopedChild' AND split_part(r->>'targetEntityId',':entity.',2)='party';
@@ -70,6 +76,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     EXECUTE format('SELECT array_agg(record_id) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3',one.tab,one.col)
       INTO more USING t,e,party;
     ids:=ids||coalesce(more,'{}'); END LOOP;
+  -- Every column that can hold a record's id, as `namingColumns` of the merge.
   FOR one IN SELECT n->>'physicalTableName' AS tab,n ? 'legalEntity' AS owned,string_agg(CASE WHEN c.uuid
         THEN format('%I=ANY($3)',c.col) ELSE format('%I::text=ANY($4)',c.col) END,' OR ') AS names
       FROM jsonb_array_elements(storage->'entities') n CROSS JOIN LATERAL (
@@ -79,26 +86,50 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         UNION SELECT r#>>'{relationColumn,physicalName}',r#>>'{relationColumn,postgresqlType}'='uuid' FROM jsonb_array_elements(storage->'relations') r
          WHERE r->>'sourceEntityId'=n->>'entityId' AND (split_part(r->>'targetEntityId',':entity.',2)='party' OR r->>'targetEntityId'=ANY(own))) c
      WHERE n->>'entityId'<>ALL(own) GROUP BY n->>'entityId',n->>'physicalTableName',n ? 'legalEntity' LOOP
-    EXECUTE format('SELECT EXISTS (SELECT FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %s AND (%s))',
-        one.tab,CASE WHEN one.owned THEN 'legal_entity_id<>$5' ELSE 'record_id<>ALL($3) AND $5 IS NOT NULL' END,one.names)
-      INTO found_one USING t,e,ids,ids::text[],company;
-    IF found_one THEN RETURN true; END IF; END LOOP;
-  RETURN EXISTS (SELECT FROM platform.contact_accounts a WHERE (a.tenant_id,a.environment_id,a.contact_id)=(t,e,party) AND a.company_id<>company)
-    OR EXISTS (SELECT FROM platform.connection_links c WHERE (c.tenant_id,c.environment_id,c.record_id)=(t,e,party) AND c.company_id<>company)
-    OR EXISTS (SELECT FROM platform.billing_list_assignments b WHERE (b.tenant_id,b.environment_id,b.customer_id)=(t,e,party::text) AND b.company_id<>company)
-    OR EXISTS (SELECT FROM platform.tax_customer_proofs x WHERE (x.tenant_id,x.environment_id,x.customer_id)=(t,e,party) AND x.company_id<>company)
+    EXECUTE format('SELECT coalesce(bool_or(%1$s),false),coalesce(bool_or(NOT (%1$s)),false) FROM north_star_module.%2$I
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id<>ALL($3) AND $5 IS NOT NULL AND (%3$s)',
+        CASE WHEN one.owned THEN 'legal_entity_id IS DISTINCT FROM $5' ELSE 'true' END,one.tab,one.names)
+      INTO elsewhere,here USING t,e,ids,ids::text[],company;
+    IF elsewhere THEN RETURN false; END IF;
+    ours:=ours OR here; END LOOP;
+  IF EXISTS (SELECT FROM (
+        SELECT a.company_id AS c FROM platform.contact_accounts a WHERE (a.tenant_id,a.environment_id,a.contact_id)=(t,e,party)
+        UNION ALL SELECT s.company_id FROM platform.signature_outcomes s WHERE (s.tenant_id,s.environment_id,s.contact_id)=(t,e,party)
+        UNION ALL SELECT k.company_id FROM platform.connection_links k WHERE (k.tenant_id,k.environment_id,k.record_id)=(t,e,party)
+        UNION ALL SELECT b.company_id FROM platform.billing_list_assignments b WHERE (b.tenant_id,b.environment_id,b.customer_id)=(t,e,party::text)
+        UNION ALL SELECT x.company_id FROM platform.tax_customer_proofs x WHERE (x.tenant_id,x.environment_id,x.customer_id)=(t,e,party)
+        UNION ALL SELECT s.company_id FROM platform.customer_statement_captures s WHERE (s.tenant_id,s.environment_id,s.party_id)=(t,e,party)
+        UNION ALL SELECT m.company_id FROM platform.document_emails m WHERE (m.tenant_id,m.environment_id)=(t,e) AND party IN (m.counterparty_id,m.record_id)
+        UNION ALL SELECT l.company_id FROM platform.communication_record_links l WHERE (l.tenant_id,l.environment_id,l.record_id)=(t,e,party)
+        UNION ALL SELECT l.company_id FROM platform.ledger_lines l WHERE (l.tenant_id,l.environment_id,l.counterparty_party_id)=(t,e,party)) used
+      WHERE used.c IS DISTINCT FROM company)
     OR EXISTS (SELECT FROM platform.staff_record_links l WHERE (l.tenant_id,l.environment_id,l.record_id)=(t,e,party) AND l.unlinked_at IS NULL)
-    OR EXISTS (SELECT FROM platform.trust_business_change_documents d JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
-      WHERE (d.tenant_id,d.environment_id,d.record_id)=(t,e,party::text) AND split_part(d.record_type,':entity.',2)='party'
-        AND i.policy_inputs#>>'{legalEntityId,representation}'='VALUE' AND i.policy_inputs#>>'{legalEntityId,value}'<>company::text); END $$;
+    THEN RETURN false; END IF;
+  SELECT coalesce(bool_or(i.policy_inputs#>>'{legalEntityId,value}'<>company::text),false),
+      coalesce(bool_or(i.policy_inputs#>>'{legalEntityId,value}'=company::text AND split_part(d.action_id,':operation.',2)='party_create'),false)
+    INTO elsewhere,here FROM platform.trust_business_change_documents d JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
+    WHERE (d.tenant_id,d.environment_id,d.record_id)=(t,e,party::text) AND split_part(d.record_type,':entity.',2)='party'
+      AND i.policy_inputs#>>'{legalEntityId,representation}'='VALUE';
+  RETURN NOT elsewhere AND (ours OR here); END $$;
+
+-- The fields of a contact this design uses as the address of its emails. Who
+-- may send papers could else first change where they go. A role fills such a
+-- field when it adds the contact, and never corrects it.
+CREATE FUNCTION north_star_internal.party_email_fields() RETURNS text[]
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce(array_agg(DISTINCT m->>'addressFieldId'),'{}') FROM platform.active_release_pointers p
+    CROSS JOIN LATERAL jsonb_array_elements(coalesce(platform.document_app(p.tenant_id,p.environment_id,p.release_id)->'documentEmails','[]')) m
+   WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND m ? 'addressFieldId'
+$$;
 
 -- The door itself: one write of a contact under the tick, in the transaction
 -- that writes it. What it may touch stands here and nowhere else in the
--- database; the page only asks for less.
+-- database; the gateway refuses the same before, and the page asks for less.
+-- One more address or role on a contact that stands there is a correction.
 CREATE FUNCTION platform.role_party_press(company uuid,operation text,record uuid,party uuid,fields text[],kind text) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  press text:=split_part(operation,':operation.',2); may text[]; storage jsonb; owner uuid; tab text; col text; BEGIN
+  press text:=split_part(operation,':operation.',2); may text[]; storage jsonb; owner uuid; tab text; col text; ids text[]; more text[]; BEGIN
   PERFORM platform.lock_current_policy_epoch(t,e);
   IF NOT north_star_internal.role_press_held('addParties',company) THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
   may:=CASE press WHEN 'party_create' THEN ARRAY['party_number','party_name','party_contact_summary']
@@ -112,6 +143,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF EXISTS (SELECT FROM unnest(fields) f WHERE split_part(f,':field.',2)<>ALL(may)) THEN RAISE EXCEPTION 'rolePress.field'; END IF;
   -- A worker can be linked to a sign-in and a salesperson earns: not theirs to make.
   IF press='party_role_create' AND coalesce(split_part(kind,':option.',2),'') NOT IN ('customer','supplier') THEN RAISE EXCEPTION 'rolePress.kind'; END IF;
+  IF press='party_update' AND fields && north_star_internal.party_email_fields() THEN RAISE EXCEPTION 'rolePress.email'; END IF;
   IF press='party_create' THEN RETURN; END IF;
   storage:=north_star_internal.ledger_release_storage();
   owner:=CASE press WHEN 'party_update' THEN record ELSE party END;
@@ -120,20 +152,34 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       JOIN jsonb_array_elements(storage->'entities') n ON n->>'entityId'=r->>'sourceEntityId' WHERE split_part(r->>'relationId',':relation.',2)='party_address_party';
     EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)',col,tab) INTO owner USING t,e,record; END IF;
   IF owner IS NULL THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
+  -- The lock on which a merge meets every writer that stores an id as text
+  -- (record-merge-lock.ts): another company's first order for this contact, or
+  -- for one of its addresses, is either seen here or waits for this change.
+  ids:=ARRAY[owner::text];
+  FOR tab,col IN SELECT n->>'physicalTableName',r#>>'{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') r
+      JOIN jsonb_array_elements(storage->'entities') n ON n->>'entityId'=r->>'sourceEntityId'
+      WHERE r->>'ownership'='parentScopedChild' AND split_part(r->>'targetEntityId',':entity.',2)='party' LOOP
+    EXECUTE format('SELECT array_agg(record_id::text) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3',tab,col)
+      INTO more USING t,e,owner;
+    ids:=ids||coalesce(more,'{}'); END LOOP;
+  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.record.merge:'||t::text||':'||e::text||':'||named.id,0))
+    FROM (SELECT x AS id FROM unnest(ids) x ORDER BY x) named;
   SELECT n->>'physicalTableName' INTO STRICT tab FROM jsonb_array_elements(storage->'entities') n WHERE split_part(n->>'entityId',':entity.',2)='party';
-  -- Held until the write commits, so a second press waits for this one.
+  -- And the row, for whoever names it by a link. Held until the write commits.
   EXECUTE format('SELECT record_id FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) AND archived_at IS NULL FOR NO KEY UPDATE',tab)
     INTO owner USING t,e,owner;
   IF owner IS NULL THEN RAISE EXCEPTION 'rolePress.denied'; END IF;
-  IF north_star_internal.party_used_elsewhere(owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF; END $$;
+  IF NOT north_star_internal.party_of_one_company(owner,company) THEN RAISE EXCEPTION 'rolePress.usedElsewhere'; END IF; END $$;
 
 -- For the page: the same question before the yes, answered to who may press.
-CREATE FUNCTION platform.role_party_correctable(company uuid,party uuid) RETURNS boolean
+-- `kept`: the fields it may not correct.
+CREATE FUNCTION platform.role_party_correctable(company uuid,party uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT CASE WHEN north_star_internal.role_press_held('addParties',company) THEN NOT north_star_internal.party_used_elsewhere(party,company) ELSE false END
+  SELECT CASE WHEN north_star_internal.role_press_held('addParties',company) AND north_star_internal.party_of_one_company(party,company)
+    THEN jsonb_build_object('kept',to_jsonb(north_star_internal.party_email_fields())) END
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.role_press_held(text,uuid),north_star_internal.role_press_only(text,uuid,text,text),
-  north_star_internal.party_used_elsewhere(uuid,uuid),platform.role_press_companies(text),platform.role_party_correctable(uuid,uuid),
+  north_star_internal.party_of_one_company(uuid,uuid),north_star_internal.party_email_fields(),platform.role_press_companies(text),platform.role_party_correctable(uuid,uuid),
   platform.role_party_press(uuid,text,uuid,uuid,text[],text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.role_press_companies(text),platform.role_party_correctable(uuid,uuid),
   platform.role_party_press(uuid,text,uuid,uuid,text[],text) TO north_star_runtime;
@@ -203,15 +249,17 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- themselves, and never a line whose fee or interest is in the books.
   ticked := north_star_internal.role_press_only('prepareMonth', head.company,
     'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank');
+  -- Every line is asked before the first one changes.
+  SELECT min(x::text::integer) INTO n FROM jsonb_array_elements(coalesce(args->'unmatch', '[]')) x
+    JOIN platform.bank_reconciliation_matches y ON (y.tenant_id, y.environment_id, y.reconciliation_id, y.statement_line)
+      = (t, e, r.reconciliation_id, x::text::integer) AND y.live
+    WHERE ticked AND (EXISTS (SELECT FROM platform.bank_line_posts p WHERE (p.tenant_id, p.environment_id, p.reconciliation_id,
+          p.statement_line, p.entry_id) = (t, e, r.reconciliation_id, y.statement_line, y.entry_id) AND p.live)
+      OR NOT EXISTS (SELECT FROM platform.bank_reconciliation_events v
+        WHERE (v.tenant_id, v.environment_id, v.reconciliation_id, v.invocation_id, v.action) = (t, e, r.reconciliation_id, y.invocation_id, 'match')
+          AND v.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid));
+  IF n IS NOT NULL THEN RAISE EXCEPTION 'bank.notYourMatch: %', n; END IF;
   FOR n IN SELECT x::text::integer FROM jsonb_array_elements(coalesce(args->'unmatch', '[]')) x LOOP
-    IF ticked AND EXISTS (SELECT FROM platform.bank_reconciliation_matches y
-        WHERE (y.tenant_id, y.environment_id, y.reconciliation_id, y.statement_line) = (t, e, r.reconciliation_id, n) AND y.live
-          AND (EXISTS (SELECT FROM platform.bank_line_posts p WHERE (p.tenant_id, p.environment_id, p.reconciliation_id,
-                p.statement_line, p.entry_id) = (t, e, r.reconciliation_id, n, y.entry_id) AND p.live)
-            OR NOT EXISTS (SELECT FROM platform.bank_reconciliation_events v
-              WHERE (v.tenant_id, v.environment_id, v.reconciliation_id, v.invocation_id, v.action) = (t, e, r.reconciliation_id, y.invocation_id, 'match')
-                AND v.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid))) THEN
-      RAISE EXCEPTION 'bank.notYourMatch: %', n; END IF;
     UPDATE platform.bank_reconciliation_matches x SET live = false, unmatch_invocation_id = head.invocation
       WHERE (x.tenant_id, x.environment_id, x.reconciliation_id, x.statement_line) = (t, e, r.reconciliation_id, n) AND x.live
       RETURNING x.entry_id INTO released_entry;
@@ -524,6 +572,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND NOT EXISTS (SELECT FROM platform.ledger_recognition_runs v
         WHERE (v.tenant_id, v.environment_id, v.company_id, v.reverses_run_id) = (r.tenant_id, r.environment_id, r.company_id, r.run_id))
     ORDER BY r.run_number DESC LIMIT 1;
+  -- ROLE-SHARED-1: by the tick no figure of revenue, of the run before neither.
+  IF north_star_internal.role_press_only('prepareMonth', company, 'northstar.ledger:permission.recognition_run', 'northstar.ledger:capability.books')
+     AND EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_core_roles c ON c.role_id = l.role_id
+       WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, company, latest.entry_id) AND c.role_class = 'income') THEN latest := NULL; END IF;
   IF EXISTS (SELECT FROM platform.ledger_recognition_schedule s WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company)
       AND north_star_internal.ledger_recognition_is_cost(s.role_id)) THEN
     spread := jsonb_build_object(

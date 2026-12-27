@@ -873,7 +873,7 @@ export function composeServingGateways(
     operationGateway,
     mediation: operationMediation,
     queryGateway,
-    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
   // PARTS-BY-SECTION-1: a saved line goes to another record its parts are for.
   const lineCostMoves = createLineCostMoveGateway({

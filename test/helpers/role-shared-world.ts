@@ -203,8 +203,10 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
     local: string,
     input: ImmutableJsonValue,
     options: {
+      /** A page's own press by a tick, for this company. */
+      readonly tick?: string;
       readonly company?: string;
-      readonly channel?: 'UI' | 'AGENT' | 'API';
+      readonly channel?: 'UI' | 'IMPORT' | 'AGENT' | 'API';
     } = {},
   ) =>
     app.entry.run(who, async (view) => {
@@ -232,11 +234,13 @@ async function open(c: pg.PoolConfig, pool: pg.Pool, tenantSlug: string) {
                 )
               : null,
         },
-        app.operationMediation.issueInvocation(
-          view,
-          options.channel ?? 'UI',
-          options.company,
-        ),
+        options.tick
+          ? app.operationMediation.issueTickPress(view, options.tick)
+          : app.operationMediation.issueInvocation(
+              view,
+              options.channel ?? 'UI',
+              options.company,
+            ),
       );
       assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       return done;

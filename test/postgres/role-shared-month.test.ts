@@ -147,7 +147,9 @@ test('a role books the due costs and prepares the bank of its own company', asyn
             idempotencyKey: randomUUID(),
             confirmationGrant: grant,
           },
-          w.app.operationMediation.issueInvocation(view, 'UI'),
+          who === NORA
+            ? w.app.operationMediation.issueInvocation(view, 'UI')
+            : w.app.operationMediation.issueTickPress(view, owner),
         );
         assert.equal(done.outcome, 'succeeded');
         return review.summary;
@@ -166,11 +168,16 @@ test('a role books the due costs and prepares the bank of its own company', asyn
       owner = north,
     ) =>
       w.said(
-        w.press(who, `bookkeeping_bank_${step}`, {
-          recordId: owner,
-          expectedRevision: await revision(owner),
-          arguments: args,
-        }),
+        w.press(
+          who,
+          `bookkeeping_bank_${step}`,
+          {
+            recordId: owner,
+            expectedRevision: await revision(owner),
+            arguments: args,
+          },
+          who === NORA ? {} : { tick: owner },
+        ),
       );
 
     await t.test(
@@ -246,64 +253,54 @@ test('a role books the due costs and prepares the bank of its own company', asyn
 
     const numbers: string[] = [];
     const amounts = Array.from({ length: 10 }, (_, n) => 1000 + n * 111);
-    await w.trusted(async (client) => {
-      const { rows } = await client.query<{ code: string; id: string }>(
-        'SELECT account_code AS code,account_id AS id FROM platform.ledger_accounts WHERE company_id=$1',
-        [north],
+    const { rows: accounts } = await w.pool.query<{ code: string; id: string }>(
+      'SELECT account_code AS code,account_id AS id FROM platform.ledger_accounts WHERE company_id=$1',
+      [north],
+    );
+    const id = (code: string) => accounts.find((one) => one.code === code)!.id;
+    // Ten payments that reached the bank, each an entry of its own.
+    for (const [n, amount] of amounts.entries())
+      numbers.push(
+        await w.trusted(async (client) => {
+          const { rows } = await client.query<{ id: string }>(
+            `SELECT north_star_internal.ledger_write_entry(p.release_id,$1,'posting',$2,'CAD',$3,$4,NULL) AS id
+               FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($5,$6)`,
+            [
+              north,
+              JSON.stringify({ civil: `2026-01-${String(10 + n)}` }),
+              JSON.stringify([
+                {
+                  accountId: id('1010'),
+                  roleId: ledgerRole('cash'),
+                  side: 'D',
+                  amount,
+                },
+                {
+                  accountId: id('4000'),
+                  roleId: ledgerRole('revenue'),
+                  side: 'C',
+                  amount,
+                },
+              ]),
+              JSON.stringify({
+                sourceTypeId: `${NS}entity.test_receipt`,
+                recordId: randomUUID(),
+                sourceHeaderRevision: 1,
+                sourceLineSetVersion: 1,
+                ruleId: 'test.receipt',
+                ruleVersion: 1,
+                reasonCode: 'openItem.issue',
+              }),
+              ...w.scope,
+            ],
+          );
+          const written = await client.query<{ n: string }>(
+            'SELECT entry_number::text AS n FROM platform.ledger_entries WHERE entry_id=$1',
+            [rows[0]!.id],
+          );
+          return written.rows[0]!.n;
+        }),
       );
-      const id = (code: string) => rows.find((one) => one.code === code)!.id;
-      const release = (
-        await client.query<{ r: string }>(
-          'SELECT release_id AS r FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)',
-          w.scope,
-        )
-      ).rows[0]!.r;
-      for (const [n, amount] of amounts.entries()) {
-        const { rows: written } = await client.query<{ n: string }>(
-          `SELECT entry_number::text AS n FROM platform.ledger_entries WHERE entry_id=
-             north_star_internal.ledger_write_entry($1,$2,'posting',$3,'CAD',$4,$5,NULL)`,
-          [
-            release,
-            north,
-            JSON.stringify({ civil: `2026-01-${String(10 + n)}` }),
-            JSON.stringify([
-              {
-                accountId: id('1010'),
-                roleId: ledgerRole('cash'),
-                side: 'D',
-                amount,
-              },
-              {
-                accountId: id('4000'),
-                roleId: ledgerRole('revenue'),
-                side: 'C',
-                amount,
-              },
-            ]),
-            JSON.stringify({
-              sourceTypeId: `${NS}entity.test_receipt`,
-              recordId: randomUUID(),
-              sourceHeaderRevision: 1,
-              sourceLineSetVersion: 1,
-              ruleId: 'test.receipt',
-              ruleVersion: 1,
-              reasonCode: 'openItem.issue',
-            }),
-          ],
-        );
-        numbers.push(written[0]?.n ?? '');
-      }
-    });
-    if (numbers.includes('')) {
-      numbers.length = 0;
-      const { rows } = await w.pool.query<{ n: string }>(
-        `SELECT x.entry_number::text AS n FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
-           JOIN platform.ledger_accounts a USING (tenant_id,environment_id,account_id)
-          WHERE x.company_id=$1 AND a.account_code='1010' ORDER BY x.entry_number`,
-        [north],
-      );
-      numbers.push(...rows.map((one) => one.n));
-    }
     assert.equal(numbers.length, 10);
     const money = (minor: number) => (minor / 100).toFixed(2);
     const total = amounts.reduce((sum, one) => sum + one, 0);
@@ -427,11 +424,16 @@ test('a role books the due costs and prepares the bank of its own company', asyn
         ] as const)
           assert.equal(
             await w.said(
-              w.press(PRIYA, local, {
-                recordId: north,
-                expectedRevision: await revision(north),
-                arguments: args,
-              }),
+              w.press(
+                PRIYA,
+                local,
+                {
+                  recordId: north,
+                  expectedRevision: await revision(north),
+                  arguments: args,
+                },
+                { tick: north },
+              ),
             ),
             DENIED,
             local,

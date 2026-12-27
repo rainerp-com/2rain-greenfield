@@ -33,7 +33,9 @@ import {
 import { recordWithoutFields } from './item-costs.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
+  pressTickAllows,
   pressTickOf,
+  sharedRecordFieldIds,
   type PressTick,
 } from '../../canonical-model/src/role-choices.js';
 import {
@@ -1766,6 +1768,13 @@ export interface TrustedSemanticOperationInvocation {
   /** RECORD-FOLLOWS-1: a digest of what the person read this press does to
    * the records that follow. It opens nothing: the press compares it. */
   readonly follows?: string;
+  /**
+   * ROLE-SHARED-1: this is a person's own press on a page that names the company
+   * it is for, so a tick of their role may open it (`issueTickPress`). Every
+   * press made inside another one, by an import, the assistant or an automation
+   * has an invocation of its own without this.
+   */
+  readonly tickCompanyId?: string;
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -2003,6 +2012,17 @@ export class SemanticOperationMediationAuthority {
       ...(opening ? { opening } : {}),
       ...(follows ? { follows } : {}),
     });
+    this.#issuedInvocations.set(invocation, view);
+    return invocation;
+  }
+
+  /** ROLE-SHARED-1: a page's own press by a tick, for the company it names. */
+  issueTickPress(
+    view: IssuedRequestRuntimeView,
+    tickCompanyId: string,
+  ): TrustedSemanticOperationInvocation {
+    assertRequestRuntimeView(view);
+    const invocation = Object.freeze({ channel: 'UI' as const, tickCompanyId });
     this.#issuedInvocations.set(invocation, view);
     return invocation;
   }
@@ -3334,8 +3354,16 @@ export class SemanticOperationGateway {
         access ? [operationId, access.apply.operationId] : [operationId],
         company,
       )) !== 'eligible'
-    )
-      throw new SemanticOperationPolicyDeniedError(operationId, view);
+    ) {
+      // ROLE-SHARED-1: the company's own page, by a tick for that company.
+      if (
+        access ||
+        recordId !== company ||
+        (await this.previewTickEligibility(view, operationId, company)) !==
+          'eligible'
+      )
+        throw new SemanticOperationPolicyDeniedError(operationId, view);
+    }
     const readBackDefinition = registeredQueryFromPinnedView(
       view,
       definition.readBackQueryId,
@@ -3489,6 +3517,23 @@ export class SemanticOperationGateway {
     assertRequestRuntimeView(view);
     if (operationIds.length === 0) return 'ineligible';
     return this.#previewEligibility(view, operationIds, legalEntityId, true);
+  }
+
+  /**
+   * ROLE-SHARED-1: whether this person's role may press this for the company a
+   * page names, by a tick. Advisory, as the above. Only a page that would make
+   * the press its own (`issueTickPress`) asks it; to everybody else such a
+   * press is not eligible.
+   */
+  async previewTickEligibility(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    companyId: string,
+  ): Promise<'eligible' | 'ineligible'> {
+    assertRequestRuntimeView(view);
+    return pressTickOf(operationId) === null
+      ? 'ineligible'
+      : this.#previewEligibility(view, [operationId], null, true, companyId);
   }
 
   /**
@@ -4094,6 +4139,8 @@ export class SemanticOperationGateway {
     operationIds: readonly string[],
     legalEntityId: string | null,
     taskWillConfirm: boolean,
+    /** ROLE-SHARED-1: asked by a page whose own press this would be. */
+    tickCompanyId?: string,
   ): Promise<'eligible' | 'ineligible'> {
     assertRequestRuntimeView(view);
     const catalog = readPinnedOperationCatalog(view);
@@ -4106,12 +4153,15 @@ export class SemanticOperationGateway {
           input: Object.freeze(legalEntityId === null ? {} : { legalEntityId }),
           kind: 'semanticOperationEligibilityPolicyInput',
           operationId,
+          ...(tickCompanyId ? { pressCompanyId: tickCompanyId } : {}),
           requestId: view.requestId,
           schemaVersion: OPERATION_POLICY_INPUT_VERSION,
         }),
       );
-      // ROLE-SHARED-1: a press a tick opens in this very company.
-      return decision.decision === 'ALLOW' || decision.rolePress !== undefined;
+      return (
+        decision.decision === 'ALLOW' ||
+        (tickCompanyId !== undefined && decision.rolePress !== undefined)
+      );
     };
     for (const operationId of operationIds) {
       const definition = catalog.find(
@@ -7165,10 +7215,20 @@ export class SemanticOperationGateway {
         definition.effect.kind === 'setRelationEffect'
           ? invocation.recordCompanyId
           : undefined;
+      // ROLE-SHARED-1: only the press itself, and the company's own page behind
+      // it, may go by a tick, for the company the invocation names. What is
+      // pressed inside another press has an invocation of its own without one.
+      const tick = pressTickOf(definition.operationId);
+      const tickCompanyId =
+        tick && invocation.channel === 'UI'
+          ? invocation.tickCompanyId
+          : undefined;
       const inputDigest = digestOperationInput(
         recordCompanyId
           ? { input: request.input, recordCompanyId }
-          : request.input,
+          : tickCompanyId
+            ? { input: request.input, tickCompanyId }
+            : request.input,
       );
       let capabilityExecutor: RegisteredCapabilityOperationExecutor | null =
         null;
@@ -7224,17 +7284,20 @@ export class SemanticOperationGateway {
           }),
         );
       }
-      // ROLE-SHARED-1: a tick's press names its company, and only the press
-      // itself, and the company's own page behind it, may go by the tick.
-      const tick = pressTickOf(definition.operationId);
       let rolePress: CurrentPolicyDecision['rolePress'];
       const byTick = (decision: CurrentPolicyDecision, own: boolean) =>
-        tick !== null &&
-        invocation.channel === 'UI' &&
+        tickCompanyId !== undefined &&
         (own
-          ? isRegisteredCapabilityOperation(definition) &&
+          ? capabilityAuthorization !== null &&
+            isRecord(request.input) &&
+            request.input.recordId === tickCompanyId &&
             decision.sharedRecord === true
-          : decision.rolePress?.tick === tick);
+          : decision.rolePress?.tick === tick &&
+            (capabilityAuthorization
+              ? capabilityAuthorization.legalEntityReadScopeIds.every(
+                  (id) => id === tickCompanyId,
+                )
+              : pressTickAllows(definition.operationId, request.input)));
       const authorizeRequired = async (
         permissionId: string,
         decisionInput: ImmutableJsonValue,
@@ -7276,10 +7339,7 @@ export class SemanticOperationGateway {
             input,
             kind: 'registeredSemanticOperationPolicyInput',
             operationId: request.operationId,
-            // ROLE-SHARED-1: named by the page, for a record that names none.
-            ...(tick === 'addParties' && invocation.recordCompanyId
-              ? { pressCompanyId: invocation.recordCompanyId }
-              : {}),
+            ...(tickCompanyId ? { pressCompanyId: tickCompanyId } : {}),
             requestId: view.requestId,
             schemaVersion: OPERATION_POLICY_INPUT_VERSION,
           }),
@@ -7376,7 +7436,7 @@ export class SemanticOperationGateway {
         this.executor?.executeWithRecordCompany
       ) {
         decisionRead.door();
-        return await this.executor.executeWithRecordCompany(
+        const written = await this.executor.executeWithRecordCompany(
           Object.freeze({
             ...commonExecution,
             definition,
@@ -7435,6 +7495,7 @@ export class SemanticOperationGateway {
             return decision.policyVersion;
           },
         );
+        return rolePress ? answerOfTickPress(written) : written;
       }
       const createCompany =
         definition.effect.kind === 'createRecordEffect' &&
@@ -7628,7 +7689,7 @@ export class SemanticOperationGateway {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
       decisionRead.door();
-      return await this.executor.execute(
+      const written = await this.executor.execute(
         Object.freeze({
           ...commonExecution,
           definition,
@@ -7639,6 +7700,7 @@ export class SemanticOperationGateway {
             : {}),
         }),
       );
+      return rolePress ? answerOfTickPress(written) : written;
     } catch (error) {
       if (!recorded && !part && this.executor) {
         const outcome =
@@ -7687,6 +7749,26 @@ export class SemanticOperationGateway {
       }),
     );
   }
+}
+
+/** ROLE-SHARED-1: the saved contact, with what the person's tick shows alone. */
+function answerOfTickPress(
+  result: SemanticOperationResultEnvelope,
+): SemanticOperationResultEnvelope {
+  const { readBack } = result;
+  if (!readBack) return result;
+  const shown = sharedRecordFieldIds(readBack.entityId);
+  const hidden = [
+    ...Object.keys(readBack.values),
+    ...Object.keys(readBack.displayValues ?? {}),
+  ].filter((id) => !shown.has(id));
+  const { relationLabels, ...cut } = recordWithoutFields(
+    readBack,
+    new Set(hidden),
+  );
+  // What it is linked to is no field the tick shows.
+  void relationLabels;
+  return { ...result, readBack: cut };
 }
 
 function parseSemanticOperationRequest(
