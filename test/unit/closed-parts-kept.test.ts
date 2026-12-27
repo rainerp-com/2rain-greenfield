@@ -47,6 +47,11 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'addLayoutRevision $.**.kind ? (@ == "placePart")',
     'addLayoutRevision $.**.kind ? (@ == "removePart")',
   ],
+  'IMPORT-BOOKS-1': [
+    'declareFileImport $.**.step',
+    'declareBudget $.**.step',
+    'declareOpenItemCarryIn $.**.step',
+  ],
 };
 
 for (const [lane, closed] of Object.entries(OF_LANES))

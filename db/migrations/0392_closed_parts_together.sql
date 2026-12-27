@@ -138,6 +138,10 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       -- RECORD-PARTS-1: what an engine knows of a record, placed on its page.
       ('addLayoutRevision','$.**.kind ? (@ == "arrangeParts")'),
       ('addLayoutRevision','$.**.kind ? (@ == "placePart")'),
-      ('addLayoutRevision','$.**.kind ? (@ == "removePart")')
+      ('addLayoutRevision','$.**.kind ? (@ == "removePart")'),
+      -- IMPORT-BOOKS-1: an import whose rows run a step.
+      ('declareFileImport','$.**.step'),
+      ('declareBudget','$.**.step'),
+      ('declareOpenItemCarryIn','$.**.step')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

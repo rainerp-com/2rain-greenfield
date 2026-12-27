@@ -35,7 +35,7 @@
       "${escapeHtml(title)}": 10,
       "' +": 1,
       "Send this email?": 1,
-      "${title}": 2
+      "${title}": 1
     },
     "apps/web/src/customize-screen.ts": {
       "${escapeHtml(`Calculate a field of ${target.label}`)}": 1,
@@ -45,9 +45,6 @@
     },
     "apps/web/src/document-editor.ts": {
       "Document saved": 2
-    },
-    "apps/web/src/file-import-page.ts": {
-      "Import ${h(target.entityLabel)} from a file": 1
     },
     "apps/web/src/link-change.ts": {
       "${escapeHtml(title)}": 1
@@ -90,7 +87,6 @@
       "Not recorded": 1,
       "Not sent": 1,
       "Not yours to open": 1,
-      "Open bills at the start day": 1,
       "Payment not applied": 1,
       "Price not published": 1,
       "Ready to bill": 1,
@@ -109,7 +105,8 @@
   "general": {
     "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
     "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source",
-    "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts"
+    "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",
+    "'importPage'": "the file import block: which of the pages a company made for the rows of a type"
   },
   "handMadePages": {
     "BOOKS": {
@@ -131,14 +128,6 @@
     "LOT_EXPIRY_PARAMETER": {
       "page": "Expiry dates of lots",
       "replacedBy": "BOOKS-REPORT-1"
-    },
-    "OPENING_BILLS": {
-      "page": "Open bills at the start day",
-      "replacedBy": "IMPORT-BOOKS-1"
-    },
-    "BUDGET_PASTE_PARAMETER": {
-      "page": "Paste rows of a budget",
-      "replacedBy": "IMPORT-BOOKS-1"
     },
     "OPEN_ACCOUNTS_PARAMETER": {
       "page": "Who owes us, What we owe",

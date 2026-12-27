@@ -785,8 +785,10 @@ function normalizeParsed(
     // IMPORT-FILE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.fileImports && {
-        fileImports: [...authored.fileImports].sort((left, right) =>
-          compareCodeUnits(left.entityId, right.entityId),
+        fileImports: [...authored.fileImports].sort(
+          (left, right) =>
+            compareCodeUnits(left.entityId, right.entityId) ||
+            compareCodeUnits(left.id ?? '', right.id ?? ''),
         ),
       }),
     // RECORD-FOLLOWS-1: emitted only when declared.

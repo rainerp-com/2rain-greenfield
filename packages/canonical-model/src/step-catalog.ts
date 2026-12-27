@@ -39,7 +39,15 @@ import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
  */
 export type StepFamily = 'booking' | 'move' | 'action';
 export type StepKind =
-  'handOver' | 'return' | 'move' | StepActionKind | StepEngineKind;
+  | 'handOver'
+  | 'return'
+  | 'move'
+  | StepRowKind
+  | StepActionKind
+  | StepEngineKind;
+/** IMPORT-BOOKS-1: an entry that only a row of somebody's list can carry,
+ * because a person says something of each record first (a number, an amount). */
+export type StepRowKind = 'carryIn';
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
   | 'moveLine'
@@ -142,6 +150,12 @@ export interface StepCatalogEntry {
   /** STEPS-1 (d): it may stay undone, if the owner says so; then it reads so. */
   readonly undone?: string;
   /**
+   * IMPORT-BOOKS-1: it may run on a record that was just made from a row (of a
+   * file, of the clipboard), in the transaction that makes it, after a person
+   * read every row and said yes to all of them.
+   */
+  readonly onRow?: StepRow;
+  /**
    * COMPANY-RULES-1: a company rule may propose it. The closed list is this
    * mark, in platform code only; an entry that posts, or an operation that needs
    * an approval, never has it.
@@ -188,6 +202,14 @@ export const stepEffects = ({
       ...also,
     ]),
   ].map((one) => EFFECTS[one]);
+
+/** What a row brings for it. Which operation of a record type it is, and what
+ * undoes it there, the engine says in `row-step.ts`. */
+export interface StepRow {
+  readonly label: string;
+  /** What a person says of each record; a column of the list for each. */
+  readonly asks: readonly StepAsk[];
+}
 
 /**
  * What a press acts on: the record of the page, a saved line, all records of a
@@ -529,6 +551,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     does: 'move',
     already: 'alreadyMoved',
     undone: 'notMoved',
+    onRow: { label: 'Move it', asks: [] },
     proposable: true,
     ticked: {
       by: 'row',
@@ -612,11 +635,43 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // Its button: Issue on the invoice, with its own separate right.
   issueBill: {
     ...posting('issueBill'),
+    onRow: { label: 'Issue it', asks: [] },
     // Each is an entry in the books of its own, with a number of its own.
     ticked: {
       by: 'row',
       together: ['each'],
       says: 'Each row is issued into the books and gets its number. Nothing is sent.',
+    },
+  },
+  // Its button is a page of rows: a document that was open when the books
+  // start comes in with its old number and what is left of it.
+  carryIn: {
+    ...posting('carryIn'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person says the number and the amount left of each record',
+    button:
+      'A person says the number and the amount left of each: it comes with a row of a list.',
+    onRow: {
+      label: 'Bring in as open when the books start',
+      asks: [
+        {
+          id: 'number',
+          label: 'Number',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+        {
+          id: 'outstanding',
+          label: 'Amount left',
+          type: 'amount',
+          required: true,
+          starts: 'empty',
+        },
+      ],
     },
   },
   // The pressing person's own clock, never another person's.
@@ -1252,7 +1307,7 @@ function drafting(
 }
 
 function action(
-  kind: StepActionKind,
+  kind: StepActionKind | StepRowKind,
   shows: StepCatalogEntry['shows'],
 ): StepCatalogEntry {
   return {
@@ -1267,7 +1322,7 @@ function action(
   };
 }
 
-function posting(kind: StepPostingKind): StepCatalogEntry {
+function posting(kind: StepPostingKind | StepRowKind): StepCatalogEntry {
   return {
     ...action(kind, ['record', 'figures']),
     on: 'madeByStep',

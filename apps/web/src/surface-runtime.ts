@@ -82,15 +82,14 @@ import type { OrderedForGateway } from './ordered-for.js';
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
-import { boundCompanyBudget } from '../../../packages/canonical-model/src/company-budget.js';
-import { readBudgetRows } from '../../../packages/runtime/src/company-budget-rows.js';
 import {
-  addedNow,
-  budgetedAlready,
-  pastedRowId,
-  readBudgetPaste,
-  readBudgetPasteAsk,
-} from './budget-paste.js';
+  fileImportOf,
+  fileImportsFor,
+} from '../../../packages/canonical-model/src/file-import.js';
+import {
+  pastedCsv,
+  typedCsv,
+} from '../../../packages/runtime/src/import-profile/pasted-table.js';
 import {
   declaresMonthlyBooks,
   hasMonthlyBook,
@@ -322,7 +321,6 @@ import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.j
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import {
-  cleanOldNumber,
   countsAsCredit,
   isOpenItemIssue,
   isOpenItemTargetIssue,
@@ -350,11 +348,14 @@ import {
 } from '../../../packages/runtime/src/record-import.js';
 import {
   FileImportUnavailable,
+  type FileImportStart,
+  type FileImportState,
   type FileImportTarget,
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import {
   renderFileImportPage,
+  TYPED_ROWS,
   type FileImportPage,
 } from './file-import-page.js';
 import { IMPORT_NEW_FIELD_TYPES } from '../../../packages/runtime/src/import-profile/plan.js';
@@ -394,7 +395,6 @@ import {
 import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,
-  groupedAmount,
   openAccountsHref,
   readOpenAccountsAsk,
   type OpenAccountsPageGateway,
@@ -562,27 +562,6 @@ import {
   type ReadyRow,
 } from './ready-to-bill.js';
 import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
-import {
-  BILLS_KEY,
-  BILLS_STEP,
-  BILLS_WORDS,
-  BLANK_ROWS as BLANK_BILLS,
-  checkedBills,
-  COLUMNS as BILLS_COLUMNS,
-  foldedName,
-  moneyWords as billMoney,
-  MOST_BILLS as MOST_OPENING_BILLS,
-  OPENING_BILLS,
-  openingCents,
-  tooLongForOnePress,
-  typedBills,
-  type OpeningBill,
-  type OpeningBillsGateway,
-  type OpeningBillsInto,
-  type OpeningBillsRead,
-  type SaidBillResult,
-  type TypedBills,
-} from './opening-bills.js';
 import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
 import { reading } from '../../../packages/canonical-model/src/billing-refusals.js';
 import {
@@ -707,8 +686,7 @@ import {
   taxReportBody,
   firstPageBody,
   taxSettingsBody,
-  budgetPasteBody,
-  type BudgetPasteState,
+  type FileImportLink,
   recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,
@@ -1348,7 +1326,6 @@ export interface SurfaceRuntimeGateways {
   /** SHOP-PLAN-2: the dates of a work plan written onto its work. */
   readonly workPlanDates?: WorkPlanDatesGateway;
   /** MOVE-IN-1: open bills brought in at the start day. */
-  readonly openingBills?: OpeningBillsGateway;
   /** BOOKS-MONTH-1: journals that stand ready again each month. */
   readonly repeatingJournals?: RepeatingJournalsGateway;
   /** TICK-ACT-1: one action on several ticked rows, with one yes. */
@@ -3159,16 +3136,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       workspaceContext,
       null,
     );
-  if (declaredList && url.searchParams.get(OPENING_BILLS) === '1')
-    return bringInBills(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      workspaceContext,
-      null,
-    );
   if (declaredList && url.searchParams.get(READY_TO_BILL) === '1')
     return readyToBill(
       view,
@@ -3294,33 +3261,6 @@ async function renderSurfaceRuntimeWithDataInContext(
           // The list itself still shows.
           .catch(() => null);
         if (places) data = { ...data, places };
-      }
-      if (
-        ofRecords &&
-        data.status === 'READY' &&
-        legalEntitySelection.length === 1 &&
-        selection.selected.surfaceRole === 'list'
-      ) {
-        const into = await gateways.openingBills?.into(
-          view,
-          binding.query.sourceEntityId,
-        );
-        if (
-          into &&
-          (await gateways.operationGateway.previewTaskEligibility(
-            view,
-            into.operationIds,
-            legalEntitySelection[0]!,
-          )) === 'eligible'
-        )
-          data = {
-            ...data,
-            openingBills: openingBillsPath(
-              view,
-              selection.selected,
-              legalEntitySelection,
-            ),
-          };
       }
       if (
         ofRecords &&
@@ -4826,14 +4766,27 @@ async function renderSurfaceRuntimeWithDataInContext(
       legalEntitySelection.length === 1
         ? legalEntitySelection[0]
         : workspaceContext?.selectedRecordId;
-    const target =
-      company &&
-      fileImportTarget(view, selection, binding.query.queryId, company);
-    if (target && gateways.fileImport.supports(view, target))
-      data = {
-        ...data,
-        fileImportHref: fileImportHref(selection.selected, target.company),
-      };
+    const fileImports: FileImportLink[] = [];
+    for (const page of company
+      ? fileImportsFor(
+          view.projections.surface.payload,
+          binding.query.sourceEntityId,
+        )
+      : []) {
+      const target = fileImportTarget(
+        view,
+        selection,
+        binding.query.queryId,
+        company!,
+        page.id,
+      );
+      if (target && (await gateways.fileImport.offers(view, target)))
+        fileImports.push({
+          href: fileImportHref(selection.selected, target.company, page.id),
+          label: page.title ?? 'Import from a file',
+        });
+    }
+    if (fileImports.length) data = { ...data, fileImports };
   }
   // Finish every page read and check the policy epoch before the writer
   // rechecks the live release and author grant in its own transaction.
@@ -7517,404 +7470,6 @@ const buyingNotes = (sentences: readonly string[], title: string) =>
 const buyingHeading = (title: string) =>
   `<header class="surface-heading"><div><h1>${escapeHtml(title)}</h1></div></header>`;
 
-const openingBillsPath = (
-  view: RuntimeViewContract.RequestRuntimeView,
-  surface: CompiledSurfaceDefinition,
-  legalEntitySelection: readonly string[],
-) =>
-  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${OPENING_BILLS}=1`;
-
-interface BillsLinks {
-  readonly list: string;
-  readonly again: string;
-  readonly bill: (recordId: string) => string | null;
-}
-const billsHeading = (label: string) =>
-  `<header class="page-header"><h1>Open bills at the start day</h1><p>${escapeHtml(label)}</p></header>`;
-const NO_TAX =
-  'Tax inside an open bill is not worked out here: it was reported from the old system, so it does not come onto a tax return of this one.';
-
-/** What was brought in so far, and whether the books say the same. */
-function broughtInPanel(
-  read: OpeningBillsRead,
-  into: OpeningBillsInto,
-  names: ReadonlyMap<string, string>,
-  links: BillsLinks,
-  /** What the page “Who owes us” or “What we owe” says of that day. */
-  agrees: readonly string[],
-): string {
-  if (!read.bills.length)
-    return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><p>Nothing yet.</p></section>`;
-  const sums = new Map<string, bigint>();
-  for (const bill of read.bills)
-    sums.set(
-      bill.currency,
-      (sums.get(bill.currency) ?? 0n) + openingCents(bill.amount)!,
-    );
-  return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><div class="data-table-wrap"><table><thead><tr><th scope="col">${BILLS_WORDS[into.direction].who}</th><th scope="col">Number</th><th scope="col">Date</th><th scope="col">Amount left at the start</th></tr></thead><tbody>${read.bills
-    .map((bill) => {
-      const href = links.bill(bill.recordId);
-      const number = escapeHtml(bill.number);
-      return `<tr><td>${escapeHtml(names.get(bill.partyId ?? '') ?? '—')}</td><td>${href ? `<a href="${escapeHtml(href)}">${number}</a>` : number}</td><td>${escapeHtml(bill.date)}</td><td>${escapeHtml(bill.currency)} ${billMoney(openingCents(bill.amount)!)}</td></tr>`;
-    })
-    .join('')}</tbody></table></div>${[...sums]
-    .map(
-      ([currency, cents]) =>
-        `<p><strong>${escapeHtml(currency)} ${billMoney(cents)}</strong> on ${String(read.bills.filter((b) => b.currency === currency).length)} open bills.</p>`,
-    )
-    .join(
-      '',
-    )}${agrees.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p>A wrong one is taken back with Void on its own page, while nothing is paid on it. Its number is free again then.</p></section>`;
-}
-
-const billsField = (name: string, value: string, label: string, more = '') =>
-  `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" autocomplete="off"${more}>`;
-const problemList = (problems: readonly string[]) =>
-  problems.length
-    ? `<section class="panel" role="alert" aria-label="What to change"><p>Nothing was entered. Change this first:</p><ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul></section>`
-    : '';
-
-function renderBillsForm(
-  label: string,
-  into: OpeningBillsInto,
-  read: OpeningBillsRead,
-  links: BillsLinks,
-  soFar: string,
-  typed: TypedBills | null,
-  problems: readonly string[],
-): string {
-  const { who } = BILLS_WORDS[into.direction];
-  if (!read.start || !read.open)
-    return `${billsHeading(label)}<section class="panel" role="status"><p>${
-      read.start
-        ? `Your books start on ${read.start}. Open bills are booked on ${read.day!}, the day before, and that day is not over yet or is closed.`
-        : 'The books of this company have not started yet. Set the day they start on the company page first.'
-    }</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
-  const rows = typed?.rows ?? [];
-  const count = Math.min(MOST_OPENING_BILLS, rows.length) + BLANK_BILLS;
-  return `${billsHeading(label)}${problemList(problems)}<form method="post" class="panel" data-opening-bills="read"><input type="hidden" name="${BILLS_STEP}" value="read"><p>Bills that were still open when your books start, on ${read.start}. Enter what is left to pay on each, not its whole amount. Each becomes an ordinary open document: it ages from its own due date, and is paid and credited like any other. It is booked on ${read.day!} against opening balances; no sale, cost or tax is counted again.</p><p role="note">${NO_TAX}</p><div class="form-grid"><label class="field">Currency of these bills ${billsField('billsCurrency', typed?.currency ?? '', 'Currency of these bills', ' maxlength="3" required')}</label><label class="field">Total in the old system ${billsField('billsTotal', typed?.total ?? '', 'Total in the old system', ' inputmode="decimal"')}</label></div><p class="hint">With a total, nothing is entered unless the rows add up to it.</p><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${Array.from(
-    { length: count },
-    (_, at) =>
-      `<tr>${BILLS_COLUMNS.map((name, column) => `<td>${billsField(`bill_${String(at)}_${name}`, rows[at]?.[name] ?? '', `${[who, 'Number', 'Date', 'Due date', 'Amount left'][column]!}, row ${String(at + 1)}`, name === 'date' || name === 'due' ? ' placeholder="2026-01-31"' : '')}</td>`).join('')}</tr>`,
-  ).join(
-    '',
-  )}</tbody></table></div><label class="field">Or paste rows from a spreadsheet, with these five columns in this order<textarea name="billsPasted" rows="6"></textarea></label><button class="primary-action">Read the bills</button> <a href="${escapeHtml(links.list)}">Back to the list</a></form>${soFar}`;
-}
-
-const billsHidden = (name: string, value: string) =>
-  `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-
-function renderBillsReview(
-  label: string,
-  into: OpeningBillsInto,
-  read: OpeningBillsRead,
-  typed: TypedBills,
-  checked: { readonly cents: bigint; readonly bills: readonly OpeningBill[] },
-  key: string,
-  grants: readonly string[],
-): string {
-  const { who, entry } = BILLS_WORDS[into.direction];
-  const kept = `${billsHidden('billsCurrency', typed.currency)}${billsHidden('billsTotal', typed.total)}${typed.rows
-    .map((row, at) =>
-      BILLS_COLUMNS.map((name) =>
-        billsHidden(`bill_${String(at)}_${name}`, row[name]),
-      ).join(''),
-    )
-    .join('')}`;
-  const sum = `${typed.currency} ${billMoney(checked.cents)}`;
-  return `${billsHeading(label)}<section class="panel" aria-label="Read before you confirm"><h2>Read before you confirm</h2><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${typed.rows
-    .map(
-      (row, at) =>
-        `<tr><td>${escapeHtml(row.who)}</td><td>${escapeHtml(row.number)}</td><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.due || '—')}</td><td>${billMoney(openingCents(checked.bills[at]!.amount)!)}</td></tr>`,
-    )
-    .join(
-      '',
-    )}</tbody></table></div><p><strong>${escapeHtml(sum)}</strong> on ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}${typed.total ? ', the total of the old system' : ''}.</p><p>${escapeHtml(sum)} ${entry}, against opening balances, on ${read.day!}. Each bill is one entry. No sale, cost or tax is counted.</p><p>If you have a workflow that starts when such a document is new, it starts for each of these too. One that waits for it to become Open does not.</p><p role="note">${NO_TAX}</p><form method="post" data-opening-bills="enter">${billsHidden(BILLS_STEP, 'enter')}${billsHidden(BILLS_KEY, key)}${kept}${grants.map((grant, at) => billsHidden(`grant_${String(at)}`, grant)).join('')}<button class="primary-action">Confirm: bring in ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}</button></form><form method="post" data-opening-bills="change">${billsHidden(BILLS_STEP, 'change')}${kept}<button class="secondary-action">Change</button></form></section>`;
-}
-
-function renderBillsResult(
-  label: string,
-  typed: TypedBills,
-  results: readonly SaidBillResult[],
-  links: BillsLinks,
-  soFar: string,
-): string {
-  const entered = results.filter((r) => r.status === 'entered').length;
-  const open = results.some((r) => r.status === 'unknown');
-  return `${billsHeading(label)}<section class="panel" role="${entered === results.length ? 'status' : 'alert'}" aria-label="What happened"><h2>${
-    entered === results.length
-      ? `Brought in: ${String(entered)} ${entered === 1 ? 'bill' : 'bills'}`
-      : `Brought in: ${String(entered)} of ${String(results.length)}`
-  }</h2><ul>${results
-    .map((result, at) => {
-      const { number, who } = typed.rows[at]!;
-      const name = `${escapeHtml(who)}, ${escapeHtml(number)}`;
-      if (result.status === 'entered') {
-        const href = links.bill(result.recordId);
-        return `<li>${href ? `<a href="${escapeHtml(href)}">${name}</a>` : name}: brought in.</li>`;
-      }
-      return `<li>${name}: ${escapeHtml(
-        result.status === 'refused'
-          ? `not brought in. ${result.said}`
-          : 'whether it was brought in is not known.',
-      )}</li>`;
-    })
-    .join('')}</ul>${
-    open
-      ? '<p>Look at the table below before you type anything again. A number that is there already is never brought in a second time.</p>'
-      : entered < results.length
-        ? `<p>The others stand. Enter only the ones that were not brought in again${typed.total ? '. The total you typed was for all of them: leave it empty, or type the total of the rest' : ''}.</p>`
-        : ''
-  }<p><a href="${escapeHtml(links.again)}">Enter more</a> · <a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
-}
-
-/** Pages of names one search is read through before it says it cannot tell. */
-const MOST_NAME_PAGES = 20;
-
-/**
- * MOVE-IN-1: the steps of "Open bills at the start day": type or paste, read,
- * confirm. Every step reads again what is there, with the person's own rights;
- * each bill's yes is the page's own confirmation of its number and amount.
- */
-async function bringInBills(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
-  selection: SelectedSurface,
-  binding: CompiledSurfaceDataBinding,
-  url: URL,
-  workspaceContext: WorkspaceContextBar | null,
-  submission: SurfaceRuntimeSubmission | null,
-): Promise<SurfaceRuntimeResponse> {
-  const { selected, surfaces, navigation } = selection;
-  const gateway = gateways.openingBills;
-  const { sourceEntityId } = binding.query;
-  const companies = legalEntitySelectionForSurface(binding, url);
-  const into =
-    gateway && selected.surfaceRole === 'list' && companies.length === 1
-      ? await gateway.into(view, sourceEntityId)
-      : null;
-  if (!gateway || !into)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const company = companies[0]!;
-  const context = { view, legalEntitySelection: [company] };
-  const shell = (body: string, statusCode = 200) => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      surfaces,
-      navigation,
-      selected,
-      body,
-      workspaceContext,
-    ),
-  });
-  if (
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      into.operationIds,
-      company,
-    )) !== 'eligible'
-  )
-    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-  const page = surfaces.find(
-    (s) =>
-      s.surfaceRole === 'record' &&
-      s.lifecycle === 'active' &&
-      surfaceSourceEntityId(view, s) === sourceEntityId,
-  );
-  const links = {
-    list: surfaceHref(selected, undefined, false, context),
-    again: openingBillsPath(view, selected, [company]),
-    bill: (recordId: string) =>
-      page ? surfaceHref(page, recordId, false, context) : null,
-  };
-  const partyList = pickerListSurfaceFor(
-    view,
-    surfaces.filter((s) => s.lifecycle === 'active'),
-    into.partyEntityId,
-  );
-  const read = await gateway.read(view, company, sourceEntityId);
-  if (read === 'withheld')
-    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-  /** What is there now, with what the ledger holds of the same day. */
-  const soFar = async (now: typeof read) => {
-    const names = new Map<string, string>();
-    for (const id of new Set(now.bills.flatMap((b) => b.partyId ?? []))) {
-      const name = await recordDisplayName(
-        view,
-        surfaces,
-        gateways,
-        into.partyEntityId,
-        id,
-        company,
-      );
-      if (name) names.set(id, name);
-    }
-    const asked =
-      now.bills.length && now.day && gateways.openAccounts
-        ? await gateways.openAccounts.read(view as never, {
-            direction: into.direction,
-            company,
-            day: now.day,
-          })
-        : null;
-    const { owed, account } = BILLS_WORDS[into.direction];
-    const agrees =
-      asked?.kind === 'accounts' && asked.ledger?.kind === 'compared'
-        ? asked.ledger.rows.map((row) =>
-            row.difference !== null && openingZero(row.difference)
-              ? `On ${asked.day}, ${row.currency ?? ''} ${groupedAmount(row.listed)} is ${owed} in all, and ${account} holds the same.`
-              : `On ${asked.day}, ${row.currency ?? ''} ${groupedAmount(row.listed)} is ${owed} in all, but ${account} holds ${row.ledger === null ? 'nothing it can compare' : groupedAmount(row.ledger)}. Open “${OPEN_ACCOUNTS_WORDS[into.direction].title}” for that day to see why.`,
-          )
-        : now.bills.length
-          ? [
-              `It was not compared with ${account}: that needs the right to read the books.`,
-            ]
-          : [];
-    return broughtInPanel(now, into, names, links, agrees);
-  };
-  const typed = submission ? typedBills(submission) : null;
-  const form = async (problems: readonly string[] = []) =>
-    shell(
-      renderBillsForm(
-        selected.label,
-        into,
-        read,
-        links,
-        await soFar(read),
-        typed,
-        problems,
-      ),
-      problems.length ? 422 : 200,
-    );
-  const step = submission?.[BILLS_STEP];
-  if (!submission || !typed || step === 'change' || !read.start || !read.open)
-    return form();
-  if (step !== 'read' && step !== 'enter')
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-
-  const named = new Map<string, readonly string[] | 'withheld' | 'unread'>();
-  for (const { who } of typed.rows.slice(0, MOST_OPENING_BILLS)) {
-    const key = foldedName(who);
-    if (!key || named.has(key)) continue;
-    if (!partyList) {
-      named.set(key, 'withheld');
-      continue;
-    }
-    // Every page of what the search finds: a second one of exactly this name
-    // may stand on the last.
-    const same: string[] = [];
-    let cursor: string | null = null;
-    let pages = 0;
-    do {
-      const found = await recordNames(
-        view,
-        partyList,
-        gateways.queryGateway,
-        [company],
-        cleanOldNumber(who),
-        cursor,
-      );
-      if (found === 'withheld' || !found) {
-        named.set(key, found ?? 'unread');
-        break;
-      }
-      for (const option of found.options)
-        if (foldedName(option.label) === key) same.push(option.recordId);
-      cursor = found.nextCursor;
-      pages += 1;
-      if (cursor && pages === MOST_NAME_PAGES) {
-        named.set(key, 'unread');
-        break;
-      }
-    } while (cursor);
-    if (!named.has(key)) named.set(key, same);
-  }
-  // Sent once more: what this very form made must not stand in its own way.
-  const own = new Set(
-    step === 'enter'
-      ? await gateway.made(view, typed.key, typed.rows.length)
-      : [],
-  );
-  const checked = checkedBills(
-    typed,
-    into,
-    { ...read, bills: read.bills.filter((b) => !own.has(b.recordId)) },
-    named,
-  );
-  if (checked.problems.length) return form(checked.problems);
-  if (step === 'read') {
-    const key = randomUUID();
-    const grants = await gateway.confirmations(
-      view,
-      sourceEntityId,
-      key,
-      checked.bills,
-    );
-    const long = tooLongForOnePress(typed, grants);
-    if (long) return form([long]);
-    return shell(
-      renderBillsReview(
-        selected.label,
-        into,
-        read,
-        typed,
-        checked,
-        key,
-        grants,
-      ),
-    );
-  }
-  if (!UUID_PATTERN.test(typed.key))
-    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
-  const results = await gateway.enter(
-    view,
-    company,
-    sourceEntityId,
-    typed.key,
-    checked.bills.map((bill, at) => ({
-      ...bill,
-      grant: submission[`grant_${String(at)}`] ?? '',
-    })),
-  );
-  const now = await gateway.read(view, company, sourceEntityId);
-  return shell(
-    renderBillsResult(
-      selected.label,
-      typed,
-      results.map((result) =>
-        result.status === 'entered'
-          ? result
-          : uncertainFailure(result.error)
-            ? { status: 'unknown' as const }
-            : {
-                status: 'refused' as const,
-                said:
-                  plainRefusalSentence(result.error) ??
-                  (typeof (result.error as { sentence?: unknown }).sentence ===
-                  'string'
-                    ? (result.error as { sentence: string }).sentence
-                    : (into.operationIds
-                        .map(
-                          (id) =>
-                            validationRefusalForOperation(
-                              view,
-                              id,
-                              result.error,
-                            )?.message,
-                        )
-                        .find(Boolean) ??
-                      'Something changed since you read it. Read it again.')),
-              },
-      ),
-      links,
-      now === 'withheld' ? '' : await soFar(now),
-    ),
-    results.every((r) => r.status === 'entered') ? 200 : 422,
-  );
-}
-const openingZero = (amount: string) => /^-?0(?:\.0+)?$/u.test(amount);
-
 /** SHOP-PLAN-2: old and new dates of the ticked work, then the one yes. */
 async function useWorkPlanDates(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -8420,11 +7975,16 @@ const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
   })),
 });
 
-const fileImportHref = (surface: CompiledSurfaceDefinition, company: string) =>
+const fileImportHref = (
+  surface: CompiledSurfaceDefinition,
+  company: string,
+  page?: string,
+) =>
   '/?' +
   new URLSearchParams({
     importFile: surface.surfaceId,
     importCompany: company,
+    ...(page && { importPage: page }),
   }).toString();
 
 /** The record type of a list and the fields its ordinary form shows. */
@@ -8433,13 +7993,18 @@ function fileImportTarget(
   { selected, surfaces }: SelectedSurface,
   listQueryId: string,
   company: string,
+  page?: string,
 ): FileImportTarget | null {
   const entityId = surfaceSourceEntityId(view, selected);
   const form = findRelatedSurface(view, selected, surfaces, 'form');
   if (
     !entityId ||
     !form?.fields ||
-    form.documentEditor ||
+    // A document of lines is made by hand, except where the design says which
+    // of its columns a row has.
+    (form.documentEditor &&
+      !fileImportOf(view.projections.surface.payload, entityId, page)
+        ?.columns) ||
     selected.surfaceRole !== 'list' ||
     selected.report ||
     selected.openItemAccount
@@ -8466,6 +8031,7 @@ function fileImportTarget(
     entityId,
     entityLabel: entityLabel(selected),
     listQueryId,
+    ...(page !== undefined && { page }),
     fields: [
       ...form.fields
         .filter((field) => shown.has(field.fieldId))
@@ -8538,7 +8104,12 @@ export async function renderFileImport(
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const surfaceId = url.searchParams.get('importFile');
   const company = url.searchParams.get('importCompany');
-  if (!surfaceId || !company || [...url.searchParams.keys()].length !== 2)
+  const importPage = url.searchParams.get('importPage') ?? undefined;
+  if (
+    !surfaceId ||
+    !company ||
+    [...url.searchParams.keys()].length !== (importPage === undefined ? 2 : 3)
+  )
     return missing();
   const selection = selectSurface(
     view,
@@ -8552,12 +8123,13 @@ export async function renderFileImport(
     selection,
     binding.query.queryId,
     company,
+    importPage,
   );
   if (!target) return missing();
   const scope = binding.query.legalEntityScope;
   const base = {
     target,
-    startHref: fileImportHref(selected, company),
+    startHref: fileImportHref(selected, company, importPage),
     backHref: surfaceHref(selected, undefined, false, {
       view,
       legalEntitySelection: scope ? [company] : [],
@@ -8582,8 +8154,40 @@ export async function renderFileImport(
       ),
     ),
   });
-  const { artifact = '', importAction } = form ?? {};
+  const { importAction } = form ?? {};
+  let { artifact = '' } = form ?? {};
   try {
+    // Opening the page asks for the same live rights as reading a file.
+    const opened = await gateway.open(view, target);
+    const { start } = opened;
+    const said = (name: string) =>
+      Object.fromEntries(
+        Object.entries(form ?? {}).flatMap(([key, value]) =>
+          key.startsWith(name) && value.trim()
+            ? [[key.slice(name.length), value.trim()]]
+            : [],
+        ),
+      );
+    const typed = said('total:');
+    const saidCurrency = said('currency:');
+    const style = (['dot', 'comma'] as const).find(
+      (one) => one === form?.style,
+    );
+    if (importAction === 'paste') {
+      const rows = pastedRows(form!, start);
+      if ('problem' in rows)
+        return shown(
+          {
+            ...opened,
+            state: { stage: 'file', problem: rows.problem },
+            pasted: form!.pasted ?? '',
+            typed,
+            saidCurrency,
+          },
+          422,
+        );
+      artifact = Buffer.from(rows.csv).toString('base64');
+    }
     const bytes = Buffer.from(artifact, 'base64');
     const choices: (string | null)[] = [];
     for (let i = 1; form && form['column-' + String(i)] !== undefined; i++) {
@@ -8599,15 +8203,73 @@ export async function renderFileImport(
     const kinds = Object.keys(form ?? {})
       .filter((key) => key.startsWith('kind:') && form?.[key] === 'yes')
       .map((key) => key.slice('kind:'.length));
-    const name = (form?.fileName ?? '').trim().slice(0, 200) || 'file.csv';
+    const name =
+      (form?.fileName ?? '').trim().slice(0, 200) ||
+      (importAction === 'paste' ? 'Pasted rows' : 'file.csv');
     const file = {
       bytes,
       name,
       ...(choices.length ? { choices, currencies } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
+      ...(style ? { style } : {}),
+      typed,
     };
-    const carried = { artifact, name, choices, currencies, kinds };
+    const carried = {
+      start,
+      artifact,
+      name,
+      choices,
+      currencies,
+      kinds,
+      typed,
+      saidCurrency,
+      ...(style ? { style } : {}),
+    };
+    /** What an engine raised, as every other page says it. */
+    const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>
+      cause === undefined
+        ? reason
+        : uncertainFailure(cause)
+          ? 'Whether it was brought in is not known. Look at the list before you bring it again.'
+          : (plainRefusalSentence(cause) ??
+            (step &&
+              validationRefusalForOperation(view, step.operationId, cause)
+                ?.message) ??
+            reason);
+    const { step } =
+      fileImportOf(
+        view.projections.surface.payload,
+        target.entityId,
+        importPage,
+      ) ?? {};
+    const inWords = (state: FileImportState): FileImportState =>
+      state.stage === 'check' || state.stage === 'done'
+        ? ({
+            ...state,
+            ...(state.refused && {
+              refused: state.refused.map((one) => ({
+                ...one,
+                reason: wordsOf(one),
+              })),
+            }),
+            ...('stopped' in state &&
+              state.stopped && {
+                stopped: { ...state.stopped, reason: wordsOf(state.stopped) },
+              }),
+          } as FileImportState)
+        : state;
+    const checked = (
+      state: FileImportState,
+      more: Partial<FileImportPage> = {},
+    ) =>
+      shown(
+        { state: inWords(state), ...carried, ...more },
+        (state.stage === 'check' && state.changed) ||
+          (state.stage === 'done' && state.before)
+          ? 409
+          : 200,
+      );
     const probe = { label: 'Example', type: 'text' as const };
     const matching = async () => ({
       state: await gateway.match(view, target, file),
@@ -8615,22 +8277,42 @@ export async function renderFileImport(
       // Shown only to who may propose changes; every step asks again.
       mayPropose: (await gateway.field?.(view, target.entityId, probe)) != null,
     });
-    if (!form) {
-      // Opening the page asks for the same live rights as reading a file.
-      const opened = await gateway.open(view, target);
+    if (!form)
       return shown({ ...opened, earlier: await gateway.imports(view, target) });
-    }
     if (bytes.toString('base64') !== artifact) return missing();
     switch (importAction) {
       case 'takeBack': {
         const taken = await gateway.takeBack(view, target, form.importId ?? '');
         return shown({
-          ...(await gateway.open(view, target)),
+          ...opened,
           taken,
           earlier: await gateway.imports(view, target),
         });
       }
       case 'upload':
+      case 'paste': {
+        const page = await matching();
+        const { state } = page;
+        // The company named the columns, and every one was found under its
+        // name: there is nothing left to match, so the rows are checked.
+        if (state.stage === 'match' && start.columns && !state.missing.length) {
+          const own = state.columns.map(({ proposal }) =>
+            proposal.kind === 'field' && proposal.by !== 'place'
+              ? proposal.fieldId
+              : null,
+          );
+          if (own.every((id) => id !== null)) {
+            const more = {
+              choices: own,
+              currencies: own.map((id) => saidCurrency[id] ?? null),
+            };
+            const now = await gateway.check(view, target, { ...file, ...more });
+            if (now.stage !== 'match') return checked(now, more);
+            return shown({ ...page, state: now, ...more }, 422);
+          }
+        }
+        return shown(page);
+      }
       case 'match':
         return shown(await matching());
       case 'check':
@@ -8646,18 +8328,11 @@ export async function renderFileImport(
               );
         return state.stage === 'match'
           ? shown({ ...(await matching()), state }, 422)
-          : shown(
-              {
-                state,
-                ...carried,
-                ...(state.stage === 'done' && {
-                  earlier: await gateway.imports(view, target),
-                }),
-              },
-              (state.stage === 'check' && state.changed) ||
-                (state.stage === 'done' && state.before)
-                ? 409
-                : 200,
+          : checked(
+              state,
+              state.stage === 'done'
+                ? { earlier: await gateway.imports(view, target) }
+                : {},
             );
       }
       case 'fieldPreview':
@@ -8666,8 +8341,6 @@ export async function renderFileImport(
         const label = form.fieldLabel ?? '';
         const type = IMPORT_NEW_FIELD_TYPES.find((t) => t === form.fieldType);
         if (!type || !gateway.field || label.length > 80) return missing();
-        // The file must still be this person's to import here.
-        const opened = await gateway.open(view, target);
         const result = await gateway.field(view, target.entityId, {
           label,
           type,
@@ -8714,6 +8387,34 @@ export async function renderFileImport(
     if (error instanceof FileImportUnavailable) return missing();
     throw error;
   }
+}
+
+/** Rows that were pasted, or typed on the page, as the file they stand for. */
+function pastedRows(
+  form: Readonly<Record<string, string>>,
+  start: FileImportStart,
+): ReturnType<typeof pastedCsv> {
+  const { columns } = start;
+  const text = form.pasted ?? '';
+  const typed = columns
+    ? Array.from({ length: TYPED_ROWS }, (_, row) =>
+        columns.map((_label, at) =>
+          (form[`cell:${String(row)}:${String(at)}`] ?? '').trim(),
+        ),
+      ).filter((cells) => cells.some((cell) => cell !== ''))
+    : [];
+  if (typed.length && text.trim())
+    return {
+      problem:
+        'Rows were typed and pasted at once. Do one of the two, so that no row is left out unseen.',
+    };
+  return typed.length
+    ? { csv: typedCsv(columns!, typed) }
+    : pastedCsv(text, {
+        ...(columns && { labels: columns }),
+        known: [...start.known, ...(start.across ? [start.across] : [])],
+        months: start.across !== undefined,
+      });
 }
 
 /** One address for each part; another word is no page. */
@@ -9432,28 +9133,6 @@ async function submitSurfaceRuntimeIntentInContext(
       binding,
       selection.selected,
       new URL(requestUrl, 'http://surface-runtime.local'),
-      submission,
-    );
-  }
-  if (Object.hasOwn(submission, BILLS_STEP)) {
-    if (!sameOrigin || fragment)
-      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
-    const url = new URL(requestUrl, 'http://surface-runtime.local');
-    return bringInBills(
-      view,
-      gateways,
-      selection,
-      binding,
-      url,
-      await loadWorkspaceContextBar(
-        view,
-        selection,
-        binding,
-        gateways.queryGateway,
-        legalEntitySelectionForSurface(binding, url),
-        url,
-        entry,
-      ),
       submission,
     );
   }
@@ -12888,9 +12567,6 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.readyToBill
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToBill)}">Ready to bill</a></p>`
-      : '') +
-    (data.status === 'READY' && data.openingBills
-      ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
       : '') +
     (data.status === 'READY' && data.books
       ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`
@@ -19400,168 +19076,6 @@ export async function renderRecordMerge(
             : 409
         : !pair && !standing
           ? 404
-          : 200,
-  });
-}
-
-/** How long one press goes on adding pasted rows, before it says "Go on". */
-const BUDGET_PRESS_MS = 15_000;
-
-/**
- * BUDGET-CHARTS-1: `?budgetRows=paste&company=<company>`: paste, read, yes.
- * Every step reads the text again and compares it with what is stored; the
- * rows are saved one by one through the type's ordinary create, with the
- * person's own rights, and one press never stores a row twice.
- */
-export async function renderBudgetPaste(
-  view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'queryGateway' | 'operationGateway' | 'operationMediation'
-  >,
-  submission: Readonly<Record<string, string>> | null,
-): Promise<SurfaceRuntimeResponse> {
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const ask = readBudgetPasteAsk(url);
-  const budget = boundCompanyBudget(view.projections.surface.payload);
-  if (!ask || !budget)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const { company } = ask;
-  const text = submission?.budgetText ?? '';
-  const style =
-    submission?.budgetStyle === 'dot' || submission?.budgetStyle === 'comma'
-      ? submission.budgetStyle
-      : null;
-  const key = submission?.budgetKey ?? randomUUID();
-  const pasted = submission ? readBudgetPaste(text, budget, style) : null;
-  const months = (pasted?.rows ?? []).map(({ month }) => month).sort();
-  const mayAdd =
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      [budget.createOperationId],
-      company,
-    )) === 'eligible';
-  const readStored = () =>
-    readBudgetRows(
-      { gateway: gateways.queryGateway, view },
-      budget,
-      company,
-      // Without rows to compare, one that cannot be there: rights only.
-      (months[0] ?? '9999-12') + '-01',
-    );
-  const stored = mayAdd ? await readStored() : null;
-  const list = selection.surfaces.find(
-    (s) =>
-      s.surfaceRole === 'list' &&
-      s.lifecycle === 'active' &&
-      surfaceSourceEntityId(view, s) === budget.entityId,
-  );
-  const answer = async (): Promise<BudgetPasteState> => {
-    if (stored === null) return { kind: 'notAllowed' };
-    if (!submission || !pasted) return { kind: 'start' };
-    const already =
-      stored === 'many'
-        ? {
-            done: new Set<string>(),
-            problems: [
-              'The budget has more rows than can be compared at once. Archive the rows of months you no longer compare.',
-            ],
-          }
-        : budgetedAlready(pasted.rows, stored.rows, key);
-    const problems = [...pasted.problems, ...already.problems];
-    const changed = submission.budgetRelease !== view.release.releaseId;
-    if (
-      submission.budgetStep !== 'add' ||
-      problems.length ||
-      pasted.askStyle ||
-      changed
-    )
-      return {
-        kind: 'read',
-        text,
-        pasted,
-        problems,
-        ...(changed && submission.budgetStep === 'add' && { changed: true }),
-      };
-    const until = performance.now() + BUDGET_PRESS_MS;
-    let stopped: string | undefined;
-    let saved = already.done.size;
-    for (const row of pasted.rows) {
-      const recordId = pastedRowId(key, row);
-      if (already.done.has(recordId)) continue;
-      if (performance.now() > until) break;
-      try {
-        const result = await gateways.operationGateway.invoke(
-          view,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: budget.createOperationId,
-            idempotencyKey: recordId,
-            confirmationGrant: null,
-            input: {
-              recordId,
-              legalEntityId: company,
-              values: {
-                [budget.accountFieldId]: row.account,
-                [budget.monthFieldId]: `${row.month}-01`,
-                [budget.amountFieldId]: row.amount,
-              },
-              relations: {},
-            },
-          },
-          gateways.operationMediation.issueInvocation(view, 'UI', company),
-        );
-        if (result.outcome !== 'succeeded') throw new Error(result.outcome);
-        saved += 1;
-      } catch {
-        stopped = `It stopped at line ${String(row.line)} (account ${row.account}, ${row.month}): the record was not accepted.`;
-        break;
-      }
-    }
-    // What the page says is in the budget is what stands there now.
-    return {
-      kind: 'added',
-      text,
-      pasted,
-      added: addedNow(pasted.rows, await readStored(), key, saved),
-      ...(stopped && { stopped }),
-    };
-  };
-  const state = await answer();
-  const { title, html } = budgetPasteBody(
-    ask,
-    budget,
-    (await openAccountsCompanies(view, gateways.queryGateway)).find(
-      ({ recordId }) => recordId === company,
-    )?.label ?? 'the chosen company',
-    state,
-    { key, releaseId: view.release.releaseId, style: style ?? '' },
-    list
-      ? surfaceHref(list, undefined, false, {
-          view,
-          legalEntitySelection: [company],
-        })
-      : null,
-  );
-  return Object.freeze({
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<section class="panel budget-paste">${html}</section>`,
-      null,
-      true,
-      null,
-      title,
-    ),
-    statusCode:
-      state.kind === 'notAllowed'
-        ? 403
-        : state.kind === 'read' && (state.problems.length || pasted?.askStyle)
-          ? 422
           : 200,
   });
 }

@@ -12,6 +12,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import {
   BILL_TYPE,
   firstOf,
+  NS,
   ticksToPay,
   supplierTypes,
   today,
@@ -21,7 +22,9 @@ import {
   booksReportUrl,
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
-import { formOf } from '../helpers/move-in-world.js';
+import { asDrafted } from '../helpers/as-drafted.js';
+import { authoredWith } from '../helpers/change-history-fixture.js';
+import { formOf, pastedBills } from '../helpers/move-in-world.js';
 
 const CASH_FLOW = cashFlowReport();
 
@@ -35,11 +38,10 @@ test(
         supplierTypes(),
         ticksToPay(),
         CASH_FLOW,
-        {
+        asDrafted(authoredWith([supplierTypes()]), {
           kind: 'declareOpenItemCarryIn',
           entity: BILL_TYPE,
-          dueDateField: 'new',
-        },
+        }),
       ],
       async (w) => {
         await w.asOwner(
@@ -62,16 +64,20 @@ test(
           return page.text;
         };
 
-        const list = w.listUrl('custom_office_bill', { openingBills: '1' });
-        const read = await w.visit(list, {
-          billsStep: 'read',
-          billsCurrency: 'CAD',
-          billsTotal: '450.00',
-          billsPasted: ['Supplier A', 'OLD-7', before, '', '450.00'].join('\t'),
-        });
+        const list = `${w.app.baseUrl}/?${new URLSearchParams({
+          importFile: `${NS}:surface.custom_office_bill_list`,
+          importCompany: COMPANY,
+        }).toString()}`;
+        const read = await w.visit(
+          list,
+          pastedBills(
+            [['Supplier A', 'OLD-7', before, '', '450.00']],
+            '450.00',
+          ),
+        );
         assert.equal(read.status, 200, read.text.slice(0, 900));
-        const entered = await w.visit(list, formOf(read.html, 'enter'));
-        assert.match(entered.text, /Brought in: 1 bill/u);
+        const entered = await w.visit(list, formOf(read.html));
+        assert.match(entered.text, /Added 1 record/u);
         assert.deepEqual(await w.books(), {
           '2000': '-45000',
           '3900': '45000',

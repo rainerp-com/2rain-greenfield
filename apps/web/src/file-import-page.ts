@@ -3,6 +3,7 @@ import type {
   FileImportGivenBack,
   FileImportRefusedRow,
   FileImportReturn,
+  FileImportStart,
   FileImportState,
   FileImportSummary,
   FileImportTarget,
@@ -11,8 +12,18 @@ import { displayInstant } from './date-time-field.js';
 import { escapeHtml as h } from './html.js';
 import { messageAttributes, messageBody } from './message-render.js';
 
+/** So many rows can be typed on the page itself; more are pasted. */
+export const TYPED_ROWS = 5;
+
 /** What a file import page shows beside its state. */
 export interface FileImportPage {
+  /** What the company says of its rows, and what the page asks for that. */
+  readonly start?: FileImportStart;
+  /** What was typed and not taken yet. */
+  readonly pasted?: string;
+  readonly typed?: Readonly<Record<string, string>>;
+  readonly saidCurrency?: Readonly<Record<string, string>>;
+  readonly style?: 'dot' | 'comma';
   readonly target: FileImportTarget;
   readonly backHref: string;
   /** The page's own address with no step: Start again. */
@@ -81,7 +92,13 @@ export function renderFileImportPage(page: FileImportPage): string {
     hidden('importAction', action) +
     hidden('artifact', artifact) +
     hidden('fileName', page.name ?? '');
+  /** What the person said beside the rows goes along from step to step. */
+  const said =
+    Object.entries(page.typed ?? {})
+      .map(([column, text]) => hidden('total:' + column, text))
+      .join('') + (page.style ? hidden('style', page.style) : '');
   const matched =
+    said +
     (page.choices ?? [])
       .map((id, i) => hidden('column-' + String(i + 1), id ?? 'ignore'))
       .join('') +
@@ -97,7 +114,7 @@ export function renderFileImportPage(page: FileImportPage): string {
     : company
       ? `<p data-import-company>Into <strong>${h(company)}</strong></p>`
       : '<p data-import-company>The name of the company could not be read.</p>';
-  const heading = `<header class="surface-heading surface-heading--slot"><div><h1>Import ${h(target.entityLabel)} from a file</h1>${whose}</div><div class="surface-heading__actions"><a class="secondary-action" href="${h(page.backHref)}">Back to the list</a></div></header>`;
+  const heading = `<header class="surface-heading surface-heading--slot"><div><h1>${h(page.start?.title ?? `Import ${target.entityLabel} from a file`)}</h1>${page.start?.title ? `<p>${h(target.entityLabel)}</p>` : ''}${whose}</div><div class="surface-heading__actions"><a class="secondary-action" href="${h(page.backHref)}">Back to the list</a></div></header>`;
   const again = `<p><a href="${h(page.startHref)}">Choose another file</a></p>`;
   const problem = (text: string | undefined) =>
     text ? `<p class="panel" role="alert">${h(text)}</p>` : '';
@@ -106,8 +123,11 @@ export function renderFileImportPage(page: FileImportPage): string {
   const back = (importId: string, words = 'Take this import back') =>
     `<form method="post">${hidden('importAction', 'takeBack')}${hidden('importId', importId)}<button class="secondary-action" type="submit">${words}</button></form>`;
   const { earlier, taken } = page;
+  const mayAny = earlier?.imports.some((one) => one.mayReturn || one.stays);
+  const mine = (importId: string) =>
+    earlier?.imports.find((one) => one.importId === importId)?.mayReturn;
   const takenBack = taken
-    ? `<section class="panel" role="status" data-import-taken-back><h2>Taken back: ${count(taken.archived)} archived</h2><p>From “${h(taken.fileName)}”. ${taken.before ? `${count(taken.before)} had been archived before. ` : ''}Archived records are kept and can be restored; the same rows can be brought in again.</p>${
+    ? `<section class="panel" role="status" data-import-taken-back><h2>Taken back: ${count(taken.archived)} ${taken.undone ? 'undone' : 'archived'}</h2><p>From “${h(taken.fileName)}”. ${taken.before ? `${count(taken.before)} had been ${taken.undone ? 'undone' : 'archived'} before. ` : ''}${taken.undone ? 'Each keeps its number and its entries, the one that undoes it too; the same rows can be brought in again.' : 'Archived records are kept and can be restored; the same rows can be brought in again.'}</p>${
         taken.unfinished
           ? '<p role="alert">It was stopped before the end. What is listed as archived is archived. Press again for the rest.</p>'
           : ''
@@ -118,18 +138,20 @@ export function renderFileImportPage(page: FileImportPage): string {
       }</section>`
     : '';
   if (!state || state.stage === 'file')
-    return `${heading}${problem(state?.problem)}${takenBack}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}<label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to 100 rows, 64 columns and 256 KB. Nothing is saved until you say so.</p><button class="primary-action" type="submit">Read the file</button></form>${
-      earlier?.imports.length
-        ? `<section class="panel" data-imports><h2>Brought in before</h2><table><thead><tr><th scope="col">File</th><th scope="col">When</th><th scope="col">Who</th><th scope="col">Records</th><th scope="col">Taken back</th>${earlier.mayReturn ? '<th scope="col"></th>' : ''}</tr></thead><tbody>${earlier.imports
-            .map(
-              (one) =>
-                `<tr data-import-id="${h(one.importId)}"><th scope="row">${h(one.fileName)}</th><td>${h(displayInstant(one.at, earlier.zone))}</td><td>${h(one.by ?? nobody)}</td><td class="cell-numeric">${String(one.records)}</td><td class="cell-numeric">${String(one.returned)}</td>${earlier.mayReturn ? `<td>${one.returned < one.records ? back(one.importId) : ''}</td>` : ''}</tr>`,
-            )
-            .join(
-              '',
-            )}</tbody></table>${earlier.mayReturn ? '<p>Taking an import back archives, in one press, the records of that file that nothing uses and nobody changed since, and names the ones that stay.</p>' : ''}</section>`
-        : ''
-    }`;
+    return page.start?.closed
+      ? `${heading}<p class="panel" role="status" data-import-closed>${h(page.start.closed)}</p>${takenBack}${says(page.start.says)}`
+      : `${heading}${problem(state?.problem)}${takenBack}${sentences(page.start?.follows, 'data-import-follows')}${says(page.start?.says)}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}${asked(page)}<div class="composition-inputs"><label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label></div><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to ${String(page.start?.most ?? 100)} rows, 64 columns and 256 KB. Nothing is saved until you say so.</p><button class="primary-action" type="submit">Read the file</button></form>${pasteForm(page, hidden)}${
+          earlier?.imports.length
+            ? `<section class="panel" data-imports><h2>Brought in before</h2><table><thead><tr><th scope="col">File</th><th scope="col">When</th><th scope="col">Who</th><th scope="col">Records</th>${earlier.imports.some((one) => one.changed) ? '<th scope="col">Changed</th>' : ''}<th scope="col">Taken back</th>${mayAny ? '<th scope="col"></th>' : ''}</tr></thead><tbody>${earlier.imports
+                .map(
+                  (one) =>
+                    `<tr data-import-id="${h(one.importId)}"><th scope="row">${h(one.fileName)}</th><td>${h(displayInstant(one.at, earlier.zone))}</td><td>${h(one.by ?? nobody)}</td><td class="cell-numeric">${String(one.records)}</td>${earlier.imports.some((other) => other.changed) ? `<td class="cell-numeric">${String(one.changed)}</td>` : ''}<td class="cell-numeric">${String(one.returned)}</td>${mayAny ? `<td>${one.mayReturn && one.returned < one.records ? back(one.importId) : one.stays ? 'Its step has no undo of its own.' : ''}</td>` : ''}</tr>`,
+                )
+                .join(
+                  '',
+                )}</tbody></table>${mayAny ? '<p>Taking an import back archives, in one press, the records of that file that nothing uses and nobody changed since, and names the ones that stay.</p>' : ''}</section>`
+            : ''
+        }`;
   if (state.stage === 'match') return heading + matchStep(state);
   const totals = state.totals.length
     ? `<table><caption>Totals</caption><thead><tr><th scope="col">Column</th><th scope="col">Field</th><th scope="col">In the file, rows to save</th><th scope="col">In the records</th></tr></thead><tbody>${state.totals.map((t) => `<tr data-import-total="${t.agrees ? 'agrees' : 'differs'}"><th scope="row">${h(t.header)}</th><td>${h(t.label)}</td><td class="cell-numeric">${h(t.file)}${t.currency ? ' ' + h(t.currency) : ''}</td><td class="cell-numeric">${h(t.records)}${t.currency ? ' ' + h(t.currency) : ''}${t.agrees ? '' : ' · differs'}</td></tr>`).join('')}</tbody></table>${state.totals.some((t) => !t.agrees) ? '<p role="alert" data-import-differs>Nothing can be saved: these records would hold another amount than the file says. Correct the file, or leave that column out.</p>' : ''}`
@@ -138,6 +160,12 @@ export function renderFileImportPage(page: FileImportPage): string {
     .map(
       (one) =>
         `<p data-import-filled>${h(count(one.records))} ${one.records === 1 ? 'has' : 'have'} no ${h(one.label)} in the file and ${one.each ? `${one.records === 1 ? 'starts' : 'start'} at ${h(one.each)}` : `${one.records === 1 ? 'starts' : 'start'} at an amount of the design, together ${h(one.sum)}`}${one.currency ? ' ' + h(one.currency) : ''}.</p>`,
+    )
+    .join('');
+  const typedTotals = (state.typed ?? [])
+    .map(
+      (one) =>
+        `<p data-import-typed-total>The rows add up to ${h(one.typed)}${one.currency ? ' ' + h(one.currency) : ''}, the total of ${h(one.label)} you typed.${one.notSaved ? ` <strong>${h(one.notSaved)}${one.currency ? ' ' + h(one.currency) : ''} of it is in rows that are not saved.</strong>` : ''}</p>`,
     )
     .join('');
   const into = !shared && company ? ` to ${h(company)}` : '';
@@ -150,8 +178,8 @@ export function renderFileImportPage(page: FileImportPage): string {
       ? refusedTable(state.refused) + givenBackLink(state.givenBack)
       : '';
     return state.before
-      ? `${heading}<section class="panel" role="status" data-import-done><h2>Already added${into}: ${count(state.already)}</h2><p>Every good row of this file has its record. This press added nothing more.</p>${refused}${list}</section>${again}`
-      : `${heading}<section class="panel" role="status" data-import-done><h2>Added ${count(state.added)}${into}</h2>${state.uncounted ? '<p>They are saved, but could not be read back to be counted just now. Open the list to see them.</p>' : ''}${leftOut ? `<p>Left out: ${leftOut}.</p>` : ''}${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${totals}${filled}${refused}${list}${state.importId && earlier?.mayReturn ? back(state.importId) + '<p>This archives the records of this file that nothing uses and nobody changed since, and names the ones that stay.</p>' : ''}</section>${again}`;
+      ? `${heading}${says(state.says)}<section class="panel" role="status" data-import-done><h2>Already added${into}: ${count(state.already)}</h2><p>Every good row of this file has its record. This press added nothing more.</p>${refused}${list}</section>${again}`
+      : `${heading}<section class="panel" role="status" data-import-done>${state.stopped ? stoppedWords(state.stopped, state.added) : ''}<h2>${state.added || !state.replaced ? `Added ${count(state.added)}${into}` : `Changed ${count(state.replaced)}${into}`}</h2>${state.added && state.replaced ? `<p data-import-replaced>${count(state.replaced)} that ${state.replaced === 1 ? 'was' : 'were'} there took what the rows say.</p>` : ''}${state.uncounted ? '<p>They are saved, but could not be read back to be counted just now. Open the list to see them.</p>' : ''}${leftOut ? `<p>Left out: ${leftOut}.</p>` : ''}${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${says(state.says)}${typedTotals}${totals}${filled}${refused}${list}${state.importId && mine(state.importId) ? back(state.importId) + (page.start?.step ? '<p>This undoes the step on each record of this list by its own button, and names the ones that stay.</p>' : '<p>This archives the records of this file that nothing uses and nobody changed since, and names the ones that stay.</p>') : ''}</section>${again}`;
   }
   return heading + checkStep(state);
 
@@ -179,6 +207,7 @@ export function renderFileImportPage(page: FileImportPage): string {
               ? {
                   name: 'Same name',
                   formName: 'Same words as on its form',
+                  place: 'By its place among your columns. Read it.',
                 }[proposal.by]
               : proposal.kind === 'newField'
                 ? `No field yet. Proposed: ${h(proposal.label)}, ${h(NEW_FIELD_WORDS[proposal.type] ?? proposal.type)}` +
@@ -193,7 +222,8 @@ export function renderFileImportPage(page: FileImportPage): string {
                       ? 'Empty column'
                       : 'Choose a field, or leave it out.';
         // Any column may be sent to a money field, so each has the question.
-        const said = match.currencies?.[i] ?? '';
+        const said =
+          match.currencies?.[i] ?? page.saidCurrency?.[choice(i) ?? ''] ?? '';
         const currency = money.size
           ? `<td><select name="currency-${at}" aria-label="Currency of ${h(column.header)}"><option value="">${money.has(choice(i) ?? '') ? 'Say the currency' : 'No amounts'}</option>${CURRENCIES.map((code) => `<option${code === said ? ' selected' : ''}>${code}</option>`).join('')}</select></td>`
           : '';
@@ -216,7 +246,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       match.missing.length
         ? `<p class="panel" role="status">Every record needs ${h(match.missing.join(', '))}, and no column has ${match.missing.length === 1 ? 'that name' : 'those names'}.</p>`
         : ''
-    }<form class="panel" method="post">${carried('check')}${kinds}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
+    }<form class="panel" method="post">${carried('check')}${kinds}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
   }
 
   function checkStep(
@@ -246,19 +276,120 @@ export function renderFileImportPage(page: FileImportPage): string {
                 `<form method="post">${carried('check')}${matched}${hidden('repeats', answer)}<button class="secondary-action" type="submit">${words}</button></form>`,
             )
             .join('')}</div>`;
-    const good = refusedRows
-      ? `Save the ${check.toAdd === 1 ? '1 good row' : `${String(check.toAdd)} good rows`}`
-      : `Add ${count(check.toAdd)}`;
+    const { replaces = [], notes = [], read } = check;
+    const rows = check.toAdd + replaces.length;
+    const own = page.start?.button;
+    const good = own
+      ? `${own}: ${String(rows)} ${rows === 1 ? 'row' : 'rows'}`
+      : refusedRows
+        ? `Save the ${rows === 1 ? '1 good row' : `${String(rows)} good rows`}`
+        : replaces.length
+          ? `Save ${String(rows)} ${rows === 1 ? 'row' : 'rows'}`
+          : `Add ${count(check.toAdd)}`;
+    const everyRow = read?.rows.length
+      ? `<div class="data-table-wrap"><table class="review-pairs" role="table" data-import-read><caption>What was read</caption><thead role="rowgroup"><tr role="row">${['Row', ...read.columns].map((name) => `<th scope="col" role="columnheader">${h(name)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${read.rows
+          .map(
+            (one) =>
+              `<tr role="row"${one.replaces ? ' data-import-replaces' : ''}><td role="cell" data-column-label="Row">${String(one.row)}</td>${one.cells.map((cell, at) => `<td role="cell" data-column-label="${h(read.columns[at]!)}">${h(cell)}</td>`).join('')}</tr>`,
+          )
+          .join('')}</tbody></table></div>`
+      : '';
+    const changes = replaces.length
+      ? `<table data-import-changes><caption>Records that are there and take what a row says</caption><thead><tr><th scope="col">Row</th><th scope="col">Record</th><th scope="col">Now</th><th scope="col">Becomes</th></tr></thead><tbody>${replaces
+          .map(
+            (one) =>
+              `<tr><th scope="row">${String(one.row)}</th><td>${h(one.name)}</td><td>${h(one.changes.map((c) => `${c.label} ${c.from || 'empty'}`).join('; '))}</td><td>${h(one.changes.map((c) => `${c.label} ${c.to}`).join('; '))}</td></tr>`,
+          )
+          .join('')}</tbody></table>`
+      : '';
     const title =
       stops.length || (repeated.length && !check.repeats)
         ? 'Nothing can be added yet'
-        : check.toAdd
+        : rows
           ? refusedRows
-            ? `${String(check.toAdd)} of ${String(check.toAdd + refusedRows)} rows are good`
-            : `Ready to add ${count(check.toAdd)}${into}`
+            ? `${String(rows)} of ${String(rows + refusedRows)} rows are good`
+            : replaces.length
+              ? `Ready to save ${String(rows)} ${rows === 1 ? 'row' : 'rows'}${into}`
+              : `Ready to add ${count(check.toAdd)}${into}`
           : 'Nothing to add';
-    return `${check.changed ? problem('Something changed since you checked the file, so nothing was added. This is the check as it stands now.') : ''}<section class="panel" data-import-check><h2>${title}</h2><p>Nothing has been saved.</p>${stops.map((stop) => `<p role="alert" data-import-stop>${h(stop)}</p>`).join('')}<dl><dt>Rows ready to add</dt><dd>${String(check.toAdd)}</dd><dt>Rows that are wrong</dt><dd>${String(refusedRows)}</dd><dt>Added before, not added again</dt><dd>${String(check.already.length)}${check.already.length ? ` (rows ${h(some(check.already))})` : ''}</dd><dt>Left out</dt><dd>${leftOut || 'none'}</dd><dt>Columns left out</dt><dd>${h(check.ignored.join(', ') || 'none')}</dd></dl>${check.refused.length ? refusedTable(check.refused) + givenBackLink(check.givenBack) : ''}${repeats}${totals}${filled}${check.token ? `<form method="post">${carried('confirm')}${matched}${check.repeats ? hidden('repeats', check.repeats) : ''}${hidden('confirmToken', check.token)}<button class="primary-action" type="submit">${good}${into}</button></form>` : ''}<form method="post">${carried('match')}${matched}<button class="secondary-action" type="submit">Change the columns</button></form></section>${again}`;
+    return `${check.changed ? problem(changedSince(check.already.length)) : ''}<section class="panel" data-import-check><h2>${title}</h2><p>${check.changed && check.already.length ? 'The rest has not been saved.' : 'Nothing has been saved.'}</p>${stops.map((stop) => `<p role="alert" data-import-stop>${h(stop)}</p>`).join('')}${notes.map((note) => `<p data-import-note>${h(note)}</p>`).join('')}<dl><dt>Rows ready to add</dt><dd>${String(check.toAdd)}</dd>${replaces.length ? `<dt>Records that change</dt><dd>${String(replaces.length)}</dd>` : ''}<dt>Rows that are wrong</dt><dd>${String(refusedRows)}</dd><dt>Added before, not added again</dt><dd>${String(check.already.length)}${check.already.length ? ` (rows ${h(some(check.already))})` : ''}</dd><dt>Left out</dt><dd>${leftOut || 'none'}</dd><dt>Columns left out</dt><dd>${h(check.ignored.join(', ') || 'none')}</dd></dl>${check.refused.length ? refusedTable(check.refused) + givenBackLink(check.givenBack) : ''}${repeats}${everyRow}${changes}${entriesTable(check.entries)}${sentences(check.follows, 'data-import-follows')}${typedTotals}${totals}${filled}${check.token ? `<form method="post">${carried('confirm')}${matched}${check.repeats ? hidden('repeats', check.repeats) : ''}${hidden('confirmToken', check.token)}<button class="primary-action" type="submit">${good}${into}</button></form>` : ''}<form method="post">${carried('match')}${matched}<button class="secondary-action" type="submit">Change the columns</button></form></section>${again}`;
   }
+}
+
+/** One form pressed twice, or another person's: what is in is never denied. */
+const changedSince = (already: number) =>
+  already
+    ? `Something changed since you checked the file, so this press added nothing more. ${already === 1 ? '1 of its rows is' : `${String(already)} of its rows are`} in already. This is the check as it stands now.`
+    : 'Something changed since you checked the file, so nothing was added. This is the check as it stands now.';
+const sentences = (all: readonly string[] | undefined, mark: string) =>
+  all?.length
+    ? `<div ${mark}>${all.map((one) => `<p>${h(one)}</p>`).join('')}</div>`
+    : '';
+const says = (all: readonly string[] | undefined) =>
+  sentences(all, 'data-import-says');
+const entriesTable = (
+  entries: Extract<FileImportState, { stage: 'check' }>['entries'],
+) =>
+  (entries ?? [])
+    .map(
+      (one) =>
+        `<table data-import-entry><caption>Row ${String(one.row)}: ${h(one.title)}</caption><thead><tr>${one.columns.map((label) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${one.rows.map((cells) => `<tr>${cells.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`,
+    )
+    .join('');
+/** It never reads as done: what is in, what is not, and both sums. */
+const stoppedWords = (
+  stopped: NonNullable<Extract<FileImportState, { stage: 'done' }>['stopped']>,
+  added: number,
+) =>
+  `<div role="alert" data-import-stopped><p>It stopped at row ${String(stopped.row)}: ${h(stopped.reason)}</p><p>${count(added)} ${added === 1 ? 'is' : 'are'} in. Not in: row ${h(stopped.notIn.join(', ') || 'none')}.</p>${stopped.sums.map((sum) => `<p>${h(sum.label)}: ${h(sum.in)}${sum.currency ? ' ' + h(sum.currency) : ''} is in, ${h(sum.out)}${sum.currency ? ' ' + h(sum.currency) : ''} is not.</p>`).join('')}<p>Bring the same list again once it is put right: what is in is known and does not come a second time.</p></div>`;
+
+/** How the numbers are written, asked only where the file does not say it. */
+const styleChoice = (style: FileImportPage['style']) =>
+  `<label class="field" data-import-style>How the numbers are written <select name="style"><option value="">Say how</option>${(
+    [
+      ['dot', '1,234.50 (a point before the cents)'],
+      ['comma', '1.234,50 (a comma before the cents)'],
+    ] as const
+  )
+    .map(
+      ([value, label]) =>
+        `<option value="${value}"${value === style ? ' selected' : ''}>${label}</option>`,
+    )
+    .join('')}</select></label>`;
+const totalsAsked = ({ start, typed }: FileImportPage) =>
+  (start?.totals ?? [])
+    .map(
+      ({ column, label, must }) =>
+        `<label class="field">Total of ${h(label)} in your list <input name="total:${h(column)}" inputmode="decimal" autocomplete="off" value="${h(typed?.[column] ?? '')}"${must ? ' required' : ''}></label>`,
+    )
+    .join('');
+/** What the page asks beside the rows, on every way in. */
+function asked(page: FileImportPage): string {
+  const { start, saidCurrency } = page;
+  if (!start?.columns && !start?.totals.length) return '';
+  const money = start.money
+    .map(
+      ({ column, label }) =>
+        `<label class="field">Currency of ${h(label)} <select name="currency:${h(column)}" required><option value="">Say the currency</option>${CURRENCIES.map((code) => `<option${code === saidCurrency?.[column] ? ' selected' : ''}>${code}</option>`).join('')}</select></label>`,
+    )
+    .join('');
+  return `<div class="composition-inputs">${start.columns ? money : ''}${totalsAsked(page)}</div>${start.totals.length ? '<p class="hint">Nothing is saved unless the rows add up to the total. Rows that are there already count too.</p>' : ''}`;
+}
+/** Rows from the clipboard, or typed, for the same reading and the same yes. */
+function pasteForm(
+  page: FileImportPage,
+  hidden: (name: string, value: string) => string,
+): string {
+  const { start } = page;
+  if (!start) return '';
+  const { columns } = start;
+  const ways = start.across
+    ? ` Or one column for each ${h(start.across)}, named by its heading.`
+    : '';
+  const typed = columns
+    ? `<details><summary>Or type a few rows</summary><div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((label) => `<th scope="col" role="columnheader">${h(label)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${Array.from({ length: TYPED_ROWS }, (_, row) => `<tr role="row">${columns.map((label, at) => `<td role="cell" data-column-label="${h(label)}"><input name="cell:${String(row)}:${String(at)}" aria-label="${h(label)}, row ${String(row + 1)}" autocomplete="off"></td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`
+    : '';
+  return `<form class="panel" method="post" data-import-paste>${hidden('importAction', 'paste')}${asked(page)}<div class="composition-inputs"><label>Rows copied from a spreadsheet <textarea name="pasted" rows="8">${h(page.pasted ?? '')}</textarea></label></div><p>${columns ? `These columns, in this order: ${h(columns.join(', '))}; or any order with their headings.${ways}` : 'Copy the headings too: the first line names the columns.'}${start.same ? ` A row with the same ${h(start.same.columns.join(' and '))} as a record that is there ${start.same.then === 'replace' ? 'replaces what stands on it, after you have read both' : 'is not brought in a second time'}.` : ''} Nothing is saved until you say so.</p>${typed}<button class="primary-action" type="submit">Check the rows</button></form>`;
 }
 
 /** A missing column as an ordinary new field: preview, draft, review. */

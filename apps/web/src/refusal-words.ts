@@ -574,8 +574,6 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'More is left to pay than the bill was for. Check both amounts.',
   'openItemCarryIn.linesRefused':
     'An open bill is brought in as one amount, without lines. Take the lines off.',
-  'openItemCarryIn.notEntered':
-    'The open bill was not entered. Check its number, its date and what is left to pay.',
   'openItemCarryIn.numberInSeriesRange':
     'Your own numbering will give out this number later. Let your numbering start above it, or enter the old number with something in front, such as OLD-.',
   'openItemCarryIn.numberMissing': 'Type the number of the old bill.',

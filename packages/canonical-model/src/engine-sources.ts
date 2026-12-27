@@ -1,6 +1,8 @@
 /**
  * ENGINE-SOURCES: what an engine lets every block LIST. The fourth and last
- * shared catalogue between engines and blocks; there is no fifth.
+ * shared catalogue between engines and blocks. `rows-taken.ts` is no fifth: it
+ * is the part of the step catalogue for a type on whose new rows no step
+ * follows (what an engine says of the rows it reads).
  *
  * | Catalogue            | The question it answers         | Who reads it                    |
  * |----------------------|---------------------------------|---------------------------------|
