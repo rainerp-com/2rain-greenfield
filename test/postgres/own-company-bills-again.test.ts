@@ -318,7 +318,17 @@ test(
           await w.nameThem(third, null, supplier, w.shop);
           const ours = (await w.pairs(w.shop)).pairs.length;
           assert.ok(ours > 3);
-          const whole = await w.owed(w.shop, w.rental);
+          /** What the papers of the two owe; the ledger's totals hold the third
+           * company's papers as well. */
+          const between = async () =>
+            (await w.owed(w.shop, w.rental))?.map(
+              ({ currency, owedToSeller, owedByBuyer }) => ({
+                currency,
+                owedToSeller,
+                owedByBuyer,
+              }),
+            );
+          const whole = await between();
           assert.ok(whole?.length);
           const there = await w.invoiceTo(lakeside);
           w.drafted(
@@ -344,7 +354,7 @@ test(
             const last = await w.pairs(w.shop, 2);
             assert.deepEqual([last.pairs.length, last.more], [1, true]);
             // The links with a third company are no part of this pair.
-            assert.deepEqual(await w.owed(w.shop, w.rental), whole);
+            assert.deepEqual(await between(), whole);
             assert.equal(await w.owed(w.shop, third), null);
           });
           // A bill type that is not in the part any more, with 314.00 open.
@@ -367,7 +377,7 @@ test(
             );
             const left = await w.pairs(w.shop);
             assert.deepEqual([left.pairs.length, left.more], [ours, true]);
-            assert.deepEqual(await w.owed(w.shop, w.rental), whole);
+            assert.deepEqual(await between(), whole);
           } finally {
             await as(BILL);
             link.release();
