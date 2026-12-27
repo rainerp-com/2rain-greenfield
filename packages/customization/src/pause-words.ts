@@ -41,6 +41,7 @@ export function timeLength(spans: readonly Span[], zone: string): string {
 const WHY: Record<PauseReason, string> = {
   serviceInterrupted: 'unit down',
   operatorRequested: 'charge stopped',
+  collected: 'collected',
 };
 /** How many times are named one by one; the rest are counted. */
 const NAMED = 2;
@@ -129,25 +130,44 @@ function without(spans: readonly Span[], cut: readonly Span[]): Span[] {
     [...spans],
   );
 }
-/** One that is down when the charge stops is told once, as the stop: the
- * calculation takes their time off once too. */
-export const stopsOf = (pauses: readonly NotCharged[]): Span[] =>
+/** One that is down when the charge stops is told once, as the stop, and one
+ * that is collected after it too: the calculation takes their time off once. */
+const FIRST: readonly PauseReason[] = [
+  'operatorRequested',
+  'collected',
+  'serviceInterrupted',
+];
+export interface Stops {
+  readonly reason: PauseReason;
+  readonly span: Span;
+}
+export const stopsOf = (pauses: readonly NotCharged[]): Stops[] =>
   pauses.flatMap((p) =>
-    p.reason === 'operatorRequested'
+    p.reason === 'operatorRequested' || p.reason === 'collected'
       ? [
-          [
-            Date.parse(p.start),
-            p.end === null ? Infinity : Date.parse(p.end),
-          ] as const,
+          {
+            reason: p.reason,
+            span: [
+              Date.parse(p.start),
+              p.end === null ? Infinity : Date.parse(p.end),
+            ] as const,
+          },
         ]
       : [],
   );
 export const toldOnce = (
   p: NotCharged,
   spans: readonly Span[],
-  stops: readonly Span[],
-): Span[] =>
-  p.reason === 'operatorRequested' ? [...spans] : without(spans, stops);
+  stops: readonly Stops[],
+): Span[] => {
+  const own = FIRST.indexOf(p.reason ?? 'serviceInterrupted');
+  return without(
+    spans,
+    stops
+      .filter(({ reason }) => FIRST.indexOf(reason) < own)
+      .map(({ span }) => span),
+  );
+};
 
 const within = (p: NotCharged, spans: readonly Span[]): Span[] =>
   spans.flatMap(([from, to]) => {

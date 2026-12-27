@@ -282,7 +282,7 @@
     {
       "name": "late-cost-arrival-kept",
       "claim": "An arrival that carries an added cost is not taken back first.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0376_numbers_many.sql",
       "original": "IF NEW.reversal_of_movement_id IS NOT NULL AND EXISTS (SELECT FROM platform.stock_cost_shares s",
       "replacement": "IF false AND EXISTS (SELECT FROM platform.stock_cost_shares s",
       "test": {
@@ -562,9 +562,9 @@
     {
       "name": "late-cost-before-its-day",
       "claim": "Goods that leave before the day of an added cost never carry it.",
-      "file": "db/migrations/0348_bill_price.sql",
-      "original": "AND s.stocked_minor<>0) THEN\n    SELECT a.* INTO cost",
-      "replacement": "AND false) THEN\n    SELECT a.* INTO cost",
+      "file": "db/migrations/0376_numbers_many.sql",
+      "original": "AND s.stocked_minor<>0) THEN\n    today:=",
+      "replacement": "AND false) THEN\n    today:=",
       "test": {
         "files": [
           "test/postgres/stock-cost-additions.test.ts",
@@ -843,7 +843,7 @@
     {
       "name": "late-cost-goods-go-back",
       "claim": "Goods that carry a later cost may go back to the supplier; only a void of their arrival is held to the cost.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0376_numbers_many.sql",
       "original": "WHERE o.operation_id=NEW.operation_id AND (s.tenant_id",
       "replacement": "WHERE (s.tenant_id",
       "test": {

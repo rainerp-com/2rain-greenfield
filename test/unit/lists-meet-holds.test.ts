@@ -115,7 +115,7 @@ test('“cancel, then bill the lines” is refused in the design: a cancelled re
   );
 });
 
-test('only the button that bills lines is a step: not one that bills what was taken, clocked or credited', () => {
+test('a button that bills lines, what was taken or clocked time is a step: not one that credits or collects', () => {
   const kindOf = (lines: string, target?: string) => {
     const revision = world();
     const bill = billOf(revision);
@@ -132,7 +132,7 @@ test('only the button that bills lines is a step: not one that bills what was ta
       kindOf('relation', 'credit'),
       kindOf('relation', 'collect'),
     ],
-    ['billLines', null, null, null, null],
+    ['billLines', 'billLines', 'billLines', null, null],
   );
 });
 

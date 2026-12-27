@@ -534,7 +534,7 @@ test('the page says each reason in words and shows no plan in part', () => {
     'Its fixed date has passed',
     'It has no hours. Fill in how many it needs.',
     'with its full hours',
-    'A clock that is still running is not taken off.',
+    'Time on a clock that is still running is taken off up to now.',
     '1 planned · 1 late · 1 not planned',
   ])
     assert.ok(html.includes(part), part + '\n' + html);

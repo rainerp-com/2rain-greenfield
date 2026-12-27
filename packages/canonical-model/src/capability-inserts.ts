@@ -163,8 +163,9 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
         create: 'generatedTarget',
         bill: 'generatedTarget',
         credit: 'generatedTarget',
+        moveLines: 'none',
       },
-      why: 'create: the generated record type and its lines; bill (X5-DOCGEN-2): the invoice document and its lines, drafted through the open-item supply API; the source is only read; credit (RETURN-CREDIT-1): the draft credit note and its lines, through their own create; any other variant is unknown',
+      why: 'moveLines (LINES-MOVE-1): makes no line; a new record is made by its own create and each line goes by its own edit, whose writer holds the record it goes to to the most lines a total of it reads; create: the generated record type and its lines; bill (X5-DOCGEN-2): the invoice document and its lines, drafted through the open-item supply API; the source is only read; credit (RETURN-CREDIT-1): the draft credit note and its lines, through their own create; any other variant is unknown',
       moves: 'none',
     },
     [LINE_STOCK_DRAFT_CAPABILITY]: one(
@@ -270,6 +271,12 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       moves: 'declared',
     },
     'northstar.ledger:capability.journal': one('unknown', MODULE_WIDE),
+    // ONE-SHOP-ROLE-1: names what a right may read; nothing runs under it.
+    'northstar.ledger:capability.own_result': one(
+      'none',
+      'the result of one’s own shop is only read (0365)',
+      'none',
+    ),
     'northstar.ledger:capability.ledger_account_put': one(
       'none',
       LEDGER_TABLES,

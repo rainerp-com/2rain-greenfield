@@ -63,9 +63,34 @@ export function saveLogicBlock(
         )
         .map(({ fieldId }) => fieldId),
     );
-    const missing = [...use.inputs, ...use.sets].find(
-      ({ fieldId }) => !fields.has(fieldId),
+    // FACTS-OF-DATES-1: or a link of it, asked only whether it is filled in.
+    const links = new Map(
+      (authored.relations === undefined ? [] : list(authored, 'relations'))
+        .filter(
+          (relation) =>
+            relation.lifecycle !== 'retired' &&
+            relation.cardinality === 'manyToOne' &&
+            (relation.sourceEntity as Json | undefined)?.targetId ===
+              use.entityId,
+        )
+        .map((relation) => [relation.relationId, relation] as const),
     );
+    const linked = use.inputs.filter(({ link }) => link);
+    const asked = linked.find(
+      ({ fieldId }) =>
+        !links.has(fieldId) || links.get(fieldId)?.required === true,
+    );
+    if (asked)
+      return refusal(
+        'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+        links.has(asked.fieldId)
+          ? `“${patch.block.label}”: the link ${asked.port} asks about must always be filled in, so asking changes nothing.`
+          : `“${patch.block.label}”: ${asked.port} asks about ${asked.fieldId}, which is not a link of ${use.entityId}.`,
+      );
+    const missing = [
+      ...use.inputs.filter(({ link }) => !link),
+      ...use.sets,
+    ].find(({ fieldId }) => !fields.has(fieldId));
     if (missing)
       return refusal(
         'CUSTOMIZE_TARGET_NOT_FOUND',

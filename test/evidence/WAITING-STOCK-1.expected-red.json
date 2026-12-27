@@ -668,8 +668,8 @@
       "name": "waiting-yes-to-any-record",
       "file": "packages/postgres-provider/src/document-stock-executor.ts",
       "claim": "The yes to a return is to the lines its review named: when others would give way since, it is asked again.",
-      "original": "        ?.digest !== v.arguments.givingDigest",
-      "replacement": "        ?.digest === ''",
+      "original": "      )?.digest !== v.arguments.givingDigest\n",
+      "replacement": "      )?.digest === ''\n",
       "test": {
         "files": ["test/postgres/waiting-stock-leaves.test.ts"],
         "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"

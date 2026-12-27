@@ -725,7 +725,8 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
             assert.deepEqual(
               await said(other, second),
-              [null],
+              // CANCELLED-ASKS-1: nothing is asked of the customer any more.
+              ['over'],
               'answered by the office reads as changed',
             );
             assert.equal(await answer(other, second), false);
@@ -1123,7 +1124,7 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                       entityId: id('entity.' + TYPE),
                     }),
                   )
-                  .then((links) => links.map((link) => link.record));
+                  .then(({ links }) => links.map((link) => link.record));
               assert.ok((await listed()).includes('Still waiting'));
               assert.deepEqual(await listed(randomUUID()), []);
               const right = await f.pool.query(

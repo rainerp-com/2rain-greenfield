@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { slotPeriodRevision } from '../../packages/customization/src/booking-slot-period.js';
 import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
+import { slotMomentsMember } from '../../packages/customization/src/booking-slot-moments.js';
 import { slotStopMember } from '../../packages/customization/src/booking-slot-stop.js';
 import {
   applyCustomizationPatches,
@@ -50,6 +51,8 @@ export interface HireRule {
   readonly early?: PriceRuleChoice['early'];
   /** A second rule of the same record: one amount, due when it is back. */
   readonly fee?: string;
+  /** FEE-AT-28-1: that amount goes with the first bill of the time instead. */
+  readonly feeWithTime?: true;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
   /** HIRE-CORRECT-1: a hand-over or return can be put right on its page. */
@@ -67,6 +70,8 @@ export interface HireRule {
   readonly hours?: true;
   /** PAUSE-RENT-1: and its charge can stop before the return. */
   readonly chargeStop?: true;
+  /** RENT-STOPS-1: and it is collected before it is back. */
+  readonly moments?: true;
   /** FEE-28-1: names of percentages of the time in the same rule. */
   readonly percentages?: readonly string[];
   /** PRICE-KIND-1: a record type of kinds that each booked one links to; the
@@ -163,6 +168,7 @@ export function composeHires(
         ...(type.downTime ? [slotPauseMember(slot, true)] : []),
         ...(type.hours ? [slotHoursMember(slot, type.local)] : []),
         ...(type.chargeStop ? [slotStopMember(slot, true)] : []),
+        ...(type.moments ? [slotMomentsMember(slot, true)] : []),
       ],
     });
     if (type.kinds)
@@ -232,9 +238,9 @@ export function composeHires(
           ? { newLabel: 'Hire invoice', prefix: 'HI' }
           : { target: NS + 'entity.custom_hire_invoice' },
     };
-    if (type.ahead) continue;
-    if (type.later) later.push(rule);
-    else add(draftPriceRule(authored, rule));
+    if (!type.ahead)
+      if (type.later) later.push(rule);
+      else add(draftPriceRule(authored, rule));
     if (type.fee)
       add(
         draftPriceRule(authored, {
@@ -243,7 +249,7 @@ export function composeHires(
           name: type.fee,
           unit: 'atStart',
           also: [],
-          schedule: 'end',
+          schedule: type.feeWithTime ? 'withTime' : 'end',
           early: 'actualEnd',
           invoice: { target: NS + 'entity.custom_hire_invoice' },
         }),

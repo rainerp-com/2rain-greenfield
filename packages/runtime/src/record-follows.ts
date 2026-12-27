@@ -25,6 +25,10 @@ export interface FollowSource {
   readonly title: string | null;
   /** It is archived. */
   readonly gone?: true;
+  /** RENT-STOPS-1: what it booked is collected or back, so nobody has to be
+   * sent for it. `dayOfStop`: its day is that of the stop or the collection. */
+  readonly fetched?: true;
+  readonly dayOfStop?: true;
 }
 /** One record that links back to it. */
 export interface Follower {
@@ -52,6 +56,15 @@ export type FollowAct =
 
 const touched = ({ started, billed }: Follower) =>
   started ? 'started' : billed ? 'billed' : null;
+
+/** RENT-STOPS-1: once it is fetched no record is made or taken up to fetch it,
+ * and one that stands moves only to the day it stopped or was collected. */
+export const fetchedAlready = (
+  { fetched, dayOfStop }: Pick<FollowSource, 'fetched' | 'dayOfStop'>,
+  { act }: FollowAct,
+): boolean =>
+  !!fetched &&
+  (act === 'make' || act === 'takeUp' || (act === 'move' && !dayOfStop));
 
 /** Whether the press changed what a first record needs, or for which day. */
 export const followChanged = (
@@ -119,7 +132,8 @@ export function dayWords(day: string): string {
     : day;
 }
 
-type Words = Pick<BoundFollower, 'label' | 'sourceLabel'>;
+type Words = Pick<BoundFollower, 'label' | 'sourceLabel'> &
+  Partial<Pick<BoundFollower, 'date'>>;
 /** What the person may read of the two records; a title they may not is null. */
 export interface FollowNames {
   readonly source: string | null;
@@ -162,7 +176,12 @@ export function followSentence(
       };
       return act.why === 'otherDay'
         ? `${it} is on ${dayWords(day!)}${was ? `, not on ${dayWords(was)}` : ''}, so it stays there${of}. Change its day on its own page.`
-        : `${it} ${why[act.why]}, so it stays as it is${day ? `, on ${dayWords(day)}` : ''}${of}.`;
+        : `${it} ${why[act.why]}, so it stays as it is${day ? `, on ${dayWords(day)}` : ''}${of}.${
+            // RENT-STOPS-1: a stop after the one that was fetched for already.
+            words.date?.stopOf && after.day && day !== after.day
+              ? ` No other ${label} is planned for ${dayWords(after.day)}: if somebody has to go again, add one by hand in its own list.`
+              : ''
+          }`;
     }
   }
 }

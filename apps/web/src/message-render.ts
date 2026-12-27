@@ -33,13 +33,33 @@ export function diagnosticEyebrow(): string {
   return 'Something went wrong';
 }
 
+/**
+ * CLOSED-WORDS-1: a listed refusal's own sentence, only where the catalog has
+ * nothing but general words for it. A message that says itself what happened
+ * keeps its heading, its reason and its way on.
+ */
+export const saidForGeneral = (
+  ref: SurfaceMessageRef,
+  sentence: string | undefined,
+): string | undefined =>
+  ref.code === 'OPERATION_REFUSED' || ref.code === 'OPERATION_UNAVAILABLE'
+    ? sentence
+    : undefined;
+
 export function messageBody(
   ref: SurfaceMessageRef,
   eyebrow: string,
   headingTag: 'h1' | 'h2',
   reference = false,
+  /** CLOSED-WORDS-1: why it was refused and what to do, instead of the
+   * catalog's general words. The code and the reference stay. */
+  said?: string,
 ): string {
-  const message = surfaceMessage(ref.code);
+  const general = surfaceMessage(ref.code);
+  const message =
+    said === undefined
+      ? general
+      : { ...general, sentence: 'Not done', detail: said, nextAction: null };
   // Both of these are observed per element by the gate, not merely concatenated
   // here: deleting them from this template used to keep every check green while
   // the user lost every next action and the component identifier.

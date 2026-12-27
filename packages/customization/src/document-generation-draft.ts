@@ -1,4 +1,14 @@
+import {
+  BillRulesDraft,
+  draftBillRules,
+  type BillRuleButton,
+} from './bill-rules-draft.js';
 import { draftReadyStages, type ReadyButton } from './ready-to-bill-draft.js';
+import {
+  ButtonWhen,
+  draftButtonCondition,
+  type ConditionButton,
+} from './button-condition-draft.js';
 import { noteUnreadOffer } from './unread-offers.js';
 import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
@@ -60,6 +70,11 @@ import {
   PressUndoDraft,
   type PressUndoTarget,
 } from './press-undo-draft.js';
+import {
+  draftLineMove,
+  LineMoveDraft,
+  type LineMoveTarget,
+} from './line-move-draft.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 import {
@@ -1318,6 +1333,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         (f) =>
           targetOf(f.entity) === invoice.lines!.entityId &&
           !taxLineFieldIds(operation.tax).includes(String(f.fieldId)) &&
+          f.fieldId !== posting?.counterRole.lineAccountFieldId &&
           (f.fieldType as Row | undefined)?.kind === 'textFieldType',
       )
       .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
@@ -1327,6 +1343,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         (f) =>
           targetOf(f.entity) === invoice.lines!.entityId &&
           !taxLineFieldIds(operation.tax).includes(String(f.fieldId)) &&
+          f.fieldId !== posting?.counterRole.lineAccountFieldId &&
           (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
           Number((f.fieldType as Row).maximumLength) >= SHARE_TEXT_LENGTH,
       )
@@ -1705,6 +1722,17 @@ const ReadyDraft = z.strictObject({
   label: z.string().min(1).max(60),
   readyToBill: ReadyToBill,
 });
+const ButtonConditionDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  buttonWhen: ButtonWhen,
+});
+/** STAGE-BILLS-1: what the lines of a listed live button are. */
+const LineRulesDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().min(1).max(60),
+  lineRules: BillRulesDraft,
+});
 const ButtonWordsDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
   label: z.string().min(1).max(60),
@@ -1722,6 +1750,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
   forEachLinked: ForEachLinked.optional(),
+  /** STAGE-BILLS-1: what the lines of a listed live button are. */
+  lineRules: BillRulesDraft.optional(),
   billMapping: z.string().min(1).max(2000).optional(),
   billDiscounts: BillDiscounts.optional(),
   // INVOICE-WORDS-1: absent takes the listed suggestion, null writes none.
@@ -1730,6 +1760,8 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   buttonWords: ButtonWords.optional(),
   // SMALL-GAPS-275: which stages of a live button's record are ready to bill.
   readyToBill: ReadyToBill.optional(),
+  // FACTS-OF-DATES-1: what must hold of the record for a live button.
+  buttonWhen: ButtonWhen.optional(),
   // BILL-TAKEN-1: which listed amount is the line's total.
   billTotal: id.optional(),
   // PAIRS-FIX-1: which listed account its lines are posted to.
@@ -1742,6 +1774,13 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   time: TimeBillingDraft.optional(),
   // START-UNDO-1: a listed press whose records the button takes back.
   undo: PressUndoDraft.optional(),
+  // LINES-MOVE-1: listed lines that a person may move to another record.
+  moveLines: LineMoveDraft.optional(),
+});
+const MoveLinesDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  moveLines: LineMoveDraft,
 });
 
 const UndoButtonDraft = z.strictObject({
@@ -1784,10 +1823,29 @@ export function draftDocumentGenerationFromInput(
     readonly timeBilling?: readonly TimeBillingTarget[];
     readonly wordedButtons?: readonly WordedButton[];
     readonly readyButtons?: readonly ReadyButton[];
+    readonly conditionButtons?: readonly ConditionButton[];
+    readonly billRules?: readonly BillRuleButton[];
     readonly pressUndos?: readonly PressUndoTarget[];
+    readonly lineMoves?: readonly LineMoveTarget[];
   },
   input: unknown,
 ): DeclareDocumentGeneration {
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { moveLines?: unknown }).moveLines !== undefined
+  ) {
+    const parsed = MoveLinesDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'A button that moves lines has only kind, label and moveLines (listed lines, the stages, and listed fields or links that stay alike or are copied).',
+      );
+    return draftLineMove(
+      targets.lineMoves ?? [],
+      parsed.data.label,
+      parsed.data.moveLines,
+    );
+  }
   if (
     input &&
     typeof input === 'object' &&
@@ -1833,6 +1891,35 @@ export function draftDocumentGenerationFromInput(
       targets.readyButtons ?? [],
       parsed.data.readyToBill,
     );
+  }
+  // FACTS-OF-DATES-1: and what must hold for a button to be there.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { buttonWhen?: unknown }).buttonWhen !== undefined
+  ) {
+    const parsed = ButtonConditionDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'When a button is there has only kind, label (the button’s own) and buttonWhen (a listed button and up to three of its listed facts).',
+      );
+    return draftButtonCondition(
+      targets.conditionButtons ?? [],
+      parsed.data.buttonWhen,
+    );
+  }
+  // STAGE-BILLS-1: and what its lines are.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { lineRules?: unknown }).lineRules !== undefined
+  ) {
+    const parsed = LineRulesDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'What the lines of a bill are has only kind, label (the button’s own) and lineRules (a listed button and its rules, of listed IDs).',
+      );
+    return draftBillRules(targets.billRules ?? [], parsed.data.lineRules);
   }
   // HOURS-TO-BILL-1: a clocked-time choice names only kind, label and time.
   if (

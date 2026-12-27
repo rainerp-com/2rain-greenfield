@@ -518,7 +518,7 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
 
   // CI-SPEED-1: the full ordered comparison, derived from the tags: every
   // general shard, the longest estimate first (scripts/postgres-shards.mjs).
-  // BATCH-258, BATCH-271: in three jobs, which together hold every shard once.
+  // BATCH-258, BATCH-271, BATCH-279: in four jobs, which together hold every shard once.
   const shardJobs = new Map(
     ciShardJobs(readGeneralShards(process.cwd())).map(({ job, shards }) => [
       job,
@@ -527,7 +527,7 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
   );
   assert.deepEqual(
     [...shardJobs.keys()],
-    ['postgres', 'postgres-b', 'postgres-c'],
+    ['postgres', 'postgres-b', 'postgres-c', 'postgres-d'],
   );
   const jobShards = (id: string) =>
     /^ {8}shard:\s*\[([^\]]*)\]/mu
@@ -550,7 +550,7 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
     const job = extractWorkflowJob(workflow, id);
     return job.slice(job.indexOf('    runs-on:')).trimEnd();
   };
-  for (const id of ['postgres-b', 'postgres-c'])
+  for (const id of ['postgres-b', 'postgres-c', 'postgres-d'])
     assert.equal(
       steps(id).split('\n\n')[0],
       steps('postgres').split('\n\n')[0],
@@ -1248,6 +1248,8 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
     ['postgres-b', 'failure', 'success', false],
     ['postgres-c', 'skipped', 'success', false],
     ['postgres-c', 'failure', 'success', false],
+    ['postgres-d', 'skipped', 'success', false],
+    ['postgres-d', 'failure', 'success', false],
     ['postgres', 'failure', 'success', false],
     ['security', 'cancelled', 'success', false],
     ['quality', 'skipped', 'success', false],
@@ -1277,6 +1279,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       postgres: { result: 'success' },
       'postgres-b': { result: 'success' },
       'postgres-c': { result: 'success' },
+      'postgres-d': { result: 'success' },
       'postgres-composed': { result: 'success', outputs: { replay } },
       'postgres-composed-relation-install': {
         result: 'success',

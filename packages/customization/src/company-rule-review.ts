@@ -1,3 +1,4 @@
+import { relationLabels } from './relation-labels.js';
 import type {
   LogicBlockDefinition,
   LogicBlockUse,
@@ -85,9 +86,12 @@ function useLines(
   const mine = steps.filter(
     (step) => step.rule?.logicBlockId === block.logicBlockId,
   );
-  const reads = use.inputs.map(({ port, fieldId, decimals }) => ({
+  const reads = use.inputs.map(({ port, fieldId, decimals, link }) => ({
     port,
-    label: label(to.fields, 'fieldId', fieldId),
+    // FACTS-OF-DATES-1: a link is asked only whether it is filled in.
+    label: link
+      ? `whether ${relationLabels(to)(fieldId)} is filled in`
+      : label(to.fields, 'fieldId', fieldId),
     places: decimals ?? 0,
   }));
   const presses = (to.operations ?? [])

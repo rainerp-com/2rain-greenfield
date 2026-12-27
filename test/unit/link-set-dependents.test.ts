@@ -46,7 +46,22 @@ const fixtures: Readonly<Record<string, () => Json>> = {
   custody: () => normalized(custodyFixture().authored),
   measured: () => normalized(authoredOf(measuredFixture())),
   lineFill: () => normalized(authoredOf(fillFixture())),
+  // FACTS-OF-DATES-1: every rule inside `all`, `any` and `not`.
+  nested: () => nestedRules(normalized(linkSetAuthored())),
 };
+const nestedRules = (definition: Json): Json => ({
+  ...definition,
+  formulaRules: (definition.formulaRules as readonly Json[]).map((rule) => ({
+    ...rule,
+    predicate: {
+      kind: 'allPredicate',
+      terms: [
+        { kind: 'notPredicate', term: rule.predicate },
+        { kind: 'anyPredicate', terms: [rule.predicate] },
+      ],
+    },
+  })),
+});
 const relationsOf = (definition: Json) =>
   (definition.relations as { relationId: string }[]).map(
     (relation) => relation.relationId,
@@ -65,6 +80,19 @@ test('BATCH-278: one walk finds for every link what a walk of its own finds', ()
         `${name}: ${id}`,
       );
   }
+});
+
+test('a rule inside all, any and not leaves a link as free to change, asked either way', () => {
+  const plain = fixtures.linkSet!();
+  const nested = fixtures.nested!();
+  assert.notDeepEqual(nested, plain);
+  const pathsOf = linkReferencePaths(nested);
+  for (const id of relationsOf(plain))
+    assert.deepEqual(
+      classifyLinkDependents(nested, id, undefined, pathsOf),
+      classifyLinkDependents(plain, id),
+      id,
+    );
 });
 
 test('the Site links are found by value and every reference is classified', () => {
@@ -329,6 +357,9 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     // MAKE-STOCK-1: the lines the one own line is made on.
     'documentGenerations[].target.ownLine.toRelationId',
     'documentGenerations[].target.perLine.relationId',
+    // LINES-MOVE-1: the line tables a move takes from and gives to.
+    'documentGenerations[].target.linesRelationId',
+    'documentGenerations[].target.along[].relationId',
     'operations[].generationTarget.lines.relation',
     'operations[].opens.links[].relationId',
     'operations[].opens.lines.fromRelationId',

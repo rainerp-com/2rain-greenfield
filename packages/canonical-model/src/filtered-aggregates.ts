@@ -526,7 +526,7 @@ export function bindAggregateFilter(
             ? null
             : 'A filter compares fields of the lines with the same type, currency and unit.';
         }
-        if (right.kind === 'path')
+        if (right.kind === 'path' || right.kind === 'link')
           return 'A filter reads the lines it counts, not a related record.';
         if (!sameType(left, right.scalar))
           return 'A filter compares a field with a value of the same type, currency and unit.';

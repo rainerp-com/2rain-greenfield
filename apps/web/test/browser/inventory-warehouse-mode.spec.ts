@@ -205,9 +205,14 @@ test('the period lock uses its declared confirmation stages and a closed period 
   await expect(page).toHaveURL(/inventory_transaction_detail/u);
   const documentUrl = page.url();
   await post(page);
-  await expect(page.locator('[data-message-subject]').first()).toHaveText(
-    'INVENTORY_PERIOD_CLOSED',
-  );
+  // CLOSED-WORDS-1: in words a person can act on.
+  await expect(
+    page
+      .getByText(
+        'Stock is closed for that day. Choose a later one, or ask whoever closes stock periods to open it.',
+      )
+      .first(),
+  ).toBeVisible();
   // The refusal is a page of its own; the document is opened again, still
   // a draft.
   await page.goto(documentUrl);

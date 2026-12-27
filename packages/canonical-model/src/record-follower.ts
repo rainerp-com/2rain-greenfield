@@ -366,6 +366,38 @@ export function followerDates(
     }));
 }
 
+/** RENT-STOPS-1: the booking roles of a type whose charge can stop before the
+ * return, by the name of the role. */
+export function stoppingRoles(
+  def: unknown,
+  entityId: string,
+): readonly { readonly id: string; readonly label: string }[] {
+  const booked = rows(def, 'operations').flatMap((op) => {
+    const booking = op.booking as Row | undefined;
+    return active(op) && booking?.ownerEntity === entityId
+      ? [{ op, booking }]
+      : [];
+  });
+  return booked
+    .filter(
+      ({ booking }) =>
+        booking.records === 'chargeStops' && booking.operation === 'pause',
+    )
+    .map(({ booking }) => ({
+      id: String(booking.slotId),
+      label: String(
+        booked.find(
+          (one) =>
+            one.booking.slotId === booking.slotId &&
+            one.booking.operation === 'start',
+        )?.op.label ?? 'What is booked',
+      ).replace(/^Hand over /u, ''),
+    }));
+}
+/** RENT-STOPS-1: whether a design needs what that rung reads. */
+export const declaresFollowedStop = (def: unknown): boolean =>
+  recordFollowersOf(def).some(({ date }) => date?.stopOf !== undefined);
+
 function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
   const generation = (
     rows(
@@ -389,6 +421,14 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
     );
   if (date) {
     if (
+      date.stopOf !== undefined &&
+      !stoppingRoles(def, sourceEntityId).some(({ id }) => id === date.stopOf)
+    )
+      return unfit(
+        `Choose something booked for ${withArticle(sourceLabel)} whose charge can stop before its return. Let it stop first.`,
+      );
+    if (
+      date.from !== undefined &&
       !followerDates(def, sourceEntityId, false).some((f) => f.id === date.from)
     )
       return unfit(
@@ -396,15 +436,35 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       );
     if (!followerDates(def, entityId, true).some((f) => f.id === date.to))
       return unfit(`Choose a date of ${label} that a person may change.`);
-    if (isMoment(def, date.to) && !isMoment(def, date.from))
+    if (
+      date.from !== undefined &&
+      isMoment(def, date.to) &&
+      !isMoment(def, date.from)
+    )
       return unfit(
         `The date of ${label} has a time and the date of ${sourceLabel} has none, so nobody would know the hour. Choose a date without a time to follow it.`,
       );
-    if (isMoment(def, date.to) && !sameCalendar(def, [date.from, date.to]))
+    if (
+      isMoment(def, date.to) &&
+      !sameCalendar(def, [...(date.from ? [date.from] : []), date.to])
+    )
       return unfit(
         `Both dates must keep their time by the company's calendar, so that the ${label} is at the same time.`,
       );
-    if (!target.header.some((m) => m.from === date.from && m.to === date.to))
+    // RENT-STOPS-1: the day of a stop is written after the button has made it.
+    if (
+      date.stopOf !== undefined &&
+      rows(def, 'fields').some((f) => f.fieldId === date.to && f.required) &&
+      !target.header.some((m) => m.to === date.to)
+    )
+      return unfit(
+        `The date of ${label} must be given when one is made, and a stop is copied by no button. Let “${buttonLabel}” copy a date of the ${sourceLabel} into it, or let it be empty.`,
+      );
+    if (
+      date.from !== undefined &&
+      date.stopOf === undefined &&
+      !target.header.some((m) => m.from === date.from && m.to === date.to)
+    )
       return unfit(
         `“${buttonLabel}” does not copy that date into the ${label}. Let the button copy it, so the ${label} is made on the right day.`,
       );
@@ -578,7 +638,7 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
     backLinkRelationId,
     updateOperationId: update,
     ...(mark ? { apart: true as const } : {}),
-    ...(date && isMoment(def, date.from)
+    ...(date && (date.stopOf !== undefined || isMoment(def, date.from))
       ? {
           moment: isMoment(def, date.to) ? ('time' as const) : ('day' as const),
         }
@@ -592,7 +652,7 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
         }
       : {}),
     ...(link ? { aboveEntityId: ref(link.targetEntity) } : {}),
-    ...(date && readsAbove(def, sourceEntityId, date.from)
+    ...(date?.from && readsAbove(def, sourceEntityId, date.from)
       ? { dateFromAbove: true as const }
       : {}),
     ...(sourceTitle ? { sourceTitleFieldId: sourceTitle } : {}),
@@ -634,6 +694,21 @@ export function bindRecordFollowers(def: unknown): readonly BoundFollower[] {
   if (twice)
     unfit(
       `${withArticle(twice.label, true)} already follows ${withArticle(twice.sourceLabel)} this way.`,
+    );
+  // RENT-STOPS-1: two of them would send somebody twice for one thing.
+  const both = bound.find(({ date, entityId, sourceEntityId }, at) =>
+    bound.some(
+      (other, n) =>
+        n < at &&
+        date?.stopOf !== undefined &&
+        other.date?.stopOf === date.stopOf &&
+        other.entityId === entityId &&
+        other.sourceEntityId === sourceEntityId,
+    ),
+  );
+  if (both)
+    unfit(
+      `Each stop already has ${withArticle(both.label)} of the same type. Two would send somebody twice for one thing: let one rule go by the stop, and the other by a date.`,
     );
   refuseCircle(bound);
   return bound;

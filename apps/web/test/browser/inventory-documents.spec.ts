@@ -20,6 +20,14 @@ interface Document {
   readonly line: Line;
 }
 
+// What a refused Post says (CLOSED-WORDS-1).
+const NOT_READ =
+  'Something that was filled in is missing or cannot be read. Open the page again, fill it in afresh, and try once more.';
+const LESS_THAN_NOTHING =
+  'There would be less than nothing left in stock. Take less, or enter what arrived first.';
+const NOT_FREE =
+  'There is not enough free stock at this place. Take less, or choose another place.';
+
 // INVENTORY-PARITY: stock documents. Before each journey the fixture moves
 // Field notebook's stock through the governed operations: Calgary warehouse
 // holds 13 with 1 still reserved for a sales order, Vancouver warehouse 6.
@@ -88,7 +96,7 @@ test('an adjustment is entered like a document, numbered on save, and posted or 
     });
     const addedInFrom = await saveDraft(page);
     expect(addedInFrom.number).not.toBe(damaged.number);
-    await refused(page, addedInFrom, 'INVENTORY_POSTING_INPUT_INVALID');
+    await refused(page, addedInFrom, NOT_READ);
 
     // More than is on hand: the posting's own refusal.
     await openNew(page);
@@ -98,7 +106,7 @@ test('an adjustment is entered like a document, numbered on save, and posted or 
       line: { from: 'Calgary warehouse', quantity: '-999' },
     });
     const tooMany = await saveDraft(page);
-    await refused(page, tooMany, 'INVENTORY_STOCK_NEGATIVE');
+    await refused(page, tooMany, LESS_THAN_NOTHING);
     expect(await stock(page)).toEqual({ 'CAL-WH': '11', 'VAN-WH': '6' });
   });
 });
@@ -148,7 +156,7 @@ test('a transfer moves unreserved stock, and opening stock goes only where there
       line: { from: 'Calgary warehouse', to: 'Beltline store', quantity: '13' },
     });
     const allOfCalgary = await saveDraft(page);
-    await refused(page, allOfCalgary, 'FULFILLMENT_RESERVATION_SHORTAGE');
+    await refused(page, allOfCalgary, NOT_FREE);
 
     // Opening stock: twenty into the Beltline store, which has none.
     await openNew(page);
@@ -167,7 +175,7 @@ test('a transfer moves unreserved stock, and opening stock goes only where there
       line: { to: 'Calgary warehouse', quantity: '5' },
     });
     const openingOver = await saveDraft(page);
-    await refused(page, openingOver, 'INVENTORY_POSTING_INPUT_INVALID');
+    await refused(page, openingOver, NOT_READ);
     expect(await stock(page)).toEqual({
       'CAL-WH': '13',
       'EDM-ST': '5',
@@ -312,7 +320,7 @@ async function command(
  * diagnostic of its own, so the document is opened again -- still the draft it
  * was, at its first revision.
  */
-async function refused(page: Page, saved: Saved, code: string) {
+async function refused(page: Page, saved: Saved, sentence: string) {
   const secondary = page.locator(
     '.composition-record-actions:not([open]) > summary',
   );
@@ -322,7 +330,7 @@ async function refused(page: Page, saved: Saved, code: string) {
   await post.click();
   await reviewTask(page.getByRole('dialog'), 'Review Post');
   await page.getByRole('button', { name: 'Confirm Post', exact: true }).click();
-  await expect(page.locator('[data-message-subject]').first()).toHaveText(code);
+  await expect(page.getByText(sentence).first()).toBeVisible();
   await page.goto(saved.url);
   await expect(
     page.getByRole('heading', { level: 1, name: saved.number, exact: true }),

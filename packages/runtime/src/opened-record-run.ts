@@ -10,6 +10,7 @@
  * returned once, a stage is left once), the same request answers its stored
  * receipts, and every key below is derived from the step's own key.
  */
+import { ruleReadSentence } from './refusal-sentences.js';
 import { createHash } from 'node:crypto';
 
 import type { ExchangeRecord } from '../../canonical-model/src/exchange-asks-schema.js';
@@ -104,6 +105,13 @@ export interface MadePiece {
   readonly words: string;
 }
 
+/** NUMBERS-MANY-1: one line of a finish, and what its record is known by. */
+export interface PieceLine {
+  readonly key: string;
+  /** Absent for a finish of one line. */
+  readonly lineId?: string;
+}
+
 export interface OpenedRecordHost {
   /** Everything `work` writes through the gateway commits together. */
   together<T>(
@@ -159,9 +167,12 @@ export interface OpenedRecordHost {
     readonly createKey: string;
     readonly before: OpeningBefore;
     readonly exchange?: ExchangeWritten | undefined;
+    /** NUMBERS-MANY-1: the line of a finish of several this record is of. */
+    readonly lineId?: string | undefined;
   }): Promise<OpenedRecordPlan>;
-  /** MADE-UNIT-1, before the yes to a finish: whether its piece gets a record,
-   * the type's label and the create it is made by. */
+  /** MADE-UNIT-1, before the yes to a finish: whether its pieces get a record
+   * each, the type's label and the create it is made by; and one key for each
+   * line, from which its record's ID follows. */
   pieceAhead(request: {
     readonly view: RequestRuntimeView;
     readonly context: TrustedRequestContext;
@@ -172,6 +183,7 @@ export interface OpenedRecordHost {
     readonly label: string;
     readonly made: boolean;
     readonly create: string;
+    readonly lines: readonly PieceLine[];
   }>;
   /** The records that finish made which this step takes out of stock again;
    * refused in words while something stands on one. None for any other step. */
@@ -192,6 +204,37 @@ export interface OpenedRecordHost {
     readonly entityId: string;
     readonly linked: Readonly<Record<string, string | null>>;
   }>;
+  /** CLOCKS-1: the day that the person's clock on a job, started in this very
+   * transaction, still needs; null where one runs or was there already. */
+  dayWanted(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly nameFieldId: string;
+    readonly entityId: string;
+  }): Promise<{
+    readonly withJob: string;
+    readonly company: string;
+    /** What the day's record type is called. */
+    readonly label: string;
+    readonly name: string;
+  } | null>;
+  /** CLOCKS-1: the company of the record that named work belongs to, and the
+   * next line number where it is a line; null when there is no such record.
+   * `done`: this very press made the work already, and it is not made again. */
+  namedWork(request: {
+    readonly view: RequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly entityId: string;
+    readonly relationId: string;
+    readonly parentId: string;
+    readonly createOperationId: string;
+    readonly createKey: string;
+  }): Promise<{
+    readonly done: boolean;
+    readonly label: string;
+    readonly company: string;
+    readonly number: Readonly<Record<string, string>>;
+  } | null>;
   /** The new record's revision now, for its first move. */
   revision(request: {
     readonly view: RequestRuntimeView;
@@ -332,6 +375,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_METER_READING_REFUSED',
   'MODULE_POSTING_RULE_REFUSED',
   'MODULE_POSTED_VALUE_FROZEN',
+  // APPROVED-AMOUNT-1: names the approver, and the figure only to who may read it.
+  'MODULE_APPROVED_AMOUNT_KEPT',
   // BILLED-CHARGE-1: the record is on an invoice; says which, and the way out.
   'DOCGEN_LINE_INVOICED',
   'MODULE_NAMED_RECORD_MERGED',
@@ -346,6 +391,12 @@ export const WORDED: ReadonlySet<string> = new Set([
   'LINE_STOCK_PARTS_OUT',
   // PARTS-BY-SECTION-1: the line names what belongs to another record.
   'LINE_COST_OTHER_RECORD',
+  // LINES-FOLLOW-1: another person made the line; what stands in the way of an
+  // item that is chosen later.
+  'MODULE_NOT_OWN_LINE',
+  'MODULE_LINK_SET_LINE',
+  'MODULE_LINK_SET_STATE',
+  'MODULE_LINK_SET_TARGET_UNAVAILABLE',
   'MODULE_RECORD_STILL_HELD',
   // HAS-NOW-1: the opened record would finish with something still out.
   'MODULE_RECORD_STILL_HAS',
@@ -374,17 +425,17 @@ export const WORDED: ReadonlySet<string> = new Set([
 export function partRefusal(
   step: string,
   label: string,
-  part: 'add' | 'line' | 'move' | 'undo',
+  part: 'add' | 'line' | 'move' | 'undo' | 'day',
   error: unknown,
   /** The label of the first move that was refused, when there is one. */
   move?: string,
 ): Error | null {
   if (!(error instanceof Error)) return null;
   const code = String((error as { code?: unknown }).code ?? '');
-  const start = `${step} was not recorded, because it also ${part === 'undo' ? `calls off the ${label} record of the last exchange` : `opens a ${label} record`} and that was refused.`;
+  const start = `${step} was not recorded, because it also ${part === 'day' ? `starts your day on a new ${label} record` : part === 'undo' ? `calls off the ${label} record of the last exchange` : `opens a ${label} record`} and that was refused.`;
   if (code === 'SEMANTIC_OPERATION_POLICY_DENIED')
     return openedRecordRefusal(
-      `${start} You need permission to ${part === 'undo' ? `press “${move ?? 'its action'}” on it` : part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
+      `${start} You need permission to ${part === 'day' ? 'add one and to start the day' : part === 'undo' ? `press “${move ?? 'its action'}” on it` : part === 'move' ? `make its first move${move ? `, “${move}”` : ''}` : part === 'line' ? 'add its lines' : 'add one'}. Nothing was changed.`,
     );
   if (code === 'MODULE_LINKED_STEP_REFUSED')
     return openedRecordRefusal(
@@ -394,17 +445,30 @@ export function partRefusal(
         ? `${start} The record it moves changed meanwhile. Nothing was changed; try again.`
         : `${start} The record its first move also moves could not be moved. Nothing was changed.`,
     );
-  if (!WORDED.has(code) || !/[.!?]\)?$/u.test(error.message.trim()))
+  if (
+    !(WORDED.has(code) || ruleReadSentence(error)) ||
+    !/[.!?]\)?$/u.test(error.message.trim())
+  )
     return null;
   return openedRecordRefusal(
     `${start} ${error.message.trim().slice(0, 360)}${/Nothing was changed\.$/u.test(error.message.trim()) ? '' : ' Nothing was changed.'}`,
   );
 }
 
+/** NUMBERS-MANY-1: the lines of a finish as their records are known: the
+ * document alone where it has one line, else the document and the line. */
+export const pieceLines = (
+  finishId: string,
+  lineIds: readonly string[],
+): readonly PieceLine[] =>
+  lineIds.length < 2
+    ? [{ key: finishId }]
+    : lineIds.map((lineId) => ({ key: `${finishId}:${lineId}`, lineId }));
+
 /** MADE-UNIT-1: a finished piece is put into stock by its document once, so its
- * record is found, and never made twice, by that document alone. */
-export const pieceKey = (finishId: string, part: 'record' | 'create'): string =>
-  openedRecordKey(finishId, part);
+ * record is found, and never made twice, by that document (and its line). */
+export const pieceKey = (key: string, part: 'record' | 'create'): string =>
+  openedRecordKey(key, part);
 
 /** Puts finished goods into stock; its record is the piece it makes. */
 export const finishesPiece = (operation: RegisteredOperationDefinition) =>
@@ -433,10 +497,12 @@ const postingOf = (operation: RegisteredOperationDefinition) =>
   ).documentPosting;
 
 /** Before the yes to a finish: the record of its piece, or why there is none. */
-export const pieceComes = (label: string, made: boolean): string =>
-  made
-    ? `The same confirmation makes one ${label} record of this piece, with its number. If that is not possible, nothing goes into stock.`
-    : `No ${label} record is made, because this item is not followed by unit.`;
+export const pieceComes = (label: string, made: boolean, pieces = 1): string =>
+  made && pieces > 1
+    ? `The same confirmation makes ${String(pieces)} ${label} records, one of each piece, with its number. If that is not possible for one of them, nothing goes into stock.`
+    : made
+      ? `The same confirmation makes one ${label} record of this piece, with its number. If that is not possible, nothing goes into stock.`
+      : `No ${label} record is made, because this item is not followed by unit.`;
 /** Before the yes to an undo: what goes with the goods. */
 export const pieceGoes = ({ words }: MadePiece): string =>
   `${words} was made of this piece and is archived with it.`;

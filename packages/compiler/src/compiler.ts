@@ -150,6 +150,7 @@ import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
+import { fileImportProblem } from '../../canonical-model/src/file-import.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
@@ -185,6 +186,7 @@ import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
+  BOOKED_TIME_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   MADE_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
@@ -235,6 +237,7 @@ import {
 } from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { clockStagesProblem } from '../../canonical-model/src/clock-stages.js';
+import { clockStartProblem } from '../../canonical-model/src/clock-starts.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
@@ -701,7 +704,8 @@ function compileApplicationInternal(
   // TIME-CLOCK (§5.2): the rules a release carries and its time blocks.
   const timeClockProblem =
     timeClockDeclarationProblem(packageRevision) ??
-    clockStagesProblem(packageRevision);
+    clockStagesProblem(packageRevision) ??
+    clockStartProblem(packageRevision);
   if (timeClockProblem)
     return failure(
       [
@@ -836,6 +840,23 @@ function compileApplicationInternal(
             historyProblem.entityId,
           ),
           rule: historyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // IMPORT-FILE-1: the same check Customize apply calls.
+  const fileProblem = fileImportProblem(packageRevision);
+  if (fileProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.fileImports',
+            fileProblem.entityId,
+          ),
+          rule: fileProblem.message,
         },
       ],
       maximumDiagnostics,
@@ -2567,6 +2588,7 @@ function decorateV3ProjectionPlans(
         nestedAggregates,
         timeAggregates,
         madeAggregates,
+        bookedTimes,
         lineTimeAggregates,
       } = lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
@@ -2627,6 +2649,7 @@ function decorateV3ProjectionPlans(
                   nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                   timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
                   madeAggregates ? MADE_TOTAL_QUERY_READER : 0,
+                  bookedTimes ? BOOKED_TIME_QUERY_READER : 0,
                   lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
                 ),
               },
@@ -3357,6 +3380,7 @@ function verifyCompleteness(
       : 0,
     lineTotalsOf(packageRevision).timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
     lineTotalsOf(packageRevision).madeAggregates ? MADE_TOTAL_QUERY_READER : 0,
+    lineTotalsOf(packageRevision).bookedTimes ? BOOKED_TIME_QUERY_READER : 0,
     lineTotalsOf(packageRevision).lineTimeAggregates
       ? LINE_TIME_TOTAL_QUERY_READER
       : 0,

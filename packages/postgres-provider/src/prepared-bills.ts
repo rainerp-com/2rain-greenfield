@@ -17,7 +17,6 @@ import {
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool } from 'pg';
 
-import { calendarRecurrence } from '../../canonical-model/src/calendar-recurrence.js';
 import {
   billingEvidenceQuery,
   preparedGenerates,
@@ -36,10 +35,6 @@ import {
 } from '../../runtime/src/daily-work.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
-import {
-  scheduleRecurrenceFrom,
-  type ScheduleRecurrence,
-} from '../../runtime/src/schedule-work.js';
 import {
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
@@ -64,7 +59,12 @@ import {
   CURRENT_POLICY_RUNTIME_BINDINGS,
   PostgresCurrentPolicyGateway,
 } from './current-policy.js';
-import { dailyAct, startDailyRun } from './daily-items.js';
+import {
+  calendarDays,
+  dailyAct,
+  setUpDailyRun,
+  startDailyRun,
+} from './daily-items.js';
 import { draftDocumentStates } from './open-item-capability-executor.js';
 import {
   fulfillmentTable,
@@ -73,11 +73,11 @@ import {
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { withTrustedRequestRead } from './request-context.js';
-import { PostgresSchedules } from './schedules.js';
+import type { StandingAuthorityEntry } from './standing-authority.js';
 import {
-  PostgresStandingAuthorities,
-  type StandingAuthorityEntry,
-} from './standing-authority.js';
+  repeatingJournalsWork,
+  type JournalsForRun,
+} from './repeating-journal-run.js';
 
 export type { DuePage, DueRecord } from '../../runtime/src/daily-work.js';
 
@@ -86,12 +86,7 @@ export const PREPARED_BILLS_KIND = 'billing.prepare';
 type Charge = Extract<ChargeSoFar, { status: 'charge' }>;
 type ChargesReader = Pick<ReturnType<typeof chargesSoFar>, 'read'>;
 
-/** SCHED-1's own dates, as the schedule store asks for them. */
-export const calendarDays: ScheduleRecurrence = scheduleRecurrenceFrom(
-  calendarRecurrence,
-  (date) => date.toISOString(),
-  (instant) => new Date(instant),
-);
+export { calendarDays };
 
 class PreparedBillsRefusal extends Error {
   readonly code = 'SEMANTIC_OPERATION_INPUT_INVALID' as const;
@@ -137,6 +132,23 @@ export function preparedRules(view: RequestRuntimeView, generate: string) {
       rules[0]!.bindings!.drafts!.documentEntityId,
     ),
   };
+}
+
+/** CLOSED-WORDS-1: at the start or the end of a period, as the rule says it. */
+export function billedWhen(
+  rules: ReturnType<typeof preparedRules>['rules'],
+  { plan, component }: { readonly plan: string; readonly component: string },
+): 'start' | 'end' | null {
+  const priced = rules
+    .find((rule) => rule.id === plan)
+    ?.components.find((one) => one.id === component);
+  if (
+    !priced ||
+    (priced.kind !== 'time' &&
+      !(priced.kind === 'fixed' && priced.occurrence.kind === 'recurring'))
+  )
+    return null;
+  return priced.timing?.when === 'advance' ? 'start' : 'end';
 }
 
 const generateOf = (payload: unknown) => {
@@ -503,28 +515,10 @@ export async function setUpPreparedBills(
   },
 ): Promise<string> {
   const allowed = preparedBillsRights(view, input.generateOperationId);
-  const scheduleRevision = await new PostgresSchedules(pool, calendarDays, [
-    PREPARED_BILLS_KIND,
-  ]).save(owner, {
-    companyId: input.companyId,
-    scheduleId: input.scheduleId,
+  return setUpDailyRun(pool, owner, {
+    ...input,
     kind: PREPARED_BILLS_KIND,
-    rule: {
-      pattern: {
-        kind: 'weekly',
-        weekdays: [1, 2, 3, 4, 5, 6, 7],
-        everyWeeks: 1,
-      },
-      at: input.at,
-      start: input.start,
-    },
     payload: { generateOperationId: input.generateOperationId },
-    expectedRevision: 0,
-  });
-  return new PostgresStandingAuthorities(pool).prepare(owner, {
-    companyId: input.companyId,
-    scheduleId: input.scheduleId,
-    scheduleRevision,
     allowed,
   });
 }
@@ -542,6 +536,7 @@ export function startPreparingBills(
       SemanticOperationMediationAuthority,
       'issueInvocation'
     >;
+    readonly repeatingJournals: JournalsForRun;
   },
   reportFailure: () => void,
 ): Promise<{ close(): Promise<void> }> {
@@ -553,6 +548,7 @@ export function startPreparingBills(
           runtimePool,
           chargesSoFar(runtimePool, app.queryGateway),
         ),
+        repeatingJournalsWork(app.repeatingJournals),
       ],
       act: dailyAct(app.operationGateway, app.operationMediation),
       policy: new PostgresCurrentPolicyGateway(runtimePool, []),
@@ -574,6 +570,9 @@ export interface PreparedCharge {
   /** The last day it is earned by: an invoice dated before it is refused. */
   readonly earnedThrough: string | null;
   readonly draftedAt: string;
+  /** When its price rule bills a period, as the rule says it; null when the
+   * rule is gone, or bills this once and not by periods. */
+  readonly billed: 'start' | 'end' | null;
   /** Prepared, by the run or by "Prepare what is due"; else a person's own. */
   readonly prepared: boolean;
 }
@@ -598,11 +597,7 @@ export interface PreparedBillsPage {
   readonly today: string;
   readonly drafts: readonly PreparedDraft[];
   readonly total: number;
-  readonly runs: readonly {
-    readonly holder: string | null;
-    readonly stopped: string | null;
-    readonly days: readonly DailyRunLine[];
-  }[];
+  readonly runs: readonly ScheduleRun[];
   readonly left: readonly {
     readonly recordId: string;
     readonly reason: string;
@@ -833,25 +828,11 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
                 currency: line.currency,
                 earnedThrough: line.earned,
                 draftedAt: line.drafted_at.toISOString(),
+                billed: billedWhen(rules, line),
                 prepared: line.prepared,
               })),
             })),
-            runs: runs.schedules.map((schedule) => ({
-              holder: schedule.holder,
-              stopped: stoppedWords(schedule),
-              days: dailyRunLines(
-                {
-                  state: schedule.state,
-                  nextKey: schedule.nextKey,
-                  nextDueAt:
-                    schedule.nextDueAt === null
-                      ? null
-                      : new Date(schedule.nextDueAt),
-                },
-                schedule.days,
-                new Date(runs.now),
-              ),
-            })),
+            runs: scheduleRuns(runs.schedules, runs.now),
             left: runs.left.map(({ recordId, reason, day }) => ({
               recordId,
               reason,
@@ -1045,6 +1026,7 @@ interface LineRow {
   readonly service_entity: string;
   readonly service_record: string;
   readonly plan: string;
+  readonly component: string;
   readonly period_start: Date;
   readonly period_end: Date;
   readonly cents: string;
@@ -1055,7 +1037,7 @@ interface LineRow {
   readonly by_run: boolean;
   readonly person: string | null;
 }
-interface ScheduleRow {
+export interface ScheduleRow {
   readonly state: 'active' | 'paused' | 'ended' | 'suspended';
   readonly nextKey: string | null;
   readonly nextDueAt: string | null;
@@ -1072,6 +1054,30 @@ interface ScheduleRow {
     readonly outcome: unknown;
   }[];
 }
+/** One schedule of a daily run, as the people read it who read its drafts. */
+export interface ScheduleRun {
+  readonly holder: string | null;
+  readonly stopped: string | null;
+  readonly days: readonly DailyRunLine[];
+}
+export const scheduleRuns = (
+  schedules: readonly ScheduleRow[],
+  now: string,
+): ScheduleRun[] =>
+  schedules.map((schedule) => ({
+    holder: schedule.holder,
+    stopped: stoppedWords(schedule),
+    days: dailyRunLines(
+      {
+        state: schedule.state,
+        nextKey: schedule.nextKey,
+        nextDueAt:
+          schedule.nextDueAt === null ? null : new Date(schedule.nextDueAt),
+      },
+      schedule.days,
+      new Date(now),
+    ),
+  }));
 interface RunsRow {
   readonly now: string;
   readonly today: string | null;

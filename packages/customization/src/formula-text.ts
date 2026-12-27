@@ -26,6 +26,10 @@
  *                                          the formula is then a new derived
  *                                          total of the record
  *   weekdays([Start], [End])  weekend_days([Start], [End])
+ *   months([Out], [Back])  then_weeks([Out], [Back])  then_days([Out], [Back])
+ *                                          whole calendar months, the whole
+ *                                          weeks left, the days left; a started
+ *                                          day counts
  *
  * `previewFormula` evaluates the expression Customize places for a parsed
  * term (`placeDerivedTerm`) over sample values with the server's own
@@ -111,6 +115,11 @@ const COMPARISONS = {
   '<=': 'lessThanOrEqual',
   '>': 'greaterThan',
   '>=': 'greaterThanOrEqual',
+} as const;
+const CALENDAR_COUNT_WORDS = {
+  months: 'months',
+  then_weeks: 'weeks',
+  then_days: 'days',
 } as const;
 const MAXIMUM_FORMULA_LENGTH = 2_000;
 
@@ -570,6 +579,17 @@ export function parseFormula(
           to: terms[1]!,
         };
       }
+      case 'months':
+      case 'then_weeks':
+      case 'then_days': {
+        const { terms } = argumentsOf(name.text, 2);
+        return {
+          kind: 'calendarCount',
+          count: CALENDAR_COUNT_WORDS[name.text],
+          from: terms[0]!,
+          to: terms[1]!,
+        };
+      }
       case 'sum':
       case 'count':
       case 'lowest':
@@ -584,7 +604,7 @@ export function parseFormula(
       }
       default:
         return fail(
-          `“${name.text}” is not a function. Use min, max, round, if, days, weekdays, weekend_days, duration, shift, divide, sum, count, lowest, highest or header[...].`,
+          `“${name.text}” is not a function. Use min, max, round, if, days, weekdays, weekend_days, months, then_weeks, then_days, duration, shift, divide, sum, count, lowest, highest or header[...].`,
         );
     }
   };
@@ -736,6 +756,8 @@ export function formulaText(
         return `if(${when(term.when)}, ${print(term.then)}, ${print(term.else)})`;
       case 'dayCount':
         return `${term.days === 'weekdays' ? 'weekdays' : 'weekend_days'}(${print(term.from)}, ${print(term.to)})`;
+      case 'calendarCount':
+        return `${term.count === 'months' ? 'months' : `then_${term.count}`}(${print(term.from)}, ${print(term.to)})`;
       // Fix round (L3): a duration prints its unit, places and rounding
       // unless it is the plain days(a, b); a shift prints its unit.
       case 'duration':

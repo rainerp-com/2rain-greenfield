@@ -9,6 +9,7 @@
  * Every type with this rule and one customer type counts for the others, so a
  * compiled rule carries them all.
  */
+import type { BillRules } from './bill-rules.js';
 import { sourceTitleFieldId } from './due-again-title.js';
 import type { CompiledMoveCondition } from './move-condition.js';
 import {
@@ -318,6 +319,38 @@ export function creditLimitProblem(
   return null;
 }
 
+/** STAGE-BILLS-1: what the lines that count say they are, where their bill
+ * button knows an agreed total or lines that are never billed. */
+function workMarks(
+  revision: unknown,
+  entityId: string,
+  relationId: string | undefined,
+) {
+  const marks = rows(revision, 'documentGenerations')
+    .filter((button) => button.sourceEntityId === entityId)
+    .flatMap((button) => {
+      const { target, rules } = button as {
+        readonly target?: { readonly lines?: { readonly relationId?: string } };
+        readonly rules?: BillRules;
+      };
+      return relationId !== undefined &&
+        target?.lines?.relationId === relationId &&
+        rules?.marks
+        ? [rules.marks]
+        : [];
+    })[0];
+  return marks && (marks.agreed ?? marks.never)
+    ? {
+        marks: {
+          fieldId: marks.fieldId,
+          agreed: [...(marks.agreed ?? [])],
+          extra: [...(marks.extra ?? [])],
+          never: [...(marks.never ?? [])],
+        },
+      }
+    : {};
+}
+
 /** The compiled rule: all that counts for this customer type. */
 export function compileCreditLimit(
   revision: unknown,
@@ -361,6 +394,7 @@ export function compileCreditLimit(
               }
             : {}),
         },
+        ...workMarks(revision, one.entityId, amount.relationId),
         currency: amount.currency,
         /** Invoices are made from the record or from any of its lines. */
         lines: linesOf(revision, one.entityId),

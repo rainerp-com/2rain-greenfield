@@ -217,7 +217,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
     // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
     // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
-    '<button type="submit">': 44,
+    // ONE-SHOP-ROLE-1: Show, on the result of one's own shop.
+    '<button type="submit">': 46,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -238,6 +239,11 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // PARTS-BY-SECTION-1: + Move the line, the yes on its own page.
     '<button type="submit" class="primary-action">': 3,
     '<button type="button" data-documents-more hidden>': 1,
+    // FILE-OFF-1: a file of the record, and the question for the reason
+    // (its yes is one of the plain submits below).
+    '<button type="button" class="files-tile__action" data-file-put-back>': 1,
+    '<button type="button" class="files-tile__action" data-file-take-off>': 1,
+    '<button type="button" class="secondary-action" data-files-off-keep>': 1,
     '<button type="button">': 1,
     '<button>': 5,
     '<button type="submit" form="${form}">': 1,
@@ -254,7 +260,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // saves nothing. HIRE-CORRECT-1 adds two: the same beside refused dates
     // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
     // that asks what found stock cost. EXCHANGE-ASKS-1 adds one.
-    '<button class="secondary-action" name="taskStage" value="edit">': 9,
+    // RENT-STOPS-1 adds one: beside a moment that cannot be put right so.
+    '<button class="secondary-action" name="taskStage" value="edit">': 10,
     '<button name="taskStage" value="confirm">': 3,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
@@ -282,7 +289,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
     // and its ticked records, Save the date, and the yes to an expired lot.
     // PICK-LIST-1: Show for the days and place of the list.
-    '<button type="submit">': 11,
+    // CLOCKS-1 adds two: Clock in on work a person names, and End the day with
+    // the clock on a job, once it was asked.
+    '<button type="submit">': 13,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
     // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
@@ -311,6 +320,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // end; several bills picked, read and paid. No step of a declared Task.
     '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="byRun">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="change">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="make">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="review">': 2,
@@ -359,8 +369,11 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   },
   'apps/web/src/document-editor.ts': {
     '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
+    // NUMBERS-MANY-1: take the listed numbers of a line off again.
+    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 3,
+    // NUMBERS-MANY-1 and LINES-FOLLOW-1 have one each: list the numbers, the rest of an order.
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,

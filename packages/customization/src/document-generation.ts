@@ -1,8 +1,10 @@
+import { RecordFact } from './when-then.js';
 import { createHash } from 'node:crypto';
 
 import {
   CanonicalIdSchema,
   CanonicalSignedDecimalStringSchema,
+  billRulesSchema,
   COLLECT_LOOKUP_CAP,
   collectPriceTermSchema,
   TAX_CODE_PATTERN,
@@ -308,6 +310,21 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       press: id,
       back: id.optional(),
     }),
+    // LINES-MOVE-1: moves ticked lines (`lines`, their line table's link) to
+    // another open record of the type, or into a new one. `along`: other
+    // lines that belong to a ticked one, `by` which link of theirs; `same`:
+    // what both records must have alike; `copy`: more that a new one copies.
+    z.strictObject({
+      kind: z.literal('moveLines'),
+      lines: id,
+      along: z
+        .array(z.strictObject({ lines: id, by: id }))
+        .min(1)
+        .max(8)
+        .optional(),
+      same: z.array(id).min(1).max(12).optional(),
+      copy: z.array(id).min(1).max(24).optional(),
+    }),
     // BILLABLE-SOURCES-1: pressed on a draft invoice (`source`), collects
     // the open billable records of up to 8 types for its customer, currency
     // and period, one line per record, each billed once.
@@ -331,6 +348,21 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       kind: z.literal('ready'),
       button: id,
       states: z.array(id).max(12),
+    }),
+    // FACTS-OF-DATES-1: what must hold of the record for a live button to be
+    // there; none takes the condition off.
+    z.strictObject({
+      kind: z.literal('condition'),
+      button: id,
+      facts: z.array(RecordFact).max(3),
+    }),
+    // STAGE-BILLS-1: what the lines of a live billing button are: an agreed
+    // total, an extra, never billed, waiting; a difference that is charged on;
+    // a deposit that follows them. Null takes all of it off.
+    z.strictObject({
+      kind: z.literal('rules'),
+      button: id,
+      rules: billRulesSchema(id).nullable(),
     }),
   ]),
   /** Recorded once before the change is saved; never authored. */
@@ -392,6 +424,11 @@ export function generationStem(
     return fitted(
       `${local(patch.source)}_undo_${local(patch.target.press.replace(':operation.', ':entity.'))}`,
     );
+  // LINES-MOVE-1: one for each line table.
+  if (patch.target.kind === 'moveLines')
+    return fitted(
+      `${local(patch.source)}_move_${local(patch.target.lines).replace(/_parent$/u, '')}`,
+    );
   const whole =
     to === undefined
       ? `${local(patch.source)}_collect`
@@ -449,7 +486,9 @@ export function recordGenerationIds(
   // Words on a live button name that button and make nothing of their own.
   return patch.ids ||
     patch.target.kind === 'words' ||
-    patch.target.kind === 'ready'
+    patch.target.kind === 'ready' ||
+    patch.target.kind === 'condition' ||
+    patch.target.kind === 'rules'
     ? patch
     : { ...patch, ids: deriveGenerationIds(patch, taken) };
 }

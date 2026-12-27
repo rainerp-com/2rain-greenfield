@@ -272,7 +272,10 @@ function sources(dir: string): string[] {
 test('RB-3a I0 reach: the grouped and the aging report read only inside the report snapshot', () => {
   const source = readFileSync(resolve(INTERPRETER), 'utf8');
   for (const [name, reads] of [
-    ['executeGrouped', ['readGroupedSnapshot(', 'readGroupedSnapshotV2(']],
+    [
+      'executeGrouped',
+      ['readGroupedSnapshot(', 'readGroupedSnapshotV2(', 'readFigureRecords('],
+    ],
     ['executeOpenItemDetail', ['readOpenItemDetail(']],
   ] as const) {
     const spans = reportSnapshotSpans(method(source, name)).join('\n');
@@ -291,6 +294,10 @@ test('RB-3a I0 reach: the grouped and the aging report read only inside the repo
       'packages/postgres-provider/src/grouped-report.ts',
     ],
     'readGroupedSnapshotV2(': [
+      INTERPRETER,
+      'packages/postgres-provider/src/grouped-report-v2.ts',
+    ],
+    'readFigureRecords(': [
       INTERPRETER,
       'packages/postgres-provider/src/grouped-report-v2.ts',
     ],

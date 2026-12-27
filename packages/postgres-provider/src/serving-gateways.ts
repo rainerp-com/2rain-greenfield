@@ -50,6 +50,7 @@ import {
   TIME_ENTRIES_READ_CAPABILITY,
   WORK_LOG_READ_CAPABILITY,
 } from '@north-star/canonical-model';
+import { tellingApprovedAmount } from './approved-amount.js';
 import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
@@ -60,8 +61,11 @@ import {
 } from './open-accounts.js';
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
+import { createOwnResultGateway } from './own-result-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
+import { recordFileImport } from './record-file-import.js';
+import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createLineCostMoveGateway } from './line-cost-move.js';
@@ -84,7 +88,9 @@ import type {
 } from './document-content.js';
 import {
   PostgresDocumentGateway,
+  documentPaperBindings,
   documentPermissionBindings,
+  documentSendBindings,
 } from './document-attachments.js';
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
@@ -357,14 +363,22 @@ export function composeServingGateways(
   // view was issued against. An activation by another process (the
   // customize command, the Customize screen) is served by the next request
   // without a restart (CUSTOMIZE).
-  const policyFor = (release: ServingRelease) =>
-    new PostgresCurrentPolicyGateway(
+  const policyFor = (release: ServingRelease) => {
+    const bindings = releasePolicyBindings(
+      release.normalizedDefinitionBytes,
+      documentOptions !== undefined,
+    );
+    const recordTypes = bindings.flatMap(({ action, resourceId }) =>
+      action === 'attach' ? [{ entityId: resourceId }] : [],
+    );
+    return new PostgresCurrentPolicyGateway(
       runtimePool,
       [
-        ...releasePolicyBindings(
-          release.normalizedDefinitionBytes,
-          documentOptions !== undefined,
-        ),
+        ...bindings,
+        // ROLE-PDF-1: bound here alone, so that nothing gives it but the tick.
+        ...documentPaperBindings(recordTypes),
+        // ROLE-SEND-1: the same.
+        ...documentSendBindings(recordTypes),
         ADDRESS_CONNECTOR_CONFIGURE_BINDING,
         // TAX-2: the tax catalog's fixed platform permissions (0072).
         ...TAX_CATALOG_BINDINGS,
@@ -373,6 +387,7 @@ export function composeServingGateways(
         release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
       ),
     );
+  };
   const bootPolicy = policyFor(serving);
   // The runtime's one read ingress: a capability executor's read-back goes
   // through it like every other read, routed by its view's release.
@@ -842,12 +857,31 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   const heldRoles = createHeldRolesGateway(runtimePool);
+  const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
   const recordChanges = recordChangesRead({
     pool: runtimePool,
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
+  // was shown to what they confirm; each host has its own.
+  const fileImports = (
+    key: Buffer,
+    field?: RecordFileImportGateway['field'],
+  ): RecordFileImportGateway =>
+    recordFileImport(
+      runtimePool,
+      operationGateway,
+      queryGateway,
+      operationMediation,
+      policy,
+      {
+        key,
+        ...(field && { field }),
+        storage: async (releaseId) => (await servingFor(releaseId)).storage,
+      },
+    );
   // LOST-UNIT-2: who was faster, and which roles may.
   const pressTold = createPressTold({
     pool: runtimePool,
@@ -901,7 +935,9 @@ export function composeServingGateways(
     dueAgain,
     stepLate,
     heldRoles,
+    ownResult,
     recordChanges,
+    fileImports,
     pressTold,
     recordMerges,
     lineCostMoves,
@@ -1168,6 +1204,12 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.invokeGrouped(...args));
   }
+  override async invokeReportRecords(
+    ...args: Parameters<SemanticQueryGateway['invokeReportRecords']>
+  ): ReturnType<SemanticQueryGateway['invokeReportRecords']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeReportRecords(...args));
+  }
 
   override async invokeAggregate(
     ...args: Parameters<SemanticQueryGateway['invokeAggregate']>
@@ -1246,6 +1288,19 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.prepareIssueConfirmation(...args));
   }
 
+  // BILL-ACCOUNT-1: the accounts lines may say, routed the same way.
+  override async lineAccountOffers(
+    ...args: Parameters<SemanticOperationGateway['lineAccountOffers']>
+  ): ReturnType<SemanticOperationGateway['lineAccountOffers']> {
+    return (await this.#gateway(args[0])).lineAccountOffers(...args);
+  }
+
+  override async lineAccountsToChoose(
+    ...args: Parameters<SemanticOperationGateway['lineAccountsToChoose']>
+  ): ReturnType<SemanticOperationGateway['lineAccountsToChoose']> {
+    return (await this.#gateway(args[0])).lineAccountsToChoose(...args);
+  }
+
   // LINKED-STEP S1: a move review is routed by the release its view names.
   override async prepareMoveReview(
     ...args: Parameters<SemanticOperationGateway['prepareMoveReview']>
@@ -1283,6 +1338,22 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['previewFollows']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewFollows(...args));
+  }
+
+  // SHOP-PLAN-2: edits confirmed together, routed the same way.
+  override async invokeAll(
+    ...args: Parameters<SemanticOperationGateway['invokeAll']>
+  ): ReturnType<SemanticOperationGateway['invokeAll']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeAll(...args));
+  }
+
+  // LINES-FOLLOW-1: what goes back when a line is lowered, routed the same way.
+  override async previewLinePutBack(
+    ...args: Parameters<SemanticOperationGateway['previewLinePutBack']>
+  ): ReturnType<SemanticOperationGateway['previewLinePutBack']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewLinePutBack(...args));
   }
 
   // JOB-RIGHT-1: what a move will be refused for, routed the same way.
@@ -1374,6 +1445,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).previewTaskEligibility(...args);
   }
 
+  override async previewTickEligibility(
+    ...args: Parameters<SemanticOperationGateway['previewTickEligibility']>
+  ): ReturnType<SemanticOperationGateway['previewTickEligibility']> {
+    return (await this.#gateway(args[0])).previewTickEligibility(...args);
+  }
+
   /**
    * An invocation runs outside any page read snapshot (SPEED-1 S1, ADR-0071
    * rule 3): every decision it makes -- its own, a capability's preflight and
@@ -1407,13 +1484,15 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
       return await pressed;
     } catch (error) {
       const releaseId = viewReleaseId(view);
-      throw releaseId
-        ? await namingBookedNumber(
-            (await routed(this.#route(releaseId))).queryGateway,
-            view as RequestRuntimeView,
-            error,
-          )
-        : error;
+      if (!releaseId) throw error;
+      const { queryGateway } = await routed(this.#route(releaseId));
+      const reader = view as RequestRuntimeView;
+      // APPROVED-AMOUNT-1: and what was approved, to who may read the amount.
+      throw await tellingApprovedAmount(
+        queryGateway,
+        reader,
+        await namingBookedNumber(queryGateway, reader, error),
+      );
     }
   }
 
