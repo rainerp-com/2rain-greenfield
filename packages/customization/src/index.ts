@@ -66,6 +66,7 @@ export {
   type MoveApprovalTarget,
 } from './move-approval-draft.js';
 export { authoredFromStored, recordsAsStored } from './stored-set-replay.js';
+export { recordedChange, withoutWritten } from './recorded-change.js';
 export { plainWords, refusedWords } from './refused-words.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';

@@ -1,0 +1,739 @@
+/**
+ * SMART-LIST-1: the list over any engine's source. It names no engine: it takes
+ * the declaration out of the release, asks the person's rights to everything it
+ * rests on, lets the provider's reader answer in one read-only snapshot, and
+ * does the rest in the database: condition, search, order, page, the count of
+ * each tab and the totals, all over the same rows, before a page is cut.
+ */
+import type { Pool, PoolClient } from 'pg';
+
+import {
+  operandKey,
+  type BoundCondition,
+  type ConditionValue,
+} from '../../canonical-model/src/condition.js';
+import type {
+  EngineColumnDeclaration,
+  ProvidedSource,
+} from '../../canonical-model/src/engine-sources.js';
+import { knownForAll } from '../../canonical-model/src/source-list.js';
+import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
+import { restsAsker, type RestsAsker } from '../../runtime/src/engine-rests.js';
+import { SharedListContractError } from '../../runtime/src/list-behavior/contract.js';
+import {
+  encodeSharedListCursor,
+  SHARED_LIST_RESULT_VERSION,
+  type SharedListCoverage,
+  type SharedListQueryRequest,
+  type SharedListTotal,
+} from '../../runtime/src/list-behavior/index.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_QUERY_RESULT_VERSION,
+  type SemanticQueryGateway,
+  type SemanticQueryResultEnvelope,
+  type SourceListReader,
+} from '../../runtime/src/semantic-query-gateway.js';
+import {
+  companyDays,
+  conditionSql,
+  notComparedSql,
+  type ConditionColumn,
+} from './condition-sql.js';
+import { currentPolicyVersionOf } from './current-policy.js';
+import {
+  columnText,
+  conditionKind,
+  engineRelationSql,
+} from './engine-relation-sql.js';
+import { personOf, SourceListRefusal } from './engine-read-common.js';
+import {
+  engineSourceReader,
+  type EngineReadAt,
+  type EngineRelation,
+  type EngineRow,
+} from './engine-source-reads.js';
+import { activeReportCompany } from './grouped-report.js';
+import {
+  verifyReportAuthority,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
+import { withReportReadSnapshot } from './report-read-snapshot.js';
+import {
+  withTrustedRequestTransaction,
+  withoutReadSnapshot,
+} from './request-context.js';
+
+const refuse = (subject: string, message: string): never => {
+  throw new SharedListContractError(
+    'LIST_FIELD_NOT_AUTHORIZED',
+    message,
+    subject,
+  );
+};
+
+/** What this person may have of one source in one company. */
+interface AllowedSource {
+  readonly source: ProvidedSource;
+  readonly columns: readonly EngineColumnDeclaration[];
+  readonly withheld: ReadonlySet<string>;
+  readonly partIds: readonly string[];
+  readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
+  readonly hidden: ReadonlySet<string>;
+}
+
+export function createSourceListReader(options: {
+  readonly pool: Pool;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly policy: (view: RequestRuntimeView) => Promise<CurrentPolicyGateway>;
+  readonly storage: (
+    releaseId: string,
+  ) => Promise<StorageTargetPayloadV1 | null>;
+  readonly mayDo?: RestsAsker['mayDo'];
+  /** The monotonic clock the read is held to. */
+  readonly now?: () => number;
+}): SourceListReader {
+  const { pool, queryGateway, mayDo, now = () => performance.now() } = options;
+
+  // One page asks for its menu, its companies, its columns and its rows. What is
+  // kept lives as long as the request's view, and tells nothing by itself: the
+  // read compares the policy's version in its own snapshot, and asks for the
+  // person's authority again after it.
+  const asked = new WeakMap<
+    RequestRuntimeView,
+    Map<string, Promise<AllowedSource | null>>
+  >();
+  const allowed = async (
+    view: RequestRuntimeView,
+    sourceId: string,
+    company: string,
+    /** What is left of the read's time: the questions about rights take of it. */
+    remaining: () => number = () => Infinity,
+  ): Promise<AllowedSource | null> => {
+    const known = asked.get(view) ?? new Map<string, never>();
+    asked.set(view, known);
+    const question = JSON.stringify([sourceId, company]);
+    let answer = known.get(question);
+    if (!answer) {
+      answer = askRights(view, sourceId, company, remaining);
+      known.set(question, answer);
+      // A fault is not an answer: the next one asks again.
+      answer.catch(() => known.delete(question));
+    }
+    const may = await answer;
+    if (remaining() <= 1) throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+    return may;
+  };
+  const askRights = async (
+    view: RequestRuntimeView,
+    sourceId: string,
+    company: string,
+    remaining: () => number,
+  ): Promise<AllowedSource | null> => {
+    const source = (view.engines?.sources ?? []).find(
+      (one) => one.sourceId === sourceId,
+    );
+    if (!source) return null;
+    const ask = restsAsker(
+      {
+        gateway: queryGateway,
+        policy: await options.policy(view),
+        ...(mayDo && { mayDo }),
+      },
+      view,
+      company,
+    );
+    const own = new Map<string, readonly OwnRecordsPlan[]>();
+    const hidden = new Set<string>();
+    const partIds: string[] = [];
+    for (const { partId, rests } of source.parts) {
+      if (remaining() <= 1) throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+      const may = await ask(rests);
+      if (!may) continue;
+      partIds.push(partId);
+      may.own.forEach((plans, queryId) => own.set(queryId, plans));
+      may.hidden.forEach((fieldId) => hidden.add(fieldId));
+    }
+    if (partIds.length === 0) return null;
+    const withheld = new Set<string>();
+    for (const { columnId, rests } of source.columns)
+      if (rests && !(await ask(rests))) withheld.add(columnId);
+    // An amount without its currency, or a currency without its amount, would
+    // tell half of what is kept: both go.
+    const besideOf = ({ value }: (typeof source.columns)[number]) => {
+      const beside =
+        value.kind === 'money'
+          ? value.currency
+          : value.kind === 'quantity'
+            ? value.unit
+            : null;
+      return typeof beside === 'object' ? beside?.columnId : undefined;
+    };
+    for (const column of source.columns) {
+      const beside = besideOf(column);
+      if (beside !== undefined && withheld.has(beside))
+        withheld.add(column.columnId);
+    }
+    for (const { columnId } of source.columns) {
+      const amounts = source.columns.filter(
+        (column) => besideOf(column) === columnId,
+      );
+      if (amounts.length && amounts.every((one) => withheld.has(one.columnId)))
+        withheld.add(columnId);
+    }
+    return {
+      source,
+      columns: source.columns.filter(({ columnId }) => !withheld.has(columnId)),
+      withheld,
+      partIds,
+      own,
+      hidden,
+    };
+  };
+
+  return {
+    mayFigure: (view, { figureId, provider }, company) =>
+      withoutReadSnapshot(
+        async () =>
+          (await engineSourceReader(provider).mayFigure?.(
+            { view, company, pool, queryGateway },
+            figureId,
+          )) ?? false,
+      ),
+    shownFigures: (view, { company, figures }, records) =>
+      withoutReadSnapshot(async () => {
+        const at = { view, company, pool, queryGateway };
+        const found = new Map<string, EngineRow>();
+        for (const { figure } of figures) {
+          const reader = engineSourceReader(figure.provider);
+          const named = new Set([
+            figure.figureId,
+            ...(figure.beside ?? []).map(({ columnId }) => columnId),
+          ]);
+          // A list may have longer pages than this figure is read for at once.
+          const most = figure.limits.page ?? records.length;
+          for (let from = 0; from < records.length; from += most)
+            for (const [recordId, row] of await reader.shownFigure!(
+              at,
+              figure.figureId,
+              records.slice(from, from + most),
+            ))
+              found.set(recordId, {
+                ...found.get(recordId),
+                ...Object.fromEntries(
+                  Object.entries(row).filter(([id]) => named.has(id)),
+                ),
+              });
+        }
+        return found;
+      }),
+    withheldColumns: async (view, sourceId, company) =>
+      (await allowed(view, sourceId, company))?.withheld ?? null,
+    read: (view, request) =>
+      // The page that shows this may hold a connection of its own; it is given
+      // back first, so that nobody waits for a second one while holding one.
+      withoutReadSnapshot(async () => {
+        const { company, query } = request;
+        const end = now() + REPORT_READER_POLICY.deadlineMs;
+        const remaining = () => Math.max(1, Math.floor(end - now()));
+        const may = await allowed(view, query.source!, company, remaining);
+        if (!may) return null;
+        const storage = await options.storage(view.release.releaseId);
+        if (!storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+        const context = trustedContextForRequestRuntimeView(view);
+        const at = { view, company, pool, queryGateway };
+        const reader = engineSourceReader(may.source.provider);
+        try {
+          const prepared = await once(
+            view,
+            JSON.stringify([query.source, company, may.partIds]),
+            async () =>
+              (await reader.prepare?.({
+                ...at,
+                sourceId: may.source.sourceId,
+                partIds: may.partIds,
+                own: may.own,
+                hidden: may.hidden,
+                remaining,
+              })) ?? null,
+          );
+          const result = await withReportReadSnapshot(
+            pool,
+            context,
+            async (client, held) => {
+              if (
+                currentPolicyVersionOf(held.policyVersion) !==
+                view.entryPolicyVersion
+              )
+                return null;
+              await client.query(
+                "SELECT set_config('statement_timeout',$1,true)",
+                [
+                  String(
+                    Math.min(REPORT_READER_POLICY.statementMs, remaining()),
+                  ),
+                ],
+              );
+              return withModuleRuntimeRole(client, async () =>
+                (await activeReportCompany(
+                  client,
+                  storage.entities,
+                  view.tenantId,
+                  view.environmentId,
+                  company,
+                ))
+                  ? listRows(
+                      client,
+                      view,
+                      storage,
+                      request,
+                      may,
+                      remaining,
+                      prepared,
+                    )
+                  : null,
+              );
+            },
+          );
+          // Nothing is shown to a person whose right ended while it was read.
+          if (result)
+            await withTrustedRequestTransaction(
+              pool,
+              context,
+              (client) =>
+                verifyReportAuthority(client, view as never, remaining),
+              remaining,
+            );
+          return result && reader.shown
+            ? await withShown(result, may, (rows) =>
+                reader.shown!(at, may.source.sourceId, rows),
+              )
+            : result;
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            'code' in error &&
+            error.code === '57014'
+          )
+            throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+          throw error;
+        }
+      }),
+  };
+}
+
+/** The answers a page has prepared, for as long as its view lives: the same
+ * person, rights and release. */
+const prepared = new WeakMap<
+  RequestRuntimeView,
+  Map<string, Promise<EngineRelation | null>>
+>();
+function once(
+  view: RequestRuntimeView,
+  question: string,
+  work: () => Promise<EngineRelation | null>,
+): Promise<EngineRelation | null> {
+  const asked = prepared.get(view) ?? new Map<string, never>();
+  prepared.set(view, asked);
+  const known = asked.get(question);
+  if (known) return known;
+  const answer = work();
+  asked.set(question, answer);
+  // A failed step may be asked again.
+  answer.catch(() => asked.delete(question));
+  return answer;
+}
+
+/** The rows of a page with the columns that are known for shown rows only. */
+async function withShown(
+  result: SemanticQueryResultEnvelope,
+  { columns }: AllowedSource,
+  shown: (
+    rows: readonly { readonly rowId: string; readonly values: EngineRow }[],
+  ) => Promise<ReadonlyMap<string, EngineRow>>,
+): Promise<SemanticQueryResultEnvelope> {
+  const late = new Set(
+    columns.flatMap(({ columnId, known }) =>
+      known === 'shown' ? [columnId] : [],
+    ),
+  );
+  if (!late.size || !result.records.length) return result;
+  const found = await shown(
+    result.records.map(({ recordId, values }) => ({
+      rowId: recordId,
+      values: values as EngineRow,
+    })),
+  );
+  return Object.freeze({
+    ...result,
+    records: Object.freeze(
+      result.records.map((record) =>
+        Object.freeze({
+          ...record,
+          values: Object.freeze({
+            ...record.values,
+            ...Object.fromEntries(
+              Object.entries(found.get(record.recordId) ?? {}).filter(([id]) =>
+                late.has(id),
+              ),
+            ),
+          }),
+        }),
+      ),
+    ),
+  });
+}
+
+async function listRows(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  {
+    queryId,
+    company,
+    query,
+  }: {
+    readonly queryId: string;
+    readonly company: string;
+    readonly query: SharedListQueryRequest;
+  },
+  { source, columns: allowed, partIds, own, hidden }: AllowedSource,
+  remaining: () => number,
+  prepared: EngineRelation | null,
+): Promise<SemanticQueryResultEnvelope> {
+  const reader = engineSourceReader(source.provider);
+  const days = await companyDays(client, [company], query.asOf ?? null);
+  const instant =
+    query.asOf ??
+    (
+      await client.query<{ now: Date }>('SELECT transaction_timestamp() AS now')
+    ).rows[0]!.now.toISOString();
+  const at: EngineReadAt = {
+    client,
+    view,
+    storage,
+    companies: days,
+    person: await personOf(client),
+    own,
+    hidden,
+    remaining,
+  };
+  const relation =
+    prepared ?? (await reader.source!(at, source.sourceId, partIds));
+  if (
+    relation.kind === 'tooMany' ||
+    (relation.kind === 'rows' && relation.rows.length > source.limits.rows)
+  )
+    throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+
+  // What is told of shown rows only is not worked out for the others.
+  const late = allowed.filter(
+    ({ columnId, known }) =>
+      known === 'shown' &&
+      relation.kind === 'statement' &&
+      Object.values(relation.columns).includes(columnId),
+  );
+  const columns = allowed.filter((column) => !late.includes(column));
+  const values: unknown[] = [];
+  const bindTo = (into: unknown[]) => (value: unknown) =>
+    `$${String(into.push(value))}`;
+  const { text, columnName, apart } = engineRelationSql(
+    relation,
+    columns,
+    bindTo(values),
+    late,
+  );
+  const rowsOf = apart?.rows ?? text;
+  const byId = new Map(allowed.map((column) => [column.columnId, column]));
+  const columnFor = (fieldId: string): EngineColumnDeclaration => {
+    const column = byId.get(fieldId);
+    return column && knownForAll(column)
+      ? column
+      : refuse(fieldId, 'a list goes by a column its source declares');
+  };
+  const sqlOf = (fieldId: string) =>
+    `r.${columnName(columnFor(fieldId).columnId)}`;
+  /** The unit or currency beside a value: SQL, or null when there is none. */
+  const besideOf = ({ value }: EngineColumnDeclaration, bind: Bind) => {
+    const beside =
+      value.kind === 'money'
+        ? value.currency
+        : value.kind === 'quantity' || value.kind === 'count'
+          ? value.unit
+          : null;
+    if (beside === null) return null;
+    return typeof beside === 'string'
+      ? `${bind(beside)}::text`
+      : `r.${columnName(beside.columnId)}`;
+  };
+  const conditionColumn =
+    ({ currencies = [] }: BoundCondition) =>
+    (operand: ConditionValue['operand']): ConditionColumn => {
+      if (operand.kind !== 'engine')
+        return refuse(
+          operandKey(operand),
+          'a list goes by a column its source declares',
+        );
+      // Whether a row has a record at all may be asked of its record column.
+      const column =
+        byId.get(operand.valueId) ??
+        refuse(operand.valueId, 'a list goes by a column its source declares');
+      if (column.known === 'shown') return columnFor(operand.valueId) as never;
+      const by = currencies.find(({ of }) => of === operand.valueId)?.by;
+      return {
+        sql: `r.${columnName(column.columnId)}`,
+        as: conditionKind(column),
+        ...(by !== undefined && { currency: sqlOf(by) }),
+      };
+    };
+  const kept = (condition: BoundCondition | undefined, bind: Bind) =>
+    condition
+      ? conditionSql(condition.where, {
+          column: conditionColumn(condition),
+          bind,
+          days,
+          refuse: (message) => refuse(source.sourceId, message),
+        })
+      : 'true';
+  const searched = (bind: Bind): string => {
+    const wanted = query.search.trim();
+    if (wanted === '') return 'true';
+    const like = bind(
+      `${query.matchMode === 'substring' ? '%' : ''}${wanted.replaceAll(/[\\%_]/gu, '\\$&')}%`,
+    );
+    const found = columns.flatMap((column) => {
+      if (!knownForAll(column)) return [];
+      const sql = `r.${columnName(column.columnId)}`;
+      if (column.value.kind === 'text') return [`${sql} ILIKE ${like}`];
+      if (column.value.kind !== 'choice') return [];
+      // A person searches for what they read, not for an option's ID.
+      const options = column.value.options.filter(({ label }) =>
+        query.matchMode === 'substring'
+          ? label.toLowerCase().includes(wanted.toLowerCase())
+          : label.toLowerCase().startsWith(wanted.toLowerCase()),
+      );
+      return options.length
+        ? [`${sql} = ANY(${bind(options.map((one) => one.optionId))}::text[])`]
+        : [];
+    });
+    return found.length ? `(${found.join(' OR ')})` : 'false';
+  };
+  const order = (
+    query.sort.length
+      ? query.sort
+      : source.order.flatMap(({ columnId, direction }) =>
+          byId.has(columnId) ? [{ fieldId: columnId, direction }] : [],
+        )
+  )
+    .map(
+      ({ fieldId, direction }) =>
+        `${sqlOf(fieldId)} ${direction === 'descending' ? 'DESC' : 'ASC'} NULLS LAST, `,
+    )
+    .join('');
+  const bind = bindTo(values);
+  const wanted = searched(bind);
+  const isKept = kept(query.conditions, bind);
+  const elsewhere = query.conditions
+    ? notComparedSql(query.conditions.where, {
+        column: conditionColumn(query.conditions),
+        bind,
+      })
+    : null;
+  const totals = (query.totals ?? []).map((fieldId) => {
+    const column = columnFor(fieldId);
+    return column.adds
+      ? column
+      : refuse(fieldId, 'a column that cannot be added up');
+  });
+  // The engine's rows are worked out once: the page, how many there are, each
+  // tab and the totals all read the same ones, in this one statement.
+  const counted = await client.query<{
+    every: string;
+    total: string;
+    elsewhere: string;
+    views: string[];
+    sums: { at: number; in: string | null; value: string }[] | null;
+    page: Record<string, string | null>[] | null;
+    later: Record<string, string | null>[] | null;
+  }>(
+    // Copied once: a search alone needs the rows before it as well. A page is
+    // cut first and written out after, so that no other row is.
+    `WITH ${apart ? `${apart.steps},` : ''} ${
+      wanted === 'true'
+        ? `list_kept AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM (${rowsOf}) r)`
+        : `list_rows AS MATERIALIZED (${rowsOf}),
+          list_kept AS MATERIALIZED (SELECT r.*, ${isKept} AS is_kept FROM list_rows r WHERE ${wanted})`
+    },
+          list_page AS MATERIALIZED (SELECT r.row_id, r.version${columns
+            .map(
+              (column) =>
+                `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
+            )
+            .join('')}, row_number() OVER (ORDER BY ${order}r.row_id) AS row_at
+             FROM (SELECT * FROM list_kept r WHERE r.is_kept
+                    ORDER BY ${order}r.row_id
+                    LIMIT ${bind(query.effectivePageSize + 1)}::int OFFSET ${bind(query.pageOffset)}::int) r)
+     SELECT (SELECT count(*) FROM (SELECT 1 FROM ${wanted === 'true' ? 'list_kept' : 'list_rows'} LIMIT ${bind(source.limits.rows + 1)}::int) limited)::text AS every,
+            count(*) FILTER (WHERE r.is_kept)::text AS total,
+            count(*) FILTER (WHERE NOT r.is_kept AND ${elsewhere ?? 'false'})::text AS elsewhere,
+            ARRAY[${(query.viewCounts ?? [])
+              .map(
+                ({ conditions }) =>
+                  `count(*) FILTER (WHERE ${kept(conditions, bind)})::text`,
+              )
+              .join(', ')}]::text[] AS views,
+            ${
+              totals.length
+                ? `(SELECT jsonb_agg(to_jsonb(added)) FROM (${totals
+                    .map(
+                      (column, index) =>
+                        `SELECT ${String(index)} AS at, ${besideOf(column, bind) ?? 'NULL::text'} AS "in", trim_scale(sum(r.${columnName(column.columnId)}))::text AS value FROM list_kept r WHERE r.is_kept AND r.${columnName(column.columnId)} IS NOT NULL GROUP BY 2`,
+                    )
+                    .join(' UNION ALL ')} ORDER BY 1, 2) added)`
+                : 'NULL::jsonb'
+            } AS sums,
+            (SELECT jsonb_agg(to_jsonb(p) ORDER BY row_at) FROM list_page p) AS page,
+            ${
+              apart && late.length
+                ? `(SELECT jsonb_agg(to_jsonb(l)) FROM (SELECT t.row_id${late
+                    .map(
+                      (column) =>
+                        `, ${columnText(`t.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
+                    )
+                    .join(
+                      '',
+                    )} FROM (${apart.later}) t WHERE t.row_id IN (SELECT row_id FROM list_page)) l)`
+                : 'NULL::jsonb'
+            } AS later
+       FROM list_kept r`,
+    values,
+  );
+  const count = counted.rows[0]!;
+  if (Number(count.every) > source.limits.rows)
+    throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+  const totalCount = Number(count.total);
+  const page = count.page ?? [];
+  const hasMore = page.length > query.effectivePageSize;
+  const shownRows = page.slice(0, query.effectivePageSize).map((row) => ({
+    rowId: row.row_id!,
+    values: Object.fromEntries(
+      columns.map(({ columnId }) => [
+        columnId,
+        row[columnName(columnId)] ?? null,
+      ]),
+    ) as EngineRow,
+  }));
+  const afterwards = new Map<string, EngineRow>();
+  const add = (
+    rows: readonly Record<string, string | null>[],
+    nameOf: (columnId: string) => string,
+  ) => {
+    for (const row of rows)
+      afterwards.set(
+        row.row_id!,
+        Object.fromEntries(
+          late.map(({ columnId }) => [columnId, row[nameOf(columnId)] ?? null]),
+        ),
+      );
+  };
+  if (apart) add(count.later ?? [], columnName);
+  else if (late.length && shownRows.length) {
+    const rowIds = shownRows.map(({ rowId }) => rowId);
+    // Asked again for these rows alone, in the same snapshot.
+    const these = await reader.source!(at, source.sourceId, partIds, {
+      rowIds,
+    });
+    if (these.kind === 'tooMany')
+      throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+    const lateValues: unknown[] = [];
+    const lateBind = bindTo(lateValues);
+    const told = engineRelationSql(these, late, lateBind);
+    const { rows } = await client.query<Record<string, string | null>>(
+      `SELECT l.row_id${late
+        .map(
+          (column) =>
+            `, ${columnText(`l.${told.columnName(column.columnId)}`, column)} AS ${told.columnName(column.columnId)}`,
+        )
+        .join('')} FROM (${told.text}) l
+        WHERE l.row_id = ANY(${lateBind(rowIds)}::text[])`,
+      lateValues,
+    );
+    add(rows, told.columnName);
+  }
+  const records = shownRows.map(({ rowId, values: before }) => {
+    const known = { ...before, ...afterwards.get(rowId) };
+    return Object.freeze({
+      archived: false,
+      entityId: source.sourceId,
+      recordId: rowId,
+      revision: 1,
+      values: Object.freeze(known),
+    });
+  });
+  const listCoverage: SharedListCoverage = Object.freeze({
+    effectivePageSize: query.effectivePageSize,
+    hasMore,
+    includeArchived: query.includeArchived,
+    matchMode: query.matchMode,
+    nextCursor: hasMore
+      ? encodeSharedListCursor(
+          queryId,
+          query,
+          query.pageOffset + records.length,
+          instant,
+        )
+      : null,
+    pageOffset: query.pageOffset,
+    parentScope: query.parentScope,
+    source: source.sourceId,
+    on: { day: days[0]!.day, zone: days[0]!.zone },
+    ...(query.conditions ? { conditions: query.conditions } : {}),
+    ...(Number(count.elsewhere)
+      ? { notCompared: Number(count.elsewhere) }
+      : {}),
+    ...(partIds.length < source.parts.length ? { partly: true as const } : {}),
+    ...(query.viewCounts
+      ? {
+          viewCounts: query.viewCounts.map((one, index) => ({
+            ...one,
+            totalCount: Number(count.views[index]),
+          })),
+        }
+      : {}),
+    ...(query.totals
+      ? {
+          totals: query.totals.map((fieldId, index): SharedListTotal => ({
+            fieldId,
+            sums: (count.sums ?? [])
+              .filter((sum) => sum.at === index)
+              .map(({ in: unit, value }) => ({ in: unit, value })),
+          })),
+        }
+      : {}),
+    ...(query.outputMode ? { outputMode: query.outputMode } : {}),
+    projectedSearchValueCount: 0,
+    requestedPageSize: query.requestedPageSize,
+    returnedCount: records.length,
+    schemaVersion: SHARED_LIST_RESULT_VERSION,
+    search: query.search,
+    sort: query.sort,
+    totalCount,
+    truncatedByMaximum: query.truncatedByMaximum,
+  });
+  return Object.freeze({
+    kind: 'semanticQueryResult',
+    outcome: 'exact',
+    queryId,
+    records: Object.freeze(records),
+    schemaVersion: SEMANTIC_QUERY_RESULT_VERSION,
+    listCoverage,
+    unsupportedReason: null,
+  });
+}
+type Bind = (value: unknown) => string;

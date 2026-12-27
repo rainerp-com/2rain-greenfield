@@ -1,3 +1,8 @@
+import {
+  engineFigurePlan,
+  engineTotals,
+  type EngineFigurePlan,
+} from './engine-figures.js';
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
 import { askingStagesIn } from './first-stage.js';
@@ -237,6 +242,8 @@ import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
+import { hasCondition } from '../../canonical-model/src/list-conditions.js';
+import { listConditions } from './list-condition-sql.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
 import type { BookedTimeCount } from '../../canonical-model/src/booked-time.js';
 import {
@@ -19588,6 +19595,7 @@ async function executeQueryOnClient(
           list.query.search.trim() === ''
             ? undefined
             : await mergedRecords(client, entity),
+          await engineFigurePlan(client, request.view, storage, list),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -21905,6 +21913,7 @@ async function readMapCandidates(
             viewId: string;
             filters?: readonly { field: string; value: string }[];
             linked?: readonly unknown[];
+            conditions?: unknown;
           }[];
         }
       | undefined;
@@ -21915,7 +21924,7 @@ async function readMapCandidates(
         'Saved Map filter is unavailable.',
       );
     // SMALL-GAPS-271: nor does it read the records its rows link to.
-    if (readsLinkedRecords(saved))
+    if (readsLinkedRecords(saved) || hasCondition(saved))
       throw failure(
         'MODULE_LIST_FIELD_INVALID',
         'Open this saved view on the List.',
@@ -24280,6 +24289,8 @@ async function listSharedRecords(
   storage: StorageTargetPayloadV1 | null = null,
   notSent: NotSentPlan | null = null,
   merged: ReadonlyMap<string, string> = new Map(),
+  /** SMART-LIST-1: figures of the catalogue beside each record. */
+  engine: EngineFigurePlan | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -24315,6 +24326,14 @@ async function listSharedRecords(
       : []),
     ...(figures
       ? [listFiguresFromSql(entity, sourceAlias, figures, readScope, values)]
+      : []),
+    ...(engine
+      ? [
+          engine.from(
+            qualified(sourceAlias, entity.recordIdentity.column),
+            (value) => parameter(values, value),
+          ),
+        ]
       : []),
   ].join('\n');
   const figureColumns = figures ? listFigureColumns(figures) : [];
@@ -24473,6 +24492,36 @@ async function listSharedRecords(
     );
   for (const filter of list.query.linkedFilters ?? [])
     predicates.push(linkedFilter(filter, values));
+  // SMART-LIST-1: each company's day is read once, for the page and its counts.
+  const compared = await listConditions(client, list, {
+    entity,
+    storage,
+    selected: selectedColumns,
+    column: (physicalName) => qualified(sourceAlias, physicalName),
+    companies: readScope?.legalEntityIds ?? [],
+    ...(engine && { engine: engine.value }),
+    linked: (relationId, target, fieldId, operands) => {
+      const linked = linkedRecordSql(
+        storage,
+        entity,
+        sourceAlias,
+        { relationId, fieldId },
+        target,
+        readScope,
+        operands,
+      );
+      return {
+        entity: linked.target,
+        column: linked.column,
+        value: (physicalName) =>
+          `(SELECT ${qualified(linked.alias, physicalName)} ${linked.from})`,
+      };
+    },
+  });
+  const kept = list.query.conditions
+    ? compared.predicate(list.query.conditions, values)
+    : null;
+  if (kept !== null) predicates.push(kept);
   // Ahead of the count and the page window, like every filter above: a tab of
   // orders with something still to arrive, or arriving late, counts and pages
   // exactly that set.
@@ -24520,7 +24569,7 @@ async function listSharedRecords(
   const limitSql = parameter(pageValues, list.query.effectivePageSize + 1);
   const offsetSql = parameter(pageValues, list.query.pageOffset);
   const rows = await client.query<QueryResultRow>(
-    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}
+    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}${(engine?.selected ?? []).map(({ sql, as }) => `, ${sql} AS ${quoted(as)}`).join('')}
        ${fromSql}
       WHERE ${whereSql}
       ORDER BY ${listOrderBy(
@@ -24529,6 +24578,7 @@ async function listSharedRecords(
         selectedColumns,
         relationPlans,
         list,
+        engine,
       )}
       LIMIT ${limitSql} OFFSET ${offsetSql}`,
     pageValues,
@@ -24557,7 +24607,7 @@ async function listSharedRecords(
     );
   const countValues = [...values];
   const countColumns = (viewCounts ?? []).map(
-    ({ filters, viewerFilters, linkedFilters }, index) => {
+    ({ filters, viewerFilters, linkedFilters, conditions }, index) => {
       const where = [
         ...filters.map((filter) => exactFilter(filter, countValues)),
         ...(viewerFilters ?? []).map((filter) =>
@@ -24566,6 +24616,7 @@ async function listSharedRecords(
         ...(linkedFilters ?? []).map((filter) =>
           linkedFilter(filter, countValues),
         ),
+        ...(conditions ? [compared.predicate(conditions, countValues)] : []),
       ].join(' AND ');
       return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
     },
@@ -24597,24 +24648,64 @@ async function listSharedRecords(
     );
   }
   const pageRows = rows.rows.slice(0, list.query.effectivePageSize);
-  const records = pageRows.map((row) =>
-    toListDto(
+  const records = pageRows.map((row) => {
+    const dto = toListDto(
       entity,
       row,
       selectedColumns,
       relationPlans,
       progress,
       figureColumns,
-    ),
-  );
+    );
+    return engine
+      ? Object.freeze({
+          ...dto,
+          values: Object.freeze({
+            ...dto.values,
+            ...Object.fromEntries(
+              engine.selected.map(({ as, valueId }) => [
+                valueId,
+                (row[as] as string | null | undefined) ?? null,
+              ]),
+            ),
+          }),
+        })
+      : dto;
+  });
+  const totals = await engineTotals(client, engine, list.query.totals, {
+    from: fromSql,
+    where: whereSql,
+    values,
+  });
   const nextOffset = list.query.pageOffset + records.length;
+  const otherCurrency =
+    kept === null || !list.query.conditions
+      ? null
+      : await (async (operands: unknown[]) => {
+          const left = compared.notCompared(list.query.conditions!, operands);
+          if (left === null) return null;
+          // Every bound value stays in the text, so each keeps its place.
+          const others = predicates.map((one) =>
+            one === kept ? `(${one} OR true)` : one,
+          );
+          const { rows: counted } = await client.query<{ count: string }>(
+            `SELECT count(*)::text AS count ${fromSql} WHERE ${[...others, `NOT ${kept}`, left].join(' AND ')}`,
+            operands,
+          );
+          return Number(counted[0]?.count ?? '0');
+        })([...values]);
   const listCoverage: SharedListCoverage = Object.freeze({
     effectivePageSize: list.query.effectivePageSize,
     hasMore,
     includeArchived: list.query.includeArchived,
     matchMode: list.query.matchMode,
     nextCursor: hasMore
-      ? encodeSharedListCursor(definition.queryId, list.query, nextOffset)
+      ? encodeSharedListCursor(
+          definition.queryId,
+          list.query,
+          nextOffset,
+          compared.asOf,
+        )
       : null,
     pageOffset: list.query.pageOffset,
     parentScope: list.query.parentScope,
@@ -24651,6 +24742,10 @@ async function listSharedRecords(
     ...(list.query.linkedFilters
       ? { linkedFilters: list.query.linkedFilters }
       : {}),
+    ...(list.query.conditions ? { conditions: list.query.conditions } : {}),
+    ...(otherCurrency ? { notCompared: otherCurrency } : {}),
+    ...(list.query.engine ? { engine: list.query.engine } : {}),
+    ...(totals ? { totals } : {}),
     ...(viewCounts
       ? {
           viewCounts: Object.freeze(
@@ -24842,39 +24937,68 @@ function linkedFilterPredicate(
   source: StorageEntity,
   sourceAlias: string,
   filter: SharedListLinkedFilter,
-  authorized:
-    | NonNullable<AuthorizedSharedListRequest['linkedTargets']>[string]
-    | undefined,
+  authorized: AuthorizedLinkedTarget | undefined,
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
 ): string {
+  const { alias, column, from } = linkedRecordSql(
+    storage,
+    source,
+    sourceAlias,
+    filter,
+    authorized,
+    readScope,
+    values,
+  );
+  return `${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 ${from}
+          AND ${qualified(alias, column.physicalName)}::text = ANY(${parameter(values, [...filter.values])}::text[]))`;
+}
+
+type AuthorizedLinkedTarget = NonNullable<
+  AuthorizedSharedListRequest['linkedTargets']
+>[string];
+
+/** The one record a link of the row names, as this person may read it. */
+function linkedRecordSql(
+  storage: StorageTargetPayloadV1 | null,
+  source: StorageEntity,
+  sourceAlias: string,
+  read: { readonly relationId: string; readonly fieldId: string },
+  authorized: AuthorizedLinkedTarget | undefined,
+  readScope: VerifiedLegalEntityReadScope | null,
+  values: unknown[],
+) {
   const relation = storage?.relations.find(
     (candidate) =>
-      candidate.relationId === filter.relationId &&
+      candidate.relationId === read.relationId &&
       candidate.sourceEntityId === source.entityId &&
       candidate.targetEntityId === authorized?.targetEntityId,
   );
   const target =
     storage && relation && requiredEntity(storage, relation.targetEntityId);
   const column = target?.columns.find(
-    (candidate) => candidate.canonicalFieldId === filter.fieldId,
+    (candidate) => candidate.canonicalFieldId === read.fieldId,
   );
   if (!storage || !relation || !target || !column)
     throw new SharedListContractError(
       'LIST_FIELD_NOT_AUTHORIZED',
       'a condition on a linked record does not match the compiled storage',
-      filter.fieldId,
+      read.fieldId,
     );
   const alias = 'table_linked_filter';
   const own = (authorized?.own ?? []).map(
     (plan) =>
       `\n          AND ${ownRecordsPredicate(target, resolveOwnRecords(storage, plan), values, alias)}`,
   );
-  return `${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
+  return {
+    alias,
+    target,
+    column,
+    from: `FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}
-          AND ${qualified(alias, column.physicalName)}::text = ANY(${parameter(values, [...filter.values])}::text[]))`;
+          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}`,
+  };
 }
 
 function listArchivePredicates(
@@ -24963,6 +25087,7 @@ function listOrderBy(
   selectedColumns: readonly StorageEntity['columns'][number][],
   relations: readonly ListRelationPlan[],
   list: AuthorizedSharedListRequest,
+  engine: EngineFigurePlan | null = null,
 ): string {
   const selectedById = new Map(
     selectedColumns.map((column) => [column.canonicalFieldId, column] as const),
@@ -24977,7 +25102,7 @@ function listOrderBy(
       ? listSortExpression(column, sourceAlias)
       : relation
         ? relationLabelSql(relation)
-        : null;
+        : (engine?.value(sort.fieldId)?.sql ?? null);
     if (!expression) {
       throw new SharedListContractError(
         'LIST_FIELD_NOT_AUTHORIZED',

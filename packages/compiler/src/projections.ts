@@ -136,6 +136,17 @@ import {
   surfacesReadLinkedRecords,
 } from '../../canonical-model/src/linked-view-filter.js';
 import {
+  hasSource,
+  SOURCE_LIST_SURFACE_READER,
+  surfacesListSources,
+  surfacesShowFigures,
+} from '../../canonical-model/src/source-list.js';
+import {
+  hasCondition,
+  surfacesHaveConditions,
+  VIEW_CONDITION_SURFACE_READER,
+} from '../../canonical-model/src/list-conditions.js';
+import {
   BUYING_ORDER_SURFACE_READER,
   buyingOrdersDeclared,
 } from '../../canonical-model/src/buying-orders.js';
@@ -2691,6 +2702,14 @@ function surfaceManifestPayload(
     surfacesReadLinkedRecords(original.surfaces)
       ? LINKED_VIEW_SURFACE_READER
       : 0,
+    // SMART-LIST-1: an older reader refuses the view's key.
+    surfacesHaveConditions(original.surfaces)
+      ? VIEW_CONDITION_SURFACE_READER
+      : 0,
+    surfacesListSources(original.surfaces) ||
+      surfacesShowFigures(original.surfaces)
+      ? SOURCE_LIST_SURFACE_READER
+      : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -3662,12 +3681,35 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
               })),
             }
           : {}),
+        // SMART-LIST-1: rows an engine gives, and views that compare values: the
+        // assistant asks for a Today figure of them exactly as the page does,
+        // and lists none of them.
+        ...(hasSource(list) ? { source: list.source.sourceId } : {}),
+        ...(hasSource(list) || list.views.some(hasCondition)
+          ? {
+              compared: list.views
+                .filter((view) => hasSource(list) || hasCondition(view))
+                .filter((view) => !isViewerBoundView(view))
+                .filter((view) => !readsLinkedRecords(view))
+                .map((view) => ({
+                  fieldFilters: view.filters.map((filter) => ({
+                    fieldId: filter.field,
+                    value: filter.value,
+                  })),
+                  label: view.label,
+                  viewId: view.viewId,
+                  ...(view.conditions ? { conditions: view.conditions } : {}),
+                })),
+            }
+          : {}),
         // A viewer-bound view is the signed-in person's own; the agent's
         // catalog compares literal filters only, so it is not offered there.
         views: list.views
           .filter((view) => !isViewerBoundView(view))
           // SMALL-GAPS-271: nor one that reads the records its rows link to.
           .filter((view) => !readsLinkedRecords(view))
+          // SMART-LIST-1: nor one that compares values.
+          .filter((view) => !hasCondition(view) && !hasSource(list))
           .map((view) => ({
             fieldFilters: view.filters.map((filter) => ({
               fieldId: filter.field,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { moneyText } from './money-text.js';
 import { active, rows, target } from './record-fact.js';
 
 /**
@@ -89,7 +90,7 @@ export interface MonthlyBookHost extends MonthlyBookEntry {
   readonly label: string;
 }
 
-const JOURNAL = 'northstar.ledger:capability.general_ledger';
+export const JOURNAL_ENGINE = 'northstar.ledger:capability.general_ledger';
 type Row = Record<string, unknown>;
 
 /** The record types a part can stand beside, from the design itself. */
@@ -109,7 +110,7 @@ export function monthlyBookHosts(def: unknown): MonthlyBookHost[] {
   };
   for (const operation of rows(def, 'operations')) {
     const posting = operation.documentPosting as Row | undefined;
-    if (active(operation) && posting?.engine === JOURNAL)
+    if (active(operation) && posting?.engine === JOURNAL_ENGINE)
       add(
         'repeatingJournal',
         String((posting.header as Row | undefined)?.entity),
@@ -224,6 +225,35 @@ export interface RepeatVersion {
   /** The day of the month, 1 to 31; a shorter month takes its last day. */
   readonly day: number;
   readonly journal: RepeatedJournal | null;
+}
+
+/** The most decimals an amount of a journal has. */
+export const REPEAT_DECIMALS = 4;
+/** An amount of a journal in ten-thousandths, exact. */
+export const repeatUnits = (amount: string): bigint => {
+  const [whole = '0', part = ''] = amount.split('.');
+  return BigInt(whole + part.padEnd(REPEAT_DECIMALS, '0'));
+};
+/** What a journal moves: the sum of its debit lines, exact. */
+export function repeatDebit(journal: RepeatedJournal): string {
+  const total = journal.lines
+    .filter((line) => line.side === 'D')
+    .reduce((sum, line) => sum + repeatUnits(line.amount), 0n);
+  const digits = String(total).padStart(REPEAT_DECIMALS + 1, '0');
+  const part = digits.slice(-REPEAT_DECIMALS).replace(/0{1,2}$/u, '');
+  return `${digits.slice(0, -REPEAT_DECIMALS)}.${part}`;
+}
+export const repeatLineWords = (journal: RepeatedJournal): string[] =>
+  journal.lines.map(
+    (line) =>
+      `${line.account} ${line.side === 'D' ? 'debit' : 'credit'} ${moneyText(line.amount.includes('.') ? line.amount.replace(/\.(\d)$/u, '.$10') : `${line.amount}.00`)}`,
+  );
+/** What it is called: its memo, or its accounts. */
+export function repeatNameOf(versions: readonly RepeatVersion[]): string {
+  const journal = versions.findLast((v) => v.journal)?.journal;
+  return (
+    journal?.memo || (journal ? repeatLineWords(journal).join(', ') : 'Journal')
+  );
 }
 
 export const monthOf = (day: string) => `${day.slice(0, 7)}-01`;

@@ -24,6 +24,7 @@ import {
   toTell,
   type BoundDueRule,
   type BoundMeterReading,
+  sourcesOfMeter,
 } from '../../canonical-model/src/due-again.js';
 import type {
   StorageEntityTarget,
@@ -71,14 +72,7 @@ export function dueStorage(storage: StorageTargetPayloadV1, entityId: string) {
 }
 
 /** The declared sources of one meter of one record type. */
-export const sourcesOf = (
-  readings: readonly BoundMeterReading[],
-  ownerEntityId: string,
-  meter: string,
-) =>
-  readings.filter(
-    (r) => r.ownerEntityId === ownerEntityId && sameMeter(r.meter, meter),
-  );
+export const sourcesOf = sourcesOfMeter;
 
 /** The one order of the readings of a meter; see `placedReadings`. */
 export const READING_ORDER = 'day, value, fresh DESC, record_id';

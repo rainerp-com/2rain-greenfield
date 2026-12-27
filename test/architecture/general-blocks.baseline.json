@@ -34,8 +34,6 @@
       "${escapeHtml(label)}": 1,
       "${escapeHtml(title)}": 10,
       "' +": 1,
-      "Due": 1,
-      "Late": 1,
       "Reminders to send": 1,
       "Send this email?": 1,
       "${title}": 2
@@ -65,7 +63,6 @@
       "What the pick list is made of": 1
     },
     "apps/web/src/surface-runtime.ts": {
-      "${LINKS_TO_SEND_TITLE}": 1,
       "${escapeHtml(STOCK_NUMBER_TITLE)}": 1,
       "${escapeHtml(label)}": 1,
       "${escapeHtml(operation.label)}": 4,
@@ -111,7 +108,7 @@
       "Plan for made parts": 3,
       "Price not published": 1,
       "Ready to bill": 1,
-      "Ready to bill: ${escapeHtml(label)}": 2,
+      "Ready to bill: ${escapeHtml(label)}": 1,
       "Ready to check": 1,
       "Ready to check: ${escapeHtml(selected.label)}": 1,
       "Record approvals": 1,
@@ -152,18 +149,6 @@
     },
     "READY_TO_BILL": {
       "page": "Ready to bill",
-      "replacedBy": "SMART-LIST-1"
-    },
-    "DUE_PARAMETER": {
-      "page": "Due",
-      "replacedBy": "SMART-LIST-1"
-    },
-    "LATE_PARAMETER": {
-      "page": "Late",
-      "replacedBy": "SMART-LIST-1"
-    },
-    "LINKS_TO_SEND": {
-      "page": "Links to send again",
       "replacedBy": "SMART-LIST-1"
     },
     "PICK_LIST_PARAMETER": {
@@ -274,7 +259,6 @@
     "'/staff'",
     "'/staff.css'",
     "'/staff.js'",
-    "'after${String(part)}'",
     "'after'",
     "'archived'",
     "'area'",
@@ -377,7 +361,6 @@
     "'seen'",
     "'select:${definition.datasetId}'",
     "'sending'",
-    "'show'",
     "'size'",
     "'sort'",
     "'staff-names'",
@@ -409,7 +392,6 @@
     "apps/web/src/board.ts#*",
     "apps/web/src/calendar.ts#*",
     "apps/web/src/daily-stock.ts#*",
-    "apps/web/src/due-again.ts#*",
     "apps/web/src/grouped-report.ts#*",
     "apps/web/src/link-change.ts#*",
     "apps/web/src/list-declaration.ts#*",

@@ -96,7 +96,8 @@ import {
   matchesPriceRule,
   recordsAsStored,
   savedRecordAdditions,
-  preparePatchForRecording,
+  recordedChange,
+  withoutWritten,
   pinCompiledPostings,
   authoredBindingIdsProblem,
   authoredLineStockIdsProblem,
@@ -3638,10 +3639,13 @@ export class PostgresCustomizationService {
     // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
     parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
     // NUMBER-OWN-1: a count is made below, never taken from a change.
-    // BUTTON-ACTS-1: nor are the buttons an engine brings.
+    // SMART-LIST-1, BUTTON-ACTS-1: nor what it takes over of an engine, nor the
+    // buttons an engine brings.
     parsed = {
       ...parsed,
-      patch: withoutEngineButtons(withNotCounted(parsed.patch, new Map())),
+      patch: withoutEngineButtons(
+        withoutWritten(withNotCounted(parsed.patch, new Map())),
+      ),
     };
     const context = await this.#context(actor);
     const active = await this.#active(context);
@@ -3710,7 +3714,7 @@ export class PostgresCustomizationService {
       if (admitted.status !== 'admitted') return admitted;
       await this.#assertCurrentBase(context, active);
       const reproduced = await this.#reproduce(context, active);
-      const provisional = preparePatchForRecording(
+      const provisional = recordedChange(
         admitted.change,
         parseNormalizedApplicationPackageJson(
           reproduced.candidate.normalizedDefinitionBytes,
@@ -4726,7 +4730,7 @@ export class PostgresCustomizationService {
         ReturnType<typeof parseNormalizedApplicationPackageJson>,
       ];
       const recorded = pinCompiledPostings(
-        preparePatchForRecording(parsed.patch, from),
+        recordedChange(withoutWritten(parsed.patch), from),
         to,
       );
       const pinned = recorded && withEngineButtons(recorded, from, to);
@@ -5311,7 +5315,7 @@ export class PostgresCustomizationService {
         parent.normalizedDefinitionBytes,
       );
       const repinned = pinCompiledPostings(
-        preparePatchForRecording(stored, parentDefinition),
+        recordedChange(stored, parentDefinition),
         parseNormalizedApplicationPackageJson(
           candidate.normalizedDefinitionBytes,
         ),

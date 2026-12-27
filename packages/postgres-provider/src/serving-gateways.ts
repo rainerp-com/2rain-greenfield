@@ -62,7 +62,11 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
-import { createStepLateGateway } from './step-late-read.js';
+import './step-due-read.js';
+import './links-again-read.js';
+import './ready-to-bill-read.js';
+import './repeat-months-read.js';
+import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
@@ -859,13 +863,16 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
-  // FIRST-PAGE-1: what is late, and which roles a person holds.
-  const stepLate = createStepLateGateway({
-    pool: runtimePool,
-    queryGateway,
-    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
-    storage: async (releaseId) => (await servingFor(releaseId)).storage,
-  });
+  // SMART-LIST-1: lists whose rows an engine gives.
+  queryGateway.listSourcesWith(
+    createSourceListReader({
+      pool: runtimePool,
+      queryGateway,
+      policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+      storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    }),
+  );
+  // FIRST-PAGE-1: which roles a person holds.
   const heldRoles = createHeldRolesGateway(runtimePool);
   const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
@@ -975,7 +982,6 @@ export function composeServingGateways(
     viewer,
     openAccounts,
     dueAgain,
-    stepLate,
     heldRoles,
     ownResult,
     recordChanges,
@@ -1185,6 +1191,7 @@ function viewReleaseId(view: unknown): string | null {
 export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   readonly #route: RouteServing;
   readonly #fallback: SemanticQueryGateway;
+  #sources: Parameters<SemanticQueryGateway['listSourcesWith']>[0] | undefined;
 
   constructor(route: RouteServing, policy: PostgresCurrentPolicyGateway) {
     super(policy);
@@ -1283,6 +1290,25 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   }
 
   // READ-SCOPE-1: the same.
+  // SMART-LIST-1: one reader for every release; it goes by the view it is given.
+  override listSourcesWith(
+    ...args: Parameters<SemanticQueryGateway['listSourcesWith']>
+  ): void {
+    this.#sources = args[0];
+  }
+
+  override async previewFigures(
+    ...args: Parameters<SemanticQueryGateway['previewFigures']>
+  ): ReturnType<SemanticQueryGateway['previewFigures']> {
+    return (await this.#gateway(args[0])).previewFigures(...args);
+  }
+
+  override async previewSourceColumns(
+    ...args: Parameters<SemanticQueryGateway['previewSourceColumns']>
+  ): ReturnType<SemanticQueryGateway['previewSourceColumns']> {
+    return (await this.#gateway(args[0])).previewSourceColumns(...args);
+  }
+
   override async previewOwnRecordsOnly(
     ...args: Parameters<SemanticQueryGateway['previewOwnRecordsOnly']>
   ): ReturnType<SemanticQueryGateway['previewOwnRecordsOnly']> {
@@ -1304,9 +1330,10 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   async #gateway(view: unknown): Promise<SemanticQueryGateway> {
     const releaseId = viewReleaseId(view);
     // A malformed view is refused by the gateway's own view assertion.
-    return releaseId
-      ? (await routed(this.#route(releaseId))).queryGateway
-      : this.#fallback;
+    if (!releaseId) return this.#fallback;
+    const { queryGateway } = await routed(this.#route(releaseId));
+    if (this.#sources) queryGateway.listSourcesWith(this.#sources);
+    return queryGateway;
   }
 }
 

@@ -1,7 +1,10 @@
+import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
+import { comparedFigures } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
   isViewerBoundView,
   isViewerOperand,
   linkedListQueryId,
+  linkedReadsOf,
   SavedAddressSchema,
 } from '@north-star/canonical-model';
 import type {
@@ -27,7 +30,12 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { linkedField, linkedRead, NAME_NOT_SHOWN } from './withheld-names.js';
+import {
+  linkedField,
+  linkedRead,
+  NAME_NOT_SHOWN,
+  NOT_ALL_SHOWN,
+} from './withheld-names.js';
 
 /**
  * A declared List (canonical `surface.list`) read from the request URL. The
@@ -253,7 +261,7 @@ export function needsWithheldName(
 ): boolean {
   // SMALL-GAPS-271: rows left out by a linked record's stage would tell it.
   if (
-    declaredLinkedFilters(
+    viewLinks(
       list,
       list.views.find((candidate) => candidate.viewId === viewId),
     ).some(
@@ -678,6 +686,30 @@ export function declaredListArguments(
   const columns = new Map<string, DeclaredListColumn>(
     list.columns.map((column) => [column.columnId, column]),
   );
+  // SMART-LIST-1: the figures this request shows or goes by, and no other: each
+  // is worked out by its engine.
+  const engine = list.source
+    ? []
+    : [
+        ...new Set<string>([
+          ...(options.mode === 'count'
+            ? []
+            : [
+                ...orderedColumns(list, state.viewId).flatMap(
+                  ({ figure, field }) => (figure ? [field] : []),
+                ),
+                ...state.sort.flatMap(({ columnId }) => {
+                  const column = columns.get(columnId);
+                  return column?.figure ? [column.field] : [];
+                }),
+                ...(options.mode === 'page' ? (view?.totals ?? []) : []),
+              ]),
+          ...comparedFigures(view?.conditions),
+          ...(options.viewCounts ?? []).flatMap(({ conditions }) =>
+            comparedFigures(conditions),
+          ),
+        ]),
+      ];
   const sort = Object.freeze(
     options.mode === 'count'
       ? []
@@ -758,6 +790,9 @@ export function declaredListArguments(
     ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
     ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
     ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
+    ...(view?.conditions ? { conditions: view.conditions } : {}),
+    ...(list.source ? { source: list.source.sourceId } : {}),
+    ...(engine.length ? { engine } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
     requestedPageSize: pageSize,
@@ -784,6 +819,12 @@ export function declaredListArguments(
       ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
       ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
       ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
+      ...(view?.conditions ? { conditions: view.conditions } : {}),
+      ...(list.source ? { source: list.source.sourceId } : {}),
+      ...(engine.length ? { engine } : {}),
+      ...(view?.totals && options.mode === 'page'
+        ? { totals: view.totals }
+        : {}),
       matchMode: 'substring',
       ...(options.mode === 'export' ? { outputMode: 'export' } : {}),
       pageSize,
@@ -800,6 +841,18 @@ export function declaredListArguments(
     ...options.scopeArguments,
   });
 }
+
+/** Every value of a linked record the view goes by, with its list. */
+export const viewLinks = (
+  list: SurfaceList,
+  view?: SurfaceList['views'][number],
+): readonly Pick<
+  SharedListLinkedFilter,
+  'relationId' | 'queryId' | 'fieldId'
+>[] => [
+  ...declaredLinkedFilters(list, view),
+  ...(view?.conditions ? linkedReadsOf(view.conditions) : []),
+];
 
 /** SMALL-GAPS-271: the view's conditions on the records its rows link to. */
 export function declaredLinkedFilters(
@@ -870,20 +923,12 @@ export type FieldPresenter = (
   value: RuntimeViewContract.ImmutableJsonValue,
 ) => string;
 
-/**
- * An exact decimal shown as money: grouped digits and at least two decimals.
- * Never rounded -- a stored price of 12.345 reads 12.345 -- and anything that
- * is not a plain decimal string is shown as it is.
- */
-export function moneyText(value: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return value;
-  const [, sign, whole, fraction = ''] = match;
-  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
-  return `${sign}${grouped}.${fraction.replace(/0+$/u, '').padEnd(2, '0')}`;
-}
+export { moneyText };
 
 /** The display text of one declared cell, from server-projected values only. */
+/** Whether a column shows what an engine declares, not a field of the record. */
+const isEngineValue = (field: string) => /:(?:column|figure)\./u.test(field);
+
 export function declaredCellText(
   column: DeclaredListColumn,
   record: SemanticRecordDto,
@@ -898,7 +943,12 @@ export function declaredCellText(
     );
   // RUNNING-CHARGE: the page's read put the charge's text beside the row.
   // TOTALS-SHOWN-1: likewise a total, read through the record's own get.
-  if (column.charge || column.total) {
+  if (column.total) {
+    const display = record.displayValues?.[column.field];
+    return typeof display === 'string' ? display : null;
+  }
+  // SMART-LIST-1: a value an engine gives, written by its declared kind.
+  if (isEngineValue(column.field)) {
     const display = record.displayValues?.[column.field];
     return typeof display === 'string' ? display : null;
   }
@@ -1213,6 +1263,15 @@ export function declaredListCsv(
   viewId: string | null = null,
   addressIds: ReadonlySet<string> = new Set(),
   withoutLabels: ReadonlySet<string> = NO_LABELS,
+  {
+    onePage = NO_LABELS,
+    partly = false,
+  }: {
+    /** The figures that are worked out for the rows of one page only. */
+    readonly onePage?: ReadonlySet<string>;
+    /** Rows are left out that are not this person's to see. */
+    readonly partly?: boolean;
+  } = {},
 ): string {
   const parts = [
     'text',
@@ -1232,7 +1291,9 @@ export function declaredListCsv(
   ];
   // RUNNING-CHARGE: a charge is read for one page at most, never exported;
   // nor is a total (TOTALS-SHOWN-1).
-  const all = orderedColumns(list, viewId).filter((c) => !c.charge && !c.total);
+  const all = orderedColumns(list, viewId).filter(
+    (c) => !c.total && !(c.figure && onePage.has(c.field)),
+  );
   const columns = all.filter((c) => !columnNameWithheld(c, withoutLabels));
   const hidden = all.filter((c) => columnNameWithheld(c, withoutLabels));
   const rows = [
@@ -1278,6 +1339,8 @@ export function declaredListCsv(
         .join(','),
     ),
   ];
+  // SMART-LIST-1: a part is never written out as the whole.
+  if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }
 

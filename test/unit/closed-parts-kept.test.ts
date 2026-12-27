@@ -27,3 +27,32 @@ test('the last text of the closed parts holds the rows of every earlier one', ()
     'a part that waits for its review was opened by a later text',
   );
 });
+
+/** What each lane of BATCH-283 closed, written out here and not read from its
+ * migration: a lane whose text left the tree is still asked for its rows. */
+const OF_LANES: Readonly<Record<string, readonly string[]>> = {
+  'SMART-LIST-1': [
+    'saveListView $.**.conditions',
+    'saveListView $.**.listLabel',
+    'saveListView $.**.view',
+    'saveListView $.**.off',
+    'saveListView $.**.totals',
+    'saveListView $.**.written',
+    'arrangeLayout $.**.written',
+  ],
+};
+
+for (const [lane, closed] of Object.entries(OF_LANES))
+  test(`the last text of the closed parts holds the rows of ${lane}`, () => {
+    const last = functionTexts(
+      'north_star_internal.staff_member_closed_part',
+    ).at(-1)!.text;
+    for (const row of closed) {
+      const [kind, ...path] = row.split(' ');
+      assert.equal(
+        last.split(`('${kind!}','${path.join(' ')}')`).length,
+        2,
+        row,
+      );
+    }
+  });

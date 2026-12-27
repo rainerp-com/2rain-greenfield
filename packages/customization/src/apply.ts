@@ -4,7 +4,11 @@ import {
   pricesTellingCosts,
   roleReadsProblem,
 } from '../../canonical-model/src/role-reads.js';
-import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import {
+  firstPageProblem,
+  firstPageSources,
+} from '../../canonical-model/src/first-page.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
@@ -72,6 +76,7 @@ import {
   linkableLaterTypes,
 } from './apply/link.js';
 import { arrangeLayout, saveListView } from './apply/list-view.js';
+import { settledChange, settleEngineParts } from './apply/engine-written.js';
 import { addMapPlacement, addMapViewRevision } from './apply/map.js';
 import { addMetricCard } from './apply/metric-card.js';
 import {
@@ -181,6 +186,9 @@ export interface AppliedCustomization {
   readonly authored: Record<string, unknown>;
   /** Evaluator bindings for the permissions the chain declares (ADR AUTH). */
   readonly permissionBindings: readonly CustomPermissionBinding[];
+  /** SMART-LIST-1: the last change with what it takes over of an engine
+   * written into it; as it came when it takes over nothing. */
+  readonly settled?: CustomizationPatch;
   readonly status: 'applied';
 }
 
@@ -237,6 +245,10 @@ export function applyCustomizationPatches(
   let unpostedBefore: ReturnType<typeof unpostedEntrances> | undefined;
   /** MARKUP-1: prices that already told a role their cost before it. */
   let toldBefore: ReturnType<typeof pricesTellingCosts> | undefined;
+  /** SMART-LIST-1: what gave the rows of lists on first pages before it. */
+  let givenBefore: ReadonlySet<string> | undefined;
+  /** SMART-LIST-1: the members of the last change, as they are recorded. */
+  const settledMembers: SingleCustomizationPatch[] = [];
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
@@ -244,6 +256,7 @@ export function applyCustomizationPatches(
       waitedBefore = mutualWaits(authored);
       unpostedBefore = unpostedEntrances(authored);
       toldBefore = pricesTellingCosts(authored);
+      givenBefore = givenSources(authored);
     }
     // BOOKING-EDGES-1: which steps asked who has the record before a change
     // that is being saved; a recorded change is applied as it was accepted.
@@ -299,15 +312,29 @@ export function applyCustomizationPatches(
         ? rebindArchivedPopup(authored, patch)
         : patch;
       if (applier) applier.work.patchApplications += 1;
-      const outcome = applyOne(
-        authored,
-        effectivePatch,
-        previous,
-        layoutReplay,
-        decision.check ? { check: decision.check } : undefined,
-        decision.identityOnly,
-        members.slice(0, memberIndex),
-      );
+      // SMART-LIST-1: what a drafted change takes over of an engine is settled
+      // here, once; a recorded one holds it.
+      const settling = recorded
+        ? { patch: effectivePatch }
+        : settleEngineParts(authored, effectivePatch);
+      if (index === patches.length - 1)
+        settledMembers.push(
+          'patch' in settling && settling.patch !== effectivePatch
+            ? settling.patch
+            : patch,
+        );
+      const outcome =
+        'refusal' in settling
+          ? settling.refusal
+          : applyOne(
+              authored,
+              settling.patch,
+              previous,
+              layoutReplay,
+              decision.check ? { check: decision.check } : undefined,
+              decision.identityOnly,
+              members.slice(0, memberIndex),
+            );
       if (outcome)
         return Object.freeze({
           ...outcome,
@@ -474,7 +501,27 @@ export function applyCustomizationPatches(
     // FIRST-PAGE-1: a part, a stage or a date taken away that a first page or
     // Late still needs, whichever came last.
     const deadline = recorded ? null : stepDeadlineProblem(authored);
-    const page = recorded ? null : firstPageProblem(authored);
+    // SMART-LIST-1: with what gives the rows of a list on such a page. A source
+    // that no engine declares any more, and that this change did not take away,
+    // stops nothing.
+    const given = recorded ? undefined : givenSources(authored);
+    const gone = given
+      ? firstPageSources(authored).filter((id) => !given.has(id))
+      : [];
+    if (gone.length && !givenBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+      );
+    const page = recorded
+      ? null
+      : firstPageProblem(
+          authored,
+          new Set(gone.filter((id) => givenBefore?.has(id))),
+        );
     if (deadline || page)
       return Object.freeze({
         status: 'refused' as const,
@@ -518,6 +565,9 @@ export function applyCustomizationPatches(
   return Object.freeze({
     authored,
     permissionBindings: customPermissionBindings(authored),
+    ...(patches.length > 0 && {
+      settled: settledChange(patches.at(-1)!, settledMembers),
+    }),
     status: 'applied' as const,
   });
 }
@@ -535,6 +585,14 @@ function memberOf(
     memberIndex: position,
     memberTitle: changeMemberTitle(change.patches[position]!),
   };
+}
+
+/** Of the sources of lists on first pages, those an engine declares. */
+function givenSources(authored: Json): ReadonlySet<string> {
+  const shown = firstPageSources(authored);
+  if (shown.length === 0) return new Set();
+  const { sources } = engineCatalogue(authored);
+  return new Set(shown.filter((id) => sources.has(id)));
 }
 
 /** The evaluator binding every tenant-declared permission needs to compile. */

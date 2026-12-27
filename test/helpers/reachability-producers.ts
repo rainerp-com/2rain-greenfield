@@ -128,6 +128,7 @@ export const reachabilityProducers = [
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-happened.test.ts',
     'test/unit/csv-sheet.test.ts',
+    'test/unit/engine-one-list-away.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -212,6 +213,7 @@ export const reachabilityProducers = [
     'test/unit/whole-shops-amounts.test.ts',
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/engine-buttons-stored.test.ts',
+    'test/unit/engine-written.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-10.test.ts',
@@ -296,6 +298,7 @@ export const reachabilityProducers = [
     'test/unit/withheld-list-names.test.ts',
     'test/unit/xlsx-writer.test.ts',
     'test/unit/engine-sources.test.ts',
+    'test/unit/source-lists.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -380,6 +383,7 @@ export const reachabilityProducers = [
     'test/unit/work-log-web.test.ts',
     'test/unit/zone-data-guard.test.ts',
     'test/unit/step-buttons.test.ts',
+    'test/unit/view-conditions.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

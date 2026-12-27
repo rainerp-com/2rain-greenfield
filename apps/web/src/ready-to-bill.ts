@@ -19,7 +19,6 @@ import {
   moneyText,
   readDeclaredListState,
 } from './list-declaration.js';
-import type { ReadyLines } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import type { PressNotes } from './press-notes.js';
 import { withheldListNames } from './withheld-names.js';
 
@@ -232,12 +231,4 @@ export interface PressOutcome {
   readonly reason: string;
   /** What the press said, as this person may read it (`pressNotes`). */
   readonly notes?: PressNotes;
-}
-
-/** SMALL-GAPS-275: one button's part of the page: what is done and what of it
- * is still to bill. It only shows; each record is billed on its own page. */
-export interface ReadyPart {
-  readonly operationId: string;
-  readonly label: string;
-  readonly read: ReadyLines;
 }
