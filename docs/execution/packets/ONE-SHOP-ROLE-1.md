@@ -1,8 +1,8 @@
 # ONE-SHOP-ROLE-1 — A role may read the result of its own shop only
 
-Status: CODE FINAL (gates green in lane; waits for the code review)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18, with `packet/BATCH-278` 5201e4258 merged in (the review asked for it). Critical: permissions, company separation, money read; one migration (0356, provisional), reads only. "Shop" is only an example: the company names its own kind (shop, department, depot). Design read by `claude/review-ONE-SHOP-ROLE-1` (7094872ce, on 0ac578143): the approach stays, three points, all built. Code read at dbab1e0b0 (da09326f3): REVISE, one point, P1, cured below.
+Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18, with `packet/BATCH-278` 5201e4258 merged in (the review asked for it). Critical: permissions, company separation, money read; one migration (0356, provisional), reads only. "Shop" is only an example: the company names its own kind (shop, department, depot). Design read by `claude/review-ONE-SHOP-ROLE-1` (7094872ce, on 0ac578143): the approach stays, three points, all built. Code read at dbab1e0b0 (da09326f3): REVISE, one point, P1, cured below; ACCEPT at cd2cf04f3 (9247a7ff2), no code change since.
 
 ## P1, cured: a saved shop gets its manager, and another one after
 - **The fault:** a link was taken only when a record is made, and my tests wrote it past the product. With 278's "May be changed later" it was offered and refused by the first bill of the shop, because a manager is a contact and bills are made out to contacts.
@@ -57,6 +57,7 @@ Sandbox, Node 22.22.2, PostgreSQL 16; on the merged tree unless said.
 **Not verified:** full CI; `check:language-coverage` and `check:reachability` (they need a CI run); the fresh-tenant picture; "Result by..." and the tick clicked in a browser.
 
 ## Filed
+- A company whose kind is a list of jobs, with the job’s customer as its person, gets the lighter question for that link too. The approver reads that nothing billed goes by it.
 - Who named themselves while they still could, and then lost that right, keeps that shop until somebody changes it.
 - A cost of sales booked by hand is taken for goods. "Manager" can be changed for another link, not taken off.
 - A manager's contact merged into another: the shop names nobody in use until somebody chooses again.
