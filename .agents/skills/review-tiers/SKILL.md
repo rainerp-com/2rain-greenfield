@@ -11,8 +11,8 @@ description: The read of the trunk — when one is owed, what it reads, the one
 Before any other question: does this diff make a page, list, report, form or
 button by hand, let an engine know a page or a block, or wire one to the other
 outside the shared catalogues (`AGENTS.md`, RULE ZERO)? Then the answer is REVISE,
-however right the figures are, and also when the brief asked for it. A company's own
-code is no breach. This is checked before the join, not after the merge. The test sees
+however right the figures are, and also when the brief asked for it. Code
+in a company's sandbox is no breach; a private door for a module of ours is. This is checked before the join, not after the merge. The test sees
 headings, addresses and change kinds; a panel, a list, a button or a branch in an old
 page is yours to find.
 

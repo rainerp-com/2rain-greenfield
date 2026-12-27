@@ -9,7 +9,7 @@ Review 1 (REVISE at c462b8d96, origin/claude/review-BLOCKS-ONLY-1): cures 1 to 4
 The rule was in no file a builder reads: not in `AGENTS.md`, a skill or the plan. Briefs asked for finished pages in "the smallest version". So 18 optional pages, and 9 that come by themselves, were written by hand behind a block that only switches them on.
 
 ## What it does
-1. `AGENTS.md` begins with RULE ZERO and ranks it above the plan; `CLAUDE.md`, the plan and three skills point to it. It says that a company's own code is allowed, and what is not meant.
+1. `AGENTS.md` begins with RULE ZERO and ranks it above the plan; `CLAUDE.md`, the plan and three skills point to it. It says that code in a company's sandbox is allowed, that our ready-made modules use the same blocks, engines and sandbox as every company (owner, 27 December), and what is not meant.
 2. `test/architecture/general-blocks.test.ts` reads the web and api sources and compares both ways with its list: the words of every page heading, every address read, every change kind and every part of the monthly books. New is red; gone has to leave the list, so a swap is seen too. No package may hold page markup.
 3. `general-blocks.baseline.json` names the 30 addresses of hand-made pages with what replaces each. It joins the Critical set.
 4. Honest ways through: a refusal by `messageBody`; a new general component by a line that names its test on a made-up record type; a change kind by a line that says which block it is.

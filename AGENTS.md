@@ -29,8 +29,9 @@ nothing can be hard coded". Pre-made pages are fine, made from blocks.
    now", "the smallest version", "the brief asks for it", "others do it so".
 8. **The owner's example is never the scope.** A block works the same on every form,
    list and record, on those a company makes itself too, and can be used on all of
-   them from the start; a company's screens change only when it adds it. Slice by capability (lines,
-   linked records, files), never by document type: no "supplier bills first".
+   them from the start; a company's screens change only when it adds it. Slice by
+   capability (lines, linked records, files), never by document type: no "supplier
+   bills first".
 9. **Every record answers first**: which blocks make this, and can a company build
    the same without us? If not, it is not built. The proof is a test on a made-up
    record type that the code never names.
@@ -40,9 +41,17 @@ nothing can be hard coded". Pre-made pages are fine, made from blocks.
     A panel, a list, a button or a branch in an old page is yours to find.
 11. **Only the owner allows an exception**, in their own words, with the date.
 
-**A company's own code is allowed**: kept with that company, seen by it alone, changed
-by it, and run through the shared safe actions with the rights of the person. OUR code
-for one company, page or feature is not.
+**Code in the sandbox is always allowed where it is needed.** Owner: AI may write
+code for a customer, "for certain special queries or workflows"; "everything else is
+blocks and engines". It is kept with that company, seen by it alone, changed and taken
+off by it, runs in the sandbox, reads only what the person may read, and acts only
+through the shared safe actions. It never posts, pays or sends by itself.
+
+**We build with the same things.** Owner: pre-made screens, features and modules are
+fine, "but we too will use those same blocks, engines and AI code within sandbox". No
+private door for us: what our modules use, every company can use, and a company can
+open, change, copy and take off what we made. OUR code outside the sandbox for one
+company, page, feature or module is a breach.
 
 **Not meant**: signing in, Customize itself, the general "read it and say yes" step,
 refusals and error messages. They are the platform the blocks run on. Batches 277 to
