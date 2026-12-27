@@ -58,19 +58,19 @@
     },
     {
       "name": "receipt-binding-action-drifted",
-      "claim": "The compiler-visible receiving contracts must match the real evaluator's exact action, permission id and resource; a binding is not a grant.",
+      "claim": "The rights the compiler sees must match the evaluator's exact action, permission id and resource on the application as it ships; a binding is not a grant.",
       "file": "apps/web/release/current-policy-bindings.json",
       "original": "        \"action\": \"transition\",\n        \"permissionId\": \"northstar.app:permission.bookkeeping_account_put\",",
       "replacement": "        \"action\": \"read\",\n        \"permissionId\": \"northstar.app:permission.bookkeeping_account_put\",",
       "test": {
-        "files": ["test/compiler/g2-module-conformance.test.ts"],
-        "namePattern": "unbound-permission acknowledgement: the unchanged composed application"
+        "files": ["test/architecture/built-in-orders-exit.test.ts"],
+        "namePattern": "^BUILT-IN-OUT-1: every right the shipped application declares is bound by its exact action, id and resource$"
       },
       "kills": [
         {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census",
-          "expected": "COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE.*northstar.app:permission.bookkeeping_account_put"
+          "file": "test/architecture/built-in-orders-exit.test.ts",
+          "name": "BUILT-IN-OUT-1: every right the shipped application declares is bound by its exact action, id and resource",
+          "expected": "a binding differs from the right the application declares"
         }
       ]
     },

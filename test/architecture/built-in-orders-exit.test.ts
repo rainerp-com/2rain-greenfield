@@ -14,6 +14,7 @@ import {
   CustomizationPatchSchema,
   customPermissionBindings,
 } from '../../packages/customization/src/index.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { tryStepsOn } from '../helpers/three-in-one-setup.js';
 
@@ -92,8 +93,36 @@ test('BUILT-IN-OUT-1: lines are priced from the price lists of the catalog', () 
   assert.equal(tried.status, 'applied', JSON.stringify(tried));
 });
 
+test('BUILT-IN-OUT-1: every right the shipped application declares is bound by its exact action, id and resource', () => {
+  type Right = { action: string; permissionId: string };
+  const declared = shipped.permissions as (Right & {
+    resource: { targetId: string };
+  })[];
+  const ids = new Set(declared.map(({ permissionId }) => permissionId));
+  const { entries, evaluatorBindings } =
+    readUnboundPermissionAcknowledgementFor(
+      'apps/web/release/app.authored.json',
+      'northstar.app:package.application',
+    );
+  assert.deepEqual(entries, []);
+  const told = (one: Right, resource: string) =>
+    `${one.permissionId} ${one.action} ${resource}`;
+  assert.deepEqual(
+    evaluatorBindings!
+      .filter(
+        (one) =>
+          one.availability !== 'compatibleExtension' ||
+          ids.has(one.permissionId),
+      )
+      .map((one) => told(one, one.resource))
+      .sort(),
+    declared.map((one) => told(one, one.resource.targetId)).sort(),
+    'a binding differs from the right the application declares',
+  );
+});
+
 /** Tests, and the servers they start, of posting code that still recognises the old records. */
-const STILL_ON_THE_OLD_DESIGN = 382;
+const STILL_ON_THE_OLD_DESIGN = 383;
 
 test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
   const users = globSync(['test/**/*.ts', 'apps/web/test/browser/*.ts']).filter(

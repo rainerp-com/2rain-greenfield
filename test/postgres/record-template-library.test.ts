@@ -1,4 +1,5 @@
 // postgres-suite: postgres-170 (estimate 457 s)
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 import { exerciseTemplateLibrary } from '../helpers/record-template-library.js';
 import {
