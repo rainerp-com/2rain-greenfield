@@ -17535,8 +17535,9 @@ test('UI-POLISH-1 fix round 1: Today digest pages past 25 overdue orders to the 
   const real = f.gateways.queryGateway;
   const invoke = async (...asked: Parameters<typeof real.invoke>) => {
     const result = await real.invoke(...asked);
+    const { queryId } = asked[1] as { readonly queryId: string };
     return result.listCoverage &&
-      asked[1].queryId.endsWith(':query.expected_receipt_list')
+      queryId.endsWith(':query.expected_receipt_list')
       ? {
           ...result,
           listCoverage: {

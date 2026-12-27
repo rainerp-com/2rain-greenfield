@@ -119,14 +119,13 @@ export const COMPANY_CODE_PLACES = Object.freeze({
  * or a step hangs on it.
  */
 export const GIVES_WAY_PARTS: readonly string[] = ['looksUp'];
-export const givesWay = (program: {
-  readonly uses?: readonly unknown[] | undefined;
-}): boolean =>
-  !program.uses?.length &&
-  GIVES_WAY_PARTS.some(
-    (part) =>
-      (program as Readonly<Record<string, unknown>>)[part] !== undefined,
+export const givesWay = (program: object): boolean => {
+  const { uses, ...parts } = program as Readonly<Record<string, unknown>>;
+  return (
+    !(Array.isArray(uses) && uses.length > 0) &&
+    GIVES_WAY_PARTS.some((part) => parts[part] !== undefined)
   );
+};
 
 /** What a program may answer. Each kind has a check and limits of its own;
  * only `rows` is built, and the others are refused until their lane opens
