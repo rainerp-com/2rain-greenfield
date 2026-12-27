@@ -132,6 +132,7 @@ import {
   surfacesReadLinkedRecords,
 } from '../../canonical-model/src/linked-view-filter.js';
 import {
+  hasSource,
   SOURCE_LIST_SURFACE_READER,
   surfacesListSources,
   surfacesShowFigures,
@@ -3662,6 +3663,27 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
               })),
             }
           : {}),
+        // SMART-LIST-1: rows an engine gives, and views that compare values: the
+        // assistant asks for a Today figure of them exactly as the page does,
+        // and lists none of them.
+        ...(hasSource(list) ? { source: list.source.sourceId } : {}),
+        ...(hasSource(list) || list.views.some(hasCondition)
+          ? {
+              compared: list.views
+                .filter((view) => hasSource(list) || hasCondition(view))
+                .filter((view) => !isViewerBoundView(view))
+                .filter((view) => !readsLinkedRecords(view))
+                .map((view) => ({
+                  fieldFilters: view.filters.map((filter) => ({
+                    fieldId: filter.field,
+                    value: filter.value,
+                  })),
+                  label: view.label,
+                  viewId: view.viewId,
+                  ...(view.conditions ? { conditions: view.conditions } : {}),
+                })),
+            }
+          : {}),
         // A viewer-bound view is the signed-in person's own; the agent's
         // catalog compares literal filters only, so it is not offered there.
         views: list.views
@@ -3669,7 +3691,7 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
           // SMALL-GAPS-271: nor one that reads the records its rows link to.
           .filter((view) => !readsLinkedRecords(view))
           // SMART-LIST-1: nor one that compares values.
-          .filter((view) => !hasCondition(view))
+          .filter((view) => !hasCondition(view) && !hasSource(list))
           .map((view) => ({
             fieldFilters: view.filters.map((filter) => ({
               fieldId: filter.field,

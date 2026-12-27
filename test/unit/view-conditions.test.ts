@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { classifyLinkDependents } from '../../packages/canonical-model/src/link-set-dependents.js';
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
 import { calendarTabs } from '../../apps/web/src/calendar.js';
 import {
@@ -364,5 +365,23 @@ test('who may not see an amount is offered neither its column nor a view that go
   assert.deepEqual(
     hires.list.views.map(({ label }) => label),
     ['All', 'Late back', 'From a depot with a ramp'],
+  );
+});
+
+test('a link that a view goes by may still be changed later: the view reads it live', () => {
+  const link = String(
+    (saved.relations as Json[]).find(
+      ({ relationId }) =>
+        JSON.stringify(listIn(saved, HIRE).views).includes(
+          String(relationId),
+        ) && relationId,
+    )!.relationId,
+  );
+  const { references } = classifyLinkDependents(saved, link);
+  const ofViews = references.filter(({ path }) => path.includes('.conditions'));
+  assert.ok(ofViews.length > 1, JSON.stringify(references));
+  assert.deepEqual(
+    ofViews.filter((one) => one.class !== 'emit'),
+    [],
   );
 });

@@ -19,6 +19,7 @@ import {
   BILL_TWICE_IN,
 } from '../helpers/money-out-engine.js';
 import '../helpers/money-out-reader.js';
+import { assistantReads } from '../helpers/source-lists.js';
 import {
   hide,
   roleReadsRelease,
@@ -61,6 +62,12 @@ const changes = [
     sort: [{ column: BILL_LATE, direction: 'ascending' }],
     conditions: late,
   }),
+  {
+    kind: 'addMetricCard',
+    label: 'Late and dear bills',
+    surface: listOf(BILL),
+    view: viewId(BILL, 'Late and dear'),
+  },
 ];
 
 test('figures of an engine beside the records of a list', async (t) => {
@@ -135,6 +142,16 @@ test('figures of an engine beside the records of a list', async (t) => {
       );
       assert.equal(tab(body, 'Late and dear'), '2');
       assert.equal(tab(body, 'Late'), '3');
+      // The assistant's figure goes by the same values as the view.
+      const told = await assistantReads(
+        w.world.runtime,
+        w.ana.actor,
+        COMPANY,
+        `${NS}:query.${BILL}_list`,
+        { metric: `${NS}:metric.custom_late_and_dear_bills` },
+      );
+      assert.equal(told.isError, false, JSON.stringify(told.content));
+      assert.equal((told.content as { value: unknown }).value, 2);
       const { body: other } = await page('Late');
       assert.deepEqual(cells(other), [
         ['Pump', '1'],

@@ -67,7 +67,7 @@ button with rules for its lines or goods taken is worked out record by record, s
 A hidden amount gives neither figure nor view; a part without its right is left out; one sum for each currency; a share is not the
 whole; links need the right to send. Moved to the new code, none dropped: 10 of FIRST-PAGE-1, 2 of SERVICE-DUE-1, 1 of SMALL-GAPS-271.
 
-On the base already red, not of this packet: `learn-tour.test.ts` counts one button of the document editor too few.
+On the base already red, not of this packet: `learn-tour` (a button of the document editor), `customization-two-stage-draft` (its size), `link-start` (`declareClockStart`).
 
 ## Test it yourself
 Customize, “Save a list view”, “New list: …” (Due by a day, Due again, Links to send again, Ready to bill, Journals that repeat):

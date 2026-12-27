@@ -16,6 +16,7 @@ import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import { companyDays } from '../helpers/company-days.js';
 import { MONEY_OUT, OUT, OUT_LIMIT } from '../helpers/money-out-engine.js';
 import { moneyOutAsked } from '../helpers/money-out-reader.js';
+import { assistantReads } from '../helpers/source-lists.js';
 import {
   hide,
   roleReadsRelease,
@@ -79,6 +80,12 @@ const changes = [
     surface: LIST,
     view: view('Late'),
   },
+  {
+    kind: 'addMetricCard',
+    label: 'All that is open',
+    surface: LIST,
+    view: view('Everything'),
+  },
 ];
 
 test('a list over an engine only this test knows', async (t) => {
@@ -121,6 +128,16 @@ test('a list over an engine only this test knows', async (t) => {
       },
       actor,
     );
+  /** What the assistant answers a person who asks it for a figure or a view. */
+  const assistant = (ask: Record<string, string>, actor = w.ana.actor) =>
+    assistantReads(
+      w.world.runtime,
+      actor,
+      COMPANY,
+      `${NS}:query.${BILL}_list`,
+      ask,
+    );
+  const lateMoney = { metric: `${NS}:metric.custom_late_money` };
   /** The rows as they are read: each cell by the words above it. */
   const rows = (html: string) =>
     [...html.matchAll(/<tr data-compact-card[^>]*>([\s\S]*?)<\/tr>/gu)].map(
@@ -213,6 +230,19 @@ test('a list over an engine only this test knows', async (t) => {
     await t.test('the card on Today and the file hold the same', async () => {
       const day = await get({ surface: `${NS}:surface.inventory_today` });
       assert.match(words(day.body), /Late money 2\b/u);
+      // The assistant too: the rows of the list, never the bills beneath it.
+      const told = await assistant(lateMoney);
+      assert.equal(told.isError, false, JSON.stringify(told.content));
+      assert.equal((told.content as { value: unknown }).value, 2);
+      assert.doesNotMatch(JSON.stringify(told.content), /note/u);
+      const asked = await assistant({ view: view('Late') });
+      assert.equal(asked.isError, true);
+      assert.match(
+        JSON.stringify(asked.content),
+        /cannot be listed here.*name the list to open/u,
+      );
+      // The bills themselves are read as ever.
+      assert.equal((await assistant({ search: 'Mower' })).isError, false);
       const file = await page('Late', { export: 'csv' });
       assert.equal(
         file.body.replace(/^\uFEFF/u, ''),
@@ -315,7 +345,7 @@ test('a list over an engine only this test knows', async (t) => {
         for (const label of ['Late', 'Dear'])
           assert.ok(!body.includes(view(label)), `${label} was offered`);
         assert.doesNotMatch(body, /120\.00|80\.00|Left in all|>Left</u);
-        assert.match(words(body), /Left: not shown to you\./u);
+        assert.match(words(body), /Left, Currency: not shown to you\./u);
         const day = await get(
           { surface: `${NS}:surface.inventory_today` },
           ben,
@@ -392,6 +422,21 @@ test('a list over an engine only this test knows', async (t) => {
           /Something else can be on this list too, but it is not shown/u,
         );
         assert.doesNotMatch(body, /Mower|Pump|Repair bill/u);
+        assert.match(
+          JSON.stringify((await assistant(lateMoney, w.ben.actor)).content),
+          /goes by is not shown to this person/u,
+        );
+        assert.match(
+          JSON.stringify(
+            (
+              await assistant(
+                { metric: `${NS}:metric.custom_all_that_is_open` },
+                w.ben.actor,
+              )
+            ).content,
+          ),
+          /"value":1,.*Not everything is shown to this person/u,
+        );
         // The file says so as well, and still not what.
         const { body: file } = await page(
           'Everything',
@@ -410,6 +455,9 @@ test('a list over an engine only this test knows', async (t) => {
         });
         const none = await page('Everything', {}, COMPANY, w.ben.actor);
         assert.doesNotMatch(none.body, /Mower|Roller|data-list-total/u);
+        const told = await assistant(lateMoney, w.ben.actor);
+        assert.equal(told.isError, true);
+        assert.doesNotMatch(JSON.stringify(told.content), /value/u);
         const menu = await get(
           { surface: `${NS}:surface.inventory_today` },
           w.ben.actor,
