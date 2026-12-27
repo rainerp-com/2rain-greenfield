@@ -21,7 +21,7 @@
     },
     {
       "name": "once-live-choices-only-of-a-live-list",
-      "claim": "Choices of a release that was live are kept only in a list a live design has. The mutant keeps them for a field only the rolled back design had: another design takes its rule over with other choices.",
+      "claim": "Choices of a release that was live are kept only in a list a live design has. The mutant keeps them for a field only rolled back designs had: the field comes back with fewer choices over a rule, and records, that have more.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "      ([key]) => liveNames.has(lastSegment(key)),\n",
       "replacement": "      ([key]) => key !== '',\n",
@@ -31,8 +31,25 @@
       "kills": [
         {
           "file": "test/postgres/module-storage-after-roll-back.test.ts",
-          "name": "a new design that gives a rolled back field another shape is refused in words",
-          "expected": "a rolled back field with other options was not refused in words"
+          "name": "a list that lost two choices, then the field itself, stops nobody",
+          "expected": "a field came back over a rule with choices it does not have"
+        }
+      ]
+    },
+    {
+      "name": "returned-name-of-another-choice",
+      "claim": "A choice is never added under a name that shares its ID with a choice taken away before. The mutant asks nothing: a record kept as A- reads A+.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "      (one) => spoken(one) !== spoken(label) && slug(one) === slug(label),\n",
+      "replacement": "      (one) => spoken(one) !== spoken(one) && slug(one) === slug(label),\n",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "a field, a choice or a stage never comes back under another name",
+          "expected": "a choice kept as A- reads A\\+"
         }
       ]
     }

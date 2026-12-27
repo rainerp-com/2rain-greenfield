@@ -582,6 +582,7 @@ test('a list that lost two choices, then the field itself, stops nobody', async 
     assert.match(
       await change(harness, design([gate('Open', 'Shut')]), v0A),
       /^INERT_STORAGE_CONFLICT: a design that was live before .*another label/u,
+      'a field came back over a rule with choices it does not have',
     );
     // A choice nobody ever declared, in the same leftover rule: refused.
     const { check: rule, column } = gateCheck(list);
