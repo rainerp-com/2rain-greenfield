@@ -125,15 +125,13 @@ export const COMPANY_CODE_PLACES = Object.freeze({
  * or a step hangs on it.
  */
 export const GIVES_WAY_PARTS: readonly string[] = ['looksUp'];
-export const givesWay = (program: {
-  readonly uses?: readonly unknown[] | undefined;
-  readonly looksUp?: unknown;
-}): boolean =>
-  !program.uses?.length &&
-  GIVES_WAY_PARTS.some(
-    (part) =>
-      (program as Readonly<Record<string, unknown>>)[part] !== undefined,
+export const givesWay = (program: object): boolean => {
+  const { uses, ...parts } = program as Readonly<Record<string, unknown>>;
+  return (
+    !(Array.isArray(uses) && uses.length > 0) &&
+    GIVES_WAY_PARTS.some((part) => parts[part] !== undefined)
   );
+};
 
 /**
  * Promise 8 for a workflow (CODE-FLOW-1): what starts it and what it may read,
