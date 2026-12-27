@@ -33,6 +33,11 @@
           "file": "test/postgres/ledger-file.test.ts",
           "name": "without the right to the ledger reports: nothing",
           "expected": "the database gave the balances"
+        },
+        {
+          "file": "test/postgres/ledger-file.test.ts",
+          "name": "with only “own result”: nothing",
+          "expected": "the books were read with only"
         }
       ]
     },
@@ -50,6 +55,11 @@
           "file": "test/postgres/ledger-file.test.ts",
           "name": "without the right to the ledger reports: nothing",
           "expected": "the database gave the lines"
+        },
+        {
+          "file": "test/postgres/ledger-file.test.ts",
+          "name": "with only “own result”: nothing",
+          "expected": "the books were read with only"
         }
       ]
     },

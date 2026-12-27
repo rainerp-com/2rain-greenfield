@@ -460,7 +460,11 @@ test(
             ['unavailable', null],
           );
           const { accounts, lines } = await asked(rental);
-          assert.deepEqual([accounts, lines], [null, null]);
+          assert.deepEqual(
+            [accounts, lines],
+            [null, null],
+            'the books were read with only “own result”',
+          );
         });
         await r.test(
           'a document this person may not open has no name',

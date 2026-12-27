@@ -172,6 +172,7 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import { engineButtonSentences } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
@@ -2915,8 +2916,13 @@ export function renderReleaseDiff(input: {
       );
       if (prior?.revisionId === revision.revisionId) continue;
       lines.push(
-        `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}". It opens ${revision.target.operationId}.`,
+        `On ${String(after.label)}, ${revision.status === 'retired' ? 'retire' : prior ? 'change' : 'add'} the button "${revision.label.text}".${revision.target.kind === 'engineAction' ? '' : ` It opens ${revision.target.operationId}.`}`,
       );
+      if (revision.target.kind === 'engineAction') {
+        if (revision.status === 'active')
+          lines.push(...engineButtonSentences(to, revision));
+        continue;
+      }
       for (const input of revision.inputs)
         lines.push(
           `${input.binding}: ${input.source.kind === 'userEntry' ? 'entered by the person' : input.source.kind === 'constant' ? JSON.stringify(input.source.value) : input.source.fieldId}.`,

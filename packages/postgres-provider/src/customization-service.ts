@@ -107,6 +107,9 @@ import {
   renderedDiffDigest,
   storageElements,
   type customizationTargets,
+  engineButtonsProblem,
+  withEngineButtons,
+  withoutEngineButtons,
   readOffers,
   draftPatchFromRequest,
   AUTHORING_RULES,
@@ -3321,12 +3324,22 @@ export class PostgresCustomizationService {
     const permitted =
       options.length && roles.length
         ? await this.#popupGrants(context, active.releaseId, [
-            ...new Set(options.map((o) => o.target.operationId)),
+            ...new Set(
+              options.flatMap(({ target }) =>
+                target.kind === 'engineAction' ? [] : [target.operationId],
+              ),
+            ),
           ])
         : new Set();
     const available = {
       ...targets,
-      popupActions: options.filter((o) => permitted.has(o.target.operationId)),
+      // BUTTON-ACTS-1: a button of an engine's action gives nobody a right, and
+      // who designs may not hold it (Correct time is held by name only): the
+      // press asks for it.
+      popupActions: options.filter(
+        ({ target }) =>
+          target.kind === 'engineAction' || permitted.has(target.operationId),
+      ),
     };
     const base = definition as unknown as Record<string, unknown>;
     if (!roles.length)
@@ -3625,7 +3638,11 @@ export class PostgresCustomizationService {
     // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
     parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
     // NUMBER-OWN-1: a count is made below, never taken from a change.
-    parsed = { ...parsed, patch: withNotCounted(parsed.patch, new Map()) };
+    // BUTTON-ACTS-1: nor are the buttons an engine brings.
+    parsed = {
+      ...parsed,
+      patch: withoutEngineButtons(withNotCounted(parsed.patch, new Map())),
+    };
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (preview && !matchesStaffPreview(active, preview))
@@ -3793,10 +3810,19 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_NUMBERING_INVALID',
         message: inUse.problem,
       };
-    if (inUse.notCounted.size > 0) {
-      prepared = await prepareOnce(
-        withNotCounted(prepared.change, inUse.notCounted),
-      );
+    // BUTTON-ACTS-1: the buttons an engine brings are written into the change
+    // here and copied ever after, so that a later catalogue changes no design.
+    const written = withEngineButtons(
+      inUse.notCounted.size > 0
+        ? withNotCounted(prepared.change, inUse.notCounted)
+        : prepared.change,
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
+      prepared.normalized,
+    );
+    if (written !== prepared.change) {
+      prepared = await prepareOnce(written);
       if (prepared.status !== 'prepared') return prepared;
     }
     const { workflowReview, change, provisional, step, candidate, normalized } =
@@ -3880,6 +3906,20 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: share,
+      };
+    // BUTTON-ACTS-1: applying a stored button never fails for what it does, so
+    // that later changes and upgrades go on; a new one is refused here.
+    const buttonProblem = engineButtonsProblem(provisional, normalized);
+    if (buttonProblem)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_POPUP_CONFLICT',
+        message: buttonProblem,
+        ...memberWhere(
+          provisional,
+          (m) =>
+            engineButtonsProblem(m as CustomizationPatch, normalized) !== null,
+        ),
       };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
@@ -4289,6 +4329,7 @@ export class PostgresCustomizationService {
     if (
       change.kind === 'addPopupActionRevision' &&
       change.target.kind !== 'workflowStart' &&
+      change.target.kind !== 'engineAction' &&
       !(
         await this.#popupGrants(context, active.releaseId, [
           change.target.operationId,
@@ -4676,17 +4717,19 @@ export class PostgresCustomizationService {
         actor,
         record.resultingReleaseId,
       );
-      const pinned = pinCompiledPostings(
-        preparePatchForRecording(
-          parsed.patch,
-          parseNormalizedApplicationPackageJson(
-            parent.normalizedDefinitionBytes,
-          ),
-        ),
+      const [from, to] = [parent, candidate].map((release) =>
         parseNormalizedApplicationPackageJson(
-          candidate.normalizedDefinitionBytes,
+          release.normalizedDefinitionBytes,
         ),
+      ) as [
+        ReturnType<typeof parseNormalizedApplicationPackageJson>,
+        ReturnType<typeof parseNormalizedApplicationPackageJson>,
+      ];
+      const recorded = pinCompiledPostings(
+        preparePatchForRecording(parsed.patch, from),
+        to,
       );
+      const pinned = recorded && withEngineButtons(recorded, from, to);
       const [stored] = await this.#readPatches(actor, [record]);
       if (
         !pinned ||

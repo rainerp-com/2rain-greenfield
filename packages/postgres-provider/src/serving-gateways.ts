@@ -68,10 +68,16 @@ import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
-import { createLineCostMoveGateway } from './line-cost-move.js';
+import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
-import { createRecordNumberingGateway } from './give-numbers.js';
+import {
+  createStepButtonGateway,
+  formReceipts,
+  stepEngines,
+} from './step-engines.js';
+import { giveNumbersEngine } from './give-numbers-action.js';
+import { timeCorrectionEngine } from './time-correction-action.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -901,13 +907,6 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
-  // PARTS-BY-SECTION-1: a saved line goes to another record its parts are for.
-  const lineCostMoves = createLineCostMoveGateway({
-    pool: runtimePool,
-    operationGateway,
-    mediation: operationMediation,
-    queryGateway,
-  });
   // LINK-SET-LATER S3: a link of a saved record goes to another one.
   const linkChanges = createLinkChangeGateway({
     pool: runtimePool,
@@ -918,13 +917,26 @@ export function composeServingGateways(
     // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
     storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
-  // NUMBER-OWN-1: numbers for records from before their type was numbered.
-  const recordNumbers = createRecordNumberingGateway({
-    pool: runtimePool,
-    policy,
+  // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
+  // its own; the catalogue says what each is, this list only hands it over.
+  const receipts = formReceipts(runtimePool);
+  const acting = { operationGateway, mediation: operationMediation, receipts };
+  const engines = stepEngines([
+    lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    timeCorrectionEngine('correct', { ...acting, queryGateway }),
+    timeCorrectionEngine('remove', { ...acting, queryGateway }),
+    giveNumbersEngine({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    }),
+  ]);
+  const stepButtons = createStepButtonGateway({
+    receipts,
     operationGateway,
-    mediation: operationMediation,
-    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    queryGateway,
+    engines,
   });
   return {
     companyCivilDays,
@@ -940,9 +952,9 @@ export function composeServingGateways(
     fileImports,
     pressTold,
     recordMerges,
-    lineCostMoves,
     linkChanges,
-    recordNumbers,
+    engines,
+    stepButtons,
     operationGateway,
     queryGateway,
     recordApprovals,
