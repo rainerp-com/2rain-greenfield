@@ -357,7 +357,8 @@ test(
               await manyRows(pool, table, 60, { [number]: 'NULL' });
               let presses = 0;
               page.on('request', (request) => {
-                if (request.method() === 'POST') presses += 1;
+                if (/^stepButton=/u.test(request.postData() ?? ''))
+                  presses += 1;
               });
               await page.goto(
                 `${app.baseUrl}/?surface=${N}surface.${JOBS}_list`,

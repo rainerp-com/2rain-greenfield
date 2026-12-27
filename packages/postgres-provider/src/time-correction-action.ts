@@ -27,7 +27,12 @@ import {
   wallMinute,
   type TimeEntryRowView,
 } from '../../runtime/src/time-words.js';
-import type { StepEngine, StepRefused, StepThing } from './step-engines.js';
+import type {
+  FormReceipts,
+  StepEngine,
+  StepRefused,
+  StepThing,
+} from './step-engines.js';
 
 const NOT_HERE: StepRefused = { kind: 'refused', reason: 'notFound' };
 
@@ -37,11 +42,12 @@ export function timeCorrectionEngine(
     readonly operationGateway: Pick<SemanticOperationGateway, 'invoke'>;
     readonly mediation: SemanticOperationMediationAuthority;
     readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
+    readonly receipts: FormReceipts;
   },
 ): StepEngine {
   /** The entry and its record, as this person may read them. */
   const entryOf = async (view: RequestRuntimeView, thing: StepThing) => {
-    const query = timeEntriesQuery(view, thing.entityId);
+    const query = timeEntriesQuery(view, thing.entityId!);
     const metric = query?.readModel?.resultFields.entries;
     const scope = query?.legalEntityScope;
     if (!query || !metric || (scope && !thing.company)) return null;
@@ -79,14 +85,16 @@ export function timeCorrectionEngine(
     // The operation it rests on is the whole right: it is given by name, and
     // asked in the record's company.
     may: (view: RequestRuntimeView, thing: StepThing) =>
-      Promise.resolve(correctTimeOperation(view, thing.entityId) !== undefined),
+      Promise.resolve(
+        correctTimeOperation(view, thing.entityId!) !== undefined,
+      ),
     async read(
       view: RequestRuntimeView,
       thing: StepThing,
       values: Readonly<Record<string, string>>,
       { filled }: { readonly filled: boolean },
     ): ReturnType<StepEngine['read']> {
-      const operation = correctTimeOperation(view, thing.entityId);
+      const operation = correctTimeOperation(view, thing.entityId!);
       const found = operation ? await entryOf(view, thing) : null;
       if (!operation || !found) return NOT_HERE;
       const { row } = found;
@@ -124,7 +132,7 @@ export function timeCorrectionEngine(
               : [],
           problem: filled ? problem : null,
         };
-      const about = correctedRecordWords(view, thing.entityId, found.values);
+      const about = correctedRecordWords(view, thing.entityId!, found.values);
       const { was, now, notes } = correctionWords(row, form, about);
       return {
         kind: 'review',
@@ -204,7 +212,7 @@ export function timeCorrectionEngine(
                     : 'refused',
                 sentence: timeClockSentence(error.message, {
                   name: null,
-                  typeLabel: entityWords(thing.entityId),
+                  typeLabel: entityWords(thing.entityId!),
                 }),
               };
             throw error;
@@ -212,13 +220,23 @@ export function timeCorrectionEngine(
         },
       };
     },
-    did: async (view: RequestRuntimeView, thing: StepThing) => {
+    did: async (
+      view: RequestRuntimeView,
+      thing: StepThing,
+      requestKey: string,
+    ) => {
+      const { operationId } = correctTimeOperation(view, thing.entityId!)!;
+      if (!(await options.receipts(view, [operationId], requestKey)))
+        return null;
       const found = await entryOf(view, thing);
-      return found
-        ? [
-            `The time of ${found.row.personName} is ${timeSpanWords(found.row.startedAt, found.row.endedAt, found.row.zone, found.row.seconds)} now.`,
-          ]
-        : [];
+      return {
+        kind: 'done' as const,
+        says: found
+          ? [
+              `The time of ${found.row.personName} is ${timeSpanWords(found.row.startedAt, found.row.endedAt, found.row.zone, found.row.seconds)} now.`,
+            ]
+          : ['The entry counts nowhere any more.'],
+      };
     },
   });
 }

@@ -7,7 +7,7 @@ import {
   type LayoutDefinition,
 } from '../../../canonical-model/src/layout.js';
 import {
-  popupOptions,
+  stepOptions,
   type PopupRevision,
 } from '../../../canonical-model/src/popup-actions.js';
 import {
@@ -47,7 +47,7 @@ export function placeEngineButtons(
     if ((source?.sourceEntity as Json | undefined)?.targetId !== entityId)
       continue;
     for (const { action, label } of buttons) {
-      const option = popupOptions(definition, surface, offers).find(
+      const option = stepOptions(definition, surface, offers, false).find(
         ({ engine }) => engine?.kind === action,
       );
       if (!option || option.idle || option.existing.length) continue;
@@ -59,6 +59,8 @@ export function placeEngineButtons(
           schemaVersion: 'v6',
           surface: surfaceId,
           slot: option.slot,
+          ...(option.place &&
+            option.place !== 'record' && { place: option.place }),
           actionId: `${namespace!}:action.custom_${action.replace(/[A-Z]/gu, (c) => `_${c.toLowerCase()}`)}_${local!}`,
           revisionId: fixedUuid([surfaceId, action]),
           predecessor: null,

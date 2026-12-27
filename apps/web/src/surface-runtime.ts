@@ -41,8 +41,8 @@ import {
   roleHiddenFieldIds,
 } from '../../../packages/runtime/src/role-reads.js';
 import { ownStart } from './own-record-words.js';
-import { entityWords, timeClockSentence } from './time-clock.js';
-import { loadTimeEntries, namedClockOf } from './surface-composition.js';
+import { timeClockSentence } from './time-clock.js';
+import { namedClockOf } from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';

@@ -1,6 +1,7 @@
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
 import {
+  buttonPlace,
   compiledPopups,
   ENGINE_ACTION_SURFACE_READER,
   hasEngineButton,
@@ -84,7 +85,7 @@ export function popupBindingsProblem(
       if (r.target.kind === 'engineAction') {
         // Nothing is compiled from the entry it names: the button is idle where
         // that went, and the right is asked at every press.
-        if (task || (r.target.place === 'list') !== (s.surfaceRole === 'list'))
+        if (task || (buttonPlace(r) === 'list') !== (s.surfaceRole === 'list'))
           return 'The button of an engine action stands in no place of this page.';
         continue;
       }

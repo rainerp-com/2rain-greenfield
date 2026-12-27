@@ -525,6 +525,7 @@ const suiteDefinitions = [
       'test/unit/starter-install.test.ts',
       'test/unit/starting-values.test.ts',
       'test/unit/step-actions.test.ts',
+      'test/unit/step-buttons.test.ts',
       'test/unit/step-catalog.test.ts',
       'test/unit/step-deadline.test.ts',
       'test/unit/step-edges.test.ts',

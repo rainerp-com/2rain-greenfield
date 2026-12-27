@@ -17,8 +17,9 @@
  * button of its own. `button` says all a page, a list, the ticked rows and the
  * assistant need of it; the engine half is found by the entry's kind and
  * nothing else (`step-engines.ts` of the provider package). An entry that pays,
- * posts or sends says so in `onlyByYes`: a person's own yes starts it, and
- * never a step of another action, a company rule or an import.
+ * posts or sends says so in `onlyByYes`: it runs under a person's yes that
+ * showed its figures, be it the yes of its button, of a reviewed list of steps
+ * or of an import; never by a company rule, and never with nobody there.
  */
 import type { LinkedStepRefusal } from './linked-step.js';
 
@@ -111,7 +112,8 @@ export interface StepCatalogEntry {
   readonly button: StepButton | string;
   /** Why no other action, rule or import can run it as a step. */
   readonly notAStep?: string;
-  /** It pays, posts or sends: only a person's own yes starts it. */
+  /** It pays, posts or sends: only under a person's yes that showed its
+   * figures. Never proposed by a company rule, never unattended. */
   readonly onlyByYes?: 'pays' | 'posts' | 'sends';
 }
 
@@ -160,14 +162,27 @@ export interface StepAskLines {
   readonly asks: readonly StepAsk[];
 }
 
-/** One record type an entry is there for, and the operations it rests on:
- * their rights are asked again at every press, whoever put the button there. */
-export interface StepOffer {
-  readonly entityId: string;
+/** Where an entry is there: a record type, or a source whose rows are of none;
+ * and the operations it rests on. Their rights are asked again at every press,
+ * whoever put the button there. */
+export type StepOffer = {
   readonly operationIds: readonly string[];
-}
+} & (
+  | { readonly entityId: string; readonly sourceId?: undefined }
+  | { readonly sourceId: string; readonly entityId?: undefined }
+);
 
 type Row = Readonly<Record<string, unknown>>;
+/** A design as its one walk found it: whoever offers by the whole design looks
+ * things up here and walks nothing again. */
+export interface DesignIndex {
+  /** Live operations of a type with an effect (`createRecordEffect`, ...). */
+  readonly operationsOf: (entityId: string, effect: string) => readonly Row[];
+  readonly fieldsOf: (entityId: string) => readonly Row[];
+  /** Another part of the design by its name (`ownCompanyBills`); empty where
+   * there is none. */
+  readonly part: (name: string) => readonly Row[];
+}
 export interface StepButton {
   /** Raised when what a button was agreed to changes its meaning. */
   readonly version: number;
@@ -187,7 +202,19 @@ export interface StepButton {
       /** The operation that edits records of a type. */
       editOf: (entityId: string) => string | undefined,
     ) => StepOffer | null;
+    /** For an act on several types, on a source, or one that rests on a part of
+     * the design. */
+    readonly byDesign?: (index: DesignIndex) => readonly StepOffer[];
   };
+  /** The company whose rights are asked is the answer to this ask. Until it is
+   * answered, the button shows to who holds them in any company of theirs. */
+  readonly company?: { readonly ask: string };
+  /**
+   * The keys its writes leave receipts under: `form`, the key of the form as it
+   * is; `derived`, keys made from it, and then its engine says itself what a
+   * form did (`did`). A lost answer never does a thing twice.
+   */
+  readonly keys: 'form' | 'derived';
   /** What stands on the page before the yes. */
   readonly reads: readonly string[];
   /** Every refusal in words; an engine may say one of them more exactly. */
@@ -418,6 +445,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again: 'A second press finds the line there already and changes nothing.',
       undo: { entry: 'moveLine' },
       compared: 'underLocks',
+      keys: 'form',
     },
   }),
   correctTime: engine('correctTime', ['record', 'person', 'hours'], {
@@ -455,6 +483,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         'A second press finds the entry changed already and changes nothing.',
       undo: { entry: 'correctTime' },
       compared: TIME_COMPARED,
+      keys: 'form',
     },
   }),
   removeTime: engine('removeTime', ['record', 'person', 'hours'], {
@@ -479,6 +508,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again: 'A second press finds the entry removed and changes nothing.',
       undo: 'Add the time again. The removed entry stays readable.',
       compared: TIME_COMPARED,
+      keys: 'form',
     },
   }),
   giveNumbers: engine('giveNumbers', ['record', 'value'], {
@@ -519,6 +549,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           'The release and the button are compared. How many wait and the first number are only told: other people’s new records move them, and each record gets the number that is next when its turn comes.',
       },
       inParts: true,
+      keys: 'derived',
     },
   }),
 };
@@ -616,8 +647,8 @@ export interface OfferedStep {
   readonly offer: StepOffer;
 }
 /**
- * Which entries each record type of a design has, in the order of the
- * catalogue: one walk of the design for all entries and all types. Asked afresh
+ * Which entries each record type (or source) of a design has, in the order of
+ * the catalogue: one walk of the design for all entries and all types. Asked afresh
  * for each design, because a change goes on changing it.
  */
 export function buttonOffers(
@@ -630,39 +661,58 @@ export function buttonOffers(
   const entries = Object.keys(STEP_CATALOG).flatMap(
     (kind) => buttonEntry(kind) ?? [],
   );
-  const edits = new Map<string, string>();
+  const operations = new Map<string, Row[]>();
   const found = new Map<StepKind, Map<string, StepOffer>>(
     entries.map(({ kind }) => [kind, new Map()]),
   );
   const keep = (kind: StepKind, offer: StepOffer | null) => {
     const of = found.get(kind)!;
-    if (offer && !of.has(offer.entityId)) of.set(offer.entityId, offer);
+    const on = offer && (offer.entityId ?? offer.sourceId);
+    if (offer && on && !of.has(on)) of.set(on, offer);
+  };
+  const add = (into: Map<string, Row[]>, key: string, row: Row) => {
+    const there = into.get(key);
+    if (there) there.push(row);
+    else into.set(key, [row]);
   };
   for (const operation of rows('operations')) {
     if (operation.lifecycle === 'retired') continue;
     const effect = operation.effect as Row | undefined;
-    if (effect?.kind === 'updateRecordEffect') {
-      const of = String((effect.entity as Row | undefined)?.targetId);
-      if (!edits.has(of)) edits.set(of, String(operation.operationId));
-    }
+    const of = (effect?.entity as Row | undefined)?.targetId;
+    if (of) add(operations, `${String(effect!.kind)} ${String(of)}`, operation);
     for (const { kind, button } of entries)
       if (button.offered.byOperation)
         keep(kind, button.offered.byOperation(operation));
   }
+  const operationsOf = (entityId: string, effect: string) =>
+    operations.get(`${effect} ${entityId}`) ?? [];
+  const editOf = (entityId: string) => {
+    const [edit] = operationsOf(entityId, 'updateRecordEffect');
+    return edit && String(edit.operationId);
+  };
+  const byDesign = entries.filter(({ button }) => button.offered.byDesign);
   const byField = entries.filter(({ button }) => button.offered.byField);
-  if (byField.length)
-    for (const field of rows('fields'))
+  const fields = new Map<string, Row[]>();
+  if (byField.length || byDesign.length)
+    for (const field of rows('fields')) {
+      if (byDesign.length && field.lifecycle !== 'retired')
+        add(fields, String((field.entity as Row | undefined)?.targetId), field);
       for (const { kind, button } of byField)
-        keep(
-          kind,
-          button.offered.byField!(field, (id) => edits.get(id)),
-        );
+        keep(kind, button.offered.byField!(field, editOf));
+    }
+  const index: DesignIndex = {
+    operationsOf,
+    fieldsOf: (entityId) => fields.get(entityId) ?? [],
+    part: rows,
+  };
+  for (const { kind, button } of byDesign)
+    for (const offer of button.offered.byDesign!(index)) keep(kind, offer);
   const offers = new Map<string, OfferedStep[]>();
   for (const entry of entries)
-    for (const offer of found.get(entry.kind)!.values()) {
-      const of = offers.get(offer.entityId) ?? [];
+    for (const [on, offer] of found.get(entry.kind)!) {
+      const of = offers.get(on) ?? [];
       of.push({ entry, offer });
-      offers.set(offer.entityId, of);
+      offers.set(on, of);
     }
   return offers;
 }

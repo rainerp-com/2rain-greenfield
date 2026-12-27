@@ -19,18 +19,15 @@ import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-ti
 import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import { agreedPriceStop, billStopSentences } from './bill-stage-words.js';
 import {
-  approvableAgain,
   overStagesOf,
   stageMovesOf,
 } from '../../../packages/canonical-model/src/clock-stages.js';
 import {
   billsHoursOf,
   clockOperations,
-  dayStartOf,
   NAMED_WORK_CHARGE,
 } from '../../../packages/canonical-model/src/clock-starts.js';
 import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
-import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctedRecordWords,
   correctionNotes,
@@ -371,10 +368,7 @@ import {
   type TimeClockPageGateway,
   type TimeEntryRowView,
 } from './time-clock.js';
-import {
-  TIME_CLOCK_NAME_TOKEN,
-  TIME_ENTRIES_READ_BINDING,
-} from '../../../packages/canonical-model/src/time-clock.js';
+import { TIME_CLOCK_NAME_TOKEN } from '../../../packages/canonical-model/src/time-clock.js';
 import {
   cardHeaderText,
   emptyStateSentence,

@@ -84,6 +84,7 @@ export function popupCommand(options: readonly PopupOption[], input: unknown) {
     status: 'active',
     surface: o.surface,
     slot: o.slot,
+    ...(o.place && o.place !== 'record' && { place: o.place }),
     label: { schemaVersion, text: c.label },
     ...(o.engine && (own(c.title) ?? own(c.yes))
       ? {

@@ -6,6 +6,7 @@
 import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import {
+  buttonPlace,
   flatAsks,
   stepAskId,
 } from '../../canonical-model/src/popup-actions.js';
@@ -69,7 +70,7 @@ export function engineButtonSentences(
         ? 'It is put right by the same button.'
         : `It is undone by “${buttonEntry(button.undo.entry)?.button.label ?? button.undo.entry}”.`;
   return [
-    `${button.does} ${PLACES[target.place] ?? ''}`.trim(),
+    `${button.does} ${PLACES[buttonPlace(revision)] ?? ''}`.trim(),
     ...(words?.title ? [`Its page is headed “${words.title.text}”.`] : []),
     ...(words?.yes ? [`The yes reads “${words.yes.text}”.`] : []),
     asks.length

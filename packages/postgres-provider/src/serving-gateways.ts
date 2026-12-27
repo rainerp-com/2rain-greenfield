@@ -71,7 +71,11 @@ import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { createRecordMergeGateway } from './record-merge.js';
-import { createStepButtonGateway, stepEngines } from './step-engines.js';
+import {
+  createStepButtonGateway,
+  formReceipts,
+  stepEngines,
+} from './step-engines.js';
 import { giveNumbersEngine } from './give-numbers.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
 import { workLogReadModel } from './work-log.js';
@@ -913,7 +917,8 @@ export function composeServingGateways(
   });
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
-  const acting = { operationGateway, mediation: operationMediation };
+  const receipts = formReceipts(runtimePool);
+  const acting = { operationGateway, mediation: operationMediation, receipts };
   const engines = stepEngines([
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
@@ -926,7 +931,7 @@ export function composeServingGateways(
     }),
   ]);
   const stepButtons = createStepButtonGateway({
-    pool: runtimePool,
+    receipts,
     operationGateway,
     queryGateway,
     engines,
