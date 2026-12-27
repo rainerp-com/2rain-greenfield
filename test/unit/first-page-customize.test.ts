@@ -118,16 +118,9 @@ test('a list its first view narrows is offered by its views alone', () => {
     offered.includes(`Number of records: ${list}`),
     offered.includes(`List: ${list}`),
   ];
-  // Counter sales reads every sales order, and is one only through its view.
-  for (const list of ['Counter sales', 'Expected receipts', 'Buying worklist'])
-    assert.deepEqual(plain(list), [false, false], list);
-  for (const view of [
-    'Counter sales, All',
-    'Expected receipts, To receive',
-    'Buying worklist, To buy',
-    'Sales orders',
-    'Jobs',
-  ])
+  // The worklist reads every item, and is one only through its view.
+  assert.deepEqual(plain('Buying worklist'), [false, false]);
+  for (const view of ['Buying worklist, To buy', 'Items', 'Jobs'])
     assert.deepEqual(plain(view), [true, true], view);
 });
 

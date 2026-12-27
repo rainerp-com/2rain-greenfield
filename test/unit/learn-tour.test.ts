@@ -626,5 +626,7 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
       ),
       "Admin's guide offers " + name,
     );
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [57, 179]);
+  // BUILT-IN-OUT-1: the tasks of the built-in orders, slips, invoices and
+  // bills went with them (57, 179 before).
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [29, 93]);
 });

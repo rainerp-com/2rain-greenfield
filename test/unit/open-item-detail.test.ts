@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import { compileDocumentTemplates } from '../../packages/compiler/src/document-templates.js';
 import { customerStatementTemplate } from '../helpers/customer-statement-fixture.js';
 import { openItemAccountsHtml } from '../../apps/web/src/component-registry.js';

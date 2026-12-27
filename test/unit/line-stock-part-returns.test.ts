@@ -288,7 +288,12 @@ test('RETURN-PART-2: "Add to" offers it on a type in use, rebuilds it, and says 
 });
 
 test('RETURN-PART-2: the form and the assistant draft the same choice, one addition at a time', () => {
-  const [fresh] = lineStockTargets(authored([hostChange()]));
+  // The company's own purchases take stock too; this is about the repairs.
+  const repairs = (of: Authored) =>
+    lineStockTargets(of).filter(
+      ({ recordType }) => recordType === `${NS}:entity.custom_repair_order`,
+    );
+  const [fresh] = repairs(authored([hostChange()]));
   const choice = {
     kind: 'declareLineStock',
     lineTable: fresh!.lines,
@@ -302,7 +307,7 @@ test('RETURN-PART-2: the form and the assistant draft the same choice, one addit
     true,
   );
   const live = authored([hostChange(), lineStockMember(PARTS)]);
-  const targets = lineStockTargets(live);
+  const targets = repairs(live);
   assert.deepEqual(
     targets.map((t) => t.adds),
     ['partReturns'],

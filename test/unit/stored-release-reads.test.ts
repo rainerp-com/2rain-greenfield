@@ -17,6 +17,7 @@
  * `recorded-approver.json` holds, the same way, seven recorded changes that
  * every save, review, approval and platform upgrade compiles again.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';

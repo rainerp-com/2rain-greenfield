@@ -3,6 +3,7 @@
  * Tasks Customize writes, the bookings read it mints, and the generic Task
  * pieces (T1 interval, T3 booking values, T6 refusal sentences).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
