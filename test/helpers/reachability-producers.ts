@@ -280,6 +280,7 @@ export const reachabilityProducers = [
     'test/unit/linked-step-witness.test.ts',
     'test/unit/approved-amount.test.ts',
     'test/unit/file-import-plan.test.ts',
+    'test/unit/file-import-design.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -415,7 +416,6 @@ export const reachabilityProducers = [
     'test/unit/stock-hold-binding.test.ts',
     'test/unit/approval-read-state.test.ts',
     'test/unit/bill-differences.test.ts',
-    'test/unit/budget-paste.test.ts',
     'test/unit/cca-pool.test.ts',
     'test/unit/company-budget.test.ts',
     'test/unit/customize-screen.test.ts',
@@ -537,6 +537,7 @@ export const reachabilityProducers = [
     'test/unit/ledger-groups.test.ts',
     'test/unit/bill-line-words.test.ts',
     'test/unit/bill-rules-draft.test.ts',
+    'test/unit/pasted-rows.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
