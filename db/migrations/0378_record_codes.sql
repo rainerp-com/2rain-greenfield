@@ -85,8 +85,7 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
     SELECT string_agg(substr('0123456789ABCDEFGHJKMNPQRSTVWXYZ',(get_byte(b.v,i)&31)+1,1),'' ORDER BY i) INTO k
       FROM (SELECT uuid_send(gen_random_uuid()) AS v OFFSET 0) b, unnest(ARRAY[0,1,2,3,4,5,9,10,11,12]) i;
     PERFORM pg_advisory_xact_lock(hashtextextended('record_code:'||tn::text||en::text||k,0));
-    EXIT WHEN NOT EXISTS (SELECT FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,k));
-  END LOOP;
+    EXIT WHEN NOT EXISTS (SELECT FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,k)); END LOOP;
   INSERT INTO platform.record_codes(tenant_id,environment_id,code_id,code_key,code_text,made,entity_id,record_id,tracking_number,company_id,added_by)
     VALUES(tn,en,gen_random_uuid(),k,k,true,entity,record,tracking,company,nullif(current_setting('north_star.principal_id',true),'')::uuid);
   RETURN k; END $$;
