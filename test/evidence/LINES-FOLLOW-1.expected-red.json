@@ -55,6 +55,48 @@
       ]
     },
     {
+      "name": "lf-no-stage-always-holds",
+      "claim": "Where no stage tells that a record holds, a changed line settles its hold as everywhere: nothing stays held for what the line no longer asks.",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "original": "  host.linesFollow?.held === true ||\n  host.orderedOn !== undefined ||\n",
+      "replacement": "  host.orderedOn !== undefined ||\n",
+      "test": {
+        "files": ["test/postgres/lines-follow-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_jobs: lowered, removed and raised, the hold follows",
+          "expected": "a lowered line keeps what it no longer needs"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_counter_sales: lowered, removed and raised, the hold follows",
+          "expected": "a lowered line keeps what it no longer needs"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_jobs: another item on the line is held, and the first is free",
+          "expected": "the hold stays with the item the line no longer names"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_counter_sales: another item on the line is held, and the first is free",
+          "expected": "the hold stays with the item the line no longer names"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_jobs: 5 out, lowered to 3 with 2 put back: they are free",
+          "expected": "what came back stays held for a line that needs nothing"
+        },
+        {
+          "file": "test/postgres/lines-follow-ways.test.ts",
+          "name": "custom_counter_sales: 5 out, lowered to 3 with 2 put back: they are free",
+          "expected": "what came back stays held for a line that needs nothing"
+        }
+      ]
+    },
+    {
       "name": "lf-own-line-first",
       "claim": "What a line gives up is held for its own record's lines before an older record that waits.",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",

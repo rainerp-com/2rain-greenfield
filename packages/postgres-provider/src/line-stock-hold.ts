@@ -1140,9 +1140,11 @@ async function savedRecordIdentities(
 ): Promise<ScopedStockIdentityV1[]> {
   const holding = holdingBindings(catalog).filter(
     ({ binding: { host } }) =>
-      host.entity === write.entityId && host.hold.holdingStates?.length,
+      host.entity === write.entityId &&
+      (host.hold.holdingStates?.length || host.linesFollow?.held),
   );
-  if (!holding.length || !holdColumns(target)) return [];
+  const cols = holdColumns(target);
+  if (!holding.length || !cols) return [];
   const storage = new LineStockStorage(target);
   const found: ScopedStockIdentityV1[] = [];
   for (const { binding } of holding) {
@@ -1154,14 +1156,26 @@ async function savedRecordIdentities(
     );
     for (const { company } of rows)
       if (
-        await lineStockRecordHolds(
-          client,
-          target,
-          catalog,
-          binding,
-          company,
-          write.recordId,
-        )
+        // LINES-FOLLOW-1: by the question every save asks, where holds follow.
+        await (binding.host.linesFollow?.held
+          ? holdsByMove(
+              client,
+              target,
+              catalog,
+              binding,
+              cols,
+              scope,
+              company,
+              write.recordId,
+            )
+          : lineStockRecordHolds(
+              client,
+              target,
+              catalog,
+              binding,
+              company,
+              write.recordId,
+            ))
       )
         found.push(
           ...identitiesOf(
@@ -2417,9 +2431,12 @@ async function letGoByPerson(
   );
 }
 
-/** Whether a line's own save can make or change a hold. */
+/** Whether a line's own save can make or change a hold. LINES-FOLLOW-1: also
+ * where no stage always holds and the record's own hold says that it does. */
 const followsItsLine = ({ host }: LineStockBinding): boolean =>
-  host.orderedOn !== undefined || (host.hold?.holdingStates?.length ?? 0) > 0;
+  host.linesFollow?.held === true ||
+  host.orderedOn !== undefined ||
+  (host.hold?.holdingStates?.length ?? 0) > 0;
 
 /** Whether a change of this record can leave a line holding too much, or too
  * little (TAKEN-LINE-1). */
