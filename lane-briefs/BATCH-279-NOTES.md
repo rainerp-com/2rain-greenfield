@@ -38,3 +38,10 @@ LINES-FOLLOW-1 ACCEPT and BUILT at 93ce2c361: JOIN IT NOW (review origin/claude/
 
 STAGE-BILLS-1 (REVISE at bf8a085d1, six points, 6f3ab1aa9; join it LAST, when it says accepted here), MONEY, all join notes in its file: LINES-MOVE-1: `still` asks `standingOf`, the receiving record passes `requireOneTotal`, both records pass the credit limit; LINES-FOLLOW-1: lowering, putting back and choosing are refused on a covered or billed line; RENT-STOPS-1: the freight waits for the real return, not the stopped rent; the undo of a list that holds a collection; CLOCKS-1: the time key stands after the total's; 278: a link set later may be the one a line waits for; the two staff functions from the last text on the tip.
 - RENT-STOPS-1 is BUILT at 91f158e2e since you joined it: merge it once more (its record and one type in billing-quote.ts, nothing else).
+
+STAGE-BILLS-1 ACCEPT cd35628c0 (review ff2cfffd8): JOIN IT NOW, the last of the seven; its lane writes two small cures (J1 undo asks by the bill lines the press made; J2 the withheld part) on its own branch meanwhile: merge them behind it. MONEY, read the review's join section first, both sides change these:
+- `press-steps.ts`: your `whatStays` would refuse EVERY undo of this piece, because "Bill costs" leaves a receipt and has no `acts`: pass over only the steps that `draftsOf` takes back. `keysOfTakeBack` also names the draft lines and their bills.
+- `unbilled-lines-read.ts`: 279's `lines()` drops `waits` when a line has no item yet. `credit-limit-kept.ts`: keep both `marked` and `moved`. `docgen-bill.ts` and the gateway: keep both `nothingLeft` and `onDraft`. `step-locks.ts`, `record-follows-host.ts`: 279's order, keys sorted with `billKeyOrder`.
+- Migration 0348 becomes 0362, both staff functions from 0361's text plus `kind=rules`. Operation reader 267, surface reader 259, shards behind your highest.
+- Nine joined tests are owed, listed in the review; none may be left out.
+After it: the last push `merge(BATCH-279): all pieces joined`, then the quick checks. BATCH-280 and BATCH-281 wait for this tip.
