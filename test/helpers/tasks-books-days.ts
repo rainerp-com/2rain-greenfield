@@ -835,12 +835,13 @@ export async function books(t: TestContext, w: TasksWorld): Promise<Shop> {
         assert.equal(list.status, 200);
         assert.match(list.text, /Import from a file/u);
         assert.equal(await w.takesFiles(), true);
-        // Row 7 has no name; row 11 has the number of row 3.
+        // Row 7 has no name; row 11 has the number of row 3 and another name (two
+        // rows that are the same in every cell are asked about, file-import.test).
         const rows = [
           ...CUSTOMERS.slice(0, 6).map((name, at) => [at + 1, name]),
           [12, ''],
           ...CUSTOMERS.slice(6, 9).map((name, at) => [at + 7, name]),
-          [3, 'Casey Lund'],
+          [3, 'Casey Lund Rentals'],
           [10, CUSTOMERS[9]],
         ];
         const file = {

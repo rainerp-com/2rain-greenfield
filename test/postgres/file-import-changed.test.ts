@@ -230,7 +230,7 @@ test('BATCH-281: a record whose link was changed later stays when its import goe
       assert.match(words, /Taken back: 1 record archived/u, words);
       assert.match(
         words,
-        /Pump 1 \(P-1\) It was changed after the import\./u,
+        /P-1 It was changed after the import\./u,
         words,
       );
       assert.deepEqual(
