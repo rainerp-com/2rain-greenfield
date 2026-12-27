@@ -30,6 +30,7 @@
   "declareBuyingOrders",
   "declareChangeHistory",
   "declareClockStages",
+  "declareClockStart",
   "declareCostPlan",
   "declareCustomerLink",
   "declareDayClock",
