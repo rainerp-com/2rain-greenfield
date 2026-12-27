@@ -14,6 +14,12 @@ order to shipment. It is chartered once, worked by one writer lane
 continuously, checkpointed per slice, merged once on CI green. The trunk is read
 afterwards (`review-tiers`).
 
+## RULE ZERO comes before the charter
+
+A charter names the general blocks its result is made of. A block is missing: the
+charter is for that block, and the page follows from it. "Build a page" is not a
+charter (`AGENTS.md`, RULE ZERO).
+
 ## The charter (the orchestrator writes it, ≤ 60 lines)
 
 1. Outcome in the user's words, and the slices in order (each user-observable).

@@ -1,8 +1,8 @@
 # BATCH-281 — the cures of the forty tasks, joined on top of batch 280
 
-Status: BUILDING (thirteen pieces and the four task lists joined; checks are running)
+Status: BUILDING (all pieces joined; checks are running)
 CI tier: pending full
-Branch `packet/BATCH-281` from `packet/BATCH-279`, then `packet/BATCH-280` up to `0d200c9aad` and `packet/BATCH-278` `dc5c545d2`. Integrator lane: no new feature. Critical: money, stock, permissions, access from outside.
+Branch `packet/BATCH-281` from `packet/BATCH-279`, then `packet/BATCH-280` up to `192383918a` (it holds 277, 278 and 279). Integrator lane: no new feature. Critical: money, stock, permissions, access from outside.
 
 ## Pieces
 | Piece | Joined, accepted at | Migration, reader | For the owner |
@@ -20,6 +20,9 @@ Branch `packet/BATCH-281` from `packet/BATCH-279`, then `packet/BATCH-280` up to
 | NUMBERS-MANY-1 | `7d305a50d`, `39f860b5e` | 0376 | Several units with their own numbers come into stock in one press. A person sees the numbers before the yes. |
 | ROLE-LINE-1 | `05b574155`, `96ed1e1c0` | none | A role that sees items may save lines whose rule reads the item. Without that right the rule tells nothing. |
 | IMPORT-FILE-1 | `cd0b338d4`, `d98981456` | 0377, operation 271 | A list takes a file of records; wrong rows come back as a file. An import can be taken back, but for what was used since. |
+| ROLE-SHARED-1 | `a55b89103`, `815bfd2cf` | 0378, operation 272 | A company can tick that a role books the month's due costs and prepares the bank, in its own company. Closing and completing stay with the owner. |
+| ROLE-SEND-1 | `97d1a7b59`, `d44ad9326` | 0379, operation 273 | A company can tick that a role sends customers the papers it can open, after a yes each time. Taken off, its open links and waiting emails stop. |
+| BLOCKS-ONLY-1 | `6d0761e60`, `6fee01518` | none | Every new screen is made of general blocks; a test refuses a new hand-made page. Its list needed no new line on this tree. |
 | TASKS-REPAIR, -RENTAL, -BOOKS, -MAKING | `ede00f94a`, `f0aaaeacd`, `5fbbc2aa6`, `b536396df` | tests only | Forty tasks of three small companies, done as a person does them. |
 
 **The forty tasks.** Turned right: repair 15, 17; rental 5, 6, 18, 28, 31 (words), 37; books 4, 8 (rent on its account), 30, 38, 40; making 12, 16, 33, 34. @@TASKS@@ Making 35 stays: it is the owner's question C.
@@ -28,7 +31,8 @@ Branch `packet/BATCH-281` from `packet/BATCH-279`, then `packet/BATCH-280` up to
 1. **The bill posting** has one text: 0375 states every function; `open_item_post_counter_plan` stays ASSET-LINES-1's wrapper (0374) and reads only the lines of its leg's own account; the old body is `open_item_post_marked_plan`. `batch-281-machines-by-account`: 14,400.00 on 1500, 14,400.00 on 1510, 120.00 on 6050, payable 28,920.00, the void 0.00.
 2. **`contact_task`** (0371) is READ-LINK-90-1's text with the answer "over". On a link without answers the page says it at once (`contact-http.ts`), for one day and for 90. `cancelled-asks-link`.
 3. **`document_publish_stage`** (0370) starts from 0364: `document_link_off` and `document_paper_fields`, `document_paper_allowed` stand in it. `file-off`, `role-papers` green.
-4. **`staff_part_waits`** (0375), **`staff_member_closed_part`** (0372): compared line by line with every earlier text, no row lost.
+4. **`staff_part_waits`** (0379), **`staff_choice_grants`** (0379), **`staff_member_closed_part`** (0372): compared line by line with every earlier text, no row lost. One table in the worker says which tick waits for which yes (`ROLE_TICK_PARTS`).
+   **`contact_version_allowed`, `contact_staff_terms`, `contact_outstanding_grants`, `contact_publications`** (0379): ROLE-SEND-1's `contact_sent_as_before` and `paper_opening_stands`, with `contact_paper_ended` (278) and `contact_frozen_source` (280) in them: a paper sent by the tick for 90 days is asked as every such link is.
 5. **STEP-REQUIRED-1 with 279:** the check uses `actsOnTarget`, so a required and an optional link both go live; it also compares which move and yes the review names (`linked-step-witness`, unit).
 6. **APPROVED-AMOUNT-1 with 278 and 279:** a link changed later leaves an approved 980.00 and the page says "Stays as it was"; after Reopen it fills 1,050.00. A stage makes no bill from an amount changed since. `batch-281-approved-doors`.
 7. **FEE-AT-28-1 with 279:** the charge stops on day 18: 1,230.00 once, or 930.00 at the return; the next run bills nothing. `batch-281-fee-and-stop`.
@@ -37,18 +41,19 @@ Branch `packet/BATCH-281` from `packet/BATCH-279`, then `packet/BATCH-280` up to
 10. **NUMBERS-MANY-1:** only its own lines (`batch-281-numbers-own-lines`). A role with a hidden field read no word about it; cured in `document-editor.ts` and clicked in `numbers-many-clicks`.
 11. **ROLE-LINE-1 with 278:** `rulesRead` is gone, only `ASK_RULE_READS` asks. `batch-281-rule-of-later-link`.
 12. **IMPORT-FILE-1:** a record whose link was changed later stays when the import goes back (`file-import-changed`). A type whose bill a stage makes, or whose lines say an account, is not offered.
-13. **CLOSED-WORDS-1:** sentences for the new codes of 278 to 280.
+13. **CLOSED-WORDS-1:** sentences for the new codes of 278 to 280 and of ROLE-SHARED-1. The page of the role's own company opens by its tick (`role-shared-month`); no menu entry leads there, because the list of companies stays closed.
+14. **ROLE-SHARED-1:** both rows of its closed tick stand in 0379, `addParties` is offered nowhere. No new table names a contact as a company's use, so `party_of_one_company` keeps its list.
 
 ## Stated more than once: function, last migration
-0370: `list_document_versions`, `transition_guard_evidence`, `move_approval_attachments`, `contact_upload_publish`, `document_publish_stage`. 0371: `contact_task`, `contact_signature_context`. 0372: `staff_member_closed_part`. 0374: `open_item_post_counter_plan`. 0375: `staff_part_waits`, `open_item_post`, `open_item_post_saved_facts`, `_account_plan`, `_scheduled_plan`, `_base_plan`, `open_item_credited_roles`, `open_item_cash_choices`, `ledger_recognition_lines`, `_account`, `_rest`. 0376: `stock_books_reconcile`, `stock_book_document`, `stock_finish_lines`, `_undo_plan`, `_review`, `_book`, `_unbook`, `inventory_gathered_movements`.
+0370: `list_document_versions`, `transition_guard_evidence`, `move_approval_attachments`, `contact_upload_publish`, `document_publish_stage`. 0371: `contact_task`, `contact_signature_context`. 0372: `staff_member_closed_part`. 0374: `open_item_post_counter_plan`. 0375: `open_item_post`, `open_item_post_saved_facts`, `_account_plan`, `_scheduled_plan`, `_base_plan`, `open_item_credited_roles`, `open_item_cash_choices`, `ledger_recognition_lines`, `_account`, `_rest`. 0376: `stock_books_reconcile`, `stock_book_document`, `stock_finish_lines`, `_undo_plan`, `_review`, `_book`, `_unbook`, `inventory_gathered_movements`. 0378: `bank_apply_head`, `bank_apply_match`, `bank_match_review`, `ledger_apply_recognition_run`, `ledger_recognition_review`. 0379: `staff_part_waits`, `staff_choice_grants`, `contact_version_allowed`, `contact_staff_terms`, `contact_publications`, `contact_outstanding_grants`, `contact_recipient`, `contact_left_out`, `contact_command_authority`, `contact_record_activity`, `signature_staff_terms`, `signature_parties`, `signature_sign_body`, `contact_sign`, the six functions of an email.
 
 ## The general rule: does a compile check become stricter for something that could be live?
-No, for all thirteen: STEP-REQUIRED-1, REPORT-OPENS-1 and ROLE-LINE-1 refuse less; the others refuse only inside parts that are new here.
+No, for all: STEP-REQUIRED-1, REPORT-OPENS-1 and ROLE-LINE-1 refuse less; the others refuse only inside parts that are new here.
 
 @@NUMBERS@@
 
 ## Debt to replace (RULE ZERO)
-Hand-made screens this batch brings: "Brought in from a file" (IMPORT-FILE-1) and "Taken off", the files of a record (FILE-OFF-1).
+Hand-made screens this batch brings: "Brought in from a file" (IMPORT-FILE-1) and "Taken off", the files of a record (FILE-OFF-1). ROLE-SEND-1 adds lines to the hand-made email page of SEND-MAIL-1 and to the buttons for customer links.
 
 ## Filed
 - A rule that compares a started value with its own link refuses a later change of that link before the value follows (278): too much is refused, nothing wrong is saved. A role that sees items by the tick alone cannot change such a link either.

@@ -733,6 +733,7 @@ const suiteDefinitions = [
       'test/architecture/evidence-on-demand.test.ts',
       'test/architecture/expected-red-live-target.test.ts',
       'test/architecture/file-read-core.test.ts',
+      'test/architecture/general-blocks.test.ts',
       'test/architecture/install-chromium.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
       'test/architecture/link-set-dependents.test.ts',

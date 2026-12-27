@@ -1,16 +1,76 @@
 # AGENTS.md — greenfield ERP operating doctrine
 
 Single operating doctrine for every agent in this repository. CLAUDE.md points
-here. **Rewritten 2026-09-04 by user ruling** to remove the overhead the first six
-weeks accumulated; **§3-§6 amended 2026-11-15** (one trunk; review after the
-merge). Earlier doctrine is verbatim under `.agents/skills/*/ARCHIVE.md`. If anything here conflicts
+here. Earlier doctrine: `.agents/skills/*/ARCHIVE.md`. If anything here conflicts
 with the plan or an accepted ADR, say so and stop — do not improvise.
+
+## RULE ZERO: GENERAL BLOCKS ONLY. IT COMES BEFORE EVERY OTHER RULE.
+
+Owner, 27 December 2026: "never anything is created that cant be done using
+general blocks"; "the engine, the screen, everything must be general, including
+communicating between engines and blocks"; "engines and blocks ... or free code,
+nothing can be hard coded". Pre-made pages are fine, made from blocks.
+
+1. **Never build what a company could not put together itself in Customize.** No
+   hand-made page, list, report, form, worklist, button or record type. NEVER.
+2. **A block is missing? Stop the feature. Build the general block first.** Widen
+   one that exists; a new one is the last way out, and the record says why. A missing
+   block is never a reason to write the page by hand.
+3. **A ready-made page is saved design made of blocks**, which Customize can open,
+   change, copy and take off.
+4. **Engines are general.** Money, stock, tax, bookings and checks stay code. An
+   engine names no page, block, trade or other engine, and brings no page.
+5. **Screens are general**: drawn from design, by the kind of part.
+6. **The talk between them is general.** They meet only in the shared catalogues:
+   what is known (`record-fact.ts`), can be done (`step-catalog.ts`), happened
+   (`engine-facts.ts`) and can be listed (`engine-sources.ts`, SMART-LIST-1). An
+   entry serves every block. No private wire. It does not fit? Widen the catalogue.
+7. **No excuse counts**: "a company chooses to add it", "it is small", "only for
+   now", "the smallest version", "the brief asks for it", "others do it so".
+8. **The owner's example is never the scope.** A block works the same on every form,
+   list and record, on those a company makes itself too, and can be used on all of
+   them from the start; a company's screens change only when it adds it. Slice by
+   capability (lines, linked records, files), never by document type: no "supplier
+   bills first".
+9. **Every record answers first**: which blocks make this, and can a company build
+   the same without us? If not, it is not built. The proof is a test on a made-up
+   record type that the code never names.
+10. **A reviewer answers a breach with REVISE**, however right the figures are.
+    This is checked before the join. `test/architecture/general-blocks.test.ts` sees
+    page headings, addresses and change kinds, and its list of old ones only shrinks.
+    A panel, a list, a button or a branch in an old page is yours to find.
+11. **Only the owner allows an exception**, in their own words, with the date.
+
+**Code in the sandbox is always allowed where it is needed.** Owner: AI may write
+code for a customer, "for certain special queries or workflows"; "everything else is
+blocks and engines". It is kept with that company, seen by it alone, changed and taken
+off by it, runs in the sandbox and reads only what the person may read. It only
+proposes, through the shared safe actions. It never posts, pays, sends, signs or
+approves by itself, and has no network access. The limits of plan 10.4 stand.
+Owner, 27 December: it may look up data, run special workflows, and draw a company's
+own screen with "what ever visual" and links to records, but "not actually able to
+change anything". Such a screen shows only what the person looking may read.
+
+**We build with the same things.** Owner: pre-made screens, features and modules are
+fine, "but we too will use those same blocks, engines and AI code within sandbox". No
+private door for us: what our modules use, every company can use, and a company can
+open, change, copy and take off what we made. OUR code outside the sandbox for one
+company, page, feature or module is a breach. What we ship uses sandbox code to find,
+calculate or propose, never to draw a page, list, form or button.
+
+**Not meant**: signing in, Customize itself, the general "read it and say yes" step,
+refusals and error messages. They are the platform the blocks run on. Batches 277 to
+281 were accepted before the rule: their hand-made pages are debt, on the list.
+
+RULE ZERO decides what a thing is made of, never who may do what: every rule on
+security, access, money, approval and company separation in the plan and the ADRs
+stands above it.
 
 ## 1. What this repository is
 
 - The greenfield north-star ERP. Program authority:
   `docs/greenfield-north-star-erp-platform-plan.md`. Authority order:
-  plan > accepted ADRs (`docs/decisions/`) > skills (`.agents/skills/`) > this file.
+  RULE ZERO > plan > accepted ADRs (`docs/decisions/`) > skills (`.agents/skills/`) > this file.
 - Execution state: `docs/execution/ledger.md` (what landed),
   `docs/execution/current-plan.md` (what is next; read its top section first).
 - The prior repository `/home/rvham/2rain_erp` is a read-only quarry
@@ -18,10 +78,7 @@ with the plan or an accepted ADR, say so and stop — do not improvise.
 
 ## 2. The rule that governs the rest — proportion
 
-Six weeks of measurement (`docs/execution/program-reviews/2026-09-01-inventory-ledger.md`)
-showed the method finding defects at four to six review rounds a packet.
-This doctrine keeps
-what found the defects and removes what only produced rounds.
+Spend effort where a mistake would be silent.
 
 **Pre-tenant development mode is in force** ([ADR-0066](docs/decisions/ADR-0066-pre-tenant-development-re-baselines-the-release-lineage.md)).
 There is no production tenant. Until the first one, a storage change the planner
@@ -87,6 +144,7 @@ continues. Mechanics: `mission-cadence`.
 `test/architecture/first-party-names.baseline.json`
 `test/architecture/first-party-names.policy.json`
 `test/architecture/engines.manifest.json`
+`test/architecture/general-blocks.baseline.json`
 <!-- end-critical-pathspecs -->
 
 - **A read is owed** — one fresh-naive Codex arm the orchestrator launches over
@@ -158,13 +216,3 @@ edit of a few lines.
 of the trunk) · `git-workflow` (branches, freeze, merge, push, worktrees) ·
 `program-review` (stage-boundary whole-app review, unchanged) ·
 `salvage-admission` · `ux-grammar` · `capture-learnings`.
-
-## 10. What was retired
-
-**2026-11-15:** the arm before a merge; the second arm on a fix; stacked
-branches; lane rows; the 150-line record. **2026-09-04:** one user-selected
-packet at a time; the tier matrix and the Fable confirm; the two-REVISE cap and
-the convergence questions; Band A negative controls outside the Critical set;
-the local full matrix as the acceptance gate; four parallel lanes; the
-orchestrator-never-edits rule; unbounded packet records. Each is in the
-skills' `ARCHIVE.md` files.
