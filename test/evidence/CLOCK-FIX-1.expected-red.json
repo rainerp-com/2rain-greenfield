@@ -473,9 +473,9 @@
     {
       "name": "clock-fix-removed-counts-nowhere",
       "claim": "A removed entry counts in no hours, cost or bill.",
-      "file": "db/migrations/0303_clock_fix.sql",
-      "original": "      AND h.company_id IS NOT DISTINCT FROM company AND h.state<>'void'),'[]'::jsonb); END $$;",
-      "replacement": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb); END $$$$;",
+      "file": "db/migrations/0381_engine_rows.sql",
+      "original": "      AND h.company_id IS NOT DISTINCT FROM company AND h.state<>'void'\n",
+      "replacement": "      AND h.company_id IS NOT DISTINCT FROM company\n",
       "test": {
         "files": ["test/postgres/clock-corrections.test.ts"],
         "namePattern": "^an issued invoice stays: 32\\.00 is given back once, and what comes back later is billed once$"

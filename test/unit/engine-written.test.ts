@@ -310,7 +310,7 @@ test('how far back a list goes is written into the change that says it', () => {
   const both = applyCustomizationPatches(clocked, [made, second]);
   assert.equal(both.status, 'applied', JSON.stringify(both));
   const list = (
-    both as { authored: { surfaces: Json[] } }
+    both as unknown as { authored: { surfaces: Json[] } }
   ).authored.surfaces.find(
     ({ surfaceId }) => surfaceId === `${NS}:surface.custom_hours_list`,
   )!.list as { source: { days?: number } };
