@@ -45,6 +45,9 @@ writes it already. New operands: `today` (day, week, month, moved) and `engine` 
 | Ready to bill, of a button | source `northstar.ready` | `readQueryIds`; a row for each currency; no look of 200 any more: what is surely billed is left out in the database, so all of it is told and added up, to 1,000 open records, else a refusal in words |
 | Journals that repeat: waiting, closed, too early | source `northstar.repeats` | — ; “Ready now”, its press and the set-up stay (TICK-ACT-1) |
 
+What a company notices: none of these lists is there by itself. Each is offered in Customize and stands after one press; until then a
+company that used the old page has neither.
+
 ## Slices
 1. Conditions, 2. figures beside records, 3. a list on a source, 4. the five pages above: DONE. Open, each by name:
 5. Conditions on board, calendar, map, timeline and report rows: until then such a view opens on its List only.
