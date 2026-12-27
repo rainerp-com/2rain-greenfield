@@ -1,6 +1,7 @@
 // postgres-suite: postgres-242 (estimate 80 s)
 /**
- * BOOKS-MONTH-1, part 3 on PostgreSQL: 1,000.00 at the start; customers 300.00
+ * BOOKS-REPORT-1 on PostgreSQL: the cash flow statement as a report a company
+ * made on the general form, beside its journal entries: 1,000.00 at the start; customers 300.00
  * in, suppliers 175.00 out, rent 100.00 out, and 400.00 from one own account to
  * another: 25.00 of movement and 1,025.00 at the end. What cannot be sorted
  * stands under its own name; a void is taken off where it stood; another
@@ -15,21 +16,29 @@ import {
   firstOf,
   NS,
   PAYMENT_TYPE,
-  showsCashFlow,
+  baseAuthored,
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { sourceReportPatch } from '../helpers/source-report-designs.js';
 import { withoutTags } from '../helpers/visible-text.js';
+
+const LIST = `${NS}:surface.bookkeeping_draft_list`;
+const REPORT = sourceReportPatch(baseAuthored(), LIST, { ready: 'cash_flow' });
+const PAGE = String(REPORT.reportId).replace(
+  ':report.custom_',
+  ':surface.custom_report_',
+);
 
 type Line = readonly [account: string, side: 'D' | 'C', cents: number];
 
 test(
-  'BOOKS-MONTH-1: money in and out by kind ties to what the accounts hold',
+  'BOOKS-REPORT-1: money in and out by kind ties to what the accounts hold',
   { timeout: 900_000 },
   async (t) => {
     await withMonthlyBooks(
       'cash-flow',
-      [supplierTypes(), showsCashFlow()],
+      [supplierTypes(), REPORT],
       async (w) => {
         /** One entry by the ledger's one writer, dated a day of this month's
          * predecessor or before it. */
@@ -64,15 +73,15 @@ test(
         const page = (from = inside, through = last, company = COMPANY) =>
           w.visit(
             `${w.app.baseUrl}/?${new URLSearchParams({
-              surface: `${NS}:surface.legal_entity_detail`,
-              record: company,
-              books: 'cash',
+              surface: PAGE,
+              [`${NS}:parameter.bookkeeping_draft_list_legal_entity_scope`]:
+                company,
               from,
               through,
             }).toString()}`,
           );
         const rows = (html: string) =>
-          [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
+          [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gu)]
             .map(([, row]) =>
               [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, c]) =>
                 withoutTags(c!),
@@ -147,11 +156,9 @@ test(
             );
             assert.match(
               flow.text,
-              /1,000\.00 at the start, plus 25\.00 of movement, is 1,025\.00\. The accounts hold 1,025\.00, the same\./u,
+              /1,000\.00 at the start, plus 25\.00 of movement\. At the end there is 1,025\.00, the same\./u,
             );
-            const company = await w.visit(
-              `${w.app.baseUrl}/?surface=${NS}:surface.legal_entity_detail&record=${COMPANY}`,
-            );
+            const company = await w.visit(w.listUrl('bookkeeping_draft'));
             assert.match(company.text, /Cash flow statement/u);
           },
         );
@@ -186,12 +193,7 @@ test(
                 ['Suppliers and costs owed', '0.00', '175.00', '-175.00'],
                 ['Costs paid directly', '0.00', '108.00', '-108.00'],
                 ['Loans', '0.00', '3.00', '-3.00'],
-                [
-                  'Not sorted: one entry for several kinds',
-                  '0.00',
-                  '80.00',
-                  '-80.00',
-                ],
+                ['Not sorted', '0.00', '80.00', '-80.00'],
                 ['Movement', '300.00', '366.00', '-66.00'],
               ],
               'an entry for several kinds was sorted',
@@ -274,7 +276,7 @@ test(
               other,
             );
             const flow = await page();
-            assert.match(flow.text, /Money in and out, USD/u);
+            assert.match(flow.text, /Cash flow statement, USD/u);
             assert.deepEqual(rows(flow.html).at(-1), [
               'Together',
               '0.00',
@@ -316,7 +318,7 @@ test(
             /300\.00|Movement/u,
             'the books were read without the right to',
           );
-          assert.match(none.text, /you may not read them/u);
+          assert.match(none.text, /you may not read it/u);
         });
       },
     );

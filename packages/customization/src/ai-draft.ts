@@ -2017,7 +2017,12 @@ function draftContext(
       ...(selected.has('addReportRevision') ||
       selected.has('addMeasureRevision')
         ? {}
-        : { reports: [] }),
+        : {
+            reports: [],
+            ...(targets.sourceReports && {
+              sourceReports: { sources: [], hosts: [] },
+            }),
+          }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
@@ -2657,6 +2662,24 @@ function convertMember(
     case 'addReportRevision': {
       const { report } =
         DRAFTER_SELECTION_SCHEMAS.addReportRevision.parse(input);
+      const overEngines = local().sourceReports;
+      const chosen = overEngines?.hosts.find(
+        (host) =>
+          host.source.listSurfaceId === report.listSurfaceId &&
+          (report.engine !== undefined ||
+            host.reports.some((r) => r.revision.reportId === report.reportId)),
+      );
+      if (overEngines && chosen)
+        return [
+          draftSourceReport(
+            overEngines,
+            report.listSurfaceId,
+            report.label,
+            report.engine,
+            report.reportId,
+            report.status,
+          ),
+        ];
       const target = local().reports?.find(
         (candidate) => candidate.source.listSurfaceId === report.listSurfaceId,
       );

@@ -3,7 +3,7 @@
  * in, lines out, in whole units. It reads no database and knows no engine.
  */
 import type {
-  ReportSource,
+  EngineSource,
   SourceColumn,
   SourceCondition,
   SourceReportChoices,
@@ -197,7 +197,7 @@ const compareText = (a: string | null, b: string | null) =>
 const keyOf = (keys: readonly (string | null)[]) => JSON.stringify(keys);
 
 export interface SourceReportInput {
-  readonly source: ReportSource;
+  readonly source: EngineSource;
   readonly choices: SourceReportChoices;
   readonly today: string;
   readonly readings: readonly SourceReading[];
@@ -207,19 +207,19 @@ export function readSourceReport(input: SourceReportInput): SourceReportPart[] {
   return input.choices.rows.kind === 'by' ? grouped(input) : statement(input);
 }
 
-function labelsOf(source: ReportSource) {
+function labelsOf(source: EngineSource) {
   const columns = new Map(source.columns.map((c) => [c.columnId, c]));
   return (id: string, value: string | null) =>
     value === null
       ? null
       : (columns.get(id)?.options?.find((o) => o.id === value)?.label ?? value);
 }
-const columnOf = (source: ReportSource, id: string): SourceColumn => {
+const columnOf = (source: EngineSource, id: string): SourceColumn => {
   const column = source.columns.find((c) => c.columnId === id);
   if (!column) throw new Error('A report names a column its source lacks');
   return column;
 };
-const isBack = (source: ReportSource, row: SourceRow) =>
+const isBack = (source: EngineSource, row: SourceRow) =>
   source.takenBackColumnId !== undefined &&
   row[source.takenBackColumnId] === 'yes';
 
@@ -466,7 +466,22 @@ function statement(input: SourceReportInput): SourceReportPart[] {
       ),
     );
     const zero = exactText({ units: 0n, places: Math.max(0, ...written) });
-    const out: SourceReportRow[] = rows.lines.map((line) => ({
+    const entries = read.flatMap((byFigure) =>
+      [...byFigure.values()].flatMap(({ sorted, unknown }) => [
+        ...sorted.filter((one) => one.value.units !== 0n),
+        ...[...unknown.keys()].map((key) => {
+          const [line, own] = JSON.parse(key) as [string | null, string | null];
+          return { line, own };
+        }),
+      ]),
+    );
+    const filled = (ids: readonly string[]) =>
+      !rows.onlyFilled ||
+      entries.some((one) => one.line !== null && ids.includes(one.line));
+    const shownLines = rows.lines.filter((line) =>
+      filled(line.kind === 'sum' ? line.of : [line.lineId]),
+    );
+    const out: SourceReportRow[] = shownLines.map((line) => ({
       kind: line.kind === 'sum' ? ('sum' as const) : ('line' as const),
       keys: [line.label],
       cells: finish(
@@ -479,15 +494,6 @@ function statement(input: SourceReportInput): SourceReportPart[] {
         ),
       ),
     }));
-    const entries = read.flatMap((byFigure) =>
-      [...byFigure.values()].flatMap(({ sorted, unknown }) => [
-        ...sorted,
-        ...[...unknown.keys()].map((key) => {
-          const [line, own] = JSON.parse(key) as [string | null, string | null];
-          return { line, own };
-        }),
-      ]),
-    );
     const named = labelsOf(source);
     const owns = [
       ...new Set(

@@ -250,9 +250,18 @@ import {
   reportSubmission,
   same,
 } from './customize-report.js';
+import {
+  sourceReportEditor,
+  sourceReportLinks,
+  sourceReportSubmission,
+} from './customize-source-report.js';
+import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
 import type {
   CustomizationTargets as ServiceTargets,
   ReportTarget,
+  READY_SOURCE_REPORTS,
+  type SourceReportHost,
+  type SourceReportTargets,
 } from '@north-star/customization';
 import {
   describeReuseReport,
@@ -966,15 +975,23 @@ export async function renderCustomizeScreen(
       }
       const report = url.searchParams.get('report');
       if (report) {
-        const target = (await loadTargets()).reports?.find(
-          (r) => r.source.listSurfaceId === report,
+        const { reports, sourceReports } = await loadTargets();
+        const target = reports?.find((r) => r.source.listSurfaceId === report);
+        const host = sourceReports?.hosts.find(
+          (one) => one.source.listSurfaceId === report,
         );
-        return target
-          ? page(
-              'Report',
-              reportEditor(target, url.searchParams.get('editReport')) +
-                backLink(),
-            )
+        // BOOKS-REPORT-1: over what an engine lists, or over these records.
+        const own =
+          sourceReports && host
+            ? sourceReportPage(sourceReports, host, url.searchParams)
+            : null;
+        const over =
+          own?.form ??
+          (target
+            ? reportEditor(target, url.searchParams.get('editReport'))
+            : own && pageHeading('Add report'));
+        return over
+          ? page('Report', over + (own?.links ?? '') + backLink())
           : failure('Report source unavailable.');
       }
       const calendar =
@@ -2887,10 +2904,15 @@ export async function renderCustomizeScreen(
             submission.kind === 'addMapViewRevision'
               ? mapSubmission((await loadTargets()).maps ?? [], submission)
               : submission.kind === 'addReportRevision'
-                ? reportSubmission(
-                    (await loadTargets()).reports ?? [],
-                    submission,
-                  )
+                ? submission.reads
+                  ? sourceReportSubmission(
+                      (await loadTargets()).sourceReports,
+                      submission,
+                    )
+                  : reportSubmission(
+                      (await loadTargets()).reports ?? [],
+                      submission,
+                    )
                 : submission.kind === 'addRecordTemplateBindingRevision'
                   ? bindingFromForm(
                       (await loadTargets()).templateBindings ?? [],
@@ -3427,8 +3449,15 @@ function overviewGroups(
 }
 
 function reportPicker(targets: CustomizationTargets): string {
-  return targets.reports?.length
-    ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
+  // A list whose records no report reads may still stand beside one that reads
+  // what an engine lists.
+  const lists = new Map(
+    [...(targets.sourceReports?.hosts ?? []), ...(targets.reports ?? [])].map(
+      (t) => [t.source.listSurfaceId as string, t.label],
+    ),
+  );
+  return lists.size
+    ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${[...lists].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
     : '';
 }
 
@@ -3465,6 +3494,8 @@ const EDITOR_DETAILS: ReadonlySet<string> = new Set([
   'editMap',
   'editReport',
   'editTimeline',
+  'reads',
+  'start',
   'revision',
 ]);
 
@@ -6934,6 +6965,49 @@ const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`;
 const option = (value: string, label: string, selected: boolean) =>
   `<option value="${escapeHtml(value)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+
+/** BOOKS-REPORT-1: the form of a report over what an engine lists, when the
+ * address asks for one, and otherwise the ways to it from this list. */
+function sourceReportPage(
+  { sources }: SourceReportTargets,
+  host: SourceReportHost,
+  asked: URLSearchParams,
+): { readonly form: string | null; readonly links: string } {
+  const reportId = asked.get('editReport');
+  const previous = host.reports.find(
+    (r) => r.revision.reportId === reportId && r.lifecycle === 'active',
+  );
+  const body = previous?.revision.body;
+  const engine = body?.version === SOURCE_REPORT_VERSION ? body.engine : null;
+  const reads = engine?.sourceId ?? asked.get('reads');
+  if (!reads)
+    return {
+      form: null,
+      links: reportId
+        ? ''
+        : sourceReportLinks(host, sources, READY_SOURCE_REPORTS),
+    };
+  const source = sources.find((one) => one.sourceId === reads);
+  if (!source) throw new Error('What this report reads is not offered here.');
+  const start = READY_SOURCE_REPORTS.find(
+    (one) =>
+      !previous &&
+      one.id === asked.get('start') &&
+      one.choices.sourceId === reads,
+  );
+  const editor = sourceReportEditor(host, source, {
+    label: previous?.label ?? start?.label ?? '',
+    choices: engine ?? start?.choices,
+    ...(previous && {
+      reportId: previous.revision.reportId,
+      revisionId: previous.revision.revisionId,
+    }),
+  });
+  return {
+    form: `${pageHeading(previous ? 'Edit report' : 'Add report')}${editor}`,
+    links: '',
+  };
+}
 
 function reportEditor(target: ReportTarget, reportId: string | null) {
   const previous = target.reports.find(

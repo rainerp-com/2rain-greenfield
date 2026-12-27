@@ -441,6 +441,8 @@ import {
 } from './give-numbers.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
+import { sourceReportHtml, sourceReportStatus } from './source-report.js';
+import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
 import { reportOpensEntity } from '../../../packages/runtime/src/report-authorization.js';
 import {
   openedFigure,
@@ -3007,6 +3009,31 @@ async function renderSurfaceRuntimeWithDataInContext(
           fileName: exportFileName(selection.selected.label, new Date()),
         },
       };
+    if (registered.engine)
+      return renderSelectedSurface(
+        view,
+        selection,
+        {
+          status: 'READY',
+          records: [],
+          reportLinks: [registered.surfaceId],
+          reportCompany,
+          reportHtml: sourceReportHtml(
+            registered,
+            url,
+            workspaceContext?.options.find(
+              (option) => option.recordId === reportCompany,
+            )?.label ?? '',
+            answer,
+            canExport,
+          ),
+        },
+        feedback,
+        [],
+        sourceReportStatus(answer.kind),
+        legalEntitySelection,
+        workspaceContext,
+      );
     return renderSelectedSurface(
       view,
       selection,
@@ -5143,12 +5170,19 @@ async function renderSurfaceRuntimeWithDataInContext(
     if (building && (data.status !== 'READY' || !data.fieldPreview))
       return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   }
-  if (data.status === 'READY' && selection.selected.list && reportCompany) {
+  if (
+    (data.status === 'READY' || data.status === 'EMPTY') &&
+    selection.selected.surfaceRole === 'list' &&
+    reportCompany
+  ) {
     const reportLinks: string[] = [];
     for (const s of selection.surfaces) {
       if (
         s.lifecycle === 'active' &&
         s.report?.body.source.listSurfaceId === selection.selected.surfaceId &&
+        // Over records: beside a declared List that has some, as before.
+        (s.report.body.version === SOURCE_REPORT_VERSION ||
+          (data.status === 'READY' && selection.selected.list)) &&
         (await gateways.queryGateway.previewReport(
           view,
           reportQueryId(s.report.reportId),

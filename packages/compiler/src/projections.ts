@@ -1,3 +1,5 @@
+import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
@@ -915,6 +917,9 @@ export function lowerBaseProjectionPayloads(
         : 0,
       declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
       readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
+      surfaces.some((s) => s.report?.body.version === SOURCE_REPORT_VERSION)
+        ? SOURCE_REPORT_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,

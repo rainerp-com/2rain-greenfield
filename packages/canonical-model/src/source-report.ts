@@ -5,7 +5,7 @@ import { z } from 'zod';
  * engine, no page and no trade: it reads the columns a source declares, and
  * the company says which rows count and how they are sorted into lines.
  *
- * PROVISIONAL NAMES: `ReportSource` is what this block needs of the shared
+ * PROVISIONAL NAMES: `EngineSource` is what this block needs of the shared
  * catalogue of sources (SMART-LIST-1). When that contract is merged, its own
  * type takes the place of this one.
  */
@@ -21,7 +21,7 @@ export interface SourceColumn {
   /** The column that says the currency of an amount, or the unit of a quantity. */
   readonly per?: string;
 }
-export interface ReportSource {
+export interface EngineSource {
   readonly sourceId: string;
   readonly label: string;
   /** What one row is, in words: "one line of a posted entry". */
@@ -101,6 +101,8 @@ export const SourceReportChoicesSchema = z.strictObject({
       rest: label,
       /** What fits no line stands under its own answer of this column. */
       restBy: columnId.optional(),
+      /** A line in which nothing stands is left out of the page. */
+      onlyFilled: z.boolean(),
     }),
   ]),
   figures: z
@@ -133,7 +135,7 @@ const FIGURE = new Set<SourceColumnKind>(['amount', 'quantity']);
 /** What does not hold together, in words a person can act on, or null. */
 export function sourceReportProblem(
   choices: SourceReportChoices,
-  sources: readonly ReportSource[],
+  sources: readonly EngineSource[],
 ): string | null {
   const source = sources.find((one) => one.sourceId === choices.sourceId);
   if (!source) return 'What this report reads is not offered here.';

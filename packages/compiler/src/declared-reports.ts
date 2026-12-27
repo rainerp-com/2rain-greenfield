@@ -26,6 +26,8 @@ import {
   isRaisedFrom,
   raisedFromEntity,
 } from '../../canonical-model/src/report-papers.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
+import { registeredEngine } from '../../canonical-model/src/source-report-body.js';
 import type { StorageTargetPayloadV1 } from './storage.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -154,6 +156,13 @@ function lowerLinks(
   });
 }
 
+const scopeOf = (def: V6NormalizedApplicationPackage, queryId: string) => {
+  const q = def.queries.find((candidate) => candidate.queryId === queryId);
+  return q && 'legalEntityScope' in q && q.legalEntityScope
+    ? { legalEntityScope: q.legalEntityScope }
+    : {};
+};
+
 function lowerOne(
   def: V6NormalizedApplicationPackage,
   storage: StorageTargetPayloadV1,
@@ -173,6 +182,21 @@ function lowerOne(
     entity.factStorage
   )
     throw new Error('REPORT_SCOPE_UNAVAILABLE: ' + body.source.entityId);
+  // BOOKS-REPORT-1: the engine reads its own rows, so no index is asked for.
+  if (body.version === SOURCE_REPORT_VERSION)
+    return {
+      queryId: reportQueryId(revision.reportId),
+      tier: 'q1' as const,
+      profile: GROUPED_AGGREGATE_PROFILE,
+      resultContract: GROUPED_RESULT_VERSION,
+      surfaceId: surface.surfaceId,
+      label: surface.label,
+      revision,
+      ...scopeOf(def, body.source.queryId),
+      columns: [],
+      accessPath: { table: entity.physicalTableName, index: '', keys: [] },
+      engine: registeredEngine(def, body.engine),
+    } satisfies RegisteredReport;
   const v2 = body.version !== 'grouped-report/v1';
   const offerV2 = v2
     ? reportOfferV2(def, body.source.listSurfaceId, body.links)
@@ -239,12 +263,6 @@ function lowerOne(
     date &&
     columns.find((c) => c.fieldId === date.fieldId && !('via' in c && c.via));
   const query = def.queries.find((q) => q.queryId === body.source.queryId)!;
-  const scopeOf = (queryId: string) => {
-    const q = def.queries.find((candidate) => candidate.queryId === queryId);
-    return q && 'legalEntityScope' in q && q.legalEntityScope
-      ? { legalEntityScope: q.legalEntityScope }
-      : {};
-  };
   const measures = (offer: ReportOfferV2): EffectiveReportMeasure[] =>
     body.measures.map((m) => {
       if (m.kind === 'inline')
@@ -281,7 +299,7 @@ function lowerOne(
     columns,
     accessPath: accessPath(entity, body.source.scope, dateColumn?.columnName),
     ...(offerV2 && {
-      links: links.map((l) => ({ ...l, ...scopeOf(l.queryId) })),
+      links: links.map((l) => ({ ...l, ...scopeOf(def, l.queryId) })),
       measures: measures(offerV2),
     }),
     ...(papers && {

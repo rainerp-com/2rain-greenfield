@@ -1056,7 +1056,14 @@ export type SurfaceDataRenderState =
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
     }
-  | { readonly status: 'EMPTY'; readonly fileImportHref?: string }
+  | {
+      readonly status: 'EMPTY';
+      readonly fileImportHref?: string;
+      /** BOOKS-REPORT-1: a report over an engine's source stands beside a list
+       * that has no records. */
+      readonly reportLinks?: readonly string[];
+      readonly reportCompany?: string;
+    }
   | {
       /** A launcher Task's tiles and scan box (WAREHOUSE-MODE). */
       readonly launcher: LauncherRenderData;
@@ -1546,6 +1553,10 @@ function collectionSwitcher(context: SurfaceComponentContext) {
     context.surface.board?.body.listSurfaceId ??
     context.surface.report?.body.source.listSurfaceId ??
     context.surface.surfaceId;
+  const reports =
+    context.data?.status === 'READY' || context.data?.status === 'EMPTY'
+      ? context.data
+      : undefined;
   const boards = (context.surfaces ?? []).filter(
     (s) =>
       s.lifecycle === 'active' &&
@@ -1554,8 +1565,7 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         s.board?.body.listSurfaceId === owner ||
         s.map?.body.listSurfaceId === owner ||
         (s.report?.body.source.listSurfaceId === owner &&
-          context.data?.status === 'READY' &&
-          context.data.reportLinks?.includes(s.surfaceId))),
+          reports?.reportLinks?.includes(s.surfaceId))),
   );
   const list = context.surfaces?.find((s) => s.surfaceId === owner);
   if (!boards.length || !list) return '';
@@ -1580,10 +1590,7 @@ function collectionSwitcher(context: SurfaceComponentContext) {
       ) {
         params.set('collection', owner);
         const company =
-          context.legalEntitySelection?.[0] ??
-          (context.data?.status === 'READY'
-            ? context.data.reportCompany
-            : undefined);
+          context.legalEntitySelection?.[0] ?? reports?.reportCompany;
         if (company) params.set('collectionCompany', company);
       }
       if (state) {

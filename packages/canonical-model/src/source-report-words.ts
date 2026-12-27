@@ -1,0 +1,138 @@
+/**
+ * BOOKS-REPORT-1: what a company chose for a report over an engine's source, in
+ * words: for the approver, for the form and beside the figures.
+ */
+import type {
+  EngineSource,
+  SourceCondition,
+  SourceReportChoices,
+} from './source-report.js';
+
+const quoted = (text: string) => `“${text}”`;
+const listed = (parts: readonly string[], last: string) =>
+  parts.length < 2
+    ? (parts[0] ?? '')
+    : `${parts.slice(0, -1).join(', ')} ${last} ${parts.at(-1)!}`;
+
+export function sourceColumnLabel(source: EngineSource, id: string): string {
+  return source.columns.find((c) => c.columnId === id)?.label ?? id;
+}
+export function sourceAnswerLabel(
+  source: EngineSource,
+  id: string,
+  value: string,
+): string {
+  return (
+    source.columns
+      .find((c) => c.columnId === id)
+      ?.options?.find((o) => o.id === value)?.label ?? value
+  );
+}
+export function sourceConditionWords(
+  source: EngineSource,
+  one: SourceCondition,
+): string {
+  const column = sourceColumnLabel(source, one.columnId);
+  const answers = (values: readonly string[], last: string) =>
+    listed(
+      values.map((v) => sourceAnswerLabel(source, one.columnId, v)),
+      last,
+    );
+  switch (one.kind) {
+    case 'oneOf':
+      return `${column} is ${answers(one.values, 'or')}`;
+    case 'noneOf':
+      return `${column} is not ${answers(one.values, 'or')}`;
+    case 'empty':
+      return `${column} is not given`;
+    case 'filled':
+      return `${column} is given`;
+    case 'withinDays':
+      return `${column} is over, or comes within ${String(one.days)} days`;
+  }
+}
+const SHOWS = {
+  net: 'all of it',
+  in: 'what came in',
+  out: 'what went out',
+} as const;
+
+/** Everything that was chosen, one sentence for each part. */
+export function sourceReportWords(
+  source: EngineSource | undefined,
+  choices: SourceReportChoices,
+): string[] {
+  if (!source) return ['What it reads is not offered here any more.'];
+  const conditions = (all: readonly SourceCondition[]) =>
+    listed(
+      all.map((one) => sourceConditionWords(source, one)),
+      'and',
+    );
+  const { rows, figures, balance, compare } = choices;
+  const lines =
+    rows.kind === 'by'
+      ? [
+          `One row for each ${listed(
+            rows.columns.map(
+              (c) => c.label ?? sourceColumnLabel(source, c.columnId),
+            ),
+            'and',
+          )}.`,
+        ]
+      : [
+          ...(rows.against
+            ? [
+                `Each movement is sorted by the other rows of its ${sourceColumnLabel(source, source.bundleColumnId ?? '')}.`,
+              ]
+            : []),
+          ...rows.lines.map((line) =>
+            line.kind === 'sum'
+              ? `Line ${quoted(line.label)} adds up ${listed(
+                  line.of.map((id) =>
+                    quoted(
+                      rows.lines.find((l) => l.lineId === id)?.label ?? id,
+                    ),
+                  ),
+                  'and',
+                )}.`
+              : `Line ${quoted(line.label)}: ${conditions(line.when)}.`,
+          ),
+          `A row stands in the first line it fits. What fits none stands under ${rows.restBy ? `its own ${sourceColumnLabel(source, rows.restBy)}, and what nobody can sort under ` : ''}${quoted(rows.rest)}. Nothing is left out.${rows.onlyFilled ? ' A line in which nothing stands is not shown.' : ''}`,
+        ];
+  return [
+    `Reads ${quoted(source.label)} of one company at a time: one row is ${source.row}. Who may not read that there sees no figure of it.`,
+    choices.keep.length
+      ? `Counts rows where ${conditions(choices.keep)}.`
+      : 'Counts every row.',
+    ...lines,
+    `Shows ${listed(
+      figures.map(
+        (f) =>
+          `${quoted(f.label)} (${sourceColumnLabel(source, f.columnId)}, ${SHOWS[f.show]})`,
+      ),
+      'and',
+    )}.`,
+    ...(balance
+      ? [
+          `Shows ${quoted(balance.opening)}, ${quoted(balance.movement)} and ${quoted(balance.closing)}${
+            balance.by.length
+              ? ` for each ${listed(
+                  balance.by.map((id) => sourceColumnLabel(source, id)),
+                  'and',
+                )}`
+              : ''
+          }. The end is read apart from the movement, and the report says whether the two agree.`,
+        ]
+      : []),
+    ...(compare
+      ? [
+          compare === 'before'
+            ? 'Sets the period before beside it.'
+            : 'Sets the same period of the year before beside it.',
+        ]
+      : []),
+    choices.csv
+      ? 'Can be downloaded by who may download reports.'
+      : 'Cannot be downloaded.',
+  ];
+}

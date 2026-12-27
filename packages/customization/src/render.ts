@@ -1,3 +1,6 @@
+import { reportSources } from '../../canonical-model/src/report-sources.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
+import { sourceReportWords } from '../../canonical-model/src/source-report-words.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { ownLinesSentence } from './own-lines-words.js';
 import { resultMarkSentences } from './result-mark-words.js';
@@ -1945,6 +1948,17 @@ export function renderReleaseDiff(input: {
       )?.revisionId !== report.revisionId
     ) {
       const { body } = report;
+      if (body.version === SOURCE_REPORT_VERSION) {
+        lines.push(
+          `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”, beside the list “${String(to.surfaces.find((list) => list.surfaceId === body.source.listSurfaceId)?.label)}”. ${sourceReportWords(
+            reportSources(to).find(
+              (source) => source.sourceId === body.engine.sourceId,
+            ),
+            body.engine,
+          ).join(' ')}`,
+        );
+        continue;
+      }
       if (body.version !== 'grouped-report/v1') {
         lines.push(
           `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. ${describeV2(to, body)}`,

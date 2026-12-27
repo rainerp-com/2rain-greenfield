@@ -23,6 +23,8 @@ import {
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
+import { csvCell } from './report-csv-cell.js';
+import type { SourceReportPage } from './source-report.js';
 import { reportChart, type ReportChart } from './report-chart.js';
 import type { ReportPivot } from '../../canonical-model/src/report-pivot.js';
 import {
@@ -178,7 +180,11 @@ export interface ReportPage {
 export type ReportResult =
   | ReportPage
   | { kind: 'unavailable' | 'narrow' | 'refresh' }
-  | { kind: 'csv'; bytes: string; receiptId: string };
+  | { kind: 'csv'; bytes: string; receiptId: string }
+  /** BOOKS-REPORT-1: over what an engine lists. `days`: no such days;
+   * `hidden`: the engine shows this person nothing here. */
+  | SourceReportPage
+  | { kind: 'days' | 'hidden' };
 export interface ReportSnapshot {
   groups: GroupedRow[];
   totals: GroupedRow[];
@@ -277,15 +283,6 @@ export function displayColumnKey(report: RegisteredReport, value: GroupKey) {
   const field = axis && reportColumnFor(report, axis);
   if (field?.type === 'boolean') return value === 'true' ? 'Yes' : 'No';
   return field?.options?.find((o) => o.id === value)?.label ?? value;
-}
-function csvCell(value: string, numeric = false) {
-  const text =
-    !numeric &&
-    (/^[=+@-]/u.test(value.trimStart()) ||
-      (value.length > 0 && value.charCodeAt(0) < 32))
-      ? "'" + value
-      : value;
-  return '"' + text.replaceAll('"', '""') + '"';
 }
 export function reportCsv(
   report: RegisteredReport,

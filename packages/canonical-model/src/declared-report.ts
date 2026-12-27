@@ -24,6 +24,11 @@ import {
   resolveReportChoicesV2,
   type ReportOfferV2,
 } from './declared-report-v2.js';
+import { SOURCE_REPORT_VERSION } from './source-report.js';
+import {
+  sourceReportBindingProblem,
+  type RegisteredReportEngine,
+} from './source-report-body.js';
 
 type Row = Record<string, unknown>;
 export interface ReportCatalogSource {
@@ -66,6 +71,8 @@ export interface RegisteredReport {
   voidPapers?: { columnName: string; stateId: string; via?: string[] };
   /** A named measure registers its trial or approved total. */
   kind?: 'measure';
+  /** BOOKS-REPORT-1: the sources of an engine that it reads. */
+  engine?: RegisteredReportEngine;
 }
 export interface RegisteredReportLink {
   via: string[];
@@ -230,6 +237,63 @@ export function baseReportOffer(
   };
 }
 
+/** BOOKS-REPORT-1: the list a report over an engine's source stands beside. Any
+ * live list of records will do: the report reads none of its records. */
+export function sourceReportHost(
+  definition: ReportCatalogSource,
+  listSurfaceId: string,
+): ReportBodyV1['source'] | undefined {
+  const list = definition.surfaces.find((s) => s.surfaceId === listSurfaceId);
+  if (
+    !live(list) ||
+    list.archetype !== 'list' ||
+    ['report', 'measure', 'openItemAccount', 'map', 'board', 'calendar'].some(
+      (key) => list[key] !== undefined,
+    ) ||
+    list.calendarResourceRows !== undefined
+  )
+    return undefined;
+  const query = definition.queries.find(
+    (q) => q.queryId === ref(list.dataSource),
+  );
+  if (
+    !live(query) ||
+    query.tier !== 'q0' ||
+    query.queryType !== 'list' ||
+    query.readModel ||
+    (query.filter !== undefined &&
+      inspectPredicateForExecution(query.filter).outcome !== 'accepted')
+  )
+    return undefined;
+  const entityId = ref(query.sourceEntity);
+  const scope = query.legalEntityScope as
+    { cardinality: string; operand: { parameterId: string } } | undefined;
+  if (
+    !live(definition.entities.find((e) => e.entityId === entityId)) ||
+    (scope && scope.cardinality !== 'exactlyOne') ||
+    (query.parameters as { parameterId: string }[] | undefined)?.some(
+      (one) => one.parameterId !== scope?.operand.parameterId,
+    ) ||
+    // The lines of a record have no page of their own.
+    definition.relations?.some(
+      (r) =>
+        live(r) &&
+        r.ownership === 'parentScopedChild' &&
+        ref(r.sourceEntity) === entityId,
+    )
+  )
+    return undefined;
+  return ReportBodyV1Schema.shape.source.parse({
+    kind: 'generatedCollection',
+    grain: 'record',
+    listSurfaceId,
+    queryId: query.queryId,
+    entityId,
+    readPermissionId: ref(query.permission),
+    scope: scope ? 'company' : 'tenant',
+  });
+}
+
 type V1Choices = Pick<
   ReportBodyV1,
   'dimensions' | 'filters' | 'measures' | 'outputs'
@@ -332,6 +396,8 @@ export function resolveReportChoices(
 
 /** Only the choices and their pinned contracts enter the revision digest. */
 export function reportDigest(body: ReportBody) {
+  if (body.version === SOURCE_REPORT_VERSION)
+    return canonicalizeAndHash(body).contentHash;
   if (body.version !== 'grouped-report/v1') return reportDigestV2(body);
   return canonicalizeAndHash({
     ...body,
@@ -349,6 +415,12 @@ export function reportBindingProblem(
   def: ReportCatalogSource,
   body: ReportBody,
 ): string | null {
+  if (body.version === SOURCE_REPORT_VERSION)
+    return sourceReportBindingProblem(
+      def,
+      sourceReportHost(def, body.source.listSurfaceId),
+      body,
+    );
   if (body.version !== 'grouped-report/v1')
     return reportBindingProblemV2(def, body);
   const offer = reportOffer(def, body.source.listSurfaceId);

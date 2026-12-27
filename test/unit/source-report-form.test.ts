@@ -1,0 +1,177 @@
+/**
+ * BOOKS-REPORT-1: a ready-made report is what a person could choose on the
+ * form: drawn and sent again unchanged it gives the same choices, and what
+ * makes no sense comes back in words.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  sourceReportChoices,
+  sourceReportEditor,
+} from '../../apps/web/src/customize-source-report.js';
+import {
+  ACCOUNT_GROUPS,
+  ACCOUNT_KINDS,
+  booksSources,
+} from '../../packages/canonical-model/src/books-sources.js';
+import { JOURNAL_INQUIRY_BINDING } from '../../packages/canonical-model/src/ledger-report.js';
+import {
+  sourceReportProblem,
+  type SourceReportChoices,
+} from '../../packages/canonical-model/src/source-report.js';
+import { sourceReportWords } from '../../packages/canonical-model/src/source-report-words.js';
+import {
+  READY_SOURCE_REPORTS,
+  type SourceReportHost,
+} from '../../packages/customization/src/index.js';
+import { groupOf } from '../../packages/postgres-provider/src/ledger-groups.js';
+import { sentForm } from '../helpers/source-report-designs.js';
+
+const sources = booksSources({
+  entities: [{ entityId: 'a.b:entity.bill', label: 'Bill' }],
+  openItems: [{ entityId: 'a.b:entity.bill' }],
+  queries: [{ readModel: { binding: JOURNAL_INQUIRY_BINDING } }],
+});
+const target = {
+  label: 'Journal entries',
+  source: { listSurfaceId: 'a.b:surface.journal_list' },
+} as unknown as SourceReportHost;
+const lines = sources[0]!;
+
+const again = (
+  choices: SourceReportChoices,
+  change: Record<string, string> = {},
+) =>
+  sourceReportChoices(lines, {
+    ...sentForm(sourceReportEditor(target, lines, { label: 'Any', choices })),
+    ...change,
+  });
+
+void test('every ready-made report holds together and survives its form', () => {
+  assert.ok(READY_SOURCE_REPORTS.length);
+  for (const { id, choices } of READY_SOURCE_REPORTS) {
+    const source = sources.find((one) => one.sourceId === choices.sourceId);
+    if (!source) continue;
+    assert.equal(sourceReportProblem(choices, sources), null, id);
+    assert.deepEqual(again(choices), choices, id);
+  }
+});
+
+void test('a list with a name that has a comma, a sum and days survives its form', () => {
+  const statement: SourceReportChoices = {
+    sourceId: lines.sourceId,
+    keep: [
+      {
+        kind: 'oneOf',
+        columnId: 'party',
+        values: ['Example, Limited', 'Say "yes"'],
+      },
+      { kind: 'withinDays', columnId: 'day', days: 14 },
+      { kind: 'empty', columnId: 'job' },
+    ],
+    rows: {
+      kind: 'lines',
+      against: false,
+      lines: [
+        {
+          kind: 'sorted',
+          lineId: 'one',
+          label: 'One',
+          when: [
+            { kind: 'noneOf', columnId: 'journal', values: ['manual'] },
+            { kind: 'filled', columnId: 'party' },
+          ],
+        },
+        { kind: 'sum', lineId: 'all', label: 'All', of: ['one'] },
+      ],
+      rest: 'The others',
+      onlyFilled: false,
+    },
+    figures: [{ columnId: 'debit', label: 'Debit', show: 'net' }],
+    compare: 'yearBefore',
+    csv: false,
+  };
+  assert.deepEqual(again(statement), statement);
+  const list: SourceReportChoices = {
+    sourceId: lines.sourceId,
+    keep: [],
+    rows: {
+      kind: 'by',
+      columns: [{ columnId: 'party', label: 'Who' }, { columnId: 'day' }],
+    },
+    figures: [{ columnId: 'credit', label: 'Credit', show: 'net' }],
+    csv: true,
+  };
+  assert.deepEqual(again(list), list);
+});
+
+void test('an answer or a line that is none is said back by its name', () => {
+  const [ready] = READY_SOURCE_REPORTS;
+  assert.throws(
+    () => again(ready!.choices, { 'keep0.answers': 'Cash and bank, Gold' }),
+    /“Kind of account” has no answer “Gold”/u,
+  );
+  assert.throws(
+    () =>
+      again(ready!.choices, {
+        'line10.label': 'All',
+        'line10.adds': 'Loans, Gifts',
+      }),
+    /“All” adds up “Gifts”, which is no line/u,
+  );
+  assert.throws(
+    () => again(ready!.choices, { 'line10.label': 'Empty' }),
+    /“Empty”: say what stands in it/u,
+  );
+});
+
+void test('the approver reads every line in words', () => {
+  const words = sourceReportWords(lines, READY_SOURCE_REPORTS[0]!.choices).join(
+    ' ',
+  );
+  assert.match(
+    words,
+    /Counts rows where Kind of account is Cash and bank or Undeposited funds\./u,
+  );
+  assert.match(words, /Line “Loans”: Kind of account is Loans\./u);
+  assert.match(words, /Nothing is left out\./u);
+  assert.doesNotMatch(words, /undeposited_funds|northstar|columnId/u);
+});
+
+void test('the kinds and groups of accounts are those of the chart', () => {
+  const income = ['revenue', 'other_income', 'discounts_given'];
+  const classes = {
+    income,
+    liability: [
+      'payable',
+      'tax_payable',
+      'deferred_revenue',
+      'customer_deposits',
+      'customer_credit',
+      'accrued_liability',
+      'other_current_liability',
+      'loan',
+    ],
+    equity: ['owner_equity', 'retained_earnings', 'opening_balance'],
+    expense: [
+      'expense',
+      'cost_of_sales',
+      'purchase_price_variance',
+      'stock_differences',
+      'other_expense',
+      'bank_fees',
+      'rounding_difference',
+    ],
+  } as const;
+  for (const kind of Object.keys(ACCOUNT_KINDS)) {
+    const found = Object.entries(classes).find(([, all]) =>
+      (all as readonly string[]).includes(kind),
+    );
+    const group = groupOf({
+      class: (found?.[0] ?? 'asset') as 'asset',
+      group: `northstar.ledger:role.${kind}`,
+    });
+    assert.ok(group in ACCOUNT_GROUPS, kind);
+  }
+});

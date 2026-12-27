@@ -41,6 +41,8 @@ export async function previewReportIndexes(
   elements: readonly StorageTransitionElement[],
 ): Promise<string | null> {
   for (const report of reports) {
+    // BOOKS-REPORT-1: an engine reads its own rows with its own indexes.
+    if (report.engine) continue;
     const path = report.accessPath;
     if (await reportIndexReady(client, path.table, path.index, path.keys))
       continue;

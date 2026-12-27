@@ -7,12 +7,16 @@ import {
   type ReportRequest,
 } from '../../../packages/runtime/src/declared-report.js';
 
+import { sourceReportParameters } from './source-report.js';
+
 export function reportRequest(
   report: RegisteredReport,
   url: URL,
   company: string,
 ): ReportRequest {
-  const parameters: Record<string, ReportRequest['parameters'][string]> = {};
+  const parameters: Record<string, ReportRequest['parameters'][string]> = {
+    ...sourceReportParameters(report, url),
+  };
   for (const filter of report.revision.body.filters) {
     const id = filterParameterId(filter);
     if (filter.kind === 'dateRange') {

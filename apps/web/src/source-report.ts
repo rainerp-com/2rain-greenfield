@@ -1,0 +1,309 @@
+/**
+ * BOOKS-REPORT-1: the page of a report over what an engine lists: its days, its
+ * lines or rows, where it stood, a file and paper. One component for every
+ * source; the names in it are the company's or the source's own.
+ */
+import type { RegisteredReport } from '../../../packages/canonical-model/src/declared-report.js';
+import type {
+  SourceBalance,
+  SourceCell,
+  SourceReportPart,
+  SourceReportRow,
+} from '../../../packages/canonical-model/src/source-report-read.js';
+import { sourceColumnLabel } from '../../../packages/canonical-model/src/source-report-words.js';
+import type {
+  ReportRequest,
+  ReportResult,
+} from '../../../packages/runtime/src/declared-report.js';
+import {
+  daysAskedBy,
+  sourceReportOf,
+  type SourceReport,
+  type SourceReportPage,
+} from '../../../packages/runtime/src/source-report.js';
+import { escapeHtml as h } from './html.js';
+
+/** What the address asks of a report over an engine's source. */
+export function sourceReportParameters(
+  report: RegisteredReport,
+  url: URL,
+): ReportRequest['parameters'] {
+  const engine = sourceReportOf(report);
+  if (!engine) return {};
+  const names = [
+    ...(engine.source.dayColumnId ? ['from', 'through'] : []),
+    ...(daysAskedBy(engine.choices) === null ? [] : ['days']),
+  ];
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const value = url.searchParams.get(name)?.trim();
+      return value ? [[name, value]] : [];
+    }),
+  );
+}
+
+/** "1,025.00", "7": the digits as they were read, in groups of three. */
+export const figureText = (value: string): string => {
+  const [whole = '', fraction] = value.split('.');
+  return `${whole.replace(/\B(?=(\d{3})+$)/gu, ',')}${fraction ? `.${fraction}` : ''}`;
+};
+const cell = (label: string, html: string) =>
+  `<td data-label="${h(label)}">${html}</td>`;
+const table = (
+  caption: string,
+  heads: readonly string[],
+  body: readonly string[],
+  foot: readonly string[],
+) =>
+  `<table class="grouped-report-table"><caption>${h(caption)}</caption><thead><tr>${heads
+    .map((label) => `<th scope="col">${h(label)}</th>`)
+    .join('')}</tr></thead><tbody>${body.join('')}</tbody>${
+    foot.length ? `<tfoot>${foot.join('')}</tfoot>` : ''
+  }</table>`;
+
+function figure(one: SourceCell, withUnit: boolean): string {
+  const said = one.amounts.map(({ per, value }) =>
+    h(`${figureText(value)}${withUnit && per ? ` ${per}` : ''}`),
+  );
+  const unknown = one.unknown
+    ? said.length
+      ? ` <small>${String(one.unknown)} not known</small>`
+      : 'Not known'
+    : '';
+  return `${said.join('<br>')}${unknown}`;
+}
+
+const periodWords = (page: SourceReportPage, at: number) => {
+  const period = page.periods[at];
+  return period ? `${period.from} to ${period.through}` : page.today;
+};
+
+function partHtml(
+  engine: SourceReport,
+  page: SourceReportPage,
+  part: SourceReportPart,
+  name: string,
+): string {
+  const { choices, source } = engine;
+  const { rows, figures, balance } = choices;
+  const lines = rows.kind === 'lines';
+  const columns = lines
+    ? ['']
+    : rows.columns.map((c) => c.label ?? sourceColumnLabel(source, c.columnId));
+  const several = page.periods.length > 1;
+  const heads = [
+    ...columns,
+    ...(several ? page.periods : [null]).flatMap((_, at) =>
+      figures.map((f) =>
+        several ? `${f.label}, ${periodWords(page, at)}` : f.label,
+      ),
+    ),
+  ];
+  const strong = (row: SourceReportRow, html: string) =>
+    row.kind === 'sum' || row.kind === 'total'
+      ? `<strong>${html}</strong>`
+      : html;
+  const rowHtml = (row: SourceReportRow) =>
+    `<tr data-report-line="${row.kind}">${row.keys
+      .map((key, i) =>
+        cell(
+          columns[i] ?? '',
+          strong(
+            row,
+            h(
+              row.kind === 'total'
+                ? i
+                  ? ''
+                  : lines
+                    ? (balance?.movement ?? 'Total')
+                    : 'Total'
+                : (key ?? 'Not given'),
+            ),
+          ),
+        ),
+      )
+      .join('')}${row.cells
+      .flatMap((all, at) =>
+        all.map((one, i) =>
+          cell(
+            heads[columns.length + at * figures.length + i]!,
+            strong(row, figure(one, !lines)),
+          ),
+        ),
+      )
+      .join('')}</tr>`;
+  const title = part.per === null ? name : `${name}, ${part.per}`;
+  const body = part.rows.filter((row) => row.kind !== 'total');
+  const total = part.rows.filter((row) => row.kind === 'total');
+  const unsorted = part.rows.flatMap((row) => row.bundles ?? []);
+  const bundles = part.rows
+    .find((row) => row.bundles)
+    ?.bundles?.map((one, at) => {
+      if (!one.all) return '';
+      const label = sourceColumnLabel(source, source.bundleColumnId ?? '');
+      const more = one.all - one.listed.length;
+      return `<h3>${h(`${rows.kind === 'lines' ? rows.rest : ''}${several ? `, ${periodWords(page, at)}` : ''}`)}</h3><p>What stands against these is more than one line of this report, so nobody can say which part was for what. They are counted under their own name.</p><ul>${one.listed
+        .map(
+          (b) =>
+            `<li>${h(`${label} ${b.number}${b.day ? ` of ${b.day}` : ''}: ${part.per ? `${part.per} ` : ''}${figureText(b.value)}`)}</li>`,
+        )
+        .join('')}</ul>${
+        more
+          ? `<p>${h(`These are the first ${String(one.listed.length)} of ${String(one.all)}: ${String(more)} more ${more === 1 ? 'is' : 'are'} counted above and not listed. Choose a shorter period to read them.`)}</p>`
+          : ''
+      }`;
+    })
+    .join('');
+  return `${table(title, heads, body.map(rowHtml), total.map(rowHtml))}${
+    unsorted.length ? (bundles ?? '') : ''
+  }${
+    balance && part.balances
+      ? part.balances
+          .map((all, at) => balanceHtml(engine, page, part, all, at, title))
+          .join('')
+      : ''
+  }`;
+}
+
+function balanceHtml(
+  { choices, source }: SourceReport,
+  page: SourceReportPage,
+  part: SourceReportPart,
+  all: readonly SourceBalance[],
+  at: number,
+  title: string,
+): string {
+  const { opening, movement, closing, by } = choices.balance!;
+  const names = by.length
+    ? by.map((id) => sourceColumnLabel(source, id))
+    : [''];
+  const row = (one: SourceBalance) =>
+    `<tr>${names
+      .map((name, i) =>
+        cell(
+          name,
+          one.keys
+            ? h(one.keys[i] ?? 'Not given')
+            : `<strong>${i ? '' : 'Together'}</strong>`,
+        ),
+      )
+      .join('')}${(
+      [
+        [opening, one.opening],
+        [movement, one.movement],
+        [closing, one.closing],
+      ] as const
+    )
+      .map(([label, value]) =>
+        cell(
+          label,
+          one.keys
+            ? h(figureText(value))
+            : `<strong>${h(figureText(value))}</strong>`,
+        ),
+      )
+      .join('')}</tr>`;
+  const whole = all.find((one) => one.keys === null)!;
+  const less = whole.movement.startsWith('-');
+  const moved = figureText(less ? whole.movement.slice(1) : whole.movement);
+  const said = `${figureText(whole.opening)} at the start, ${less ? 'less' : 'plus'} ${moved} of movement. At the end there is ${figureText(whole.closing)}${
+    whole.ties
+      ? ', the same.'
+      : ': the two do not agree. Tell whoever keeps these figures.'
+  }`;
+  return `${table(
+    `${title}: ${opening}, ${movement}, ${closing}${page.periods.length > 1 ? `, ${periodWords(page, at)}` : ''}`,
+    [...names, opening, movement, closing],
+    all.filter((one) => one.keys !== null).map(row),
+    [row(whole)],
+  )}<p data-report-ties="${whole.ties ? 'yes' : 'no'}"${whole.ties ? '' : ' role="alert"'}>${h(part.per ? `${part.per}: ${said}` : said)}</p>`;
+}
+
+const REFUSED: Readonly<Record<string, string>> = {
+  hidden:
+    'There is nothing to show: nothing was kept here by that day, or you may not read it.',
+  days: 'Give the first and the last day, the first one not after the last, and a number of days from 0 to 3650.',
+  narrow:
+    'There is too much to show at once. Choose a shorter period. Nothing is shown rather than a part.',
+  refresh: 'Results changed. Open the report again before you download it.',
+};
+export const sourceReportStatus = (kind: ReportResult['kind']): number =>
+  kind === 'source'
+    ? 200
+    : kind === 'hidden'
+      ? 403
+      : kind === 'refresh'
+        ? 409
+        : 422;
+
+export function sourceReportHtml(
+  report: RegisteredReport,
+  url: URL,
+  /** The name of the company, for paper. */
+  company: string,
+  answer: Exclude<ReportResult, { kind: 'csv' }>,
+  canExport: boolean,
+): string {
+  const engine = sourceReportOf(report);
+  if (!engine) return '';
+  const page = answer.kind === 'source' ? answer : null;
+  const kept = new URLSearchParams(url.search);
+  for (const name of ['export', 'result', 'after']) kept.delete(name);
+  const asks = ['from', 'through', 'days'];
+  const hidden = [...kept]
+    .filter(([name]) => !asks.includes(name))
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
+    )
+    .join('');
+  const input = (name: string, label: string, type: string, value: string) =>
+    `<label>${h(label)} <input type="${type}" name="${name}" value="${h(value)}"${type === 'number' ? ' min="0" max="3650"' : ''}></label>`;
+  const first = page?.periods[0];
+  const own = daysAskedBy(engine.choices);
+  const inputs = [
+    ...(engine.source.dayColumnId
+      ? [
+          input('from', 'From', 'date', first?.from ?? kept.get('from') ?? ''),
+          input(
+            'through',
+            'Through',
+            'date',
+            first?.through ?? kept.get('through') ?? '',
+          ),
+        ]
+      : []),
+    ...(own === null
+      ? []
+      : [
+          input(
+            'days',
+            'Within days',
+            'number',
+            String(page?.days ?? kept.get('days') ?? own),
+          ),
+        ]),
+  ];
+  const form = inputs.length
+    ? `<form method="get" action="/">${hidden}${inputs.join(' ')} <button>Show</button></form>`
+    : '';
+  if (!page)
+    return `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(REFUSED[answer.kind] ?? 'View not available')}</p>`;
+  const csv = new URLSearchParams(kept);
+  csv.set('export', 'csv');
+  csv.set('result', page.resultDigest);
+  const empty = page.parts.every((part) =>
+    part.rows.every((row) => row.kind === 'total'),
+  );
+  return `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(
+    `${page.periods.length ? page.periods.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. ${page.said.join(' ')}`,
+  )}</p>${
+    empty
+      ? '<p>There is nothing to list for this.</p>'
+      : page.parts
+          .map((part) => partHtml(engine, page, part, report.label))
+          .join('')
+  }</div>${
+    canExport ? `<a download href="/?${h(csv.toString())}">Export CSV</a>` : ''
+  }`;
+}

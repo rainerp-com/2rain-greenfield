@@ -634,6 +634,11 @@ export interface GroupedExecution {
   linkFilterPlans?: readonly (readonly QueryFilterLoweringPlan[] | null)[];
   scope: LegalEntityReadScope;
   remaining: () => number;
+  /** BOOKS-REPORT-1: the reads of this person, for an engine's own source. */
+  queries: Pick<
+    SemanticQueryGateway,
+    'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
+  >;
 }
 export interface OpenItemDetailExecution {
   view: IssuedRequestRuntimeView;
@@ -654,6 +659,12 @@ export interface SemanticQueryExecutor {
   withReadSnapshot?<T>(work: () => Promise<T>): Promise<T>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
   /** REPORT-OPENS-1: the records behind one figure of that run. */
+  /** Whether an engine shows this person anything of a report's source. */
+  sourceReportReadable?(
+    request: Pick<GroupedExecution, 'view' | 'report' | 'queries'> & {
+      readonly company: string;
+    },
+  ): Promise<boolean>;
   executeReportRecords?(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
   ): Promise<ReportRecordsResult>;
@@ -1646,7 +1657,22 @@ export class SemanticQueryGateway {
             company,
           ))
         );
-      return !!(await this.#authorizeReport(view, queryId, company, exporting));
+      const authorized = await this.#authorizeReport(
+        view,
+        queryId,
+        company,
+        exporting,
+      );
+      return (
+        !!authorized &&
+        (authorized.report.engine === undefined ||
+          (await this.executor?.sourceReportReadable?.({
+            view,
+            report: authorized.report,
+            company,
+            queries: this,
+          })) === true)
+      );
     } catch {
       return false;
     }
@@ -1672,7 +1698,8 @@ export class SemanticQueryGateway {
       !Number.isSafeInteger(req.pageSize) ||
       req.pageSize < 1 ||
       req.pageSize > REPORT_READER_POLICY.page ||
-      !validReportParameters(report, req)
+      // An engine's source has days of its own; the run checks those.
+      (!report.engine && !validReportParameters(report, req))
     )
       return { kind: 'narrow' };
     const filterPlans: QueryFilterLoweringPlan[] = [];
@@ -1730,6 +1757,7 @@ export class SemanticQueryGateway {
       filterPlans,
       scope,
       remaining,
+      queries: this,
     };
   }
 

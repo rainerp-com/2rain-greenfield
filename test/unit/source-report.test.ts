@@ -8,7 +8,7 @@ import test from 'node:test';
 import {
   SourceReportChoicesSchema,
   sourceReportProblem,
-  type ReportSource,
+  type EngineSource,
   type SourceReportChoices,
 } from '../../packages/canonical-model/src/source-report.js';
 import {
@@ -27,7 +27,7 @@ const account = [
   { columnId: 'currency', label: 'Currency', kind: 'text' },
   { columnId: 'net', label: 'Net', kind: 'amount', per: 'currency' },
 ] as const;
-const books: ReportSource = {
+const books: EngineSource = {
   sourceId: 'invented.books:source.lines',
   label: 'Posted lines',
   row: 'one line of a posted entry',
@@ -47,13 +47,13 @@ const books: ReportSource = {
   takenBackColumnId: 'back',
   stoodAt: 'invented.books:source.balances',
 };
-const balances: ReportSource = {
+const balances: EngineSource = {
   sourceId: 'invented.books:source.balances',
   label: 'Balances',
   row: 'one account',
   columns: account,
 };
-const shelf: ReportSource = {
+const shelf: EngineSource = {
   sourceId: 'invented.shelf:source.lots',
   label: 'Stock there now',
   row: 'one lot in one place',
@@ -136,6 +136,7 @@ const cash: SourceReportChoices = SourceReportChoicesSchema.parse({
     ],
     rest: 'Not sorted',
     restBy: 'account',
+    onlyFilled: false,
   },
   figures: [
     { columnId: 'net', label: 'In', show: 'in' },
@@ -161,7 +162,7 @@ const said = (part: SourceReportPart | undefined, at = 0) =>
   );
 const read = (
   choices: SourceReportChoices,
-  source: ReportSource,
+  source: EngineSource,
   readings: readonly SourceReading[],
   today = '2027-01-31',
 ) => {
