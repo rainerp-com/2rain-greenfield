@@ -204,7 +204,17 @@ export function deriveReversibility(
   for (const [member, value] of Object.entries(release)) {
     // A resolved value binds its queries to storage entities. Its declaration
     // names every field the resolver uses, independently of the query projection.
+    // The prices of the catalog do the same; the names they list customers and
+    // items by are only shown, so no price follows from them.
     if (member === 'resolvedValues') namedFields(value);
+    else if (member === 'catalogPricing')
+      namedFields(
+        JSON.parse(
+          JSON.stringify(value, (key, part: unknown) =>
+            key === 'labelFieldIds' ? undefined : part,
+          ),
+        ),
+      );
     else if (!PASSIVE_RELEASE_MEMBERS.has(member)) collect(value);
   }
 
