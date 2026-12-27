@@ -218,7 +218,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
     // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
     // ONE-SHOP-ROLE-1: Show, on the result of one's own shop.
-    '<button type="submit">': 46,
+    // SMART-LIST-1 takes two away: Show, on the pages Late and Due, which are
+    // ordinary lists now.
+    '<button type="submit">': 44,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,

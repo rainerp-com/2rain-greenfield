@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
+import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
 import { SET_STOCK_PLACE_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
 import { LINK_LATER_OPERATION_READER } from '../../packages/canonical-model/src/link-later.js';
 import {
@@ -431,7 +433,11 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CUSTOMER_LINK_READ_SURFACE_READER,
     // STAGE-BILLS-1, in the family of operations.
     LINKED_STEP_BILL_OPERATION_READER,
-  ];
+    // SMART-LIST-1, both in the family of pages; the two numbers stand in the
+    // family of operations as well.
+    VIEW_CONDITION_SURFACE_READER,
+    SOURCE_LIST_SURFACE_READER,
+  ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,
     OPERATION_READER_RUNGS,
