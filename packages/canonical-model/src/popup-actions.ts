@@ -127,8 +127,9 @@ export const PopupRevisionSchema = z.strictObject({
       schemaVersion: version,
       kind: z.literal('engineAction'),
       action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
-      /** The operations it rests on; their rights are asked at every press. */
-      operationIds: z.array(id).min(1).max(8),
+      /** The operations it rests on; their rights are asked at every press.
+       * None: its entry asks for each row (`rightsByRow`). */
+      operationIds: z.array(id).max(8),
       /** What the entry was when the company agreed to it. */
       contractVersion: digest,
     }),

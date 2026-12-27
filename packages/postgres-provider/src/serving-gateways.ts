@@ -55,6 +55,7 @@ import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
+import { workflowEngines } from './workflow-acts.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
   createOpenAccountsGateway,
@@ -64,6 +65,7 @@ import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import './step-due-read.js';
+import './workflow-source-reads.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
@@ -927,11 +929,19 @@ export function composeServingGateways(
     // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
     storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
+  // CODE-FLOW-1: a person answers what a company's own workflow proposes.
+  const workflowAnswers = createWorkflowAnswers({
+    pool: runtimePool,
+    operations: operationGateway,
+    mediation: operationMediation,
+    queries: queryGateway,
+  });
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const engines = stepEngines([
+    ...workflowEngines(workflowAnswers),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
@@ -947,13 +957,6 @@ export function composeServingGateways(
     operationGateway,
     queryGateway,
     engines,
-  });
-  // CODE-FLOW-1: a person answers what a company's own workflow proposes.
-  const workflowAnswers = createWorkflowAnswers({
-    pool: runtimePool,
-    operations: operationGateway,
-    mediation: operationMediation,
-    queries: queryGateway,
   });
   return {
     workflowAnswers,

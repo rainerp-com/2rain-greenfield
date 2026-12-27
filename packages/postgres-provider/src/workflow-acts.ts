@@ -1,0 +1,452 @@
+/**
+ * CODE-FLOW-1, the engine half of the four answers to a company's own workflow
+ * (`STEP_CATALOG`): Say yes, Say no, Stop this run, Let it go on. The general
+ * form and review draw them; this file only turns what `workflow-answers.ts`
+ * worked out into the general parts. It says no figure of its own: what the act
+ * does is the act's own run, read through the person's own reads.
+ */
+import {
+  flowBranchWords,
+  type FlowBranch,
+} from '../../canonical-model/src/workflow-flow.js';
+import {
+  parsePinnedOperationCatalog,
+  type RegisteredOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { fieldLabel, optionLabel, surfacesOf } from './page-labels.js';
+import type {
+  StepDone,
+  StepEngine,
+  StepPart,
+  StepRefused,
+  StepRecord,
+  StepThing,
+} from './step-engines.js';
+import type {
+  FlowAnswered,
+  FlowRecordNamed,
+  FlowRunTold,
+  FlowStep,
+  WorkflowAnswers,
+} from './workflow-answers.js';
+
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+const wordsOf = (id: string) => {
+  const local = id
+    .replace(/^.*:[a-z_]+\./u, '')
+    .replace(/^custom_/u, '')
+    .replaceAll('_', ' ');
+  return local.charAt(0).toUpperCase() + local.slice(1);
+};
+/** What the pages call a record type. */
+export const typeWords = (
+  view: RequestRuntimeView,
+  recordTypeId: string,
+): string => {
+  const page = surfacesOf(view).find(
+    ({ surfaceId }) =>
+      surfaceId === `${recordTypeId.replace(':entity.', ':surface.')}_detail`,
+  );
+  return typeof page?.label === 'string'
+    ? page.label.replace(/\s+(?:detail|form|list)$/iu, '')
+    : wordsOf(recordTypeId);
+};
+/** What an act's own button says. */
+export const actLabel = (view: RequestRuntimeView, act: string): string =>
+  (
+    parsePinnedOperationCatalog(view.projections.operation.payload).find(
+      (one) => one.operationId === act,
+    ) as (RegisteredOperationDefinition & { label?: string }) | undefined
+  )?.label ?? wordsOf(act);
+
+const STOPS: Readonly<Record<string, string>> = {
+  'stale-release-pin': 'Your design changed while it was open.',
+  'stopped-by-person': 'A person stopped it.',
+  'operator-cancelled': 'A person stopped it.',
+  'cpu-limit-exceeded': 'Its program took too long.',
+  'host-watchdog-expired': 'Its program did not answer in time.',
+  'permanent-guest-failure': 'Its program failed.',
+  'current-policy-refused':
+    'The workflow, or who approved it, no longer has a right it needs.',
+};
+/** Why a run stopped, in words. */
+export const stopWords = (reason: string | null): string | null =>
+  reason === null
+    ? null
+    : (STOPS[reason] ??
+      'It could not go on. Nothing more was done from then on.');
+
+/** One step of a run in words: what it read, made, asked or waited for. */
+export function stepWords(
+  view: RequestRuntimeView,
+  run: FlowRunTold,
+  step: FlowStep,
+): string {
+  const type = (id: string) => typeWords(view, id);
+  const act = () => `“${actLabel(view, step.id ?? '')}”`;
+  const proposal = (ticket: number) => {
+    const asked = run.steps.find(({ cursor }) => cursor === ticket);
+    return `“${actLabel(view, asked?.id ?? '')}”`;
+  };
+  const says = step.says ? ` It says: ${step.says}` : '';
+  switch (step.kind) {
+    case 'query':
+      return `It read ${wordsOf(step.id ?? '').replace(/ (?:get|list|resolve|search)$/u, '')}.`;
+    case 'operation':
+      return step.finished
+        ? `It made a record: ${act()}.`
+        : `It began to make a record: ${act()}.`;
+    case 'propose':
+      return `It proposed ${act()}${step.about ? ` on ${type(step.about.recordTypeId)}` : ''}.${says}`;
+    case 'requestApproval':
+      return `It asked for a yes to ${act()}.${says}`;
+    case 'withdraw':
+      return `It took back ${proposal(step.ticket ?? -1)}, unless that was answered.`;
+    case 'waitFor': {
+      const branches = (step.branches ?? []).map((branch: FlowBranch) =>
+        flowBranchWords(branch, type, proposal),
+      );
+      return step.met === null
+        ? `It waits for ${branches.join(', or for ')}.`
+        : `It waited, and first came ${branches[step.met] ?? 'an answer'}.`;
+    }
+    case 'sleep':
+      return `It waited ${flowBranchWords({ milliseconds: step.milliseconds ?? 0 }, type, proposal).replace(/ to pass$/u, '')}.`;
+    default:
+      return 'It looked at the time.';
+  }
+}
+
+const shown = (view: RequestRuntimeView, value: ImmutableJsonValue): string =>
+  value === null || value === ''
+    ? 'empty'
+    : typeof value === 'boolean'
+      ? value
+        ? 'yes'
+        : 'no'
+      : typeof value === 'string'
+        ? /:(?:state|option)\./u.test(value)
+          ? (optionLabel(view, value) ?? wordsOf(value))
+          : value
+        : typeof value === 'number'
+          ? String(value)
+          : 'not shown here';
+const ANSWERED: Readonly<Record<FlowAnswered['answer'], string>> = {
+  done: 'It is done.',
+  declined: 'It was answered with no. Nothing was done.',
+  withdrawn: 'The workflow has taken it back. Nothing was done.',
+  lapsed: 'It can no longer be answered: its run has ended. Nothing was done.',
+};
+
+export function workflowEngines(
+  answers: WorkflowAnswers,
+): readonly StepEngine[] {
+  const named = async (
+    view: RequestRuntimeView,
+    record: FlowRecordNamed,
+    company: string,
+  ): Promise<StepRecord> => ({
+    entityId: record.recordTypeId,
+    recordId: record.recordId,
+    label:
+      (await answers.title(view, record, company)) ??
+      typeWords(view, record.recordTypeId),
+  });
+  const fields = (
+    view: RequestRuntimeView,
+    changes: readonly {
+      readonly fieldId: string;
+      readonly was: ImmutableJsonValue;
+      readonly becomes: ImmutableJsonValue;
+    }[],
+  ) =>
+    changes.map(({ fieldId, was, becomes }) => ({
+      label: fieldLabel(view, fieldId) ?? wordsOf(fieldId),
+      now: shown(view, was),
+      becomes: shown(view, becomes),
+    }));
+  const refused = (
+    reason: string,
+    more: Partial<StepRefused> = {},
+  ): StepRefused => ({ kind: 'refused', reason, ...more });
+  /** What stands before an act can be read, or null. */
+  const standing = async (
+    view: RequestRuntimeView,
+    found: Awaited<ReturnType<WorkflowAnswers['read']>>,
+  ): Promise<StepRefused | { kind: 'nothing'; says: string } | null> => {
+    if (!found) return refused('notFound');
+    switch (found.status) {
+      case 'answered':
+        return { kind: 'nothing', says: ANSWERED[found.answer] };
+      case 'withheld':
+        return refused('withheld');
+      case 'gone':
+        return refused('gone', {
+          wayOut: await named(view, found.record, found.proposal.company),
+        });
+      case 'refused':
+        throw found.error;
+      case 'review':
+        return null;
+    }
+  };
+  const saidOf = (text: string | null): StepPart =>
+    text === null
+      ? {
+          kind: 'withheld',
+          says: 'What the workflow says rests on something that is not shown to you.',
+        }
+      : {
+          kind: 'facts',
+          rows: [{ label: 'The workflow says', value: text }],
+        };
+
+  const proposalOf = async (view: RequestRuntimeView, thing: StepThing) =>
+    thing.rowId && UUID.test(thing.rowId)
+      ? answers.told(view, thing.rowId)
+      : null;
+  const runOf = async (view: RequestRuntimeView, thing: StepThing) => {
+    const run = thing.rowId?.split('.')[0] ?? '';
+    return UUID.test(run)
+      ? ((await answers.runs(view, { run })).runs[0] ?? null)
+      : null;
+  };
+  /** What a form did is told only to who did it, and only of this proposal. */
+  const didOf =
+    (answer: FlowAnswered['answer']) =>
+    async (
+      view: RequestRuntimeView,
+      thing: StepThing,
+    ): Promise<StepDone | null> => {
+      const told = await proposalOf(view, thing);
+      if (told?.answered?.answer !== answer || !told.mine) return null;
+      return {
+        kind: 'done',
+        says: [ANSWERED[answer]],
+        ...(told.answered.made && {
+          made: [await named(view, told.answered.made, told.shown.company)],
+        }),
+      };
+    };
+
+  const sayYes: StepEngine = {
+    kind: 'sayYes',
+    may: async (view, thing) => (await proposalOf(view, thing)) !== null,
+    did: didOf('done'),
+    async read(view, thing) {
+      const found = await answers.read(view, thing.rowId ?? '');
+      const stop = await standing(view, found);
+      if (stop || found?.status !== 'review') return stop!;
+      const { proposal, does, moved, digest } = found;
+      const parts: StepPart[] = [
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'What', value: actLabel(view, proposal.act) },
+            {
+              label: 'On',
+              value: await named(view, proposal.record, proposal.company),
+            },
+            { label: 'Prepared by the workflow', value: proposal.workflowId },
+          ],
+        },
+        saidOf(proposal.says),
+      ];
+      // What changed comes before what would be done.
+      for (const { record, changes } of moved) {
+        const label = (await named(view, record, proposal.company)).label;
+        parts.push({
+          kind: 'follows',
+          sentences: [`${label} was changed since this was prepared.`],
+        });
+        if (changes.length)
+          parts.push({ kind: 'changes', rows: fields(view, changes) });
+      }
+      if (does.changes.length)
+        parts.push({ kind: 'changes', rows: fields(view, does.changes) });
+      for (const { recordTypeId, values } of does.makes)
+        parts.push({
+          kind: 'table',
+          title: `It makes: ${typeWords(view, recordTypeId)}`,
+          columns: [{ label: 'What' }, { label: 'Value' }],
+          rows: Object.entries(values)
+            .filter(([, value]) => value !== null && value !== '')
+            .map(([fieldId, value]) => [
+              fieldLabel(view, fieldId) ?? wordsOf(fieldId),
+              shown(view, value),
+            ]),
+        });
+      return {
+        kind: 'review',
+        parts,
+        // The act's own reading, its entry's contract and what it rests on.
+        agreed: { digest },
+        // The run and the proposal first, then what the act itself locks: they
+        // are taken by the act's own transaction, which nobody else joins.
+        locks: null,
+        run: async () => {
+          const said = await answers.yes(view, proposal.proposalId, digest);
+          if (said?.status === 'answered' && said.answer === 'done')
+            return {
+              kind: 'done',
+              says:
+                'now' in said
+                  ? [
+                      `Done: ${actLabel(view, proposal.act)}. The workflow goes on.`,
+                    ]
+                  : [
+                      'Somebody else did it a moment ago. Nothing was done a second time.',
+                    ],
+              ...(said.made && {
+                made: [await named(view, said.made, proposal.company)],
+              }),
+            };
+          if (said?.status === 'changed') return refused('changed');
+          if (said?.status === 'closed') return refused('closed');
+          const stands = await standing(view, said as never);
+          return stands?.kind === 'nothing'
+            ? refused('refused', { sentence: stands.says })
+            : (stands ?? refused('changed'));
+        },
+      };
+    },
+  };
+
+  const sayNo: StepEngine = {
+    kind: 'sayNo',
+    may: sayYes.may,
+    did: didOf('declined'),
+    async read(view, thing, given, { filled }) {
+      const told = await proposalOf(view, thing);
+      if (!told) return refused('notFound');
+      if (told.answered)
+        return { kind: 'nothing', says: ANSWERED[told.answered.answer] };
+      const { shown: proposal } = told;
+      const parts: StepPart[] = [
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'What', value: actLabel(view, proposal.act) },
+            {
+              label: 'On',
+              value: await named(view, proposal.record, proposal.company),
+            },
+            { label: 'Prepared by the workflow', value: proposal.workflowId },
+          ],
+        },
+        saidOf(proposal.says),
+      ];
+      if (!filled) return { kind: 'ask', parts, starts: {}, problem: null };
+      const reason = given.reason ?? '';
+      return {
+        kind: 'review',
+        parts: [
+          ...parts,
+          {
+            kind: 'follows',
+            sentences: [
+              'Nothing is done. The workflow is told no and goes on with that.',
+              ...(reason ? [`Your reason: ${reason}`] : []),
+            ],
+          },
+        ],
+        agreed: { proposal: proposal.proposalId, reason },
+        locks: null,
+        run: async () => {
+          const said = await answers.no(view, proposal.proposalId, reason);
+          if (said?.status === 'closed') return refused('closed');
+          return said?.status === 'answered'
+            ? said.answer === 'declined'
+              ? { kind: 'done', says: [ANSWERED.declined] }
+              : refused('refused', { sentence: ANSWERED[said.answer] })
+            : refused('changed');
+        },
+      };
+    },
+  };
+
+  /** The run as it stands, in the general parts. */
+  const runParts = async (
+    view: RequestRuntimeView,
+    run: FlowRunTold,
+  ): Promise<StepPart[]> => [
+    {
+      kind: 'facts',
+      rows: [
+        { label: 'Workflow', value: run.workflowId },
+        {
+          label: 'Started by',
+          value: await named(view, run.record, run.company),
+        },
+        ...(stopWords(run.reason)
+          ? [{ label: 'It stands still', value: stopWords(run.reason)! }]
+          : []),
+      ],
+    },
+    {
+      kind: 'follows',
+      sentences: run.steps.map((step) => stepWords(view, run, step)),
+    },
+  ];
+  const onRun = (
+    kind: 'stopRun' | 'tryAgain',
+    there: (run: FlowRunTold) => boolean,
+    act: (view: RequestRuntimeView, runId: string) => Promise<boolean>,
+    done: string,
+    nothing: string,
+  ): StepEngine => ({
+    kind,
+    may: async (view, thing) => (await runOf(view, thing))?.mayStop === true,
+    // A run that no longer can says so: there is nothing to do twice.
+    did: () => Promise.resolve(null),
+    async read(view, thing) {
+      const run = await runOf(view, thing);
+      if (!run) return refused('notFound');
+      if (!there(run)) return { kind: 'nothing', says: nothing };
+      return {
+        kind: 'review',
+        parts: await runParts(view, run),
+        agreed: {
+          run: run.runId,
+          status: run.status,
+          reason: run.reason,
+          steps: run.steps.map(({ cursor, answer, finished }) => [
+            cursor,
+            answer,
+            finished,
+          ]),
+        },
+        locks: null,
+        run: async () =>
+          (await act(view, run.runId))
+            ? { kind: 'done', says: [done] }
+            : refused('changed'),
+      };
+    },
+  });
+
+  return [
+    sayYes,
+    sayNo,
+    onRun(
+      'stopRun',
+      ({ status }) =>
+        ['RUNNABLE', 'WAITING', 'CAPACITY_WAIT', 'SUSPENDED'].includes(status),
+      answers.stop,
+      'It is stopped. What it did stays, and what it still proposed can no longer be answered.',
+      'This run has ended already.',
+    ),
+    onRun(
+      'tryAgain',
+      ({ status, reason }) =>
+        status === 'SUSPENDED' && reason === 'stale-release-pin',
+      answers.tryAgain,
+      'It goes on where it stood. What it still proposes can be answered again.',
+      'This run did not stop because of a changed design, so there is nothing to let go on.',
+    ),
+  ];
+}

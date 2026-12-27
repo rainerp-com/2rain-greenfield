@@ -4,6 +4,7 @@
  * and the people who answer what it proposes.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, PoolConfig } from 'pg';
 
 import {
@@ -194,6 +195,45 @@ export async function flowDesk(
     automate,
     work,
     as,
+    engines: runtime.engines,
+    queryGateway: runtime.queryGateway,
+    /** Somebody with exactly these rights, in this company. */
+    async person(
+      name: string,
+      rights: readonly (readonly [type: string, action: string])[],
+    ) {
+      const principalId = randomUUID();
+      await provisionLocalDemoAuthorization(
+        pool,
+        { tenantId, environmentId, principalId },
+        rights.map(([type, action]) => ({
+          action,
+          permissionId: `northstar.app:permission.custom_${type}_${action}`,
+          resourceId: entity(type),
+        })) as never,
+        `flow-person-${name}`,
+      );
+      return async <T>(
+        act: (answers: WorkflowAnswers, view: RequestRuntimeView) => Promise<T>,
+      ): Promise<T> =>
+        act(
+          runtime.workflowAnswers,
+          await gateway.loadView({ tenantId, environmentId, principalId }),
+        );
+    },
+    /** One yes-or-no question of the database, as who approves releases. */
+    async asApprover(
+      ask: (
+        client: PoolClient,
+      ) => Promise<{ readonly rows: { readonly ok: boolean }[] }>,
+    ): Promise<boolean> {
+      return withTrustedRequestTransaction(
+        runtimePool,
+        await approver(),
+        async (client) => (await ask(client)).rows[0]!.ok,
+        'read committed',
+      );
+    },
     /** As whoever approved the release: the one who may stop a run. */
     async stopAsApprover(runId: string) {
       return withTrustedRequestTransaction(

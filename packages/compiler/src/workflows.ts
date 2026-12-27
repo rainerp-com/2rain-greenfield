@@ -16,7 +16,7 @@ import {
 import { conditionTriggerRefusal } from '../../canonical-model/src/workflow-condition.js';
 import { hashCanonical } from './hash.js';
 import { linkableAction } from '../../canonical-model/src/linked-step.js';
-import type { StepActionKind } from '../../canonical-model/src/step-catalog.js';
+import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
 
 type CatalogEntry = Record<string, unknown>;
 
@@ -65,13 +65,6 @@ export const PROPOSABLE_EFFECTS: ReadonlySet<string> = new Set([
   'archiveRecordEffect',
   'restoreRecordEffect',
   'registeredCapabilityEffect',
-]);
-
-/** The acts of engines that a yes to one proposal does whole, in one
- * transaction with the mark that it is done (`linkableAction`'s kinds). */
-const PROPOSABLE_ACTIONS: ReadonlySet<string> = new Set<StepActionKind>([
-  'makeRecord',
-  'setField',
 ]);
 
 /** The moves that also do steps: their own, or a company rule's. */
@@ -153,7 +146,7 @@ export function proposalProblem(
       linkableAction(revision, operationId, String(entityId)),
     )
     .find((one) => one?.kind)?.kind;
-  if (!kind || !PROPOSABLE_ACTIONS.has(kind))
+  if (!kind || !STEP_CATALOG[kind].workflowMayPrepare)
     return `A workflow cannot propose ${act} yet: its button does more than one yes can prepare. A person presses it on the record.`;
   if (kind !== 'makeRecord') return null;
   const button = (

@@ -12,7 +12,7 @@
  *    (`workflow_take_proposal`) and says how it stands if it was answered;
  * 3. the act, under the proposal's one request key, and everything read worked
  *    out again and compared with what was shown;
- * 4. the act's own receipt marks it done in the database (0379). Nothing here
+ * 4. the act's own receipt marks it done in the database (0380). Nothing here
  *    can say so.
  *
  * It knows no act, no engine and no record type by name.
@@ -21,7 +21,10 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
-import { flowSame } from '../../canonical-model/src/workflow-flow.js';
+import {
+  flowSame,
+  type FlowBranch,
+} from '../../canonical-model/src/workflow-flow.js';
 import {
   trustedContextForRequestRuntimeView,
   type ImmutableJsonValue,
@@ -159,6 +162,7 @@ interface Row {
   readonly digest: string;
   readonly status: 'open' | FlowStands;
   readonly proposed_at: Date;
+  readonly answered_by: string | null;
   readonly made_type: string | null;
   readonly made_id: string | null;
   readonly seen_now:
@@ -177,6 +181,77 @@ interface Row {
       }[];
     } | null;
   }[];
+}
+
+/** One step of a run as this person may be told of it. */
+export interface FlowStep {
+  readonly cursor: number;
+  readonly at: string;
+  readonly kind: string;
+  /** The act, the made record's act, or the read, by its ID. */
+  readonly id: string | null;
+  /** The workflow's own words; null where they rest on something not shown. */
+  readonly says: string | null;
+  readonly about: FlowRecordNamed | null;
+  readonly answer: 'open' | FlowStands | null;
+  readonly by: string | null;
+  /** What whoever answered is called, where they have a name here. */
+  readonly byName: string | null;
+  readonly note: string | null;
+  readonly made: FlowRecordNamed | null;
+  readonly branches: readonly FlowBranch[] | null;
+  readonly milliseconds: number | null;
+  readonly ticket: number | null;
+  readonly met: number | null;
+  readonly finished: boolean;
+}
+export interface FlowRunTold {
+  readonly runId: string;
+  readonly workflowId: string;
+  readonly company: string;
+  readonly record: FlowRecordNamed;
+  readonly status: string;
+  readonly reason: string | null;
+  readonly beganAt: string;
+  readonly waitsUntil: string | null;
+  readonly waitsDay: string | null;
+  readonly steps: readonly FlowStep[];
+  /** This person may stop it. */
+  readonly mayStop: boolean;
+  /** One of its proposals waits and nobody of the company can answer it. */
+  readonly nobody: boolean;
+}
+interface RunRow {
+  readonly run_id: string;
+  readonly workflow_id: string;
+  readonly company_id: string;
+  readonly status: string;
+  readonly reason: string | null;
+  readonly began_at: Date;
+  readonly record_type: string;
+  readonly record_id: string;
+  readonly waits_until: Date | null;
+  readonly waits_day: string | null;
+  readonly steps: readonly (Partial<
+    Pick<
+      FlowStep,
+      | 'id'
+      | 'says'
+      | 'about'
+      | 'answer'
+      | 'by'
+      | 'byName'
+      | 'note'
+      | 'made'
+      | 'branches'
+      | 'milliseconds'
+      | 'ticket'
+      | 'met'
+    >
+  > &
+    Pick<FlowStep, 'cursor' | 'at' | 'kind' | 'finished'> & {
+      readonly proposal?: string;
+    })[];
 }
 
 /** The press found the proposal otherwise than open and unchanged. */
@@ -271,11 +346,47 @@ export function createWorkflowAnswers(options: {
     return result?.outcome === 'exact' ? (result.records[0] ?? null) : null;
   };
 
+  /** By the field the type's own list names its rows by. */
+  const titleOf = (
+    view: RequestRuntimeView,
+    recordTypeId: string,
+    values: Values,
+  ): string | null => {
+    const lists = (
+      view.projections.surface.payload as unknown as {
+        readonly surfaces: readonly {
+          readonly surfaceId: string;
+          readonly list?: {
+            readonly columns?: readonly {
+              readonly field: string;
+              readonly role?: string;
+            }[];
+          };
+        }[];
+      }
+    ).surfaces.filter(
+      ({ surfaceId, list }) =>
+        list &&
+        surfaceId.startsWith(
+          `${recordTypeId.replace(':entity.', ':surface.')}_`,
+        ),
+    );
+    for (const { list } of lists) {
+      const field = list!.columns?.find(({ role }) => role === 'title')?.field;
+      const value = field && values[field];
+      if (typeof value === 'string' && value) return value;
+    }
+    return null;
+  };
+
   /** Whether the person may read all that the run had read: each read's own
    * right in this company, with no field of it kept from them. */
   const restsShown = async (
     view: RequestRuntimeView,
-    row: Row,
+    row: {
+      readonly company_id: string;
+      readonly reads: readonly { readonly call: { readonly id: string } }[];
+    },
     known: Map<string, Promise<boolean>>,
   ) => {
     for (const { call } of row.reads) {
@@ -525,7 +636,7 @@ export function createWorkflowAnswers(options: {
       : null;
   };
 
-  return Object.freeze({
+  const answers = Object.freeze({
     /** The open proposals this person may be told of, oldest first. `more`: the
      * look ended at its limit; nothing is ever said of the ones left out. */
     async open(
@@ -543,6 +654,29 @@ export function createWorkflowAnswers(options: {
         if (told) rows.push(told.shown);
       }
       return { rows, more: found.length > FLOW_ROWS };
+    },
+
+    /** One proposal as this person may be told of it, answered or not; null:
+     * there is none for them. `mine`: they gave the answer themselves. */
+    async told(
+      view: RequestRuntimeView,
+      proposalId: string,
+    ): Promise<{
+      readonly shown: FlowProposalShown;
+      readonly answered: FlowAnswered | null;
+      readonly mine: boolean;
+    } | null> {
+      const found = await one(view, proposalId);
+      return (
+        found && {
+          shown: found.shown,
+          answered:
+            found.row.status === 'open'
+              ? null
+              : answered(found.shown, found.row),
+          mine: found.row.answered_by === view.principalId,
+        }
+      );
     },
 
     /** Null: there is no such proposal for this person. */
@@ -669,6 +803,139 @@ export function createWorkflowAnswers(options: {
       return { status: 'changed', proposal: shown };
     },
 
+    /**
+     * The runs this person may be told of, newest first: those of a record they
+     * may read, and to who may stop a run all of them. A read is told by its
+     * name, never with a value or a count of what it gave.
+     */
+    async runs(
+      view: RequestRuntimeView,
+      only: {
+        readonly company?: string;
+        readonly record?: string;
+        readonly run?: string;
+      } = {},
+    ): Promise<{
+      readonly runs: readonly FlowRunTold[];
+      readonly more: boolean;
+    }> {
+      const { rows, mayStop, nobody } = await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => ({
+          rows: (
+            await client.query<RunRow>(
+              'SELECT *, waits_day::text AS waits_day FROM platform.workflow_run_rows($1,$2,$3,$4)',
+              [
+                only.company ?? null,
+                only.record ?? null,
+                only.run ?? null,
+                FLOW_ROWS + 1,
+              ],
+            )
+          ).rows,
+          mayStop: (
+            await client.query<{ may: boolean }>(
+              'SELECT platform.workflow_may_stop() AS may',
+            )
+          ).rows[0]!.may,
+          nobody: new Set(
+            (
+              await client.query<{ proposal_id: string }>(
+                'SELECT proposal_id FROM platform.workflow_unanswerable($1)',
+                [only.company ?? null],
+              )
+            ).rows.map((row) => row.proposal_id),
+          ),
+        }),
+      );
+      const known = new Map<string, Promise<boolean>>();
+      const runs: FlowRunTold[] = [];
+      for (const row of rows.slice(0, FLOW_ROWS)) {
+        const record = {
+          recordTypeId: row.record_type,
+          recordId: row.record_id,
+        };
+        if (!(await recordFor(view, record, row.company_id))) continue;
+        const reads: { call: { id: string } }[] = [];
+        const steps: FlowStep[] = [];
+        for (const step of row.steps) {
+          const shown =
+            (step.says === undefined && step.note === undefined) ||
+            (await restsShown(
+              view,
+              { company_id: row.company_id, reads: [...reads] },
+              known,
+            ));
+          if (step.kind === 'query' && step.id)
+            reads.push({ call: { id: step.id } });
+          steps.push({
+            cursor: step.cursor,
+            at: step.at,
+            kind: step.kind,
+            id: step.id ?? null,
+            says: shown ? (step.says ?? null) : null,
+            about: step.about ?? null,
+            answer: step.answer ?? null,
+            by: step.by ?? null,
+            byName: step.byName ?? null,
+            note: shown ? (step.note ?? null) : null,
+            made: step.made ?? null,
+            branches: step.branches ?? null,
+            milliseconds: step.milliseconds ?? null,
+            ticket: step.ticket ?? null,
+            met: step.met ?? null,
+            finished: step.finished,
+          });
+        }
+        runs.push({
+          runId: row.run_id,
+          workflowId: row.workflow_id,
+          company: row.company_id,
+          record,
+          status: row.status,
+          reason: row.reason,
+          beganAt: row.began_at.toISOString(),
+          waitsUntil: row.waits_until?.toISOString() ?? null,
+          waitsDay: row.waits_day,
+          steps,
+          mayStop,
+          nobody: row.steps.some(
+            ({ proposal }) => proposal !== undefined && nobody.has(proposal),
+          ),
+        });
+      }
+      return { runs, more: rows.length > FLOW_ROWS };
+    },
+
+    /** A run that a changed design suspended goes on, once that design is live
+     * again: the same pins, journal and keys. */
+    tryAgain: (view: RequestRuntimeView, runId: string): Promise<boolean> =>
+      withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ again: boolean }>(
+              'SELECT platform.workflow_try_again($1) AS again',
+              [runId],
+            )
+          ).rows[0]!.again,
+        'read committed',
+      ),
+
+    /** What a record is called, as this person reads it; null: not there. */
+    title: async (
+      view: RequestRuntimeView,
+      record: FlowRecordNamed,
+      company: string,
+    ): Promise<string | null> => {
+      const found = await recordFor(view, record, company);
+      return (
+        found && titleOf(view, record.recordTypeId, found.values as Values)
+      );
+    },
+
     /** No further step of this run; what was done stays. */
     stop: (view: RequestRuntimeView, runId: string): Promise<boolean> =>
       withTrustedRequestTransaction(
@@ -684,8 +951,16 @@ export function createWorkflowAnswers(options: {
         'read committed',
       ),
   });
+  byPool.set(pool, answers);
+  return answers;
 }
 export type WorkflowAnswers = ReturnType<typeof createWorkflowAnswers>;
+
+/** The answers of one server, found by its pool: the reading half of the
+ * sources is registered once for a process, which may hold several servers. */
+const byPool = new WeakMap<Pool, unknown>();
+export const workflowAnswersOf = (pool: Pool): WorkflowAnswers | null =>
+  (byPool.get(pool) as WorkflowAnswers | undefined) ?? null;
 
 /** The database's own word at the commit that a record it rests on moved. */
 function saysChanged(error: unknown): boolean {

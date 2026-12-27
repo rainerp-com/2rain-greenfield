@@ -1,5 +1,5 @@
 -- BUTTON-ACTS-1: a company's own button for an engine's action stays closed for a signed-in owner
--- until a review of its own (STAFF_PARTS_CLOSED holds the same). 0372 whole, plus that row;
+-- until a review of its own (STAFF_PARTS_CLOSED holds the same). 0378 whole, plus that row;
 -- CREATE OR REPLACE keeps the grants.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -120,6 +120,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('extendLifecycle','$.**.linesFollow'),
       ('extendLifecycle','$.**.itemLater'),
       -- STAGE-BILLS-1: an agreed total, what waits, a difference and a deposit that follows.
-      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")')
+      ('declareDocumentGeneration','$.**.kind ? (@ == "rules")'),
+      -- SMART-LIST-1: a view that compares days, numbers and amounts.
+      ('saveListView','$.**.conditions')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;
