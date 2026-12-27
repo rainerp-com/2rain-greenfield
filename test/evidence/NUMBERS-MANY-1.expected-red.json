@@ -188,6 +188,23 @@
           "expected": "99"
         }
       ]
+    },
+    {
+      "name": "nm-amount-copied",
+      "claim": "Money: an amount typed for a whole line is never copied to each of the lines it becomes.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "read.entries.length > 1 ? definition.lineFields : []",
+      "replacement": "read.entries.length > 999 ? definition.lineFields : []",
+      "test": {
+        "files": ["test/postgres/numbers-many-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/numbers-many-clicks.test.ts",
+          "name": "an amount of the whole line is not copied",
+          "expected": "also says Freight 100"
+        }
+      ]
     }
   ]
 }

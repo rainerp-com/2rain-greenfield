@@ -17,12 +17,50 @@ import {
   finishDesign,
 } from '../helpers/finish-world.js';
 import { numbersManySteps } from '../helpers/numbers-many-world.js';
-import { ns } from '../helpers/part-for-record-designs.js';
+import {
+  ARRIVAL,
+  changed,
+  entity,
+  field,
+  ns,
+  type Json,
+} from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+
+/** The finish world, where a finished line may say what its freight was, and a
+ * received line has a number of its own. */
+const numberedDesign = (): Json => {
+  const design = structuredClone(
+    [
+      {
+        kind: 'addField',
+        entity: entity(`${FINISHED}_lines`),
+        field: { label: 'Freight', type: 'decimal', scale: 2 },
+      },
+      {
+        kind: 'addField',
+        entity: entity(`${ARRIVAL}_lines`),
+        field: { label: 'Serial', type: 'text' },
+      },
+    ].reduce<Json>((release, patch) => changed(release, patch), finishDesign()),
+  );
+  const receive = (design.operations as Json[]).find(
+    (op) =>
+      (op.documentPosting as Json | undefined)?.effect === 'receive' &&
+      String(
+        ((op.documentPosting as Json).header as Json | undefined)?.entity,
+      ) === entity(ARRIVAL),
+  );
+  assert.ok(receive, 'arrivals receive nothing');
+  ((receive.documentPosting as Json).roles as Json).trackingNumber = field(
+    `${ARRIVAL}_lines_serial`,
+  );
+  return design;
+};
 
 test(
   'NUMBERS-MANY-1 clicks: a first number and how many',
@@ -34,7 +72,7 @@ test(
         const w = await numbersManySteps(
           await finishSteps(
             await partForRecordService(
-              finishDesign(),
+              numberedDesign(),
               undefined,
               'numbers-many-clicks',
               connection,
@@ -79,9 +117,9 @@ test(
             await page.waitForLoadState('load', { timeout: 120_000 });
             return said();
           };
-          const open = (id: string) =>
+          const open = (id: string, type = FINISHED) =>
             page.goto(
-              `${w.origin}/?surface=${encodeURIComponent(`${ns}surface.${FINISHED}_detail`)}&record=${id}&${encodeURIComponent(`${ns}parameter.${FINISHED}_get_legal_entity_scope`)}=${COMPANY}`,
+              `${w.origin}/?surface=${encodeURIComponent(`${ns}surface.${type}_detail`)}&record=${id}&${encodeURIComponent(`${ns}parameter.${type}_get_legal_entity_scope`)}=${COMPANY}`,
             );
 
           const set = await w.item('SET');
@@ -89,7 +127,7 @@ test(
           await w.shelf([[set, '20', '96.9']]);
           const job = await w.making('Job 1', frame, '10', [[set, '10']]);
           await w.take(job.recordId);
-          const draft = async (quantity: string) => {
+          const draft = async (quantity: string, freight?: string) => {
             const { recordId } = await w.world.create(
               FINISHED,
               { name: 'Finish', finished_at: w.instant() },
@@ -97,7 +135,12 @@ test(
             );
             await w.world.create(
               `${FINISHED}_lines`,
-              { line_number: '1', quantity, unit: 'EA' },
+              {
+                line_number: '1',
+                quantity,
+                unit: 'EA',
+                ...(freight && { freight }),
+              },
               { parent: recordId, item: frame, stock_location: w.main },
             );
             return recordId;
@@ -189,6 +232,88 @@ test(
             assert.match(await said(), /Number F-005 is in stock already/u);
             assert.equal((await w.linesOf(FINISHED, more)).length, 1);
             assert.deepEqual(await w.held(frame), ['5', '484.50']);
+          });
+
+          await t.test(
+            'an amount of the whole line is not copied',
+            async () => {
+              const two = await draft('2', '100');
+              await open(two);
+              await press('Edit');
+              assert.match(
+                await series('F-101', '2'),
+                /also says Freight 100(?:\.00)?, and it would stand on each of the 2 lines/u,
+              );
+              await page.getByLabel('Line 1 freight', { exact: true }).fill('');
+              assert.match(
+                await series('F-101', '2'),
+                /2 numbers: F-101, F-102/u,
+              );
+              // Typed again before the save: refused there too.
+              await page
+                .getByLabel('Line 1 freight', { exact: true })
+                .fill('100');
+              assert.match(
+                await press('Save draft'),
+                /Nothing was saved.*Freight/u,
+              );
+              assert.equal((await w.linesOf(FINISHED, two)).length, 1);
+              await page.getByLabel('Line 1 freight', { exact: true }).fill('');
+              await press('Save draft');
+              assert.equal((await w.linesOf(FINISHED, two)).length, 2);
+            },
+          );
+
+          await t.test('five of an order line stay five of it', async () => {
+            const pump = await w.followed('PUMP', 'unit');
+            const order = await w.order('Order 1', [
+              { item: pump, quantity: '5', rate: '40' },
+            ]);
+            const { recordId: truck } = await w.world.create(
+              ARRIVAL,
+              { name: 'Truck', currency: 'CAD', received_at: w.instant() },
+              { source: order.recordId, location: w.main },
+            );
+            await w.world.create(
+              `${ARRIVAL}_lines`,
+              {
+                line_number: '1',
+                description: 'Entry',
+                arrived: '5',
+                unit: 'EA',
+                unit_cost: '40',
+              },
+              {
+                parent: truck,
+                product: pump,
+                origin: order.lines[0]!,
+                stock_location: w.main,
+              },
+            );
+            await open(truck, ARRIVAL);
+            await press('Edit');
+            assert.match(
+              await series('P-1', '5'),
+              /5 numbers: P-1, P-2, P-3, P-4, P-5/u,
+            );
+            await press('Save draft');
+            assert.equal((await w.linesOf(ARRIVAL, truck)).length, 5);
+            const taken = async () =>
+              (
+                await pool.query<{ n: string }>(
+                  `SELECT coalesce(trim_scale(sum(quantity)),0)::text AS n
+                     FROM platform.progress_allocations WHERE source_line_id=$1`,
+                  [order.lines[0]!],
+                )
+              ).rows[0]!.n;
+            await w.move(ARRIVAL, truck, 'mark_ready');
+            assert.equal(await taken(), '5');
+            await w.move(ARRIVAL, truck, 'reopen');
+            assert.equal(await taken(), '0');
+            await w.move(ARRIVAL, truck, 'mark_ready');
+            await w.receive(truck);
+            // The price of one is the price of each: 5 at 40.00.
+            assert.deepEqual(await w.held(pump), ['5', '200.00']);
           });
         } finally {
           await browser.close();

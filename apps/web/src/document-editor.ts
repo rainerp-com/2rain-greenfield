@@ -111,6 +111,8 @@ import {
 import { escapeHtml as h } from './html.js';
 import { renderSeries } from './control-semantics.js';
 import {
+  amountBesideNumbers,
+  listedNumbersWords,
   namedNumbers,
   numbersText,
   readNumbers,
@@ -218,6 +220,8 @@ function incomingNumbers(
   number: string;
   quantity: string;
   item: string;
+  /** The price of one, when the document states one. */
+  each?: string | undefined;
   /** A stock count's own number: what it names may be in stock already. */
   counts: boolean;
 } | null {
@@ -231,8 +235,10 @@ function incomingNumbers(
         if (!block || !('effect' in block) || block.effect !== 'receive')
           return [];
         const { trackingNumber, quantity, item } = block.roles;
+        const each =
+          'unitCost' in block.roles ? block.roles.unitCost : undefined;
         return trackingNumber && quantity && item
-          ? [{ number: trackingNumber, quantity, item, counts: false }]
+          ? [{ number: trackingNumber, quantity, item, each, counts: false }]
           : [];
       },
     ),
@@ -795,6 +801,23 @@ async function editorResponse(
         : '0',
     );
     if ('problem' in read) return read;
+    // Only the price of one piece is known to be the same on every line.
+    const inputs = inputsOf(definition.lineFormSurfaceId);
+    for (const field of read.entries.length > 1 ? definition.lineFields : []) {
+      const value = line.values[field.fieldId];
+      if (
+        [numbered!.quantity, numbered!.each].includes(field.fieldId) ||
+        field.presentation?.kind === 'derived' ||
+        !DECIMAL_KINDS.includes(inputs.get(field.fieldId)?.kind ?? '') ||
+        typeof value !== 'string' ||
+        !value ||
+        canonicalDecimal(value) === '0'
+      )
+        continue;
+      return {
+        problem: amountBesideNumbers(field.label, value, read.entries.length),
+      };
+    }
     // A piece's number is on this document once, whichever line it is on.
     if (mode === 'unit') {
       const key = canonicalStockTrackingNumber;
@@ -869,7 +892,10 @@ async function editorResponse(
       );
     }
     line.values[numbered!.number] = null;
-    buffer.notice = `<div role="status" class="draft-note" data-numbers-listed><p>${h(`${String(read.entries.length)} ${read.entries.length === 1 ? 'number' : 'numbers'}: ${read.entries.map(({ number }) => number).join(', ')}. Look at them, then save: each becomes a line of its own, with everything else this line says, also an amount.`)}</p></div>`;
+    const hidden = lineInputFields.some(({ fieldId }) =>
+      unseenIn(line, fieldId),
+    );
+    buffer.notice = `<div role="status" class="draft-note" data-numbers-listed><p>${h(listedNumbersWords(read.entries, hidden))}</p></div>`;
   };
   /** What is wrong with the numbers of a row, read again against its quantity
    * and its item as they are now; and what each row becomes. */

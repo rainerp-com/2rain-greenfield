@@ -256,6 +256,24 @@ export function readNumbers(
   return { entries };
 }
 
+/** NUMBERS-MANY-1: an amount beside a line that is about to become several.
+ * Whether it is for one piece or for all of them stands nowhere, so it is
+ * neither copied nor shared: the person says it on the lines. */
+export const amountBesideNumbers = (
+  label: string,
+  value: string,
+  lines: number,
+): string =>
+  `This line also says ${label} ${value}, and it would stand on each of the ${String(lines)} lines. Empty ${label} here first, list the numbers and save, then give it on the lines it belongs to.`;
+
+/** What a person reads once a line's numbers are listed. */
+export const listedNumbersWords = (
+  entries: readonly StockNumberEntry[],
+  /** The line holds a value this person may not see. */
+  hidden: boolean,
+): string =>
+  `${String(entries.length)} ${entries.length === 1 ? 'number' : 'numbers'}: ${entries.map(({ number }) => number).join(', ')}. Look at them, then save: each becomes a line of its own, with what else this line says.${hidden && entries.length > 1 ? ' A value of this line that you may not see stays on the first of them only.' : ''}`;
+
 /** Between a row's input name and the chosen number it is for. */
 export const CHOSEN = '~';
 

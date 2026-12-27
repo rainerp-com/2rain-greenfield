@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderSeries } from '../../apps/web/src/control-semantics.js';
 import {
+  amountBesideNumbers,
+  listedNumbersWords,
   numberSeries,
   readNumbers,
   submittedNumbers,
@@ -65,4 +67,24 @@ test('NUMBERS-MANY-1: the two boxes are named after their line and escaped', () 
   const html = renderSeries('a"b', 'Line 1');
   assert.match(html, /name="a&quot;b\+first"/u);
   assert.match(html, /aria-label="Line 1, how many"/u);
+});
+
+test('NUMBERS-MANY-1: what stays behind is said, and an amount is never multiplied', () => {
+  const five = numberSeries('F-1', '2');
+  assert.ok('numbers' in five);
+  const entries = five.numbers.map((number) => ({ number, quantity: '1' }));
+  assert.match(
+    listedNumbersWords(entries, false),
+    /^2 numbers: F-1, F-2\. .*with what else this line says\.$/u,
+  );
+  assert.match(
+    listedNumbersWords(entries, true),
+    /A value of this line that you may not see stays on the first of them only\.$/u,
+  );
+  // One number is one line: nothing stays behind.
+  assert.doesNotMatch(listedNumbersWords(entries.slice(0, 1), true), /see/u);
+  assert.match(
+    amountBesideNumbers('Freight', '100', 5),
+    /also says Freight 100, and it would stand on each of the 5 lines/u,
+  );
 });
