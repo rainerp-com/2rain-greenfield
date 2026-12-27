@@ -16,6 +16,7 @@ import {
   finishSteps,
   finishDesign,
 } from '../helpers/finish-world.js';
+import { rolesOf } from '../helpers/item-cost-people.js';
 import { numbersManySteps } from '../helpers/numbers-many-world.js';
 import {
   ARRIVAL,
@@ -31,6 +32,8 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
+/** BATCH-281, ROLE-READS: a role that does not see what the freight was. */
+const CLERK = 'yard-clerk';
 /** The finish world, where a finished line may say what its freight was, and a
  * received line has a number of its own. */
 const numberedDesign = (): Json => {
@@ -48,6 +51,25 @@ const numberedDesign = (): Json => {
       },
     ].reduce<Json>((release, patch) => changed(release, patch), finishDesign()),
   );
+  for (const patch of [
+    {
+      kind: 'saveStaffRole',
+      role: {
+        roleKey: CLERK,
+        label: 'Yard clerk',
+        applicationPermissions: (design.permissions as Json[])
+          .map((one) => String(one.permissionId))
+          .filter((id) => id.includes(':permission.custom_')),
+      },
+    },
+    {
+      kind: 'declareRoleReads',
+      roleKey: CLERK,
+      entity: entity(`${FINISHED}_lines`),
+      hiddenFields: [field(`${FINISHED}_lines_freight`)],
+    },
+  ])
+    Object.assign(design, changed(design, patch));
   const receive = (design.operations as Json[]).find(
     (op) =>
       (op.documentPosting as Json | undefined)?.effect === 'receive' &&
@@ -315,6 +337,55 @@ test(
             // The price of one is the price of each: 5 at 40.00.
             assert.deepEqual(await w.held(pump), ['5', '200.00']);
           });
+          await t.test(
+            'BATCH-281: who may not see a value of the line is told that it stays on the first, not which one',
+            async () => {
+              const two = await draft('2', '137');
+              const at = await w.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=buyer' } },
+                ({ tenantId, environmentId, principalId }) =>
+                  Promise.resolve({ tenantId, environmentId, principalId }),
+              );
+              await (
+                await rolesOf(pool, at, at.principalId)
+              )({ company: null, without: [] });
+              await pool.query(
+                `UPDATE platform.current_policy_roles r SET role_key='staff-business:${CLERK}:'||r.role_id::text
+                   FROM platform.current_policy_memberships m
+                  WHERE (m.tenant_id,m.environment_id,m.role_id)=(r.tenant_id,r.environment_id,r.role_id)
+                    AND m.principal_id=$1 AND m.revoked_at IS NULL`,
+                [at.principalId],
+              );
+              await context.addCookies([
+                { name: 'northstar-demo-actor', value: 'buyer', url: w.origin },
+              ]);
+              await open(two);
+              await press('Edit');
+              const listed = await series('F-201', '2');
+              assert.match(
+                listed,
+                /2 numbers: F-201, F-202\..*A value of this line that you may not see stays on the first of them only\./u,
+              );
+              assert.doesNotMatch(listed, /137/u);
+              assert.doesNotMatch(
+                /2 numbers:.*?first of them only\./u.exec(listed)![0],
+                /freight/iu,
+                'the hidden value is named',
+              );
+              await press('Save draft');
+              const lines = await w.linesOf(FINISHED, two);
+              assert.equal(lines.length, 2, await said());
+              const kept = await Promise.all(
+                lines.map(
+                  async (line) =>
+                    (await w.world.read(`${FINISHED}_lines`, line)).values[
+                      field(`${FINISHED}_lines_freight`)
+                    ] ?? null,
+                ),
+              );
+              assert.deepEqual(kept.map(Number).sort(), [0, 137]);
+            },
+          );
         } finally {
           await browser.close();
           await w.close();
