@@ -2,8 +2,10 @@
  * STARTER-2: the ordinary local server with a company nothing is entered in,
  * its database, and browsers for the people who work there.
  */
+import { existsSync } from 'node:fs';
+
 import type { Pool } from 'pg';
-import { chromium, type Page } from '@playwright/test';
+import { chromium, type Browser, type Page } from '@playwright/test';
 
 import {
   startComposedApplication,
@@ -42,10 +44,14 @@ export async function withStarterWorld(
         seedProfile: 'blank',
         tenantSlug: name,
       });
-      const browser = await chromium.launch();
+      let browser: Browser | undefined;
       try {
+        // GitHub's database jobs have the system's Chrome, not Playwright's own.
+        const opened = (browser = await chromium.launch(
+          existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {},
+        ));
         const person = async (actor: 'manager' | 'buyer') => {
-          const context = await browser.newContext();
+          const context = await opened.newContext();
           await context.addCookies([
             { name: 'northstar-demo-actor', value: actor, url: app.baseUrl },
           ]);
@@ -62,7 +68,7 @@ export async function withStarterWorld(
         );
         await run({ app, pool, person, principal });
       } finally {
-        await browser.close();
+        await browser?.close();
         await app.close();
       }
     },
