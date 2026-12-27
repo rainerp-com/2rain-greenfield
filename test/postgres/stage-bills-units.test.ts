@@ -74,16 +74,22 @@ test('two units and one agreed total', { timeout: 900_000 }, (t) =>
       const lines = await amounts(one.draft);
       assert.deepEqual(lines, ['200.00', '270.00', '270.00']);
       assert.match(await issue(one), REFUSED);
-      // The rent taken off by hand: 200.00, and Generate brings none back.
-      for (const { recordId, values } of await w.linesOf(INVOICE, one.draft))
-        if (Object.values(values).some((value) => Number(value) === 270))
-          await w.press(
-            `${INVOICE}_lines_archive`,
-            await w.onRecord(`${INVOICE}_lines`, recordId),
-          );
+      // The way out that the refusal names: remove the draft; the total is then
+      // billed by itself, and Generate brings no rent back.
+      for (const { recordId } of await w.linesOf(INVOICE, one.draft))
+        await w.press(
+          `${INVOICE}_lines_archive`,
+          await w.onRecord(`${INVOICE}_lines`, recordId),
+        );
+      await w.press(`${INVOICE}_archive`, await w.onRecord(INVOICE, one.draft));
       assert.notEqual(await s.generate(one.id), 'succeeded');
-      assert.equal(await issue(one), 'succeeded');
-      assert.deepEqual(await amounts(one.draft), ['200.00']);
+      const done = await w.press(BILL_EXTRAS, await w.onRecord(ORDER, one.id));
+      const { documentId } = done.capabilityResult as unknown as {
+        documentId: string;
+      };
+      assert.notEqual(documentId, one.draft);
+      assert.deepEqual(await amounts(documentId), ['200.00']);
+      assert.equal(await issue({ ...one, draft: documentId }), 'succeeded');
     });
 
     await t.test('an order without one is billed as before', async () => {
