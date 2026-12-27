@@ -2,7 +2,14 @@
 
 Status: CODE FINAL (gates green in lane; waits for the code review)
 CI tier: pending full
-Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: permissions, company separation, money read; one migration (0353, provisional), reads only. "Shop" is only an example: the company names its own kind (shop, department, depot). Design read by `claude/review-ONE-SHOP-ROLE-1` (7094872ce, on 0ac578143): the approach stays, three points, all built (below).
+Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18, with `packet/BATCH-278` 5201e4258 merged in (the review asked for it). Critical: permissions, company separation, money read; one migration (0356, provisional), reads only. "Shop" is only an example: the company names its own kind (shop, department, depot). Design read by `claude/review-ONE-SHOP-ROLE-1` (7094872ce, on 0ac578143): the approach stays, three points, all built. Code read at dbab1e0b0 (da09326f3): REVISE, one point, P1, cured below.
+
+## P1, cured: a saved shop gets its manager, and another one after
+- **The fault:** a link was taken only when a record is made, and my tests wrote it past the product. With 278's "May be changed later" it was offered and refused by the first bill of the shop, because a manager is a contact and bills are made out to contacts.
+- **The cure (`link-later.ts`):** the link that says whose shop it is asks for what its OWN uses ask and for what it is copied into, no more for being a contact's. Used by a bill, a price, a paper or a signature, it asks as today. The compiler works it out of the whole design, so either choice may come first.
+- **Found on the way, a fault of 278:** the page "Change …" knew the tables only where file storage is set up; elsewhere it offered a change and always refused it. One line in `serving-gateways.ts`.
+- **Evidence:** `own-result-manager` 4, over the wire: North, billed 5,000.00, has nobody; Ana sets Ben on the shop's page, he reads 1,800.00; she sets Cara, his next press shows no figure. Without the cure the same page says "It is billed on Fee note". Unit: both orders, the same link used by a bill, copied into a bill's. Control `own-result-billed-by-still-asks`; 278's `link-later-asks-by-its-own-uses` follows its line; both red and restored.
+- The approver reads that a saved shop needs "May be changed later" for this link.
 
 ## For the orchestrator to confirm
 - **Wages.** The brief says such a person never sees pay accounts. The sum of the wages marked for their shop IS in its costs, or the result would be wrong; one journal is one sum (4,500.00, never 2,400.00 and 2,100.00). Booked in a journal for each person, or with one employee, a pay is seen. The words of the tick say so.
@@ -22,7 +29,7 @@ Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: per
 - None, two, or one out of use: no figure, and a sentence. Who holds any right to change or add to the list in this company is shown none: they could name themselves everywhere.
 
 ## How
-| Function (0353) | |
+| Function (0356) | |
 |---|---|
 | `ledger_own_result` | right, release, policy, company; then the one record, or why none |
 | `ledger_own_results`, `_page`, `_entries` | what a person may open; the one column; one row for each entry, their lines added up |
@@ -35,19 +42,19 @@ Branch `packet/ONE-SHOP-ROLE-1` from `packet/BATCH-277` 774fe8f18. Critical: per
 - Speed, 200,000 lines, two years: page 523 ms, entries 545 ms. The first text took 34 s; the speed test found it.
 
 ## Tests
-`own-result` 14 (amounts, entries, database, moved, two companies, wages, renamed, archived, who may change the list, costs, tick off, sign-in), `-doors` 4 (the bookkeeper walks 130 addresses over the wire and meets every foreign figure; the same addresses with the person's session tell none; the assistant neither), `-goods` 3, unit `own-result-customize` 7, `result-report-speed` with the own page.
-**Changed:** `role-choices-role` (this box is absent there and is refused with `roleChoices` alone), `line-host` (reader 261), `result-report-speed` (entry IDs of a real shape: before, the page hid them and measured nothing). None weakened.
+`own-result` 14 (amounts, entries, database, moved, two companies, wages, renamed, archived, who may change the list, costs, tick off, sign-in), `-doors` 4 (the bookkeeper walks 130 addresses over the wire and meets every foreign figure; the same addresses with the person's session tell none; the assistant neither), `-goods` 3, unit `own-result-customize` 8, `result-report-speed` with the own page, and `own-result-manager` above.
+**Changed:** `role-choices-role` (this box is absent there and is refused with `roleChoices` alone), `line-host` (reader 262), `result-report-speed` (entry IDs of a real shape: before, the page hid them and measured nothing). None weakened.
 
 ## Controls
-`test/evidence/ONE-SHOP-ROLE-1.expected-red.json`, eleven, all red for their declared reason and restored. Twelve older ones follow the two functions to 0353 with their text unchanged. Run red and restored: `role-choices-all-rights-take-none`, `role-choices-wait-in-sql`, `kc1-open-in-sign-in`. NOT run red here, for the orchestrator: `aba-closed-database`, `batch-268-price-kind-open-in-sql`, `b272-income-months-open-in-sql`, `clock-fix-credit-waits-in-sql`, `link-days-closed-in-sql`, `prepaid-open-in-sql`, `rc-closed-in-sql`, `su-closed-in-sql`, `sg275-ready-list-open-in-sql`.
+`test/evidence/ONE-SHOP-ROLE-1.expected-red.json`, twelve, all red for their declared reason and restored (after the merge again: six of them). Twelve older ones follow the two functions to 0356 with their text unchanged. Run red and restored: `role-choices-all-rights-take-none`, `role-choices-wait-in-sql`, `kc1-open-in-sign-in`. NOT run red here, for the orchestrator: `aba-closed-database`, `batch-268-price-kind-open-in-sql`, `b272-income-months-open-in-sql`, `clock-fix-credit-waits-in-sql`, `link-days-closed-in-sql`, `prepaid-open-in-sql`, `rc-closed-in-sql`, `su-closed-in-sql`, `sg275-ready-list-open-in-sql`.
 
 ## Gates
-Sandbox, Node 22.22.2, PostgreSQL 16.
-- PostgreSQL, green: the four files above, `role-choices` 12, `role-choices-role` 1, `result-report`, `-bill`, `-clicks`, `result-marks-same`, `-journal`, `-bill`, `-credit`, `goods-marks-same`, `-taken`, `first-page`, `role-reads`, `batch-270-joined`, `application-grants` 4, `engine-grants-explicit` 6, `migrations` 10 (on a cluster that sorts by bytes, as GitHub's; three are red with en_US order).
-- All unit parts, compiler 241, integration, compile time 5: green. Three inventories were red first and have their entry now: capability rows, the language decision, the list of buttons. `customization-timeline-view` ran out of time on the busy machine and is green alone.
-- Architecture: the whole run was cut off at 25 minutes in `test-lock-observability`; what stands after it was run apart, green. Red, for want of Docker or a user who is not root: the three "matrix pre-lock guard" tests, "matrix lock and legacy-process waits", "refuses to run when it cannot record its lease".
-- Types, eslint and prettier of changed files, boundaries, app release, schema check, `regen-shared --check`, static check of all 8,086 controls: green.
-**Not verified:** full CI; `check:language-coverage` and `check:reachability` (they need a CI run); the fresh-tenant picture; the forms clicked in a browser; `test-lock-observability` to its end.
+Sandbox, Node 22.22.2, PostgreSQL 16; on the merged tree unless said.
+- PostgreSQL, green: the five files above, `role-choices` 12, `link-later`, `-stands`, `-money`, `-clicks`, `-papers`, `goods-marks-same`, `result-report`, `application-grants` 4, `engine-grants-explicit` 6, `migrations` 10 (on a cluster that sorts by bytes, as GitHub's). Before the merge only: `role-choices-role`, `result-report-bill`, `-clicks`, `result-marks-*` (4), `goods-marks-taken`, `first-page`, `role-reads`, `batch-270-joined`.
+- All unit parts, compiler and integration: green. Compile time 5: green, before the merge.
+- Architecture: green but for what wants Docker or a user who is not root (three "matrix pre-lock guard" tests, "matrix lock and legacy-process waits", "refuses to run when it cannot record its lease"); `test-lock-observability` was cut off at my limit.
+- Types, eslint and prettier of changed files, boundaries, app release, schema check, `regen-shared --check`, static check of all 8,117 controls: green.
+**Not verified:** full CI; `check:language-coverage` and `check:reachability` (they need a CI run); the fresh-tenant picture; "Result by..." and the tick clicked in a browser.
 
 ## Filed
 - Who named themselves while they still could, and then lost that right, keeps that shop until somebody changes it.
@@ -56,9 +63,10 @@ Sandbox, Node 22.22.2, PostgreSQL 16.
 - A release with such a link pays one more read on each page.
 
 ## Join
-- Migration 0353, reader 261 and shards 729 to 731 are provisional; the schema picture and the fresh-tenant picture again (the second was not made here).
+- Migration 0356, reader 262 and the shards are provisional; the schema picture and the fresh-tenant picture again (the second was not made here).
 - **ROLE-PDF-1** restates `staff_choice_grants` and `staff_part_waits` too, without a conflict: ONE last text with both ticks and both names; test a role with both and with each. Keep both lines in `ROLE_CHOICES`, its order and words, `roleTicks`, `staff-role-draft.ts`.
-- **LINK-SET-LATER-S3:** its operation that changes the link must be among `personWriters`. **SOLE-GIVER-1:** nothing shared.
+- **BATCH-278:** the two lines named under P1 are changes in its files. What `laterLinkOf` keeps of a design is not read again when a set of changes goes on; I read the person links afresh, its own part may tell the approver an older answer (the release is right). **SOLE-GIVER-1:** nothing shared.
+- **READ-LINK-90-1** changes a line of `staff_part_waits` too.
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/own-result.test.ts` (100 seconds), then `own-result-doors`.
