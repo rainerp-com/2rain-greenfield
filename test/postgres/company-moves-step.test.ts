@@ -1,4 +1,4 @@
-// postgres-suite: postgres-793 (estimate 120 s)
+// postgres-suite: postgres-793 (estimate 300 s)
 /**
  * INTERCO-STOCK-1 behind a company's own button, on a record type no line of
  * the program knows: a pottery notes who lends clay to whom, and puts "Send the
@@ -74,7 +74,7 @@ const plain = (html: string) =>
 
 test(
   'a pottery sends clay to its other company by a button of its own',
-  { timeout: 600_000 },
+  { timeout: 1_200_000 },
   async (t) => {
     const { application, send, back } = pottery();
     await withBillPrice(
@@ -179,7 +179,7 @@ test(
               assert.equal(much.status, 422);
               assert.match(
                 plain(much.html),
-                /fewer of them than you want to move.*Nothing was moved in either company/u,
+                /fewer of them than you want to move.*This press moved nothing in either company/u,
               );
             },
           );
@@ -310,7 +310,10 @@ test(
                   /The goods left DEFAULT and came to RENTAL\. Cost: CAD 39\.20/u,
                   plain(said).slice(0, 900),
                 );
-                assert.doesNotMatch(plain(said), /Nothing was moved/u);
+                assert.doesNotMatch(
+                  plain(said),
+                  /moved nothing|Nothing was moved/u,
+                );
               }
               assert.deepEqual(await m.book(SHOP, clay), [4, 1960]);
               assert.deepEqual(await m.book(RENTAL, clay), [8, 3920]);
@@ -344,7 +347,7 @@ test(
                   );
                   assert.doesNotMatch(
                     plain(said),
-                    /Nothing was moved|nothing was done/u,
+                    /moved nothing|Nothing was moved|nothing was done/u,
                   );
                   // The very same yes, never a new one.
                   assert.equal(
@@ -363,6 +366,94 @@ test(
                   /The goods left DEFAULT and came to RENTAL/u,
                 );
               assert.deepEqual(await m.book(SHOP, clay), [2, 980]);
+            },
+          );
+
+          await t.test(
+            'the first press commits later than the second one waits: moved once',
+            { timeout: 120_000 },
+            async () => {
+              // Each half holds the first press for a while, both together for
+              // longer than the second one waits for the same goods.
+              const HALVES = [515_151, 515_152] as const;
+              await w.pool.query(
+                `CREATE FUNCTION public.pause_after_half() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+                   PERFORM pg_advisory_xact_lock_shared(CASE WHEN NEW.company_id='${RENTAL}' THEN ${String(HALVES[0])} ELSE ${String(HALVES[1])} END); RETURN NULL; END $$;
+                 CREATE TRIGGER pause_after_half AFTER INSERT ON platform.stock_accounting_outcomes FOR EACH ROW EXECUTE FUNCTION public.pause_after_half()`,
+              );
+              const one = { ...typed, 'goods.0.quantity': '1' };
+              const { html } = await http.review(loans, send, one);
+              const form = engineForm(html, 'review');
+              const gate = await w.pool.connect();
+              const waits = async (half: number) => {
+                for (let tries = 0; ; tries += 1) {
+                  const { rows } = await gate.query(
+                    "SELECT FROM pg_locks WHERE locktype='advisory' AND objid=$1 AND NOT granted",
+                    [half],
+                  );
+                  if (rows.length) return;
+                  assert.ok(tries < 200, 'the first press never got there');
+                  await new Promise((done) => setTimeout(done, 50));
+                }
+              };
+              try {
+                for (const half of HALVES)
+                  await gate.query('SELECT pg_advisory_lock($1)', [half]);
+                const first = http.post(loans, form);
+                await waits(HALVES[0]);
+                const second = http.post(loans, form);
+                await new Promise((done) => setTimeout(done, 9_000));
+                await gate.query('SELECT pg_advisory_unlock($1)', [HALVES[0]]);
+                await waits(HALVES[1]);
+                assert.match(
+                  plain((await second).html),
+                  /not known yet whether this was done/u,
+                );
+                await gate.query('SELECT pg_advisory_unlock($1)', [HALVES[1]]);
+                assert.match(
+                  plain((await first).html),
+                  /The goods left DEFAULT and came to RENTAL/u,
+                );
+              } finally {
+                await gate.query('SELECT pg_advisory_unlock_all()');
+                gate.release();
+              }
+              // The page said to press again, and a reload sends the same form.
+              for (let turn = 0; turn < 2; turn += 1)
+                assert.match(
+                  plain((await http.post(loans, form)).html),
+                  /Nothing was done a second time\. The goods left DEFAULT/u,
+                );
+              assert.deepEqual(await m.book(SHOP, clay), [1, 490]);
+            },
+          );
+
+          await t.test(
+            'a second window with the same goods is read again, and told',
+            async () => {
+              await w.lot(clay, '9', '4.9', new Date());
+              const one = { ...typed, 'goods.0.quantity': '1' };
+              const forms = [];
+              for (let n = 0; n < 2; n += 1)
+                forms.push(
+                  engineForm(
+                    (await http.review(loans, send, one)).html,
+                    'review',
+                  ),
+                );
+              await http.post(loans, forms[0]!);
+              const second = await http.post(loans, forms[1]!);
+              assert.equal(
+                second.status,
+                409,
+                plain(second.html).slice(0, 600),
+              );
+              assert.match(plain(second.html), /Something changed/u);
+              assert.deepEqual(await m.book(SHOP, clay), [9, 4410]);
+              assert.match(
+                plain((await http.review(loans, send, one)).html),
+                /Some of the same goods went the same way a few minutes ago/u,
+              );
             },
           );
         } finally {

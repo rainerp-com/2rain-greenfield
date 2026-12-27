@@ -267,6 +267,9 @@ export interface StepButton {
   readonly compared: 'underLocks' | { readonly before: string };
   /** One yes may go on in several parts, each in a transaction of its own. */
   readonly inParts?: true;
+  /** It can stand on the page of any record type. A company puts it where it
+   * wants it; no page is short of it, so Customize does not propose it. */
+  readonly anywhere?: true;
 }
 
 const CHANGED = [
@@ -348,9 +351,9 @@ const MOVE_REFUSALS = {
     'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.',
   notFound: 'This move does not exist, or you cannot open it.',
   changed:
-    'Something changed since you read this. Read it again before you say yes. Nothing was moved in either company.',
+    'Something changed since you read this. Read it again before you say yes. This press moved nothing in either company.',
   refused:
-    'These goods cannot be moved like this. Nothing was moved in either company.',
+    'These goods cannot be moved like this. This press moved nothing in either company.',
 } as const;
 /** INTERCO-BILL-1: each pair of the part `ownCompanyBills`, with the actions
  * that make such a bill and the record types both papers are with. */
@@ -743,6 +746,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
       ],
       // From any record a company puts it on: the goods are always chosen.
+      anywhere: true,
       offered: {
         byDesign: (index) => {
           const { operationIds } = makesMoves(index) ?? {};

@@ -421,7 +421,13 @@ test('looked at again with another button beside the same rows, the same buttons
 });
 
 test('one press adds what fits in one change, and the rest is offered again', () => {
-  const [option] = optionsOf(kilns.authored).filter(({ engine }) => engine);
+  const offered = optionsOf(kilns.authored).filter(({ engine }) => engine);
+  const option = offered.find(({ engine }) => !engine!.button.anywhere);
+  // INTERCO-STOCK-1: an act that can stand on any page is there to choose, and
+  // no page is said to be short of it.
+  const anywhere = offered.filter(({ engine }) => engine!.button.anywhere);
+  assert.ok(anywhere.length > 1);
+  assert.deepEqual(actsWithoutButton(anywhere), []);
   const many = Array.from({ length: 300 }, (_, at) => ({
     ...option!,
     surface: `${N}surface.custom_type_${String(at)}_list`,

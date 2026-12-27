@@ -102,7 +102,7 @@ CREATE FUNCTION north_star_internal.stock_company_move_plan(released uuid,operat
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   a uuid:=(m->>'from')::uuid; b uuid:=(m->>'to')::uuid; tx uuid:=gen_random_uuid(); lines jsonb:=m->'lines';
-  was platform.stock_company_moves; books boolean; other boolean; cur text; digits smallint; found text; costs jsonb; unseen text; shown boolean:=true;
+  was platform.stock_company_moves; same platform.stock_company_moves; goods uuid[]; lately boolean; books boolean; other boolean; cur text; digits smallint; found text; costs jsonb; unseen text; shown boolean:=true;
   side record; period platform.ledger_companies; day date; days jsonb:='{}'; accounts jsonb; one record; answer jsonb; bad text; BEGIN
   IF m->>'undoes' IS NOT NULL THEN
     SELECT * INTO was FROM platform.stock_company_moves x WHERE (x.tenant_id,x.environment_id,x.move_id)=(t,e,(m->>'undoes')::uuid);
@@ -138,10 +138,19 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     JOIN north_star_internal.stock_lot_dates_of(b,NULL,NULL) y ON (y.item_id,y.lot)=(x.item_id,x.lot)
     WHERE y.expires_on<>x.expires_on ORDER BY 1 LIMIT 1;
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.lotDate: %',bad; END IF;
-  answer:=jsonb_build_object('from',a,'to',b,'undoes',was.move_id,'books',books);
+  -- The newest move of any of these goods the same way: one more since the review is a change, so that a second form
+  -- for the same goods is read again and never sends them twice unseen.
+  IF was.move_id IS NULL THEN
+    SELECT array_agg((l->>'item')::uuid) INTO goods FROM jsonb_array_elements(lines) l;
+    SELECT x.* INTO same FROM platform.stock_company_moves x WHERE (x.tenant_id,x.environment_id,x.from_company_id,x.to_company_id)=(t,e,a,b) AND x.undoes IS NULL
+      AND NOT EXISTS (SELECT FROM platform.stock_company_moves z WHERE (z.tenant_id,z.environment_id,z.undoes)=(t,e,x.move_id))
+      AND EXISTS (SELECT FROM jsonb_array_elements(x.lines) y WHERE (y->>'item')::uuid=ANY(goods)) ORDER BY x.effective_at DESC,x.move_id DESC LIMIT 1; END IF;
+  -- Told beside it, and no part of what is agreed to: it is over in a few minutes.
+  lately:=coalesce(same.effective_at>instant-interval '15 minutes',false);
+  answer:=jsonb_build_object('from',a,'to',b,'undoes',was.move_id,'books',books,'before',same.move_id);
   IF NOT books THEN
     SELECT jsonb_agg(l||jsonb_build_object('minor',NULL) ORDER BY o) INTO lines FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o);
-    RETURN answer||jsonb_build_object('lines',lines,'withheld',false,'digest',encode(sha256(convert_to((answer||jsonb_build_object('lines',
+    RETURN answer||jsonb_build_object('lines',lines,'withheld',false,'lately',lately,'digest',encode(sha256(convert_to((answer||jsonb_build_object('lines',
       (SELECT jsonb_agg(l-'fromLine'-'toLine' ORDER BY o) FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o))))::text,'UTF8')),'hex')); END IF;
   FOR side IN SELECT * FROM (VALUES ('from',a),('to',b)) s(name,c) LOOP
     SELECT * INTO period FROM platform.ledger_companies x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,side.c);
@@ -224,7 +233,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     'amount',(SELECT sum((l->>'minor')::numeric)::text FROM jsonb_array_elements(lines) l));
   -- A person who reads no costs says yes to which movements there are, never to a code an amount can be guessed from.
   -- The IDs the press gives its two documents' lines are no part of what was read: every look has its own.
-  RETURN answer||jsonb_build_object('withheld',NOT shown,'digest',encode(sha256(convert_to(
+  RETURN answer||jsonb_build_object('withheld',NOT shown,'lately',lately,'digest',encode(sha256(convert_to(
     CASE WHEN shown THEN jsonb_set(answer,'{lines}',(SELECT jsonb_agg(l-'fromLine'-'toLine' ORDER BY o) FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o)))
       ELSE jsonb_set(answer-'amount','{lines}',(SELECT jsonb_agg(l-'minor'-'fromLine'-'toLine' ORDER BY o) FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,o)))
       ||jsonb_build_object('unseen',unseen) END::text,'UTF8')),'hex')); END $$;

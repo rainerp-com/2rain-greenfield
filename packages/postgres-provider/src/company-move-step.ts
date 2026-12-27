@@ -1,6 +1,5 @@
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
-import { STEP_CATALOG } from '../../canonical-model/src/step-catalog.js';
 import {
   COMPANY_MOVE_LINES,
   type CompanyMoveAnswer,
@@ -262,7 +261,7 @@ export function companyMoveEngines({
 
   return [
     Object.freeze({
-      kind: STEP_CATALOG.moveToCompany.kind,
+      kind: 'moveToCompany',
       may: async (
         view: RequestRuntimeView,
         _thing: StepThing,
@@ -301,7 +300,7 @@ export function companyMoveEngines({
       did,
     } satisfies StepEngine),
     Object.freeze({
-      kind: STEP_CATALOG.takeMoveBack.kind,
+      kind: 'takeMoveBack',
       may: async (view: RequestRuntimeView, thing: StepThing) =>
         (await companies(view)).length > 1 &&
         (await moveOf(view, thing)) !== null,

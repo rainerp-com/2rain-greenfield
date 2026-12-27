@@ -243,6 +243,8 @@ interface Plan {
   readonly books: boolean;
   readonly lines: readonly PlanLine[];
   readonly withheld: boolean;
+  /** Some of these goods went the same way in the last minutes. */
+  readonly lately: boolean;
   readonly digest: string;
   readonly currency?: string;
   readonly scale?: number;
@@ -1041,8 +1043,7 @@ export function createCompanyMoveGateway(options: {
     },
     documentType: (view) => documents(view)?.entity ?? null,
     async pressed(view, requestKey) {
-      const docs = documents(view);
-      if (!docs || !UUID.test(requestKey)) return null;
+      if (!UUID.test(requestKey)) return null;
       const move = pressId(requestKey, 'move');
       return (await didMove(view, move)) ? shownOrWent(view, move) : null;
     },
@@ -1128,6 +1129,7 @@ export function createCompanyMoveGateway(options: {
             books: plan.books,
             undo,
             total,
+            lately: plan.lately,
           }),
           entries: plan.accounts
             ? {

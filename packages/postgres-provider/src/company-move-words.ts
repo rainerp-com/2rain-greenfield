@@ -10,7 +10,7 @@ export interface CompanyMoveNames {
   readonly line: (line: string) => string;
 }
 
-export const NOTHING_MOVED = 'Nothing was moved in either company.';
+export const NOTHING_MOVED = 'This press moved nothing in either company.';
 /** The one answer for a company that is not yours and one that is not there. */
 export const COMPANY_MOVE_UNAVAILABLE =
   'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.';
@@ -23,12 +23,18 @@ export function companyMoveTold(shown: {
   readonly undo: boolean;
   /** Null where nothing is booked, or the person sees no costs. */
   readonly total: string | null;
+  readonly lately: boolean;
 }): readonly string[] {
-  const { from, to, books, undo, total } = shown;
+  const { from, to, books, undo, total, lately } = shown;
   return [
     undo
       ? `This takes a move back: the goods leave ${from} and are in ${to} again.`
       : `These goods leave ${from} and come to ${to}.`,
+    ...(lately
+      ? [
+          'Some of the same goods went the same way a few minutes ago. This moves more of them.',
+        ]
+      : []),
     !books
       ? `Neither company keeps its stock in the books, so only the pieces move and nothing is booked. The goods come to ${to} without a known cost.`
       : total === null

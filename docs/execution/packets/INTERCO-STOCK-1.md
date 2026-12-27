@@ -1,8 +1,8 @@
 # INTERCO-STOCK-1 — Goods go from one of your own companies to another with one press, at cost
 
-Status: BUILT (ACCEPT at 785e40048, joined in batch 282)
+Status: BUILT (ACCEPT at 785e40048; joined in batch 282 at e7264c837)
 CI tier: pull request
-Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with BUTTON-ACTS-1 merged in up to 9b66081c6 (BATCH-281 below it). Critical: stock and money of two companies. Migrations 0383 and 0384 since batch 282 (0379, 0380 in the lane).
+Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with BUTTON-ACTS-1 merged in up to its BUILT, 106e1f7c9e (BATCH-281 below it). Critical: stock and money of two companies. Migrations 0383 and 0384 since batch 282 (0379, 0380 in the lane).
 
 **Which blocks make this, and can a company build the same in Customize without us?** Yes: the button block (`addPopupActionRevision`), the general form and the general "read it and say yes" of BUTTON-ACTS-1, on any record type, a made-up one too (`company-moves-step.test.ts`). The hand-made page the brief asked for was taken out again (RULE ZERO, 27 December). Two things wait: the act over a LIST's rows and a list of the moves (below).
 Trades: a shop and a rental company, a fabricator. No trade word in the code. No new role, permission, ledger role, account or tax rule.
@@ -15,13 +15,12 @@ Trades: a shop and a rental company, a fabricator. No trade word in the code. No
 - The yes, in this order: did this very form of this person move already (then it says what); the right in both companies; the comparison with what was read; the engine, again under its locks.
 - `locks` is null, so a move never shares a transaction: it writes two journal entries, which the ledger lets one move do. The order of its locks is below.
 
-**Widened for all:** `record-choices.ts` (a record of any type by its name; before, only the web's own code had it); `DesignIndex.operation` (an action by its ID, no second walk); the assistant reads each act once and not once for every page (the prompt grew by 62 kB with this act, now by 7); a named record may say its own company, so both documents open; a value of the record is offered only to what is asked once.
+**Widened for all:** `record-choices.ts` (a record of any type by its name; before, only the web's own code had it); `DesignIndex.operation` (an action by its ID, no second walk); the assistant reads each act once and not once for every page (the prompt grew by 62 kB with this act, now by 7); a named record may say its own company, so both documents open; a value of the record is offered only to what is asked once; an act that can stand on any page says so (`anywhere`), and "Actions without a button" does not propose it fifty times.
 
 **What general block is still missing, by name:**
 1. ENGINE SOURCES (SMART-LIST-1): a list of the moves. The engine has `recent` and `read` ready.
 2. FACTS (`record-fact.ts`) are asked by a move of a record only: a record's page cannot show one. "These goods left in a move to RENTAL" is ready in `ofDocument`.
-3. `moveToCompany` is there for every record page, so "Actions without a button" in Customize names it for each: point 51, BUTTON-ACTS-1's list, ticks nothing by itself.
-4. An entry of the catalogue stands on ONE of record, line or list: "move the ticked products" waits for TICK-ACT-1's place on this same entry.
+3. An entry of the catalogue stands on ONE of record, line or list: "move the ticked products" waits for TICK-ACT-1's place on this same entry.
 
 ## How
 1. **Two ordinary stock documents, one transaction**, tied by one immutable row (`platform.stock_company_moves`, 0384). An undo is a row of its own: two exact mirrors, once.

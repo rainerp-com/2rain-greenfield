@@ -1653,11 +1653,7 @@ test('every entry says truly what it does, compared with what its operations and
     if (entry.family === 'booking') assert.ok(says('books'), entry.kind);
     const button = buttonEntry(entry.kind);
     if (!button) continue;
-    const engines = sources.filter(
-      (text) =>
-        text.includes(`'${entry.kind}'`) ||
-        text.includes(`STEP_CATALOG.${entry.kind}.kind`),
-    );
+    const engines = sources.filter((text) => text.includes(`'${entry.kind}'`));
     assert.equal(engines.length, 1, `${entry.kind} has one engine file`);
     for (const [effect, reaches] of REACHES)
       if (reaches.test(engines[0]!))

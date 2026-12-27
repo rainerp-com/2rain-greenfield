@@ -180,7 +180,7 @@ export const actsWithoutButton = (
 ): PopupOption[] =>
   options.filter(
     ({ engine, idle, existing, full }) =>
-      engine && !idle && !full && !existing.length,
+      engine && !engine.button.anywhere && !idle && !full && !existing.length,
   );
 
 /** One recorded change holds 65,536 bytes; what is around them needs some. */

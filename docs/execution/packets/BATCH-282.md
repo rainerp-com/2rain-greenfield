@@ -18,10 +18,10 @@ Branch `packet/BATCH-282` from `packet/BATCH-281`. Integrator lane: no new featu
 | INTERCO-REPORT-1, engine | `4e5ca7b30`, `24eee8f23` | 0380 | The figures of several of your companies can be put together, with what they owe each other taken out. There is no screen yet; it comes with the report block. |
 | LEDGER-FILE-1, engine only | `f0171c9f6`, `9c7c79897` | 0381 | The whole ledger of a company can be read for a file, whole or not at all. The button for it comes with batch 283. |
 | BUTTON-ACTS-1 | `106e1f7c9`, `9b66081c6` | 0382, page 272 | A company puts what the program can do behind its own buttons, in its own words. Three fixed pages are gone for it. |
-| INTERCO-STOCK-1, engine | `785e40048`, the same | 0383, 0384 | Goods go from one of your companies to another at cost with one press, in both or in neither. It can be taken back whole. |
+| INTERCO-STOCK-1, engine | `e7264c837`, `785e40048` | 0383, 0384 | Goods go from one of your companies to another at cost with one press, in both or in neither. It can be taken back whole. |
 | INTERCO-BILL-1, engine | `83d561cb7`, `3b1593fff` | 0385, operation 274 | An invoice to one of your own companies becomes its draft bill there, once. Nothing is posted or paid by itself. |
 
-What changed in BUTTON-ACTS-1 and INTERCO-BILL-1 after their ACCEPT was read by the orchestrator (notes of 27 December). **Not joined:** `dbc9f8feb` of INTERCO-STOCK-1 (a second window is read again): nobody has read it yet.
+What changed in BUTTON-ACTS-1 and INTERCO-BILL-1 after their ACCEPT was read by the orchestrator (notes of 27 December). INTERCO-STOCK-1's cure of a second window (`dbc9f8feb`) and its button that is no longer proposed on every page (`088d1fc16`) came after its ACCEPT, by the orchestrator's note `7104e672a`; **the join review reads them first.**
 
 ## The notes, answered
 1. **Linked papers** (`companies-together.ts`): the smaller of what invoice and bill still have open leaves receivable and payable; the rest is named with its side. 314.00 invoiced and billed: 0.00 and 0.00. A draft bill: 314.00 owed. A credit of 14.00 on one side: 14.00 left, named; on both: 0.00. No right to the bills: "not taken out", 314.00 stands (`batch-282-linked-together`).
