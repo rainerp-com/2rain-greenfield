@@ -301,6 +301,13 @@ export const CalculationDefinitionSchema = blockSchema(
   // CODE-READ-1: nor does it know a query until its form is there (slice 4).
   CALCULATION_PARTS as unknown as typeof EVERY_PART,
 );
+/**
+ * CODE-READ-1: a company's own query, as its form and the assistant write one:
+ * what a calculation is, and what it looks up. A company rule is refused.
+ */
+export const QueryDefinitionSchema = blockSchema(
+  CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
+).refine(({ looksUp }) => looksUp !== undefined, 'Say what it looks up.');
 export type LogicBlockDefinition = z.infer<typeof LogicBlockDefinitionSchema>;
 
 /** COMPANY-RULES-1: whether a block is a company rule, not a calculation. */

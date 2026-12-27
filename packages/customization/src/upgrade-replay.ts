@@ -870,7 +870,7 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
-  // COMPANY-RULES-1: the rule it takes off is not there.
+  // COMPANY-RULES-1: the rule, or CODE-READ-1 the query, it takes off is not there.
   if (patch.kind === 'removeCompanyRule')
     return {
       code: 'RETIRED_TARGET',

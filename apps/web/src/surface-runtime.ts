@@ -1,3 +1,6 @@
+import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
+import type { CompanyQueryPlan } from '../../../packages/canonical-model/src/company-query.js';
+import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -1416,6 +1419,19 @@ export interface StockTrackingScreens {
   ) => Promise<string | null>;
 }
 export interface SurfaceRuntimeGateways {
+  /** CODE-READ-1: a company's own queries, for one request of one person. The
+   * local demo only; closed in the real sign-in (ADR-0096, condition 10). */
+  readonly companyQueries?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+  ) => Promise<{
+    readonly planned: (
+      block: LogicBlockDefinition,
+    ) => CompanyQueryPlan | string;
+    readonly ask: (question: {
+      readonly plan: CompanyQueryPlan | string;
+      readonly company: string;
+    }) => Promise<CompanyAnswer>;
+  }>;
   /** SIGNIN-CARE-1: a journal's reversal still to post, and who waits for it. */
   readonly journalReversals?: JournalReversalsGateway;
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
@@ -22643,7 +22659,7 @@ export async function withMergedNotice(
 }
 
 /** The companies this person may open; none when they may not list them. */
-async function openAccountsCompanies(
+export async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: SemanticQueryGateway,
 ): Promise<

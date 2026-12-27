@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   canonicalize,
+  companyQueries,
   logicBlockCycleProblems,
   logicBlockStateInputProblems,
   logicBlockTargetProblems,
@@ -167,15 +168,33 @@ export async function changedLogicBlockIssues(
 export function logicBlockUseIssues(
   normalized: object,
   operationCatalogPayload: unknown,
+  /** What is live: only a query that is new or changed is refused. One that
+   * another change breaks goes idle alone, and never stops that change. */
+  live?: object,
 ): string[] {
   const definition = normalized as {
     readonly logicBlocks?: readonly LogicBlockDefinition[];
     readonly fields?: readonly LogicBlockUseField[];
   };
+  const stood = new Map(
+    (
+      (live as { logicBlocks?: readonly LogicBlockDefinition[] } | undefined)
+        ?.logicBlocks ?? []
+    ).map((block) => [block.logicBlockId, canonicalize(block)] as const),
+  );
+  const looking = (definition.logicBlocks ?? []).filter(
+    (block) =>
+      block.looksUp && stood.get(block.logicBlockId) !== canonicalize(block),
+  );
+  const queries = looking.length ? companyQueries(normalized) : null;
+  const lookUps = looking.flatMap((block) => {
+    const plan = queries!.of(block.logicBlockId);
+    return typeof plan === 'string' ? [`“${block.label}”: ${plan}.`] : [];
+  });
   const blocks = (definition.logicBlocks ?? []).filter(
     (block) => block.uses?.length,
   );
-  if (!blocks.length) return [];
+  if (!blocks.length) return lookUps;
   const operations = parsePinnedOperationCatalog(
     operationCatalogPayload,
   ) as unknown as readonly LogicBlockCatalogOperation[];
@@ -183,7 +202,7 @@ export function logicBlockUseIssues(
     definition.fields?.find(
       (field) => field.fieldId === fieldId && field.lifecycle !== 'retired',
     );
-  const issues: string[] = [];
+  const issues: string[] = [...lookUps];
   for (const block of blocks) {
     for (const use of block.uses ?? []) {
       const problem = logicBlockUseFieldProblem(block, use, fieldOf);

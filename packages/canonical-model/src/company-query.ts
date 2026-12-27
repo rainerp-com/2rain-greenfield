@@ -46,6 +46,13 @@ const titleColumnId = (logicBlockId: string, key: string) =>
 export type LookingBlock = LogicBlockDefinition & { readonly looksUp: LooksUp };
 
 /** One column of a read, resolved against the design. */
+export interface PlannedLink {
+  readonly relationId: string;
+  readonly typeId: string;
+  /** The list of the linked type: its right says who may see the link. */
+  readonly queryId: string;
+  readonly titleFieldId: string;
+}
 export interface PlannedColumn {
   readonly key: string;
   readonly said: 'value' | NonNullable<LooksUpColumn['as']>;
@@ -53,13 +60,7 @@ export interface PlannedColumn {
   readonly of:
     | { readonly kind: 'itself' }
     | { readonly kind: 'field'; readonly fieldId: string }
-    | {
-        readonly kind: 'link';
-        readonly relationId: string;
-        readonly typeId: string;
-        readonly queryId: string;
-        readonly titleFieldId: string;
-      };
+    | ({ readonly kind: 'link' } & PlannedLink);
 }
 export interface PlannedRead {
   readonly port: string;
@@ -68,6 +69,10 @@ export interface PlannedRead {
   /** What a record of the type is called; without one it has no title. */
   readonly titleFieldId: string | undefined;
   readonly columns: readonly PlannedColumn[];
+  /** Every link it names, for a column or to narrow. */
+  readonly links: readonly PlannedLink[];
+  /** Every field of its own that it names, or that says a currency or name. */
+  readonly named: readonly string[];
   readonly only: NonNullable<LooksUpRead['only']>;
   readonly most: number;
   readonly onlyOwn: boolean;
@@ -126,6 +131,12 @@ const allFields = (definition: unknown): ReadonlyMap<string, Json> =>
       .map((field) => [String(field.fieldId), field] as const),
   ]);
 
+/** A list of every record: a stored design writes "no filter" as true. */
+const unfiltered = ({ filter }: Json) =>
+  filter === undefined ||
+  ((filter as Json).kind === 'booleanPredicate' &&
+    (filter as Json).value === true);
+
 function design(definition: unknown): Design {
   const fields = allFields(definition);
   const queries = byId(definition, 'queries', 'queryId');
@@ -139,7 +150,7 @@ function design(definition: unknown): Design {
   const listOf = new Map<string, Json>();
   for (const query of queries.values()) {
     const typeId = target(query.sourceEntity);
-    if (ordinary(query) && query.filter === undefined && !listOf.has(typeId))
+    if (ordinary(query) && unfiltered(query) && !listOf.has(typeId))
       listOf.set(typeId, query);
   }
   return {
@@ -191,6 +202,8 @@ function planRead(
   const ports = declared?.type === 'rows' ? declared.columns : [];
   const queries = new Set([from.queryId]);
   const fields = new Set<string>();
+  const own = new Set<string>();
+  const links = new Map<string, PlannedLink>();
   const link = (relationId: string) => {
     const relation = types.relations.get(relationId);
     if (
@@ -257,6 +270,7 @@ function planRead(
       )
         return `${key} reads “${name}”, which has ${String(places)} decimal places; say so, or a value could not be read whole`;
       fields.add(column.of);
+      own.add(column.of);
       columns.push({ key, said, of: { kind: 'field', fieldId: column.of } });
       // The currency an amount stands in rests on the field that says it.
       const currency = amountOf(types, field)?.currency as Json | undefined;
@@ -267,6 +281,7 @@ function planRead(
         )
           return `${key} reads “${name}”, whose currency this list does not show`;
         fields.add(String(currency.fieldId));
+        own.add(String(currency.fieldId));
         if (
           said === 'value' &&
           !read.columns.some(
@@ -285,8 +300,10 @@ function planRead(
       return `${key} is a link: its record, or what that is called`;
     queries.add(to.queryId);
     fields.add(to.relationId).add(to.titleFieldId);
+    links.set(to.relationId, to);
     columns.push({ key, said, of: to });
   }
+  let narrowed = false;
   for (const one of read.only ?? []) {
     const field = types.fields.get(one.of);
     if (field && target(field.entity) === typeId && selected.has(one.of)) {
@@ -299,6 +316,7 @@ function planRead(
       )
         return `“${String(field.label)}” has no such choice`;
       fields.add(one.of);
+      own.add(one.of);
       continue;
     }
     const to = link(one.of);
@@ -308,10 +326,16 @@ function planRead(
     const ask = block.looksUp.asks?.find((a) => a.port === one.ask);
     if (ask?.recordOf !== to.typeId)
       return `${one.ask} does not ask for the kind of record ${port} links to`;
+    if (narrowed) return `${port} is narrowed by one link at most`;
+    narrowed = true;
     queries.add(to.queryId);
-    fields.add(to.relationId);
+    fields.add(to.relationId).add(to.titleFieldId);
+    links.set(to.relationId, to);
   }
-  if (title) fields.add(title);
+  if (title) {
+    fields.add(title);
+    own.add(title);
+  }
   return {
     plan: {
       port,
@@ -319,6 +343,8 @@ function planRead(
       typeId,
       titleFieldId: title,
       columns,
+      links: [...links.values()],
+      named: [...own],
       only: read.only ?? [],
       most: read.most,
       onlyOwn: read.onlyOwn === true,
@@ -404,6 +430,39 @@ export function companyQueries(definition: unknown): CompanyQueries {
   );
   return { of: (id) => plans.get(id), ids: [...plans.keys()] };
 }
+
+/** What a list, link, choice or stage that a query names is called. */
+export function companyQueryLabel(
+  definition: unknown,
+  id: string,
+): string | undefined {
+  const found = (section: string, key: string, one = id) =>
+    rows(definition, section).find((row) => row[key] === one);
+  const list = found('queries', 'queryId');
+  const label =
+    (list
+      ? found('entities', 'entityId', target(list.sourceEntity))
+      : undefined
+    )?.label ??
+    found('relations', 'relationId')?.label ??
+    [...allFields(definition).values()]
+      .flatMap((field) =>
+        field.fieldId === id
+          ? [field]
+          : (((field.fieldType as Json).options as Json[] | undefined) ?? []),
+      )
+      .find((one) => one.fieldId === id || one.optionId === id)?.label;
+  return typeof label === 'string' ? label : undefined;
+}
+/** One query that does not stand in the design yet, against it: what a form
+ * shows real rows of before anything is drafted. */
+export const plannedCompanyQuery = (
+  definition: unknown,
+  block: LogicBlockDefinition,
+): CompanyQueryPlan | string =>
+  isLooking(block)
+    ? planOf(design(definition), block)
+    : 'it does not say what it looks up';
 
 /** Why this block cannot be a query of this design, or null. */
 export function companyQueryProblem(

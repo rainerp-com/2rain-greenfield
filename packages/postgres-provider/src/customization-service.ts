@@ -3831,6 +3831,9 @@ export class PostgresCustomizationService {
         candidate.compiled,
         PROJECTION_FAMILY_IDS.operationCatalog,
       ).payload,
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
     );
     if (useIssues.length)
       return {
@@ -6095,6 +6098,7 @@ export class PostgresCustomizationService {
           candidate.compiled,
           PROJECTION_FAMILY_IDS.operationCatalog,
         ).payload,
+        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
       );
       if (useIssues.length)
         throw new CustomizationServiceRefusal(
