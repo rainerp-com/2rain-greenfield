@@ -1,5 +1,27 @@
-Verdict: REVISE
-221f1dad79cc133ac86013374cd25237ddb530a1
+Verdict: ACCEPT
+5d2d6a7818a43e947aa71b128eca7e960384c40d
+
+Round 2, on the difference alone (`07c5d2d36`, `5d2d6a781`); read only, nothing was run. The branch head is 84d8e8e214, which adds two records and no code. No blocking point.
+
+**The point of round 1 is closed, by ruling (a).** One answer, `needsNoItem` (`bill-rules-read.ts`), on the same `standingOf` as the bills: an agreed total, a covered line and a never-billed line ask for no item. It is asked by the bill button (`docgen-bill.ts:1422`), by "Ready to bill" and the words before a closing action (both read `lines`, `unbilled-lines-read.ts:566-589`), and by the record's page (`held-in-part.ts:190-205`). With 40.00 in words under 90.00 billed: status "none", nothing on the page, the repair closes.
+
+**Nothing that should be billed now is left out in silence.**
+- A total in words was billed nowhere before; now it is billed. A better cure than I asked for.
+- A covered or never-billed line leaves the item list and is then told by its own sentence at the button (`leftOut`). An extra in words is still named, and is billed once it has its item. Nothing is stored: when the total comes off, the line is asked for again.
+- The mark of an agreed total cannot be put on a list that is billed by what was taken (`document-generation.ts:1521`), so no total can hide there.
+
+**The running clock: no time twice, none lost** (`docgen-time.ts:793-805`, `:1229-1237`). Only the answer changed, not what is billed. Under a total `ready` is false, so no time is drafted, and no clock entry is marked as billed. The close goes on only when the total is the ONE refusal; a wrong rate, cancelled work or a stage that is not billed still stop it. A person who may not read the lines gets the plain sentence, and it closes for them too. If the total comes off later, the time is billed once by the ordinary press; if time was already on a draft, its line comes off as before.
+
+**The tests are real.** Each fails without its fix: "Alone" would name the seal on the page and in `lines`; the count "the total and the extra" would be 1, and has a control; the close beside a clock asks for the new sentence, and 150.00 alone after clocking out and closing again. Most of the joined tests I listed as missing are there: 0.00 agreed, bill against move and against undo in both orders (294.00, 182.00), 314.00 that counts 150.00, a total of 200.00 over a stopped rent, 54.00 beside a part without its item, a covered line after the issue.
+
+## Filed (round 2)
+- A total on one list, and parts in words on ANOTHER list whose bill button has no marks at all: `standingOf` does not know those lines, so that button's "Ready to bill" still names them though nothing is owed. No dead end: there the item can be chosen, or the line removed. Cure when convenient: `lines` names nothing where `agreedPriceOf` already answers "none".
+- The page no longer says of a never-billed line in words that nothing is held or taken for it. That is about stock, not money.
+- (b), the first item of a covered line, stays refused, as ruled.
+
+---
+
+# Round 1: REVISE at 221f1dad79cc133ac86013374cd25237ddb530a1
 
 Half of the join review: money, bookings and time. Read only (git); nothing was run. One point, small. No bill that comes out wrong by itself, no double bill and no booking that is let go was found in the joined code. The branch head moved to 4a7e8cd9d2 while I read; that adds records and one control file (LOST-UNIT-1B), no product code.
 
