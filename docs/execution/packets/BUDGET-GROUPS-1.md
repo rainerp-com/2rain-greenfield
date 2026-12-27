@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-**Read this first: depreciation in the company of TASKS-BOOKS.** There account 6200 has the kind “other expense”, chosen only because two accounts of the kind “expense” stop every bill (its F2). So that company reads Operating expenses 984.50 and Other costs 600.00, not the 1,584.50 of the brief; with 6200 of the kind “expense”, as in the test here, it reads 1,584.50, 584.50 over. The group follows the kind the company gave the account and nothing else. When BILL-ACCOUNT-1 cures F2 the kind can be the right one. Result and cost of sales are the same either way. **Joined in BATCH-281: 0353 is `0363_ledger_account_kinds`.**
+**Read this first: depreciation in the company of TASKS-BOOKS.** There account 6200 has the kind “other expense”, chosen only because two accounts of the kind “expense” stop every bill (its F2). So that company reads Operating expenses 984.50 and Other costs 600.00, not the 1,584.50 of the brief; with 6200 of the kind “expense”, as in the test here, it reads 1,584.50, 584.50 over. The group follows the kind the company gave the account and nothing else. When BILL-ACCOUNT-1 cures F2 the kind can be the right one. Result and cost of sales are the same either way. **Joined in BATCH-281: 0353 is `0368_ledger_account_kinds`.**
 
 Branch `packet/BUDGET-GROUPS-1` from `packet/BATCH-277` 13bc904ac. Critical: money that is read; one migration (0353, provisional), one new read, no function stated again. No role, permission, account, ledger role or tax rule is new. No question is open.
 

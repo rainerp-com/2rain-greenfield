@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "file-off-only-who-added-or-owns",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "A role with both ticks for files does not take off a file that somebody else added.",
       "original": "NOT (v.actor_id = i.principal_id OR platform.document_files_owner(scope,entity)) THEN",
       "replacement": "NOT (v.actor_id = i.principal_id OR true) THEN",
@@ -22,7 +22,7 @@
     },
     {
       "name": "file-off-ticks-make-no-owner",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "To see, open and add files is not every right on them: the ticks of a role never make its holder an owner of the files.",
       "original": "    AND platform.document_granted(scope,'northstar.documents:permission.void-signature','northstar.documents:resource.attachments')",
       "replacement": "    AND true",
@@ -40,7 +40,7 @@
     },
     {
       "name": "file-off-while-they-may-add",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "Who may no longer add files to the record takes none off, not even their own.",
       "original": "  fields := platform.document_fields(scope,entity,'upload',active_release);\n  IF fields IS NULL OR NOT",
       "replacement": "  fields := platform.document_fields(scope,entity,'view',active_release);\n  IF fields IS NULL OR NOT",
@@ -58,7 +58,7 @@
     },
     {
       "name": "file-off-closed-until-opened",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "In the real sign-in nothing is taken off until the installer opens the part with the owner’s ruling.",
       "original": "  IF NOT platform.document_take_off_open() OR off IS NULL OR seen IS NULL THEN",
       "replacement": "  IF off IS NULL OR seen IS NULL THEN",
@@ -76,7 +76,7 @@
     },
     {
       "name": "file-off-changes-stay-in-the-company",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "What was taken off, why and by whom is told only to who may see the files in that company.",
       "original": "OR fields IS NULL OR platform.document_record_revision(i.tenant_id,i.environment_id,\n",
       "replacement": "OR platform.document_record_revision(i.tenant_id,i.environment_id,\n",
@@ -94,7 +94,7 @@
     },
     {
       "name": "file-off-stranger-not-named",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "A person who works for another company only is not named on a record that companies share.",
       "original": "'by',CASE WHEN together.shared THEN a.display_name END",
       "replacement": "'by',a.display_name",
@@ -112,7 +112,7 @@
     },
     {
       "name": "file-off-signature-holds",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "A file that a signature was asked for or given on is never taken off.",
       "original": "    (SELECT 'a signature was asked for or given on it' WHERE EXISTS",
       "replacement": "    (SELECT 'a signature was asked for or given on it' WHERE false AND EXISTS",
@@ -130,7 +130,7 @@
     },
     {
       "name": "file-off-customer-link-holds",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "A file that a link for a customer was made with is never taken off.",
       "original": "      WHERE (g.tenant_id,g.environment_id,g.version_id) = (v.tenant_id,v.environment_id,v.version_id)\n      ORDER BY g.issued_at",
       "replacement": "      WHERE false\n      ORDER BY g.issued_at",
@@ -148,7 +148,7 @@
     },
     {
       "name": "file-off-issued-invoice-holds",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "A file that was on an invoice when it was issued is never taken off.",
       "original": "      WHERE (n.tenant_id,n.environment_id,n.legal_entity_id::text,n.record_id) = (v.tenant_id,v.environment_id,v.owner_scope,v.record_id)\n",
       "replacement": "      WHERE false\n",
@@ -171,7 +171,7 @@
     },
     {
       "name": "file-off-approval-sees-it",
-      "file": "db/migrations/0365_file_off.sql",
+      "file": "db/migrations/0370_file_off.sql",
       "claim": "An approval that waits is no longer for the files it was asked for, once one is taken off.",
       "original": "'shared')\n     AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)",
       "replacement": "'shared')",

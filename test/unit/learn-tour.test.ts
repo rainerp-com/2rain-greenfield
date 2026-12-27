@@ -217,7 +217,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
     // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
     // MONEY-ASKS-1: + Review bill it again, on a voided invoice's page.
-    '<button type="submit">': 45,
+    // ONE-SHOP-ROLE-1: Show, on the result of one's own shop.
+    '<button type="submit">': 46,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
@@ -319,6 +320,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // end; several bills picked, read and paid. No step of a declared Task.
     '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="byRun">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="change">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="make">': 1,
     '<button type="submit" name="${BOOKS_STEP}" value="review">': 2,

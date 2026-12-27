@@ -240,7 +240,7 @@ export const asksPhoto = () => {
 };
 
 /** (i) The link by which somebody reads a bill. */
-export function readsBill(days?: number) {
+export function readsBill(days?: number, readable?: number) {
   const type = 'custom_bill';
   const { authored } = composeSteps([
     step('A bill on paper, and who reads it', () =>
@@ -264,6 +264,7 @@ export function readsBill(days?: number) {
     contactRelationId: relation(`${type}_reader`),
     maximumLifetimeHours: 24,
     ...(days !== undefined && { maximumLifetimeDays: days }),
+    ...(readable !== undefined && { readableDays: readable }),
   });
 }
 

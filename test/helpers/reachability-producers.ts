@@ -362,6 +362,7 @@ export const reachabilityProducers = [
     'test/unit/refusal-words.test.ts',
     'test/unit/fee-with-time.test.ts',
     'test/unit/role-line.test.ts',
+    'test/unit/role-papers.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -449,6 +450,7 @@ export const reachabilityProducers = [
     'test/unit/lines-follow.test.ts',
     'test/unit/cancelled-asks.test.ts',
     'test/unit/numbers-many.test.ts',
+    'test/unit/own-result-customize.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

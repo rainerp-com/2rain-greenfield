@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/NUMBERS-MANY-1` from `packet/BATCH-277` 13bc904ac4. Critical: money, stock, `db/migrations`. Trades: a workshop that makes 40 brackets with numbers, a tool or pump repair shop that puts rebuilt units back on the shelf, any shop that receives or counts numbered goods. No question to the owner: no new account, ledger role, right or tax rule. **Joined in BATCH-281: 0353 is `0371_numbers_many`.**
+Branch `packet/NUMBERS-MANY-1` from `packet/BATCH-277` 13bc904ac4. Critical: money, stock, `db/migrations`. Trades: a workshop that makes 40 brackets with numbers, a tool or pump repair shop that puts rebuilt units back on the shelf, any shop that receives or counts numbered goods. No question to the owner: no new account, ledger role, right or tax rule. **Joined in BATCH-281: 0353 is `0376_numbers_many`.**
 
 ## What a person does
 1. On a line they paste the numbers, or give a first number and how many: "F-001" and 5 are F-001 to F-005. They see the list before anything is saved or posted.
@@ -25,7 +25,7 @@ The part these goods take is worked out once for all of them, by the unchanged p
 **One entry for the press**, as today's single press writes one. The ledger admits one entry and one claim in a press, on purpose; that rule is not touched. (The first design said one entry for each line.) Below the entry every line keeps a cost of its own, as the lines of one bill do since BILL-PRICE-1. All lines undone together: the entry's exact mirror. A part of them: an entry over exactly their cents, account by account.
 
 ## What changed
-- Migration `0371_numbers_many`: `stock_finishes` may hold several rows of one transaction, `stock_cost_additions` names the line (`goods_id`). New `stock_finish_parts`. Restated from their last texts: `inventory_gathered_movements`, `stock_book_document`, `stock_finish_unbook`, `stock_books_reconcile` (0288), `stock_finish_undo_plan` (0299), `stock_finish_review`, `stock_finish_book` (0330), `stock_finish_lines` (0348). `stock_finish_plan` is not touched. Every right is as it was.
+- Migration `0376_numbers_many`: `stock_finishes` may hold several rows of one transaction, `stock_cost_additions` names the line (`goods_id`). New `stock_finish_parts`. Restated from their last texts: `inventory_gathered_movements`, `stock_book_document`, `stock_finish_unbook`, `stock_books_reconcile` (0288), `stock_finish_undo_plan` (0299), `stock_finish_review`, `stock_finish_book` (0330), `stock_finish_lines` (0348). `stock_finish_plan` is not touched. Every right is as it was.
 - Locks as before: the record, the item, the stock period, the books row; then all is worked out again.
 - A finish that opens a record makes one for each piece; the undo archives those of the pieces it takes out, and no other. A finish of one line keeps the record IDs it had.
 - A document that takes goods back copies up to 200 lines (other buttons: 100, as before). A form post may be 256 KB (was 64): 200 saved lines are about 80.

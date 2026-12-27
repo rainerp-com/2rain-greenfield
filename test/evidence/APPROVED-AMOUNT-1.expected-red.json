@@ -86,7 +86,7 @@
     {
       "name": "apa-last-passage",
       "claim": "The last time a record went through its approval counts: approved again after it was taken back, it is held again (money).",
-      "file": "db/migrations/0368_approved_amount.sql",
+      "file": "db/migrations/0373_approved_amount.sql",
       "original": "ORDER BY o.occurrence_order DESC LIMIT 1) last",
       "replacement": "ORDER BY o.occurrence_order LIMIT 1) last",
       "test": {

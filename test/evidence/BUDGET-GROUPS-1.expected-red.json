@@ -88,7 +88,7 @@
     {
       "name": "groups-kinds-books-right",
       "claim": "The database tells the accounts of a company only to who may read its books.",
-      "file": "db/migrations/0363_ledger_account_kinds.sql",
+      "file": "db/migrations/0368_ledger_account_kinds.sql",
       "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "groups-kinds-of-this-company",
       "claim": "It tells the accounts of that company only.",
-      "file": "db/migrations/0363_ledger_account_kinds.sql",
+      "file": "db/migrations/0368_ledger_account_kinds.sql",
       "original": "(a.tenant_id,a.environment_id,a.company_id)=\n      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company)",
       "replacement": "(a.tenant_id,a.environment_id)=\n      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())",
       "test": {

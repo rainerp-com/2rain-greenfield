@@ -256,6 +256,7 @@ export async function createPilotApplication(options: {
       dueAgain,
       stepLate,
       heldRoles,
+      ownResult,
       recordChanges,
       fileImports,
       pressTold,
@@ -518,6 +519,7 @@ export async function createPilotApplication(options: {
         dueAgain: dueAgain as never,
         stepLate: stepLate as never,
         heldRoles: heldRoles as never,
+        ownResult: ownResult as never,
         recordChanges: recordChanges as never,
         // IMPORT-FILE-1: a missing column goes through the Builder's own draft
         // and review, for whoever may propose changes.

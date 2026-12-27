@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "packet": "ONE-SHOP-ROLE-1",
+  "entries": [
+    {
+      "name": "own-result-one-only",
+      "claim": "The page and the entries hold the lines of the shop that names the person and of no other. Without it a manager reads what other shops earn, as if it were theirs.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": " AND m->>'dimensionId'=wanted AND m->>'recordId'=own::text",
+      "replacement": " AND m->>'dimensionId'=wanted",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "North: 5,000.00 income, 3,200.00 cost, 1,800.00, and no other column",
+          "expected": "another income"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "an amount opens its own entries; one shared with another shop says so and no more",
+          "expected": "1,000.00 is missing"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the database itself answers with this shop and refuses every report of the whole",
+          "expected": "the database answers with more than North"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "moved to South he reads South from then on, also by an old address; two or none show nothing",
+          "expected": "he still reads the shop he left"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
+          "expected": "it is not the result of North"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the wages of a month in one journal are one sum: 4,500.00, and no person’s pay",
+          "expected": "the page tells what one person is paid"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "a shop renamed keeps its amounts under its new name; one out of use shows nothing",
+          "expected": "1,800"
+        }
+      ]
+    },
+    {
+      "name": "own-result-needs-the-right",
+      "claim": "The database asks for the right itself, in the company the read is about: a tick taken off, or held in another company, opens nothing.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": "'northstar.ledger:capability.own_result') IS NOT TRUE",
+      "replacement": "'northstar.ledger:capability.own_result') IS NULL",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "another company: its shop is not his, and a right in one is none in the other",
+          "expected": "a right in one company opens another"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the tick taken off: the next press finds nothing, on an open page too",
+          "expected": "a tick taken off still answers"
+        }
+      ]
+    },
+    {
+      "name": "own-result-of-this-company",
+      "claim": "Only a shop of the company the read is about can be the person's own there.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": "ELSE format('AND %I=$4',list#>>'{legalEntity,column}') END) INTO ids USING",
+      "replacement": "ELSE '' END) INTO ids USING",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "another company: its shop is not his, and a right in one is none in the other",
+          "expected": "a shop of another company counts here"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the wages of a month in one journal are one sum: 4,500.00, and no person’s pay",
+          "expected": "CAD 4,580"
+        }
+      ]
+    },
+    {
+      "name": "own-result-not-by-naming-oneself",
+      "claim": "Who may change the list, and so could name themselves on every shop, is shown none as their own.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": "    RETURN answer||'{\"state\":\"decides\"}'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "who may change the list, and so name themselves, is shown none as their own",
+          "expected": "he could name himself on every shop"
+        }
+      ]
+    },
+    {
+      "name": "own-result-two-are-none",
+      "claim": "Where two shops name one person, neither is shown and they are not added.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": "  IF cardinality(ids)>1 THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "moved to South he reads South from then on, also by an old address; two or none show nothing",
+          "expected": "two shops are added or one is chosen"
+        }
+      ]
+    },
+    {
+      "name": "own-result-cost-withheld",
+      "claim": "What items cost is withheld from the page of a person who may not read it, and the total and the result with it.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": "bool_or(l.goods) AND NOT costs AS kept",
+      "replacement": "false AS kept",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
+          "expected": "the total tells the cost"
+        }
+      ]
+    },
+    {
+      "name": "own-result-cost-withheld-in-entries",
+      "claim": "Nor do the entries behind such an amount tell it, also by an address typed by hand.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": "CASE WHEN h.goods AND NOT coalesce(",
+      "replacement": "CASE WHEN false AND NOT coalesce(",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "what items cost stays hidden from who may not read it, with every sum that would tell it",
+          "expected": "the entries tell the cost"
+        }
+      ]
+    },
+    {
+      "name": "own-result-goods-by-their-door",
+      "claim": "Goods are known by the door that booked them, whatever account the company put them on.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": "(l.stock OR a.kind_role_id IN",
+      "replacement": "(a.kind_role_id IN",
+      "test": {
+        "files": ["test/postgres/own-result-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result-goods.test.ts",
+          "name": "without the right to read costs: no figure",
+          "expected": "the goods are told"
+        }
+      ]
+    },
+    {
+      "name": "own-result-link-is-checked",
+      "claim": "The compiler takes only a link of the list itself to the type a sign-in is linked to; any other could make somebody's shop of anything.",
+      "file": "packages/canonical-model/src/ledger-dimension.ts",
+      "original": "      !personLinks(revision, String(entityId)).includes(String(personLink))",
+      "replacement": "      false",
+      "test": {
+        "files": ["test/unit/own-result-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/own-result-customize.test.ts",
+          "name": "what cannot say whose shop it is is refused in words",
+          "expected": "the compiler would take a link to anything"
+        }
+      ]
+    },
+    {
+      "name": "own-result-no-persons-pay",
+      "claim": "Several lines of one entry are told as one sum. Line by line, the wages of a month in one journal tell what each person is paid.",
+      "file": "db/migrations/0365_own_result.sql",
+      "original": "GROUP BY 1,2,3,4,5,6,7,8,9\n",
+      "replacement": "GROUP BY 1,2,3,4,5,6,7,8,9,l.line_number\n",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the wages of a month in one journal are one sum: 4,500.00, and no person’s pay",
+          "expected": "the page tells what one person is paid"
+        }
+      ]
+    },
+    {
+      "name": "own-result-its-own-yes",
+      "claim": "Where people sign in the database waits for a yes to exactly this, also when the other boxes and the kind are open.",
+      "file": "db/migrations/0375_line_accounts.sql",
+      "original": "jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"ownResult\")')",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/own-result.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "where people sign in it waits for its own name, also when the boxes and the kind are open",
+          "expected": "it opens with the yes to something else"
+        }
+      ]
+    },
+    {
+      "name": "own-result-billed-by-still-asks",
+      "claim": "The link that says whose shop it is asks no more for being a person’s, but all that its own uses ask. Were they dropped too, a link that a bill goes by would change under the bill.",
+      "file": "packages/canonical-model/src/link-later.ts",
+      "original": "      : own(id))\n",
+      "replacement": "      : persons.has(id)\n        ? []\n        : own(id))\n",
+      "test": {
+        "files": ["test/unit/own-result-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/own-result-customize.test.ts",
+          "name": "the person of a shop may change though the shop is billed; a link a bill goes by still asks",
+          "expected": "a link that a bill goes by would change under the bill"
+        }
+      ]
+    }
+  ]
+}

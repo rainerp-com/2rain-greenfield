@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/APPROVED-AMOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money, permissions, one migration. Names and amounts are invented. No new role, right, ledger role, account or tax rule. No question is open; the choices the owner may change stand under "Choices". **Joined in BATCH-281: 0353 is `0368_approved_amount`.**
+Branch `packet/APPROVED-AMOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money, permissions, one migration. Names and amounts are invented. No new role, right, ledger role, account or tax rule. No question is open; the choices the owner may change stand under "Choices". **Joined in BATCH-281: 0353 is `0373_approved_amount`.**
 Review (`reviews/APPROVED-AMOUNT-1.md` on `claude/review-APPROVED-AMOUNT-1`, read from the code, nothing run): REVISE at 0e79f79b0 (one point, B1, answered below); ACCEPT at 87a80b355.
 
 ## Before

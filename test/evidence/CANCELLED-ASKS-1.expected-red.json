@@ -188,7 +188,7 @@
     },
     {
       "name": "cancelled-asks-an-answer",
-      "file": "db/migrations/0366_cancelled_asks.sql",
+      "file": "db/migrations/0371_cancelled_asks.sql",
       "claim": "The page of a customer asks for no approval of a cancelled record.",
       "original": "WHEN stands IS NULL AND NOT EXISTS",
       "replacement": "WHEN false AND NOT EXISTS",
@@ -206,7 +206,7 @@
     },
     {
       "name": "cancelled-asks-a-signature",
-      "file": "db/migrations/0366_cancelled_asks.sql",
+      "file": "db/migrations/0371_cancelled_asks.sql",
       "claim": "The page of a customer asks for no signature on a cancelled record.",
       "original": "CASE WHEN o.status='open' AND NOT EXISTS",
       "replacement": "CASE WHEN false AND NOT EXISTS",

@@ -73,7 +73,7 @@
     {
       "name": "g12-closed",
       "claim": "A closed-period issue refuses even without journal legs.",
-      "file": "db/migrations/0370_line_accounts.sql",
+      "file": "db/migrations/0375_line_accounts.sql",
       "original": "IF day <= period.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {

@@ -5,23 +5,40 @@
 -- another way) and this link stored no answer. `contact_decide` refuses there already.
 CREATE OR REPLACE FUNCTION platform.contact_task(t uuid,e uuid,handle bytea,epoch uuid,expected_grant uuid) RETURNS TABLE(task jsonb)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; stands text; zone text; beside jsonb; BEGIN
+DECLARE s platform.contact_sessions; g platform.contact_grants; observed timestamptz; decides boolean; stands text; zone text;
+  beside jsonb; given platform.contact_decisions; asks text; BEGIN
   SELECT * INTO s FROM platform.contact_sessions WHERE (tenant_id,environment_id,handle_digest)=(t,e,handle);
   IF NOT FOUND OR s.grant_id IS DISTINCT FROM expected_grant THEN RETURN; END IF;
   g:=platform.contact_live_grant(s.grant_id,epoch);
   observed:=platform.staff_observed_time();
   IF g.grant_id IS NULL OR observed IS NULL OR observed<s.authenticated_at OR observed>=s.expires_at THEN RETURN; END IF;
-  IF EXISTS(SELECT FROM jsonb_array_elements(platform.document_app(t,e,g.release_id)->'customerLinks') l
-    WHERE l->>'definitionId'=g.definition_id AND l #>> '{purpose,kind}'='decide') THEN
-    stands:=platform.contact_version_stands(g);
+  decides:=EXISTS(SELECT FROM jsonb_array_elements(platform.document_app(t,e,g.release_id)->'customerLinks') l
+    WHERE l->>'definitionId'=g.definition_id AND l #>> '{purpose,kind}'='decide');
+  IF decides OR g.readable_days IS NOT NULL THEN
     zone:=platform.contact_zone(g);
-    beside:=jsonb_strip_nulls(jsonb_build_object('asks',CASE WHEN stands='changed' THEN 'changed'
+    IF decides AND g.readable_days IS NOT NULL THEN
+      SELECT * INTO given FROM platform.contact_decisions d WHERE
+        (d.tenant_id,d.environment_id,d.company_id,d.definition_id,d.entity_id,d.record_id,d.version_id)=
+        (g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.entity_id,g.record_id,g.version_id); END IF;
+    IF NOT decides OR given.account_id=g.account_id THEN asks:=NULL;
+    ELSIF given.decision_id IS NOT NULL THEN asks:='elsewhere';
+    ELSIF g.overtaken_at IS NOT NULL THEN asks:='overtaken';
+    ELSIF NOT platform.contact_grant_answers(g,observed) THEN asks:='past';
+    ELSE
+      stands:=platform.contact_version_stands(g);
+      asks:=CASE WHEN stands='changed' THEN 'changed'
         WHEN stands IS NULL AND NOT EXISTS(SELECT FROM platform.contact_decisions x WHERE
           (x.tenant_id,x.environment_id,x.company_id,x.definition_id,x.entity_id,x.record_id,x.version_id)=
           (g.tenant_id,g.environment_id,g.company_id,g.definition_id,g.entity_id,g.record_id,g.version_id)) THEN 'over'
-        WHEN stands='waiting' AND NOT platform.contact_passkey_today(g,s.authenticated_at) THEN 'passkey' END,
-      'until',CASE WHEN platform.contact_grant_of_days(g)
-        THEN to_char(g.expires_at AT TIME ZONE zone,'FMDay, FMMonth FMDD, YYYY, HH24:MI')||' ('||zone||')' END)); END IF;
+        WHEN stands='waiting' AND NOT platform.contact_passkey_today(g,s.authenticated_at) THEN 'passkey' END; END IF;
+    beside:=jsonb_strip_nulls(jsonb_build_object('asks',asks,'open',CASE WHEN stands='waiting' AND asks IS NULL THEN true END,
+      'until',CASE WHEN platform.contact_grant_of_days(g) THEN platform.contact_moment(g.expires_at,zone) END));
+    IF g.readable_days IS NOT NULL THEN
+      beside:=beside||jsonb_strip_nulls(jsonb_build_object('sent',platform.contact_day(g.issued_at,zone),
+        'answerUntil',platform.contact_moment(g.answers_until,zone),
+        'newer',platform.contact_day(platform.contact_newer_sent(g),zone)));
+      IF given.account_id=g.account_id THEN
+        beside:=beside||jsonb_build_object('outcome',given.outcome,'answered',platform.contact_day(given.decided_at,zone)); END IF; END IF; END IF;
   RETURN QUERY SELECT value||CASE WHEN beside IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('link',beside) END FROM platform.tenant_release_projection_links p
     JOIN platform.tenant_release_chunk_links c USING(tenant_id,environment_id,release_id,projection_instance_id)
     JOIN platform.release_artifact_blobs b ON b.content_hash=c.chunk_hash AND b.artifact_kind='projectionChunk',

@@ -253,7 +253,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     secret: 'versionTaken',
     staffActivation:
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
-    standing: 'attribution',
+    standing: 'attribution onlyLists',
     stockAccounting: 'incomplete',
     supplierCredit: 'postingRequired',
     tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',
@@ -396,6 +396,14 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.repeatMonthMade':
     'The draft of a month is made already, and what was made stays. Change that draft itself, and start from the month after it.',
   'ledger.repeatNotDue': 'Its day has not come yet.',
+  'ledger.repeatRunEarlier':
+    'It is asked that it is prepared by itself only from a later month on. A person makes the earlier ones.',
+  'ledger.repeatRunOff':
+    'Nobody asks any more that it is prepared by itself, or it was changed since.',
+  'ledger.repeatRunPerson':
+    'Only a person asks that a draft is prepared by itself.',
+  'ledger.repeatRunRight':
+    'Whoever asked that it is prepared by itself may not make journal drafts here any more.',
   'ledger.repeatTwice':
     'This journal is set up to repeat already. Change the one that stands, or stop it first.',
   'ledger.repeatUnbalanced':

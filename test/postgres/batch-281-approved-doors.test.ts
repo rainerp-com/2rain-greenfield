@@ -2,8 +2,8 @@
 /**
  * BATCH-281: APPROVED-AMOUNT-1 where it meets batches 278 and 279. An estimate
  * approved at 980.00 keeps it when a link is changed later whose record would
- * fill another amount (LINK-SET-LATER-S3); a link that fills another field goes
- * through. A stage that prepares the bill (STAGE-BILLS-1) makes none from an
+ * fill another amount (LINK-SET-LATER-S3): the link changes, the amount stays,
+ * and the page says so; a link that fills another field fills it. A stage that prepares the bill (STAGE-BILLS-1) makes none from an
  * amount that was changed before. Invented names and amounts.
  */
 import assert from 'node:assert/strict';
@@ -49,9 +49,10 @@ test(
       async ({ app, make, at, approve, press, manager }) => {
         const offer = (name: string, per_hour: string) =>
           make(RATE, { name, per_hour });
-        const [first, dearer] = [
+        const [first, dearer, third] = [
           await offer('Offer A', '980'),
           await offer('Offer B', '1020'),
+          await offer('Offer C', '1050'),
         ];
         const id = await make(
           EST,
@@ -63,26 +64,30 @@ test(
           run: (_, body) => manager(body),
           gateway: app.runtime.linkChanges,
         });
-        const change = async (which: 'offer' | 'contact') => {
-          const at = pages.ask(EST, which, id, dearer);
+        const change = async (which: 'offer' | 'contact', to = dearer) => {
+          const at = pages.ask(EST, which, id, to);
           return pages.change(at).then(
             (answer) => answer.kind,
             (error: unknown) => String((error as { code?: unknown }).code),
           );
         };
-        assert.notEqual(
-          await change('offer'),
-          'changed',
+        assert.match(
+          JSON.stringify(await pages.look(pages.ask(EST, 'offer', id, dearer))),
+          /Stays as it was/u,
+        );
+        assert.equal(await change('offer'), 'changed');
+        assert.equal(
+          Number(await at(EST, id, 'amount')),
+          980,
           'a link changed later took an approved 980.00 to 1,020.00',
         );
-        assert.equal(Number(await at(EST, id, 'amount')), 980);
         assert.equal(await change('contact'), 'changed');
         assert.equal(await at(EST, id, 'words'), 'Offer B');
         assert.equal(Number(await at(EST, id, 'amount')), 980);
-        // Once the approval is taken back the same change goes through.
+        // Once the approval is taken back a change fills the amount again.
         assert.equal(await press(`${EST}_action_reopen`, EST, id), 'succeeded');
-        assert.equal(await change('offer'), 'changed');
-        assert.equal(Number(await at(EST, id, 'amount')), 1020);
+        assert.equal(await change('offer', third), 'changed');
+        assert.equal(Number(await at(EST, id, 'amount')), 1050);
       },
       [
         ...design,

@@ -14,6 +14,7 @@
  * added itself, which could hold a bank account.
  */
 import { compareCodeUnits } from './diagnostics.js';
+import { documentPaperPermission } from './documents.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
 
@@ -24,7 +25,9 @@ export const ROLE_CHOICES = [
   'customers',
   'items',
   'locations',
+  'makePapers',
   'openFiles',
+  'ownResult',
   'reportFigures',
   'takeStock',
 ] as const;
@@ -32,12 +35,21 @@ export type RoleChoice = (typeof ROLE_CHOICES)[number];
 
 /** An older runtime would drop the ticks from the roles it shows and reviews. */
 export const ROLE_CHOICES_OPERATION_READER = 226;
+/** ROLE-PDF-1: nor would one below this rung know the tick for papers. */
+export const ROLE_PAPERS_OPERATION_READER = 268;
 
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
 export const STOCK_COST_UNSEEN_PERMISSION_ID = `${MARK}stock_cost_unseen`;
 export const STOCK_COST_UNSEEN_RESOURCE_ID =
   'northstar.roles:scope.stock-cost' as const;
+
+/** ONE-SHOP-ROLE-1: the result of the one shop, department or place that names
+ * this person, and nothing else of the books. */
+export const OWN_RESULT_GRANT = [
+  'northstar.ledger:permission.own_result_read',
+  'northstar.ledger:capability.own_result',
+] as const;
 
 const COST_SOURCES: ReadonlySet<string> = new Set(
   Object.values(costInputs.sources).map((source) => source.family),
@@ -198,6 +210,14 @@ export function declaresRoleChoices(definition: Json): boolean {
   );
 }
 
+/** ROLE-PDF-1: true when any staff role may make and open papers by a tick. */
+export function declaresRolePapers(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    (role) =>
+      Array.isArray(role.choices) && role.choices.includes('makePapers'),
+  );
+}
+
 /** The record types whose own read permission is among `permissionIds`. */
 function typesRead(definition: Json, permissionIds: readonly string[]) {
   const chosen = new Set(permissionIds);
@@ -272,6 +292,7 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_PERMISSION_ID,
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
+  if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
   if (has('openFiles'))
     for (const action of ['view', 'download'])
       grants.push([`northstar.documents:permission.${action}`, DOCUMENTS]);
@@ -283,6 +304,9 @@ export function roleChoiceGrants(
         entityId,
       ]);
   }
+  if (has('makePapers'))
+    for (const entityId of reads)
+      grants.push([documentPaperPermission(entityId), entityId]);
   if (has('reportFigures')) {
     const shown = new Set(
       opened.flatMap((entityId) => [...sharedRecordFieldIds(entityId)]),

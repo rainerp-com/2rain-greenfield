@@ -726,7 +726,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ('fillGaps',jsonb_path_exists(change,'$.**.gaps')),
       ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
       ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
-      ('roleChoices',jsonb_path_exists(change,'$.role.choices'))) part(name,stands)
+      ('roleChoices',jsonb_path_exists(change,'$.role.choices')),
+      -- ROLE-PDF-1: waits for its own yes, also where the other ticks are open.
+      ('rolePapers',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "makePapers")')),
+      -- ONE-SHOP-ROLE-1: the tick, and the link that says whose it is, by their own name.
+      ('ownResult',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "ownResult")')
+        OR jsonb_path_exists(change,'$.** ? (@.kind == "declareResultMark").person'))) part(name,stands)
     WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
     -- Parts of kinds the forms use that no form writes (0277, 0283): one press
     -- for each linked record, shares, a credit for unused time, time that is not
@@ -761,7 +766,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     -- BATCH-276: nor a credit line by line of a supplier's bill, or of an invoice whose lines choose their account.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItem").creditsLines.eachAccount')
     -- LINK-DAYS-1: a customer link that stays open for days.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && (@.maximumLifetimeHours > 24 || exists(@.readableDays)))')
 $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.open_item_accounts_offered(uuid,jsonb),

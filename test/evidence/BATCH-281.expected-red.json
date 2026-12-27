@@ -5,7 +5,7 @@
     {
       "name": "b281-machine-by-its-account",
       "claim": "Each machine of a bill is posted on the account its own line says, and on no other.",
-      "file": "db/migrations/0369_asset_lines.sql",
+      "file": "db/migrations/0374_asset_lines.sql",
       "original": "WHERE l->>'role'=asset AND coalesce(l->>'account',leg->>'accountId')=leg->>'accountId'",
       "replacement": "WHERE l->>'role'=asset",
       "test": {

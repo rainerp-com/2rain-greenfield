@@ -61,6 +61,7 @@ import {
 } from './open-accounts.js';
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
+import { createOwnResultGateway } from './own-result-read.js';
 import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { recordFileImport } from './record-file-import.js';
@@ -87,6 +88,7 @@ import type {
 } from './document-content.js';
 import {
   PostgresDocumentGateway,
+  documentPaperBindings,
   documentPermissionBindings,
 } from './document-attachments.js';
 import type { DocumentFieldAuthority } from './document-template-sources.js';
@@ -360,13 +362,20 @@ export function composeServingGateways(
   // view was issued against. An activation by another process (the
   // customize command, the Customize screen) is served by the next request
   // without a restart (CUSTOMIZE).
-  const policyFor = (release: ServingRelease) =>
-    new PostgresCurrentPolicyGateway(
+  const policyFor = (release: ServingRelease) => {
+    const bindings = releasePolicyBindings(
+      release.normalizedDefinitionBytes,
+      documentOptions !== undefined,
+    );
+    return new PostgresCurrentPolicyGateway(
       runtimePool,
       [
-        ...releasePolicyBindings(
-          release.normalizedDefinitionBytes,
-          documentOptions !== undefined,
+        ...bindings,
+        // ROLE-PDF-1: bound here alone, so that nothing gives it but the tick.
+        ...documentPaperBindings(
+          bindings.flatMap(({ action, resourceId }) =>
+            action === 'attach' ? [{ entityId: resourceId }] : [],
+          ),
         ),
         ADDRESS_CONNECTOR_CONFIGURE_BINDING,
         // TAX-2: the tax catalog's fixed platform permissions (0072).
@@ -376,6 +385,7 @@ export function composeServingGateways(
         release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
       ),
     );
+  };
   const bootPolicy = policyFor(serving);
   // The runtime's one read ingress: a capability executor's read-back goes
   // through it like every other read, routed by its view's release.
@@ -845,6 +855,7 @@ export function composeServingGateways(
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
   const heldRoles = createHeldRolesGateway(runtimePool);
+  const ownResult = createOwnResultGateway(runtimePool, queryGateway);
   // HISTORY-1: who changed what on a record, where its type asks for it.
   const recordChanges = recordChangesRead({
     pool: runtimePool,
@@ -922,6 +933,7 @@ export function composeServingGateways(
     dueAgain,
     stepLate,
     heldRoles,
+    ownResult,
     recordChanges,
     fileImports,
     pressTold,

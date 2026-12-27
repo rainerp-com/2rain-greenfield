@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/BILL-ACCOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, and one reader rung, **261**, both provisional (ASSET-LINES-1 takes a 0353 too). No new account, role, right, ledger role, tax rule or table grant. **Joined in BATCH-281: 0353 is `0370_line_accounts`, operation reader 267; the counter plan it states is `open_item_post_marked_plan`.**
+Branch `packet/BILL-ACCOUNT-1` from `packet/BATCH-277` 13bc904ac. Critical: money. One migration, **0353**, and one reader rung, **261**, both provisional (ASSET-LINES-1 takes a 0353 too). No new account, role, right, ledger role, tax rule or table grant. **Joined in BATCH-281: 0353 is `0375_line_accounts`, operation reader 267; the counter plan it states is `open_item_post_marked_plan`.**
 
 ## The read of the accounts
 No GRANT line is added. `platform.open_item_cash_choices(uuid,text,uuid)`, which the app may run already, is stated again: for a design with the new part it also lists the accounts in use of the kinds its lines may use (number, name, kind), to a person who may issue that paper in that company. Cash answers as before. The review: "Acceptable; no question for the owner."

@@ -354,10 +354,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
+ * and ROLE-PDF-1 (migration 0364), one of those ticks, with a yes of its own:
+ *   rolePapers     a role makes and opens papers of records it reads whole
+ * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
+ *   ownResult      that tick for the result of one's own shop, and the link of
+ *                  the list that says whose it is
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
- * and FILE-OFF-1, no part of a design, asked by its own door (migration 0365_file_off):
+ * and FILE-OFF-1, no part of a design, asked by its own door (migration 0370_file_off):
  *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
@@ -373,12 +378,34 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockTransfers',
   'approvalAmount',
   'roleChoices',
+  'rolePapers',
+  'ownResult',
   'lotExpiry',
   'pickList',
   'directDelivery',
   'takeOffFiles',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
+
+const ticksPapers = (role: unknown): boolean => {
+  const choices = (role as { choices?: unknown } | undefined)?.choices;
+  return Array.isArray(choices) && choices.includes('makePapers');
+};
+
+/** ONE-SHOP-ROLE-1: the tick, or the person of a “Result by...”, alone or in a set. */
+const namesOwnResult = (change: unknown): boolean => {
+  const { role, patches } = change as {
+    role?: { choices?: unknown };
+    patches?: unknown;
+  };
+  return (
+    (Array.isArray(role?.choices) && role.choices.includes('ownResult')) ||
+    (Array.isArray(patches) ? patches : [change]).some(
+      (one: { kind?: unknown; person?: unknown }) =>
+        one.kind === 'declareResultMark' && one.person !== undefined,
+    )
+  );
+};
 
 const partsHeld = (change: unknown): readonly StaffPart[] => {
   const makes = carries(change, 'gathers') || carries(change, 'ownLine');
@@ -414,6 +441,10 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
+    ...(ticksPapers((change as { role?: unknown }).role)
+      ? ['rolePapers' as const]
+      : []),
+    ...(namesOwnResult(change) ? ['ownResult' as const] : []),
   ];
 };
 
@@ -481,10 +512,12 @@ const onNoForm = (change: unknown): boolean => {
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // LINK-DAYS-1: a customer link that stays open for days.
+        // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&
-          Number(
+          (Number(
             (one as { maximumLifetimeHours?: unknown }).maximumLifetimeHours,
-          ) > CUSTOMER_LINK_HOURS),
+          ) > CUSTOMER_LINK_HOURS ||
+            carries(one, 'readableDays'))),
     )
   );
 };

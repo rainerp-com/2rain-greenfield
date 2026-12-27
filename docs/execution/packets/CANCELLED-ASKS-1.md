@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/CANCELLED-ASKS-1` from `packet/BATCH-277` at `13bc904ac`. Critical: migration **0353** restates two readers of the customer's page; no permission, grant, role, account or tax rule. **Joined in BATCH-281: 0353 is `0366_cancelled_asks`.**
+Branch `packet/CANCELLED-ASKS-1` from `packet/BATCH-277` at `13bc904ac`. Critical: migration **0353** restates two readers of the customer's page; no permission, grant, role, account or tax rule. **Joined in BATCH-281: 0353 is `0371_cancelled_asks`.**
 
 ## Question for the owner
 1. **A price by time or a recurring fee whose billing is limited to no stage goes on being billed after the record is cancelled** ("Charge so far", "Ready to bill", the daily run's draft). A button that bills lines stops there. Time really used before may be owed, so nothing is changed: the figure and the press agree today. May it stop there too, except for the days before the cancelling?

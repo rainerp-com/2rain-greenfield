@@ -241,12 +241,12 @@ CREATE OR REPLACE FUNCTION platform.document_publish_stage(s platform.document_u
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ DECLARE
   i record; fields jsonb; file_policy jsonb; receipt jsonb; published platform.document_versions; BEGIN
   SELECT * INTO i FROM platform.document_identity();
-  fields := platform.document_fields(s.owner_scope, s.entity_id, 'upload', active_release);
+  fields := platform.document_paper_fields(s.generated_source, s.owner_scope, s.entity_id, active_release);
   IF fields IS NULL THEN RAISE EXCEPTION 'Unavailable file field' USING ERRCODE = 'D0404', HINT = 'FILES_FIELD_UNAVAILABLE'; END IF;
   SELECT platform.document_metadata(v,b.content_type,b.byte_length) INTO receipt FROM platform.document_versions v
     JOIN platform.document_blobs b USING (tenant_id,environment_id,owner_scope,digest)
     WHERE (v.tenant_id,v.environment_id,v.upload_id) = (i.tenant_id,i.environment_id,s.upload_id)
-      AND platform.document_generated_allowed(v.generated_source,v.release_id,s.owner_scope,s.entity_id,s.record_id,false)
+      AND platform.document_paper_allowed(v.generated_source,v.release_id,s.owner_scope,s.entity_id,s.record_id,false)
       AND EXISTS (SELECT FROM platform.document_file_policy(fields,v.field_id,v.category_id,b.content_type,b.byte_length) admitted
         WHERE admitted IS NOT NULL AND (admitted->>'retention') IS NOT DISTINCT FROM v.retention_class);
   IF FOUND THEN RETURN receipt; END IF;
@@ -258,7 +258,7 @@ RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ DECLA
   -- claim passes the revision it read under the row lock.
   IF stored_revision IS DISTINCT FROM expected_revision THEN
     RAISE EXCEPTION 'The document record changed.' USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_STALE'; END IF;
-  IF platform.document_generated_allowed(s.generated_source,active_release,s.owner_scope,s.entity_id,s.record_id,true)
+  IF platform.document_paper_allowed(s.generated_source,active_release,s.owner_scope,s.entity_id,s.record_id,true)
        IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'Unavailable PDF source' USING ERRCODE = 'D0404'; END IF;
   IF s.retired_at IS NOT NULL OR s.expires_at <= clock_timestamp() OR s.scan_clean IS DISTINCT FROM true

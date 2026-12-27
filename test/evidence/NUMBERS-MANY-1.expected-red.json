@@ -5,7 +5,7 @@
     {
       "name": "nm-cents-left-over",
       "claim": "Money: the cents left over are shared out, so the lines add up to what the record gave.",
-      "file": "db/migrations/0371_numbers_many.sql",
+      "file": "db/migrations/0376_numbers_many.sql",
       "original": "f.base+CASE WHEN mod(f.n-1-mod(r.before,f.many)+f.many,f.many)<r.cents THEN 1 ELSE 0 END AS minor",
       "replacement": "f.base AS minor",
       "test": {
@@ -37,7 +37,7 @@
     {
       "name": "nm-entry-counts-once",
       "claim": "Money: the one entry of several lines counts once in what the record still holds.",
-      "file": "db/migrations/0371_numbers_many.sql",
+      "file": "db/migrations/0376_numbers_many.sql",
       "original": " ORDER BY x.addition_id LIMIT 1) d ON true",
       "replacement": ") d ON true",
       "test": {
@@ -89,7 +89,7 @@
     {
       "name": "nm-part-is-no-whole",
       "claim": "Money: taking one unit out gives back its own cents, never the whole entry.",
-      "file": "db/migrations/0371_numbers_many.sql",
+      "file": "db/migrations/0376_numbers_many.sql",
       "original": "AND x.addition_id<>ALL(costs)) THEN\n      whole:=a.entry_id;",
       "replacement": "AND false) THEN\n      whole:=a.entry_id;",
       "test": {

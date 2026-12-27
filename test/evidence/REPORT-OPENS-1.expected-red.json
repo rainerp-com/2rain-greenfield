@@ -79,7 +79,7 @@
     {
       "name": "ro1-several-is-of-none",
       "claim": "An invoice of two machines is not given to one of them.",
-      "file": "db/migrations/0364_report_opens.sql",
+      "file": "db/migrations/0369_report_opens.sql",
       "original": ",count(DISTINCT w.source_id)>1\n    FROM (SELECT CASE",
       "replacement": ",false\n    FROM (SELECT CASE",
       "test": {
@@ -96,7 +96,7 @@
     {
       "name": "ro1-raised-own-company",
       "claim": "What an invoice was raised from is read in its own company only.",
-      "file": "db/migrations/0364_report_opens.sql",
+      "file": "db/migrations/0369_report_opens.sql",
       "original": "          AND s.legal_entity_id=company AND ((by_line",
       "replacement": "          AND company IS NOT NULL AND ((by_line",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "ro1-booked-own-company",
       "claim": "What a record had out is read in its own company only.",
-      "file": "db/migrations/0364_report_opens.sql",
+      "file": "db/migrations/0369_report_opens.sql",
       "original": "      AND o.company_id=company AND o.record_id=ANY(owners)",
       "replacement": "      AND company IS NOT NULL AND o.record_id=ANY(owners)",
       "test": {
@@ -186,7 +186,7 @@
     {
       "name": "ro1-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0367_fee_with_time.sql",
+      "file": "db/migrations/0372_fee_with_time.sql",
       "original": "      ('addReportRevision','$.**.raised'),\n",
       "replacement": "",
       "test": {

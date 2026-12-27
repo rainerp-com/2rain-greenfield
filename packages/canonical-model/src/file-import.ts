@@ -10,7 +10,7 @@ import { recordReadQuery } from './record-read-query.js';
  */
 
 /** A lower runtime does not know the key and would show no page. */
-export const FILE_IMPORT_OPERATION_READER = 269;
+export const FILE_IMPORT_OPERATION_READER = 271;
 export const MAX_FILE_IMPORTS = 128;
 
 export const fileImportSchemas = (id: z.ZodType<string>) => ({

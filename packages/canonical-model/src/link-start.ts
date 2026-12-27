@@ -55,6 +55,10 @@ export const LINK_ONLY_A_NAME: readonly RegExp[] = [
 export const LINK_MORE_THAN_A_NAME: readonly (readonly [RegExp, string])[] = [
   [/^roleReads\[\]\./u, 'it decides whose records a role sees'],
   [
+    /^ledgerDimensions\[\]\.personLink\b/u,
+    'it decides who reads the result of which one',
+  ],
+  [
     /^(?:entities\[\]\.accountLinkTarget|permissions|staffRoles|operationRoleNarrowings)\b|\.conditions\[ownWork\]/u,
     'it decides what a person may see or do',
   ],

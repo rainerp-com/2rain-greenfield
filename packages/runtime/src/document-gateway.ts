@@ -163,6 +163,9 @@ export interface ContactRecordAccess {
       recipient: string;
       publication: string;
       version: string;
+      /** READ-LINK-90-1: of a readable one, when it was sent and until when it
+       * can be answered and read. */
+      standing?: string | null;
     }[];
     label: string;
     /** X14 slice 2: a Submit files link is issued without a publication. */
@@ -233,6 +236,15 @@ export interface EndedCustomerLink {
   readonly label: string;
   /** Null when the record has changed since: a new document comes first. */
   readonly versionId: string | null;
+  /** READ-LINK-90-1: the day its time to answer was over, and the day a new
+   * link would take an answer until. */
+  readonly lapsed: string | null;
+  readonly again: string | null;
+}
+/** One page of them; `next` is where the following page starts. */
+export interface EndedCustomerLinks {
+  readonly links: readonly EndedCustomerLink[];
+  readonly next: string | null;
 }
 /** FILE-OFF-1: one press: a file is taken off its record, or put back. */
 export interface FileTurn {
@@ -290,8 +302,17 @@ export interface DocumentGateway {
   /** LINK-DAYS-1: what a published change ended and this person may resend. */
   contactLinksEnded?(
     view: RequestRuntimeView,
+    target: {
+      readonly companyId: string;
+      readonly entityId: string;
+      readonly after?: string | undefined;
+    },
+  ): Promise<EndedCustomerLinks>;
+  /** How many there are at most: it judges no record and takes no lock. */
+  contactLinksEndedCount?(
+    view: RequestRuntimeView,
     target: { readonly companyId: string; readonly entityId: string },
-  ): Promise<readonly EndedCustomerLink[]>;
+  ): Promise<number>;
   /** LINK-SET-LATER S2: the open customer links a set would stop. */
   linkSetDisclosure?(
     view: RequestRuntimeView,

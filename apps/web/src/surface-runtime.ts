@@ -73,6 +73,7 @@ import {
   type RepeatMonth,
 } from '../../../packages/canonical-model/src/monthly-books.js';
 import {
+  byRunWords,
   BILL,
   billName,
   BOOKS,
@@ -99,6 +100,8 @@ import {
   PAY,
   payDateProblem,
   REPEAT,
+  repeatPreparedWords,
+  repeatRunWords,
   repeatName,
   repeatRefusal,
   repeatsAlready,
@@ -108,6 +111,7 @@ import {
   tickedBills,
   typedRepeat,
   undoneWords,
+  waitingWords,
   type BooksLink,
   type CashFlowGateway,
   type OpenBill,
@@ -391,6 +395,12 @@ import type {
   TemplateLibraryTarget,
 } from '../../../packages/runtime/src/record-template-library.js';
 import { recordInquirySection } from './record-inquiries.js';
+import {
+  MY_RESULT_TITLE,
+  myResultHref,
+  readMyResultAsk,
+  type MyResultPageGateway,
+} from './my-result.js';
 import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,
@@ -787,6 +797,7 @@ import {
   groupedReportHtml,
   reportRecordsHtml,
   mergedNoticeHtml,
+  myResultBody,
   openAccountsBody,
   taxReportBody,
   duePageBody,
@@ -1750,6 +1761,8 @@ export interface SurfaceRuntimeGateways {
   /** FIRST-PAGE-1: what is late, and which roles this person holds. */
   readonly stepLate?: LatePageGateway;
   readonly heldRoles?: HeldRolesPageGateway;
+  /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
+  readonly ownResult?: MyResultPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
@@ -3169,7 +3182,10 @@ async function renderSurfaceRuntimeWithDataInContext(
         surfaces,
         navigation,
         selected,
-        renderLinksToSend(links.ended, {
+        renderLinksToSend(links.ended.links, {
+          next: links.ended.next
+            ? `${surfaceHref(selected, undefined, false, context)}&${LINKS_TO_SEND}=1&after=${links.ended.next}`
+            : null,
           record: (recordId) =>
             detail
               ? surfaceHref(detail, recordId, false, context)
@@ -3447,13 +3463,19 @@ async function renderSurfaceRuntimeWithDataInContext(
         data.status === 'READY' &&
         selection.selected.surfaceRole === 'list'
       ) {
-        const links = await linksToSend(view, gateways, binding, url);
-        if (links?.ended.length)
+        const at = linksToSendAt(gateways, binding, url);
+        const count = at
+          ? ((await gateways.documents?.contactLinksEndedCount?.(view, {
+              companyId: at.company,
+              entityId: binding.query.sourceEntityId,
+            })) ?? 0)
+          : 0;
+        if (at && count)
           data = {
             ...data,
             linksToSend: {
-              count: links.ended.length,
-              href: `${surfaceHref(selection.selected, undefined, false, { view, legalEntitySelection: [links.company] })}&${LINKS_TO_SEND}=1`,
+              count,
+              href: `${surfaceHref(selection.selected, undefined, false, { view, legalEntitySelection: [at.company] })}&${LINKS_TO_SEND}=1`,
             },
           };
       }
@@ -4930,6 +4952,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   choices: shown.choices,
                   ...(shown.unread?.length && { unread: shown.unread }),
                   ticksOpen: shown.ticksOpen === true,
+                  ...(shown.ticksOffered && {
+                    ticksOffered: shown.ticksOffered,
+                  }),
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
@@ -4952,6 +4977,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 role: {
                   choices: shown.choices,
                   ticksOpen: shown.ticksOpen === true,
+                  ...(shown.ticksOffered && {
+                    ticksOffered: shown.ticksOffered,
+                  }),
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
@@ -7875,24 +7903,29 @@ function renderLinksToSend(
     readonly record: (recordId: string) => string;
     readonly send: (link: EndedCustomerLink & { versionId: string }) => string;
     readonly list: { readonly href: string; readonly label: string };
+    readonly next: string | null;
   },
 ): string {
+  // READ-LINK-90-1: sent again it takes an answer again; the sender reads that.
+  const lapsed = (link: EndedCustomerLink) =>
+    link.lapsed && link.again
+      ? `The time to answer was over on ${link.lapsed}; sending it again lets the customer answer until ${link.again}. `
+      : '';
   const row = (link: EndedCustomerLink) =>
     `<li><a href="${escapeHtml(at.record(link.recordId))}">${escapeHtml(link.record)}</a> · ${escapeHtml(link.recipient)} · ${escapeHtml(link.label)} ${
       link.versionId
-        ? `<a class="secondary-action" href="${escapeHtml(at.send({ ...link, versionId: link.versionId }))}">Send a new link</a>`
+        ? `${escapeHtml(lapsed(link))}<a class="secondary-action" href="${escapeHtml(at.send({ ...link, versionId: link.versionId }))}">Send a new link</a>`
         : 'It has changed since. Open it, make the document again, then send that.'
     }</li>`;
   return `<section class="panel"><h1>${LINKS_TO_SEND_TITLE}</h1>${
     links.length
-      ? `<p>A change that went live ended these links before the customer answered. The customer gets nothing until you hand over the new link.</p><ul>${links.map(row).join('')}</ul>`
-      : '<p>No link has to be sent again.</p>'
-  }<p><a href="${escapeHtml(at.list.href)}">Back to ${escapeHtml(at.list.label)}</a></p></section>`;
+      ? `<p>A change that went live ended these links before the customer answered, or while the customer could still read. The customer gets nothing until you hand over the new link.</p><ul>${links.map(row).join('')}</ul>`
+      : `<p>${at.next ? 'What stood here is settled.' : 'No link has to be sent again.'}</p>`
+  }${at.next ? `<p><a href="${escapeHtml(at.next)}">Show older links</a></p>` : ''}<p><a href="${escapeHtml(at.list.href)}">Back to ${escapeHtml(at.list.label)}</a></p></section>`;
 }
 
 /** LINK-DAYS-1: null where this list, company or installation has none. */
-async function linksToSend(
-  view: RuntimeViewContract.RequestRuntimeView,
+function linksToSendAt(
   gateways: SurfaceRuntimeGateways,
   binding: CompiledSurfaceDataBinding,
   url: URL,
@@ -7905,15 +7938,25 @@ async function linksToSend(
     !gateways.documents?.contactLinksEnded
   )
     return null;
-  const company = companies[0]!;
-  return {
-    company,
-    staffOrigin,
-    ended: await gateways.documents.contactLinksEnded(view, {
-      companyId: company,
-      entityId: binding.query.sourceEntityId,
-    }),
-  };
+  return { company: companies[0]!, staffOrigin };
+}
+async function linksToSend(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+) {
+  const at = linksToSendAt(gateways, binding, url);
+  return at
+    ? {
+        ...at,
+        ended: await gateways.documents!.contactLinksEnded!(view, {
+          companyId: at.company,
+          entityId: binding.query.sourceEntityId,
+          after: url.searchParams.get('after') ?? undefined,
+        }),
+      }
+    : null;
 }
 
 /** SMALL-GAPS-275: the buttons whose owner said what is ready to bill. */
@@ -9820,6 +9863,8 @@ function renderRepeatForm(form: {
   readonly day: string;
   readonly journal: RepeatedJournal;
   readonly button: string;
+  /** Whether the daily run prepares its drafts. */
+  readonly byRun: boolean;
   /** It repeats already: a second one needs its own yes. */
   readonly twice?: boolean;
 }): string {
@@ -9835,7 +9880,7 @@ function renderRepeatForm(form: {
       (line, at) =>
         `<tr>${readyCell('Account', escapeHtml(line.account))}${readyCell('Side', line.side === 'D' ? 'Debit' : 'Credit')}${readyCell('Amount', `<input name="repeatAmount_${String(at)}" value="${escapeHtml(line.amount)}" inputmode="decimal" autocomplete="off" aria-label="Amount of line ${String(at + 1)}, ${escapeHtml(line.account)}">`)}</tr>`,
     ),
-  )}<p>On its day each month stands ready as a journal. A person makes the draft and posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p>${form.twice ? '<p><label><input type="checkbox" name="repeatTwice" value="yes" required> Yes, set up another one: while the other one runs, each month gets a second draft</label></p>' : ''}<p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
+  )}<p>On its day each month stands ready as a journal. A person makes the draft, or the daily run does if you ask for it below; a person posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p><p><label><input type="checkbox" name="repeatByRun" value="yes"${form.byRun ? ' checked' : ''}> Prepare the draft by itself on its day</label></p><p class="hint">From this month on the daily run then makes the draft you would make by a press, in this company only and as long as you may make it yourself. A month before this one stays ready for a press. Whoever saves with this tick is the one who asks for it. Nothing is marked ready or posted.</p>${form.twice ? '<p><label><input type="checkbox" name="repeatTwice" value="yes" required> Yes, set up another one: while the other one runs, each month gets a second draft</label></p>' : ''}<p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
 }
 
 /**
@@ -9913,6 +9958,8 @@ async function repeatingJournalsPage(
         .map((month) => closedWords(repeat, month, now.closedThrough!)),
     );
     const early = beforeWords(now);
+    const waiting = waitingWords(now);
+    const running = repeatRunWords(now);
     const shown = due.slice(0, MOST_MONTHS);
     return shell(
       `${buyingHeading('Journals that repeat')}${buyingNotes(problems, 'Not done')}${
@@ -9934,7 +9981,7 @@ async function repeatingJournalsPage(
                 : '<p>You may read this page but not make a journal draft.</p>'
             }`
           : '<p>No month is due that is not made already.</p>',
-      )}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${early.length ? booksPanel('Before the books start', booksList(early)) : ''}${booksPanel(
+      )}${waiting.length ? booksPanel('Waiting', booksList(waiting)) : ''}${running.length ? booksPanel('Prepared by itself', booksList(running)) : ''}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${early.length ? booksPanel('Before the books start', booksList(early)) : ''}${booksPanel(
         'What is set up',
         now.repeats.length
           ? `${now.repeats
@@ -9946,7 +9993,7 @@ async function repeatingJournalsPage(
                       repeat.removed.includes(m.draftId) === gone,
                   ),
                 ) as [RepeatMonth[], RepeatMonth[]];
-                return `<section aria-label="${escapeHtml(repeatName(repeat))}"><h3>${escapeHtml(repeatName(repeat))}</h3>${booksList(setUpWords(repeat.versions))}<p>${repeat.next ? `Next on ${escapeHtml(repeat.next)}.` : 'No month comes after these.'}${made.length ? ` Made: ${made.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}.` : ''}${removed.length ? ` Removed: ${removed.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}. The draft was archived, and the month is not made again.` : ''}</p>${mayMake ? `<p><a class="secondary-action" href="${escapeHtml(here({ change: repeat.repeatId }))}">Change or stop</a></p>` : ''}</section>`;
+                return `<section aria-label="${escapeHtml(repeatName(repeat))}"><h3>${escapeHtml(repeatName(repeat))}</h3>${booksList([...setUpWords(repeat.versions), ...[byRunWords(repeat)].flatMap((said) => said ?? [])])}<p>${repeat.next ? `Next on ${escapeHtml(repeat.next)}.` : 'No month comes after these.'}${made.length ? ` Made: ${made.map((m) => `${draftLink(m.draftId!, monthWords(m.month))}${m.draftId! in repeat.prepared ? ' (by the daily run)' : ''}`).join(', ')}.` : ''}${removed.length ? ` Removed: ${removed.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}. The draft was archived, and the month is not made again.` : ''}</p>${mayMake ? `<p><a class="secondary-action" href="${escapeHtml(here({ change: repeat.repeatId }))}">Change or stop</a></p>` : ''}</section>`;
               })
               .join(
                 '',
@@ -9997,6 +10044,7 @@ async function repeatingJournalsPage(
             : `${already.map((one) => booksPanel('This journal is set up to repeat already', `${booksList(setUpWords(one.versions))}<p><a class="secondary-action" href="${escapeHtml(here({ change: one.repeatId }))}">Change or stop</a></p>`)).join('')}${notes.length ? booksList(notes) : ''}${renderRepeatForm(
                 {
                   step: 'setUp',
+                  byRun: typed.repeatByRun === 'yes',
                   twice: already.length > 0 || twice,
                   hidden: { repeatKey: typed.repeatKey ?? randomUUID() },
                   from: typed.repeatFrom ?? after,
@@ -10027,6 +10075,7 @@ async function repeatingJournalsPage(
         expected: 0,
         source: journalId,
         second: submission.repeatTwice === 'yes',
+        byRun: submission.repeatByRun === 'yes',
         ...typed,
       });
       if (put === 'withheld') return denied();
@@ -10062,6 +10111,9 @@ async function repeatingJournalsPage(
           'Change it from a month on',
           renderRepeatForm({
             step: 'change',
+            byRun: typed[BOOKS_STEP]
+              ? typed.repeatByRun === 'yes'
+              : repeat.byRun?.state === 'on',
             hidden: {
               repeatVersion: String(latest.version),
               repeatOpened: typed.repeatOpened ?? String(opens.version),
@@ -10073,6 +10125,9 @@ async function repeatingJournalsPage(
             button: 'Change it from then on',
           }),
         )}${booksPanel(
+          'Who makes the draft',
+          `${booksList([byRunWords(repeat) ?? 'A person makes each draft by a press. The daily run leaves this journal alone.'])}<form method="post">${buyingHidden('repeatVersion', String(latest.version))}${repeat.byRun?.state === 'on' ? '' : buyingHidden('repeatByRun', 'yes')}<p><button type="submit" name="${BOOKS_STEP}" value="byRun">${repeat.byRun?.state === 'on' ? 'Do not prepare it by itself any more' : 'Prepare the draft by itself on its day'}</button></p></form>`,
+        )}${booksPanel(
           'Stop it from a month on',
           `<form method="post">${buyingHidden('repeatVersion', String(latest.version))}<p><label>Stop from this month on <input name="stopFrom" type="month" value="${escapeHtml(typed.stopFrom ?? open)}" required></label></p><p>Months before it still stand ready. Drafts that are made stay.</p><p><button type="submit" name="${BOOKS_STEP}" value="stop">Stop it</button></p></form>`,
         )}${back}`,
@@ -10081,11 +10136,29 @@ async function repeatingJournalsPage(
     if (!submission) return form({}, []);
     const expected = Number(submission.repeatVersion);
     if (
-      !['change', 'stop'].includes(step ?? '') ||
+      !['change', 'stop', 'byRun'].includes(step ?? '') ||
       !Number.isSafeInteger(expected) ||
       expected < 1
     )
       return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    if (step === 'byRun') {
+      try {
+        const said = await gateway.prepareByRun(view, company, {
+          repeatId: repeat.repeatId,
+          version: expected,
+          byRun: submission.repeatByRun === 'yes',
+        });
+        if (said === 'withheld') return denied();
+        return {
+          statusCode: 303,
+          html: '',
+          location: here({ done: said ? 'byRun' : 'byHand' }),
+        };
+      } catch (error) {
+        if (uncertainFailure(error)) throw error;
+        return form(submission, [repeatRefusal(error)]);
+      }
+    }
     const typed = typedRepeat(submission, words.journal);
     if (step === 'change' && 'problems' in typed)
       return form(submission, typed.problems);
@@ -10125,7 +10198,7 @@ async function repeatingJournalsPage(
         expected,
         source: repeat.repeatId,
         ...(step === 'change' && !('problems' in typed)
-          ? typed
+          ? { ...typed, byRun: submission.repeatByRun === 'yes' }
           : {
               from: `${submission.stopFrom!}-01`,
               until: null,
@@ -10150,7 +10223,11 @@ async function repeatingJournalsPage(
           ? ['It is changed, as it stands below. What was made stays.']
           : done === 'stop'
             ? ['It is stopped, as it stands below. What was made stays.']
-            : [],
+            : done === 'byRun'
+              ? ['Its draft is prepared by itself from now on.']
+              : done === 'byHand'
+                ? ['Its draft is not prepared by itself any more.']
+                : [],
     );
   }
   const wanted = Object.entries(submission).flatMap(([name, version]) => {
@@ -10185,7 +10262,8 @@ async function repeatingJournalsPage(
 }
 type Submitted = Readonly<Record<string, string | undefined>>;
 /** What a change form sends on to its second yes. */
-const REPEAT_FIELD = /^repeat(?:From|Until|Day|Memo|Opened|Amount_\d{1,2})$/u;
+const REPEAT_FIELD =
+  /^repeat(?:From|Until|Day|Memo|Opened|ByRun|Amount_\d{1,2})$/u;
 /** The lines with what was typed over them, for a form that is shown again. */
 const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
   ...journal,
@@ -10932,14 +11010,17 @@ async function booksLinks(
           href: booksPath(view, list, company, { [BOOKS]: REPEAT }),
           label: `Journals that repeat${due ? ` (${String(due)} ready now)` : ''}`,
         });
-      else if (record && !record.archived)
+      else if (record && !record.archived) {
+        const note = repeatPreparedWords(all, record.recordId);
         links.push({
+          ...(note !== null && { note }),
           href: booksPath(view, list, company, {
             [BOOKS]: REPEAT,
             journal: record.recordId,
           }),
           label: 'Repeat this journal',
         });
+      }
     }
   }
   if (
@@ -15653,7 +15734,7 @@ function renderSelectedSurface(
       ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
       : '') +
     (data.status === 'READY' && data.books
-      ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>`
+      ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`
       : '') +
     (data.status === 'READY' && data.orderFromList
       ? `<p><a class="secondary-action" href="${escapeHtml(data.orderFromList)}">Order from this list</a></p>`
@@ -20915,6 +20996,83 @@ export function renderWorkflowApprovals(
   };
 }
 
+/** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
+export async function renderMyResult(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'ownResult' | 'queryGateway' | 'taxSettings'
+  >,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
+  const asked = readMyResultAsk(url);
+  const offers = (await gateways.ownResult?.offered(view as never)) ?? [];
+  const only =
+    asked && !asked.company && !asked.kind && offers.length === 1
+      ? { company: offers[0]!.company, kind: offers[0]!.kind.id }
+      : {};
+  const ask = asked && { ...asked, ...only };
+  const chosen =
+    ask &&
+    offers.find((o) => o.company === ask.company && o.kind.id === ask.kind);
+  // Without the right, and for what is not theirs, as if there were no page.
+  if (
+    !ask ||
+    !gateways.ownResult ||
+    offers.length === 0 ||
+    ((ask.company || ask.kind) && !chosen)
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const found = !chosen
+    ? null
+    : ask.account
+      ? await gateways.ownResult.entries(
+          view as never,
+          chosen.company,
+          chosen.kind.id,
+          {
+            from: ask.from!,
+            through: ask.through!,
+            account: ask.account,
+            currency: ask.currency!,
+            after: ask.after,
+          },
+        )
+      : await gateways.ownResult.read(
+          view as never,
+          chosen.company,
+          chosen.kind.id,
+          ask,
+        );
+  if (chosen && !found)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = new Map(
+    offers.length > 1
+      ? (await openAccountsCompanies(view, gateways.queryGateway)).map(
+          ({ recordId, label }) => [recordId, label] as const,
+        )
+      : [],
+  );
+  const { title, html } = myResultBody(ask, offers, companies, found);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel open-accounts">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode: 200,
+  });
+}
+
 /** AGEING-STATEMENTS-1: who owes what at a day, or one account's statement. */
 export async function renderOpenAccounts(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -23279,6 +23437,10 @@ function shellDocument(
   const taxReport = loadedShellMenus.get(view)?.taxReport
     ? `<a href="${escapeHtml(taxReportHref({ company: workspaceContext?.selectedRecordId ?? null }))}">${TAX_REPORT_TITLE}</a>`
     : '';
+  // ONE-SHOP-ROLE-1: named only for a person whose role has it.
+  const myResult = loadedShellMenus.get(view)?.myResult
+    ? `<a href="${escapeHtml(myResultHref())}">${MY_RESULT_TITLE}</a>`
+    : '';
   // SHOP-STOCK-1: named only where they are open.
   const daily = loadedShellMenus.get(view)?.dailyStock;
   const dailyStock = `${daily && leadsTo(daily, 'pickList') ? `<a href="${escapeHtml(pickListHref())}">${PICK_LIST_TITLE}</a>` : ''}${daily && leadsTo(daily, 'lotExpiry') ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
@@ -23322,7 +23484,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${taxReport}${dailyStock}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${taxReport}${myResult}${dailyStock}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -23875,6 +24037,7 @@ interface ShellMenu {
   readonly salesTax: boolean;
   /** SALES-TAX-T8: who may read the ledger reports, where tax is on. */
   readonly taxReport: boolean;
+  readonly myResult: boolean;
   /** The built-in list of one-rate tax codes, where it has no record. */
   readonly unusedList: string | null;
   /** CLOSED-WORDS-1: the lists this person may not open. */
@@ -23893,7 +24056,7 @@ export async function loadShellMenu(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<
     SurfaceRuntimeGateways,
-    'dailyStock' | 'queryGateway' | 'taxReport' | 'taxSettings'
+    'dailyStock' | 'ownResult' | 'queryGateway' | 'taxReport' | 'taxSettings'
   >,
 ): Promise<void> {
   if (loadedShellMenus.has(view)) return;
@@ -23907,6 +24070,11 @@ export async function loadShellMenu(
       (await gateways.taxSettings?.offered(view).catch(() => false)) ?? false,
     taxReport:
       (await gateways.taxReport?.offered(view).catch(() => false)) ?? false,
+    myResult:
+      (await gateways.ownResult
+        ?.offered(view as never)
+        .then((offers) => offers.length > 0)
+        .catch(() => false)) ?? false,
     // Where the new page is not offered the list is the only door, so it stays.
     unusedList: gateways.taxSettings
       ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)
@@ -25567,9 +25735,12 @@ export function contactCommandButtons(
       button(command.label + ' · ' + v.label, href(create, v.id)),
     ),
     ...command.grants.flatMap((grant) => {
-      const handoff = [grant.recipient, grant.publication, grant.version].join(
-        ' · ',
-      );
+      const handoff = [
+        grant.recipient,
+        grant.publication,
+        grant.version,
+        ...(grant.standing ? [grant.standing] : []),
+      ].join(' · ');
       return [
         button(
           'Revoke invitation · ' + handoff,

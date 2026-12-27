@@ -14,7 +14,10 @@ import {
   OPENING_CONFIRM_OPERATION_READER,
 } from '../../packages/canonical-model/src/opened-record-schema.js';
 import { START_PLACES_OPERATION_READER } from '../../packages/canonical-model/src/starting-value-schema.js';
-import { CUSTOMER_LINK_DAYS_SURFACE_READER } from '../../packages/canonical-model/src/documents.js';
+import {
+  CUSTOMER_LINK_DAYS_SURFACE_READER,
+  CUSTOMER_LINK_READ_SURFACE_READER,
+} from '../../packages/canonical-model/src/documents.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
@@ -48,7 +51,11 @@ import {
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
-import { GOODS_MARK_OPERATION_READER } from '../../packages/canonical-model/src/ledger-dimension.js';
+import {
+  GOODS_MARK_OPERATION_READER,
+  OWN_RESULT_OPERATION_READER,
+} from '../../packages/canonical-model/src/ledger-dimension.js';
+import { ROLE_PAPERS_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -416,6 +423,12 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINE_ACCOUNT_OPERATION_READER,
     // IMPORT-FILE-1.
     FILE_IMPORT_OPERATION_READER,
+    // ROLE-PDF-1, in the family of operations.
+    ROLE_PAPERS_OPERATION_READER,
+    // ONE-SHOP-ROLE-1.
+    OWN_RESULT_OPERATION_READER,
+    // READ-LINK-90-1.
+    CUSTOMER_LINK_READ_SURFACE_READER,
     // STAGE-BILLS-1, in the family of operations.
     LINKED_STEP_BILL_OPERATION_READER,
   ];
