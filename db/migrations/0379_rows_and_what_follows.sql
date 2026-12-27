@@ -19,8 +19,9 @@ CREATE TABLE platform.file_import_changes (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, import_id uuid NOT NULL,
   entity_id text NOT NULL, record_id uuid NOT NULL, file_row integer NOT NULL CHECK (file_row>1),
   change_document_id uuid NOT NULL,
-  -- What stood there before, in the words the page showed: read back only to who may read the type.
-  before_words text NOT NULL CHECK (length(before_words)<=2000),
+  -- What stood there before, in the words the page showed, each with its field: [{f: field, l: its name, v: value}].
+  -- Read back only to who may read the type, and by the page only what that person may see of the record.
+  before_values jsonb NOT NULL CHECK (jsonb_typeof(before_values)='array' AND length(before_values::text)<=65536),
   PRIMARY KEY (tenant_id,environment_id,import_id,entity_id,record_id),
   FOREIGN KEY (tenant_id,environment_id,import_id) REFERENCES platform.file_imports,
   FOREIGN KEY (tenant_id,environment_id,change_document_id) REFERENCES platform.trust_business_change_documents
@@ -52,11 +53,11 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
         IS NOT DISTINCT FROM (entity,company,person,file,digest,page,step,undo))) THEN
     RAISE EXCEPTION 'import.reviewChanged'; END IF;
   INSERT INTO platform.file_import_records(tenant_id,environment_id,import_id,entity_id,record_id,file_row,change_document_id)
-    SELECT tn,en,import,x.e,x.r,x.n,p.id FROM jsonb_to_recordset(records) x(e text,r uuid,n integer,w text)
+    SELECT tn,en,import,x.e,x.r,x.n,p.id FROM jsonb_to_recordset(records) x(e text,r uuid,n integer,w jsonb)
       CROSS JOIN LATERAL (SELECT north_star_internal.file_import_press(x.e,x.r,'IMPORT') AS id) p WHERE x.w IS NULL AND p.id IS NOT NULL;
   GET DIAGNOSTICS kept=ROW_COUNT;
-  INSERT INTO platform.file_import_changes(tenant_id,environment_id,import_id,entity_id,record_id,file_row,change_document_id,before_words)
-    SELECT tn,en,import,x.e,x.r,x.n,p.id,x.w FROM jsonb_to_recordset(records) x(e text,r uuid,n integer,w text)
+  INSERT INTO platform.file_import_changes(tenant_id,environment_id,import_id,entity_id,record_id,file_row,change_document_id,before_values)
+    SELECT tn,en,import,x.e,x.r,x.n,p.id,x.w FROM jsonb_to_recordset(records) x(e text,r uuid,n integer,w jsonb)
       CROSS JOIN LATERAL (SELECT north_star_internal.file_import_press(x.e,x.r,'IMPORT') AS id) p WHERE x.w IS NOT NULL AND p.id IS NOT NULL;
   GET DIAGNOSTICS more=ROW_COUNT;
   IF kept+more<>jsonb_array_length(records) THEN RAISE EXCEPTION 'import.reviewChanged'; END IF; END $$;
@@ -79,15 +80,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND f.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)
     ORDER BY f.imported_at DESC,f.import_id LIMIT 20
 $$;
--- `before_words`: null for a record the import made.
+-- `before_values`: null for a record the import made.
 CREATE FUNCTION platform.file_import_rows(permission text,entity text,company uuid,import uuid)
-RETURNS TABLE(entity_id text,record_id uuid,file_row integer,returned boolean,before_words text)
+RETURNS TABLE(entity_id text,record_id uuid,file_row integer,returned boolean,before_values jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT r.entity_id,r.record_id,r.file_row,EXISTS (SELECT FROM platform.file_import_returns b
-      WHERE (b.tenant_id,b.environment_id,b.entity_id,b.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id)),r.before_words
+      WHERE (b.tenant_id,b.environment_id,b.entity_id,b.record_id)=(r.tenant_id,r.environment_id,r.entity_id,r.record_id)),r.before_values
     FROM platform.file_imports f JOIN (
-        SELECT m.tenant_id,m.environment_id,m.import_id,m.entity_id,m.record_id,m.file_row,NULL::text AS before_words FROM platform.file_import_records m
-        UNION ALL SELECT c.tenant_id,c.environment_id,c.import_id,c.entity_id,c.record_id,c.file_row,c.before_words FROM platform.file_import_changes c
+        SELECT m.tenant_id,m.environment_id,m.import_id,m.entity_id,m.record_id,m.file_row,NULL::jsonb AS before_values FROM platform.file_import_records m
+        UNION ALL SELECT c.tenant_id,c.environment_id,c.import_id,c.entity_id,c.record_id,c.file_row,c.before_values FROM platform.file_import_changes c
       ) r USING (tenant_id,environment_id,import_id)
     WHERE (f.tenant_id,f.environment_id,f.import_id,f.entity_id)=(north_star_internal.trusted_tenant_id(),
         north_star_internal.trusted_environment_id(),import,entity)

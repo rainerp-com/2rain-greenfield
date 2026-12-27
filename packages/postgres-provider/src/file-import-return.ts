@@ -76,12 +76,18 @@ const HAPPENED: Readonly<Record<string, string>> = {
   worked: 'Work was written down on it.',
 };
 
+/** One value that stood on a record before a row changed it, by its field. */
+export interface StoodBefore {
+  readonly f: string;
+  readonly l: string;
+  readonly v: string;
+}
 interface Made {
   readonly entityId: string;
   readonly recordId: string;
   readonly row: number;
   /** It was there, and the import changed it: what stood on it before. */
-  readonly before: string | null;
+  readonly before: readonly StoodBefore[] | null;
 }
 interface Use {
   readonly entityId: string;
@@ -394,9 +400,9 @@ export function fileImportReturns(options: {
               e: string;
               r: string;
               n: number;
-              w: string | null;
+              w: readonly StoodBefore[] | null;
             }>(
-              'SELECT entity_id AS e, record_id::text AS r, file_row AS n, before_words AS w FROM platform.file_import_rows($1,$2,$3,$4)',
+              'SELECT entity_id AS e, record_id::text AS r, file_row AS n, before_values AS w FROM platform.file_import_rows($1,$2,$3,$4)',
               asked,
             )
           ).rows.map(({ e, r, n, w }): Made => ({
@@ -455,7 +461,7 @@ export function fileImportReturns(options: {
           why.set(
             one.recordId,
             outcome === 'exact'
-              ? `It was there before this import, which changed it. Before that stood on it: ${one.before}. It is not put back; change it by hand if it was wrong.`
+              ? `It was there before this import, which changed it. Before that stood on it: ${stoodWords(one.before, records[0]!)}. It is not put back; change it by hand if it was wrong.`
               : 'You may not open it.',
           );
         else if (outcome !== 'exact')
@@ -816,6 +822,24 @@ export function fileImportReturns(options: {
       });
     },
   };
+}
+
+/** What stood on it, as far as this person may see it now: it was written down
+ * with what the one who brought the list in could see. */
+function stoodWords(
+  before: readonly StoodBefore[],
+  record: {
+    readonly values: Readonly<Record<string, unknown>>;
+    readonly withheldFieldIds?: readonly string[];
+  },
+): string {
+  const shown = before.filter(
+    ({ f }) => !record.withheldFieldIds?.includes(f) && f in record.values,
+  );
+  return [
+    ...shown.map(({ l, v }) => `${l}: ${v || 'empty'}`),
+    ...(shown.length < before.length ? ['something you may not see'] : []),
+  ].join('; ');
 }
 
 /** The reason of a record, or of what was made with it; the plainest last. */

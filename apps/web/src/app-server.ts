@@ -3201,19 +3201,32 @@ async function readFormSubmission(
       headers: { 'content-type': contentType },
     }).formData();
     const file = form.get('artifact');
+    // What a page of a company's own asks beside the file (IMPORT-BOOKS-1).
+    const asked = [...form.entries()].filter(
+      ([key]) =>
+        maximumBytes === FILE_IMPORT_FORM_BYTES &&
+        /^(?:currency|total):./u.test(key),
+    );
     if (
       typeof file !== 'object' ||
       !file ||
       file.size > 1024 * 1024 ||
       form.get('importAction') !== 'upload' ||
-      [...form.keys()].some(
-        (key) =>
-          !['artifact', 'importAction', '_csrf'].includes(key) ||
-          form.getAll(key).length !== 1,
+      asked.length > 64 ||
+      [...form.entries()].some(
+        ([key, value]) =>
+          !(
+            ['artifact', 'importAction', '_csrf'].includes(key) ||
+            (asked.some(([one]) => one === key) &&
+              typeof value === 'string' &&
+              key.length <= 300 &&
+              value.length <= 200)
+          ) || form.getAll(key).length !== 1,
       )
     )
       throw new Error('Invalid import upload.');
     return {
+      ...(Object.fromEntries(asked) as Record<string, string>),
       importAction: 'upload',
       artifact: Buffer.from(await file.arrayBuffer()).toString('base64'),
       ...(maximumBytes === FILE_IMPORT_FORM_BYTES && { fileName: file.name }),

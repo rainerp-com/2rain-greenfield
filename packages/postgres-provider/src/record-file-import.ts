@@ -124,7 +124,7 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { servedFileImport, type ServedFileImport } from './file-import-part.js';
-import { fileImportReturns } from './file-import-return.js';
+import { fileImportReturns, type StoodBefore } from './file-import-return.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
 /**
@@ -194,7 +194,7 @@ interface Checked {
     readonly id: string;
     readonly row: number;
     /** What stood there before, for a record that a row changed. */
-    readonly before?: string;
+    readonly before?: readonly StoodBefore[];
   }[];
 }
 type Links = (
@@ -812,6 +812,7 @@ export function recordFileImport(
             csv,
             keyed,
             choices,
+            file,
             good,
             linked,
             storage,
@@ -820,12 +821,15 @@ export function recordFileImport(
     if (t.part.step && !tried)
       return {
         ...NOTHING_CHECKED,
-        planned: (sorted?.rows ?? []).map(({ row, cells }) => ({
-          row,
-          cells,
-          recordId: sorted!.ids.get(row)!,
-          links: linked.get(row) ?? {},
-        })),
+        // Without what makes two rows the same, a row goes by its own content.
+        planned: (stops.length ? [] : (sorted?.rows ?? good)).map(
+          ({ row, cells }) => ({
+            row,
+            cells,
+            recordId: sorted?.ids.get(row) ?? all[row - 2]!,
+            links: linked.get(row) ?? {},
+          }),
+        ),
       };
     refused.push(...(sorted?.refused ?? []));
     const there = sorted?.already ?? already;
@@ -1140,6 +1144,7 @@ export function recordFileImport(
     csv: FileRead,
     keyed: NonNullable<ReturnType<typeof keyOf>>,
     choices: readonly (Target['fields'][number] | null)[],
+    file: FileImportFile,
     good: readonly {
       readonly row: number;
       readonly cells: readonly string[];
@@ -1215,6 +1220,7 @@ export function recordFileImport(
     const rows: { readonly row: number; readonly cells: readonly string[] }[] =
       [];
     const scalars = choices.map((field) => field?.scalar ?? null);
+    const said = Object.entries(saidCurrencies(t, choices, file));
     for (const one of good) {
       const { row, cells } = one;
       const key = keys.get(row);
@@ -1243,6 +1249,7 @@ export function recordFileImport(
       }
       const [record] = seen as [SemanticRecordDto];
       const changes: Replacing['changes'][number][] = [];
+      const stood: StoodBefore[] = [];
       const patch: Record<string, ImmutableJsonValue> = {};
       let kept: string | null = null;
       const values = importRecordValues(scalars, cells, row, t.input.company);
@@ -1275,7 +1282,26 @@ export function recordFileImport(
           ),
           to: cellWords(field, cell),
         });
+        stood.push({
+          f: at_,
+          l: field.label,
+          v: changes.at(-1)!.from.slice(0, 200),
+        });
         if (field.scalar) patch[field.fieldId] = values[field.fieldId]!;
+      }
+      // The currency said once for all rows is no column, and counts as one:
+      // the same amount in another currency is another amount.
+      for (const [fieldId, value] of said) {
+        const now = record.values[fieldId];
+        if (record.withheldFieldIds?.includes(fieldId) || now === undefined)
+          kept = 'you may not see all that stands on it.';
+        else if (now !== value) {
+          const code = (stored: unknown) =>
+            typeof stored === 'string' && stored
+              ? currencyStored(t, fieldId, stored)
+              : 'empty';
+          kept = `its currency is ${code(now)}, not ${code(value)}. It is not brought in, and nothing is converted.`;
+        }
       }
       const differs = changes
         .map(
@@ -1304,15 +1330,15 @@ export function recordFileImport(
           name: recordLabel(record, recordLabelFields(view, t.input.entityId)),
           changes,
           patch,
-          before: changes
-            .map(({ label, from }) => `${label}: ${from || 'empty'}`)
-            .join('; ')
-            .slice(0, 2000),
+          before: stood,
         });
     }
-    // The record a row stands for goes by its key, so the primary key refuses a
-    // second one. One that was archived or undone keeps its ID.
+    // The record a row stands for goes by its key as the row says it, so the
+    // primary key refuses a second one. One that was archived or undone keeps
+    // its ID, and the row may come again. One that stands was only given other
+    // words since: the row is in, and never comes a second time.
     const ids = new Map<number, string>();
+    const became = new Set<number>();
     let open = rows.map(({ row }) => row);
     for (let again = 0; open.length; again++) {
       const next = new Map(
@@ -1330,13 +1356,36 @@ export function recordFileImport(
           ]),
         ]),
       );
-      const taken = await takenIds(client, storage, t.input.entityId, [
-        ...next.values(),
-      ]);
-      for (const [row, id] of next) if (!taken.has(id)) ids.set(row, id);
-      open = open.filter((row) => !ids.has(row));
+      const taken = await takenIds(
+        client,
+        storage,
+        t.input.entityId,
+        [...next.values()],
+        t.part.step?.gone,
+      );
+      for (const [row, id] of next) {
+        const now = taken.get(id);
+        if (now === undefined) ids.set(row, id);
+        else if (now === 'stands') {
+          became.add(row);
+          const { outcome, records } = await reader(id);
+          refuse(
+            row,
+            outcome === 'exact'
+              ? `This row was brought in before. Its record is there as “${recordLabel(records[0]!, recordLabelFields(view, t.input.entityId))}”, and somebody changed its ${names} since. It is not brought in a second time.`
+              : 'This row cannot be brought in.',
+          );
+        }
+      }
+      open = open.filter((row) => !ids.has(row) && !became.has(row));
     }
-    return { rows, ids, already, replaces, refused };
+    return {
+      rows: rows.filter(({ row }) => !became.has(row)),
+      ids,
+      already,
+      replaces,
+      refused,
+    };
   }
 
   /** The type's own Edit on the revision that was read; or why it refuses. */
@@ -2291,7 +2340,7 @@ interface Replacing {
   readonly changes: FileImportReplaced['changes'];
   readonly patch: Readonly<Record<string, ImmutableJsonValue>>;
   /** What stood there, kept with the import. */
-  readonly before: string;
+  readonly before: readonly StoodBefore[];
 }
 
 function startOf(t: Target): FileImportStart {
@@ -2658,6 +2707,12 @@ function saidProblem(
   );
   if (untold.length)
     return `Type the total of ${untold.map(({ column }) => label(column)).join(' and ')} as your list has it. Nothing is saved unless the rows add up to it.`;
+  // A total that was typed is compared, or nothing goes on.
+  const uncounted = (t.part.totals ?? []).filter(
+    ({ column }) => (file.typed?.[column] ?? '').trim() && !chosen.has(column),
+  );
+  if (uncounted.length)
+    return `You typed the total of ${uncounted.map(({ column }) => label(column)).join(' and ')}, and no column goes to ${uncounted.length === 1 ? 'it' : 'them'}, so the rows cannot be compared with it. Match the column${uncounted.some(({ must }) => must) ? '' : ', or leave the total empty'}. Nothing is saved.`;
   const missing = csv.headers.filter(
     (_, i) =>
       asksCurrency(choices[i]) &&

@@ -137,23 +137,27 @@ export async function recordsOfKeys(
   return found;
 }
 
-/** Which of these IDs a record of the type has already, archived ones too. */
+/** Which of these IDs a record of the type has already, and whether that one
+ * still stands: an archived one, or one undone for good, does not. */
 export async function takenIds(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entityId: string,
   ids: readonly string[],
-): Promise<ReadonlySet<string>> {
+  gone?: { readonly fieldId: string; readonly values: readonly string[] },
+): Promise<ReadonlyMap<string, 'stands' | 'gone'>> {
   const entity = storage.entities.find((e) => e.entityId === entityId)!;
-  const id = quoted(entity.recordIdentity.column);
+  const id = 'r.' + quoted(entity.recordIdentity.column);
   const { rows } = await withModuleRuntimeRole(client, () =>
-    client.query<{ id: string }>(
-      `SELECT ${id}::text AS id FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE tenant_id = north_star_internal.trusted_tenant_id()
-          AND environment_id = north_star_internal.trusted_environment_id()
+    client.query<{ id: string; stands: boolean }>(
+      `SELECT ${id}::text AS id, r.${quoted(entity.archive.archivedAtColumn)} IS NULL
+              AND ${gone ? `coalesce(${columnOf(storage, entityId, gone.fieldId)}::text <> ALL ($2::text[]), true)` : '$2::text[] IS NULL'} AS stands
+         FROM north_star_module.${quoted(entity.physicalTableName)} r
+        WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+          AND r.environment_id = north_star_internal.trusted_environment_id()
           AND ${id} = ANY($1::uuid[])`,
-      [ids],
+      [ids, gone ? gone.values : null],
     ),
   );
-  return new Set(rows.map((row) => row.id));
+  return new Map(rows.map((row) => [row.id, row.stands ? 'stands' : 'gone']));
 }
