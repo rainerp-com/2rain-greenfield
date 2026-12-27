@@ -9,6 +9,10 @@ import { composedApplicationDefinition as shipped } from '../../packages/domain/
 
 const FROZEN = 'test/fixtures/orders-design/app.authored.json';
 
+/** The application as it ships, whatever design the test runs on. */
+export const shippedApplication = (): Record<string, unknown> =>
+  JSON.parse(JSON.stringify(shipped())) as Record<string, unknown>;
+
 export function composedApplicationDefinition(): Record<string, unknown> {
   const asked = (globalThis as unknown as Record<symbol, true | undefined>)[
     Symbol.for('north-star.test.orders-design')

@@ -23,9 +23,14 @@ const frozen = resolve(root, 'test/fixtures/orders-design');
 const REDIRECTED =
   /^(?:app\.authored\.json|app\.compiled(?:\/.*)?|current-policy-bindings\.json|unbound-permission-acknowledgement\.json)$/u;
 
+/** The stored database layout of a new tenant follows the design. */
+const SCHEMA = 'fresh-tenant-full-replay-schema.snapshot.json';
+
 function redirected(path: unknown): unknown {
   if (typeof path !== 'string' && !(path instanceof URL)) return path;
   const full = resolve(path instanceof URL ? fileURLToPath(path) : path);
+  if (full === resolve(root, 'test/postgres', SCHEMA))
+    return resolve(frozen, SCHEMA);
   if (!full.startsWith(`${release}/`)) return path;
   const local = full.slice(release.length + 1);
   return REDIRECTED.test(local) ? resolve(frozen, local) : path;

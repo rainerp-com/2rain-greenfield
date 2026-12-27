@@ -1,4 +1,5 @@
 import './use-orders-design.js';
+import { requireOrderApproval } from './require-order-approval.js';
 import { closeFixtureApp, trackFixtureRequests } from './close-fixture-app.js';
 import {
   seedInventoryValuation,
@@ -72,12 +73,17 @@ export async function withOrderEntryFixture(
         port: 0,
         seedProfile,
         tenantSlug: 'order-entry',
-        ...(purchaseOrdersRequireApproval
-          ? { purchaseOrdersRequireApproval: true as const }
-          : {}),
       });
       trackFixtureRequests(app.server);
       try {
+        if (purchaseOrdersRequireApproval)
+          await requireOrderApproval({
+            ...(compiledApplication === undefined
+              ? {}
+              : { compiledApplication }),
+            databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+            tenantSlug: 'order-entry',
+          });
         await run({
           ...(await seed(app, pool, lookupVolume, orderVolume)),
           containerName,

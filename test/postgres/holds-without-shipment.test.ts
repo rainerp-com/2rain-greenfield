@@ -5,7 +5,6 @@
  * still held, lowered, released, taken and counted for an owner's own records;
  * the check finds a falsified balance and the rebuild mends it.
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';

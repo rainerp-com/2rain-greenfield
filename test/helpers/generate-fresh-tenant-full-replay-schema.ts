@@ -20,10 +20,18 @@ import { captureSchemaSnapshot } from '../../packages/postgres-provider/src/migr
 import { withEphemeralPostgres } from './postgres.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
-const compiledArtifactPath = resolve('apps/web/release/app.compiled');
+// The frozen design of `use-orders-design` has a snapshot of its own; a new
+// migration changes both, so record both.
+const frozen = process.argv.includes('--orders-design');
+const compiledArtifactPath = resolve(
+  frozen
+    ? 'test/fixtures/orders-design/app.compiled'
+    : 'apps/web/release/app.compiled',
+);
 const migrationsDirectory = resolve('db/migrations');
 const snapshotPath = resolve(
-  'test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
+  frozen ? 'test/fixtures/orders-design' : 'test/postgres',
+  'fresh-tenant-full-replay-schema.snapshot.json',
 );
 // ADR-0066: the disposable application now starts at its current baseline.
 const servingFloorIndex = 0;
