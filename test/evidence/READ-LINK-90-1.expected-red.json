@@ -145,13 +145,12 @@
       "original": "\n      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')\n$$;",
       "replacement": "\n$$;",
       "test": {
-        "files": ["test/postgres/read-link-clicks.test.ts"],
-        "namePattern": "^READ-LINK-90-1 by clicking$"
+        "files": ["test/postgres/read-link.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/read-link-clicks.test.ts",
-          "name": "a published change ends reading too: the approver reads how many, and the sender finds those to send again",
+          "file": "test/postgres/read-link.test.ts",
+          "name": "how many links to send again is told only to who may send them",
           "expected": "a person who may not send these links read how many there are"
         }
       ]
