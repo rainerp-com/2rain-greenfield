@@ -60,10 +60,12 @@ export function addPopupActionRevision(
     }) !== canonicalize(revision)
   )
     return fail('Retire the current version of the button.');
-  surface.popupActions = [
-    ...revisions.filter((r) => r.actionId !== patch.actionId),
-    revision,
-  ];
+  // A changed button of an engine's act keeps its place in the design. The
+  // buttons of Tasks went to the end when changed, and stored designs hold that.
+  surface.popupActions =
+    prior && revision.target.kind === 'engineAction'
+      ? revisions.map((r) => (r.actionId === patch.actionId ? revision : r))
+      : [...revisions.filter((r) => r.actionId !== patch.actionId), revision];
   try {
     const model = normalizeApplicationPackage(authored);
     // A release holds what the company said of such a button and compiles

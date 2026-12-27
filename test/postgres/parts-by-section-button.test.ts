@@ -247,7 +247,7 @@ test('a saved line goes to another section by one button and one yes', (t) =>
       'parts of 58.80 go from the first section to the second: 58.80 less there, 58.80 more here, the job unchanged',
       async () => {
         const hinge = await w.item('HINGE');
-        await (await w.buy([[hinge, '10', '14.70']])).receive();
+        await (await w.buy([[hinge, '10', '14.7']])).receive();
         const porch = await s.project('Porch');
         const one = await s.section('One', porch);
         const two = await s.section('Two', porch);
@@ -260,7 +260,7 @@ test('a saved line goes to another section by one button and one yes', (t) =>
         assert.deepEqual(together, ['58.80']);
         const seen = await s.moveLine(parts, two);
         assert.deepEqual(seen.cost, [{ currency: 'CAD', amount: '58.80' }]);
-        assert.deepEqual(await s.parts(SECTION, one), ['0.00']);
+        assert.deepEqual(await s.parts(SECTION, one), [], 'nothing is left');
         assert.deepEqual(await s.parts(SECTION, two), ['58.80']);
         assert.deepEqual(await s.parts(JOB, order.id), together);
       },

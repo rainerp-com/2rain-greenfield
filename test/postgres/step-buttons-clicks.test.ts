@@ -31,7 +31,11 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { nameFor } from '../helpers/time-correctors.js';
-import { timeWorld, type World } from '../helpers/time-clock-world.js';
+import {
+  timeWorld,
+  type TimeWorld,
+  type World,
+} from '../helpers/time-clock-world.js';
 
 const N = 'northstar.app:';
 const FIRINGS = 'custom_kiln_firings';
@@ -90,54 +94,28 @@ test(
           port: 0,
           tenantSlug: 'step-buttons-clicks',
         });
-        const w = await timeWorld('step-buttons-clicks', undefined, {
-          ...worldOver(app.runtime, String(c.database)),
-          databaseUrl,
-          close: () => Promise.resolve(),
-        } as World);
+        const world = worldOver(app.runtime, String(c.database), databaseUrl);
+        let opened: TimeWorld | undefined;
         const browser = await chromium.launch({
           ...(existsSync('/usr/bin/google-chrome')
             ? { channel: 'chrome' }
             : {}),
         });
         try {
-          const calendar = randomUUID();
-          await pool.query(
-            'INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id) VALUES($1,$2,$3,$4)',
-            [calendar, w.tenant, w.environment, COMPANY],
-          );
-          await pool.query(
-            "INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary) VALUES($1,$2,1,'2000-01-01T00:00:00Z','UTC','00:00')",
-            [w.tenant, calendar],
-          );
-          await w.link(w.ben);
-          const first = await w.record(FIRINGS, 'Bowls');
-          const second = await w.record(FIRINGS, 'Vases');
-          const third = await w.record(FIRINGS, 'Tiles');
-          assert.equal(
-            (
-              await w.invoke('manager', `${FIRINGS}_set_rate`, {
-                recordId: first,
-                arguments: {
-                  workerRecordId: w.ben.worker,
-                  effectiveFrom: '2031-05-01',
-                  rate: '36.00',
-                  currency: 'CAD',
-                },
-              })
-            ).outcome,
-            'succeeded',
-          );
-          await w.clock('2031-05-06T08:00:00Z');
-          const { entryId } = await w.clockIn(w.ben, FIRINGS, first);
-          await w.clock('2031-05-06T12:00:00Z');
-          await w.clockOut(w.ben, FIRINGS, first, String(entryId), 1);
-          await w.clock('2031-05-06T12:30:00Z');
-          const short = await w.clockIn(w.ben, FIRINGS, first);
-          await w.clock('2031-05-06T12:45:00Z');
-          await w.clockOut(w.ben, FIRINGS, first, String(short.entryId), 1);
-          await w.clock('2031-05-06T15:00:00Z');
-
+          const made = async (name: string) => {
+            const recordId = randomUUID();
+            const done = await world.invoke(`${FIRINGS}_create`, {
+              recordId,
+              legalEntityId: COMPANY,
+              values: { [`${N}field.${FIRINGS}_name`]: name },
+              relations: {},
+            });
+            assert.equal(done.outcome, 'succeeded');
+            return recordId;
+          };
+          const first = await made('Bowls');
+          const second = await made('Vases');
+          const third = await made('Tiles');
           const context = await browser.newContext();
           await context.addCookies([
             {
@@ -231,16 +209,18 @@ test(
               for (const id of [first, second, third])
                 numbers.push(
                   (
-                    await w.run('manager', (view) =>
-                      w.world.runtime.queryGateway.invoke(view, {
-                        schemaVersion: 'northstar.semantic-query-request/v1',
-                        queryId: `${N}query.${FIRINGS}_get`,
-                        arguments: {
-                          recordId: id,
-                          [`${N}parameter.${FIRINGS}_get_legal_entity_scope`]:
-                            COMPANY,
-                        },
-                      } as never),
+                    await app.runtime.entry.run(
+                      { headers: { cookie: 'northstar-demo-actor=manager' } },
+                      (view) =>
+                        app.runtime.queryGateway.invoke(view, {
+                          schemaVersion: 'northstar.semantic-query-request/v1',
+                          queryId: `${N}query.${FIRINGS}_get`,
+                          arguments: {
+                            recordId: id,
+                            [`${N}parameter.${FIRINGS}_get_legal_entity_scope`]:
+                              COMPANY,
+                          },
+                        } as never),
                     )
                   ).records[0]!.values[`${N}field.${FIRINGS}_firing_number`],
                 );
@@ -263,13 +243,6 @@ test(
               assert.match(review, /add the button "Correct time"/u);
               assert.match(review, /add the button "Remove time"/u);
               // Who designs does not hold the right, and still words the button.
-              await open(first);
-              assert.equal(
-                await page
-                  .getByRole('button', { name: /^Correct time/u })
-                  .count(),
-                0,
-              );
               await customize();
               await page
                 .getByRole('link', {
@@ -321,9 +294,11 @@ test(
             'a second button of the same act, with its reason filled in',
             async () => {
               await customize();
-              await page.locator('select[name="popup"]').selectOption({
-                label: 'Kiln firings — Remove time (beside each row)',
+              const choices = page.locator('select[name="popup"]');
+              const option = choices.locator('option', {
+                hasText: /^Kiln firings.* — Remove time \(beside each row\)$/u,
               });
+              await choices.selectOption((await option.getAttribute('value'))!);
               await page.getByRole('button', { name: 'Choose fields' }).click();
               await page.waitForLoadState('load');
               await page.getByLabel('Button label').fill('Kiln was cold');
@@ -343,13 +318,67 @@ test(
             },
           );
 
+          // Only now: a table of the test in the database stops a change of storage.
+          const w = await timeWorld('step-buttons-clicks', undefined, {
+            ...world,
+            close: () => Promise.resolve(),
+          } as World);
+          opened = w;
+          const calendar = randomUUID();
+          await pool.query(
+            'INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id) VALUES($1,$2,$3,$4)',
+            [calendar, w.tenant, w.environment, COMPANY],
+          );
+          await pool.query(
+            "INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary) VALUES($1,$2,1,'2000-01-01T00:00:00Z','UTC','00:00')",
+            [w.tenant, calendar],
+          );
+          await w.link(w.ben);
+          assert.equal(
+            (
+              await w.invoke('manager', `${FIRINGS}_set_rate`, {
+                recordId: first,
+                arguments: {
+                  workerRecordId: w.ben.worker,
+                  effectiveFrom: '2031-05-01',
+                  rate: '36.00',
+                  currency: 'CAD',
+                },
+              })
+            ).outcome,
+            'succeeded',
+          );
+          await w.clock('2031-05-06T08:00:00Z');
+          const { entryId } = await w.clockIn(w.ben, FIRINGS, first);
+          await w.clock('2031-05-06T12:00:00Z');
+          await w.clockOut(w.ben, FIRINGS, first, String(entryId), 1);
+          await w.clock('2031-05-06T12:30:00Z');
+          const short = await w.clockIn(w.ben, FIRINGS, first);
+          await w.clock('2031-05-06T12:45:00Z');
+          await w.clockOut(w.ben, FIRINGS, first, String(short.entryId), 1);
+          await w.clock('2031-05-06T15:00:00Z');
+
+          await t.test(
+            'who designed the buttons is not shown them: the right is given by name',
+            async () => {
+              await open(first);
+              assert.match(
+                await said(),
+                /Ben Okafor 2031-05-06 08:00 12:00 4\.00 h/u,
+              );
+              assert.equal(
+                await page.locator('[data-time-entry] button').count(),
+                0,
+              );
+            },
+          );
           await nameFor(w, w.ana, [FIRINGS]);
 
           await t.test(
             '08:00 to 12:00 becomes 08:00 to 11:30: 3.50 h, 126.00 instead of 144.00, and the first entry stays readable',
             async () => {
               const before = await labour();
-              assert.match(before, /4 h 0 min/u);
+              assert.match(before, /08:00 12:00 4\.00 h/u);
               assert.match(
                 before,
                 /153\.00/u,
@@ -395,7 +424,7 @@ test(
               await page.waitForLoadState('load');
               assert.match(await said(), /is 2031-05-06 08:00 to 11:30/u);
               const after = await labour();
-              assert.match(after, /3 h 30 min/u);
+              assert.match(after, /08:00 11:30 3\.50 h/u);
               assert.match(
                 after,
                 /135\.00/u,
@@ -432,7 +461,7 @@ test(
           );
         } finally {
           await browser.close();
-          await w.close();
+          await opened?.close();
           await app.close();
         }
       },
