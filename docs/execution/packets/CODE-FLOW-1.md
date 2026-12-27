@@ -1,13 +1,11 @@
 # CODE-FLOW-1 — a company's own workflow: propose, wait, branch, and tell what it did
 
-Status: BUILDING
+Status: CODE FINAL, waiting for its review
 CI tier: pull request
 Branch `packet/CODE-FLOW-1` from `packet/BATCH-281` 8bd1e88282, with RECORD-PARTS-1 013ac73b94 and CODE-READ-1 3823d77c25. Decision: ADR-0073, "Proposals, and waits with branches". Critical: money, rights, once only, sandbox walls. No new role, permission or grant. **RULE ZERO, the test:** the workflow (`saveWorkflow`), a list or record part on an engine's source and a button on a row make this; yes, a company writes, changes and takes off the same workflow, its part and its buttons in Customize without us, on types it made itself. No page is added; one hand-made page is gone (`/?approvals`).
 
-## Where this stands (27 December, 12:45Z)
-All of the brief is built and pushed; nothing is half done. Next step: the three PostgreSQL files below on this head, then the commit `CODE FINAL CODE-FLOW-1`, the review, its cures, `BUILT`.
-- Being run again on this head, for the last change (a workflow at rest has evidence of its own, `workflow-admission.ts`): `workflow-consumer` (red at 77e34910d5, because missing evidence passed; cured), `workflow-company-query`, `workflow-proposals`.
-- Everything else under "Gates" ran on 77e34910d5 or the commits just before it.
+## Where this stands (27 December)
+All of the brief is built; nothing is half done. CODE FINAL, waiting for the code review; then its cures and `BUILT`. The rows of the first review 5907e065d are cured (table below). New since that read, and to be read first: a company's query in a workflow (`company-query-read.ts`, `workflow-gateway.ts`), and how a workflow rests (`workflow-rests.ts`, `projections.ts`, `workflow-admission.ts`). `workflow-consumer`, `workflow-company-query` and the control `rest-is-proved` ran on e2878c232a or its code; the rest at 77e34910d5 or just before.
 
 ## Questions
 - **Owner, stops nothing.** Any change that goes live in Customize stops all runs that are open (your rule of 18 November), also those that wait for weeks. May a run go on when its own workflow and everything it uses did not change? Until you say so it stops, the list says why, and it goes on only if the earlier design is live again.
