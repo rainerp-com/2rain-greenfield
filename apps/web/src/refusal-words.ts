@@ -131,6 +131,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItem: 'recordMissing unavailable',
     openItemPost: 'sourceUnavailable',
     recordHold: 'unavailable',
+    rolePress: 'denied',
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
@@ -142,7 +143,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     timeClock: 'endpointUnavailable readRefused',
     workLog: 'channelRefused endpointUnavailable readRefused',
     codes:
-      'CHARGE_SOURCE_UNAVAILABLE DOCUMENT_TOLERANCE_DENIED ENTITLEMENT_UNAVAILABLE FULFILLMENT_SHIPMENT_INVALID INVENTORY_DOCUMENT_UNAVAILABLE LINE_STOCK_FIGURES_UNAVAILABLE LINKED_FIGURES_UNAVAILABLE MATCH_DELIVERY_UNAVAILABLE MATCH_RECORD_UNAVAILABLE MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND MODULE_LEGAL_ENTITY_READ_SCOPE_REQUIRED MODULE_RECORD_COMPANY_AUTHORIZATION_REQUIRED MODULE_RECORD_NOT_FOUND MODULE_RELATION_TARGET_NOT_FOUND PROGRESS_ENDPOINT_UNAVAILABLE PROGRESS_ORIGINAL_UNAVAILABLE RECEIPT_ISSUE_UNAVAILABLE RECORD_INVOICED_UNAVAILABLE RECORD_ORDERED_UNAVAILABLE RESERVATIONS_UNAVAILABLE STAFF_REVIEW_UNAVAILABLE STAFF_UPGRADE_UNAVAILABLE STOCK_TRACKING_COMPANY_UNKNOWN STOCK_TRACKING_DENIED STRUCTURE_UNAVAILABLE',
+      'CHARGE_SOURCE_UNAVAILABLE DOCUMENT_TOLERANCE_DENIED ENTITLEMENT_UNAVAILABLE FULFILLMENT_SHIPMENT_INVALID INVENTORY_DOCUMENT_UNAVAILABLE LINE_STOCK_FIGURES_UNAVAILABLE LINKED_FIGURES_UNAVAILABLE MATCH_DELIVERY_UNAVAILABLE MATCH_RECORD_UNAVAILABLE MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND MODULE_LEGAL_ENTITY_READ_SCOPE_REQUIRED MODULE_RECORD_COMPANY_AUTHORIZATION_REQUIRED MODULE_RECORD_NOT_FOUND MODULE_RELATION_TARGET_NOT_FOUND MODULE_ROLE_PRESS_REFUSED PROGRESS_ENDPOINT_UNAVAILABLE PROGRESS_ORIGINAL_UNAVAILABLE RECEIPT_ISSUE_UNAVAILABLE RECORD_INVOICED_UNAVAILABLE RECORD_ORDERED_UNAVAILABLE RESERVATIONS_UNAVAILABLE STAFF_REVIEW_UNAVAILABLE STAFF_UPGRADE_UNAVAILABLE STOCK_TRACKING_COMPANY_UNKNOWN STOCK_TRACKING_DENIED STRUCTURE_UNAVAILABLE',
   },
   busy: {
     booking: 'lockSetLimit',
@@ -718,6 +719,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'That line is not matched, so there is nothing to take off.',
   'bank.notUndepositedReceipt':
     'Some of this money does not wait for the bank any more. Read the list again and choose what is still there.',
+  'bank.notYourMatch':
+    'That line was matched by somebody else, or its fee or interest is in the books. Your role takes back only its own matches.',
   'bank.onePostedLinePerStep': 'Take back one booked line at a time.',
   'bank.openingMismatch':
     'The statement does not begin with the balance the last one ended with. Check its first balance, or enter the statement between them first.',
@@ -1410,6 +1413,15 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'inbox.recipientLimit': 'Name at most ten people in one message.',
   'daily.notOpen':
     'This daily work is not running any more: it was stopped, or whoever signed for it may no longer do it.',
+  // What a role's tick does not cover (ROLE-SHARED-1).
+  'rolePress.email':
+    'Papers are emailed to that address, so your role does not change it. Ask the owner to do that.',
+  'rolePress.field':
+    'Your role does not fill in one of these fields. Leave it empty, or ask the owner.',
+  'rolePress.kind':
+    'Your role adds customers and suppliers only. Choose one of the two.',
+  'rolePress.usedElsewhere':
+    'Your role does not change this contact, because another company uses it or nobody uses it yet. Ask the owner.',
   'schedule.backlogTooLong':
     'Too many days were missed to catch up. Start it again from today.',
   'schedule.notActive':

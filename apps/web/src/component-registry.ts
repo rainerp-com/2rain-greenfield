@@ -539,6 +539,7 @@ import {
   ROLE_CHOICES_BESIDE,
   ROLE_CHOICES_CLOSED,
   ROLE_CHOICE_LABELS,
+  IDLE_RIGHTS_SENTENCE,
   ROLE_CHOICE_ORDER,
 } from '@north-star/customization';
 import {
@@ -4217,6 +4218,9 @@ export function roleTerms(role: StaffRoleScreen): string {
           `<p role="note" data-role-choice="${tick}"><strong>Access change: ${escapeHtml(ROLE_CHOICE_LABELS[tick])}.</strong> ${escapeHtml(sentence)}</p>`,
       )
       .join('') +
+    (terms.idle?.length
+      ? `<div role="note" data-role-idle><p>${escapeHtml(IDLE_RIGHTS_SENTENCE)}</p>${list(terms.idle)}</div>`
+      : '') +
     (terms.revises
       ? (terms.revises.added.length
           ? `<p>Added to the current role:</p>${list(terms.revises.added)}`

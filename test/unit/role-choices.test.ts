@@ -307,7 +307,9 @@ test('the approver reads who will see and do what, and which own fields stay hid
   assert.match(text, /given again after each new field or report/u);
   for (const tick of ROLE_CHOICES)
     assert.ok(
-      text.includes(roleChoiceOpens(after, tick, [read('sales_order')])),
+      text.includes(
+        roleChoiceOpens(after, tick, [read('sales_order')], ROLE_CHOICES),
+      ),
       tick,
     );
   // Taken away again: named, and nothing opened is claimed.

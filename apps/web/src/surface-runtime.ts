@@ -37,6 +37,7 @@ import { ownStart } from './own-record-words.js';
 import { entityWords, timeClockSentence } from './time-clock.js';
 import { readTimeCorrection } from './time-correction.js';
 import {
+  tickCompanyOf,
   correctedRecordWords,
   correctTimeOperation,
   renderCorrectionForm,
@@ -14923,6 +14924,14 @@ async function submitSurfaceRuntimeIntentInContext(
   }
 
   let result;
+  // ROLE-SHARED-1: the company whose own page this is, for a press by a tick.
+  const tickCompany = tickCompanyOf(
+    {
+      entityId: binding.query.sourceEntityId,
+      recordId: submission.recordId ?? '',
+    },
+    operation.operationId,
+  );
   const invokeReviewed = () =>
     gateways.operationGateway.invoke(
       view,
@@ -14932,13 +14941,15 @@ async function submitSurfaceRuntimeIntentInContext(
         submission.confirmationGrant ?? null,
         submission.idempotencyKey ?? '',
       ),
-      gateways.operationMediation.issueInvocation(
-        view,
-        'UI',
-        undefined,
-        undefined,
-        followsReadOf(submission),
-      ),
+      tickCompany
+        ? gateways.operationMediation.issueTickPress(view, tickCompany)
+        : gateways.operationMediation.issueInvocation(
+            view,
+            'UI',
+            undefined,
+            undefined,
+            followsReadOf(submission),
+          ),
     );
   try {
     const used =

@@ -1443,6 +1443,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).previewTaskEligibility(...args);
   }
 
+  override async previewTickEligibility(
+    ...args: Parameters<SemanticOperationGateway['previewTickEligibility']>
+  ): ReturnType<SemanticOperationGateway['previewTickEligibility']> {
+    return (await this.#gateway(args[0])).previewTickEligibility(...args);
+  }
+
   /**
    * An invocation runs outside any page read snapshot (SPEED-1 S1, ADR-0071
    * rule 3): every decision it makes -- its own, a capability's preflight and

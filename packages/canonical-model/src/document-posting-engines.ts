@@ -349,8 +349,10 @@ import {
   declaresSharedNames,
 } from './shared-names.js';
 import {
+  PRESS_TICKS_OPERATION_READER,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
+  declaresPressTicks,
   declaresRoleChoices,
   declaresRolePapers,
 } from './role-choices.js';
@@ -733,6 +735,8 @@ export function postingOperationReaderFloors(
   // nor that a paper asks what a role does not see.
   if (declaresRolePapers(revision) || papersBesideRoleReads(revision))
     declared.push(ROLE_PAPERS_OPERATION_READER);
+  // ROLE-SHARED-1: nor the ticks that open a press of its own.
+  if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))
