@@ -71,7 +71,10 @@ export async function engineFigurePlan(
   };
   const read: {
     readonly as: string;
-    readonly relation: Exclude<EngineRelation, { readonly kind: 'tooMany' }>;
+    readonly relation: Exclude<
+      EngineRelation,
+      { readonly kind: 'tooMany' | 'refused' }
+    >;
     readonly columns: readonly EngineColumnDeclaration[];
   }[] = [];
   for (const [index, { figure, own, hidden }] of asked.entries()) {
@@ -84,6 +87,9 @@ export async function engineFigurePlan(
       (relation.kind === 'rows' && relation.rows.length > figure.limits.rows)
     )
       throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+    // Never an empty figure, which would say that there is none.
+    if (relation.kind === 'refused')
+      throw new SourceListRefusal('SOURCE_LIST_CHANGED');
     read.push({
       as: `nsm_engine_${String(index)}`,
       relation,

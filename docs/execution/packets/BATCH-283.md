@@ -7,13 +7,14 @@ Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7. Integrator lane: no
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The list, the report, the button, the part of a record page and the file import, each over the shared catalogues; yes, on any record type.
 
 ## Where this stands
-Joined: SMART-LIST-1 at `096b5d556`, WITHOUT its cure of page 2 of a list (note 57), which is still being made on its branch and has to be merged when it says CODE FINAL and its review says ACCEPT.
-Next: BOOKS-REPORT-1 `27ccbdd11`, RECORD-PARTS-1 `51b597b45` (both accepted). Waiting for a review: TICK-ACT-1, IMPORT-BOOKS-1, WRITTEN-AT-APPLY-1, ROLLBACK-DRIFT-2. Not all pieces are joined.
+Joined: SMART-LIST-1 with its cure of page 2, BOOKS-REPORT-1.
+Next: RECORD-PARTS-1 `51b597b45`, TICK-ACT-1 and WRITTEN-AT-APPLY-1 (all accepted; notes 56, 59, 60). Waiting for a review: IMPORT-BOOKS-1, ROLLBACK-DRIFT-2. Not all pieces are joined.
 
 ## Pieces
 | Piece | Joined at | Migration, reader |
 |---|---|---|
-| SMART-LIST-1 | `096b5d556` (cure to come) | 0386, pages 273 and 274 |
+| SMART-LIST-1 | `096b5d556`, then `c1122b140` (accepted at `7573d72eb`, after it records only) | 0386, pages 273 and 274 |
+| BOOKS-REPORT-1 | `27ccbdd11` | 0387, page 275 |
 
 ## Closed parts
 `closed_parts_together` is the last text and stays last: 282's rows and each lane's. `closed-parts-kept.test.ts` names each lane's rows one by one.
@@ -21,3 +22,5 @@ Next: BOOKS-REPORT-1 `27ccbdd11`, RECORD-PARTS-1 `51b597b45` (both accepted). Wa
 ## What the join changed
 - The gateway's file may not say "source" (`semantic-gateways`): it asks `asksAnEngine` of the list's language; the test stands as it was.
 - `read-link` and `batch-279-limit-and-waits` of 282 read what is waiting the way the lists do now; their claims are the same.
+- An engine may refuse with its own words (BOOKS-REPORT-1); a figure beside records and the second look at a page then stop, never an empty value.
+- `keptWithTheirUnits` holds SMART-LIST-1's fuller rule: a currency all of whose amounts are kept goes with them (note 55). `mayDo` reaches lists, figures and reports by one way (notes 46, 55); no source rests on an act yet.

@@ -1,3 +1,7 @@
+import {
+  engineSourceIndex,
+  type EngineSourceIndex,
+} from '../../canonical-model/src/engine-sources.js';
 import { customerDisclosePermission } from '../../canonical-model/src/document-template-schema.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
@@ -419,6 +423,7 @@ export function composeServingGateways(
         storage: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
           .payload as unknown as StorageTargetPayloadV1,
       });
+    let reportSources: EngineSourceIndex | undefined;
     const queryGateway = new SemanticQueryGateway(
       policy,
       interpreter,
@@ -436,6 +441,7 @@ export function composeServingGateways(
           readModels[COMMERCIAL_CAPABILITY_ID],
         ),
       },
+      () => (reportSources ??= engineSourceIndex(openAccounts().definition)),
     );
     const capabilityExecutors = createRegisteredCapabilityExecutors(
       options.capabilityOperationExecutorFactories ?? [],
@@ -1209,6 +1215,11 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['previewReport']>
   ): ReturnType<SemanticQueryGateway['previewReport']> {
     return (await this.#gateway(args[0])).previewReport(...args);
+  }
+  override async sourceReport(
+    ...args: Parameters<SemanticQueryGateway['sourceReport']>
+  ): ReturnType<SemanticQueryGateway['sourceReport']> {
+    return (await this.#gateway(args[0])).sourceReport(...args);
   }
   override async authorizeReportBody(
     ...args: Parameters<SemanticQueryGateway['authorizeReportBody']>

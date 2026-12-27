@@ -1,5 +1,13 @@
-import type { ProvidedFigure } from '../../canonical-model/src/engine-sources.js';
-import { restsAsker } from './engine-rests.js';
+import type {
+  EngineSourceIndex,
+  ProvidedFigure,
+} from '../../canonical-model/src/engine-sources.js';
+import {
+  openedSourceReport,
+  sourceChoicesOf,
+  type SourceReport,
+} from './declared-report.js';
+import { restsAsker, type RestsAsker } from './engine-rests.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
@@ -640,6 +648,11 @@ export interface GroupedExecution {
   linkFilterPlans?: readonly (readonly QueryFilterLoweringPlan[] | null)[];
   scope: LegalEntityReadScope;
   remaining: () => number;
+  /** BOOKS-REPORT-1: the reads of this person, for an engine's own rows. */
+  queries: SemanticQueryGateway;
+  /** BOOKS-REPORT-1: what it reads; null: that is not there any more. Absent
+   * for every other report. */
+  reads?: SourceReport | null;
 }
 export interface OpenItemDetailExecution {
   view: IssuedRequestRuntimeView;
@@ -660,6 +673,13 @@ export interface SemanticQueryExecutor {
   withReadSnapshot?<T>(work: () => Promise<T>): Promise<T>;
   executeGrouped?(request: GroupedExecution): Promise<ReportResult>;
   /** REPORT-OPENS-1: the records behind one figure of that run. */
+  /** Whether an engine shows this person anything of what a report reads. */
+  sourceReportReadable?(
+    request: Pick<GroupedExecution, 'view' | 'queries'> & {
+      readonly reads: SourceReport;
+      readonly company: string;
+    },
+  ): Promise<boolean>;
   executeReportRecords?(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
   ): Promise<ReportRecordsResult>;
@@ -776,6 +796,8 @@ const SOURCE_LIST_PAGE = 100;
 export const SOURCE_LIST_EXPORT = 10_000;
 /** SMART-LIST-1: reads a list over the rows of an engine. */
 export interface SourceListReader {
+  /** Whether the person may do each of these acts, for what rests on an act. */
+  readonly mayDo?: RestsAsker['mayDo'];
   /** Null: the person may be told nothing of it. */
   read(
     view: IssuedRequestRuntimeView,
@@ -833,6 +855,8 @@ export class SemanticQueryGateway {
     private readonly readModels: Readonly<
       Record<string, SemanticQueryReadModelExecutor>
     > = {},
+    /** BOOKS-REPORT-1: the sources of the release this gateway serves. */
+    private readonly reportSources: () => EngineSourceIndex | null = () => null,
   ) {
     // G13 fix round 2 (B3): the get withholds its totals under this
     // narrowing; the executor's write-side rule read sees the same one.
@@ -1158,6 +1182,19 @@ export class SemanticQueryGateway {
     });
   }
 
+  /** BOOKS-REPORT-1: a report over an engine's rows, with what it reads as that is today;
+   * null: it is not there any more, or the report is of another kind. */
+  sourceReport(
+    _view: IssuedRequestRuntimeView,
+    report: RegisteredReport,
+  ): Promise<SourceReport | null> {
+    const choices = sourceChoicesOf(report);
+    const sources = choices && this.reportSources();
+    return Promise.resolve(
+      sources ? openedSourceReport(sources, choices) : null,
+    );
+  }
+
   /** The released caller: the report is the release's own registration, and
    * its own query grant is one more dependency. */
   async #authorizeReport(
@@ -1199,7 +1236,9 @@ export class SemanticQueryGateway {
     if (!this.executor?.executeGrouped) return null;
     // COST-HIDDEN-1: a report that reads an item's standard cost or an agreed
     // price, in a column, a sum, a group or a filter, is withheld whole.
+    // BOOKS-REPORT-1: a report over an engine's rows asks each column by itself.
     if (
+      !sourceChoicesOf(report) &&
       (
         await fieldsWithheldFrom(this.currentPolicy, view, report, undefined, [
           company,
@@ -1691,7 +1730,25 @@ export class SemanticQueryGateway {
             company,
           ))
         );
-      return !!(await this.#authorizeReport(view, queryId, company, exporting));
+      const authorized = await this.#authorizeReport(
+        view,
+        queryId,
+        company,
+        exporting,
+      );
+      if (!authorized || !sourceChoicesOf(authorized.report))
+        return !!authorized;
+      const reads = await this.sourceReport(view, authorized.report);
+      // One that reads nothing any more is still found, to be taken off.
+      return (
+        reads === null ||
+        (await this.executor?.sourceReportReadable?.({
+          view,
+          reads,
+          company,
+          queries: this,
+        })) === true
+      );
     } catch {
       return false;
     }
@@ -1717,7 +1774,8 @@ export class SemanticQueryGateway {
       !Number.isSafeInteger(req.pageSize) ||
       req.pageSize < 1 ||
       req.pageSize > REPORT_READER_POLICY.page ||
-      !validReportParameters(report, req)
+      // An engine's rows have days of their own; the run checks those.
+      (!sourceChoicesOf(report) && !validReportParameters(report, req))
     )
       return { kind: 'narrow' };
     const filterPlans: QueryFilterLoweringPlan[] = [];
@@ -1775,6 +1833,10 @@ export class SemanticQueryGateway {
       filterPlans,
       scope,
       remaining,
+      queries: this,
+      ...(sourceChoicesOf(report) && {
+        reads: await this.sourceReport(view, report),
+      }),
     };
   }
 
@@ -2017,11 +2079,7 @@ export class SemanticQueryGateway {
         asked.has(figure.figureId) &&
         (ofTypeId === undefined || figure.ofTypeId === ofTypeId),
     );
-    const ask = restsAsker(
-      { gateway: this, policy: this.currentPolicy },
-      view,
-      company,
-    );
+    const ask = restsAsker(this.#asksRests(), view, company);
     const allowed = [];
     for (const figure of declared) {
       const may = await ask(figure.rests);
@@ -3051,6 +3109,27 @@ export class SemanticQueryGateway {
         definition.sourceEntityId,
       )
     );
+  }
+
+  /** Who answers what an engine's rows rest on: lists, fields and acts, alike
+   * for a list, a figure and a report. */
+  #asksRests(): Parameters<typeof restsAsker>[0] {
+    const mayDo = this.#sources?.mayDo;
+    return {
+      gateway: this,
+      policy: this.currentPolicy,
+      ...(mayDo && { mayDo }),
+    };
+  }
+
+  /** BOOKS-REPORT-1: asks what a person may have of what an engine's rows or
+   * one of its columns rests on, in this company; the same list once. */
+  askRests(
+    view: IssuedRequestRuntimeView,
+    company: string,
+  ): ReturnType<typeof restsAsker> {
+    assertRequestRuntimeView(view);
+    return restsAsker(this.#asksRests(), view as never, company);
   }
 
   /**

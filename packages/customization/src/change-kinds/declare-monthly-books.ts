@@ -51,11 +51,11 @@ const PARTS: Readonly<
       `“${label}” no longer pays several bills at once. Payments that were made stay.`,
   },
   cashFlow: {
-    name: 'Cash flow statement',
+    name: 'Cash flow statement, the earlier page',
     on: (label) =>
-      `The page of “${label}” gets “Cash flow statement”: money that came in and went out in a period, by kind, from the entries of the company’s own cash, bank and undeposited accounts, with what they held before and after. A move between own accounts counts nowhere. What cannot be sorted stands under its own name. Whoever may read the income statement of a company may read it; no permission is added. It only shows.`,
+      `Nothing is shown at “${label}” by this any more. The cash flow statement is a report: Customize, Reports, “Cash flow statement”.`,
     off: (label) =>
-      `The page of “${label}” no longer has a cash flow statement. Nothing in the books changes.`,
+      `“${label}” forgets the earlier cash flow page. Nothing in the books changes.`,
   },
 };
 
@@ -64,6 +64,11 @@ export const monthlyBooksOffers = (
   definition: Readonly<Row>,
 ): MonthlyBooksOffer[] =>
   monthlyBookHosts(definition)
+    // Its page is a report now: only who has the part may take it off.
+    .filter(
+      ({ part, entityId }) =>
+        part !== 'cashFlow' || hasMonthlyBook(definition, part, entityId),
+    )
     .map(({ part, entityId, label }) => ({
       part,
       entityId,
@@ -109,7 +114,7 @@ export const monthlyBooksKind = defineChangeKind({
   drafter: {
     input: MonthlyBooksPatch,
     guidance:
-      'Use declareMonthlyBooks when an owner wants help with a normal month in the books. part repeatingJournal: a journal that is the same every month (rent, a fixed cost) stands ready again on its day until a month they choose, and a person posts it. part paymentRun: open supplier bills are ticked and paid with one review, one payment for each supplier; it makes no bank file. part cashFlow: a cash flow statement by kind of money in and out. Choose a listed pair of part and record type. show false takes the part off. Publishing adds no permissions, posts nothing and sends nothing.',
+      'Use declareMonthlyBooks when an owner wants help with a normal month in the books. part repeatingJournal: a journal that is the same every month (rent, a fixed cost) stands ready again on its day until a month they choose, and a person posts it. part paymentRun: open supplier bills are ticked and paid with one review, one payment for each supplier; it makes no bank file. Choose a listed pair of part and record type. show false takes the part off. Publishing adds no permissions, posts nothing and sends nothing.',
     examples: [
       {
         kind: 'declareMonthlyBooks',

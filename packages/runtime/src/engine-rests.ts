@@ -13,7 +13,7 @@ import {
   type RequestRuntimeView,
 } from './request-runtime-view.js';
 import {
-  registeredSemanticQueryFromPinnedView,
+  registeredQueryFromPinnedView,
   type SemanticQueryGateway,
 } from './semantic-query-gateway.js';
 
@@ -27,7 +27,7 @@ export interface AllowedRests {
 export interface RestsAsker {
   readonly gateway: Pick<
     SemanticQueryGateway,
-    'previewEligibility' | 'authorizeOwnOrWholeType'
+    'previewEligibility' | 'previewOwnRecordsOnly' | 'authorizeOwnOrWholeType'
   >;
   readonly policy: CurrentPolicyGateway;
   /** Whether the person may do each of these acts in the company. */
@@ -49,17 +49,29 @@ export function restsAsker(
     const known = lists.get(queryId);
     if (known) return known;
     const asked = (async () => {
+      const list = registeredQueryFromPinnedView(view as never, queryId);
+      const entityId = list?.sourceEntityId;
+      // BOOKS-REPORT-1: a list that every company shares, or one whose figures
+      // an engine works out, has no rows of one person to be kept to: it is
+      // asked whole, as whoever opens it is.
+      if (list && (list.readModel || !list.legalEntityScope))
+        return (await gateway.previewEligibility(
+          view as never,
+          queryId,
+          list.legalEntityScope ? company : null,
+        )) === 'eligible' &&
+          !(await gateway.previewOwnRecordsOnly(view as never, queryId, [
+            company,
+          ]))
+          ? []
+          : null;
       // Asked first without recording a denial.
       if (
+        entityId === undefined ||
         (await gateway.previewEligibility(view as never, queryId, company)) !==
-        'eligible'
+          'eligible'
       )
         return null;
-      const entityId = registeredSemanticQueryFromPinnedView(
-        view,
-        queryId,
-      )?.sourceEntityId;
-      if (entityId === undefined) return null;
       const allowed = await gateway.authorizeOwnOrWholeType(
         view as never,
         { queryId, entityId },
@@ -99,7 +111,8 @@ export function restsAsker(
         (await gateway.previewEligibility(
           view as never,
           queryId,
-          registeredSemanticQueryFromPinnedView(view, queryId)?.legalEntityScope
+          registeredQueryFromPinnedView(view as never, queryId)
+            ?.legalEntityScope
             ? company
             : null,
           'label',

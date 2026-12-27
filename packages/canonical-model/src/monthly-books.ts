@@ -11,7 +11,8 @@ import { active, rows, target } from './record-fact.js';
  *
  * - `repeatingJournal`: a journal that stands ready again each month.
  * - `paymentRun`: several supplier bills paid with one yes, beside a payment type.
- * - `cashFlow`: a cash flow statement, beside the company whose books they are.
+ * - `cashFlow`: shows nothing any more. BOOKS-REPORT-1 made the statement a report
+ *   a company makes itself; a design that has the part keeps its bytes.
  */
 
 /** A lower runtime does not know the key and would show none of the pages. */

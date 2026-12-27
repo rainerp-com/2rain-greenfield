@@ -30,12 +30,6 @@ export const paysBills = (show = true): Json => ({
   entity: PAYMENT_TYPE,
   show,
 });
-export const showsCashFlow = (show = true): Json => ({
-  kind: 'declareMonthlyBooks',
-  part: 'cashFlow',
-  entity: `${NS}:entity.legal_entity`,
-  show,
-});
 /** Supplier bills and their payments, as the Builder's own form makes them. */
 export const supplierTypes = (prefix = 'OB'): Json =>
   draftSupplierSettlement(baseAuthored(), 'Office bill', {

@@ -12,9 +12,10 @@ import {
   type BoundCondition,
   type ConditionValue,
 } from '../../canonical-model/src/condition.js';
-import type {
-  EngineColumnDeclaration,
-  ProvidedSource,
+import {
+  keptWithTheirUnits,
+  type EngineColumnDeclaration,
+  type ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
 import { knownForAll } from '../../canonical-model/src/source-list.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
@@ -161,32 +162,10 @@ export function createSourceListReader(options: {
       may.hidden.forEach((fieldId) => hidden.add(fieldId));
     }
     if (partIds.length === 0) return null;
-    const withheld = new Set<string>();
+    const asked = new Set<string>();
     for (const { columnId, rests } of source.columns)
-      if (rests && !(await ask(rests))) withheld.add(columnId);
-    // An amount without its currency, or a currency without its amount, would
-    // tell half of what is kept: both go.
-    const besideOf = ({ value }: (typeof source.columns)[number]) => {
-      const beside =
-        value.kind === 'money'
-          ? value.currency
-          : value.kind === 'quantity'
-            ? value.unit
-            : null;
-      return typeof beside === 'object' ? beside?.columnId : undefined;
-    };
-    for (const column of source.columns) {
-      const beside = besideOf(column);
-      if (beside !== undefined && withheld.has(beside))
-        withheld.add(column.columnId);
-    }
-    for (const { columnId } of source.columns) {
-      const amounts = source.columns.filter(
-        (column) => besideOf(column) === columnId,
-      );
-      if (amounts.length && amounts.every((one) => withheld.has(one.columnId)))
-        withheld.add(columnId);
-    }
+      if (rests && !(await ask(rests))) asked.add(columnId);
+    const withheld = keptWithTheirUnits(source.columns, asked);
     return {
       source,
       columns: source.columns.filter(({ columnId }) => !withheld.has(columnId)),
@@ -198,6 +177,7 @@ export function createSourceListReader(options: {
   };
 
   return {
+    ...(mayDo && { mayDo }),
     mayFigure: (view, { figureId, provider }, company) =>
       withoutReadSnapshot(
         async () =>
@@ -406,7 +386,7 @@ async function listRows(
   { source, columns: allowed, partIds, own, hidden }: AllowedSource,
   remaining: () => number,
   prepared: EngineRelation | null,
-): Promise<SemanticQueryResultEnvelope> {
+): Promise<SemanticQueryResultEnvelope | null> {
   const reader = engineSourceReader(source.provider);
   const days = await companyDays(client, [company], query.asOf ?? null);
   const instant =
@@ -431,6 +411,8 @@ async function listRows(
     (relation.kind === 'rows' && relation.rows.length > source.limits.rows)
   )
     throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+  // The engine's own gate says no, or it keeps nothing here yet.
+  if (relation.kind === 'refused') return null;
 
   // What is told of shown rows only is not worked out for the others.
   const late = allowed.filter(
@@ -651,6 +633,9 @@ async function listRows(
     });
     if (these.kind === 'tooMany')
       throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+    // It answered a moment ago, in this snapshot.
+    if (these.kind === 'refused')
+      throw new SourceListRefusal('SOURCE_LIST_CHANGED');
     const lateValues: unknown[] = [];
     const lateBind = bindTo(lateValues);
     const told = engineRelationSql(these, late, lateBind);

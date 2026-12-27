@@ -127,6 +127,14 @@ export interface EngineRests {
   readonly permissionIds?: readonly string[];
 }
 
+/** The lists of which every record counts: who is kept to their own is told
+ * nothing of it. */
+export const wholeLists = (queryIds: readonly string[]): EngineRests => ({
+  queryIds,
+  wholeQueryIds: queryIds,
+  fieldIds: [],
+});
+
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
   readonly figureId: string;
@@ -229,6 +237,19 @@ export interface EngineSourceDeclaration {
   readonly judged?: true;
   /** The columns one read can be narrowed by: its record, party or account. */
   readonly narrowedBy?: readonly string[];
+  /**
+   * BOOKS-REPORT-1: the source of kind `day` that says where these movements
+   * stood at the end of a day, with columns of the same IDs. It is read apart
+   * from the movements, so that a start, a movement and an end check each
+   * other. Only for a source that speaks of a period.
+   */
+  readonly stoodAt?: string;
+  /** BOOKS-REPORT-1: what a reader may ask for beside the time ("Also records
+   * without a day"); the engine finds `yes` under its ID in `answers`. */
+  readonly asks?: readonly { readonly askId: string; readonly label: string }[];
+  /** BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
+   * the design that chose the source. No block looks into it. */
+  readonly detail?: Readonly<Record<string, unknown>>;
   /** Rows with the same value here belong together (one entry of the books). */
   readonly together?: EngineColumnRef;
   /** The column that names, by its `together`, what a row takes back. */
@@ -266,12 +287,64 @@ export interface EngineOnly {
   };
 }
 
+/** A source by its name alone, before its columns are worked out. */
+export interface EngineSourceName {
+  readonly sourceId: string;
+  readonly label: string;
+  readonly row: string;
+}
+
 export interface EngineSourceProvider {
   /** A stable provider key; one provider per key. */
   readonly provider: string;
+  /**
+   * BOOKS-REPORT-1: a provider whose sources are as many as the lists of a
+   * company names them only, and works one out when it is chosen.
+   */
+  names?(revision: unknown): readonly EngineSourceName[];
+  named?(revision: unknown, sourceId: string): EngineSourceDeclaration | null;
+  /** Whether the source is of the company's own making, such as its lists:
+   * what it needs is then the company's to keep, as for any other report. */
+  ofCompany?(sourceId: string): boolean;
   figures?(revision: unknown): readonly EngineFigureDeclaration[];
   sources?(revision: unknown): readonly EngineSourceDeclaration[];
 }
+
+/**
+ * What is kept from a person, with the figures that go by it: an amount without
+ * its currency, or a quantity without its unit, would tell half of what is kept,
+ * and two currencies would be added together. A currency all of whose amounts
+ * are kept goes with them. For a list and for a report.
+ */
+export function keptWithTheirUnits(
+  columns: readonly EngineColumnDeclaration[],
+  kept: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const all = new Set(kept);
+  const besideOf = ({ value }: EngineColumnDeclaration) => {
+    const beside =
+      value.kind === 'money'
+        ? value.currency
+        : value.kind === 'quantity'
+          ? value.unit
+          : null;
+    return typeof beside === 'object' ? beside?.columnId : undefined;
+  };
+  for (const column of columns) {
+    const beside = besideOf(column);
+    if (beside !== undefined && all.has(beside)) all.add(column.columnId);
+  }
+  for (const { columnId } of columns) {
+    const amounts = columns.filter((column) => besideOf(column) === columnId);
+    if (amounts.length && amounts.every((one) => all.has(one.columnId)))
+      all.add(columnId);
+  }
+  return all;
+}
+
+/** Said wherever a person may read only some parts of a source. */
+export const NOT_ALL_COUNTED =
+  'Something else can count here too, but it is not shown: you may not see all it is worked out from.';
 
 /** A declaration, and the provider whose reading half answers it. */
 export type ProvidedFigure = EngineFigureDeclaration & {
@@ -384,6 +457,10 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     ].some((columnId) => kindOf(columnId) === undefined)
   )
     return 'is narrowed or held together by a column it does not have';
+  if (source.stoodAt !== undefined && source.speaksOf !== 'period')
+    return 'speaks of no period, so it did not stand anywhere';
+  if (source.asks && !distinct(source.asks.map(({ askId }) => askId)))
+    return 'can be asked for the same thing twice';
   if (
     order.some(
       ({ columnId }) =>
@@ -457,3 +534,66 @@ export function engineCatalogue(revision: unknown): EngineCatalogue {
     ]);
   return { figures, figuresOf, sources, problems };
 }
+
+/**
+ * BOOKS-REPORT-1: the sources of ONE design for a form that names them all: the
+ * engines' own out of its catalogue, and those a provider only names, each
+ * worked out when it is chosen. It is handed on like the catalogue.
+ */
+export class EngineSourceIndex {
+  readonly #revision: unknown;
+  readonly #catalogue: () => EngineCatalogue;
+  readonly #worked = new Map<string, ProvidedSource | undefined>();
+  #read: EngineCatalogue | undefined;
+  #names: readonly EngineSourceName[] | undefined;
+
+  constructor(revision: unknown, catalogue: () => EngineCatalogue) {
+    this.#revision = revision;
+    this.#catalogue = catalogue;
+  }
+  #all() {
+    return (this.#read ??= this.#catalogue()).sources;
+  }
+  /** Every source by name: the engines' own first, then the named ones. */
+  get names(): readonly EngineSourceName[] {
+    return (this.#names ??= [
+      ...[...this.#all().values()].map(({ sourceId, label, row }) => ({
+        sourceId,
+        label,
+        row,
+      })),
+      ...[...providers.values()].flatMap(
+        (provider) => provider.names?.(this.#revision) ?? [],
+      ),
+    ]);
+  }
+  of(sourceId: string): ProvidedSource | undefined {
+    if (!this.ofCompany(sourceId)) {
+      const own = this.#all().get(sourceId);
+      if (own) return own;
+    }
+    if (!this.#worked.has(sourceId))
+      this.#worked.set(sourceId, this.#named(sourceId));
+    return this.#worked.get(sourceId);
+  }
+  ofCompany(sourceId: string): boolean {
+    return [...providers.values()].some((one) => one.ofCompany?.(sourceId));
+  }
+  #named(sourceId: string): ProvidedSource | undefined {
+    for (const provider of providers.values()) {
+      const one = provider.named?.(this.#revision, sourceId);
+      // One that is not well formed is not there, as in the catalogue.
+      if (one && sourceProblem(one) === null)
+        return { ...one, provider: provider.provider };
+    }
+    return undefined;
+  }
+  /** What it offers, by name. */
+  toJSON() {
+    return { names: this.names };
+  }
+}
+export const engineSourceIndex = (
+  revision: unknown,
+  catalogue: () => EngineCatalogue = () => engineCatalogue(revision),
+): EngineSourceIndex => new EngineSourceIndex(revision, catalogue);

@@ -16,7 +16,10 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
-import type { EngineOnly } from '../../canonical-model/src/engine-sources.js';
+import type {
+  EngineOnly,
+  EngineSourceDeclaration,
+} from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -44,6 +47,11 @@ export interface EngineReadAt {
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
   /** The name fields of `rests` that are kept from the person. */
   readonly hidden: ReadonlySet<string>;
+  /** BOOKS-REPORT-1: what the person answered to the source's `asks`. */
+  readonly answers?: Readonly<Record<string, string>>;
+  /** BOOKS-REPORT-1: the source as the running release holds it, with the
+   * columns that are asked for: a figure that is kept is not worked out. */
+  readonly declared?: EngineSourceDeclaration;
   /** Milliseconds this read may still take. */
   readonly remaining: () => number;
 }
@@ -56,7 +64,12 @@ export interface EngineShownAt {
   readonly queryGateway: SemanticQueryGateway;
 }
 export interface EnginePrepareAsk
-  extends EngineShownAt, Pick<EngineReadAt, 'own' | 'hidden' | 'remaining'> {
+  extends
+    EngineShownAt,
+    Pick<
+      EngineReadAt,
+      'own' | 'hidden' | 'remaining' | 'day' | 'period' | 'declared'
+    > {
   readonly sourceId: string;
   readonly partIds: readonly string[];
   readonly only?: EngineOnly;
@@ -69,11 +82,17 @@ export interface EnginePrepareAsk
  * records of several types. */
 export type EngineRow = Readonly<Record<string, string | null>>;
 
+/** BOOKS-REPORT-1: what a reader of the rows should know of them, as sentences:
+ * since when they are kept, up to when they are closed, what is not on it. */
+interface Said {
+  readonly said?: readonly string[];
+}
+
 export type EngineRelation =
   /** `$1` and on are `values`. It yields `row_id` as text, `company` as text
    * where several were asked for, `version` as text where rows have one, and one
    * column for each name of `columns`, which says which declared column it is. */
-  | {
+  | (Said & {
       readonly kind: 'statement';
       readonly text: string;
       /** Steps (CTEs, without the word WITH) that `text` reads. An engine that
@@ -85,8 +104,8 @@ export type EngineRelation =
       readonly versioned?: true;
       /** It has the column `company`: always, where several were asked for. */
       readonly byCompany?: true;
-    }
-  | {
+    })
+  | (Said & {
       readonly kind: 'rows';
       readonly rows: readonly {
         /** The same for the same row in every read. */
@@ -95,9 +114,12 @@ export type EngineRelation =
         readonly version?: string;
         readonly values: EngineRow;
       }[];
-    }
+    })
   /** More than the declared limit. Nothing of it is told. */
-  | { readonly kind: 'tooMany' };
+  | { readonly kind: 'tooMany' }
+  /** BOOKS-REPORT-1: nothing of it is told: the engine keeps nothing here yet,
+   * or its own gate says no; with `why`, in the engine's own words. */
+  | { readonly kind: 'refused'; readonly why?: string };
 
 export interface EngineSourceReader {
   readonly provider: string;

@@ -40,6 +40,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'saveListView $.**.written',
     'arrangeLayout $.**.written',
   ],
+  'BOOKS-REPORT-1': ['addReportRevision $.**.sourceId'],
 };
 
 for (const [lane, closed] of Object.entries(OF_LANES))

@@ -382,6 +382,13 @@ import {
   type ReportRecordsResult,
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
+import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
+import { sourceReportCsv } from '../../runtime/src/source-report.js';
+import {
+  runSourceReport,
+  sourceReadable,
+  type SourceRun,
+} from './source-report-run.js';
 import {
   activeReportCompany,
   readGroupedSnapshot,
@@ -1463,6 +1470,99 @@ export class PostgresModuleRuntimeInterpreter
     return result;
   }
 
+  #sourceRun(
+    view: GroupedExecution['view'],
+    company: string,
+    queries: GroupedExecution['queries'],
+    remaining: () => number,
+    { groups }: ReportLimits,
+  ): SourceRun {
+    const context = trustedContextForRequestRuntimeView(view);
+    return {
+      pool: this.pool,
+      view,
+      company,
+      storage: (client) =>
+        this.#loadPinnedStorageTarget(client, { view, context }),
+      ask: queries.askRests(view, company),
+      queries,
+      remaining,
+      groups,
+    };
+  }
+
+  /** BOOKS-REPORT-1: over what an engine lists, under the engine's own right. */
+  async #executeSourceReport(
+    request: GroupedExecution,
+    engine: SourceReport,
+    limits: ReportLimits,
+  ): Promise<ReportResult> {
+    const { view, input, report, remaining, queries } = request;
+    const verifyAuthority = (client: PoolClient) =>
+      verifyReportAuthority(client, view, remaining);
+    const answer = await runSourceReport(
+      this.#sourceRun(view, input.company, queries, remaining, limits),
+      engine,
+      input.parameters,
+    );
+    if (answer.kind !== 'source') return answer;
+    // The minute it was made is no part of what it says: a file asked for a
+    // little later holds the same.
+    const resultDigest = reportHash([
+      view.principalId,
+      view.tenantId,
+      view.environmentId,
+      input.company,
+      view.release.releaseId,
+      view.pointer.fence,
+      view.entryPolicyVersion,
+      report.revision.revisionId,
+      input.parameters,
+      { ...answer, made: null },
+    ]);
+    const page = { ...answer, resultDigest };
+    if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)
+      return { kind: 'narrow' };
+    if (!input.export) {
+      await withTrustedRequestTransaction(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        verifyAuthority,
+        remaining,
+      );
+      return page;
+    }
+    // The file holds what the page showed; when that changed, look again.
+    if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
+    const bytes = sourceReportCsv(engine, page, input.company);
+    if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+      source: engine.source.sourceId,
+      times: page.times,
+      today: page.today,
+      rows: page.parts.reduce((all, part) => all + part.rows.length, 0),
+    });
+  }
+
+  /** Whether the engine shows this person anything here (menus, links). */
+  sourceReportReadable(
+    request: Pick<GroupedExecution, 'view' | 'queries'> & {
+      readonly reads: SourceReport;
+      readonly company: string;
+    },
+  ): Promise<boolean> {
+    return sourceReadable(
+      this.#sourceRun(
+        request.view,
+        request.company,
+        request.queries,
+        () => this.#reportLimits.deadlineMs,
+        this.#reportLimits,
+      ),
+      request.reads,
+    );
+  }
+
   /** REPORT-OPENS-1: the records behind a figure, read as the figure is. */
   async executeReportRecords(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
@@ -1499,6 +1599,12 @@ export class PostgresModuleRuntimeInterpreter
       facts: Math.min(this.#reportLimits.facts, request.maximumFacts),
     };
     if (input.pageSize > limits.page) return { kind: 'narrow' };
+    const { reads: engine } = request;
+    if (engine === null) return { kind: 'gone' };
+    if (engine)
+      return open
+        ? { kind: 'unavailable' }
+        : this.#executeSourceReport(request, engine, limits);
     const snapshot = await withReportReadSnapshot(
       this.pool,
       context,
@@ -1657,6 +1763,23 @@ export class PostgresModuleRuntimeInterpreter
       voidPapersLeftOut(report, input),
     );
     if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+      measures: report.revision.body.measures.map((m) => m.measureId),
+      horizon: snapshot.horizon,
+      facts: snapshot.facts,
+      groups: snapshot.groups.length,
+      totals: snapshot.totals.length,
+    });
+  }
+
+  /** The file is handed over only once its receipt is stored. */
+  async #issueReportCsv(
+    { view, input, report, remaining }: GroupedExecution,
+    bytes: string,
+    verifyAuthority: (client: PoolClient) => Promise<void>,
+    counted: Readonly<Record<string, unknown>>,
+  ): Promise<ReportResult> {
+    const context = trustedContextForRequestRuntimeView(view);
     const actor = await this.actorIssuer.issue(context);
     const receiptId = randomUUID();
     const digest = createHash('sha256').update(bytes).digest('hex');
@@ -1666,17 +1789,13 @@ export class PostgresModuleRuntimeInterpreter
         fence: view.pointer.fence,
         reportId: report.revision.reportId,
         revisionId: report.revision.revisionId,
-        measures: report.revision.body.measures.map((m) => m.measureId),
         parameterDigest: reportHash(
           input.voidPapers
             ? [input.parameters, input.voidPapers]
             : input.parameters,
         ),
-        horizon: snapshot.horizon,
+        ...counted,
         format: 'csv',
-        facts: snapshot.facts,
-        groups: snapshot.groups.length,
-        totals: snapshot.totals.length,
         byteCount: Buffer.byteLength(bytes),
         outputDigest: digest,
       }).map(([k, value]) => [k, classified('INTERNAL', value)]),

@@ -117,6 +117,16 @@ export {
   type ReportTarget,
 } from './report-revision.js';
 export {
+  READY_SOURCE_REPORTS,
+  type ReadySourceReport,
+} from './ready-source-reports.js';
+export {
+  draftSourceReport,
+  sourceReportTargets,
+  type SourceReportHost,
+  type SourceReportTargets,
+} from './report-revision.js';
+export {
   draftMeasure,
   MeasureDraftSchema,
   measureSurfaceId,

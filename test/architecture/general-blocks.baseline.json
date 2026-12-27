@@ -58,9 +58,9 @@
     },
     "apps/web/src/surface-composition.ts": {
       "${cell(header.title)}": 1,
+      "${h(page.title)}": 1,
       "${h(taskLabel(session.action, renderData))}": 1,
-      "${h(title)}": 5,
-      "What the pick list is made of": 1
+      "${h(title)}": 1
     },
     "apps/web/src/surface-runtime.ts": {
       "${escapeHtml(STOCK_NUMBER_TITLE)}": 1,
@@ -74,7 +74,6 @@
       "${planning ? 'Plan for made parts' : 'Order from this list'}": 1,
       "${title}": 1,
       "' +": 1,
-      "'Cash flow statement'": 2,
       "'Choose the account'": 1,
       "'Drafts made'": 1,
       "'Journals that repeat'": 1,
@@ -88,7 +87,6 @@
       "Account setup needed": 1,
       "Approvals": 1,
       "Bill remains a draft": 1,
-      "Cash flow statement": 1,
       "Clock in": 1,
       "Confirm ${escapeHtml(label)}": 1,
       "Confirm ${escapeHtml(operation.label)}": 1,
@@ -124,7 +122,8 @@
     }
   },
   "general": {
-    "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts"
+    "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
+    "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source"
   },
   "handMadePages": {
     "BOOKS": {
@@ -152,8 +151,8 @@
       "replacedBy": "SMART-LIST-1"
     },
     "PICK_LIST_PARAMETER": {
-      "page": "Pick list",
-      "replacedBy": "BOOKS-REPORT-1"
+      "page": "What the pick list is made of",
+      "replacedBy": "after BOOKS-REPORT-1"
     },
     "LOT_EXPIRY_PARAMETER": {
       "page": "Expiry dates of lots",
@@ -211,10 +210,6 @@
       "page": "Change what a record is linked to",
       "replacedBy": "after BUTTON-ACTS-1"
     },
-    "PICK_CHOICE": {
-      "page": "What the pick list is made of",
-      "replacedBy": "BOOKS-REPORT-1"
-    },
     "'account'": {
       "page": "Statement of one customer or supplier",
       "replacedBy": "BOOKS-REPORT-1, later slice"
@@ -271,7 +266,6 @@
     "'board'",
     "'bounds'",
     "'button'",
-    "'by'",
     "'calculatedDisplay'",
     "'calendar'",
     "'cards'",
@@ -334,7 +328,6 @@
     "'pageSize'",
     "'panX'",
     "'panY'",
-    "'place'",
     "'popup'",
     "'predecessor'",
     "'prices'",
@@ -375,7 +368,6 @@
     "'timeClock'",
     "'timeline'",
     "'type'",
-    "'undated'",
     "'validation'",
     "'version'",
     "'view'",
@@ -391,7 +383,6 @@
     "apps/web/src/app-server.ts#*",
     "apps/web/src/board.ts#*",
     "apps/web/src/calendar.ts#*",
-    "apps/web/src/daily-stock.ts#*",
     "apps/web/src/grouped-report.ts#*",
     "apps/web/src/link-change.ts#*",
     "apps/web/src/list-declaration.ts#*",

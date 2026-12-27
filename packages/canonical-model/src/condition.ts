@@ -300,6 +300,8 @@ const REQUEST: CanonicalValidationScalars = {
     .max(40)
     .regex(/^(?:0|-?[1-9]\d*)$/u),
 };
+/** The same shapes, for a design kept apart from `schemas.ts`. */
+export const PLAIN_CONDITION_SCALARS = REQUEST;
 let requested: z.ZodType<BoundCondition> | undefined;
 /** The condition a request carries, or null when it is no such thing. */
 export function parseBoundCondition(value: unknown): BoundCondition | null {

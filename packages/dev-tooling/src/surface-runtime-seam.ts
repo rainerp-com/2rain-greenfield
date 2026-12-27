@@ -689,6 +689,14 @@ function scanForBypass(
     // STARTER-2's panel of the starter app, imported only by
     // customize-screen.ts; the same.
     'apps/web/src/customize-starter.ts',
+    // BOOKS-REPORT-1's report form and its conditions, imported only by
+    // customize-screen.ts; the same.
+    'apps/web/src/customize-source-report.ts',
+    'apps/web/src/customize-source-condition.ts',
+    // BOOKS-REPORT-1: the tables of a report over a source, for the one report
+    // page of SurfaceRuntime (and its address, by grouped-report.ts); no
+    // surface authority of its own.
+    'apps/web/src/source-report.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;

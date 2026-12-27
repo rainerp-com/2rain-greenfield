@@ -6,7 +6,6 @@ import { draftProofsRead } from './tax-proofs.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import { buyingOrders } from './buying-orders.js';
 import { openingBills } from './opening-bills.js';
-import { cashFlowRead } from './cash-flow-read.js';
 import { ledgerFileRead, type LedgerFiles } from './ledger-file-read.js';
 import { paymentRun } from './payment-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
@@ -413,7 +412,6 @@ export interface ComposedApplicationRuntime {
   /** INTERCO-BILL-1: an invoice to one of your own companies and its bill. */
   readonly ownCompanyBills: OwnCompanyBills;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
-  readonly cashFlow: ReturnType<typeof cashFlowRead>;
   /** LEDGER-FILE-1: the ledger pages as files. Reads only. */
   readonly ledgerFiles: LedgerFiles;
   readonly whoHas: ReturnType<typeof whoHasRead>;
@@ -838,7 +836,6 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
-      cashFlow: cashFlowRead(runtimePool, queryGateway),
       workPlanDates: workPlanDates(
         runtimePool,
         queryGateway,

@@ -130,6 +130,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('saveListView','$.**.off'),
       ('saveListView','$.**.totals'),
       ('saveListView','$.**.written'),
-      ('arrangeLayout','$.**.written')
+      ('arrangeLayout','$.**.written'),
+      -- BOOKS-REPORT-1: a report on what an engine lists.
+      ('addReportRevision','$.**.sourceId')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;

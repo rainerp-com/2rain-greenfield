@@ -1,4 +1,9 @@
 import {
+  READY_SOURCE_REPORTS,
+  type SourceReportHost,
+  type SourceReportTargets,
+} from '@north-star/customization';
+import {
   draftBillRules,
   draftStageBill,
   type BillRuleButton,
@@ -250,6 +255,15 @@ import {
   reportSubmission,
   same,
 } from './customize-report.js';
+import {
+  sourceReportEditor,
+  sourceReportLinks,
+  asNewReport,
+  COPY_REPORT,
+  goneSourceReportForm,
+  sourceReportSubmission,
+} from './customize-source-report.js';
+import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
 import type {
   CustomizationTargets as ServiceTargets,
   ReportTarget,
@@ -489,6 +503,7 @@ interface CustomizationTargets {
     ServiceTargets['lineAccountTargets']
   >;
   readonly maps?: readonly MapTarget[];
+  readonly sourceReports?: SourceReportTargets;
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
@@ -997,15 +1012,23 @@ export async function renderCustomizeScreen(
       }
       const report = url.searchParams.get('report');
       if (report) {
-        const target = (await loadTargets()).reports?.find(
-          (r) => r.source.listSurfaceId === report,
+        const { reports, sourceReports } = await loadTargets();
+        const target = reports?.find((r) => r.source.listSurfaceId === report);
+        const host = sourceReports?.hosts.find(
+          (one) => one.source.listSurfaceId === report,
         );
-        return target
-          ? page(
-              'Report',
-              reportEditor(target, url.searchParams.get('editReport')) +
-                backLink(),
-            )
+        // BOOKS-REPORT-1: over what an engine lists, or over these records.
+        const own =
+          sourceReports && host
+            ? sourceReportPage(sourceReports, host, url.searchParams)
+            : null;
+        const over =
+          own?.form ??
+          (target
+            ? reportEditor(target, url.searchParams.get('editReport'))
+            : own && pageHeading('Add report'));
+        return over
+          ? page('Report', over + (own?.links ?? '') + backLink())
           : failure('Report source unavailable.');
       }
       const calendar =
@@ -2922,10 +2945,15 @@ export async function renderCustomizeScreen(
             submission.kind === 'addMapViewRevision'
               ? mapSubmission((await loadTargets()).maps ?? [], submission)
               : submission.kind === 'addReportRevision'
-                ? reportSubmission(
-                    (await loadTargets()).reports ?? [],
-                    submission,
-                  )
+                ? submission.reads
+                  ? sourceReportSubmission(
+                      (await loadTargets()).sourceReports,
+                      asNewReport(submission),
+                    )
+                  : reportSubmission(
+                      (await loadTargets()).reports ?? [],
+                      asNewReport(submission),
+                    )
                 : submission.kind === 'addRecordTemplateBindingRevision'
                   ? bindingFromForm(
                       (await loadTargets()).templateBindings ?? [],
@@ -3467,8 +3495,15 @@ function overviewGroups(
 }
 
 function reportPicker(targets: CustomizationTargets): string {
-  return targets.reports?.length
-    ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${targets.reports.map((t) => `<option value="${escapeHtml(t.source.listSurfaceId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
+  // A list whose records no report reads may still stand beside one that reads
+  // what an engine lists.
+  const lists = new Map(
+    [...(targets.sourceReports?.hosts ?? []), ...(targets.reports ?? [])].map(
+      (t) => [t.source.listSurfaceId as string, t.label],
+    ),
+  );
+  return lists.size
+    ? `<form method="get"><fieldset class="panel"><legend>Reports</legend><input type="hidden" name="customize" value=""><label>Record type <select name="report">${[...lists].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select></label> <button class="primary-action">Add report</button></fieldset></form>`
     : '';
 }
 
@@ -3505,6 +3540,8 @@ const EDITOR_DETAILS: ReadonlySet<string> = new Set([
   'editMap',
   'editReport',
   'editTimeline',
+  'reads',
+  'start',
   'revision',
 ]);
 
@@ -3641,7 +3678,7 @@ export const withPickChoice = (
         ...response,
         html: response.html.replace(
           '</main>',
-          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What the pick list is made of</a></p></main>`,
+          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What is to be taken from stock</a></p></main>`,
         ),
       };
 
@@ -7276,6 +7313,54 @@ const hidden = (name: string, value: string) =>
 const option = (value: string, label: string, selected: boolean) =>
   `<option value="${escapeHtml(value)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
 
+/** BOOKS-REPORT-1: the form of a report over what an engine lists, when the
+ * address asks for one, and otherwise the ways to it from this list. */
+function sourceReportPage(
+  { sources }: SourceReportTargets,
+  host: SourceReportHost,
+  asked: URLSearchParams,
+): { readonly form: string | null; readonly links: string } {
+  const reportId = asked.get('editReport');
+  const previous = host.reports.find(
+    (r) => r.revision.reportId === reportId && r.lifecycle === 'active',
+  );
+  const body = previous?.revision.body;
+  const engine = body?.version === SOURCE_REPORT_VERSION ? body.engine : null;
+  const reads = engine?.sourceId ?? asked.get('reads');
+  if (!reads)
+    return {
+      form: null,
+      links: reportId
+        ? ''
+        : sourceReportLinks(host, sources, READY_SOURCE_REPORTS),
+    };
+  const source = sources.of(reads);
+  if (!source && previous)
+    return {
+      form: `${pageHeading('Edit report')}${goneSourceReportForm(host, previous)}`,
+      links: '',
+    };
+  if (!source) throw new Error('What this report reads is not offered here.');
+  const start = READY_SOURCE_REPORTS.find(
+    (one) =>
+      !previous &&
+      one.id === asked.get('start') &&
+      one.choices.sourceId === reads,
+  );
+  const editor = sourceReportEditor(host, source, {
+    label: previous?.label ?? start?.label ?? '',
+    choices: engine ?? start?.choices,
+    ...(previous && {
+      reportId: previous.revision.reportId,
+      revisionId: previous.revision.revisionId,
+    }),
+  });
+  return {
+    form: `${pageHeading(previous ? 'Edit report' : 'Add report')}${editor}`,
+    links: '',
+  };
+}
+
 function reportEditor(target: ReportTarget, reportId: string | null) {
   const previous = target.reports.find(
     (r) => r.revision.reportId === reportId && r.lifecycle === 'active',
@@ -7339,7 +7424,7 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${voidPapersChoice(target, body)}${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${voidPapersChoice(target, body)}${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? COPY_REPORT + '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
 }
 
 /** REPORT-OPENS-1: money of papers leaves void ones out, unless ticked. */

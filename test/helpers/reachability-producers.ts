@@ -129,6 +129,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-happened.test.ts',
     'test/unit/csv-sheet.test.ts',
     'test/unit/engine-one-list-away.test.ts',
+    'test/unit/source-report-rights.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -214,6 +215,7 @@ export const reachabilityProducers = [
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/engine-buttons-stored.test.ts',
     'test/unit/engine-written.test.ts',
+    'test/unit/source-report-walks.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-10.test.ts',
@@ -299,6 +301,7 @@ export const reachabilityProducers = [
     'test/unit/xlsx-writer.test.ts',
     'test/unit/engine-sources.test.ts',
     'test/unit/source-lists.test.ts',
+    'test/unit/source-report.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-2.test.ts',
@@ -468,6 +471,7 @@ export const reachabilityProducers = [
     'test/unit/work-plan-read.test.ts',
     'test/unit/role-shared.test.ts',
     'test/unit/closed-parts-kept.test.ts',
+    'test/unit/source-report-form.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -552,6 +556,7 @@ export const reachabilityProducers = [
     'test/unit/work-plan.test.ts',
     'test/unit/role-sends.test.ts',
     'test/unit/declare-own-company-bills-customize.test.ts',
+    'test/unit/source-report-lists.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -636,6 +641,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/companies-together-sums.test.ts',
     'test/unit/own-company-bills.test.ts',
+    'test/unit/source-report-replay.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

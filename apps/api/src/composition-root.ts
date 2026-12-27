@@ -409,7 +409,6 @@ export async function startComposedApplication(
           paymentRun: runtime.paymentRun,
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
-          cashFlow: runtime.cashFlow,
         }),
         whoHas: runtime.whoHas,
         kindShort: runtime.kindShort,

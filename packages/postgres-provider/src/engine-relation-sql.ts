@@ -57,7 +57,7 @@ export interface RelationSql {
 
 /** The relation as one SELECT; its values are bound where `bind` puts them. */
 export function engineRelationSql(
-  relation: Exclude<EngineRelation, { readonly kind: 'tooMany' }>,
+  relation: Exclude<EngineRelation, { readonly kind: 'tooMany' | 'refused' }>,
   columns: readonly EngineColumnDeclaration[],
   bind: (value: unknown) => string,
   /** Columns that are read for the rows of a page alone. */
