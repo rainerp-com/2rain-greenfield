@@ -10168,50 +10168,19 @@ function renderLotExpiry(page: LotExpiryShown): string {
   if (read === 'withheld')
     return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<p class="panel" data-lot-expiry-withheld>You may not see the stock movements of this company, so its lots are not shown to you.</p>`;
   const { rule } = read;
-  const days = String(read.days);
   const dayOf = (lot: { expires: string | null; expired: boolean }) =>
     lot.expires
       ? `${h(lot.expires)}${lot.expired ? ' <strong data-lot-expired>Expired</strong>' : ''}`
       : 'No date';
   const { item } = read;
   if (!item) {
-    // By place: whoever goes through a shelf reads one list.
-    const places = Map.groupBy(read.lots, (lot) => lot.place);
-    const valued = read.lots.some((lot) => lot.value !== undefined);
-    const sections = [...places]
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(
-        ([place, lots]) =>
-          `<section class="panel print-section" data-lots-expiring="${h(place)}"><h2>${h(place)}</h2>${stockTable(
-            [
-              'Expires',
-              'Item',
-              'Lot',
-              'On hand',
-              ...(valued ? ['Value at average cost'] : []),
-            ],
-            lots
-              .map(
-                (lot) =>
-                  `<tr data-lot="${h(lot.lot)}"><td>${dayOf(lot)}</td><td><a href="${h(lotExpiryHref(company, lot.itemId))}">${h(lot.item)}</a></td><td>${h(lot.lot)}</td>${stockFigure(h(lot.quantity))}${valued ? stockFigure(h(lot.value ?? 'Not known')) : ''}</tr>`,
-              )
-              .join(''),
-          )}</section>`,
-      )
-      .join('');
-    const undated = read.undated
-      ? `<p data-lots-undated>${read.undated === 1 ? '1 lot' : `${String(read.undated)} lots`} on hand of these items ${read.undated === 1 ? 'has' : 'have'} no day and ${read.undated === 1 ? 'is' : 'are'} not listed.</p>`
-      : '';
     const choice = page.owner
-      ? `<form class="panel" method="post" data-lot-rule>${stockHidden({ act: 'rule' })}<h2>In this company</h2><fieldset><legend>An expired lot</legend><label><input type="radio" name="expired" value="ask"${rule.refuse ? '' : ' checked'}> goes out only after a yes with a reason</label> <label><input type="radio" name="expired" value="refuse"${rule.refuse ? ' checked' : ''}> does not go out at all</label></fieldset><label>This list looks ahead <input name="soonDays" value="${String(rule.days)}" inputmode="numeric" size="4" required> days</label> <button type="submit">Save for this company</button></form>`
+      ? `<form class="panel" method="post" data-lot-rule>${stockHidden({ act: 'rule' })}<h2>In this company</h2><fieldset><legend>An expired lot</legend><label><input type="radio" name="expired" value="ask"${rule.refuse ? '' : ' checked'}> goes out only after a yes with a reason</label> <label><input type="radio" name="expired" value="refuse"${rule.refuse ? ' checked' : ''}> does not go out at all</label></fieldset><button type="submit">Save for this company</button></form>`
       : '';
     const file = read.mayDate
       ? `<details class="panel" data-lot-days-file${page.pasted ? ' open' : ''}><summary>Enter days from a spreadsheet</summary><form method="post">${stockHidden({ act: 'file' })}<label>One row for each lot on hand: item, lot, day <textarea name="rows" rows="6" placeholder="${h('Sealant; L-17; 2027-01-31')}" required>${h(page.pasted)}</textarea></label><p>The item by its name or code, the day as 2027-01-31. A lot that has another day is not changed here. All rows are kept, or none.</p><button type="submit">Save these days</button></form></details>`
       : '';
-    return `${heading}${stockAlert(problem)}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<form class="panel" method="get">${stockHidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${days}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
-      sections ||
-      `<p class="panel" data-lots-none>Nothing on hand expires within ${days} days, and nothing on hand is expired.</p>`
-    }<div class="panel">${read.valueUnread ? '<p data-lots-value-unread>What these lots are worth could not be worked out just now, so it is not shown.</p>' : ''}${undated}<p>Only lots that have a date are listed. A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”.</p></div>${file}${choice}`;
+    return `${heading}${stockAlert(problem)}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<div class="panel"><p>A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”. Which lots run out soon is a report: Customize, Reports, “Lots that run out soon”.</p></div>${file}${choice}`;
   }
   const switchForm = page.owner
     ? `<form method="post">${stockHidden({ act: item.on ? 'off' : 'on' })}<button type="submit" class="secondary-action">${item.on ? 'Turn off for this item' : 'Turn on for this item'}</button></form>`

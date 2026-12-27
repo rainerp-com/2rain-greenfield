@@ -181,14 +181,11 @@ function lowerOne(
   const entity = storage.entities.find(
     (e) => e.entityId === body.source.entityId,
   );
-  if (
-    !entity ||
-    !!entity.legalEntity !== (body.source.scope === 'company') ||
-    entity.factStorage
-  )
-    throw new Error('REPORT_SCOPE_UNAVAILABLE: ' + body.source.entityId);
-  // BOOKS-REPORT-1: the engine reads its own rows, so no index is asked for.
-  if (body.version === SOURCE_REPORT_VERSION)
+  // BOOKS-REPORT-1: the engine reads its own rows, so no index is asked for,
+  // and a list of shared records that is asked for one company can stand beside.
+  if (body.version === SOURCE_REPORT_VERSION) {
+    if (!entity)
+      throw new Error('REPORT_SCOPE_UNAVAILABLE: ' + body.source.entityId);
     return {
       queryId: reportQueryId(revision.reportId),
       tier: 'q1' as const,
@@ -202,6 +199,13 @@ function lowerOne(
       accessPath: { table: entity.physicalTableName, index: '', keys: [] },
       engine: registeredEngine(sources, body.engine),
     } satisfies RegisteredReport;
+  }
+  if (
+    !entity ||
+    !!entity.legalEntity !== (body.source.scope === 'company') ||
+    entity.factStorage
+  )
+    throw new Error('REPORT_SCOPE_UNAVAILABLE: ' + body.source.entityId);
   const v2 = body.version !== 'grouped-report/v1';
   const offerV2 = v2
     ? reportOfferV2(def, body.source.listSurfaceId, body.links)

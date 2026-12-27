@@ -21,6 +21,7 @@ import {
   type ReportOfferV2,
 } from '../../canonical-model/src/declared-report-v2.js';
 import {
+  boundSourceReport,
   SOURCE_REPORT_VERSION,
   SourceReportChoicesSchema,
   type SourceReportChoices,
@@ -207,11 +208,16 @@ export function draftSourceReport(
   )?.revision;
   if (!host || (reportId && !previous) || (!previous && status === 'retired'))
     throw new Error('This report revision is unavailable.');
+  const source = choices && sources.of(choices.sourceId);
   const body =
     status === 'retired'
       ? previous!.body
       : choices
-        ? resolveSourceReport(sources, host.source, choices)
+        ? resolveSourceReport(
+            sources,
+            host.source,
+            source ? boundSourceReport(source, choices) : choices,
+          )
         : previous?.body;
   if (!body || typeof body === 'string')
     throw new Error(body || 'Choose what the report shows.');

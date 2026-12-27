@@ -7,6 +7,7 @@ import type { RegisteredReport } from '../../../packages/canonical-model/src/dec
 import type {
   SourceBalance,
   SourceCell,
+  SourceRecord,
   SourceReportPart,
   SourceReportRow,
 } from '../../../packages/canonical-model/src/source-report-read.js';
@@ -35,12 +36,23 @@ export function sourceReportParameters(
     ...(hasPeriod(engine.source, engine.choices) ? ['from', 'through'] : []),
     ...(daysAskedBy(engine.choices) === null ? [] : ['days']),
   ];
-  return Object.fromEntries(
-    names.flatMap((name) => {
+  const { rows } = engine.choices;
+  const many = [
+    ...((rows.kind === 'by' && rows.ask) || []).map(
+      (_, i) => `only${String(i)}`,
+    ),
+    ...(engine.source.asks?.length ? ['also'] : []),
+  ];
+  return Object.fromEntries([
+    ...names.flatMap((name) => {
       const value = url.searchParams.get(name)?.trim();
       return value ? [[name, value]] : [];
     }),
-  );
+    ...many.flatMap((name) => {
+      const all = url.searchParams.getAll(name);
+      return all.length ? [[name, all]] : [];
+    }),
+  ]);
 }
 
 /** "1,025.00", "7": the digits as they were read, in groups of three. */
@@ -85,13 +97,19 @@ const periodWords = (page: SourceReportPage, at: number) => {
       : `${period.from} to ${period.through}`;
 };
 
+type RecordHref = (record: SourceRecord) => string | null;
 function partHtml(
   engine: SourceReport,
   page: SourceReportPage,
   part: SourceReportPart,
   name: string,
+  hrefOf: RecordHref,
 ): string {
   const { choices, source } = engine;
+  const nameHtml = (said: string, record: SourceRecord | null | undefined) => {
+    const href = record && hrefOf(record);
+    return href ? `<a href="${h(href)}">${h(said)}</a>` : h(said);
+  };
   const { rows, figures, balance } = choices;
   const lines = rows.kind === 'lines';
   const columns = lines
@@ -117,12 +135,13 @@ function partHtml(
           columns[i] ?? '',
           strong(
             row,
-            h(
+            nameHtml(
               row.kind === 'total'
                 ? i
                   ? ''
-                  : choices.total
+                  : (choices.total ?? '')
                 : (key ?? 'Not given'),
+              row.opens?.[i],
             ),
           ),
         ),
@@ -248,13 +267,15 @@ export function sourceReportHtml(
   company: string,
   answer: Exclude<ReportResult, { kind: 'csv' }>,
   canExport: boolean,
+  /** Where a record a name stands for has its page, if it has one. */
+  hrefOf: RecordHref = () => null,
 ): string {
   const engine = sourceReportOf(report);
   if (!engine) return '';
   const page = answer.kind === 'source' ? answer : null;
   const kept = new URLSearchParams(url.search);
   for (const name of ['export', 'result', 'after']) kept.delete(name);
-  const asks = ['from', 'through', 'days'];
+  const asks = ['from', 'through', 'days', 'also', 'only0', 'only1', 'only2'];
   const hidden = [...kept]
     .filter(([name]) => !asks.includes(name))
     .map(
@@ -289,11 +310,35 @@ export function sourceReportHtml(
           ),
         ]),
   ];
+  const { rows } = engine.choices;
+  const asked = ((rows.kind === 'by' && rows.ask) || []).map((columnId, i) => {
+    const name = `only${String(i)}`;
+    const chosen = kept.getAll(name);
+    const answers =
+      page?.parts
+        .flatMap((part) => part.asks ?? [])
+        .find((one) => one.columnId === columnId)?.answers ?? [];
+    const label =
+      (rows.kind === 'by' &&
+        rows.columns.find((c) => c.columnId === columnId)?.label) ||
+      sourceColumnLabel(engine.source, columnId);
+    return `<details${chosen.length ? ' open' : ''}><summary>${h(`Only some: ${label}`)}</summary>${answers
+      .map(
+        (one) =>
+          `<label><input type="checkbox" name="${name}" value="${h(one.value)}"${chosen.includes(one.value) ? ' checked' : ''}> ${h(one.label)}</label>`,
+      )
+      .join(' ')}</details>`;
+  });
+  const also = (engine.source.asks ?? []).map(
+    ({ askId, label }) =>
+      `<label><input type="checkbox" name="also" value="${h(askId)}"${kept.getAll('also').includes(askId) ? ' checked' : ''}> ${h(label)}</label>`,
+  );
+  inputs.push(...also, ...asked);
   const form = inputs.length
     ? `<form method="get" action="/">${hidden}${inputs.join(' ')} <button>Show</button></form>`
     : '';
   if (!page)
-    return `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(REFUSED[answer.kind] ?? 'View not available')}</p>`;
+    return `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(answer.kind === 'refused' ? answer.why : (REFUSED[answer.kind] ?? 'View not available'))}</p>`;
   const csv = new URLSearchParams(kept);
   csv.set('export', 'csv');
   csv.set('result', page.resultDigest);
@@ -306,7 +351,7 @@ export function sourceReportHtml(
     empty
       ? '<p>There is nothing to list for this.</p>'
       : page.parts
-          .map((part) => partHtml(engine, page, part, report.label))
+          .map((part) => partHtml(engine, page, part, report.label, hrefOf))
           .join('')
   }</div>${
     canExport ? `<a download href="/?${h(csv.toString())}">Export CSV</a>` : ''

@@ -9,6 +9,7 @@ import {
   hasPeriod,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
+import { daysOf } from '../../canonical-model/src/source-test.js';
 import { sourceColumn } from '../../canonical-model/src/source-report-read.js';
 import type {
   SourcePeriod,
@@ -47,16 +48,15 @@ export function sourceReportOf(report: RegisteredReport): SourceReport | null {
 }
 
 /** The days a report asks for beside its own choice, or null. */
-export const daysAskedBy = (choices: SourceReportChoices): number | null => {
-  for (const one of choices.keep)
-    if (one.kind === 'withinDays') return one.days;
-  return null;
-};
+export const daysAskedBy = (choices: SourceReportChoices): number | null =>
+  daysOf(choices.keep);
 const isDay = (text: string) =>
   /^\d{4}-\d{2}-\d{2}$/u.test(text) &&
   Number.isFinite(Date.parse(text)) &&
   new Date(text).toISOString().slice(0, 10) === text;
 
+/** Answers one reader may choose at a time. */
+const MOST_CHOSEN = 60;
 /** What the reader asked, checked; null when it is no days or no number. */
 export function sourceReportAsk(
   { choices, source }: SourceReport,
@@ -65,14 +65,41 @@ export function sourceReportAsk(
   readonly from?: string;
   readonly through?: string;
   readonly days: number | null;
+  /** The answers chosen, by column. */
+  readonly only: ReadonlyMap<string, readonly string[]>;
+  /** What the engine is asked for beside the time. */
+  readonly also: ReadonlySet<string>;
 } | null {
   const own = daysAskedBy(choices);
+  const ask = choices.rows.kind === 'by' ? (choices.rows.ask ?? []) : [];
+  const many = (name: string): readonly string[] | null => {
+    const value = parameters[name];
+    const all = value === undefined ? [] : [value].flat();
+    return all.length <= MOST_CHOSEN &&
+      all.every((one) => typeof one === 'string' && one.length <= 600)
+      ? (all as string[])
+      : null;
+  };
+  const only = new Map<string, readonly string[]>();
+  for (const [i, columnId] of ask.entries()) {
+    const chosen = many(`only${String(i)}`);
+    if (!chosen) return null;
+    if (chosen.length) only.set(columnId, chosen);
+  }
+  const also = many('also');
+  if (!also?.every((id) => source.asks?.some(({ askId }) => askId === id)))
+    return null;
   const allowed = new Set([
     ...(hasPeriod(source, choices) ? ['from', 'through'] : []),
     ...(own === null ? [] : ['days']),
   ]);
+  const listed = new Set([
+    ...ask.map((_, i) => `only${String(i)}`),
+    ...(source.asks?.length ? ['also'] : []),
+  ]);
   for (const [name, value] of Object.entries(parameters))
-    if (!allowed.has(name) || typeof value !== 'string') return null;
+    if (!listed.has(name) && (!allowed.has(name) || typeof value !== 'string'))
+      return null;
   const { from, through, days } = parameters as Record<
     string,
     string | undefined
@@ -87,6 +114,8 @@ export function sourceReportAsk(
     ...(from !== undefined && { from }),
     ...(through !== undefined && { through }),
     days: days === undefined ? own : Number(days),
+    only,
+    also: new Set(also),
   };
 }
 

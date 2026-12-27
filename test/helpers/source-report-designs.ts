@@ -10,10 +10,18 @@ import {
   sourceReportSubmission,
 } from '../../apps/web/src/customize-source-report.js';
 import {
+  customPermissionBindings,
   READY_SOURCE_REPORTS,
   sourceReportTargets,
 } from '../../packages/customization/src/index.js';
-import { baseAuthored, type Json } from './monthly-books-designs.js';
+import {
+  baseAuthored,
+  booksAuthored,
+  type Json,
+} from './monthly-books-designs.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { withoutTags } from './visible-text.js';
 
 const plain = (text: string) =>
   text
@@ -77,19 +85,48 @@ const JOURNALS = 'northstar.app:surface.bookkeeping_draft_list';
 /** The ready-made cash flow statement, beside the journal drafts. */
 export const cashFlowReport = (): Json =>
   sourceReportPatch(baseAuthored(), JOURNALS, { ready: 'cash_flow' });
-/** The address of a report over the books, for one company and some days. */
-export const booksReportUrl = (
+/** The address of a report beside `list`, for one company and what is asked. */
+export const sourceReportUrl = (
   baseUrl: string,
   report: Json,
+  list: string,
   company: string,
-  days: Readonly<Record<string, string>> = {},
+  asked: Readonly<Record<string, string>> = {},
 ): string =>
   `${baseUrl}/?${new URLSearchParams({
     surface: String(report.reportId).replace(
       ':report.custom_',
       ':surface.custom_report_',
     ),
-    'northstar.app:parameter.bookkeeping_draft_list_legal_entity_scope':
-      company,
-    ...days,
+    [`${list.replace(':surface.', ':parameter.')}_legal_entity_scope`]: company,
+    ...asked,
   }).toString()}`;
+export const booksReportUrl = (
+  baseUrl: string,
+  report: Json,
+  company: string,
+  asked: Readonly<Record<string, string>> = {},
+): string => sourceReportUrl(baseUrl, report, JOURNALS, company, asked);
+
+export const STOCK_LIST = 'northstar.app:surface.item_stock_list';
+/** The ready-made "Lots that run out soon", beside the list of stock. */
+export const lotsReport = (): Json =>
+  sourceReportPatch(baseAuthored(), STOCK_LIST, { ready: 'lots_running_out' });
+/** The rows of a report's tables as a person reads them, headings left out. */
+export const reportRows = (html: string): string[][] =>
+  [...html.matchAll(/<tr[^>]*data-report-line[^>]*>([\s\S]*?)<\/tr>/gu)].map(
+    ([, row]) =>
+      [...row!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map(([, cell]) =>
+        withoutTags(cell!).trim(),
+      ),
+  );
+
+/** The shipped application with these reports, as one installed release. */
+export function servedWith(...reports: readonly Json[]) {
+  const authored = booksAuthored(reports);
+  return nextPlatformRelease(
+    readCompiledRelease('apps/web/release/app.compiled') as Json,
+    authored,
+    customPermissionBindings(authored),
+  );
+}

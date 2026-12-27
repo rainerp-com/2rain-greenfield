@@ -32,11 +32,12 @@ const id = (name: string) => (name.includes(':') ? name : `${NS}${name}`);
 /** Choices written with short names of columns. */
 const chosen = (value: unknown, key = ''): unknown =>
   typeof value === 'string'
-    ? ['columnId', 'restBy', 'day', 'by'].includes(key)
+    ? ['columnId', 'restBy', 'day', 'by', 'of', 'currencyField'].includes(key)
       ? id(value)
       : value
     : Array.isArray(value)
-      ? value.map((one) => chosen(one, key))
+      ? // A sum line names other lines, not columns.
+        value.map((one) => (key === 'of' ? (one as unknown) : chosen(one, key)))
       : value && typeof value === 'object'
         ? Object.fromEntries(
             Object.entries(value).map(([k, v]) => [k, chosen(v, k)]),
@@ -149,7 +150,10 @@ const level = (code: string, kind: string, net: string, currency = 'CAD') => ({
 
 const cash = choices({
   sourceId: books.sourceId,
-  keep: [{ kind: 'oneOf', columnId: 'kind', values: ['cash'] }],
+  keep: {
+    match: 'all',
+    tests: [{ of: 'kind', is: 'oneOf', values: ['cash'] }],
+  },
   rows: {
     kind: 'lines',
     against: true,
@@ -158,27 +162,37 @@ const cash = choices({
         kind: 'sorted',
         lineId: 'customers',
         label: 'Customers',
-        when: [{ kind: 'oneOf', columnId: 'kind', values: ['receivable'] }],
+        when: {
+          match: 'all',
+          tests: [{ of: 'kind', is: 'oneOf', values: ['receivable'] }],
+        },
       },
       {
         kind: 'sorted',
         lineId: 'suppliers',
         label: 'Suppliers',
-        when: [{ kind: 'oneOf', columnId: 'kind', values: ['payable'] }],
+        when: {
+          match: 'all',
+          tests: [{ of: 'kind', is: 'oneOf', values: ['payable'] }],
+        },
       },
       {
         kind: 'sorted',
         lineId: 'costs',
         label: 'Costs',
-        when: [
-          { kind: 'oneOf', columnId: 'kind', values: ['expense', 'fees'] },
-        ],
+        when: {
+          match: 'all',
+          tests: [{ of: 'kind', is: 'oneOf', values: ['expense', 'fees'] }],
+        },
       },
       {
         kind: 'sorted',
         lineId: 'loans',
         label: 'Loans',
-        when: [{ kind: 'oneOf', columnId: 'kind', values: ['loan'] }],
+        when: {
+          match: 'all',
+          tests: [{ of: 'kind', is: 'oneOf', values: ['loan'] }],
+        },
       },
       {
         kind: 'sum',
@@ -520,7 +534,13 @@ void test('the period beside another keeps whole months whole', () => {
 const lots = (days: number): SourceReportChoices =>
   choices({
     sourceId: shelf.sourceId,
-    keep: [{ kind: 'withinDays', columnId: 'until', days }],
+    keep: {
+      match: 'any',
+      tests: [
+        { of: 'until', is: 'beforeToday' },
+        { of: 'until', is: 'nextDays', days },
+      ],
+    },
     rows: {
       kind: 'by',
       columns: [
@@ -614,18 +634,25 @@ void test('choices that do not hold together are refused in words', () => {
       said,
     );
   refused({ sourceId: 'invented.trade:source.gone' }, /not offered/u);
-  refused({ keep: [] }, /Say first which rows count/u);
+  refused({ keep: undefined }, /Say first which rows count/u);
   refused(
-    { keep: [{ kind: 'oneOf', columnId: 'net', values: ['1'] }] },
+    {
+      keep: {
+        match: 'all',
+        tests: [{ of: 'net', is: 'oneOf', values: ['1'] }],
+      },
+    },
     /is a figure/u,
   );
   refused(
-    { keep: [{ kind: 'filled', columnId: 'entry' }] },
+    { keep: { match: 'all', tests: [{ of: 'entry', is: 'filled' }] } },
     /is not known of where it stood/u,
   );
   refused(
-    { keep: [{ kind: 'withinDays', columnId: 'kind', days: 7 }] },
-    /is no day/u,
+    {
+      keep: { match: 'all', tests: [{ of: 'kind', is: 'nextDays', days: 7 }] },
+    },
+    /is a word, not a day/u,
   );
   refused(
     {
@@ -635,6 +662,15 @@ void test('choices that do not hold together are refused in words', () => {
       },
     },
     /at least one line/u,
+  );
+  refused(
+    {
+      keep: {
+        match: 'any',
+        tests: [{ of: 'net', is: 'moreThan', value: '100' }],
+      },
+    },
+    /Say in which currency “.*” is compared/u,
   );
   refused({ day: 'day' }, /has days of its own/u);
   assert.match(
@@ -654,7 +690,7 @@ void test('stock of now has no start and no end: refused in words, never a false
     sourceReportProblem(
       choices({
         sourceId: movements.sourceId,
-        keep: [],
+
         rows: { kind: 'by', columns: [{ columnId: 'item' }] },
         figures: [{ columnId: 'free', label: 'There', show: 'net' }],
         balance: { opening: 'A', movement: 'B', closing: 'C', by: [] },
@@ -667,13 +703,14 @@ void test('stock of now has no start and no end: refused in words, never a false
 });
 
 void test('income is shown with the other sign, and the sums do not change', () => {
-  const when = (value: string) => [
-    { kind: 'oneOf', columnId: 'kind', values: [value] },
-  ];
+  const when = (value: string) => ({
+    match: 'all',
+    tests: [{ of: 'kind', is: 'oneOf', values: [value] }],
+  });
   const [part] = read(
     choices({
       sourceId: books.sourceId,
-      keep: [],
+
       rows: {
         kind: 'lines',
         against: false,
@@ -733,7 +770,7 @@ void test('income is shown with the other sign, and the sums do not change', () 
 void test('a day of its own gives the rows of now a period, and rows are counted', () => {
   const counted = choices({
     sourceId: shelf.sourceId,
-    keep: [],
+
     day: 'until',
     rows: { kind: 'by', columns: [{ columnId: 'place' }] },
     figures: [{ columnId: ROWS_COLUMN, label: 'Lots', show: 'net' }],

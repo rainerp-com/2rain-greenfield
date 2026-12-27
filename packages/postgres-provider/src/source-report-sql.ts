@@ -12,13 +12,13 @@ import type { EngineSourceDeclaration } from '../../canonical-model/src/engine-s
 import {
   perOf,
   ROWS_COLUMN,
-  type SourceCondition,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
 import {
   dayColumnOf,
   figureColumnsOf,
   MOST_BUNDLES_LISTED,
+  RECORD_MARK,
   sourceColumn,
   type SortedGroup,
   type SortedLevel,
@@ -26,6 +26,10 @@ import {
   type SourcePeriod,
   type SourceSorted,
 } from '../../canonical-model/src/source-report-read.js';
+import {
+  type SourceConditions,
+  type SourceTest,
+} from '../../canonical-model/src/source-test.js';
 import type { EngineRelation } from './engine-source-reads.js';
 
 export type SourceStatement = Extract<EngineRelation, { kind: 'statement' }>;
@@ -65,6 +69,69 @@ const bundleRows = z.array(
   }),
 );
 
+/** Which rows are meant, as one predicate; `sourceRowFits` says the same. */
+function sourceConditionsSql(
+  conditions: SourceConditions | undefined,
+  {
+    raw,
+    bind,
+    today,
+  }: {
+    readonly raw: (columnId: string) => string;
+    readonly bind: (value: unknown) => string;
+    readonly today: string;
+  },
+): string {
+  if (conditions === undefined) return 'true';
+  const now = () => `${bind(today)}::date`;
+  const one = (test: SourceTest): string => {
+    const column = raw(test.of);
+    const text = `nullif(${column}::text,'')`;
+    const day = `${column}::date`;
+    const number = (value: string) => `${bind(value)}::numeric`;
+    switch (test.is) {
+      case 'empty':
+        return `${text} IS NULL`;
+      case 'filled':
+        return `${text} IS NOT NULL`;
+      case 'oneOf':
+        return `${text}=ANY(${bind(test.values)}::text[])`;
+      case 'noneOf':
+        return `(${text} IS NULL OR ${text}<>ALL(${bind(test.values)}::text[]))`;
+      case 'beforeToday':
+        return `${day}<${now()}`;
+      case 'today':
+        return `${day}=${now()}`;
+      case 'afterToday':
+        return `${day}>${now()}`;
+      case 'thisWeek':
+        return `date_trunc('week',${day})=date_trunc('week',${now()})`;
+      case 'thisMonth':
+        return `date_trunc('month',${day})=date_trunc('month',${now()})`;
+      case 'lastDays':
+        return `${day} BETWEEN ${now()}-${bind(test.days)}::int AND ${now()}`;
+      case 'nextDays':
+        return `${day} BETWEEN ${now()} AND ${now()}+${bind(test.days)}::int`;
+      case 'olderThanDays':
+        return `${day}<${now()}-${bind(test.days)}::int`;
+      case 'betweenDays':
+        return `${day} BETWEEN ${bind(test.from)}::date AND ${bind(test.to)}::date`;
+      default: {
+        const compared =
+          test.is === 'between'
+            ? `${column}::numeric BETWEEN ${number(test.low)} AND ${number(test.high)}`
+            : `${column}::numeric${test.is === 'moreThan' ? '>' : '<'}${number(test.value)}`;
+        return test.currencyField === undefined
+          ? compared
+          : `${raw(test.currencyField)}::text=${bind(test.currency)} AND ${compared}`;
+      }
+    }
+  };
+  return `(${conditions.tests
+    .map((test) => `coalesce((${one(test)}),false)`)
+    .join(conditions.match === 'all' ? ' AND ' : ' OR ')})`;
+}
+
 export interface SqlInput {
   readonly source: EngineSourceDeclaration;
   readonly choices: SourceReportChoices;
@@ -96,29 +163,22 @@ function parts({ source, today, relation, kept, day, period }: SqlInput) {
   const text = (id: string): string => {
     const { value } = sourceColumn(source, id);
     if (kept.has(id)) return `${bind(NOT_SHOWN_TO_YOU)}::text`;
+    if (value.kind === 'record') {
+      const of = (ref: { readonly columnId: string }) =>
+        kept.has(ref.columnId)
+          ? `${bind(NOT_SHOWN_TO_YOU)}::text`
+          : `coalesce(${raw(ref.columnId)}::text,'')`;
+      const mark = `${bind(RECORD_MARK)}::text`;
+      return `(${value.title ? of(value.title) : "''"}||${mark}||${value.type ? of(value.type) : `${bind(value.typeIds[0])}::text`}||${mark}||${raw(id)}::text) COLLATE "C"`;
+    }
     return value.kind === 'date'
       ? `to_char(${raw(id)}::date,'YYYY-MM-DD')`
       : `${raw(id)}::text COLLATE "C"`;
   };
-  const holds = (one: SourceCondition): string => {
-    const column = raw(one.columnId);
-    switch (one.kind) {
-      case 'oneOf':
-        return `coalesce(${column}::text=ANY(${bind(one.values)}::text[]),false)`;
-      case 'noneOf':
-        return `(${column} IS NULL OR ${column}::text<>ALL(${bind(one.values)}::text[]))`;
-      case 'empty':
-        return `${column} IS NULL`;
-      case 'filled':
-        return `${column} IS NOT NULL`;
-      case 'withinDays':
-        return `coalesce(${column}::date<=${bind(today)}::date+${bind(one.days)}::int,false)`;
-    }
-  };
-  const all = (conditions: readonly SourceCondition[]) =>
-    conditions.length ? conditions.map(holds).join(' AND ') : 'true';
+  const all = (conditions: SourceConditions | undefined) =>
+    sourceConditionsSql(conditions, { raw, bind, today });
   /** The rows that count: those kept, on a day of the period. */
-  const counts = (conditions: readonly SourceCondition[]) =>
+  const counts = (conditions: SourceConditions | undefined) =>
     day !== undefined && period
       ? `coalesce(${raw(day)}::date BETWEEN ${bind(period.from)}::date AND ${bind(period.through)}::date,false) AND ${all(conditions)}`
       : all(conditions);

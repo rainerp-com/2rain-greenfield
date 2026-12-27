@@ -25,14 +25,23 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import {
+  lotsReport,
+  sourceReportUrl,
+  STOCK_LIST,
+} from '../helpers/source-report-designs.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 import { comesIn, itemsOf, refused } from '../helpers/tracked-documents.js';
+
+const LOTS = lotsReport();
 
 test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
   await withEphemeralPostgres(
     'owner-clicks-shop-stock',
     async ({ connection, pool }) => {
-      const w = await prepareLineStockWorld(connection, pool, 'shop-clicks');
+      const w = await prepareLineStockWorld(connection, pool, 'shop-clicks', {
+        before: [LOTS],
+      });
       const browser = await chromium.launch({
         ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
       });
@@ -102,8 +111,8 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
             .click();
           await press('Turn on for this item');
           for (const [lot, day] of [
-            ['X', '2048-01-31'],
-            ['Y', '2048-03-31'],
+            ['X', '2034-01-31'],
+            ['Y', '2034-03-31'],
           ] as const) {
             const row = page.locator(`tr[data-lot="${lot}"]`);
             await row.locator('input[type="date"]').fill(day);
@@ -128,7 +137,7 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
             );
             assert.match(
               await said(),
-              /5 of X \(expires 2048-01-31\), 2 of Y \(expires 2048-03-31\)/u,
+              /5 of X \(expires 2034-01-31\), 2 of Y \(expires 2034-03-31\)/u,
             );
             await page.getByRole('link', { name: 'Page to print' }).click();
             await page.locator('.print-document').waitFor();
@@ -262,20 +271,26 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
             );
             await day.or(prepare.last()).first().waitFor();
             if (!(await day.isVisible())) await prepare.last().click();
-            await day.fill('2048-06-30');
+            await day.fill('2034-06-30');
             await confirm.click();
             await confirm.waitFor({ state: 'detached', timeout: 60_000 });
             const { rows } = await pool.query<{ day: string }>(
               "SELECT expires_on::text AS day FROM platform.stock_lot_dates WHERE lot='Q'",
             );
-            assert.deepEqual(rows, [{ day: '2048-06-30' }]);
-            await menu('Expiry dates of lots');
-            await page
-              .locator('form[method="get"] input[name="days"]')
-              .fill('9999');
+            assert.deepEqual(rows, [{ day: '2034-06-30' }]);
+            // Which lots end soon is a report; the reader asks for other days.
+            await page.goto(
+              sourceReportUrl(w.app.baseUrl, LOTS, STOCK_LIST, COMPANY),
+            );
+            await page.getByLabel('Within days').fill('3650');
             await press('Show');
-            await page.locator('tr[data-lot="Q"]').waitFor();
-            assert.match(await said(), /2048-06-30 FLOUR.*? Q 3/u);
+            const row = page.locator('tr[data-report-line]', {
+              hasText: '2034-06-30',
+            });
+            assert.match(
+              (await row.innerText()).replace(/\s+/gu, ' '),
+              /2034-06-30 Good FLOUR.*? Q .*?3 EA/u,
+            );
           },
         );
       } finally {

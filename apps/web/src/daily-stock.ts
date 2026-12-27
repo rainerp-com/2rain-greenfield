@@ -107,7 +107,7 @@ export interface DailyStockGateway {
   setRule(
     view: never,
     company: string,
-    rule: { readonly refuse: boolean; readonly days: number },
+    rule: { readonly refuse: boolean },
   ): Promise<string | null>;
   fromFile(
     view: never,
@@ -128,7 +128,7 @@ export interface DailyStockGateway {
   page(
     view: never,
     company: string,
-    asked: { readonly days: number | null; readonly itemId: string | null },
+    asked: { readonly itemId: string | null },
   ): Promise<LotExpiryView | 'withheld'>;
   readonly pick: {
     types(view: never, company: string): Promise<readonly PickTypeView[]>;
@@ -234,12 +234,8 @@ interface LotDayRow {
   readonly expires: string;
 }
 interface LotExpiryView {
-  readonly today: string;
   readonly mayDate: boolean;
-  readonly rule: { readonly refuse: boolean; readonly days: number };
-  readonly days: number;
-  readonly valueUnread?: true;
-  readonly undated: number;
+  readonly rule: { readonly refuse: boolean };
   readonly lots: readonly {
     readonly itemId: string;
     readonly item: string;
@@ -248,8 +244,6 @@ interface LotExpiryView {
     readonly quantity: string;
     readonly expires: string | null;
     readonly expired: boolean;
-    /** Absent for who may not see costs; null when it is not known. */
-    readonly value?: string | null;
   }[];
   readonly item: {
     readonly id: string;
@@ -533,13 +527,11 @@ async function expiryPage(
   let problem: string | null = null;
   if (form && !itemId) {
     if (form.act === 'rule')
-      problem = !/^\d{1,4}$/u.test(form.soonDays ?? '')
-        ? 'Enter a number of days from 1 to 3650. Nothing was changed.'
-        : form.expired !== 'ask' && form.expired !== 'refuse'
+      problem =
+        form.expired !== 'ask' && form.expired !== 'refuse'
           ? 'Choose what happens with an expired lot. Nothing was changed.'
           : await gateway.setRule(view, company, {
               refuse: form.expired === 'refuse',
-              days: Number(form.soonDays),
             });
     else if (form.act === 'file') {
       const read = readLotDays(form.rows ?? '');
@@ -583,9 +575,7 @@ async function expiryPage(
     if (problem === null)
       return { kind: 'go', to: lotExpiryHref(company, itemId) };
   }
-  const typed = url.searchParams.get('days') ?? '';
-  const days = /^\d{1,4}$/u.test(typed) ? Number(typed) : null;
-  const read = await gateway.page(view, company, { days, itemId });
+  const read = await gateway.page(view, company, { itemId });
   return {
     kind: 'expiry',
     title: LOT_EXPIRY_TITLE,

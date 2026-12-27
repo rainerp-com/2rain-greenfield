@@ -18,6 +18,7 @@ import {
 } from '../../packages/canonical-model/src/books-sources.js';
 import { JOURNAL_INQUIRY_BINDING } from '../../packages/canonical-model/src/ledger-report.js';
 import {
+  boundSourceReport,
   sourceReportProblem,
   type SourceReportChoices,
 } from '../../packages/canonical-model/src/source-report.js';
@@ -89,15 +90,22 @@ void test('every ready-made report holds together and survives its form', () => 
 void test('a list with a name that has a comma, a sum and days survives its form', () => {
   const statement: SourceReportChoices = {
     sourceId: lines.sourceId,
-    keep: [
-      {
-        kind: 'oneOf',
-        columnId: C.party,
-        values: ['Example, Limited', 'Say "yes"'],
-      },
-      { kind: 'withinDays', columnId: C.day, days: 14 },
-      { kind: 'empty', columnId: C.job },
-    ],
+    keep: {
+      match: 'all',
+      tests: [
+        {
+          of: C.debit,
+          is: 'moreThan',
+          value: '100',
+          currency: 'CAD',
+        },
+        { of: C.day, is: 'betweenDays', from: '2027-01-01', to: '2027-01-31' },
+        { of: C.day, is: 'thisMonth' },
+        { of: C.party, is: 'oneOf', values: ['Example, Limited', 'Say "yes"'] },
+        { of: C.day, is: 'nextDays', days: 14 },
+        { of: C.job, is: 'empty' },
+      ],
+    },
     rows: {
       kind: 'lines',
       against: false,
@@ -106,10 +114,13 @@ void test('a list with a name that has a comma, a sum and days survives its form
           kind: 'sorted',
           lineId: 'one',
           label: 'One',
-          when: [
-            { kind: 'noneOf', columnId: C.how, values: ['manual'] },
-            { kind: 'filled', columnId: C.party },
-          ],
+          when: {
+            match: 'all',
+            tests: [
+              { of: C.how, is: 'noneOf', values: ['manual'] },
+              { of: C.party, is: 'filled' },
+            ],
+          },
         },
         {
           kind: 'sum',
@@ -128,9 +139,18 @@ void test('a list with a name that has a comma, a sum and days survives its form
     csv: false,
   };
   assert.deepEqual(again(statement), statement);
+  // Any of them, and an amount beside the column that names its currency.
+  const any = {
+    ...statement,
+    keep: { ...statement.keep!, match: 'any' },
+  } as const;
+  assert.deepEqual(again(any), any);
+  assert.deepEqual(boundSourceReport(lines, statement).keep!.tests[0], {
+    ...statement.keep!.tests[0],
+    currencyField: C.currency,
+  });
   const list: SourceReportChoices = {
     sourceId: lines.sourceId,
-    keep: [],
     rows: {
       kind: 'by',
       columns: [{ columnId: C.party, label: 'Who' }, { columnId: C.day }],

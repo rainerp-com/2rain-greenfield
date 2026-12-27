@@ -7,6 +7,10 @@ import {
   BOOKS_COLUMNS as C,
   BOOKS_LINES_SOURCE,
 } from '../../canonical-model/src/books-sources.js';
+import {
+  STOCK_COLUMNS as K,
+  STOCK_LOTS_SOURCE,
+} from '../../canonical-model/src/stock-sources.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
 
 export interface ReadySourceReport {
@@ -24,7 +28,10 @@ const kinds = (
   kind: 'sorted' as const,
   lineId,
   label,
-  when: [{ kind: 'oneOf' as const, columnId: C.kind, values: [...values] }],
+  when: {
+    match: 'all' as const,
+    tests: [{ of: C.kind, is: 'oneOf' as const, values: [...values] }],
+  },
 });
 
 export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
@@ -35,13 +42,12 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
       'Money that came in and went out of the cash, bank and undeposited accounts, by what it was for, with the start and the end.',
     choices: {
       sourceId: BOOKS_LINES_SOURCE,
-      keep: [
-        {
-          kind: 'oneOf',
-          columnId: C.kind,
-          values: ['cash', 'undeposited_funds'],
-        },
-      ],
+      keep: {
+        match: 'all',
+        tests: [
+          { of: C.kind, is: 'oneOf', values: ['cash', 'undeposited_funds'] },
+        ],
+      },
       rows: {
         kind: 'lines',
         against: true,
@@ -105,6 +111,38 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
         closing: 'At the end',
         by: [C.account],
       },
+      csv: true,
+    },
+  },
+  {
+    id: 'lots_running_out',
+    label: 'Lots that run out soon',
+    words:
+      'The lots that are there and are over, or end within 30 days: the first to end stands first. The reader can ask for other days.',
+    choices: {
+      sourceId: STOCK_LOTS_SOURCE,
+      keep: {
+        match: 'any',
+        tests: [
+          { of: K.until, is: 'beforeToday' },
+          { of: K.until, is: 'nextDays', days: 30 },
+        ],
+      },
+      rows: {
+        kind: 'by',
+        columns: [
+          { columnId: K.until },
+          { columnId: K.standing, label: 'Is it good' },
+          { columnId: K.item },
+          { columnId: K.number, label: 'Lot' },
+          { columnId: K.place },
+        ],
+      },
+      figures: [
+        { columnId: K.quantity, label: 'There', show: 'net' },
+        { columnId: K.value, label: 'Value', show: 'net' },
+      ],
+      total: 'Together',
       csv: true,
     },
   },

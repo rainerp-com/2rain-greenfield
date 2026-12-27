@@ -9,10 +9,8 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, type Browser } from '@playwright/test';
 
-import { COMPANY } from '../agent/agent-world.js';
 import {
   firstOf,
-  NS,
   paysBills,
   repeats,
   supplierTypes,

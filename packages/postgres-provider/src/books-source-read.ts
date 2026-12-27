@@ -11,7 +11,6 @@ import {
   BOOKS_PROVIDER,
   OTHER_RECORD,
 } from '../../canonical-model/src/books-sources.js';
-import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registerEngineSourceReader,
@@ -20,7 +19,7 @@ import {
 } from './engine-source-reads.js';
 import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { groupOf, type GroupedAccount } from './ledger-groups.js';
-import { recordLabelFields } from './record-labels.js';
+import { recordNameSql } from './record-name-sql.js';
 
 const CLASSES = ['asset', 'liability', 'equity', 'income', 'expense'] as const;
 /** The group of every kind in every class, and of a kind the chart gets later. */
@@ -45,31 +44,6 @@ const daysOf = async (at: EngineReadAt) =>
       gate(at),
     )
   ).rows[0];
-
-/** The name of a record of a type, as SQL over an alias; null: it has none. */
-function nameOf(
-  at: EngineReadAt,
-  storage: StorageTargetPayloadV1,
-  typeId: string,
-  alias: string,
-) {
-  const entity = storage.entities.find((e) => e.entityId === typeId);
-  if (!entity) return null;
-  const { title, name, code } = recordLabelFields(at.view, typeId);
-  const parts = [title, name, code].flatMap((id) => {
-    const column = entity.columns.find((c) => c.canonicalFieldId === id);
-    return column ? [`${alias}.${q(column.physicalName)}::text`] : [];
-  });
-  return {
-    entity,
-    sql: `coalesce(${[...parts, "'No name'"].join(',')})`,
-    on: (id: string) =>
-      `LEFT JOIN north_star_module.${q(entity.physicalTableName)} ${alias}
-         ON ${alias}.tenant_id=north_star_internal.trusted_tenant_id()
-        AND ${alias}.environment_id=north_star_internal.trusted_environment_id()
-        AND ${alias}.${q(entity.recordIdentity.column)}=${id}${entity.legalEntity ? ` AND ${alias}.${q(entity.legalEntity.column)}=$1::uuid` : ''}`,
-  };
-}
 
 /** The type of the paper an entry came from, and its customer or supplier. */
 function partyJoins(at: EngineReadAt) {
@@ -100,8 +74,8 @@ function partyJoins(at: EngineReadAt) {
     );
     if (!paper || !relation) continue;
     n += 1;
-    const party = nameOf(
-      at,
+    const party = recordNameSql(
+      at.view,
       at.storage,
       relation.targetEntityId,
       `p${String(n)}`,
@@ -115,7 +89,7 @@ function partyJoins(at: EngineReadAt) {
          ON ${own} AND ${doc}.tenant_id=north_star_internal.trusted_tenant_id()
         AND ${doc}.environment_id=north_star_internal.trusted_environment_id()
         AND ${doc}.${q(paper.recordIdentity.column)}=b.from_record${paper.legalEntity ? ` AND ${doc}.${q(paper.legalEntity.column)}=$1::uuid` : ''}`,
-      party.on(`${doc}.${q(relation.relationColumn.physicalName)}`),
+      party.on(`${doc}.${q(relation.relationColumn.physicalName)}`, '$1'),
     );
     cases.push(
       `WHEN ${own} AND ${doc}.${q(relation.relationColumn.physicalName)} IS NOT NULL THEN ${party.sql}`,
@@ -134,11 +108,11 @@ function jobJoins(at: EngineReadAt) {
   const cases: string[] = [];
   const values: string[] = [];
   for (const [i, { entityId }] of types.entries()) {
-    const job = nameOf(at, at.storage, entityId, `j${String(i)}`);
+    const job = recordNameSql(at.view, at.storage, entityId, `j${String(i)}`);
     if (!job) continue;
     values.push(entityId);
     const own = `b.job_type=$OWN${String(values.length)}$`;
-    joins.push(job.on(`CASE WHEN ${own} THEN b.job_record END`));
+    joins.push(job.on(`CASE WHEN ${own} THEN b.job_record END`, '$1'));
     cases.push(`WHEN ${own} THEN ${job.sql}`);
   }
   return { joins, cases, values };

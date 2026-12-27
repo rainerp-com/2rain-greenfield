@@ -12,11 +12,12 @@
  * comparing, sorting, counting and adding up are done by the database, before a
  * page is cut. Values are bound, never written into the text.
  */
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import type { EngineSourceDeclaration } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
 export interface EngineReadAt {
@@ -38,8 +39,18 @@ export interface EngineReadAt {
   /** The zone and the first hour of the company's day, to say on which day of
    * it a moment falls. */
   readonly calendar?: { readonly zone: string; readonly boundary: string };
+  /** Which of the source's `asks` this reader asked for. */
+  readonly asked?: ReadonlySet<string>;
+  /** What the reader's own `prepare` answered for this very read. */
+  readonly prepared?: unknown;
   /** Milliseconds this read may still take. */
   readonly remaining: () => number;
+}
+
+/** BOOKS-REPORT-1: the same, while the person's own reads can still be asked. */
+export interface EnginePrepareAt extends Omit<EngineReadAt, 'client'> {
+  readonly pool: Pool;
+  readonly queries: SemanticQueryGateway;
 }
 
 /** Values by column ID, as the declared kind writes them; null is empty. */
@@ -66,7 +77,9 @@ export type EngineRelation =
   | { readonly kind: 'tooMany' }
   /** BOOKS-REPORT-1: the engine's own right, asked again in the database, says
    * no; or it keeps nothing here yet. Nothing of it is told. */
-  | { readonly kind: 'hidden' };
+  | { readonly kind: 'hidden' }
+  /** The engine says in its own words why it tells nothing. */
+  | { readonly kind: 'refused'; readonly why: string };
 
 export interface EngineSourceReader {
   readonly provider: string;
@@ -82,6 +95,15 @@ export interface EngineSourceReader {
     recordIds?: readonly string[],
   ): Promise<EngineRelation>;
   /** `partIds`: the parts this person may read; the others are left out. */
+  /** BOOKS-REPORT-1: for a source whose figures another read of this person
+   * works out (what an item is worth, whose turn it is): it runs in the same
+   * snapshot, before the statement does, and `source` finds its answer in
+   * `prepared`. */
+  prepare?(
+    at: EnginePrepareAt,
+    sourceId: string,
+    partIds: readonly string[],
+  ): Promise<unknown>;
   source?(
     at: EngineReadAt,
     sourceId: string,

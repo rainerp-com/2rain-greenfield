@@ -184,7 +184,9 @@ export type ReportResult =
   /** BOOKS-REPORT-1: over what an engine lists. `days`: no such days;
    * `hidden`: the engine shows this person nothing here. */
   | SourceReportPage
-  | { kind: 'days' | 'hidden' };
+  | { kind: 'days' | 'hidden' }
+  /** BOOKS-REPORT-1: an engine says in its own words why it tells nothing. */
+  | { kind: 'refused'; why: string };
 export interface ReportSnapshot {
   groups: GroupedRow[];
   totals: GroupedRow[];

@@ -4,6 +4,13 @@ import type {
   EngineColumnDeclaration,
   EngineSourceDeclaration,
 } from './engine-sources.js';
+import {
+  boundConditions,
+  sourceConditionsSchema,
+  sourceTestProblem,
+  testedColumns,
+  type SourceConditions,
+} from './source-test.js';
 
 /**
  * BOOKS-REPORT-1: a report over a source of the shared catalogue
@@ -21,31 +28,7 @@ const canonicalId = z
 const columnId = canonicalId;
 const lineId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u);
 const label = z.string().trim().min(1).max(240);
-const values = z
-  .array(z.string().min(1).max(240))
-  .min(1)
-  .max(64)
-  .refine((all) => new Set(all).size === all.length, 'Say each answer once.');
-
-/**
- * Which rows are meant. NOTE for the join: BATCH-283 point 16 gives all lanes
- * one language of conditions, pushed by SMART-LIST-1. When it is there it takes
- * the place of this one; only this file, `source-condition.ts` and the inputs
- * of the form read it.
- */
-export const SourceConditionSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('oneOf'), columnId, values }),
-  z.strictObject({ kind: z.literal('noneOf'), columnId, values }),
-  z.strictObject({ kind: z.literal('empty'), columnId }),
-  z.strictObject({ kind: z.literal('filled'), columnId }),
-  /** A day that is over, or comes within so many days from today. */
-  z.strictObject({
-    kind: z.literal('withinDays'),
-    columnId,
-    days: z.int().min(0).max(3650),
-  }),
-]);
-export type SourceCondition = z.infer<typeof SourceConditionSchema>;
+const conditions = sourceConditionsSchema(columnId);
 /** Shown with the other sign, as income is in a statement; sums do not change. */
 const turned = z.literal(true).optional();
 export const SourceLineSchema = z.discriminatedUnion('kind', [
@@ -53,8 +36,7 @@ export const SourceLineSchema = z.discriminatedUnion('kind', [
     kind: z.literal('sorted'),
     lineId,
     label,
-    /** Every one of them; two lines for "one or the other". */
-    when: z.array(SourceConditionSchema).min(1).max(8),
+    when: conditions,
     turned,
   }),
   z.strictObject({
@@ -71,7 +53,8 @@ export const SOURCE_REPORT_VERSION = 'source-report/v1';
 /** What a company chooses; the assistant drafts the same. */
 export const SourceReportChoicesSchema = z.strictObject({
   sourceId: canonicalId,
-  keep: z.array(SourceConditionSchema).max(8),
+  /** The rows that count; absent: every row. */
+  keep: conditions.optional(),
   rows: z.discriminatedUnion('kind', [
     z.strictObject({
       kind: z.literal('by'),
@@ -79,6 +62,10 @@ export const SourceReportChoicesSchema = z.strictObject({
         .array(z.strictObject({ columnId, label: label.optional() }))
         .min(1)
         .max(8),
+      /** A sum after the rows that are alike up to this column. */
+      sums: z.array(columnId).max(3).optional(),
+      /** The reader may choose which of its answers are shown. */
+      ask: z.array(columnId).max(3).optional(),
     }),
     z.strictObject({
       kind: z.literal('lines'),
@@ -107,8 +94,8 @@ export const SourceReportChoicesSchema = z.strictObject({
     )
     .min(1)
     .max(6),
-  /** The name of the row that adds up all the others. */
-  total: label,
+  /** The name of the row that adds up all the others; absent: no such row. */
+  total: label.optional(),
   balance: z
     .strictObject({
       opening: label,
@@ -119,9 +106,32 @@ export const SourceReportChoicesSchema = z.strictObject({
     })
     .optional(),
   compare: z.enum(['before', 'yearBefore']).optional(),
+  /** The time that is shown first; absent: this month up to today. */
+  opens: z.enum(['today', 'thisYear']).optional(),
   csv: z.boolean(),
 });
 export type SourceReportChoices = z.infer<typeof SourceReportChoicesSchema>;
+
+/** The choices as they are stored: each amount that is compared stands beside
+ * the column of its currency. */
+export const boundSourceReport = (
+  source: EngineSourceDeclaration,
+  { keep, rows, ...choices }: SourceReportChoices,
+): SourceReportChoices => ({
+  ...choices,
+  ...(keep && { keep: boundConditions(source, keep) }),
+  rows:
+    rows.kind === 'by'
+      ? rows
+      : {
+          ...rows,
+          lines: rows.lines.map((line) =>
+            line.kind === 'sorted'
+              ? { ...line, when: boundConditions(source, line.when) }
+              : line,
+          ),
+        },
+});
 
 export const isFigureColumn = ({ value }: EngineColumnDeclaration): boolean =>
   value.kind === 'money' || value.kind === 'quantity' || value.kind === 'count';
@@ -151,21 +161,6 @@ export const hasPeriod = (
   source: EngineSourceDeclaration,
   choices: Pick<SourceReportChoices, 'day'>,
 ): boolean => source.speaksOf !== 'now' || choices.day !== undefined;
-const YES_NO = [
-  { optionId: 'yes', label: 'Yes' },
-  { optionId: 'no', label: 'No' },
-] as const;
-export const answersThereAre = ({
-  value,
-}: EngineColumnDeclaration):
-  | readonly { readonly optionId: string; readonly label: string }[]
-  | undefined =>
-  value.kind === 'choice'
-    ? value.options
-    : value.kind === 'yesNo'
-      ? YES_NO
-      : undefined;
-
 /** What does not hold together, in words a person can act on, or null. */
 export function sourceReportProblem(
   choices: SourceReportChoices,
@@ -174,29 +169,19 @@ export function sourceReportProblem(
   const source = sourceOf(choices.sourceId);
   if (!source) return 'What this report reads is not offered here.';
   const columns = new Map(reportColumns(source).map((c) => [c.columnId, c]));
-  const condition = (one: SourceCondition): string | null => {
-    const column = columns.get(one.columnId);
-    if (!column)
-      return `“${source.label}” no longer has a column this report asks about.`;
-    if (isFigureColumn(column))
-      return `“${column.label}” is a figure. A condition asks about words or days.`;
-    if (one.kind === 'withinDays' && column.value.kind !== 'date')
-      return `“${column.label}” is no day, so it cannot come within days.`;
-    const answers = answersThereAre(column);
-    if ((one.kind === 'oneOf' || one.kind === 'noneOf') && answers) {
-      const unknown = one.values.find(
-        (value) => !answers.some((option) => option.optionId === value),
-      );
-      if (unknown !== undefined)
-        return `“${column.label}” has no answer “${unknown}”.`;
+  const condition = (all: SourceConditions | undefined): string | null => {
+    const said = (all?.tests ?? []).map((test) => JSON.stringify(test));
+    if (new Set(said).size !== said.length)
+      return 'The same condition stands there twice. Give each once.';
+    for (const test of all?.tests ?? []) {
+      const problem = sourceTestProblem(source, test);
+      if (problem) return problem;
     }
     return null;
   };
   const once = (ids: readonly string[]) => new Set(ids).size === ids.length;
-  for (const one of choices.keep) {
-    const problem = condition(one);
-    if (problem) return problem;
-  }
+  const keeps = condition(choices.keep);
+  if (keeps) return keeps;
   for (const figure of choices.figures) {
     const column = columns.get(figure.columnId);
     if (!column || !isFigureColumn(column))
@@ -210,11 +195,20 @@ export function sourceReportProblem(
   if (rows.kind === 'by') {
     for (const { columnId: id } of rows.columns) {
       const column = columns.get(id);
-      if (!column || isFigureColumn(column))
+      if (!column)
+        return `“${source.label}” no longer has a column this report shows.`;
+      if (isFigureColumn(column))
         return 'Rows are made of words and days, not of figures.';
     }
     if (!once(rows.columns.map((c) => c.columnId)))
       return 'Each column stands in the report once.';
+    const shown = (all: readonly string[] | undefined) =>
+      once(all ?? []) &&
+      (all ?? []).every((id) => rows.columns.some((c) => c.columnId === id));
+    if (!shown(rows.sums))
+      return 'A sum stands after a column of this report, each once.';
+    if (!shown(rows.ask))
+      return 'The reader chooses among the answers of a column of this report, each once.';
   } else {
     if (!once(rows.lines.map((line) => line.lineId)))
       return 'Each line needs its own ID.';
@@ -233,17 +227,15 @@ export function sourceReportProblem(
           return `“${line.label}” adds up lines that say what stands in them, each once.`;
         continue;
       }
-      for (const one of line.when) {
-        const problem = condition(one);
-        if (problem) return `“${line.label}”: ${problem}`;
-      }
+      const problem = condition(line.when);
+      if (problem) return `“${line.label}”: ${problem}`;
     }
     if (rows.restBy) {
       const column = columns.get(rows.restBy);
       if (!column || isFigureColumn(column))
         return 'What fits no line can stand under words, not under a figure.';
     }
-    if (rows.against && (!source.bundle || !choices.keep.length))
+    if (rows.against && (!source.bundle || !choices.keep))
       return source.bundle
         ? 'Say first which rows count: the others say what they were for.'
         : `Nothing stands against a row of “${source.label}”.`;
@@ -256,6 +248,8 @@ export function sourceReportProblem(
   }
   if (choices.compare && !hasPeriod(source, choices))
     return `“${source.label}” says what is there now: there is no other time to set beside it.`;
+  if (choices.opens && !hasPeriod(source, choices))
+    return `“${source.label}” says what is there now: no time is chosen for it.`;
   if (choices.balance) {
     const stood =
       source.speaksOf === 'period' && source.stoodAt !== undefined
@@ -266,7 +260,7 @@ export function sourceReportProblem(
       return `“${source.label}” cannot say where it stood at the start and at the end.`;
     const there = new Set(stood.columns.map((c) => c.columnId));
     const asked = [
-      ...choices.keep.map((one) => one.columnId),
+      ...testedColumns(choices.keep),
       ...choices.balance.by,
       ...choices.figures.map((f) => f.columnId),
     ];

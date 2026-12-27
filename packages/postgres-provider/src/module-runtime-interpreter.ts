@@ -1481,6 +1481,7 @@ export class PostgresModuleRuntimeInterpreter
       storage: (client) =>
         this.#loadPinnedStorageTarget(client, { view, context }),
       readable: (rests) => queries.previewRests(view, rests, company),
+      queries,
       remaining,
       groups,
     };

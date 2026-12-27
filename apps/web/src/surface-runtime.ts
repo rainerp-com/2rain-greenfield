@@ -3021,6 +3021,13 @@ async function renderSurfaceRuntimeWithDataInContext(
             )?.label ?? '',
             answer,
             canExport,
+            ({ typeId, recordId }) =>
+              recordPageHref(
+                view,
+                selection.surfaces,
+                { entityId: typeId, recordId },
+                reportCompany,
+              ),
           ),
         },
         feedback,

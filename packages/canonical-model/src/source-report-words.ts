@@ -3,12 +3,12 @@
  * words: for the approver, for the form and beside the figures.
  */
 import type { EngineSourceDeclaration as EngineSource } from './engine-sources.js';
+import { reportColumns, type SourceReportChoices } from './source-report.js';
 import {
   answersThereAre,
-  reportColumns,
-  type SourceCondition,
-  type SourceReportChoices,
-} from './source-report.js';
+  sourceConditionsWords,
+  type SourceConditions,
+} from './source-test.js';
 
 const quoted = (text: string) => `“${text}”`;
 const listed = (parts: readonly string[], last: string) =>
@@ -31,29 +31,6 @@ export function sourceAnswerLabel(
     value
   );
 }
-export function sourceConditionWords(
-  source: EngineSource,
-  one: SourceCondition,
-): string {
-  const column = sourceColumnLabel(source, one.columnId);
-  const answers = (values: readonly string[], last: string) =>
-    listed(
-      values.map((v) => sourceAnswerLabel(source, one.columnId, v)),
-      last,
-    );
-  switch (one.kind) {
-    case 'oneOf':
-      return `${column} is ${answers(one.values, 'or')}`;
-    case 'noneOf':
-      return `${column} is not ${answers(one.values, 'or')}`;
-    case 'empty':
-      return `${column} is not given`;
-    case 'filled':
-      return `${column} is given`;
-    case 'withinDays':
-      return `${column} is over, or comes within ${String(one.days)} days`;
-  }
-}
 const SHOWS = {
   net: 'all of it',
   in: 'what came in',
@@ -66,12 +43,13 @@ export function sourceReportWords(
   choices: SourceReportChoices,
 ): string[] {
   if (!source) return ['What it reads is not offered here any more.'];
-  const conditions = (all: readonly SourceCondition[]) =>
-    listed(
-      all.map((one) => sourceConditionWords(source, one)),
-      'and',
-    );
+  const conditions = (all: SourceConditions) =>
+    sourceConditionsWords(source, all);
   const { rows, figures, balance, compare } = choices;
+  const label = (id: string) =>
+    (rows.kind === 'by' &&
+      rows.columns.find((c) => c.columnId === id)?.label) ||
+    sourceColumnLabel(source, id);
   const lines =
     rows.kind === 'by'
       ? [
@@ -81,6 +59,16 @@ export function sourceReportWords(
             ),
             'and',
           )}.`,
+          ...(rows.sums?.length
+            ? [
+                `Adds up the rows that are alike up to ${listed(rows.sums.map(label), 'and')}.`,
+              ]
+            : []),
+          ...(rows.ask?.length
+            ? [
+                `The reader may choose which ${listed(rows.ask.map(label), 'and')} to see.`,
+              ]
+            : []),
         ]
       : [
           ...(rows.against
@@ -108,7 +96,7 @@ export function sourceReportWords(
       : [];
   return [
     `Reads ${quoted(source.label)} of one company at a time: one row is ${source.row}. Who may not read that there sees no figure of it.`,
-    choices.keep.length
+    choices.keep
       ? `Counts rows where ${conditions(choices.keep)}.`
       : 'Counts every row.',
     ...lines,
@@ -139,6 +127,13 @@ export function sourceReportWords(
                 )}`
               : ''
           }. The end is read apart from the movement, and the report says whether the two agree.`,
+        ]
+      : []),
+    ...(choices.opens
+      ? [
+          choices.opens === 'today'
+            ? 'Opens with today.'
+            : 'Opens with this year up to today.',
         ]
       : []),
     ...(compare

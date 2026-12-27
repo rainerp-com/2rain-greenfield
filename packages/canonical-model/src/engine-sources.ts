@@ -63,6 +63,8 @@ export type EngineValue =
       readonly kind: 'record';
       readonly typeIds: readonly string[];
       readonly title?: EngineColumnRef;
+      /** BOOKS-REPORT-1: with several types, the column that says which. */
+      readonly type?: EngineColumnRef;
     };
 
 export interface EngineOption {
@@ -159,6 +161,9 @@ export interface EngineSourceDeclaration {
   readonly bundle?: EngineColumnRef;
   /** The `yesNo` column that says a row takes an earlier one back. */
   readonly takesBack?: EngineColumnRef;
+  /** What a reader may ask for beside the time; the engine finds what was
+   * asked in `asked`: "Also records without a day". */
+  readonly asks?: readonly { readonly askId: string; readonly label: string }[];
   /** The columns the rows stand in order by; the row's own ID ends every
    * order, so two reads of the same rows never differ. */
   readonly order: readonly {
@@ -244,6 +249,13 @@ function columnsProblem(
     )
       return `${columnId} goes with a text column that is not there`;
     if (
+      value.kind === 'record' &&
+      (value.typeIds.length === 0 ||
+        (value.typeIds.length > 1 && !value.type) ||
+        (value.type && byId.get(value.type.columnId)?.value.kind !== 'text'))
+    )
+      return `${columnId} names a record of a type nobody knows`;
+    if (
       value.kind === 'choice' &&
       !distinct(value.options.map(({ optionId }) => optionId))
     )
@@ -300,6 +312,8 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     )
   )
     return 'has a column that rests on nothing';
+  if (source.asks && !distinct(source.asks.map(({ askId }) => askId)))
+    return 'can be asked for the same thing twice';
   if (order.some(({ columnId }) => kindOf(columnId) === undefined))
     return 'is ordered by a column it does not have';
   return limitProblem(source.limits) ?? columnsProblem(columns);

@@ -75,7 +75,6 @@ registerEngineSourceProvider({
 
 const choices = SourceReportChoicesSchema.parse({
   sourceId: WEATHER,
-  keep: [],
   rows: {
     kind: 'by',
     columns: [{ columnId: 'invented.weather:column.station' }],

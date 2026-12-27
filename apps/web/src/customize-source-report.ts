@@ -19,13 +19,22 @@ import {
   recordSourceList,
 } from '../../../packages/canonical-model/src/record-sources.js';
 import {
-  answersThereAre,
   isFigureColumn,
   reportColumns,
   SourceReportChoicesSchema,
-  type SourceCondition,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
+import {
+  sourceExact,
+  sourceExactText,
+} from '../../../packages/canonical-model/src/source-report-read.js';
+import {
+  answersThereAre,
+  MAXIMUM_SOURCE_TESTS,
+  type SourceConditions,
+  type SourceTest,
+} from '../../../packages/canonical-model/src/source-test.js';
+import { MAXIMUM_VIEW_DAYS } from '../../../packages/canonical-model/src/view-conditions.js';
 import { sourceAnswerLabel } from '../../../packages/canonical-model/src/source-report-words.js';
 import { escapeHtml as h } from './html.js';
 
@@ -34,12 +43,28 @@ const ROWS = 8;
 const FIGURES = 6;
 /** Empty lines to fill in; saving and opening again gives as many more. */
 const MORE_LINES = 4;
+/** How a column is asked, and what is typed beside it. */
 const HOW = [
-  ['oneOf', 'is'],
+  ['oneOf', 'is one of'],
   ['noneOf', 'is not'],
   ['filled', 'is given'],
   ['empty', 'is not given'],
-  ['withinDays', 'is over, or comes within days'],
+  ['beforeToday', 'is before today'],
+  ['today', 'is today'],
+  ['afterToday', 'is after today'],
+  ['thisWeek', 'is this week'],
+  ['thisMonth', 'is this month'],
+  ['nextDays', 'is within the next so many days'],
+  ['lastDays', 'is within the last so many days'],
+  ['olderThanDays', 'is more than so many days ago'],
+  ['betweenDays', 'is from one day to another'],
+  ['moreThan', 'is more than'],
+  ['lessThan', 'is less than'],
+  ['between', 'is from one number to another'],
+] as const;
+const MATCH = [
+  ['all', 'All of them hold'],
+  ['any', 'Any of them holds'],
 ] as const;
 const SHOW = [
   ['net', 'All of it'],
@@ -70,21 +95,26 @@ const tick = (name: string, label: string, on: boolean) =>
 const named = (columns: ReturnType<typeof reportColumns>) =>
   columns.map((c) => [c.columnId, c.label] as const);
 
-/** Answers as they are typed: names with commas between, quoted when a name
- * has a comma of its own. */
-const answersText = (source: EngineSource, one: SourceCondition | undefined) =>
-  !one
-    ? ''
-    : one.kind === 'withinDays'
-      ? String(one.days)
-      : 'values' in one
-        ? one.values
-            .map((value) => sourceAnswerLabel(source, one.columnId, value))
-            .map((name) =>
-              /[",]/u.test(name) ? `"${name.replaceAll('"', '""')}"` : name,
-            )
-            .join(', ')
-        : '';
+/** What is typed beside a test: names with commas between, quoted when a name
+ * has a comma of its own; days; numbers, an amount after its currency. */
+function answersText(source: EngineSource, one: SourceTest | undefined) {
+  if (!one) return '';
+  const list = (all: readonly string[]) =>
+    all
+      .map((name) =>
+        /[",]/u.test(name) ? `"${name.replaceAll('"', '""')}"` : name,
+      )
+      .join(', ');
+  if ('values' in one)
+    return list(
+      one.values.map((value) => sourceAnswerLabel(source, one.of, value)),
+    );
+  if ('days' in one) return String(one.days);
+  if ('from' in one) return list([one.from, one.to]);
+  const money = 'currency' in one && one.currency ? `${one.currency} ` : '';
+  if ('value' in one) return `${money}${one.value}`;
+  return 'low' in one ? `${money}${one.low}, ${one.high}` : '';
+}
 const answersOf = (typed: string) =>
   [...typed.matchAll(/\s*(?:"((?:[^"]|"")*)"|([^,]+))/gu)]
     .map((found) => (found[1]?.replaceAll('""', '"') ?? found[2] ?? '').trim())
@@ -93,11 +123,12 @@ const answersOf = (typed: string) =>
 function conditionInputs(
   source: EngineSource,
   name: string,
-  one: SourceCondition | undefined,
+  one: SourceTest | undefined,
 ) {
-  const words = source.columns.filter((c) => !isFigureColumn(c));
-  return `<p>${select(`${name}.column`, 'Where', named(words), one?.columnId ?? '', 'Nothing asked')} ${select(`${name}.how`, 'How', HOW, one?.kind ?? 'oneOf')} ${text(`${name}.answers`, 'Answers, with commas between', answersText(source, one))}</p>`;
+  return `<p>${select(`${name}.column`, 'Where', named(source.columns), one?.of ?? '', 'Nothing asked')} ${select(`${name}.how`, 'How', HOW, one?.is ?? 'oneOf')} ${text(`${name}.answers`, 'Answers', answersText(source, one))}</p>`;
 }
+const matchInput = (name: string, all: SourceConditions | undefined) =>
+  select(`${name}.match`, 'When there are several', MATCH, all?.match ?? 'all');
 
 const editing = (target: SourceReportHost, more: Record<string, string>) =>
   `/?${h(new URLSearchParams({ customize: '', report: target.source.listSurfaceId, ...more }).toString())}`;
@@ -176,7 +207,8 @@ export function sourceReportEditor(
   const lineCount = Math.min(40, lines.length + MORE_LINES);
   const line = (i: number) => {
     const one = lines[i];
-    const when = one?.kind === 'sorted' ? one.when : [];
+    const conditions = one?.kind === 'sorted' ? one.when : undefined;
+    const when = conditions?.tests ?? [];
     const adds =
       one?.kind === 'sum'
         ? one.of
@@ -184,15 +216,15 @@ export function sourceReportEditor(
             .join(', ')
         : '';
     return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${Array.from(
-      { length: Math.min(8, when.length + 1) },
+      { length: Math.min(MAXIMUM_SOURCE_TESTS, when.length + 1) },
       (_, j) =>
         conditionInputs(source, `line${String(i)}.when${String(j)}`, when[j]),
     ).join(
       '',
-    )}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
+    )}${when.length ? matchInput(`line${String(i)}`, conditions) : ''}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
   };
   return `<form class="panel" method="post" data-source-report-form>${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', source.sourceId)}${hidden('reportId', start.reportId ?? '')}${hidden('prior', start.revisionId ?? '')}<p>Reads “${h(source.label)}”: one row is ${h(source.row)}. It stands beside the list “${h(target.label)}”.</p><label>Report name <input name="label" value="${h(start.label)}" required maxlength="240"></label>
-<fieldset class="panel"><legend>Which rows count</legend>${Array.from({ length: Math.max(KEEP, Math.min(8, (choices?.keep.length ?? 0) + 1)) }, (_, i) => conditionInputs(source, `keep${String(i)}`, choices?.keep[i])).join('')}${
+<fieldset class="panel"><legend>Which rows count</legend>${Array.from({ length: Math.max(KEEP, Math.min(MAXIMUM_SOURCE_TESTS, (choices?.keep?.tests.length ?? 0) + 1)) }, (_, i) => conditionInputs(source, `keep${String(i)}`, choices?.keep?.tests[i])).join('')}${matchInput('keep', choices?.keep)}<small class="form-hint">Answers: names with commas between; a number of days; two days or two numbers with a comma between, such as 2027-01-01, 2027-01-31; an amount after its currency, such as CAD 100.</small>${
     answers.length
       ? `<details><summary>The answers there are</summary><dl>${answers
           .map(
@@ -217,7 +249,7 @@ export function sourceReportEditor(
   )}<details${sorted ? '' : ' open'}><summary>A list: its columns, in order</summary>${Array.from(
     { length: ROWS },
     (_, i) =>
-      `<p>${select(`by${String(i)}.column`, `Column ${String(i + 1)}`, named(words), by[i]?.columnId ?? '', 'None')} ${text(`by${String(i)}.label`, 'Called', by[i]?.label ?? '')}</p>`,
+      `<p>${select(`by${String(i)}.column`, `Column ${String(i + 1)}`, named(words), by[i]?.columnId ?? '', 'None')} ${text(`by${String(i)}.label`, 'Called', by[i]?.label ?? '')} ${tick(`by${String(i)}.sum`, 'Add up what is alike up to here', (rows?.kind === 'by' && rows.sums?.includes(by[i]?.columnId ?? '')) || false)} ${tick(`by${String(i)}.ask`, 'The reader may choose', (rows?.kind === 'by' && rows.ask?.includes(by[i]?.columnId ?? '')) || false)}</p>`,
   ).join(
     '',
   )}</details><details${sorted ? ' open' : ''}><summary>A statement: its lines, in order</summary>${
@@ -237,7 +269,7 @@ export function sourceReportEditor(
     },
   ).join(
     '',
-  )}${text('total', 'All of it together is called', choices?.total ?? 'Total')}</fieldset>${
+  )}${text('total', 'All of it together is called (empty: not shown)', choices ? (choices.total ?? '') : 'Total')}</fieldset>${
     source.stoodAt
       ? `<fieldset class="panel"><legend>The start and the end</legend>${tick('balance', 'Show where it stood at the start and at the end', choices?.balance !== undefined)}${text('opening', 'The start is called', choices?.balance?.opening ?? 'At the start')}${text('movement', 'The movement is called', choices?.balance?.movement ?? 'Movement')}${text('closing', 'The end is called', choices?.balance?.closing ?? 'At the end')}${Array.from({ length: 3 }, (_, i) => select(`balanceBy${String(i)}`, i ? 'and' : 'For each', named(words), choices?.balance?.by[i] ?? '', 'None')).join('')}</fieldset>`
       : ''
@@ -262,6 +294,15 @@ export function sourceReportEditor(
           ],
           choices?.compare ?? '',
           'Nothing',
+        )} ${select(
+          'opens',
+          'Opens with',
+          [
+            ['today', 'Today'],
+            ['thisYear', 'This year'],
+          ],
+          choices?.opens ?? '',
+          'This month',
         )}</p>`
       : ''
   }${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>`;
@@ -269,27 +310,69 @@ export function sourceReportEditor(
 
 type Form = Readonly<Record<string, string>>;
 
-/** The chosen answers by their ID; a name that is none is said back. */
+/** One test as it is stored; a name that is none is said back. */
 function condition(
   source: EngineSource,
   form: Form,
   name: string,
-): SourceCondition[] {
-  const id = form[`${name}.column`];
-  if (!id) return [];
-  const column = source.columns.find((c) => c.columnId === id);
+): SourceTest[] {
+  const of = form[`${name}.column`];
+  if (!of) return [];
+  const column = source.columns.find((c) => c.columnId === of);
   if (!column) throw new Error('Choose one of the offered columns.');
-  const how = form[`${name}.how`] ?? 'oneOf';
-  const typed = form[`${name}.answers`] ?? '';
-  if (how === 'filled' || how === 'empty') return [{ kind: how, columnId: id }];
-  if (how === 'withinDays') {
-    if (!/^\d{1,4}$/u.test(typed.trim()))
-      throw new Error(`“${column.label}”: enter a number of days.`);
-    return [{ kind: how, columnId: id, days: Number(typed.trim()) }];
+  const is = HOW.find(([how]) => how === form[`${name}.how`])?.[0] ?? 'oneOf';
+  const typed = (form[`${name}.answers`] ?? '').trim();
+  const wrong = (words: string) => new Error(`“${column.label}”: ${words}`);
+  switch (is) {
+    case 'nextDays':
+    case 'lastDays':
+    case 'olderThanDays':
+      if (!/^\d{1,4}$/u.test(typed) || Number(typed) > MAXIMUM_VIEW_DAYS)
+        throw wrong('enter a number of days.');
+      return [{ of, is, days: Number(typed) }];
+    case 'betweenDays': {
+      const [from, to, more] = typed.split(',').map((day) => day.trim());
+      const day = /^\d{4}-\d{2}-\d{2}$/u;
+      if (!day.test(from ?? '') || !day.test(to ?? '') || more !== undefined)
+        throw wrong('enter two days, such as 2027-01-01, 2027-01-31.');
+      return [{ of, is, from: from!, to: to! }];
+    }
+    case 'moreThan':
+    case 'lessThan':
+    case 'between': {
+      const said =
+        /^(?:([A-Z]{3})\s+)?(-?\d+(?:\.\d+)?)(?:\s*,\s*(-?\d+(?:\.\d+)?))?$/u.exec(
+          typed,
+        );
+      if (!said || (said[3] !== undefined) !== (is === 'between'))
+        throw wrong(
+          is === 'between'
+            ? 'enter two numbers with a comma between.'
+            : 'enter a number, an amount after its currency, such as CAD 100.',
+        );
+      const number = (text: string) =>
+        sourceExactText({ ...sourceExact(text), places: 0 });
+      const currency = said[1] !== undefined && { currency: said[1] };
+      return is === 'between'
+        ? [
+            {
+              of,
+              is,
+              low: number(said[2]!),
+              high: number(said[3]!),
+              ...currency,
+            },
+          ]
+        : [{ of, is, value: number(said[2]!), ...currency }];
+    }
+    case 'oneOf':
+    case 'noneOf':
+      break;
+    default:
+      return [{ of, is }];
   }
   const answers = answersOf(typed);
-  if (!answers.length)
-    throw new Error(`“${column.label}”: name at least one answer.`);
+  if (!answers.length) throw wrong('name at least one answer.');
   const key = (name_: string) => name_.normalize('NFKC').toLowerCase();
   const values = answers.map((name_) => {
     const offered = answersThereAre(column);
@@ -303,14 +386,17 @@ function condition(
       );
     return option.optionId;
   });
-  return [
-    {
-      kind: how === 'noneOf' ? 'noneOf' : 'oneOf',
-      columnId: id,
-      values: [...new Set(values)],
-    },
-  ];
+  return [{ of, is, values: [...new Set(values)] }];
 }
+/** All the tests under one name, or none. */
+const conditionsOf = (
+  form: Form,
+  name: string,
+  tests: readonly SourceTest[],
+): SourceConditions | undefined =>
+  tests.length
+    ? { match: form[`${name}.match`] === 'any' ? 'any' : 'all', tests }
+    : undefined;
 const count = (form: Form, pattern: RegExp) =>
   1 +
   Math.max(
@@ -352,15 +438,19 @@ export function sourceReportChoices(
   });
   const lines = written.map(({ i, id, name }) => {
     const adds = answersOf(form[`line${i}.adds`] ?? '');
-    const when = each(
-      count(form, new RegExp(`^line${i}\\.when(\\d+)\\.column$`, 'u')),
-      (j) => condition(source, form, `line${i}.when${j}`),
+    const when = conditionsOf(
+      form,
+      `line${i}`,
+      each(
+        count(form, new RegExp(`^line${i}\\.when(\\d+)\\.column$`, 'u')),
+        (j) => condition(source, form, `line${i}.when${j}`),
+      ),
     );
-    if (adds.length && when.length)
+    if (adds.length && when)
       throw new Error(
         `“${name}”: say what stands in it, or which lines it adds up, not both.`,
       );
-    if (!adds.length && !when.length)
+    if (!adds.length && !when)
       throw new Error(`“${name}”: say what stands in it.`);
     const turned = form[`line${i}.turned`] !== undefined && { turned: true };
     return adds.length
@@ -387,9 +477,21 @@ export function sourceReportChoices(
     const called = form[`by${i}.label`]?.trim();
     return id ? [{ columnId: id, ...(called && { label: called }) }] : [];
   });
+  /** The chosen columns that are ticked: for a sum, for the reader. */
+  const ticked = (name: string) =>
+    each(columns('by'), (i) => {
+      const id = form[`by${i}.column`];
+      return id && form[`by${i}.${name}`] !== undefined ? [id] : [];
+    });
+  const [sums, ask] = [ticked('sum'), ticked('ask')];
+  const keep = conditionsOf(
+    form,
+    'keep',
+    each(columns('keep'), (i) => condition(source, form, `keep${i}`)),
+  );
   const parsed = SourceReportChoicesSchema.safeParse({
     sourceId: source.sourceId,
-    keep: each(columns('keep'), (i) => condition(source, form, `keep${i}`)),
+    ...(keep && { keep }),
     rows:
       form.rows === 'lines'
         ? {
@@ -400,7 +502,12 @@ export function sourceReportChoices(
             ...(form.restBy && { restBy: form.restBy }),
             onlyFilled: form.onlyFilled !== undefined,
           }
-        : { kind: 'by', columns: by },
+        : {
+            kind: 'by',
+            columns: by,
+            ...(sums.length && { sums }),
+            ...(ask.length && { ask }),
+          },
     figures: each(columns('figure'), (i) => {
       const id = form[`figure${i}.column`];
       return id
@@ -423,9 +530,10 @@ export function sourceReportChoices(
         ),
       },
     }),
-    total: form.total?.trim() || 'Total',
+    ...(form.total?.trim() && { total: form.total.trim() }),
     ...(form.day && { day: form.day }),
     ...(form.compare && { compare: form.compare }),
+    ...(form.opens && { opens: form.opens }),
     csv: form.csv !== undefined,
   });
   if (!parsed.success)

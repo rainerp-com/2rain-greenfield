@@ -636,7 +636,7 @@ export interface GroupedExecution {
   scope: LegalEntityReadScope;
   remaining: () => number;
   /** BOOKS-REPORT-1: the reads of this person, for an engine's own source. */
-  queries: Pick<SemanticQueryGateway, 'previewRests'>;
+  queries: SemanticQueryGateway;
 }
 export interface OpenItemDetailExecution {
   view: IssuedRequestRuntimeView;

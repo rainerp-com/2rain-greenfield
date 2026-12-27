@@ -12,7 +12,6 @@ import { COMPANY } from '../agent/agent-world.js';
 import {
   BILL_TYPE,
   firstOf,
-  NS,
   paysBills,
   supplierTypes,
   today,
