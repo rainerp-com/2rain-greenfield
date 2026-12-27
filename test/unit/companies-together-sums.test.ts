@@ -9,7 +9,6 @@ import {
   addTogether,
   type TogetherFacts,
 } from '../../packages/postgres-provider/src/companies-together.js';
-import { withoutTags } from '../helpers/visible-text.js';
 
 const id = (n: number) => `10000000-0000-4000-8000-00000000000${String(n)}`;
 const [NORTH, SOUTH] = [id(1), id(2)];
