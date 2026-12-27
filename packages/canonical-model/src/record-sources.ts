@@ -226,7 +226,10 @@ export const recordSourceNames = (
             true,
           )
         : null;
-    return offer?.fields.length
+    // Lines are rows only with the record they stand on.
+    return offer?.fields.length &&
+      (!offer.parentRelationId ||
+        reportOfferV2(definition as ReportCatalogSource, listSurfaceId))
       ? [
           {
             sourceId: recordSourceId(listSurfaceId),

@@ -1184,6 +1184,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           })),
       }),
     ),
+    ...sourceReportLines(targets.sourceReports),
     ...(targets.presentation?.length
       ? [
           'Lists a colour rule or sizing can present (surface, values its rows read with type and options, columns, current rules):',
@@ -2010,6 +2011,50 @@ const recordKinds = new Set<DrafterKindName>([
   'addAddressField',
 ]);
 
+/** BOOKS-REPORT-1: what a report over the rows of an engine, or of a list, can
+ * be made of: the same sources and columns as on the form. */
+function sourceReportLines(
+  reports: CustomizationTargets['sourceReports'],
+): readonly string[] {
+  if (!reports?.hosts.length) return [];
+  return [
+    'sourceReports.hosts (a list the report stands beside, and its reports):',
+    ...reports.hosts.map(({ source, label, reports: beside }) =>
+      JSON.stringify({
+        listSurfaceId: source.listSurfaceId,
+        label,
+        existing: beside
+          .filter((r) => r.lifecycle === 'active')
+          .map((r) => ({
+            id: r.revision.reportId,
+            label: r.label,
+            sourceId:
+              'sourceId' in r.revision.body
+                ? r.revision.body.sourceId
+                : undefined,
+          })),
+      }),
+    ),
+    'sourceReports.sources (what one row is; movements have a period, the others a day or now; each column with its kind; + means it can be added up):',
+    ...reports.sources.names.flatMap(({ sourceId }) => {
+      const source = reports.sources.of(sourceId);
+      if (!source) return [];
+      return [
+        `- ${sourceId} — ${source.label}: ${source.row}; ${source.speaksOf}; ${source.columns
+          .map(
+            ({ columnId, label, value, adds }) =>
+              `${columnId} "${label}" ${value.kind}${adds ? '+' : ''}${
+                value.kind === 'choice'
+                  ? ` (${value.options.map((o) => `${o.optionId} "${o.label}"`).join(', ')})`
+                  : ''
+              }`,
+          )
+          .join(', ')}`,
+      ];
+    }),
+  ];
+}
+
 function draftContext(
   targets: CustomizationTargets,
   kinds: readonly DrafterKindName[],
@@ -2021,9 +2066,7 @@ function draftContext(
       ...(selected.has('addReportRevision') ||
       selected.has('addMeasureRevision')
         ? {}
-        : {
-            reports: [],
-          }),
+        : { reports: [], sourceReports: undefined }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       lists: selected.has('saveListView')
         ? targets.lists

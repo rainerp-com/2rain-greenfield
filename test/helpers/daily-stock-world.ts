@@ -216,7 +216,9 @@ export async function takesOf(
     });
     assert.ok(!('withheld' in sheet), JSON.stringify(sheet));
     return toTakeRows(sheet)
-      .filter(({ values }) => recordIds.includes(values[K.forRecord]!))
+      .filter(({ values }) =>
+        recordIds.includes(values[K.forRecord]!.split(' ').at(-1)!),
+      )
       .map(({ values }) =>
         [K.forName, K.needed, K.gets, K.short].map((id) => values[id]!),
       )
