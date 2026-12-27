@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { composedApplicationDefinition as shipped } from '../../packages/domain/src/app/builder.js';
 
+export { APPLICATION_NAMESPACE } from '../../packages/domain/src/app/builder.js';
+
 const FROZEN = 'test/fixtures/orders-design/app.authored.json';
 
 /** The application as it ships, whatever design the test runs on. */

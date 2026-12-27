@@ -53,7 +53,7 @@ import {
   type ContentAddressedArtifact,
   type ProjectionManifestEnvelope,
 } from '../../packages/compiler/src/index.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/index.js';
+import { composedApplicationDefinition } from '../helpers/design-in-use.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
 import {
   SYSTEM_EXECUTION_PRINCIPAL,

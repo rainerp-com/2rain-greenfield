@@ -64,10 +64,8 @@ import {
   type UnboundPermissionAcknowledgementSubject,
 } from '../../packages/compiler/src/conformance.js';
 import type { CompilerExecutionOptions } from '../../packages/compiler/src/protocol.js';
-import {
-  APPLICATION_NAMESPACE,
-  composedApplicationDefinition,
-} from '../../packages/domain/src/app/builder.js';
+import { APPLICATION_NAMESPACE } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from '../helpers/design-in-use.js';
 import { catalogModuleDefinition } from '../../packages/domain/src/catalog/index.js';
 import {
   narrowAcknowledgementToDeclared,

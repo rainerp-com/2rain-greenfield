@@ -126,7 +126,7 @@ import {
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const migrations = resolve('db/migrations');
-const applicationBuilderImport = '../../packages/domain/src/app/builder.js';
+const applicationBuilderImport = '../helpers/design-in-use.js';
 const inventoryModuleImport =
   '../../packages/domain/src/inventory/definition.js';
 const tenantId = '11000000-0000-4000-8000-000000000001';

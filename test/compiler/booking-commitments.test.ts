@@ -60,9 +60,12 @@ function bookingSource() {
   const owner = ops.find(
     (op) => op.operationId === 'northstar.app:operation.item_update',
   )!;
-  const capability = capabilityRequirements.find((cap) =>
-    (cap.declaredEffects as string[]).includes('appendFact'),
-  )!;
+  const capability = {
+    ...capabilityRequirements.find((cap) =>
+      (cap.declaredEffects as string[]).includes('appendFact'),
+    )!,
+    capabilityVersion: 1,
+  };
   const effect = registered.effect as { capability: Record<string, unknown> };
   const operationId = 'northstar.app:operation.commit_time';
   const entity = 'northstar.app:entity.item';
