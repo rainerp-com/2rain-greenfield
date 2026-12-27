@@ -2732,12 +2732,17 @@ test('layout inventory derives stable slots on existing first-party and tenant r
       ),
     ),
   );
-  assert.ok(
-    !layouts.some(
-      (t) =>
-        t.body.surfaceId.includes('_line_form') ||
-        t.body.surfaceId.includes('goods_receipt'),
-    ),
+  assert.ok(!layouts.some((t) => t.body.surfaceId.includes('_line_form')));
+  // RECORD-PARTS-1: a goods receipt takes parts of what the system knows; its
+  // fields are still nobody's to arrange, and its form is not offered at all.
+  assert.deepEqual(
+    layouts
+      .filter((t) => t.body.surfaceId.includes('goods_receipt'))
+      .map((t) => [t.body.mode, t.closed]),
+    [
+      ['detail', true],
+      ['detail', true],
+    ],
   );
   const renamed = structuredClone(authored);
   const surface = (renamed.surfaces as Record<string, unknown>[]).find(
