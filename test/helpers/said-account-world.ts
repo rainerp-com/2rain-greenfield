@@ -25,23 +25,28 @@ import { withEphemeralPostgres } from './postgres.js';
 
 const NS = 'northstar.app:';
 const ISSUE = `${NS}operation.custom_fee_note_action_issue`;
+export const CREDIT_ISSUE = `${NS}operation.custom_credit_note_action_issue`;
 const role = (name: string) => `northstar.ledger:role.${name}`;
 const field = (suffix: string) => `${NS}field.custom_fee_note_${suffix}`;
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 export const EXPENSE = role('expense');
 export const OTHER_EXPENSE = role('other_expense');
+export const REVENUE = role('revenue');
 
 export interface Line {
   readonly amount: string;
   readonly account?: string;
   readonly role?: string;
   readonly from?: string;
+  readonly until?: string;
   readonly months?: number;
 }
 
 export async function saidAccountWorld(
   slug: string,
   run: (world: Awaited<ReturnType<typeof bench>>) => Promise<void>,
+  /** A customer's invoice with income over months, and its credit note. */
+  sold = false,
 ): Promise<void> {
   await withEphemeralPostgres(slug, async ({ connection: c, pool }) => {
     const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
@@ -54,8 +59,9 @@ export async function saidAccountWorld(
       ],
       compiledApplication: openItemApplication({
         posting: true,
-        payable: true,
-        spreadCosts: 'prepaid_expense',
+        ...(sold
+          ? { recognition: 'endDate' }
+          : { payable: true, spreadCosts: 'prepaid_expense' }),
         lineAccounts: true,
       }),
       databaseUrl,
@@ -67,7 +73,9 @@ export async function saidAccountWorld(
       writeInvariants: INVENTORY_WRITE_INVARIANTS,
     });
     try {
-      await run(await bench(app, pool, String(c.database), databaseUrl, slug));
+      await run(
+        await bench(app, pool, String(c.database), databaseUrl, slug, sold),
+      );
     } finally {
       await app.close();
     }
@@ -80,6 +88,7 @@ async function bench(
   database: string,
   databaseUrl: string,
   slug: string,
+  sold: boolean,
 ) {
   const world = worldOver(app, database, databaseUrl, slug);
   const scope = Object.values(
@@ -230,6 +239,14 @@ async function bench(
           [id, '2000-01-01'],
         ],
       );
+      if (sold) {
+        await account(id, '1100', 'receivable', 'Receivables');
+        await account(id, '2400', 'deferred_revenue', 'Deferred income');
+        await account(id, '4000', 'revenue', 'Sales');
+        await account(id, '4010', 'revenue', 'Hire');
+        await account(id, '4500', 'other_income', 'Other income');
+        return id;
+      }
       await account(id, '1400', 'prepaid_expense', 'Prepaid expenses');
       await account(id, '2000', 'payable', 'Payables');
       await account(id, '6000', 'expense', 'Operating expenses');
@@ -284,11 +301,14 @@ async function bench(
             values: {
               [field('lines_line_number')]: String(at + 1),
               [field('lines_amount')]: line.amount,
-              [field('lines_item')]: line.role ?? EXPENSE,
+              [field('lines_item')]: line.role ?? (sold ? REVENUE : EXPENSE),
               ...(line.account && {
                 [field('lines_account_number')]: line.account,
               }),
               ...(line.from && { [field('lines_recognize_from')]: line.from }),
+              ...(line.until && {
+                [field('lines_recognize_until')]: line.until,
+              }),
               ...(line.months !== undefined && {
                 [field('lines_recognition_periods')]: String(line.months),
               }),
@@ -322,10 +342,70 @@ async function bench(
           }),
       };
     },
+    /** A credit note of one line for an invoice, which it names. */
+    credit: async (
+      owner: string,
+      day: string,
+      invoice: string,
+      amount: string,
+      code?: string,
+    ) => {
+      const credit = `${NS}field.custom_credit_note_`;
+      const recordId = randomUUID();
+      const lineId = randomUUID();
+      await ok(
+        world.invoke('custom_credit_note_create', {
+          recordId,
+          legalEntityId: owner,
+          values: {
+            [`${credit}name`]: 'Credit',
+            [`${credit}currency`]: 'CAD',
+            [`${credit}document_date`]: day,
+          },
+          relations: {
+            [`${NS}relation.custom_credit_note_account`]: supplier,
+            [`${NS}relation.custom_credit_note_credits_invoice`]: invoice,
+          },
+        }),
+      );
+      await ok(
+        world.invoke('custom_credit_note_lines_create', {
+          recordId: lineId,
+          legalEntityId: owner,
+          values: {
+            [`${credit}lines_line_number`]: '1',
+            [`${credit}lines_amount`]: amount,
+            [`${credit}lines_item`]: 'Credit',
+            ...(code && { [`${credit}lines_account_number`]: code }),
+          },
+          relations: {
+            [`${NS}relation.custom_credit_note_lines_parent`]: recordId,
+          },
+        }),
+      );
+      const review = () => prepared(CREDIT_ISSUE, recordId, owner);
+      return {
+        recordId,
+        review,
+        issue: async () => (await review()).confirm(),
+        void: () =>
+          world.invoke('custom_credit_note_action_void', {
+            recordId,
+            expectedRevision: 2,
+            arguments: {},
+          }),
+      };
+    },
+    /** Books month after month until nothing is due any more. */
+    runAll: async (owner: string) => {
+      for (let n = 0; n < 24; n += 1)
+        if ((await said(press('run', owner))) !== 'admitted') return;
+      assert.fail('a month is due for ever');
+    },
     run: (owner: string, ends?: string) => press('run', owner, ends),
     reverse: (owner: string) => press('reverse', owner),
     /** The plan of a draft, and the plan of it in a design without the part. */
-    plans: async (owner: string, record: string) => {
+    plans: async (owner: string, record: string, issue = ISSUE) => {
       const [row] = await trusted<{ plans: unknown[] }>([
         `WITH now AS (
            SELECT north_star_internal.open_item_post_binding(p.release_id,$1,'northstar.openitem:capability.open_item_issue') AS binding,
@@ -334,7 +414,7 @@ async function bench(
          SELECT jsonb_agg(north_star_internal.open_item_post_plan(b,$4,$5,
              north_star_internal.open_item_post_facts(b,storage,$5,$4),'[]') ORDER BY n) AS plans
            FROM now, unnest(ARRAY[binding,binding #- '{item,posting,counterRole,lineAccountFieldId}']) WITH ORDINALITY x(b,n)`,
-        [ISSUE, ...scope, owner, record],
+        [issue, ...scope, owner, record],
       ]);
       return row!.plans;
     },

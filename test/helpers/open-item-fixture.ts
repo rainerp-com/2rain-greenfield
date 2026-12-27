@@ -592,7 +592,8 @@ export interface OpenItemOptions {
    * lines wait on this asset role and are booked in equal months.
    */
   readonly spreadCosts?: 'prepaid_expense' | 'other_current_asset';
-  /** BILL-ACCOUNT-1: the lines of the fee note say their account. */
+  /** BILL-ACCOUNT-1: the lines of the fee note say their account, and those
+   * of the credit note of a customer. */
   readonly lineAccounts?: true;
   /**
    * ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note's rule declares
@@ -986,19 +987,22 @@ export function openItemAuthored(
         };
   if (options.lineAccounts) {
     // BILL-ACCOUNT-1: as Customize adds it to a type that posts already.
-    const { counterRole } = authored.openItemPostings.find(
-      (rule: Authored) => rule.openItemEntityId === NOTE,
-    );
-    const said = customization.applyCustomizationPatches(authored, [
-      customization.CustomizationPatchSchema.parse({
-        kind: 'declareOpenItemPosting',
-        entity: NOTE,
-        defaultRoleId: counterRole.defaultRoleId,
-        allowedRoleIds: counterRole.allowedRoleIds,
-        lineChoosesAccount: true,
-        lineAccounts: true,
+    const said = customization.applyCustomizationPatches(
+      authored,
+      (options.payable ? [NOTE] : [NOTE, CREDIT]).map((type) => {
+        const { counterRole } = authored.openItemPostings.find(
+          (rule: Authored) => rule.openItemEntityId === type,
+        );
+        return customization.CustomizationPatchSchema.parse({
+          kind: 'declareOpenItemPosting',
+          entity: type,
+          defaultRoleId: counterRole.defaultRoleId,
+          allowedRoleIds: counterRole.allowedRoleIds,
+          lineChoosesAccount: counterRole.lineRoleFieldId !== undefined,
+          lineAccounts: true,
+        });
       }),
-    ]);
+    );
     assert.ok(said.status === 'applied', JSON.stringify(said));
     authored = said.authored as Authored;
   }
