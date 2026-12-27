@@ -384,6 +384,7 @@ export async function readLinkWorld(f: Fixture) {
     approve,
     removeLine,
     archived,
+    revisionOf,
     giveTo,
     send,
     withdraw,

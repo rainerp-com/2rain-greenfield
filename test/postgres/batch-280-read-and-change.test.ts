@@ -29,13 +29,12 @@ test('a link of 90 days and another customer', { timeout: 900_000 }, (t) =>
       }),
       w.linkChoice('Look at quote', false, { readableDays: 90 }),
     ].map((choice) => draftCustomerLink(targets, choice));
-    // An approved quote may still be changed here, so its customer too.
+    // An approved quote can be taken back here, and then changed again.
     await f.live({
       kind: 'extendLifecycle',
       entity: id('entity.' + TYPE),
       states: [],
       transitions: [{ label: 'Reopen', from: 'Approved', to: 'Waiting' }],
-      editableIn: ['Approved'],
     });
     await f.live({ kind: 'changeSet', patches: links });
     await f.live(mayChange(TYPE, ['approver']));
@@ -119,6 +118,17 @@ test('a link of 90 days and another customer', { timeout: 900_000 }, (t) =>
         const handle = (await w.open(sent))!;
         assert.ok(await w.answer(sent, handle));
         assert.ok(await w.seen(handle));
+        // What was answered stands: first the office takes the answer back.
+        const early = await pages.look(
+          pages.ask(TYPE, 'approver', q.record, f.taylor, company),
+        );
+        assert.equal(reasonOf(early), 'stage');
+        const reopened = await f.world.invoke(TYPE + '_action_reopen', {
+          recordId: q.record,
+          expectedRevision: await w.revisionOf(TYPE, q.record),
+        });
+        assert.equal(reopened.outcome, 'succeeded', JSON.stringify(reopened));
+        assert.ok(await w.seen(handle), 'his receipt is gone with the answer');
         await giveTo(q.record, f.taylor);
         assert.equal(await w.seen(handle), null, 'read after his time');
         await giveTo(q.record, f.morgan);
