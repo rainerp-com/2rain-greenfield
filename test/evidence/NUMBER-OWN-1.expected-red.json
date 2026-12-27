@@ -237,6 +237,23 @@
       ]
     },
     {
+      "name": "no1-right-to-press",
+      "claim": "Only who may edit the records is told how many wait, or can give the numbers: the engine asks it by itself, also without a button. The mutant asks nobody.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "    )) === 'eligible' &&",
+      "replacement": "    )) !== null &&",
+      "test": {
+        "files": ["test/postgres/own-numbering-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-ways.test.ts",
+          "name": "who may not edit the records is not offered it, and is refused",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
       "name": "no1-many-records",
       "claim": "A type with more records than an index or a search key may be built over is numbered too. The mutant puts the number into the search key.",
       "file": "packages/compiler/src/storage.ts",

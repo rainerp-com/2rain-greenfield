@@ -198,7 +198,9 @@ export function stepPage(
         }`,
       );
     case 'nothing':
-      return whole(`<p role="status" data-step-nothing>${h(answer.says)}</p>`);
+      return whole(
+        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="status" data-step-nothing>${h(answer.says)}</p>`,
+      );
     case 'ask': {
       const field = (ask: StepAskShown) =>
         control(ask, from.search[ask.id] ?? '');

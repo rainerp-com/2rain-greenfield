@@ -163,8 +163,9 @@ export interface StepDone {
 }
 /** Something the run will hold, said beforehand. Whoever runs several acts in
  * one transaction takes them all first, in one order: keys by their text, then
- * records by ADR-0094 point 9 (a line before its record), stock, and the plan
- * of the entries last. */
+ * stock, records by ADR-0094 point 9 (a line before its record), and the plan
+ * of the entries last. A single press takes them in the same order, or the two
+ * could wait for each other. */
 export type StepLock =
   | {
       readonly kind: 'record';
@@ -177,7 +178,9 @@ export type StepLock =
       readonly itemId: string;
       readonly locationId: string;
     }
-  /** A key that is no row: a party's, a series'. */
+  /** A key that is no row: a party's, a series'. It is the WHOLE text the run
+   * itself gives to `hashtextextended(text, 0)`, with the customer and the
+   * environment where that has them; any other text is another lock. */
   | { readonly kind: 'key'; readonly key: string }
   /** ONE journal entry, so an act that writes two names two: together they are
    * the plan of `planJournalEntries`. `series` is the number series it takes its
@@ -317,7 +320,11 @@ export type StepAnswer =
       /** What was done before it was stopped, and stays. */
       readonly before?: readonly string[];
     })
-  | (Named & StepNothing)
+  | (Named &
+      StepNothing & {
+        /** What the parts before did, and stays. */
+        readonly before?: readonly string[];
+      })
   | (Named & {
       readonly kind: 'ask';
       readonly parts: readonly StepPart[];
@@ -1023,35 +1030,42 @@ export function createStepButtonGateway(options: {
       const found = open(view, press);
       if (!found || !UUID.test(yes.requestKey)) return null;
       const { button, engine, thing } = found;
-      if (!(await mayPress(view, button, thing, taken(button, typed))))
-        return refused(button, { reason: 'notAllowed' });
       const { inParts } = button.entry.button;
+      const carry = inParts ? carried(yes.carry) : null;
+      const before = carry ? engine.soFar?.(carry) : undefined;
+      if (!(await mayPress(view, button, thing, taken(button, typed))))
+        return refused(button, { reason: 'notAllowed' }, before);
       // Sent again because an answer was lost: what it did is told, and nothing
       // is done a second time, however things stand now. An act in parts finds
       // by itself what is done.
-      if (!inParts) {
+      const already = async (): Promise<StepAnswer | null> => {
+        if (inParts) return null;
         const did = engine.did
           ? await engine.did(view, thing, yes.requestKey)
           : (await didBefore(view, button, yes.requestKey))
             ? { kind: 'done' as const, says: [] }
             : null;
-        if (did) {
-          const { carry: _carry, ...told }: StepDone = did;
-          void _carry;
-          return {
-            ...told,
-            button: shown(button),
-            says: [
-              'This was done already by this very form. Nothing was done a second time.',
-              ...did.says,
-            ],
-            goesOn: null,
-            digest: yes.digest,
-          };
-        }
-      }
-      const carry = inParts ? carried(yes.carry) : null;
-      const before = carry ? engine.soFar?.(carry) : undefined;
+        if (!did) return null;
+        const { carry: _carry, ...told }: StepDone = did;
+        void _carry;
+        return {
+          ...told,
+          button: shown(button),
+          says: [
+            'This was done already by this very form. Nothing was done a second time.',
+            ...did.says,
+          ],
+          goesOn: null,
+          digest: yes.digest,
+        };
+      };
+      const told = await already();
+      if (told) return told;
+      // The same form pressed twice at the same moment: what the later press
+      // finds changed is the work of the other, so it is asked once more.
+      const stopped = async (why: Omit<StepRefused, 'kind'>) =>
+        (why.reason !== 'notAllowed' && (await already())) ||
+        refused(button, why, before);
       const { seen, answers, problem } = await reading(
         view,
         found,
@@ -1059,30 +1073,35 @@ export function createStepButtonGateway(options: {
         { answers: typed, search: {} },
         false,
       );
-      if (seen?.kind === 'refused') return refused(button, seen, before);
-      if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
-      if (!seen || seen.kind === 'ask')
-        return refused(
-          button,
-          { reason: 'changed', ...(problem && { sentence: problem }) },
-          before,
+      if (seen?.kind === 'refused') return stopped(seen);
+      if (seen?.kind === 'nothing')
+        return (
+          (await already()) ?? {
+            ...seen,
+            button: shown(button),
+            ...(before?.length && { before }),
+          }
         );
+      if (!seen || seen.kind === 'ask')
+        return stopped({
+          reason: 'changed',
+          ...(problem && { sentence: problem }),
+        });
       if (!(await mayPress(view, button, thing, answers)))
         return refused(button, { reason: 'notAllowed' }, before);
       const sameAs = (agreed: unknown) =>
         digestOf(view, button, press, answers, agreed) === yes.digest;
-      if (!sameAs(seen.agreed))
-        return refused(button, { reason: 'changed' }, before);
+      if (!sameAs(seen.agreed)) return stopped({ reason: 'changed' });
       const done = await seen.run({
         requestKey: yes.requestKey,
         proof: yes.proof,
         stillAgreed: sameAs,
         carry,
       });
-      if (done.kind === 'refused') return refused(button, done, before);
-      const { carry: next, ...told } = done;
+      if (done.kind === 'refused') return stopped(done);
+      const { carry: next, ...result } = done;
       return {
-        ...told,
+        ...result,
         button: shown(button),
         goesOn: next ? JSON.stringify(next) : null,
         digest: yes.digest,
