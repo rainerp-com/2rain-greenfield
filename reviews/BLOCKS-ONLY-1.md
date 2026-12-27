@@ -67,5 +67,4 @@ planted quoted address are red, as claimed. The ways round in points 3 and 4 wer
 - `addresses` holds names that no accepted batch reads: `WHOLE_LEDGER`, `FILE_PARAMETER` (LEDGER-FILE-1, whose page batch 282 leaves out), `MOVE_TIMELINE`, 'looks', 'typing' (SCREENS-UPGRADE-1). Add them when they land.
 - `about` calls every address a part of the platform, but the record says they were not judged. Statement ('account', 'statementReview'), `PICK_CHOICE` and the email page of SEND-MAIL-1 are hand-made: move them to the debt.
 - Nothing in force is lost: §10 and the cut lines in the head and §2 are history, kept in the ARCHIVE files. Skill sizes 103 of 120 and 69 of 100. The delete-to-add rule is not met; the record says so, by the owner's order.
-- review-tiers reads after the merge; for RULE ZERO that is late. One line: "RULE ZERO is checked before the join".
-- ux-grammar: "every page is design made of" should read "is a design made of".
+- review-tiers reads after the merge; for RULE ZERO that is late. One line: "RULE ZERO is checked before the join". ux-grammar: "every page is design made of" should read "is a design made of".
