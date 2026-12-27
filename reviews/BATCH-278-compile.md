@@ -1,29 +1,23 @@
 Verdict: ACCEPT
-26a51e276e6538f1c40234f8da1ddb639bba8600
+f8bcb9040ae681750e48fa951172a20ff56f00c7
 
-Read: `git diff 0802053dc 26a51e276` (5 files) and, for question 4, `packages/customization/src`, `packages/canonical-model/src` and the compiler since 9eba30306. Reading only; nothing was run or timed here.
+Second read: 22a3e4c8a (the cure of K1) and f8bcb9040 (one test). The first read stands: ACCEPT at 26a51e276 (sentences the same in every case, other callers unchanged, corrected tests still prove the same, the 300 s option had no effect). Reading only; nothing was run or timed here.
 
-1. **The approver's sentences are the same in every case.** A sentence comes only from a link whose `now` differs between the two designs, and `now` is set only by a live "may be changed later" action. A link open on neither side was null and null before, and said nothing.
-   - Gains the option, or stages or rights change: it is in `told`; same comparison, same order.
-   - Loses it: `told` through the old design, and listed in the new one under the same condition as before.
-   - Loses it and is fixed by another part in the same change, or the link is retired: no sentence, before and now.
-   - Still open, only what it asks for changes: no sentence, before and now. Still open and fixed by another part: refused earlier by `laterLinkProblem`, which this diff does not touch.
-   - Stage names, role names and "Access change" are read from the whole design, not from the list that was cut.
-2. **Other callers: unchanged.** `applyLinkLater` and `linkLaterOffers` pass no second argument, and the new line does nothing without one.
-3. **Tests: still prove the same.** `tasks-refused` still asks for who, when and the step it was refused at, and is stricter than `.*`. `sales-tax-clicks` still asks for the date, Yes, the person and the moment. The option in `proof-world.ts` had no effect: `openCustomizeService` hands it on as an option, and `runSandboxRequest` takes the smaller of 300 s and 90 s.
-4. **Yes, the same walk is left in two places.** Neither runs once per link at every change, so neither holds up this fix.
+**K1 is cured.** `requireBaseQuantity`, the offers of Customize and `laterLinkProblem` now take one walk for all links.
 
-**K1 (follow-up, soon): one walk for all links.** `laterLinkOf` still reads the whole design once per link (`collectLinkReferencePaths`). What is left:
-   - (a) `requireBaseQuantity` (`apply/item-flow.ts:370`, also used by `lifecycle-receive.ts:280`) builds ALL Customize offers to read one of them. Since this batch that includes `linkLaterOffers`, which asks every link. It runs in the sandbox, under the 90 s, for a change with "lines count toward stock planning" with a unit, or a receipt without entered units.
-     Estimate, not measured: the fix saved 70 s over two designs, so about 35 s for each such part on a design of that size. Example: a company that large adds a "Blue crate receipt" to a change that takes 63 s: about 98 s, refused as too slow.
-   - (b) Each OPEN link is still walked about three times at every change (`apply.ts:496`, `compiler.ts:1389`, `projections.ts:1891`). Few links: nothing to notice. A company that opens most of its links comes back towards the old time.
-   - (c) The same offers are built at the first opening of Customize after each go-live (`readOffers`, kept afterwards), in the serving process, and by the assistant after each earlier part of a draft.
-   Smallest cure: in `link-later.ts`, `knownOf` collects the paths of every link in one walk, and `laterLinkOf` classifies from that. It must give the paths of `collectLinkReferencePaths`: `linkUses` skips retired parts and names conditions differently, so it cannot simply be reused. This heals (a), (b) and (c).
-   Owed with it: one test that old and new give the same classification for every link of a large design, and one that counts the walks.
-
-Looked at and in order: `startedLinkProblem` (one walk, only with a starting value), `settleKindRules` (leaves at once without a kind), `slotKindChangeSentences` (per booking role, like its pause and stop siblings), `bindLinkChangeTypes` (only with an open link), `hiddenWith`, the paper names and the stock cost words.
+1. **`linkReferencePaths` gives the answers of `collectLinkReferencePaths` for every link.**
+   - Declaration path: left out by the same comparison; only that exact path.
+   - Retired links and retired parts: both walk them.
+   - An id that is no relation: falls back to the old walk.
+   - The same id twice in `relations`: one entry, filled by one walk that starts after the list is made.
+   - Key order: both visit the same keys (own and enumerable), collect in a set and sort at the end, so the order of the visit cannot show.
+   - A field or text whose value equals a link's id: found by value in both.
+2. **Nothing stale within a call.** `linkLaterHosts` and `laterLinkProblem` do not change the design between the walk and the last question. `applyLinkLater` has its hosts before it changes anything, and its refusals walk afresh.
+3. **Per-link walks left:** `projections.ts:1891`, one per OPEN link at each compile, so 100 for 100 open links; and `declare-link-later.ts:344`, one per link whose option changed in this change, for its sentence. With few open links it does not matter. With 100 on a very large design it can: at my earlier rough guess of about 0.2 s a walk (not measured) that is about 20 s beside the 63 s, under 90 s with little to spare.
+   Both need only `asks`, which never reads the classification: it comes from `knownOf`, one walk kept per design. Smallest cure: a `laterLinkAsks(definition, id)` with the second half of `laterLinkOf`; both places then walk nothing per link. Follow-up, not a condition.
+4. **f8bcb9040:** the pick list still has to say "Booked from" with the day and the time, now to the end of the text, so a unit that is only held, or a time said in UTC, would fail. Stricter than before.
 
 Filed:
-- The new unit test covers only a design with no open link. One with one open link among many would prove that the others are not asked.
-- `workflow-engine-fact.test.ts:224` and `workflow-engine-transition.test.ts:59` still carry the 300 s option without effect.
-- 63 s of 90 s leaves little room on a slower machine.
+- `knownOf` (from S3, not from this fix) IS kept by object, while a design is changed in place. Harmless today: only `asks` uses it, and both places that read `asks` hold a finished, parsed design; `mayChange` and the refusals do not use it. One line in its comment would keep the next caller from asking `asks` of a design in the making.
+- The equality test runs on five designs with every link and one unknown id. It has no retired link or double id by name; by reading, both are the same.
+- From the first read: the test of `linkLaterSentences` covers only a design with no open link; two workflow-engine tests still carry the 300 s option without effect.
