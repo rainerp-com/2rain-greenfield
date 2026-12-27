@@ -67,7 +67,7 @@ test("a customer's name never becomes markup, and never turns the words around i
     { tag: 'svg', children: [{ tag: 'text', children: [name] }] },
   );
   assert.doesNotMatch(drawn.html, /<(?!\/?(?:div|svg|text)[ >])/u);
-  assert.doesNotMatch(drawn.html, /[\u202E\u0000]/u);
+  assert.ok(!drawn.html.includes('\u202E') && !drawn.html.includes('\u0000'));
   assert.equal(drawn.html.split('<').length, 7);
 });
 

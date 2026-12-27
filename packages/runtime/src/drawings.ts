@@ -69,6 +69,7 @@ export const DRAWING_WORDS = Object.freeze({
   waiting: 'The drawing is being worked out …',
   hidden:
     'This view has a drawing. It rests on something that is not shown to you, so here is the table.',
+  empty: 'There is nothing you can see in this view.',
   notShown: 'This rests on something that is not shown to you.',
   tooManyRows: `This view holds more than ${String(MOST_DRAWN_ROWS)} records, the most a drawing shows. Narrow it with the filters.`,
   tooMuch:

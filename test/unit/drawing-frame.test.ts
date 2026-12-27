@@ -236,6 +236,11 @@ test('what cannot be drawn says why, with the rows as a table where they were re
   assert.match(slow, /took longer than allowed/u);
   assert.match(slow, /href="\/\?surface=s&amp;drawing=table" target="_top"/u);
   assert.match(slow, /<td><a href="\/\?record=m-1" target="_top">&lt;b&gt;L/u);
+  const empty = await say({ outcome: 'refused', reason: 'wrong' }, () =>
+    Promise.resolve(request(handed([]))),
+  );
+  assert.match(empty, /nothing you can see in this view/u);
+  assert.doesNotMatch(empty, /<table>/u);
   const never = () => Promise.reject(new Error('read without a place'));
   assert.match(
     await say({ outcome: 'refused', reason: 'wrong' }, never, () =>
@@ -308,7 +313,7 @@ test('a program that gives what no drawing holds, or not what was read, shows no
     { outcome: 'refused', reason: 'tooLong' },
   );
   // An older design without its program draws nothing.
-  const { compiled: _, ...bare } = block;
+  const bare = { ...block, compiled: undefined } as typeof block;
   assert.deepEqual(await runDrawing(bare, { rows, today: TODAY }), {
     outcome: 'refused',
     reason: 'failed',

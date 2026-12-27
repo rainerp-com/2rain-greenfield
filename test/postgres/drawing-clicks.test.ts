@@ -107,6 +107,10 @@ test('a company draws its own machines by clicking, opens one from the picture, 
     assert.equal(await page.locator('tr[data-record-id]').count(), 0);
     await page.getByRole('link', { name: 'Show as a table' }).click();
     assert.equal(await page.locator('tr[data-record-id]').count(), 4);
+    // It stays the table when it is sorted.
+    await page.locator('a[data-sort-column]').first().click();
+    await page.waitForURL(/sort=/u);
+    assert.equal(await page.locator('tr[data-record-id]').count(), 4);
     await page.getByRole('link', { name: /^Show the drawing/u }).click();
     // A search on the page narrows the drawing as it narrows the table.
     await o.visit(pageOf(app.baseUrl, MACHINE, { q: 'Crane' }));

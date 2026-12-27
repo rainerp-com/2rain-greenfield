@@ -492,6 +492,7 @@ import {
   type FieldPresenter,
 } from './list-declaration.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
+import { DRAWING } from './drawings.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
@@ -1777,6 +1778,16 @@ function declaredListBase(context: SurfaceComponentContext): URLSearchParams {
   return parameters;
 }
 
+/** CODE-SCREEN-1: the table beside a drawing stays the table when it is
+ * sorted, searched or turned to its next page. */
+function drawnListBase(context: SurfaceComponentContext): URLSearchParams {
+  const parameters = declaredListBase(context);
+  const drawing =
+    context.data?.status === 'READY' ? context.data.drawing : undefined;
+  if (drawing && 'note' in drawing) parameters.set(DRAWING, 'table');
+  return parameters;
+}
+
 function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
   return (
     view.filters.length === 0 &&
@@ -1904,7 +1915,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       context,
       `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${dueListLink(context)}${renderDeclaredList(
         {
-          base: declaredListBase(context),
+          base: drawnListBase(context),
           ...(context.data?.status === 'READY' && context.data.places
             ? { places: context.data.places }
             : {}),

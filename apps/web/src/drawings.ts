@@ -258,7 +258,7 @@ export function refusedFrame(
     `<a href="${escapeHtml(href)}" target="_top">${escapeHtml(words)}</a>`;
   const { handed, addresses } = request;
   const { columns = [] } = handed?.drawing ?? {};
-  const table = handed
+  const table = handed?.rows.length
     ? `<table><thead><tr><th scope="col">Record</th>${columns.map(({ label }) => `<th scope="col">${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${handed.rows
         .map(
           (row) =>
@@ -337,6 +337,8 @@ export async function answerFrame(
     if (!frame) return plainFrame(steps.url, 'unreadable');
     const { handed } = frame;
     if (!handed) return refusedFrame(frame, frame.refused ?? 'unreadable');
+    // Said by the platform: an empty picture could look like an empty yard.
+    if (handed.rows.length === 0) return refusedFrame(frame, 'empty');
     const drawn = await drawings.draw(handed);
     return drawn.outcome === 'drawn'
       ? drawnFrame({ ...frame, handed }, drawn.picture)
