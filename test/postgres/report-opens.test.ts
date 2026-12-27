@@ -33,7 +33,7 @@ import {
   UNIT,
   UNIT_STEPS,
 } from '../helpers/several-units.js';
-import type { Step } from '../helpers/three-in-one-setup.js';
+import { role, type Step } from '../helpers/three-in-one-setup.js';
 
 const REPORTS = {
   machine: 'Income by machine',
@@ -87,12 +87,32 @@ const STEPS: readonly Step[] = [
   }),
 ];
 
+/** BATCH-281: a role that may not see the State of an invoice. */
+const HIDDEN: readonly Step[] = [
+  role({
+    name: 'Reader',
+    permissions: [
+      `${N}permission.legal_entity_read`,
+      `${N}permission.${INVOICE}_read`,
+    ],
+  }),
+  {
+    name: 'The reader does not see the State of an invoice',
+    draft: () => ({
+      kind: 'declareRoleReads',
+      roleKey: 'reader',
+      entity: entity(INVOICE),
+      hiddenFields: [STATE],
+    }),
+  },
+];
+
 /** Linked records stand in no order of their names. */
 const byName = (rows: readonly (readonly string[])[]) =>
   [...rows].sort(([a], [b]) => (a! < b! ? -1 : 1));
 
 test('reports of papers', { timeout: 1_500_000 }, async (t) => {
-  await withProofWorld('report-opens', STEPS, async (w) => {
+  await withProofWorld('report-opens', [...STEPS, ...HIDDEN], async (w) => {
     const s = await severalUnits(w, '3');
     const l1 = await s.pump('L-1');
     const l2 = await s.pump('L-2');
@@ -336,6 +356,70 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
           assert.doesNotMatch(opened.text, /First|Second/u);
           assert.deepEqual(opened.cells.at(-1), ['2 records', '1770.00']);
         });
+      },
+    );
+    await t.test(
+      'BATCH-281: who may not see State reads no figure that leaves void papers out, and opens none',
+      async () => {
+        const order = await pages.report(REPORTS.order);
+        const figure = order.rows[0]!.at(-1)!.href!;
+        const buyer = { headers: { cookie: 'northstar-demo-actor=buyer' } };
+        const people = async (who: typeof buyer) =>
+          w.app.runtime.entry.run(who, (view) =>
+            Promise.resolve([
+              view.tenantId,
+              view.environmentId,
+              view.principalId,
+            ]),
+          );
+        const [tenant, environment, ben] = await people(buyer);
+        const [, , ana] = await people({
+          headers: { cookie: 'northstar-demo-actor=manager' },
+        });
+        /** Ben alone holds a role of this key, with all that the manager may. */
+        const holds = async (key: string) => {
+          await w.pool.query(
+            `UPDATE platform.current_policy_memberships SET revoked_at = clock_timestamp()
+              WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
+            [tenant, environment, ben],
+          );
+          const id = randomUUID();
+          await w.pool.query(
+            `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+             VALUES ($1, $2, $3::uuid, 'staff-business:' || $4 || ':' || $3::text)`,
+            [tenant, environment, id, key],
+          );
+          await w.pool.query(
+            `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+             SELECT DISTINCT $1::uuid, $2::uuid, $3::uuid, g.permission_id, g.resource_id
+               FROM platform.current_policy_permission_grants g
+               JOIN platform.current_policy_memberships m USING (tenant_id, environment_id, role_id)
+              WHERE tenant_id = $1 AND environment_id = $2 AND m.principal_id = $4
+                AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+            [tenant, environment, id, ana],
+          );
+          await w.pool.query(
+            'INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id) VALUES ($1, $2, gen_random_uuid(), $3, $4)',
+            [tenant, environment, ben, id],
+          );
+        };
+        const his = reportPages(w, buyer);
+        await holds('other');
+        assert.deepEqual(
+          (await his.report(REPORTS.order)).cells.at(-1),
+          order.cells.at(-1),
+          'the same role that sees State reads the report',
+        );
+        await holds('reader');
+        for (const page of [
+          await his.report(REPORTS.order),
+          await his.read(figure),
+        ])
+          assert.doesNotMatch(
+            page.text,
+            /1770|1500\.00|270\.00|OI-/u,
+            'a figure told who may not see State which invoices are void',
+          );
       },
     );
     await t.test(
