@@ -89,10 +89,11 @@ test(
               .at(at)
               .off(linkId)
               .finally(() => (off = true));
+            // The record it was pressed on is another one by now.
             const refused = refusedWith(
               press,
-              409,
-              /was issued with it/u,
+              404,
+              /unavailable/u,
               'a file went off an invoice that was going out',
             );
             await new Promise((go) => setTimeout(go, 500));
@@ -107,6 +108,14 @@ test(
           } finally {
             hold.release();
           }
+          assert.deepEqual(await owner.at(at).list(), ['scan.png']);
+          // Pressed again on the page as it is now, it says why.
+          await refusedWith(
+            owner.at(at).off(linkId),
+            409,
+            /was issued with it/u,
+            'a file went off an issued invoice',
+          );
           assert.deepEqual(await owner.at(at).list(), ['scan.png']);
         },
       );

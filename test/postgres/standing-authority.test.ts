@@ -1196,6 +1196,9 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'document_match_evaluations.principal_id',
   'document_tolerances.principal_id',
   'document_upload_staging.principal_id',
+  // IMPORT-FILE-1: who brought a file in, as for the jobs of an import; the
+  // yes stands in the confirmation of the press.
+  'file_imports.principal_id',
   'fixed_asset_runs.principal_id',
   'ledger_intercompany_reversals.principal_id',
   'ledger_intercompany_transactions.principal_id',
