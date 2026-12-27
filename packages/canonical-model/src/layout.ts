@@ -2,8 +2,9 @@ import { z } from 'zod';
 import type { CalculatedDisplayField } from './calculated-display-schema.js';
 import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
 import {
-  HAND_MADE_MEMBERS,
+  MAX_PAGE_MEMBERS,
   MAX_PARTS,
+  PAGE_MEMBER,
   RecordPartSchema,
 } from './record-parts.js';
 import type {
@@ -80,7 +81,7 @@ export const LayoutBodySchema = z.strictObject({
   order: z
     .array(id)
     .min(1)
-    .max(42 + MAX_PARTS + HAND_MADE_MEMBERS.length),
+    .max(42 + MAX_PARTS + MAX_PAGE_MEMBERS),
   /** Present only when the owner hid "Fill from file" on this form. */
   fillFromFile: z.literal(false).optional(),
   /** RECORD-PARTS-1: what the system knows, where the company placed it.
@@ -440,7 +441,7 @@ export function layoutProblem(
     ...(body.parts
       ? [
           ...body.parts.map((part) => part.id),
-          ...HAND_MADE_MEMBERS.map((member) => member.id),
+          ...body.order.filter((id) => PAGE_MEMBER.test(id)),
         ]
       : []),
   ];

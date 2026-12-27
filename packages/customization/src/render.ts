@@ -1,5 +1,6 @@
 import {
-  HAND_MADE_MEMBERS,
+  PAGE_MEMBER,
+  pageMemberLabel,
   sourcesOf,
 } from '../../canonical-model/src/record-parts.js';
 import { knownForPages } from './known-for-page.js';
@@ -2993,8 +2994,7 @@ export function renderReleaseDiff(input: {
           if (!section)
             return (
               body.blocks.find((b) => b.id === id)?.label.text ??
-              HAND_MADE_MEMBERS.find((one) => one.id === id)?.label ??
-              id
+              (PAGE_MEMBER.test(id) ? pageMemberLabel(id) : id)
             );
           const fields = arrangeableLayoutFields(body, section).map(
             (f) => f.label.text,

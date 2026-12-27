@@ -80,6 +80,14 @@ export const HAND_MADE_MEMBERS = [
   { id: 'page/notices', label: 'Notices with a button of their own' },
   { id: 'page/files', label: 'Pictures, files and inquiries' },
 ] as const;
+/** Such a member as a layout holds it. A change says itself which ones the page
+ * had when it was drafted: one that a later release draws no more stands there
+ * idle, and no stored change is read another way. */
+export const PAGE_MEMBER = /^page\/[a-z]{1,40}$/u;
+export const MAX_PAGE_MEMBERS = 8;
+export const pageMemberLabel = (member: string): string =>
+  HAND_MADE_MEMBERS.find(({ id: one }) => one === member)?.label ??
+  'Something this page has no more';
 export const [NOTICES_MEMBER, FILES_MEMBER] = HAND_MADE_MEMBERS.map(
   ({ id: member }) => member,
 ) as [string, string];

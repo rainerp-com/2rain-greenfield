@@ -8,7 +8,8 @@ import {
   layoutDigest,
   defaultPartId,
   defaultPartsFor,
-  HAND_MADE_MEMBERS,
+  MAX_PAGE_MEMBERS,
+  PAGE_MEMBER,
   pageOrder,
   RecordPartSchema,
   sourcesOf,
@@ -91,6 +92,8 @@ export const LayoutEditSchema = z.discriminatedUnion('kind', [
     schemaVersion: version,
     id,
     parent: id,
+    /** What the page drew by hand when this was drafted, in its order. */
+    members: z.array(z.string().regex(PAGE_MEMBER)).max(MAX_PAGE_MEMBERS),
     expected: expect,
   }),
   // A new part at its position, or, for a part that stands on
@@ -282,9 +285,12 @@ function locate(b: LayoutBody, id: string) {
   const section = b.sections.find((s) => s.id === id);
   const block = b.blocks.find((s) => s.id === id);
   const part = b.parts?.find((s) => s.id === id);
-  const handMade = b.parts && HAND_MADE_MEMBERS.find((s) => s.id === id);
-  const member =
-    section ?? block ?? part ?? (handMade && { ...handMade, slotId: b.slotId });
+  // Without its label, which is ours to better: a stored change is checked
+  // against nothing of today's code.
+  const handMade = b.parts &&
+    b.order.includes(id) &&
+    PAGE_MEMBER.test(id) && { id, slotId: b.slotId };
+  const member = section ?? block ?? part ?? (handMade || undefined);
   if (member) return { parent: b.slotId, siblings: b.order, item: member };
   for (const s of b.sections) {
     const field = s.fields.find((f) => f.id === id);
@@ -352,7 +358,7 @@ function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
       throw new Error('The parts of this page are arranged already.');
     b.parts = [];
     // What the page still draws by hand gets a place among its members.
-    b.order.push(...HAND_MADE_MEMBERS.map((member) => member.id));
+    b.order.push(...e.members);
     return;
   }
   const at = locate(b, e.id);
@@ -910,7 +916,7 @@ function withDefaultParts(
   const ofParts =
     PART_ACTIONS.includes(action) ||
     member.startsWith('default/') ||
-    HAND_MADE_MEMBERS.some(({ id }) => id === member);
+    PAGE_MEMBER.test(member);
   if (body.mode !== 'detail' || body.parts || !ofParts) return { body, before };
   const next = structuredClone(body);
   const add = (intent: LayoutIntent) => {
@@ -918,7 +924,12 @@ function withDefaultParts(
     applyEdit(next, { ...intent, expected: '' } as Edit, false);
   };
   const slot = { schemaVersion: 'v6', parent: body.slotId } as const;
-  add({ ...slot, kind: 'arrangeParts', id: body.slotId });
+  add({
+    ...slot,
+    kind: 'arrangeParts',
+    id: body.slotId,
+    members: order.filter((one) => PAGE_MEMBER.test(one)),
+  });
   for (const shown of order) {
     const one = defaults.get(shown);
     if (!one) continue;
