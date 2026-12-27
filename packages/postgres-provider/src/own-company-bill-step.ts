@@ -273,14 +273,18 @@ export function ownCompanyBillEngines({
         kind: 'review',
         parts: await partsOf(view, draft, buyer),
         agreed: { digest: draft.digest },
-        // As `intercompany_bill_open` (0380) takes them.
+        // As `intercompany_bill_open` (0380) takes them: the key, both companies
+        // with the lower ID first, the invoice.
         locks: [
-          ...[seller, offer.buyer].map((recordId) => ({
+          {
+            kind: 'key',
+            key: `intercompany-bill:${view.tenantId}:${view.environmentId}:${record.recordId}`,
+          },
+          ...[seller, offer.buyer].sort().map((recordId) => ({
             kind: 'record' as const,
             entityId: `${record.entityId.split(':')[0]!}:entity.legal_entity`,
             recordId,
           })),
-          { kind: 'key', key: `intercompany-bill:${record.recordId}` },
           { kind: 'record', ...record },
         ],
         run: async ({ requestKey }) => {

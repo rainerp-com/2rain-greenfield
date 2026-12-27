@@ -376,6 +376,69 @@ test(
         },
       );
 
+      await t.test('one form pressed twice at once: both say it', async () => {
+        const invoice = await w.invoiceTo(customer);
+        const form = await w.review(invoice.recordId);
+        const answers = await Promise.all([
+          w.confirm(invoice.recordId, form),
+          w.confirm(invoice.recordId, form),
+        ]);
+        assert.deepEqual(
+          answers.map((a) => a?.status).sort(),
+          ['already', 'made'],
+          JSON.stringify(answers),
+        );
+        assert.equal((await standing(invoice.recordId)).length, 1);
+      });
+
+      await t.test('the act names the lock its press takes', async () => {
+        const invoice = await w.invoiceTo(customer);
+        const press = await w.review(invoice.recordId);
+        const read = await w.as((view) =>
+          w.app.runtime.engines.of('makeBillThere')!.read(
+            view,
+            {
+              entityId: w.id('entity', INVOICE),
+              company: w.shop,
+              recordId: invoice.recordId,
+              rowId: null,
+            },
+            { company: w.rental },
+            { filled: true, search: {} },
+          ),
+        );
+        assert.ok(read.kind === 'review' && read.locks);
+        const [first] = read.locks;
+        assert.ok(first?.kind === 'key', 'a key comes before every row');
+        const holder = await w.pool.connect();
+        let done = false;
+        try {
+          await holder.query('BEGIN');
+          await holder.query(
+            'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+            [first.key],
+          );
+          const waiting = w.confirm(invoice.recordId, press).then((answer) => {
+            done = true;
+            return answer;
+          });
+          // It waits for this very lock, and for nothing else.
+          for (let turn = 0; ; turn += 1) {
+            const { rows } = await w.pool.query<{ n: number }>(
+              "SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'",
+            );
+            if (rows[0]!.n === 1) break;
+            assert.ok(!done && turn < 100, 'the press took another lock');
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          await holder.query('COMMIT');
+          assert.equal((await waiting)?.status, 'made');
+        } finally {
+          await holder.query('ROLLBACK');
+          holder.release();
+        }
+      });
+
       await t.test('inside a list that is written as a whole', async () => {
         const invoice = await w.invoiceTo(customer);
         const own = w.app.runtime.ownCompanyBills;

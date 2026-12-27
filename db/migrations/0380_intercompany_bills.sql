@@ -13,9 +13,10 @@
 -- create and read the bill and its lines in the buying one. Every function answers NULL, or with one
 -- word, to somebody who may not: it never says that there is another company.
 --
--- Locks (ADR-0094 point 9): the caller holds the business write fence and the policy epoch; then both
--- company rows, the lower ID first as 0189 has it (the seller FOR SHARE, the buyer as the bill's create
--- takes it), then a key of the invoice, then its row FOR SHARE (a Void of it waits), then the create. A restore takes the invoice's key after its bill.
+-- Locks (ADR-0094 point 9): the caller holds the business write fence and the policy epoch; then a key of
+-- the invoice (keys before rows, as every act that runs in a list takes them), then both company rows, the
+-- lower ID first as 0189 has it (the seller FOR SHARE, the buyer as the bill's create takes it), then the
+-- invoice's row FOR SHARE (a Void of it waits), then the create. A restore takes the invoice's key after its bill.
 
 CREATE TABLE platform.intercompany_parties (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
@@ -198,6 +199,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- Who may not see it waits for nobody and holds nothing.
   buyer uuid := (platform.intercompany_bill_facts(released, company, entity, record)->>'buyer')::uuid; BEGIN
   IF buyer IS NULL THEN RETURN NULL; END IF;
+  -- `makeBillThere` names this very text beforehand (own-company-bill-step.ts).
+  PERFORM pg_advisory_xact_lock(hashtextextended('intercompany-bill:' || t || ':' || e || ':' || record, 0));
   -- The lower ID first. The bill's own create takes the buyer's row FOR NO KEY UPDATE, so it is taken so at once:
   -- two presses that each held a share of it would wait for one another.
   FOR n IN 1..2 LOOP
@@ -207,7 +210,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           (SELECT v->>'physicalTableName' FROM jsonb_array_elements(north_star_internal.ledger_release_storage()->'entities') v WHERE v ? 'legalEntityMaster'))
         USING t, e, one; END IF;
     IF north_star_internal.ledger_company_live(one, true) IS NULL THEN RETURN NULL; END IF; END LOOP;
-  PERFORM pg_advisory_xact_lock(hashtextextended('intercompany-bill:' || t || ':' || e || ':' || record, 0));
   shape := north_star_internal.intercompany_shape(released, entity);
   EXECUTE format('SELECT FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3) FOR SHARE', shape->>'table')
     USING t, e, record;

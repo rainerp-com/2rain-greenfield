@@ -149,16 +149,33 @@
       "name": "ba1-lost-answer-does-it-twice",
       "claim": "A form that is sent again because its answer was lost says what it did, and does nothing a second time.",
       "file": "packages/postgres-provider/src/step-engines.ts",
-      "original": "        if (did) {",
-      "replacement": "        if (did && yes.digest === '') {",
+      "original": "      if (told) return told;",
+      "replacement": "      if (told && yes.digest === '') return told;",
       "test": {
         "files": ["test/unit/step-buttons.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/step-buttons.test.ts",
-          "name": "a yes: the right, then what this form did already, then what was shown, then the engine",
-          "expected": "\"kind\":\"refused\""
+          "name": "a form sent again is not done again, also where nothing it showed has changed",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ba1-same-moment-says-not-done",
+      "claim": "One form pressed twice at the same moment: the later press says that it was done, never that nothing was, so that nobody does it again with a new form.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "(why.reason !== 'notAllowed' && (await already())) ||",
+      "replacement": "(why.reason === '' && (await already())) ||",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "one form pressed twice at the same moment: the later one says it was done, not that something changed",
+          "expected": "\"reason\":\"changed\""
         }
       ]
     },

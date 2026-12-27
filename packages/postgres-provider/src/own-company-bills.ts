@@ -1065,7 +1065,10 @@ export function ownCompanyBills(
           (error instanceof Changed || error instanceof Refused)
         )
           throw error;
-        return answered(error);
+        // The same form pressed twice at once: the other one made it while this
+        // one waited. Only now is it known, so it is asked again.
+        const other = await didOf(view, company, record, key);
+        return other ? { status: 'already', ...other } : answered(error);
       }
     },
 

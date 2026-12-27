@@ -327,6 +327,34 @@ test(
                 assert.doesNotMatch(await list.text(), /step-button/u);
                 assert.equal((await jobs.open()).status, 403);
                 assert.equal((await jobs.post(form)).status, 403);
+                // The engine asks by itself too, whoever calls it.
+                const engine = app.runtime.engines.of('giveNumbers')!;
+                const own = await app.runtime.entry.run(
+                  MANAGER,
+                  async (view) => {
+                    const list = {
+                      entityId: `${N}entity.${JOBS}`,
+                      company: COMPANY,
+                      recordId: null,
+                      rowId: null,
+                    };
+                    return {
+                      may: await engine.may(view, list, {}),
+                      there: await engine.there!(view, list),
+                      read: await engine.read(
+                        view,
+                        list,
+                        {},
+                        { filled: true, search: {} },
+                      ),
+                    };
+                  },
+                );
+                assert.deepEqual(own, {
+                  may: false,
+                  there: null,
+                  read: { kind: 'refused', reason: 'notAllowed' },
+                });
               } finally {
                 await right('NULL');
               }
