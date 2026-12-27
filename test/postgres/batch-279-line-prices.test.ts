@@ -11,6 +11,7 @@
  * Sales are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -76,23 +77,44 @@ test(
           const r = w.of(SALE);
           const { move } = moverOf(w, authored, SALE);
           const [seal, gasket] = [await w.item('SEAL'), await w.item('GASKET')];
-          const list = (
-            await w.world.create('price_list', {
-              code: 'ALL',
-              name: 'All',
-              currency: 'CAD',
-              priority: '10',
-              status: `${ns}option.price_list_status_active`,
-            })
-          ).recordId;
-          const entry = async (item: string, price: string) =>
-            (
-              await w.world.create(
-                'price_list_entry',
-                { item_id: item, minimum_quantity: '1', unit_price: price },
-                { price_list: list },
-              )
-            ).recordId;
+          /** What all companies share names none. */
+          const shared = async (
+            type: string,
+            values: Record<string, string>,
+            links: Record<string, string> = {},
+          ) => {
+            const recordId = randomUUID();
+            const made = await w.world.invoke(`${type}_create`, {
+              recordId,
+              values: Object.fromEntries(
+                Object.entries(values).map(([k, v]) => [
+                  field(`${type}_${k}`),
+                  v,
+                ]),
+              ),
+              relations: Object.fromEntries(
+                Object.entries(links).map(([k, v]) => [
+                  relation(`${type}_${k}`),
+                  v,
+                ]),
+              ),
+            });
+            assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+            return recordId;
+          };
+          const list = await shared('price_list', {
+            code: 'ALL',
+            name: 'All',
+            currency: 'CAD',
+            priority: '10',
+            status: `${ns}option.price_list_status_active`,
+          });
+          const entry = (item: string, price: string) =>
+            shared(
+              'price_list_entry',
+              { item_id: item, minimum_quantity: '1', unit_price: price },
+              { price_list: list },
+            );
           const sealPrice = await entry(seal, '8.5');
           await entry(gasket, '8');
           const sale = async (name: string) =>
