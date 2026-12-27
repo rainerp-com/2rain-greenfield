@@ -436,19 +436,20 @@ export const tradesRelease = (...changes: readonly unknown[]) =>
               ...(authored.surfaces as Row[]),
               listOverQuery(authored, 'cold-kilns', 'kiln', 'days'),
               listOverQuery(authored, 'dear-skiffs', 'skiff', 'over'),
-              ...(((authored.logicBlocks ?? []) as Row[]).some(
-                ({ logicBlockId }) => logicBlockId === 'my-worth',
-              )
-                ? [
-                    listOverQuery(
-                      authored,
-                      'my-worth',
-                      'skiff',
-                      'worth',
-                      'money',
-                    ),
-                  ]
-                : []),
+              ...((authored.logicBlocks ?? []) as Row[]).flatMap(
+                ({ logicBlockId }) =>
+                  logicBlockId === 'my-worth'
+                    ? listOverQuery(
+                        authored,
+                        logicBlockId,
+                        'skiff',
+                        'worth',
+                        'money',
+                      )
+                    : logicBlockId === 'wood-by-kiln'
+                      ? listOverQuery(authored, logicBlockId, 'kiln', 'heat')
+                      : [],
+              ),
             ],
           },
     [...TRADES, technicianRole, ...changes],

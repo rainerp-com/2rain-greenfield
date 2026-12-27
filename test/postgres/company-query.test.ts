@@ -24,7 +24,11 @@ import {
   REQUEST,
   SKIFF,
 } from '../helpers/company-query-fixture.js';
-import { firings, woodByKiln } from '../helpers/company-query-engine.js';
+import {
+  firings,
+  slowness,
+  woodByKiln,
+} from '../helpers/company-query-engine.js';
 import {
   companyQueryWorld,
   NOT_SHOWN,
@@ -215,6 +219,14 @@ test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', as
         ]),
         [['Tall kiln', '1.75', 'cord', '900']],
       );
+      // A list's own five seconds begin when its query has answered.
+      slowness.ms = 5_200;
+      const late = await w.list(w.ana, KILN, {
+        source: companyQuerySourceId('wood-by-kiln'),
+        pageSize: 25,
+      });
+      slowness.ms = 0;
+      assert.equal(late.records.length, 1);
       // The cost rests on what is kept from him: no part of it is worked out.
       assert.deepEqual(await w.ask(w.ben, 'wood-and-cost'), NOT_SHOWN);
       assert.equal((await w.ask(w.ana, 'wood-and-cost')).outcome, 'done');

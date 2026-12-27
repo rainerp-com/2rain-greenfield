@@ -133,10 +133,13 @@ registerEngineSourceProvider({
         ]
       : [],
 });
+/** How long the engine takes for its rows. */
+export const slowness = { ms: 0 };
 registerEngineSourceReader({
   provider: P,
-  source: (at) =>
-    Promise.resolve({
+  source: async (at) => {
+    await new Promise((done) => setTimeout(done, slowness.ms));
+    return {
       kind: 'rows',
       rows: firings.map(({ kiln, name, wood }, n) => ({
         rowId: String(n),
@@ -149,7 +152,8 @@ registerEngineSourceReader({
           [C.cost]: '12.50',
         },
       })),
-    }),
+    };
+  },
   figure: (_at, _figureId, recordIds) =>
     Promise.resolve({
       kind: 'rows',

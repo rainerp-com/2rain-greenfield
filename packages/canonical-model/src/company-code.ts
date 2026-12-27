@@ -43,6 +43,11 @@
  * 7. Whoever KEEPS an answer (a workflow's journal) keeps `about` with it,
  *    shows it only to a person who may read all of `about.restsOn`, replays it
  *    and never reads anew, and deletes its rows after `keptDays`.
+ * 8. Code that only shows something GIVES WAY (`givesWay`): it never stops an
+ *    upgrade, a publish or a page. Whether it fits is asked when it is drafted
+ *    and when it is approved; later it goes idle and Customize says so.
+ * 9. Rows, counts and sums of a program keep their mark (`WorkedOutMark`)
+ *    wherever they stand.
  */
 import { z } from 'zod';
 
@@ -100,6 +105,20 @@ export const COMPANY_CODE_PLACES = Object.freeze({
   megabytes: 48,
   serverMegabytes: 576,
 });
+
+/**
+ * Promise 8, in ONE place for queries, drawings and workflows: the parts of a
+ * saved program that say what it reads and where it is shown. An upgrade counts
+ * no ID under them as a conflict (`upgrade-replay.ts`), and a program that has
+ * one is left out when a release is admitted (`releaseLogicBlockIssues`). A lane
+ * that adds such a part names it here and nowhere else.
+ */
+export const GIVES_WAY_PARTS: readonly string[] = ['looksUp'];
+export const givesWay = (program: object): boolean =>
+  GIVES_WAY_PARTS.some(
+    (part) =>
+      (program as Readonly<Record<string, unknown>>)[part] !== undefined,
+  );
 
 /** What a program may answer. Each kind has a check and limits of its own;
  * only `rows` is built, and the others are refused until their lane opens

@@ -18,6 +18,7 @@ import {
   popupOptions,
 } from '../../canonical-model/src/popup-actions.js';
 import { compileLiteralFormulaRules } from '../../compiler/src/formula-validation-plan.js';
+import { GIVES_WAY_PARTS } from '../../canonical-model/src/company-code.js';
 import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
 import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
@@ -106,13 +107,13 @@ const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
 // SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
 // for that patch kind only; every other kind keeps the narrower list, so a
 // `description` or `examples` key elsewhere still counts for conflicts.
-// CODE-READ-1 (ruling 35): nor does what a company's query looks up. One that an
-// upgrade leaves without its field goes idle alone and stops nothing.
+// CODE-READ-1: nor what a program that gives way reads (`company-code.ts`,
+// promise 8). One that an upgrade leaves without its field goes idle alone.
 const logicBlockProseKeys = [
   ...proseKeys,
   'description',
   'examples',
-  'looksUp',
+  ...GIVES_WAY_PARTS,
 ];
 
 function referencedIds(
