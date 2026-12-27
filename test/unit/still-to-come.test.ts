@@ -6,10 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  renderHeldInPart,
-  renderStillToCome,
-} from '../../apps/web/src/component-registry.js';
+import { renderStillToCome } from '../../apps/web/src/component-registry.js';
+import { heldInPartAnswer } from '../../apps/web/src/record-part-answers.js';
 import {
   STILL_TO_COME,
   STILL_TO_COME_SEEN,
@@ -206,7 +204,13 @@ test('a line that is only partly held says what it needs, what is held and what 
     heldInPartSentence({ ...part, held: '0', open: '5' }),
     'Line 2 · Hose: it still needs 5 EA, and nothing is held for this record. Nobody keeps it for this record.',
   );
-  assert.equal(renderHeldInPart([]), '');
+  // The page's part says the same sentence, and has a row for each such line.
+  const { rows } = heldInPartAnswer([{ ...part, held: '2', open: '3' }]);
+  assert.deepEqual(
+    rows.map(({ cells }) => cells['northstar.supply:column.said']?.text),
+    [heldInPartSentence({ ...part, held: '2', open: '3' })],
+  );
+  assert.deepEqual(heldInPartAnswer([]).rows, []);
 });
 
 test('only what was read is taken off, down to what is here', async () => {

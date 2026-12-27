@@ -1,3 +1,29 @@
+import {
+  partShows,
+  sourcesOf,
+  type RecordPartAnswer,
+} from '../../../packages/canonical-model/src/record-parts.js';
+import { defaultPartsFor } from '../../../packages/canonical-model/src/record-part-defaults.js';
+import { CHANGES_SOURCE } from '../../../packages/canonical-model/src/change-history-source.js';
+import { DUE_SOURCE } from '../../../packages/canonical-model/src/due-again-source.js';
+import {
+  STILL_HAS_SOURCE,
+  WHERE_SOURCE,
+  WHO_HAS_SOURCE,
+} from '../../../packages/canonical-model/src/has-now-source.js';
+import {
+  HELD_IN_PART_SOURCE,
+  ORDERED_FOR_SOURCE,
+  WITHOUT_ITEM_SOURCE,
+} from '../../../packages/canonical-model/src/ordered-for-source.js';
+import {
+  changesAnswer,
+  custodyAnswers,
+  dueAnswer,
+  heldInPartAnswer,
+  orderedForAnswer,
+  withoutItemAnswer,
+} from './record-part-answers.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
@@ -789,6 +815,7 @@ import {
 import {
   renderSharedNames,
   FORM_EMPTY_INTENT_PREFIX,
+  arrangedParts,
   entityLabel,
   recordWorkspaceOwners,
   fieldLabel,
@@ -1983,23 +2010,157 @@ async function openedRecords(
   );
 }
 
+interface PartsAsked {
+  readonly view: RuntimeViewContract.RequestRuntimeView;
+  readonly surface: CompiledSurfaceDefinition;
+  readonly page: SemanticRecordDto;
+  /** Its page is composed; a page of fields alone asks fewer engines, unless
+   * the company placed a part there. */
+  readonly composed: boolean;
+  /** The one company the record belongs to. */
+  readonly scope: string | null;
+  /** That company, else the one a person works in. */
+  readonly company: string | null;
+  readonly url: URL;
+}
+/**
+ * RECORD-PARTS-1: how each engine is asked for what it knows of one record.
+ * An entry names the sources one read answers; it is asked only when one of
+ * them stands on the page. What cannot be read never stops the page.
+ */
+const PART_READS: readonly {
+  readonly sources: readonly string[];
+  /** Asked by default on a page of fields alone too. */
+  readonly everyPage?: true;
+  read(
+    gateways: SurfaceRuntimeGateways,
+    asked: PartsAsked,
+  ): Promise<readonly RecordPartAnswer[]>;
+}[] = [
+  {
+    sources: [DUE_SOURCE],
+    everyPage: true,
+    read: async (gateways, { view, page, scope }) => {
+      if (!scope || page.archived || !gateways.dueAgain) return [];
+      if (!dueOnType(view, page.entityId)) return [];
+      const due = await gateways.dueAgain.read(view as never, {
+        company: scope,
+        record: { entityId: page.entityId, id: page.recordId },
+      });
+      return due.kind === 'undeclared' ? [] : [dueAnswer(due, page.recordId)];
+    },
+  },
+  {
+    sources: [WHERE_SOURCE, WHO_HAS_SOURCE, STILL_HAS_SOURCE],
+    read: async (gateways, { view, page, scope }) => {
+      const now =
+        scope &&
+        (await gateways
+          .whoHas?.(view, scope, {
+            entityId: page.entityId,
+            recordId: page.recordId,
+          })
+          .catch(() => null));
+      return now ? custodyAnswers(now) : [];
+    },
+  },
+  {
+    sources: [ORDERED_FOR_SOURCE],
+    read: async (gateways, { view, page, scope }) => {
+      const supply =
+        scope &&
+        (await gateways.orderedFor
+          ?.forRecord(view, scope, page)
+          .catch(() => null));
+      const answer =
+        supply &&
+        orderedForAnswer(
+          await supplyForPerson(view, gateways, supply, scope),
+          page,
+        );
+      return answer ? [answer] : [];
+    },
+  },
+  {
+    sources: [HELD_IN_PART_SOURCE],
+    read: async (gateways, { view, page, scope }) => {
+      const lines =
+        scope &&
+        (await gateways.orderedFor
+          ?.heldInPart(view, scope, page)
+          .catch(() => []));
+      return lines && lines.length ? [heldInPartAnswer(lines)] : [];
+    },
+  },
+  {
+    sources: [WITHOUT_ITEM_SOURCE],
+    read: async (gateways, { view, page, scope }) => {
+      const lines =
+        scope &&
+        (await gateways.orderedFor
+          ?.withoutItem?.(view, scope, page)
+          .catch(() => []));
+      return lines && lines.length ? [withoutItemAnswer(lines)] : [];
+    },
+  },
+  {
+    sources: [CHANGES_SOURCE],
+    everyPage: true,
+    read: async (gateways, { view, page, company, url }) => {
+      const { entityId, recordId } = page;
+      if (
+        !gateways.recordChanges ||
+        !changeHistoryOf(view.projections.surface.payload, entityId)
+      )
+        return [];
+      const all = url.searchParams.get(CHANGES_PARAMETER) === 'all';
+      const changes = await gateways
+        .recordChanges(view, company, { entityId, recordId }, all)
+        .catch(() => 'withheld' as const);
+      return changes
+        ? [
+            changesAnswer(
+              changes,
+              (found) =>
+                changeWords(view, found, displayFieldValue, (id) =>
+                  resourceLabel(view, id),
+                ),
+              all,
+            ),
+          ]
+        : [];
+    },
+  },
+];
+
+async function readKnownParts(
+  gateways: SurfaceRuntimeGateways,
+  asked: PartsAsked,
+): Promise<readonly RecordPartAnswer[]> {
+  const arranged = arrangedParts(asked.surface);
+  const placed = sourcesOf(
+    (arranged.parts ?? []).filter((part) => partShows(part, asked.page.values)),
+  );
+  const standing = sourcesOf(defaultPartsFor(arranged));
+  const answers = await Promise.all(
+    PART_READS.filter(({ sources, everyPage }) =>
+      sources.some(
+        (source) =>
+          placed.has(source) ||
+          (standing.has(source) && (asked.composed || everyPage)),
+      ),
+    ).map(({ read }) => read(gateways, asked)),
+  );
+  return answers.flat();
+}
+
 async function besideMargin(
   gateways: SurfaceRuntimeGateways,
   view: RuntimeViewContract.RequestRuntimeView,
   company: string,
   page: SemanticRecordDto,
 ) {
-  // SERVICE-DUE-1: what is due on, or about, this record. A part this person
-  // may not be told, or that cannot be read, never stops the page.
-  const due =
-    !page.archived && gateways.dueAgain && dueOnType(view, page.entityId)
-      ? await gateways.dueAgain.read(view as never, {
-          company,
-          record: { entityId: page.entityId, id: page.recordId },
-        })
-      : undefined;
-  const beside = due && due.kind !== 'undeclared' ? { due } : {};
-  if (!page.costObjectProfitAndLoss) return beside;
+  if (!page.costObjectProfitAndLoss) return {};
   const invoiced = await gateways
     .recordInvoiced?.(view, company, page)
     .catch(() => ({ status: 'withheld' }) as const);
@@ -2008,7 +2169,6 @@ async function besideMargin(
     .catch(() => ({ status: 'withheld' }) as const);
   const linkedFigures = await gateways.linkedFigures?.(view, company, page);
   return {
-    ...beside,
     ...(invoiced && { invoiced }),
     ...(ordered && { ordered }),
     ...(linkedFigures?.types.length && { linkedFigures }),
@@ -3608,18 +3768,6 @@ async function renderSurfaceRuntimeWithDataInContext(
           if (slipPosition) data = { ...data, slipPosition };
         }
         if (
-          gateways.whoHas &&
-          compositionScope &&
-          selection.selected.surfaceRole === 'record' &&
-          !url.searchParams.has('print')
-        ) {
-          const { entityId, recordId } = data.records[0]!;
-          const hasNow = await gateways
-            .whoHas(view, compositionScope, { entityId, recordId })
-            .catch(() => null);
-          if (hasNow) data = { ...data, hasNow };
-        }
-        if (
           gateways.kindShort &&
           compositionScope &&
           selection.selected.surfaceRole === 'record' &&
@@ -3666,36 +3814,16 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [heldInPart, withoutItem, supply, purposes, given] =
-            await Promise.all([
-              gateways.orderedFor
-                .heldInPart(view, compositionScope, page)
-                .catch(() => []),
-              gateways.orderedFor
-                .withoutItem?.(view, compositionScope, page)
-                .catch(() => []),
-              gateways.orderedFor
-                .forRecord(view, compositionScope, page)
-                .catch(() => null),
-              gateways.orderedFor
-                .forOrder(view, compositionScope, page)
-                .catch(() => null),
-              gateways.orderedFor
-                .forArrival?.(view, compositionScope, page)
-                .catch(() => null),
-            ]);
+          const [purposes, given] = await Promise.all([
+            gateways.orderedFor
+              .forOrder(view, compositionScope, page)
+              .catch(() => null),
+            gateways.orderedFor
+              .forArrival?.(view, compositionScope, page)
+              .catch(() => null),
+          ]);
           data = {
             ...data,
-            ...(heldInPart.length && { heldInPart }),
-            ...(withoutItem?.length && { withoutItem }),
-            ...(supply && {
-              supply: await supplyForPerson(
-                view,
-                gateways,
-                supply,
-                compositionScope,
-              ),
-            }),
             ...(purposes && { purposes }),
             ...(given && { given }),
           };
@@ -3832,36 +3960,28 @@ async function renderSurfaceRuntimeWithDataInContext(
           .catch(() => null);
         if (fileOrigin) data = { ...data, fileOrigin };
       }
+      // RECORD-PARTS-1: what the engines know of this record, for the parts
+      // that stand on its page and no other.
       if (
         data.status === 'READY' &&
-        gateways.recordChanges &&
         data.records[0] &&
         selection.selected.surfaceRole === 'record' &&
-        !url.searchParams.has('print') &&
-        changeHistoryOf(
-          view.projections.surface.payload,
-          data.records[0].entityId,
-        )
+        !url.searchParams.has('print')
       ) {
-        const { entityId, recordId } = data.records[0];
-        const allChanges = url.searchParams.get(CHANGES_PARAMETER) === 'all';
-        const recordChanges = await gateways
-          .recordChanges(
-            view,
+        const known = await readKnownParts(gateways, {
+          view,
+          surface: selection.selected,
+          page: data.records[0],
+          composed: selection.selected.composition !== undefined,
+          scope: compositionScope,
+          company:
             compositionScope ??
-              legalEntitySelection[0] ??
-              entry?.selected ??
-              null,
-            { entityId, recordId },
-            allChanges,
-          )
-          .catch(() => 'withheld' as const);
-        if (recordChanges)
-          data = {
-            ...data,
-            recordChanges,
-            ...(allChanges && { allChanges }),
-          };
+            legalEntitySelection[0] ??
+            entry?.selected ??
+            null,
+          url,
+        });
+        if (known.length) data = { ...data, known };
       }
       if (
         data.status === 'READY' &&

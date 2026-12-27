@@ -1,4 +1,17 @@
 import {
+  PartShowSchema,
+  type RecordPart,
+} from '../../../packages/canonical-model/src/record-parts.js';
+import {
+  DEFAULT_RECORD_PARTS,
+  defaultPartId,
+  defaultPartsFor,
+} from '../../../packages/canonical-model/src/record-part-defaults.js';
+import type {
+  KnownForPage,
+  PartAsked,
+} from '../../../packages/customization/src/layout-revision.js';
+import {
   draftBillRules,
   draftStageBill,
   type BillRuleButton,
@@ -6038,8 +6051,108 @@ function layoutPicker(targets: readonly LayoutTarget[]) {
   if (!targets.length) return '';
   return `<form method="get"><input type="hidden" name="customize" value=""><fieldset class="panel"><legend>Arrange a form or record page</legend><label for="customize-layout-page">Page</label> <select id="customize-layout-page" name="layout">${targets.map((t) => `<option value="${escapeHtml(t.body.surfaceId + '/' + t.body.mode)}">${escapeHtml(t.label)} · ${t.body.mode}</option>`).join('')}</select> <button class="primary-action">Choose page</button></fieldset></form>`;
 }
+const PART_SHOWS = {
+  sentence: 'One sentence for each',
+  table: 'A small table',
+  figures: 'Names and figures',
+} as const;
+/** RECORD-PARTS-1: what a person says of one part: its title, the columns of
+ * each thing it shows, their names and order, how it is shown, and when. */
+function partFields(
+  { known }: LayoutTarget,
+  title: string,
+  entries: readonly RecordPart['entries'][number][],
+  stages: readonly string[] = [],
+) {
+  const entry = (one: RecordPart['entries'][number], at: number) => {
+    const source = known?.sources.find((s) => s.sourceId === one.source);
+    const name = `entry:${String(at)}`;
+    const hidden = `<input type="hidden" name="${name}:source" value="${escapeHtml(one.source)}">`;
+    if (!source)
+      return `<fieldset class="panel">${hidden}<legend>No longer known here</legend><p>What this showed is turned off, so nothing stands here now. It comes back when it is turned on again.</p></fieldset>`;
+    const chosen = one.columns.flatMap(({ columnId, label }) => {
+      const column = source.columns.find((c) => c.columnId === columnId);
+      return column ? [{ ...column, own: label ?? '', shown: true }] : [];
+    });
+    const rest = source.columns
+      .filter((c) => !chosen.some(({ columnId }) => columnId === c.columnId))
+      .map((c) => ({ ...c, own: '', shown: false }));
+    return `<fieldset class="panel" data-part-entry="${escapeHtml(one.source)}">${hidden}<legend>${escapeHtml(source.label)}</legend><p>${escapeHtml(source.row)}</p>${
+      entries.length > 1
+        ? `<label><input type="checkbox" name="${name}:off" value="yes"> Leave this out of the part</label>`
+        : ''
+    }<label>Heading inside the part <input name="${name}:heading" maxlength="240" value="${escapeHtml(one.heading ?? '')}"></label> <label>Shown as <select name="${name}:show">${Object.entries(
+      PART_SHOWS,
+    )
+      .map(
+        ([value, label]) =>
+          `<option value="${value}"${value === one.show ? ' selected' : ''}>${label}</option>`,
+      )
+      .join(
+        '',
+      )}</select></label><ol>${[...chosen, ...rest].map((c, k) => `<li><label><input type="checkbox" name="${name}:column:${escapeHtml(c.columnId)}" value="yes"${c.shown ? ' checked' : ''}> ${escapeHtml(c.label)}</label> <label>Own name <input name="${name}:label:${escapeHtml(c.columnId)}" maxlength="240" value="${escapeHtml(c.own)}"></label> <label>Position <input type="number" min="1" max="99" name="${name}:at:${escapeHtml(c.columnId)}" value="${String(k + 1)}"></label></li>`).join('')}</ol></fieldset>`;
+  };
+  return `<label>Title <input name="label" required maxlength="240" value="${escapeHtml(title)}"></label>${entries.map(entry).join('')}${
+    known?.stages.length
+      ? `<fieldset class="panel"><legend>Show only while the record is in</legend><p>Tick none to show it always.</p>${known.stages.map(({ id, label }) => `<label><input type="checkbox" name="stage:${escapeHtml(id)}" value="yes"${stages.includes(id) ? ' checked' : ''}> ${escapeHtml(label)}</label>`).join(' ')}</fieldset>`
+      : ''
+  }`;
+}
+const partOfSource = (
+  source: KnownForPage['sources'][number],
+): RecordPart['entries'][number] => ({
+  source: source.sourceId,
+  show: 'table',
+  columns: source.columns.slice(0, 16).map(({ columnId }) => ({ columnId })),
+});
+/** The part a submitted form says, in the member the assistant drafts too. */
+function partAsked(
+  form: Readonly<Record<string, string>>,
+  { known }: LayoutTarget,
+  standing: readonly RecordPart['entries'][number][],
+): PartAsked {
+  const entries: RecordPart['entries'][number][] = [];
+  for (let at = 0; form[`entry:${String(at)}:source`]; at += 1) {
+    const name = `entry:${String(at)}`;
+    const id = form[`${name}:source`]!;
+    if (form[`${name}:off`] === 'yes') continue;
+    const source = known?.sources.find((one) => one.sourceId === id);
+    const stood = standing.find((one) => one.source === id);
+    if (!source) {
+      if (stood) entries.push(stood);
+      continue;
+    }
+    const show = PartShowSchema.safeParse(form[`${name}:show`]);
+    const heading = form[`${name}:heading`]?.trim();
+    entries.push({
+      source: id,
+      show: show.success ? show.data : 'table',
+      ...(heading && { heading }),
+      columns: source.columns
+        .filter(({ columnId }) => form[`${name}:column:${columnId}`] === 'yes')
+        .map(({ columnId }, k) => ({
+          columnId,
+          at: Number(form[`${name}:at:${columnId}`] ?? k + 1),
+          label: form[`${name}:label:${columnId}`]?.trim(),
+        }))
+        .sort((a, b) => a.at - b.at)
+        .map(({ columnId, label }) => ({ columnId, ...(label && { label }) })),
+    });
+  }
+  const more = known?.sources.find(
+    ({ sourceId }) => sourceId === form.addSource,
+  );
+  if (more) entries.push(partOfSource(more));
+  return {
+    label: form.label,
+    entries,
+    stages: (known?.stages ?? [])
+      .filter(({ id }) => form[`stage:${id}`] === 'yes')
+      .map(({ id }) => id),
+  };
+}
 function layoutEditor(target: LayoutTarget) {
-  const { body } = target;
+  const { body, known } = target;
   const input = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const source =
@@ -6078,6 +6191,44 @@ function layoutEditor(target: LayoutTarget) {
     }</fieldset></form>`
     );
   };
+  const defaults = known
+    ? defaultPartsFor(
+        body,
+        new Set(known.sources.map(({ sourceId }) => sourceId)),
+      )
+    : [];
+  const partEditor = (
+    id: string,
+    title: string,
+    entries: readonly RecordPart['entries'][number][],
+    siblings: string[],
+    stages?: readonly string[],
+  ) => {
+    const more = (known?.sources ?? []).filter(
+      ({ sourceId }) => !entries.some(({ source: one }) => one === sourceId),
+    );
+    return `<section data-layout-part="${escapeHtml(id)}"><h2>${escapeHtml(title)}</h2>${moveControls(id, title, siblings, false, false)}<details><summary>What it shows</summary><form method="post">${source}${input('member', id)}${partFields(target, title, entries, stages)}${
+      more.length
+        ? `<label>Also show <select name="addSource"><option value="">Nothing more</option>${more.map((one) => `<option value="${escapeHtml(one.sourceId)}">${escapeHtml(one.label)}</option>`).join('')}</select></label> `
+        : ''
+    }<button class="primary-action" name="edit" value="changePart">Save this part</button></form></details><form method="post">${source}${input('member', id)}<button class="secondary-action" name="edit" value="removePart">Take off this page</button></form></section>`;
+  };
+  // While nothing is arranged, the parts stand after the page's own members.
+  const everyId = [...body.order, ...defaults.map(defaultPartId)];
+  const partForms =
+    defaults
+      .map((one) =>
+        partEditor(defaultPartId(one), one.title, one.entries, everyId),
+      )
+      .join('') +
+    (known?.sources.length
+      ? `<section data-part-add><h2>Add what the system knows</h2>${known.sources
+          .map(
+            (one) =>
+              `<details><summary>${escapeHtml(one.label)}</summary><form method="post">${source}${partFields(target, one.label, [partOfSource(one)])}<button class="primary-action" name="edit" value="addPart">Add to this page</button></form></details>`,
+          )
+          .join('')}</section>`
+      : '');
   return (
     `${pageHeading('Arrange ' + target.label + ' · ' + body.mode)}<form class="panel" method="post">${source}<label>Section name <input name="label" required maxlength="240"></label> <button class="primary-action" name="edit" value="create">Draft new section</button></form>` +
     (body.mode === 'detail'
@@ -6085,6 +6236,15 @@ function layoutEditor(target: LayoutTarget) {
       : `<form class="panel" method="post" data-layout-fill>${source}<p>${body.fillFromFile === false ? 'The "Fill from file" button is hidden on this form.' : 'People can fill this form from a file with "Fill from file", where file reading is set up. They check every value and save.'}</p><button class="secondary-action" name="edit" value="${body.fillFromFile === false ? 'showFill' : 'hideFill'}">${body.fillFromFile === false ? 'Show "Fill from file"' : 'Hide "Fill from file"'}</button></form>`) +
     body.order
       .map((id) => {
+        const part = body.parts?.find((one) => one.id === id);
+        if (part)
+          return partEditor(
+            id,
+            part.label.text,
+            part.entries,
+            body.order,
+            part.stages,
+          );
         const section = body.sections.find((s) => s.id === id);
         if (!section)
           return moveControls(
@@ -6109,7 +6269,8 @@ function layoutEditor(target: LayoutTarget) {
           )
           .join('')}</section>`;
       })
-      .join('')
+      .join('') +
+    partForms
   );
 }
 function layoutSubmission(
@@ -6127,7 +6288,15 @@ function layoutSubmission(
     throw new Error(
       'The page has changed. Open its current layout and draft again.',
     );
+  const standing =
+    target.body.parts?.find((part) => part.id === form.member)?.entries ??
+    DEFAULT_RECORD_PARTS.find((one) => defaultPartId(one) === form.member)
+      ?.entries ??
+    [];
   return layoutCommand(target, {
+    ...((form.edit === 'addPart' || form.edit === 'changePart') && {
+      part: partAsked(form, target, standing),
+    }),
     action: form.edit ?? '',
     member: form.member,
     destination: form.destination,

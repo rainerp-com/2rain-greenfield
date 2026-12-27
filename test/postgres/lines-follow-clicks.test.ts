@@ -153,7 +153,7 @@ test(
           await visit(job.recordId);
           assert.match(
             await o.text(),
-            /1 line has no item yet Line 2 'seal, about 40 mm': choose its item first\. Until then nothing is held or taken for it, and no bill takes it\./u,
+            /Lines that have no item yet Line 2 'seal, about 40 mm': choose its item first\. Until then nothing is held or taken for it, and no bill takes it\./u,
           );
           assert.deepEqual(await shelf(seal), { here: 3, held: 0, free: 3 });
           await edit(job.recordId);

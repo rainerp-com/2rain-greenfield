@@ -91,7 +91,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           await recordPage('plan', plan.recordId),
           await recordPage('machine', press.recordId),
         ]) {
-          assert.match(html, /data-due-panel="due"/u);
+          assert.match(html, /data-known="northstar\.due:source\.due"/u);
           assert.match(text(html), /22\.5 over/u);
         }
         assert.doesNotMatch(
@@ -102,7 +102,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const job = await w.add('job', {});
         assert.doesNotMatch(
           await recordPage('job', job.recordId),
-          /data-due-panel/u,
+          /northstar\.due:source\.due/u,
         );
       });
 

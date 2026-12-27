@@ -3,6 +3,20 @@ import type {
   LinePutBackChoice,
 } from '../../../packages/runtime/src/line-put-back.js';
 import {
+  partShows,
+  type ArrangedParts,
+  type PartCell,
+  type PartWay,
+  type RecordPart,
+  type RecordPartAnswer,
+  type RecordPartEntry,
+} from '../../../packages/canonical-model/src/record-parts.js';
+import {
+  defaultPartId,
+  defaultPartsFor,
+  type DefaultPart,
+} from '../../../packages/canonical-model/src/record-part-defaults.js';
+import {
   PUT_BACK_PLACE,
   PUT_BACK_QUANTITY,
   type SetAsidePlace,
@@ -48,13 +62,6 @@ import {
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
 import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
-import {
-  hasWords,
-  waitingWords,
-  whoHasWords,
-  type HasNowLine,
-  type HasNowPanel,
-} from '../../../packages/canonical-model/src/has-now-words.js';
 import {
   kindShortRest,
   kindShortTitle,
@@ -143,8 +150,6 @@ import {
   type BudgetPasteAsk,
   type PastedBudget,
 } from './budget-paste.js';
-import type { RecordChanges } from '../../../packages/canonical-model/src/change-history.js';
-import { CHANGES_PARAMETER, changeWords } from './record-changes.js';
 import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
 import {
   bookedStockWords,
@@ -171,24 +176,15 @@ import {
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
 import {
-  heldInPartSentence,
-  withoutItemSentence,
   type ArrivalGiven,
-  type HeldInPart,
   type OrderPurposes,
-  type RecordSupply,
 } from '../../../packages/canonical-model/src/ordered-for.js';
 import {
-  count,
   givenIntro,
   givenSince,
   givenWhat,
-  ORDER_FOR,
-  orderForValue,
   purposeName,
   purposeWords,
-  SUPPLY_COLUMNS,
-  supplyWords,
 } from './ordered-for.js';
 import {
   STILL_TO_COME,
@@ -396,7 +392,6 @@ import {
   renderCompositionHeader,
   renderCompositionProgression,
   displayFieldValue,
-  resourceLabel,
   isQuietFigure,
   logicalSuffix,
   showAllFields,
@@ -827,11 +822,10 @@ export type SurfaceDataRenderState =
       readonly accountsAsked?: string;
       /** LINE-HOST-1: the record this line belongs to. */
       readonly lineOf?: LineRecord;
-      /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
-      readonly supply?: RecordSupply;
-      readonly heldInPart?: readonly HeldInPart[];
-      /** LINES-FOLLOW-1: its lines whose item is not chosen, by name. */
-      readonly withoutItem?: readonly string[];
+      /** RECORD-PARTS-1: what the engines answered for the parts of this
+       * page; how each is shown is the layout's. */
+      readonly known?: readonly RecordPartAnswer[];
+      /** PART-FOR-JOB-1: what the lines of this order are for. */
       readonly purposes?: OrderPurposes;
       /** WAITING-STOCK-1: held from what this arrival brought. */
       readonly given?: ArrivalGiven;
@@ -839,8 +833,6 @@ export type SurfaceDataRenderState =
       readonly journalReversal?: JournalReversalPanel;
       /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
       readonly reversalsWaiting?: ReversalsWaiting;
-      /** HAS-NOW-1: who has this record now, and what it still has. */
-      readonly hasNow?: HasNowPanel;
       /** KIND-COUNT-1: bookings by kind that can no longer be served. */
       readonly kindShort?: KindShortPanel;
       /** SALES-TAX-T4A: why each line of this bill has its tax code. */
@@ -851,11 +843,6 @@ export type SurfaceDataRenderState =
       readonly ordered?: RecordOrdered;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
-      /** SERVICE-DUE-1: what is due on, or about, this record. */
-      readonly due?: DueAnswer;
-      /** HISTORY-1: the changes of this record and its lines. */
-      readonly recordChanges?: RecordChanges | 'withheld';
-      readonly allChanges?: true;
       /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
       readonly dueBooked?: readonly {
         readonly until: string;
@@ -6106,49 +6093,6 @@ const dueNotShown = (kind: Exclude<DueAnswer['kind'], 'due'>) =>
     ? 'Not shown: you may not open every list this is worked out from.'
     : escapeHtml(DUE_REFUSALS[kind]);
 
-/** SERVICE-DUE-1: what is due on this record, or about it. */
-function renderDuePanel(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  if (!data?.due) return '';
-  if (data.due.kind !== 'due')
-    return `<section class="panel" data-due-panel="${data.due.kind}"><h2>Due</h2><p>${dueNotShown(data.due.kind)}</p></section>`;
-  const { rows, today } = data.due;
-  const own = (data.composition?.record ?? data.records[0])?.recordId;
-  return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
-}
-
-/** HISTORY-1: who changed what on this record, newest first. */
-function renderRecordChanges(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  if (!data?.recordChanges) return '';
-  if (data.recordChanges === 'withheld')
-    return '<section class="panel" data-record-changes="withheld"><h2>Changes</h2><p>Not shown: you may not read all this rests on, or it could not be read just now.</p></section>';
-  const { rows, notes } = changeWords(
-    context.view,
-    data.recordChanges,
-    displayFieldValue,
-    (entityId) => resourceLabel(context.view, entityId),
-  );
-  const record = data.composition?.record ?? data.records[0];
-  const heads = ['When', 'Who', 'What', 'From', 'To'];
-  const table = rows.length
-    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${heads.map((head) => `<th scope="col" role="columnheader">${head}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
-        .map(
-          ({ cells }) =>
-            `<tr role="row" data-record-change>${cells.map((cell, at) => `<td role="cell" data-column-label="${heads[at]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-        )
-        .join('')}</tbody></table></div>`
-    : '';
-  const older = !data.recordChanges.older
-    ? ''
-    : data.allChanges
-      ? '<p>There are older changes than the ones listed here.</p>'
-      : record
-        ? `<p><a data-older-changes href="${escapeHtml(`${surfaceHref(context.surface, record.recordId, record.archived, context)}&${CHANGES_PARAMETER}=all`)}">Show older changes</a></p>`
-        : '';
-  return `<section class="panel" data-record-changes="shown"><h2>Changes</h2>${table}${notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${older}</section>`;
-}
-
 /** NUMBER-OWN-1: in the list of a type called by its number, a record without
  * one is called, and opened, by the name it had. */
 function withStandInNames(
@@ -7155,92 +7099,6 @@ export function renderRaisedFrom(context: SurfaceComponentContext): string {
   return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
 }
 
-/** PART-FOR-JOB-1: what was ordered for this record's lines, what is here for
- * them, and the way to order the rest. */
-export function renderSupply(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  const supply = data?.supply;
-  const record = data?.composition?.record ?? data?.records[0];
-  const words = supply && supplyWords(supply);
-  if (!supply || !words || !record) return '';
-  const page = recordPageOf(context, supply.orderEntityId);
-  const rows = words.rows.map(
-    ({ line, order, cells }) =>
-      `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th><td role="cell" data-column-label="Order">${order && page ? `<a href="${escapeHtml(surfaceHref(page, order.recordId, false, context))}">${escapeHtml(order.name)}</a>` : escapeHtml(order?.name ?? '')}</td>${cells.map((cell, k) => `<td role="cell" data-column-label="${SUPPLY_COLUMNS[k + 2]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-  );
-  const delivers = supply.status === 'ready' && supply.deliverable === true;
-  const form =
-    supply.offered || delivers
-      ? context.surfaces?.find(
-          (surface) =>
-            surface.lifecycle === 'active' &&
-            surface.surfaceRole === 'form' &&
-            surface.documentEditor &&
-            surfaceSourceEntityId(context.view, surface) ===
-              supply.orderEntityId,
-        )
-      : undefined;
-  const link = (recordId: string | undefined, label: string, deliver = false) =>
-    `<a class="secondary-action" href="${escapeHtml(`${surfaceHref(form!, recordId, false, context)}&${ORDER_FOR}=${encodeURIComponent(orderForValue(record, deliver))}`)}">${escapeHtml(label)}</a>`;
-  const drafts = supply.status === 'ready' ? supply.drafts : [];
-  // A hold is let go on its own page, by the Release that is there already.
-  const holdPage = recordPageOf(
-    context,
-    `${supply.orderEntityId.split(':')[0]!}:entity.reservation`,
-  );
-  const letGo =
-    holdPage && supply.status !== 'withheld'
-      ? supply.lines
-          .flatMap((line) =>
-            line.letGo.map(
-              (hold) =>
-                `<a class="secondary-action" data-let-go href="${escapeHtml(surfaceHref(holdPage, hold.recordId, false, context))}">${escapeHtml(`Let go: line ${String(line.lineNumber)}, ${count(line, hold.quantity)}`)}</a>`,
-            ),
-          )
-          .join(' ')
-      : '';
-  return `<section class="panel" data-ordered-for="${supply.status}"><h2>Ordered for this record</h2>${
-    rows.length
-      ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.slice(
-          0,
-          words.amounts ? undefined : -1,
-        )
-          .map((column) => `<th scope="col" role="columnheader">${column}</th>`)
-          .join(
-            '',
-          )}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
-      : ''
-  }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${letGo ? `<p>${letGo}</p>` : ''}${
-    form && delivers
-      ? `<p>${link(undefined, 'Order for delivery to the customer', true)}</p>`
-      : ''
-  }${
-    form && supply.offered
-      ? `<p>${link(undefined, 'Order for this')}</p>${drafts.length ? `<p>Or add it to an order that is still a draft: ${drafts.map((draft) => link(draft.recordId, draft.name)).join(' ')}</p>` : ''}`
-      : ''
-  }</section>`;
-}
-
-/** TAKEN-LINE-1: what a line still needs and nobody holds for it. */
-export const renderHeldInPart = (
-  lines: readonly HeldInPart[] | undefined,
-): string =>
-  lines?.length
-    ? `<section class="panel" data-held-in-part><h2>Held for this record</h2>${lines
-        .map((line) => `<p>${escapeHtml(heldInPartSentence(line))}</p>`)
-        .join('')}</section>`
-    : '';
-
-/** LINES-FOLLOW-1: the lines nobody holds, takes or bills anything for yet. */
-export const renderWithoutItem = (
-  lines: readonly string[] | undefined,
-): string =>
-  lines?.length
-    ? `<section class="panel" data-lines-without-item><h2>${lines.length === 1 ? '1 line has' : `${String(lines.length)} lines have`} no item yet</h2>${lines
-        .map((line) => `<p>${escapeHtml(withoutItemSentence(line))}</p>`)
-        .join('')}</section>`
-    : '';
-
 /** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
  * from its day the press that reviews it. */
 function renderJournalReversal(context: SurfaceComponentContext): string {
@@ -7270,32 +7128,6 @@ function renderReversalsWaiting(
     return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, journal.recordId, false, { view: context.view, legalEntitySelection: [journal.companyId] }))}">${name}</a>` : name}${escapeHtml(journal.when)}</li>`;
   });
   return `<section class="panel" role="status" data-reversals-waiting="${String(waiting.total)}"><h2>${escapeHtml(words.title)}</h2><p>${escapeHtml(words.total)}</p><ul>${items.join('')}</ul>${words.more ? `<p>${escapeHtml(words.more)}</p>` : ''}<p>${escapeHtml(words.wayOut)}</p></section>`;
-}
-
-/** HAS-NOW-1: who has this record now, and what this record still has. */
-export function renderHasNow(context: SurfaceComponentContext): string {
-  const now =
-    context.data?.status === 'READY' ? context.data.hasNow : undefined;
-  if (!now) return '';
-  const said = (line: HasNowLine, words: { name: string; rest: string }) => {
-    const page = line.other && recordPageOf(context, line.other.entityId);
-    return `<p>${
-      page
-        ? `<a href="${escapeHtml(surfaceHref(page, line.other!.recordId, false, context))}">${escapeHtml(words.name)}</a>`
-        : escapeHtml(words.name)
-    }${escapeHtml(words.rest)}</p>`;
-  };
-  const waiting = waitingWords(now.waiting);
-  const who = now.who.length
-    ? `<section class="panel" data-who-has><h2>Who has it now</h2>${now.who.map((line) => said(line, whoHasWords(line))).join('')}${waiting ? `<p>${escapeHtml(waiting)}</p>` : ''}</section>`
-    : '';
-  const has = now.has.length
-    ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
-    : '';
-  const place = now.place
-    ? `<section class="panel" data-booking-place><h2>Where it is</h2><p>${escapeHtml(now.place)}</p></section>`
-    : '';
-  return place + who + has;
 }
 
 /** KIND-COUNT-1: the bookings that are short, each by its name. */
@@ -8072,7 +7904,155 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
   );
 }
 
+/** RECORD-PARTS-1: what the company arranged on this record page. */
+export const arrangedParts = (
+  surface: Pick<CompiledSurfaceDefinition, 'layouts'>,
+): ArrangedParts =>
+  surface.layouts?.find((one) => one.body.mode === 'detail')?.body ?? {};
+
+/** RECORD-PARTS-1: a way on, where this person's app has the page it opens. */
+function partWay(
+  context: SurfaceComponentContext,
+  way: PartWay,
+  own: SemanticRecordDto | undefined,
+): string {
+  const { opens } = way;
+  const [page, recordId, archived] =
+    opens === 'thisPage'
+      ? [context.surface, own?.recordId, own?.archived ?? false]
+      : 'record' in opens
+        ? [
+            recordPageOf(context, opens.record.entityId),
+            opens.record.recordId,
+            false,
+          ]
+        : [
+            context.surfaces?.find(
+              (surface) =>
+                surface.lifecycle === 'active' &&
+                surface.surfaceRole === 'form' &&
+                surface.documentEditor &&
+                surfaceSourceEntityId(context.view, surface) === opens.form,
+            ),
+            opens.recordId,
+            false,
+          ];
+  if (!page) return '';
+  const more = way.with ? `&${new URLSearchParams(way.with).toString()}` : '';
+  return `${way.before ? `<span>${escapeHtml(way.before)}</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}">${escapeHtml(way.label)}</a>`;
+}
+
+/** RECORD-PARTS-1: one entry of a part, drawn from its answer alone. */
+function renderKnownEntry(
+  context: SurfaceComponentContext,
+  entry: RecordPartEntry,
+  answer: RecordPartAnswer,
+): string {
+  const cellHtml = (cell: PartCell | undefined) => {
+    if (!cell) return '';
+    const page = cell.record && recordPageOf(context, cell.record.entityId);
+    return page
+      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`
+      : escapeHtml(cell.text);
+  };
+  const said = (all: readonly string[] | undefined) =>
+    (all ?? []).map((one) => `<p>${escapeHtml(one)}</p>`).join('');
+  const columns = entry.columns.flatMap(({ columnId, label }) => {
+    const found = answer.columns.find((one) => one.columnId === columnId);
+    return found && answer.rows.some(({ cells }) => cells[columnId])
+      ? [{ columnId, label: label ?? found.label, own: label !== undefined }]
+      : [];
+  });
+  const rows = !columns.length
+    ? answer.rows.map(({ say }) => said(say)).join('')
+    : !answer.rows.length
+      ? ''
+      : entry.show === 'table'
+        ? `<div class="data-table-wrap"><table class="review-pairs" role="table">${answer.caption ? `<caption>${escapeHtml(answer.caption)}</caption>` : ''}<thead role="rowgroup"><tr role="row">${columns.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${answer.rows
+            .map(
+              ({ rowId, cells, say }) =>
+                `<tr role="row" data-known-row="${escapeHtml(rowId)}">${columns
+                  .map(({ columnId, label }, at) => {
+                    const html =
+                      cellHtml(cells[columnId]) +
+                      (at === 0
+                        ? (say ?? [])
+                            .map((one) => `<br>${escapeHtml(one)}`)
+                            .join('')
+                        : '');
+                    return at === 0
+                      ? `<th scope="row" role="rowheader">${html}</th>`
+                      : `<td role="cell" data-column-label="${escapeHtml(label)}">${html}</td>`;
+                  })
+                  .join('')}</tr>`,
+            )
+            .join('')}</tbody></table></div>`
+        : answer.rows
+            .map(({ rowId, cells, say }) =>
+              entry.show === 'figures'
+                ? `<dl class="record-fields" data-known-row="${escapeHtml(rowId)}">${columns
+                    .filter(({ columnId }) => cells[columnId])
+                    .map(
+                      ({ columnId, label }) =>
+                        `<div><dt>${escapeHtml(label)}</dt><dd>${cellHtml(cells[columnId])}</dd></div>`,
+                    )
+                    .join('')}</dl>${said(say)}`
+                : `<p data-known-row="${escapeHtml(rowId)}">${columns
+                    .filter(({ columnId }) => cells[columnId])
+                    .map(({ columnId, label, own }, at) => {
+                      const text = cells[columnId]!.text;
+                      const space =
+                        at === 0 || /^[\s.,;:]/u.test(text) ? '' : ' ';
+                      return `${space}${own ? `${escapeHtml(label)} ` : ''}${cellHtml(cells[columnId])}`;
+                    })
+                    .join('')}</p>${said(say)}`,
+            )
+            .join('');
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const record = data?.composition?.record ?? data?.records[0];
+  const ways = (answer.ways ?? [])
+    .map((way) => partWay(context, way, record))
+    .filter(Boolean);
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${rows}${said(answer.say)}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
+}
+
+/** RECORD-PARTS-1: a part whose every entry has nothing to say is not there. */
+export function renderKnownPart(
+  context: SurfaceComponentContext,
+  title: string,
+  entries: readonly RecordPartEntry[],
+  partId: string,
+): string {
+  const answers =
+    context.data?.status === 'READY' ? (context.data.known ?? []) : [];
+  const html = entries
+    .map((entry) => {
+      const answer = answers.find((one) => one.source === entry.source);
+      return answer ? renderKnownEntry(context, entry, answer) : '';
+    })
+    .join('');
+  return html
+    ? `<section class="panel" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(title)}</h2>${html}</section>`
+    : '';
+}
+export const renderPlacedPart = (
+  context: SurfaceComponentContext,
+  part: RecordPart,
+  record: SemanticRecordDto,
+): string =>
+  partShows(part, record.values)
+    ? renderKnownPart(context, part.label.text, part.entries, part.id)
+    : '';
+
 function renderSections(context: SurfaceComponentContext): string {
+  const defaults = defaultPartsFor(arrangedParts(context.surface));
+  const known = (stands: DefaultPart['stands']) =>
+    defaults
+      .filter((one) => one.stands === stands)
+      .map((one) =>
+        renderKnownPart(context, one.title, one.entries, defaultPartId(one)),
+      )
+      .join('');
   const documents =
     context.data?.status === 'READY'
       ? (context.data.recordNote
@@ -8081,7 +8061,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderJournalReversal(context) +
         renderReversalsWaiting(context, context.data.reversalsWaiting) +
         renderDueBooked(context) +
-        renderDuePanel(context) +
+        known('early') +
         renderAccountsAsked(context) +
         renderRaisedFrom(context) +
         renderCreditsWaiting(context) +
@@ -8091,10 +8071,7 @@ function renderSections(context: SurfaceComponentContext): string {
           context.data.composition?.returnCredits,
         ) +
         renderReturnCredit(context) +
-        renderSupply(context) +
-        renderHeldInPart(context.data.heldInPart) +
-        renderWithoutItem(context.data.withoutItem) +
-        renderHasNow(context) +
+        known('middle') +
         renderKindShort(context) +
         renderPurposes(context) +
         renderTaxReasons(context) +
@@ -8112,7 +8089,7 @@ function renderSections(context: SurfaceComponentContext): string {
           context.data.composition?.clocked,
         ) +
         fileOriginPanel(context.data.fileOrigin) +
-        renderRecordChanges(context)
+        known('end')
       : '';
   const layout =
     context.surface.layouts?.find((l) => l.body.mode === 'detail')?.body ??
@@ -8139,6 +8116,8 @@ function renderSections(context: SurfaceComponentContext): string {
               context.view,
               'body',
             );
+          const part = layout.parts?.find((one) => one.id === id);
+          if (part) return renderPlacedPart(context, part, data.record);
           const section = layout.sections.find((s) => s.id === id)!;
           if (data.fieldsFailed) return dataDiagnostic('QUERY_UNSUPPORTED');
           return renderLayoutDetailSection(
@@ -8175,7 +8154,28 @@ function renderSections(context: SurfaceComponentContext): string {
       slotPanel(
         context,
         record
-          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`}`
+          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${
+              layout
+                ? layout.order
+                    .map((id) => {
+                      const part = layout.parts?.find((one) => one.id === id);
+                      if (part) return renderPlacedPart(context, part, record);
+                      const section = layout.sections.find(
+                        (one) => one.id === id,
+                      );
+                      return section
+                        ? renderLayoutDetailSection(
+                            context,
+                            section,
+                            record,
+                            undefined,
+                            maps?.[section.id],
+                          )
+                        : '';
+                    })
+                    .join('')
+                : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`
+            }`
           : dataDiagnostic('QUERY_NOT_FOUND'),
         'sections-slot',
       ) + documents
