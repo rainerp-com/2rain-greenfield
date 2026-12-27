@@ -1141,6 +1141,10 @@ export function ownCompanyBills(
           readonly currency: string;
           readonly owedToSeller: string;
           readonly owedByBuyer: string;
+          /** The ledger's receivable of the seller and payable of the buyer that
+           * day; null where the company's papers and its books do not agree. */
+          readonly sellerBooks: string | null;
+          readonly buyerBooks: string | null;
         }[]
       | null
     > {
@@ -1148,17 +1152,26 @@ export function ownCompanyBills(
         readonly { readonly invoice: string; readonly bill: string }[]
       >(view, 'between($1,$2,$3)', seller, buyer);
       if (!own) return null;
+      if (!own.length) return [];
+      /** A report runs to the end of its period: a day that has not come yet
+       * reads as the company's today. */
+      const until = async (
+        request: Omit<Parameters<OpenAccountsGateway['read']>[1], 'day'>,
+      ) => {
+        const answer = await accounts.read(view, { ...request, day });
+        return answer.kind === 'futureDay'
+          ? accounts.read(view, request)
+          : answer;
+      };
       const [receivable, payable] = await Promise.all([
-        accounts.read(view, {
+        until({
           direction: 'receivable',
           company: seller,
-          day,
           itemsOf: own.map((l) => l.invoice),
         }),
-        accounts.read(view, {
+        until({
           direction: 'payable',
           company: buyer,
-          day,
           itemsOf: own.map((l) => l.bill),
         }),
       ]);
@@ -1167,12 +1180,23 @@ export function ownCompanyBills(
       const [to, by] = [receivable.open ?? [], payable.open ?? []];
       const amount = (rows: typeof to, currency: string) =>
         rows.find((r) => r.currency === currency)?.amount ?? '0';
+      const books = ({ ledger }: typeof receivable, currency: string) => {
+        const row =
+          ledger?.kind === 'compared'
+            ? ledger.rows.find((r) => r.currency === currency)
+            : undefined;
+        return row?.difference && Number(row.difference) === 0
+          ? row.ledger
+          : null;
+      };
       return [...new Set([...to, ...by].map((r) => r.currency))]
         .sort()
         .map((currency) => ({
           currency,
           owedToSeller: amount(to, currency),
           owedByBuyer: amount(by, currency),
+          sellerBooks: books(receivable, currency),
+          buyerBooks: books(payable, currency),
         }));
     },
 

@@ -14,80 +14,20 @@ import {
   type PopupOption,
   type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
-import {
-  buttonOffers,
-  type StepEngineKind,
-} from '../../canonical-model/src/step-catalog.js';
-import { costPlanMover } from './apply/declare-cost-plan.js';
+import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
 import { engineButtonProblem } from './apply/popup.js';
-import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import { changeKindDescriptor } from './change-kinds/index.js';
+import {
+  MAX_CUSTOMIZATION_CHANGE_PATCHES,
+  type CustomizationPatch,
+  type SingleCustomizationPatch,
+} from './patch.js';
 
 type Json = Record<string, unknown>;
 type Design = object;
-interface Written {
-  readonly action: StepEngineKind;
-  readonly label?: string;
-}
-
-/** The buttons a change that turns an engine on brings along, by the record type
- * whose pages get them; none for every other change. */
-function broughtBy(
-  member: SingleCustomizationPatch,
-  design: Design,
-): readonly {
-  readonly entityId: string;
-  readonly buttons: readonly Written[];
-}[] {
-  switch (member.kind) {
-    case 'declareNumbering':
-      return [
-        { entityId: member.entity, buttons: [{ action: 'giveNumbers' }] },
-      ];
-    case 'declareTimeCorrections':
-      return [
-        {
-          entityId: member.entity,
-          buttons: [{ action: 'correctTime' }, { action: 'removeTime' }],
-        },
-      ];
-    case 'declareCostPlan': {
-      const mover = costPlanMover(design as Json, member.entity);
-      return mover
-        ? [
-            {
-              entityId: mover.lineEntity,
-              buttons: [{ action: 'moveLine', label: mover.label }],
-            },
-          ]
-        : [];
-    }
-    // INTERCO-BILL-1: one on the invoice, one on whom the papers are with.
-    case 'declareOwnCompanyBills':
-      return member.show
-        ? [
-            {
-              entityId: member.invoice,
-              buttons: [{ action: 'makeBillThere' }],
-            },
-            ...[...buttonOffers(design)]
-              .filter(([, offers]) =>
-                offers.some(({ entry }) => entry.kind === 'nameOwnCompany'),
-              )
-              .map(([entityId]) => ({
-                entityId,
-                buttons: [{ action: 'nameOwnCompany' as const }],
-              })),
-          ]
-        : [];
-    default:
-      return [];
-  }
-}
-const bringsButtons = (member: SingleCustomizationPatch) =>
-  member.kind === 'declareNumbering' ||
-  member.kind === 'declareTimeCorrections' ||
-  member.kind === 'declareCostPlan' ||
-  member.kind === 'declareOwnCompanyBills';
+/** What a change brings along, said by the descriptor of its kind. */
+const bringsOf = (member: SingleCustomizationPatch) =>
+  changeKindDescriptor(member.kind)?.brings;
 
 const eachMember = (
   change: CustomizationPatch,
@@ -107,7 +47,7 @@ export const withoutEngineButtons = (
   change: CustomizationPatch,
 ): CustomizationPatch =>
   eachMember(change, (member) => {
-    if (!bringsButtons(member) || !('buttons' in member)) return member;
+    if (!bringsOf(member) || !('buttons' in member)) return member;
     const { buttons: _buttons, ...rest } = member;
     void _buttons;
     return rest as SingleCustomizationPatch;
@@ -181,7 +121,9 @@ export function withEngineButtons(
 ): CustomizationPatch {
   const written = new Set<string>();
   return eachMember(withoutEngineButtons(change), (member) => {
-    const brought = bringsButtons(member) ? broughtBy(member, candidate) : [];
+    const brought = [
+      bringsOf(member)?.(member as never, candidate as Json) ?? [],
+    ].flat();
     if (!brought.length) return member;
     const before = new Set(
       (live as LayoutDefinition).surfaces.flatMap((surface) =>
@@ -191,10 +133,10 @@ export function withEngineButtons(
         ),
       ),
     );
-    const buttons = brought.flatMap(({ entityId, buttons: wanted }) =>
+    const buttons = brought.flatMap(({ entityId, acts }) =>
       pagesOf(candidate, entityId).flatMap(({ surface, options }) => {
         const mine: PopupRevision[] = [];
-        for (const { action, label } of wanted) {
+        for (const { action, label } of acts) {
           const option = options.find(({ engine }) => engine?.kind === action);
           if (!option || option.idle) continue;
           const button = plainButton(option, label ?? option.label);
@@ -205,10 +147,13 @@ export function withEngineButtons(
             option.existing.some(
               ({ revisionId }) => revisionId !== button.revisionId,
             ) ||
+            // Looked at again, the candidate has these very buttons already.
             !hasRoomForButton(
               [
                 ...((surface.popupActions ?? []) as PopupRevision[]).filter(
-                  ({ actionId }) => actionId !== button.actionId,
+                  ({ actionId }) =>
+                    actionId !== button.actionId &&
+                    !mine.some((one) => one.actionId === actionId),
                 ),
                 ...mine,
               ],
@@ -233,22 +178,28 @@ export function withEngineButtons(
 export const actsWithoutButton = (
   options: readonly PopupOption[],
 ): PopupOption[] =>
-  options
-    .filter(
-      ({ engine, idle, existing, full }) =>
-        engine && !idle && !full && !existing.length,
-    )
-    // One reviewed change holds a hundred at most.
-    .slice(0, 50);
+  options.filter(
+    ({ engine, idle, existing, full }) =>
+      engine && !idle && !full && !existing.length,
+  );
 
-/** One change that adds the plain buttons of these, for one press. */
+/** One recorded change holds 65,536 bytes; what is around them needs some. */
+const MOST_BYTES = 60_000;
+/** One change that adds the plain buttons of these, for one press: as many as
+ * fit in it. The rest stays without a button and is offered again. */
 export function addPlainButtons(
   options: readonly PopupOption[],
 ): object | null {
-  const patches = options.map((option) => ({
-    ...plainButton(option, option.label),
-    kind: 'addPopupActionRevision' as const,
-  }));
+  let bytes = 0;
+  const patches = options
+    .map((option) => ({
+      ...plainButton(option, option.label),
+      kind: 'addPopupActionRevision' as const,
+    }))
+    .filter((patch, at) => {
+      bytes += Buffer.byteLength(JSON.stringify(patch)) + 1;
+      return at < MAX_CUSTOMIZATION_CHANGE_PATCHES && bytes <= MOST_BYTES;
+    });
   const [only, ...more] = patches;
   if (!only) return null;
   return more.length ? { kind: 'changeSet', patches } : only;

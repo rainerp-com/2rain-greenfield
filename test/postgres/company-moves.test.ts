@@ -106,6 +106,37 @@ test(
           },
         );
 
+        // BATCH-282, with INTERCO-REPORT-1.
+        await t.test(
+          'put together: 24.50 on both sides is taken out whole',
+          async () => {
+            const year = new Date().getUTCFullYear();
+            const answer = await w.runtime.entry.run(w.manager, (view) =>
+              w.runtime.companiesTogether.read(view, {
+                companies: [SHOP, RENTAL],
+                from: `${String(year - 1)}-01-01`,
+                through: `${String(year + 1)}-12-31`,
+              }),
+            );
+            assert.ok(answer.kind === 'together', JSON.stringify(answer));
+            assert.deepEqual(answer.owed, [
+              {
+                owed: SHOP,
+                owing: RENTAL,
+                saysOwed: '24.50',
+                saysOwing: '24.50',
+                difference: null,
+                signed: '0.00',
+                accounts: [true, true],
+              },
+            ]);
+            assert.deepEqual(
+              [answer.balance.left, answer.linked],
+              ['0.00', []],
+            );
+          },
+        );
+
         await t.test('the same press again moves nothing', async () => {
           const subject = m.goods(SHOP, RENTAL, [
             { item: filter, quantity: '1' },

@@ -19,6 +19,13 @@ import {
  * facts come from `platform.ledger_companies_together` (migration 0380): each
  * company's own two statements, the accounts the companies set for each other
  * and the steps between them. This module only adds up, in whole cents.
+ *
+ * INTERCO-BILL-1: a paper of one company that is linked to a paper of another
+ * stands on receivable and payable, not on the pair's accounts. What both still
+ * have open is taken out of the two accounts (`linked`), and only where the
+ * papers of each company agree with its books and one account holds them.
+ * What cannot be read or proved is named as not taken out, never as 0.00. The
+ * income and the cost of such papers are not taken out.
  */
 const MOST_COMPANIES = 50;
 
@@ -108,6 +115,42 @@ export interface TogetherOwed {
   /** Whether each side has set an account for it. */
   readonly accounts: readonly [owed: boolean, owing: boolean];
 }
+/** What linked papers still have open between two companies, for each direction:
+ * the seller's invoices, and the buyer's bills made from them. */
+export type TogetherLinked = {
+  readonly seller: string;
+  readonly buyer: string;
+} & (
+  | {
+      /** Null: the papers or books of the two could not be read whole. */
+      readonly taken: null;
+      readonly why: 'unread';
+    }
+  | ({
+      readonly owedToSeller: string;
+      readonly owedByBuyer: string;
+      /** Null when both say the same. */
+      readonly difference: string | null;
+    } & (
+      | { readonly taken: string }
+      /** The papers do not agree with the books, or stand on several accounts. */
+      | { readonly taken: null; readonly why: 'books' | 'accounts' }
+    ))
+);
+/** The same as it is read; `rows` null: not known. */
+export interface LinkedOwed {
+  readonly seller: string;
+  readonly buyer: string;
+  readonly rows:
+    | readonly {
+        readonly currency: string;
+        readonly owedToSeller: string;
+        readonly owedByBuyer: string;
+        readonly sellerBooks: string | null;
+        readonly buyerBooks: string | null;
+      }[]
+    | null;
+}
 export interface TogetherStep {
   readonly day: string;
   readonly undone: boolean;
@@ -148,6 +191,7 @@ export interface CompaniesTogether {
   /** Two chosen companies that set no account for each other at all. */
   readonly unset: readonly (readonly [string, string])[];
   readonly steps: readonly TogetherStep[];
+  readonly linked: readonly TogetherLinked[];
 }
 export type CompaniesTogetherAnswer =
   | CompaniesTogether
@@ -193,8 +237,24 @@ type Counted = Sum & {
 const total = (sum: Sum) =>
   sum.companies.reduce((all, one) => all + one, sum.between);
 
+/** "314.0000" in whole cents of the report's currency; null when it has more. */
+const minorOf = (amount: string, unit: number): bigint | null => {
+  const found = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(amount);
+  if (!found) return null;
+  const [, sign, whole, part = ''] = found;
+  if (/[^0]/u.test(part.slice(unit))) return null;
+  return BigInt(sign! + whole! + part.slice(0, unit).padEnd(unit, '0'));
+};
+const PAPER_ACCOUNTS = {
+  receivable: 'northstar.ledger:role.receivable',
+  payable: 'northstar.ledger:role.payable',
+} as const;
+
 /** Add the companies up. Every amount of the answer is formatted here. */
-export function addTogether(facts: TogetherFacts): CompaniesTogether {
+export function addTogether(
+  facts: TogetherFacts,
+  linkedOwed: readonly LinkedOwed[] = [],
+): CompaniesTogether {
   const ids = facts.companies.map(({ company }) => company);
   const at = new Map(ids.map((id, n) => [id, n]));
   const pages = facts.companies.flatMap((c) => [c.income, c.balance]);
@@ -275,6 +335,61 @@ export function addTogether(facts: TogetherFacts): CompaniesTogether {
         accounts: [!!mine, !!theirs],
       });
     }
+
+  // What an invoice of one and the bill of the other still have open: the
+  // smaller of the two leaves the receivable and the payable account.
+  const paperAccount = (company: string, kind: keyof typeof PAPER_ACCOUNTS) => {
+    const rows = facts.companies
+      .find((one) => one.company === company)!
+      .balance.rows.filter(
+        (row) => row.group === PAPER_ACCOUNTS[kind] && row.current !== '0',
+      );
+    const [only, ...more] = rows;
+    return {
+      total: rows.reduce((all, row) => all + BigInt(row.current), 0n),
+      line:
+        only?.account_id && !more.length
+          ? accounts.get(`${company} ${only.account_id}`)!.line
+          : null,
+    };
+  };
+  const linked = linkedOwed.flatMap(
+    ({ seller, buyer, rows }): TogetherLinked[] => {
+      const between = { seller, buyer };
+      if (!rows) return [{ ...between, taken: null, why: 'unread' }];
+      return rows.flatMap((row): TogetherLinked[] => {
+        const cents = (amount: string) =>
+          minorOf(amount, unit?.minor_unit ?? 2);
+        const [to, by] = [cents(row.owedToSeller), cents(row.owedByBuyer)];
+        if (to === 0n && by === 0n) return [];
+        if (to === null || by === null || row.currency !== unit?.currency_code)
+          return [{ ...between, taken: null, why: 'unread' }];
+        const said = {
+          ...between,
+          owedToSeller: money(to),
+          owedByBuyer: money(by),
+          difference: to === by ? null : money(to > by ? to - by : by - to),
+        };
+        const taken = to < by ? to : by;
+        // Open on one side only: nothing stands twice.
+        if (taken === 0n) return [{ ...said, taken: money(0n) }];
+        const mine = paperAccount(seller, 'receivable');
+        const theirs = paperAccount(buyer, 'payable');
+        if (
+          row.sellerBooks === null ||
+          row.buyerBooks === null ||
+          cents(row.sellerBooks) !== mine.total ||
+          cents(row.buyerBooks) !== theirs.total
+        )
+          return [{ ...said, taken: null, why: 'books' }];
+        if (!mine.line || !theirs.line)
+          return [{ ...said, taken: null, why: 'accounts' }];
+        mine.line.between -= taken;
+        theirs.line.between -= taken;
+        return [{ ...said, taken: money(taken) }];
+      });
+    },
+  );
 
   // An income of one that is a cost of the other counts twice: both go.
   const steps = facts.steps.map(({ day: on, undone, sides }): TogetherStep => {
@@ -365,6 +480,7 @@ export function addTogether(facts: TogetherFacts): CompaniesTogether {
     owed,
     unset,
     steps,
+    linked,
   };
 }
 
@@ -375,8 +491,16 @@ const isDay = (value: string) =>
 
 export function createCompaniesTogetherGateway({
   pool,
+  linkedOwed,
 }: {
   readonly pool: Pool;
+  /** What linked papers of these two still have open at the end of a day. */
+  readonly linkedOwed: (
+    view: RequestRuntimeView,
+    seller: string,
+    buyer: string,
+    day: string,
+  ) => Promise<LinkedOwed['rows']>;
 }): CompaniesTogetherGateway {
   const accessOf = (view: RequestRuntimeView) => [
     view.release.releaseId,
@@ -422,13 +546,28 @@ export function createCompaniesTogetherGateway({
     const said = refused.safeParse(raw);
     const facts = said.success ? null : togetherFacts.safeParse(raw);
     if (facts && !facts.success) return { kind: 'failed' };
+    const linked: LinkedOwed[] = [];
+    if (facts) {
+      const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
+      for (const seller of companies)
+        for (const buyer of companies) {
+          if (seller === buyer) continue;
+          // Never a report of which a part was not asked for.
+          if (performance.now() > end) return { kind: 'narrow', companies: [] };
+          linked.push({
+            seller,
+            buyer,
+            rows: await linkedOwed(view, seller, buyer, through),
+          });
+        }
+    }
     // Nothing is shown to a person whose right ended while it was read, in any
     // of the companies; a refusal that names one is no exception.
     const still = await withTrustedRequestTransaction(pool, context, (client) =>
       allowed(client, view, companies),
     );
     if (still.length !== companies.length) return { kind: 'unavailable' };
-    return said.success ? said.data : addTogether(facts!.data);
+    return said.success ? said.data : addTogether(facts!.data, linked);
   };
   return {
     async offered(view, companies) {

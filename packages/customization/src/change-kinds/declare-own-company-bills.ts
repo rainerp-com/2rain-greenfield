@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
+import { buttonOffers } from '../../../canonical-model/src/step-catalog.js';
 import {
   ownCompanyBillsOf,
   type OwnCompanyBill,
@@ -114,6 +115,21 @@ export const ownCompanyBillsKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.invoice,
   targets: { key: 'ownCompanyBillsOffers', offers: ownCompanyBillsOffers },
+  // One on the invoice, one on whom the papers are with.
+  brings: (patch, design) =>
+    patch.show
+      ? [
+          { entityId: patch.invoice, acts: [{ action: 'makeBillThere' }] },
+          ...[...buttonOffers(design)]
+            .filter(([, offers]) =>
+              offers.some(({ entry }) => entry.kind === 'nameOwnCompany'),
+            )
+            .map(([entityId]) => ({
+              entityId,
+              acts: [{ action: 'nameOwnCompany' as const }],
+            })),
+        ]
+      : null,
   apply: applyOwnCompanyBills,
   drafter: {
     input: OwnCompanyBillsDraft,

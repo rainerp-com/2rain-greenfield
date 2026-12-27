@@ -254,7 +254,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="primary-action" name="stepStage" value="review">': 1,
     // Review, yes, and to go on with an act done in parts.
     '<button class="primary-action">': 3,
-    '<button class="secondary-action">': 2,
+    '<button class="secondary-action">': 3,
     '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
   },
   'apps/web/src/surface-composition.ts': {

@@ -869,7 +869,11 @@ export async function createComposedApplicationRuntime(
       taxSettings: taxSettingsScreens(runtimePool, policy),
       taxReasons: taxReasonsRead(runtimePool),
       taxReport: createTaxReportGateway({ pool: runtimePool, queryGateway }),
-      companiesTogether: createCompaniesTogetherGateway({ pool: runtimePool }),
+      companiesTogether: createCompaniesTogetherGateway({
+        pool: runtimePool,
+        linkedOwed: (view, seller, buyer, day) =>
+          ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, day),
+      }),
       draftProofs: draftProofsRead(runtimePool),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),

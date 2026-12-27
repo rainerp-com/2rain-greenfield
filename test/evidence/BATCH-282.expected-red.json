@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "BATCH-282",
+  "entries": [
+    {
+      "name": "b282-linked-papers-taken-out",
+      "claim": "What an invoice and its bill between two own companies both have open is taken out of receivable and payable.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "mine.line.between -= taken;",
+      "replacement": "mine.line.between -= taken - taken;",
+      "test": {
+        "files": ["test/unit/companies-together-sums.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/companies-together-sums.test.ts",
+          "name": "what linked papers have open leaves receivable and payable, once and only where it is proved",
+          "expected": "an invoice and its bill stand twice"
+        }
+      ]
+    },
+    {
+      "name": "b282-unread-is-not-nothing",
+      "claim": "Linked papers that could not be read are named as not taken out, never passed over.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "if (!rows) return [{ ...between, taken: null, why: 'unread' }];",
+      "replacement": "if (!rows) return [];",
+      "test": {
+        "files": ["test/unit/companies-together-sums.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/companies-together-sums.test.ts",
+          "name": "what linked papers have open leaves receivable and payable, once and only where it is proved",
+          "expected": "papers that were not read were taken for nothing"
+        }
+      ]
+    },
+    {
+      "name": "b282-books-hold-the-papers",
+      "claim": "Nothing is taken out of an account whose total is not the one the papers were compared with.",
+      "file": "packages/postgres-provider/src/companies-together.ts",
+      "original": "cents(row.buyerBooks) !== theirs.total",
+      "replacement": "cents(row.buyerBooks) === null",
+      "test": {
+        "files": ["test/unit/companies-together-sums.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/companies-together-sums.test.ts",
+          "name": "what linked papers have open leaves receivable and payable, once and only where it is proved",
+          "expected": "an amount was taken out of books that do not hold the papers"
+        }
+      ]
+    }
+  ]
+}

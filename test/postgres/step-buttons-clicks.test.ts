@@ -354,6 +354,9 @@ test(
                 await form.innerText(),
                 /Glaze jars.* — Give numbers \(above the list\)/u,
               );
+              // Nothing is ticked beforehand: the company says what it wants.
+              assert.equal(await form.locator('input:checked').count(), 0);
+              await form.getByLabel(/^Glaze jars.* — Give numbers/u).check();
               await form
                 .getByRole('button', { name: 'Add these buttons' })
                 .click();

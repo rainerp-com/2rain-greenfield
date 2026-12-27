@@ -159,3 +159,85 @@ test('through when each company has closed its books comes with the figures', ()
   closed.companies[0]!.income.meta.closedThrough = '2025-12-31';
   assert.deepEqual(addTogether(closed).closedThrough, ['2025-12-31', null]);
 });
+
+test('what linked papers have open leaves receivable and payable, once and only where it is proved', () => {
+  const [RECEIVABLE, PAYABLE] = ['receivable', 'payable'].map(
+    (role) => `northstar.ledger:role.${role}`,
+  ) as [string, string];
+  const paper = (codes: readonly number[] = [8]) =>
+    facts(
+      {
+        balance: [
+          row(7, 'asset', '1100', 'Customers', 40000, RECEIVABLE),
+          row(null, 'equity', '', 'Earnings not yet closed', 40000),
+        ],
+      },
+      {
+        balance: [
+          ...codes.map((n) =>
+            row(n, 'liability', `200${String(n)}`, 'Suppliers', 31400, PAYABLE),
+          ),
+          row(
+            null,
+            'equity',
+            '',
+            'Earnings not yet closed',
+            -31400 * codes.length,
+          ),
+        ],
+      },
+    );
+  const open = {
+    currency: 'CAD',
+    owedToSeller: '300.00',
+    owedByBuyer: '314.0000',
+    sellerBooks: '400.00',
+    buyerBooks: '314.00',
+  };
+  const read = (
+    more: Partial<typeof open> | null,
+    codes?: readonly number[],
+  ) => {
+    const { balance, linked } = addTogether(paper(codes), [
+      {
+        seller: NORTH,
+        buyer: SOUTH,
+        rows: more && [{ ...open, ...more }],
+      },
+    ]);
+    assert.ok(balance.balanced);
+    const [one] = linked;
+    return [
+      balance.assets.together,
+      one?.taken,
+      one && 'why' in one ? one.why : null,
+    ];
+  };
+  assert.deepEqual(
+    read({}),
+    ['100.00', '300.00', null],
+    'an invoice and its bill stand twice',
+  );
+  assert.deepEqual(
+    read(null),
+    ['400.00', null, 'unread'],
+    'papers that were not read were taken for nothing',
+  );
+  assert.deepEqual(read({ currency: 'USD' }), ['400.00', null, 'unread']);
+  assert.deepEqual(read({ owedByBuyer: '0' }), ['400.00', '0.00', null]);
+  assert.deepEqual(
+    read({ buyerBooks: '313.00' }),
+    ['400.00', null, 'books'],
+    'an amount was taken out of books that do not hold the papers',
+  );
+  assert.deepEqual(read({ sellerBooks: null as never }), [
+    '400.00',
+    null,
+    'books',
+  ]);
+  assert.deepEqual(read({ buyerBooks: '628.00' }, [8, 9]), [
+    '400.00',
+    null,
+    'accounts',
+  ]);
+});

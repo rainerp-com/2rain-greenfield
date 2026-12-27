@@ -124,7 +124,7 @@ export interface StepCatalogEntry {
    * figures. Never proposed by a company rule, never unattended. */
   readonly onlyByYes?: 'pays' | 'posts' | 'sends';
   /** What else it does that a person has to know before the yes. */
-  readonly also?: readonly ('books' | 'movesStock')[];
+  readonly also?: readonly StepEffect[];
 }
 
 const EFFECTS = {
@@ -133,7 +133,9 @@ const EFFECTS = {
   sends: 'It sends something out of the company.',
   books: 'It books, or changes what is booked.',
   movesStock: 'It moves stock.',
+  givesAccess: 'It gives somebody a right or access.',
 } as const;
+export type StepEffect = keyof typeof EFFECTS;
 /** Whether an act pays, posts, sends, books or moves stock, in the platform's
  * own words: whoever approves a button and whoever presses it read this, however
  * the company worded the button. */
@@ -143,7 +145,7 @@ export const stepEffects = ({
   also = [],
 }: Pick<StepCatalogEntry, 'posts' | 'onlyByYes' | 'also'>): string[] =>
   [
-    ...new Set([
+    ...new Set<StepEffect>([
       ...(onlyByYes ? [onlyByYes] : []),
       ...(posts ? (['posts'] as const) : []),
       ...also,
@@ -404,6 +406,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   handOver: {
     kind: 'handOver',
     family: 'booking',
+    also: ['books'],
     on: 'linked',
     shows: ['record', 'unit', 'hours', 'person'],
     right: 'operationInRecordCompany',
@@ -422,6 +425,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   return: {
     kind: 'return',
     family: 'booking',
+    also: ['books'],
     on: 'linked',
     shows: ['record', 'unit', 'person'],
     right: 'operationInRecordCompany',
@@ -482,6 +486,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // Before the action itself, which may not leave the record with a booking.
   endLost: {
     ...action('endLost', ['record', 'unit', 'hours']),
+    also: ['books'],
     on: 'own',
     takesRevision: true,
     first: true,
@@ -490,6 +495,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // its way back. Where that is recorded already it says so, and goes on.
   collect: {
     ...action('collect', ['record', 'unit', 'person']),
+    also: ['books'],
     takesRevision: true,
   },
   // A move of the one the record has booked, by its own button.
@@ -501,9 +507,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // Its button: Add line, with what the owner said each column is filled from.
   addLine: { ...action('addLine', ['record', 'draft']), on: 'own' },
   // The buttons that undo what an earlier press did, all of them or none.
-  takeBack: { ...action('takeBack', ['record', 'figures']), on: 'own' },
+  takeBack: {
+    ...action('takeBack', ['record', 'figures']),
+    on: 'own',
+    also: ['posts', 'books', 'movesStock'],
+  },
   // Its button: Confirm on the slip.
-  takeStock: posting('takeStock'),
+  takeStock: { ...posting('takeStock'), also: ['movesStock'] },
   // Its button: Issue on the invoice, with its own separate right.
   issueBill: posting('issueBill'),
   // The pressing person's own clock, never another person's.
