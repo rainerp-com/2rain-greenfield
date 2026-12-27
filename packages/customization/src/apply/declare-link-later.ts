@@ -12,6 +12,7 @@ import {
   linksOf,
   type LinkRest,
 } from '../../../canonical-model/src/link-later.js';
+import { linkReferencePaths } from '../../../canonical-model/src/link-set-dependents.js';
 import {
   roleReadsOf,
   restrictableRoles,
@@ -102,7 +103,7 @@ const lineTypes = (def: Row) =>
   );
 
 /** `only`: these links and no other. Whether a link may change is read from
- * the whole design, link by link, so nobody asks for links nobody shows. */
+ * the whole design, so nobody asks for links nobody shows. */
 export function linkLaterHosts(
   def: Row,
   only?: ReadonlySet<string>,
@@ -110,6 +111,7 @@ export function linkLaterHosts(
   const lines = lineTypes(def);
   const words = relationLabels(def);
   const now = laterLinks(def);
+  const pathsOf = linkReferencePaths(def);
   const narrowed = (def.operationRoleNarrowings ?? []) as readonly {
     readonly operationId: string;
     readonly roleKey: string;
@@ -129,7 +131,9 @@ export function linkLaterHosts(
         if (only && !only.has(id)) return false;
         const set = now.find((one) => one.relationId === id);
         return (
-          set || (!isPlaceOfStock(def, id) && laterLinkClosed(def, id) === null)
+          set ||
+          (!isPlaceOfStock(def, id) &&
+            laterLinkClosed(def, id, pathsOf) === null)
         );
       })
       .map((id) => {
