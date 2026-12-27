@@ -593,6 +593,11 @@
           "file": "test/postgres/file-import-rights.test.ts",
           "name": "without the right to add there is no page; without the right to archive no way back",
           "expected": "404|200"
+        },
+        {
+          "file": "test/postgres/file-import-rights.test.ts",
+          "name": "a file for one company makes nothing in another",
+          "expected": "409"
         }
       ]
     },

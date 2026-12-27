@@ -139,7 +139,7 @@
         {
           "file": "test/postgres/opening-bills.test.ts",
           "name": "stopped halfway: what is in, what is not",
-          "expected": "Expected"
+          "expected": "The input did not match the regular expression"
         }
       ]
     },
