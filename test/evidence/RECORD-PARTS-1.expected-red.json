@@ -103,6 +103,82 @@
           "expected": "what the owner keeps closed"
         }
       ]
+    },
+    {
+      "name": "rp-ledger-right-told-as-nothing",
+      "claim": "On a part a company placed, whoever may not read the ledger is told that the costs are not shown, the same with and without anything posted.",
+      "file": "apps/web/src/engine-answers/costing.ts",
+      "original": "return company !== null && costsAreRead(at)",
+      "replacement": "return company === '' && costsAreRead(at)",
+      "test": {
+        "files": ["test/postgres/record-parts-rights.test.ts"],
+        "namePattern": "^placed parts: who may not read the ledger"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-parts-rights.test.ts",
+          "name": "Ben, without the ledger: his hours, and “Not shown to you.” for every cost",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/record-parts-rights.test.ts",
+          "name": "Ben, without the Time read as well: not one word tells the two repairs apart",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-time-right-told-as-nothing",
+      "claim": "On a part a company placed, whoever may not read the time is told so, the same with and without any hours.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "if (error instanceof SemanticQueryPolicyDeniedError) return 'withheld';",
+      "replacement": "if (error instanceof SemanticQueryPolicyDeniedError) return undefined;",
+      "test": {
+        "files": ["test/postgres/record-parts-rights.test.ts"],
+        "namePattern": "^placed parts: who may not read the ledger"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-parts-rights.test.ts",
+          "name": "Ben, without the Time read as well: not one word tells the two repairs apart",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "rp-charge-right-told-as-nothing",
+      "claim": "On a part a company placed, whoever may not read the prices or the invoices is told that the charge is not shown, the same where nothing was billed.",
+      "file": "apps/web/src/engine-answers/billing.ts",
+      "original": "      notTold(CHARGE_SOURCE, 'withheld'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/charge-so-far.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far.test.ts",
+          "name": "without the price permission, or without the invoice permission, nothing is shown",
+          "expected": "a placed part says nothing without"
+        }
+      ]
+    },
+    {
+      "name": "rp-credit-right-told-as-nothing",
+      "claim": "Whoever may not read what a return reads is told that a missing right keeps the expected credit back, the same where nothing waits.",
+      "file": "packages/postgres-provider/src/supplier-credits-waiting.ts",
+      "original": "return rows[0]?.withheld ? 'withheld'",
+      "replacement": "return rows[0]?.withheld && false ? 'withheld'",
+      "test": {
+        "files": ["test/postgres/supplier-credit-edges.test.ts"],
+        "namePattern": "SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-credit-edges.test.ts",
+          "name": "the return, the arrival, the order and the supplier say what waits",
+          "expected": "a person without the cost right was told"
+        }
+      ]
     }
   ]
 }

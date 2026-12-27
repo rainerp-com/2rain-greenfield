@@ -245,7 +245,7 @@ test(
                       engines: w.world.runtime,
                       company: COMPANY,
                       record: {
-                        entityId: `${NS}entity.${AGREEMENT}`,
+                        entityId: AGREEMENT,
                         recordId,
                         revision: row!.revision,
                       },
