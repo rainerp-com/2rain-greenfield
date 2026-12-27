@@ -67,7 +67,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND (unit IS NULL OR x.currency_code=unit) GROUP BY 1) days;
   IF held>most THEN
     RETURN jsonb_build_object('kind','tooMany','lines',held,'most',most,'from',since_day,'fits',fits); END IF;
-  month_start := date_trunc('month',since_day)::date;
+  month_start := since_day - (extract(day FROM since_day)::integer-1);
   WITH facts AS (
     -- Whole months before the first day, then the days of its own month.
     SELECT b.account_id,b.currency_code,b.accounting_month AS day,b.debit_total::numeric AS dr,b.credit_total::numeric AS cr,0 AS n
