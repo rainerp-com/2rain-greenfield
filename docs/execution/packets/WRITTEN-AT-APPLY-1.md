@@ -1,6 +1,6 @@
 # WRITTEN-AT-APPLY-1 — a company is never locked out of Customize because we reworded something
 
-Status: code final; the code and the tamper read said REVISE at 787b3b69a with one blocking point each, both cured; one read of the difference is owed; gates finishing
+Status: BUILT; the code and the tamper read said REVISE at 787b3b69a with one blocking point each, both cured; one read of the difference is owed
 CI tier: pull request
 Lane 2026-12-27, `packet/WRITTEN-AT-APPLY-1` from `packet/BATCH-281` b0d18ddb2. Critical: migration `0380_approved_changes` (number taken again at the join, after SMART-LIST-1 and TICK-ACT-1) and how a stored design is proved. Design: [WRITTEN-AT-APPLY-1-DESIGN.md](WRITTEN-AT-APPLY-1-DESIGN.md), read at 0c08b1ad7: **REVISE** with two points, both cured as ruled; no second design read.
 Which blocks make this, and can a company build it itself? None: no page, block, button, role or right is made. It is how a stored design is proved, the platform the blocks run on.
@@ -36,7 +36,12 @@ Permissions and company separation, one for each silent harm: `altered-stored-re
 Taken out: `every-kept-release-is-proved` (APP-SIZE-1). It guarded the replay of the live chain, which is gone; the first and fifth above guard what stands in its place.
 
 ## Gates
-Code at `aee8f47bd`. All eleven controls RUN: each red for its own reason, green again after it. Unit, architecture and the database tests are finishing; counts follow with BUILT.
+Verdict: ready for the read of the difference, code at `9f22006e1`. Run in the cloud sandbox:
+- Unit 7,904 of 7,904. Compiler 241, integration 484, agent 110, none red (1, 2 and 0 skipped).
+- Architecture 474 of 476. The two red ones need a user that is not root ("the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease"); run as an ordinary user, both pass.
+- PostgreSQL on this code: `written-at-apply`, `-upgrade`, `-signed`, `customize-ready-to-draft`, `booking-set-customize-retire`, `resource-allocation-part-1`. On the commit before the last small fix (a rule taken off and the word on a step), aee8f47bd: `customization-boot-and-record-upgrade`, `-label-upgrade`, `-equipment-upgrade`, `-live-draft-and-purchase-order`, `-live-approval-and-owner`, `-world`, `staff-review-requests`, `staff-review-recovery`, `staff-upgrade-settles`, `put-back-upgrade`, `migrations`, `application-grants`. All green. The other PostgreSQL files were not run here.
+- Controls: all eleven RUN, each red for its own reason and green again; the three that touch the last fix, and `be-list-answer-lost` (BOOKING-EDGES-1), RUN again on it.
+- Types, format, `regen-shared --check`, the schema snapshot, the release lineage and the control texts are current. Lint is clean on every file of this lane; `eslint .` has one error that the base has too (`staff-role-draft.ts`, `ROLE_CHOICE_ORDER` is not used).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/stored-release-proof.test.ts test/unit/stored-parents.test.ts` (10 s): each altered row, by name.
