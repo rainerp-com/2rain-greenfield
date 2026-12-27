@@ -244,10 +244,10 @@
     },
     {
       "name": "first-page-late-one-bound",
-      "claim": "The bound counts the records of all stages together, so no part is shown as the whole.",
+      "claim": "The bound counts the records of all stages together, so no part is shown as the whole. The list checks it again over all rows, so the probe stops in silence at half of it.",
       "file": "packages/postgres-provider/src/step-due-read.ts",
       "original": "    room -= waiting.length;",
-      "replacement": "    room -= 0;",
+      "replacement": "    if (found.length >= STEP_DUE_LIMIT / 2) break;",
       "test": {
         "files": ["test/postgres/first-page.test.ts"],
         "namePattern": "10,000 open records at a stage. worked out in time, a page shown, the rest counted. one bound for all stages together"
