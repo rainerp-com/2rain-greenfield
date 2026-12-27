@@ -62,9 +62,14 @@ export function addPopupActionRevision(
     return fail('Retire the current version of the button.');
   // TICK-ACT-1: whether its action can be done there is asked when it is saved
   // (`newTickedButtonProblem`), never here: a recorded change always applies
-  // again, and a button whose action went is idle. It keeps its place in the bar.
+  // again, and a button whose action went is idle.
+  // A changed button of an engine's act or over ticked rows keeps its place in
+  // the design. The buttons of Tasks went to the end when changed, and stored
+  // designs hold that.
   surface.popupActions =
-    prior && revision.target.kind === 'tickedRows'
+    prior &&
+    (revision.target.kind === 'engineAction' ||
+      revision.target.kind === 'tickedRows')
       ? revisions.map((r) => (r.actionId === patch.actionId ? revision : r))
       : [...revisions.filter((r) => r.actionId !== patch.actionId), revision];
   try {

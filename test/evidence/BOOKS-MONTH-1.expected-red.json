@@ -212,7 +212,7 @@
     {
       "name": "bm1-bill-of-another-company",
       "claim": "A bill of another company that is sent with a payment run is not known here and is never paid.",
-      "file": "packages/postgres-provider/src/payment-run.ts",
+      "file": "packages/postgres-provider/src/settle-rows.ts",
       "original": "AND x.${storage.company(entity)} = $1::uuid AND",
       "replacement": "AND $1::uuid IS NOT NULL AND",
       "test": {
@@ -229,9 +229,9 @@
     {
       "name": "bm1-review-pays",
       "claim": "Reading the review of a payment run changes nothing: it is the press, undone.",
-      "file": "packages/postgres-provider/src/payment-run.ts",
-      "original": "rehearseConfirmedSteps(pool, context, randomUUID(), () =>",
-      "replacement": "commitConfirmedSteps(pool, context, randomUUID(), () =>",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "    rehearseConfirmedSteps(\n      pool,",
+      "replacement": "    commitConfirmedSteps(\n      pool,",
       "test": {
         "files": ["test/postgres/payment-run.test.ts"]
       },
@@ -286,9 +286,9 @@
     {
       "name": "bm1-paid-meanwhile-named",
       "claim": "A bill that was paid or changed since it was read ends the press, by name; nothing is paid with totals nobody read.",
-      "file": "packages/postgres-provider/src/payment-run.ts",
-      "original": "if (left.length) throw new BillsLeft(",
-      "replacement": "if (left.length < 0) throw new BillsLeft(",
+      "file": "packages/postgres-provider/src/settle-rows.ts",
+      "original": "if (left.length) throw new TickRowsLeft(",
+      "replacement": "if (left.length < 0) throw new TickRowsLeft(",
       "test": {
         "files": ["test/postgres/payment-run.test.ts"]
       },
@@ -318,8 +318,8 @@
     {
       "name": "bm1-other-figures-paid",
       "claim": "The yes covers the figures and the account that were read, and no others.",
-      "file": "packages/postgres-provider/src/payment-run.ts",
-      "original": "if (paid.digest !== digest) throw new FiguresChanged();",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "if (now !== read) throw new FiguresChanged();",
       "replacement": "",
       "test": {
         "files": ["test/postgres/payment-run.test.ts"]

@@ -243,6 +243,28 @@ test('a saved line goes to another section by one button and one yes', (t) =>
         await stands(gate);
       },
     );
+    await t.test(
+      'parts of 58.80 go from the first section to the second: 58.80 less there, 58.80 more here, the job unchanged',
+      async () => {
+        const hinge = await w.item('HINGE');
+        await (await w.buy([[hinge, '10', '14.7']])).receive();
+        const porch = await s.project('Porch');
+        const one = await s.section('One', porch);
+        const two = await s.section('Two', porch);
+        const order = await w.job('W-58', [], {}, { project: porch }, false);
+        const parts = await s.line(order.id, 1, hinge, '4', one);
+        await w.move(JOB, order.id, 'open');
+        await w.take(order.id);
+        assert.deepEqual(await s.parts(SECTION, one), ['58.80']);
+        const together = await s.parts(JOB, order.id);
+        assert.deepEqual(together, ['58.80']);
+        const seen = await s.moveLine(parts, two);
+        assert.deepEqual(seen.cost, [{ currency: 'CAD', amount: '58.80' }]);
+        assert.deepEqual(await s.parts(SECTION, one), [], 'nothing is left');
+        assert.deepEqual(await s.parts(SECTION, two), ['58.80']);
+        assert.deepEqual(await s.parts(JOB, order.id), together);
+      },
+    );
     await t.test('without the right to edit the line: no button', async () => {
       const permission = `${N}permission.${PART}_update`;
       const set = (at: string) =>
