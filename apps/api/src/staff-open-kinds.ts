@@ -40,6 +40,7 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   roleChoices: 'A company ticks what each of its own roles may see and do',
   lotExpiry: 'A company gives the lots of an item an expiry date',
   pickList: 'A company adds a list of what is to be taken from stock next',
+  takeOffFiles: 'A file is taken off a record with a reason, and put back',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>
