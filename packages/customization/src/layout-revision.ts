@@ -22,8 +22,23 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
+import {
+  bindCondition,
+  conditionProblem,
+  conditionReads,
+  conditionWords,
+  operandKey,
+  type Condition,
+  type ConditionValue,
+} from '../../canonical-model/src/condition.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
-import { rows } from '../../canonical-model/src/record-fact.js';
+import { pageEntries } from '../../canonical-model/src/page-entries.js';
+import {
+  rows,
+  stateFieldIdOf,
+  target,
+} from '../../canonical-model/src/record-fact.js';
+import { partValues } from './known-for-page.js';
 
 const id = z.string().min(1).max(512);
 const version = z.literal('v6');
@@ -131,7 +146,8 @@ export interface KnownForPage {
       readonly label: string;
     }[];
   }[];
-  readonly stages: readonly { readonly id: string; readonly label: string }[];
+  /** What the condition of a part can be asked of. */
+  readonly values: readonly ConditionValue[];
 }
 export function currentLayout(
   def: LayoutDefinition,
@@ -718,8 +734,8 @@ export function applyLayoutRevision(
 export interface PartAsked {
   readonly label?: string | undefined;
   readonly entries?: readonly RecordPart['entries'][number][] | undefined;
-  /** Empty: at every stage. */
-  readonly stages?: readonly string[] | undefined;
+  /** Null: always. */
+  readonly when?: Condition | null | undefined;
 }
 const PART_ACTIONS = ['addPart', 'changePart', 'removePart'];
 
@@ -732,7 +748,13 @@ function placed(
   asked: PartAsked = {},
   standing?: RecordPart,
 ): { id: string; part: RecordPart } {
-  const stages = asked.stages ?? standing?.stages ?? [];
+  const values = known?.values ?? [];
+  const when =
+    asked.when === undefined
+      ? standing?.when
+      : asked.when === null
+        ? undefined
+        : bindCondition(asked.when, values);
   const entries = asked.entries ?? standing?.entries ?? [];
   const sources = new Map(known?.sources.map((one) => [one.sourceId, one]));
   const stood = sourcesOf(standing ? [standing] : []);
@@ -749,14 +771,13 @@ function placed(
     )
       throw new Error(`Choose columns that ${found.label} has.`);
   }
-  if (
-    stages.some(
-      (stage) =>
-        !standing?.stages?.includes(stage) &&
-        !known?.stages.some((one) => one.id === stage),
-    )
-  )
-    throw new Error('Choose stages of this record type.');
+  const problem =
+    asked.when &&
+    conditionProblem(asked.when, values, {
+      rowLabel: 'This record',
+      ofCompany: true,
+    });
+  if (problem) throw new Error(problem);
   const text =
     asked.label?.trim() ||
     standing?.label.text ||
@@ -765,7 +786,7 @@ function placed(
     id,
     label: { schemaVersion: 'v6', text },
     entries,
-    ...(stages.length && { stages }),
+    ...(when && { when }),
   });
   if (!part.success)
     throw new Error(
@@ -1027,24 +1048,32 @@ export function knownPartLines(target: LayoutTarget): string[] {
       (one) =>
         `may show ${one.sourceId} "${one.label}" [${one.columns.map((c) => `${c.columnId} ${c.label}`).join(', ')}]`,
     ),
-    ...(known.sources.length && known.stages.length
-      ? [`stages ${known.stages.map((s) => `${s.id} ${s.label}`).join(', ')}`]
+    // A field's kind is said with it; only a choice needs its answers.
+    ...(known.values.length
+      ? [
+          `a part's condition may go by ${known.values
+            .map(
+              ({ operand, kind, options }) =>
+                `${operandKey(operand)} (${kind}${options ? `: ${options.map(({ optionId, label }) => `${optionId} ${label}`).join(', ')}` : ''})`,
+            )
+            .join(', ')}`,
+        ]
       : []),
   ];
 }
 
 /** A part in the words the person who approves it reads. */
 export function partInWords(part: RecordPart, definition: unknown): string {
-  const { sources, stages } = catalogueWords(definition);
+  const { sources, columns, values } = catalogueWords(definition);
   const shown = part.entries.map((entry) => {
     const source = sources.get(entry.source);
-    const columns = entry.columns.map(
+    const named = entry.columns.map(
       ({ columnId, label }) =>
-        label ?? source?.columns.get(columnId) ?? 'a column no longer known',
+        label ?? columns.get(columnId) ?? 'a column no longer known',
     );
-    return `${source?.label ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : 'figures'}: ${columns.join(', ')}`;
+    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : 'figures'}: ${named.join(', ')}`;
   });
-  return `${part.label.text} (what the system knows: ${shown.join('; ')}${part.stages ? `; only while ${part.stages.map((id) => stages.get(id) ?? 'a stage no longer known').join(' or ')}` : ''})`;
+  return `${part.label.text} (what the system knows: ${shown.join('; ')}${part.when ? `; only while ${conditionWords(part.when.where, values(part))}` : ''})`;
 }
 const wordsByDefinition = new WeakMap<object, ReturnType<typeof readWords>>();
 /** Asked once for each design that is described, not once for each part. */
@@ -1057,25 +1086,38 @@ function catalogueWords(definition: unknown) {
   return read;
 }
 function readWords(definition: unknown) {
+  const catalogue = engineCatalogue(definition);
+  const own = pageEntries(definition, catalogue);
+  const offered = rows(definition, 'entities').flatMap(({ entityId }) =>
+    own(String(entityId)),
+  );
+  const typeOfField = new Map(
+    rows(definition, 'fields').map((field) => [
+      String(field.fieldId),
+      target(field.entity),
+    ]),
+  );
+  for (const machine of rows(definition, 'stateMachines'))
+    typeOfField.set(stateFieldIdOf(machine), target(machine.entity));
   return {
-    sources: new Map(
-      [...engineCatalogue(definition).sources.values()].map((source) => [
-        source.sourceId,
-        {
-          label: source.label,
-          columns: new Map(
-            source.columns.map(({ columnId, label }) => [columnId, label]),
-          ),
-        },
-      ]),
-    ),
-    stages: new Map(
-      rows(definition, 'stateMachines').flatMap((machine) =>
-        rows(machine, 'states').map((state) => [
-          String(state.stateId),
-          String(state.label),
-        ]),
+    sources: new Map<string, string>([
+      ...[...catalogue.sources.values()].map(
+        ({ sourceId, label }) => [sourceId, label] as const,
+      ),
+      ...offered.map(({ sourceId, label }) => [sourceId, label] as const),
+    ]),
+    columns: new Map<string, string>(
+      [...catalogue.sources.values(), ...offered].flatMap(({ columns }) =>
+        columns.map(({ columnId, label }) => [columnId, label] as const),
       ),
     ),
+    values: ({ when }: RecordPart) => {
+      const [first] = when
+        ? conditionReads(when.where).flatMap((one) =>
+            one.kind === 'field' ? [one.fieldId] : [],
+          )
+        : [];
+      return partValues(definition, typeOfField.get(first ?? '') ?? '');
+    },
   };
 }

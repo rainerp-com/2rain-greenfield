@@ -16,13 +16,17 @@ import { dueAnswer } from '../../apps/web/src/engine-answers/due.js';
 import { orderedForAnswer } from '../../apps/web/src/engine-answers/supply.js';
 import {
   DEFAULT_RECORD_PARTS,
+  partShows,
   defaultPartsFor,
   LAYOUT_PARTS_SURFACE_READER,
   layoutDigest,
   registerEngineSourceProvider,
+  pageRowsOf,
+  type PartRecord,
   type RecordPart,
   type RecordPartAnswer,
 } from '../../packages/canonical-model/src/index.js';
+import type { Condition } from '../../packages/canonical-model/src/condition.js';
 import { sourceOfOneRecord } from '../../packages/canonical-model/src/engine-source-shape.js';
 import {
   applyCustomizationPatches,
@@ -190,7 +194,10 @@ test('an engine that is turned off leaves its part idle and stops no later chang
   running = false;
   try {
     const target = targetIn(definition);
-    assert.deepEqual(target.known!.sources, []);
+    assert.deepEqual(
+      target.known!.sources.filter(({ sourceId }) => sourceId === TIDES),
+      [],
+    );
     const section = target.body.order[0]!;
     const next = layoutCommand(target, {
       action: 'rename',
@@ -223,7 +230,7 @@ const showing = (composed: boolean): LayoutTarget => ({
         })),
       })),
     ),
-    stages: [],
+    values: [],
   },
 });
 const DUE = 'default/northstar.due:source.due';
@@ -325,7 +332,22 @@ test('what is not offered for the record is refused, and the assistant says the 
     }),
     /columns that Tides has/u,
   );
-  assert.throws(add({ entries: [tides()], stages: ['x'] }), /stages/u);
+  assert.throws(
+    add({
+      entries: [tides()],
+      when: {
+        kind: 'required',
+        schemaVersion: 'v6',
+        operand: {
+          kind: 'field',
+          schemaVersion: 'v6',
+          fieldId: 'x.y:field.z',
+          select: 'value',
+        },
+      },
+    }),
+    /nothing by that name to go by/u,
+  );
   assert.throws(add({ entries: [] }), /at least one column/u);
   const layoutEdit = { action: 'addPart', part: { entries: [tides()] } };
   assert.ok(
@@ -361,9 +383,43 @@ test('the catalogue is asked once for a design, however many pages it has', () =
   assert.equal(asked, 0);
 });
 
-const context = (known: readonly RecordPartAnswer[]) =>
+const STAGE = 'x.y:derived_state_field.machine.job';
+const LEFT = 'x.y:field.left';
+const CODE = 'x.y:field.currency';
+const DUE_DAY = 'x.y:field.due';
+const field = (fieldId: string) =>
+  ({ kind: 'field', schemaVersion: 'v6', fieldId, select: 'value' }) as const;
+const isStage = (stage: string): Condition => ({
+  kind: 'comparison',
+  schemaVersion: 'v6',
+  operator: 'equal',
+  left: field(STAGE),
+  right: {
+    kind: 'literal',
+    schemaVersion: 'v6',
+    scalar: { kind: 'text', value: stage },
+  },
+});
+const recordOf = (
+  stage: string,
+  values: Record<string, unknown> = {},
+  withheld: readonly string[] = [],
+): PartRecord => ({
+  values: { [STAGE]: stage, ...values },
+  withheld: new Set(withheld),
+  kindOf: (fieldId) =>
+    (({ [STAGE]: 'choice', [LEFT]: 'money', [DUE_DAY]: 'moment' }) as const)[
+      fieldId
+    ],
+  today: '2026-06-30',
+  dayOf: (moment) => moment.slice(0, 10),
+});
+const context = (
+  known: readonly RecordPartAnswer[],
+  shows: ReadonlyMap<string, 'yes' | 'no' | 'withheld'> = new Map(),
+) =>
   ({
-    data: { status: 'READY', records: [], known },
+    data: { status: 'READY', records: [], known, shows },
     surfaces: [],
     view: {},
   }) as unknown as Parameters<typeof renderKnownPart>[0];
@@ -402,22 +458,20 @@ test('a rental order with two units still out shows two rows under the companyâ€
         ],
       },
     ],
-    stages: ['x:state.out'],
+    when: { where: isStage('x:state.out') },
   };
   const at = (stage: string) =>
-    renderPlacedPart(context(known), part, { values: { s: stage } } as never);
+    renderPlacedPart(
+      context(known, new Map([[part.id, partShows(part, recordOf(stage))]])),
+      part,
+    );
   assert.equal(
     text(at('x:state.out')),
     'Still with the customer Unit Since Tent 4 2026-07-01 09:00 Heater 2 2026-07-02 09:00',
   );
   assert.equal(at('x:state.closed'), '');
   // Nothing out: the part is not there at all.
-  assert.equal(
-    renderPlacedPart(context([]), { ...part, stages: undefined }, {
-      values: {},
-    } as never),
-    '',
-  );
+  assert.equal(renderPlacedPart(context([]), { ...part, when: undefined }), '');
 });
 
 test('a made-up engine answers through the shared reading half, and a page draws it by its source alone', async () => {
@@ -510,4 +564,108 @@ test('narrowing a part hides no notice, and what is withheld stays withheld', ()
     render(supply, 'northstar.supply:column.order'),
     'Part Not shown to you.',
   );
+});
+
+test('a part shows by the one language of conditions: a stage, an amount in its currency, the companyâ€™s day', () => {
+  const amount = (currency: string): Condition => ({
+    kind: 'comparison',
+    schemaVersion: 'v6',
+    operator: 'greaterThan',
+    left: field(LEFT),
+    right: {
+      kind: 'literal',
+      schemaVersion: 'v6',
+      scalar: {
+        kind: 'decimal',
+        value: '0',
+        precision: 38,
+        scale: 18,
+        currency,
+        unit: null,
+      },
+    },
+  });
+  const late: Condition = {
+    kind: 'comparison',
+    schemaVersion: 'v6',
+    operator: 'lessThan',
+    left: field(DUE_DAY),
+    right: { kind: 'today', schemaVersion: 'v6', of: 'day', add: 0 },
+  };
+  const owed = {
+    when: {
+      where: {
+        kind: 'all',
+        schemaVersion: 'v6',
+        terms: [isStage('x:state.done'), amount('CAD'), late],
+      } as Condition,
+      currencies: [{ of: LEFT, by: CODE }],
+    },
+  };
+  const values = {
+    [LEFT]: '80.00',
+    [CODE]: 'CAD',
+    [DUE_DAY]: '2026-06-29T22:00:00.000Z',
+  };
+  assert.equal(partShows(owed, recordOf('x:state.done', values)), 'yes');
+  assert.equal(partShows(owed, recordOf('x:state.open', values)), 'no');
+  for (const other of [
+    { [LEFT]: '0.00' },
+    { [CODE]: 'EUR' },
+    { [DUE_DAY]: '2026-06-30T00:00:00.000Z' },
+    { [DUE_DAY]: null },
+  ])
+    assert.equal(
+      partShows(owed, recordOf('x:state.done', { ...values, ...other })),
+      'no',
+      JSON.stringify(other),
+    );
+  // Who may not see the amount is told that, whatever the amount is.
+  for (const left of ['80.00', '0.00'])
+    assert.equal(
+      partShows(
+        owed,
+        recordOf('x:state.done', { ...values, [LEFT]: left }, [LEFT]),
+      ),
+      'withheld',
+    );
+});
+
+test('the page offers its own facts and the rows that link to it, by the same names everywhere', () => {
+  const { sources, values } = targetIn(authored).known!;
+  const facts = sources.find(({ sourceId }) => sourceId === 'page:facts')!;
+  assert.ok(facts.columns.length > 1);
+  assert.ok(values.length > 0);
+  const patches = (): Parameters<typeof layoutCommand>[1] => ({
+    action: 'addPart',
+    part: {
+      label: 'In short',
+      entries: [
+        {
+          source: 'page:facts',
+          show: 'figures',
+          columns: [{ columnId: facts.columns[0]!.columnId }],
+        },
+        tides(),
+      ],
+    },
+  });
+  assert.match(
+    partInWords(bodyOf(arranged(patches)).parts!.at(-1)!, arranged(patches)),
+    new RegExp(
+      `^In short \\(what the system knows: Facts of this record as figures: ${facts.columns[0]!.label}; Tides as a table`,
+      'u',
+    ),
+  );
+  // Every offered list of rows names a link and the list it is read by.
+  const types = knownForPages(authored);
+  const linked = (authored as Definition).surfaces
+    .filter(({ surfaceRole }) => surfaceRole === 'record')
+    .flatMap((surface) => types(surface as never).sources)
+    .filter(({ sourceId }) => /^page:(?:lines|linked)/u.test(sourceId));
+  assert.ok(linked.length > 5);
+  for (const { sourceId, columns } of linked) {
+    assert.ok(pageRowsOf(sourceId), sourceId);
+    assert.ok(columns.length > 0);
+  }
 });

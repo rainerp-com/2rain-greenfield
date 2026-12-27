@@ -4,13 +4,27 @@ import {
   type EngineCatalogue,
   sourcesByRecordType,
 } from '../../canonical-model/src/engine-sources.js';
+import type { ConditionValue } from '../../canonical-model/src/condition.js';
+import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
+import { pageEntries } from '../../canonical-model/src/page-entries.js';
 import {
-  active,
   rows,
   target,
   type Json,
 } from '../../canonical-model/src/record-fact.js';
 import type { KnownForPage } from './layout-revision.js';
+
+/** What the condition of a part can be asked of: the record's own values. */
+export const partValues = (
+  definition: unknown,
+  typeId: string,
+): readonly ConditionValue[] =>
+  listConditionValues(
+    definition as Parameters<typeof listConditionValues>[0],
+    typeId,
+    [],
+    { figuresOf: new Map() },
+  );
 
 /**
  * RECORD-PARTS-1: what may stand on each record page of a design. The
@@ -27,30 +41,23 @@ export function knownForPages(
       target(query.sourceEntity),
     ]),
   );
-  const stagesOf = new Map(
-    rows(definition, 'stateMachines')
-      .filter(active)
-      .map((machine) => [
-        target(machine.entity),
-        rows(machine, 'states').map((state) => ({
-          id: String(state.stateId),
-          label: String(state.label),
-        })),
-      ]),
-  );
+  const own = pageEntries(definition, catalogue);
   return (surface) => {
     const typeId = typeOf.get(target(surface.dataSource)) ?? '';
     return {
-      sources: (byType.get(typeId) ?? []).map((source) => ({
-        sourceId: source.sourceId,
-        label: source.label,
-        row: source.row,
-        columns: shownColumns(source).map(({ columnId, label }) => ({
-          columnId,
-          label,
+      sources: [
+        ...(byType.get(typeId) ?? []).map((source) => ({
+          sourceId: source.sourceId,
+          label: source.label,
+          row: source.row,
+          columns: shownColumns(source).map(({ columnId, label }) => ({
+            columnId,
+            label,
+          })),
         })),
-      })),
-      stages: stagesOf.get(typeId) ?? [],
+        ...own(typeId),
+      ],
+      values: partValues(definition, typeId),
     };
   };
 }

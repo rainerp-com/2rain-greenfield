@@ -1,4 +1,8 @@
 import {
+  PAGE_FACTS,
+  PAGE_FIGURES,
+} from '../../../packages/canonical-model/src/page-entries.js';
+import {
   HAND_MADE_MEMBERS,
   PartShowSchema,
   type RecordPart,
@@ -360,7 +364,9 @@ import {
 } from '../../../packages/customization/src/guard-move.js';
 import { noLongerWaitsWords } from '../../../packages/customization/src/signed-terms.js';
 import {
+  conditionWords,
   operandKey,
+  type Condition,
   type ConditionValue,
 } from '../../../packages/canonical-model/src/condition.js';
 import {
@@ -4671,6 +4677,8 @@ async function savedViewForm(
 function conditionRows(
   values: readonly ConditionValue[],
   ofCompany: boolean,
+  /** What keeps to it, and an ID of its own where a page has several. */
+  asked = { keep: 'Keep a record when', id: 'saved-view' },
 ): string {
   if (!values.length) return '';
   const what = values
@@ -4705,7 +4713,7 @@ function conditionRows(
     cells: [
       `<select name="view_test_${n}_of" aria-label="Condition ${n}: what"><option value="">Nothing</option>${what}</select>`,
       `<select name="view_test_${n}_is" aria-label="Condition ${n}: how">${how}</select>`,
-      `<input name="view_test_${n}_a" maxlength="240" list="view-test-choices" aria-label="Condition ${n}: number, day or choice">`,
+      `<input name="view_test_${n}_a" maxlength="240" list="${escapeHtml(asked.id)}-choices" aria-label="Condition ${n}: number, day or choice">`,
       `<input name="view_test_${n}_b" maxlength="40" aria-label="Condition ${n}: up to">`,
       ...(codes.length
         ? [
@@ -4725,7 +4733,7 @@ function conditionRows(
       ],
       Array.from({ length: to - from + 1 }, (_, at) => row(from + at)),
     );
-  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p><input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="view-test-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="saved-view-match">Keep a record when</label> <select id="saved-view-match" name="view_match"><option value="all">all of these are true</option><option value="any">any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
+  return `<fieldset class="panel"><legend>By a condition</legend><p class="muted">Leave a row at “Nothing” and it does not matter. A day is written 2026-06-30. Today is the own day of each record’s company. An amount is compared in one currency.</p><input type="hidden" name="view_values" value="${escapeHtml(JSON.stringify(values.map(({ operand, label, kind, options }) => ({ operand, label, kind, options }))))}"><datalist id="${escapeHtml(asked.id)}-choices">${choices.map((label) => `<option value="${escapeHtml(label)}"></option>`).join('')}</datalist><label for="${escapeHtml(asked.id)}-match">${escapeHtml(asked.keep)}</label> <select id="${escapeHtml(asked.id)}-match" name="view_match"><option value="all">all of these are true</option><option value="any">any of these is true</option></select>${table(1, 3)}<details><summary>More conditions</summary>${table(4, CONDITION_ROWS)}</details></fieldset>`;
 }
 
 /** The condition a form describes; Customize judges it. */
@@ -6167,7 +6175,8 @@ function partFields(
   { known }: LayoutTarget,
   title: string,
   entries: readonly RecordPart['entries'][number][],
-  stages: readonly string[] = [],
+  /** The part itself, where it stands already. */
+  standing?: { readonly id: string; readonly when?: RecordPart['when'] },
 ) {
   const entry = (one: RecordPart['entries'][number], at: number) => {
     const source = known?.sources.find((s) => s.sourceId === one.source);
@@ -6197,17 +6206,35 @@ function partFields(
         '',
       )}</select></label><ol>${[...chosen, ...rest].map((c, k) => `<li><label><input type="checkbox" name="${name}:column:${escapeHtml(c.columnId)}" value="yes"${c.shown ? ' checked' : ''}> ${escapeHtml(c.label)}</label> <label>Own name <input name="${name}:label:${escapeHtml(c.columnId)}" maxlength="240" value="${escapeHtml(c.own)}"></label> <label>Position <input type="number" min="1" max="99" name="${name}:at:${escapeHtml(c.columnId)}" value="${String(k + 1)}"></label></li>`).join('')}</ol></fieldset>`;
   };
-  return `<label>Title <input name="label" required maxlength="240" value="${escapeHtml(title)}"></label>${entries.map(entry).join('')}${
-    known?.stages.length
-      ? `<fieldset class="panel"><legend>Show only while the record is in</legend><p>Tick none to show it always.</p>${known.stages.map(({ id, label }) => `<label><input type="checkbox" name="stage:${escapeHtml(id)}" value="yes"${stages.includes(id) ? ' checked' : ''}> ${escapeHtml(label)}</label>`).join(' ')}</fieldset>`
-      : ''
-  }`;
+  return `<label>Title <input name="label" required maxlength="240" value="${escapeHtml(title)}"></label>${entries.map(entry).join('')}${partCondition(known?.values ?? [], entries[0]?.source ?? '', standing)}`;
+}
+/** RECORD-PARTS-1: when a part shows, in the rows every condition is said in. */
+function partCondition(
+  values: readonly ConditionValue[],
+  source: string,
+  standing?: { readonly id: string; readonly when?: RecordPart['when'] },
+): string {
+  if (!values.length) return '';
+  const now = standing?.when
+    ? `<p>Now it shows only while ${escapeHtml(conditionWords(standing.when.where, values))}. Say another condition below to replace it.</p><label><input type="checkbox" name="partAlways" value="yes"> Show it always again</label>`
+    : '';
+  return `<details${now ? ' open' : ''}><summary>Show it only when</summary>${now}${conditionRows(
+    values,
+    true,
+    {
+      keep: 'Show this part when',
+      id: `part-${standing?.id ?? source}`.replaceAll(/[^a-z0-9-]/giu, '-'),
+    },
+  )}</details>`;
 }
 const partOfSource = (
   source: KnownForPage['sources'][number],
 ): RecordPart['entries'][number] => ({
   source: source.sourceId,
-  show: 'table',
+  // One record has one of each: they read as figures, not as a table.
+  show: [PAGE_FACTS, PAGE_FIGURES].includes(source.sourceId)
+    ? 'figures'
+    : 'table',
   columns: source.columns.slice(0, 16).map(({ columnId }) => ({ columnId })),
 });
 /** The part a submitted form says, in the member the assistant drafts too. */
@@ -6251,9 +6278,10 @@ function partAsked(
   return {
     label: form.label,
     entries,
-    stages: (known?.stages ?? [])
-      .filter(({ id }) => form[`stage:${id}`] === 'yes')
-      .map(({ id }) => id),
+    when:
+      form.partAlways === 'yes'
+        ? null
+        : (conditionFromForm(form) as { conditions?: Condition }).conditions,
   };
 }
 function layoutEditor(target: LayoutTarget) {
@@ -6302,12 +6330,12 @@ function layoutEditor(target: LayoutTarget) {
     title: string,
     entries: readonly RecordPart['entries'][number][],
     siblings: string[],
-    stages?: readonly string[],
+    standing?: RecordPart,
   ) => {
     const more = (known?.sources ?? []).filter(
       ({ sourceId }) => !entries.some(({ source: one }) => one === sourceId),
     );
-    return `<section data-layout-part="${escapeHtml(id)}"><h2>${escapeHtml(title)}</h2>${moveControls(id, title, siblings, false, false)}<details><summary>What it shows</summary><form method="post">${source}${input('member', id)}${partFields(target, title, entries, stages)}${
+    return `<section data-layout-part="${escapeHtml(id)}"><h2>${escapeHtml(title)}</h2>${moveControls(id, title, siblings, false, false)}<details><summary>What it shows</summary><form method="post">${source}${input('member', id)}${partFields(target, title, entries, standing ?? { id })}${
       more.length
         ? `<label>Also show <select name="addSource"><option value="">Nothing more</option>${more.map((one) => `<option value="${escapeHtml(one.sourceId)}">${escapeHtml(one.label)}</option>`).join('')}</select></label> `
         : ''
@@ -6349,7 +6377,7 @@ function layoutEditor(target: LayoutTarget) {
             part.label.text,
             part.entries,
             body.order,
-            part.stages,
+            part,
           );
         const section = body.sections.find((s) => s.id === id);
         if (!section)

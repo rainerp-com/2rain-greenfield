@@ -141,6 +141,7 @@ import {
   engineCatalogue,
   type EngineCatalogue,
 } from '../../canonical-model/src/engine-sources.js';
+import { PAGE_FIGURES } from '../../canonical-model/src/page-entries.js';
 import {
   engineColumnValues,
   hasCondition,
@@ -2745,6 +2746,21 @@ function surfaceManifestPayload(
         : [],
     ),
   );
+  // RECORD-PARTS-1: of the figures, only those a part of this design shows.
+  const placedFigures = new Set(
+    original.surfaces.flatMap((surface) =>
+      ('layouts' in surface ? (surface.layouts ?? []) : []).flatMap(
+        ({ body }) =>
+          (body.parts ?? []).flatMap(({ entries }) =>
+            entries.flatMap(({ source, columns }) =>
+              source === PAGE_FIGURES
+                ? columns.map(({ columnId }) => columnId)
+                : [],
+            ),
+          ),
+      ),
+    ),
+  );
   return {
     payload: {
       kind: 'surfaceManifestPayload',
@@ -2753,6 +2769,13 @@ function surfaceManifestPayload(
         ? {
             engineSources: [...engines().sources.values()].filter(
               ({ sourceId }) => listed.has(sourceId),
+            ),
+          }
+        : {}),
+      ...(placedFigures.size
+        ? {
+            engineFigures: [...engines().figures.values()].filter(
+              ({ figureId }) => placedFigures.has(figureId),
             ),
           }
         : {}),

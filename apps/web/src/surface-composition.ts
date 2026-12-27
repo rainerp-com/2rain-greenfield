@@ -1,3 +1,7 @@
+import {
+  PAGE_ROWS,
+  type PageRows,
+} from '../../../packages/canonical-model/src/page-entries.js';
 import type { PressToldGateway } from './press-told.js';
 import { companyMomentWords } from '../../../packages/runtime/src/company-time.js';
 import {
@@ -768,6 +772,74 @@ async function query(
     },
     ...(names ? [names] : []),
   );
+}
+
+/** RECORD-PARTS-1: fields of a record as its page and its lists write them. */
+export const presentCells = async (
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  scope: string | null,
+  record: SemanticRecordDto,
+  fieldIds: readonly string[],
+): Promise<Readonly<Record<string, string>>> =>
+  (
+    await present(
+      view,
+      gateways,
+      scope,
+      record,
+      fieldIds.map((field, orderKey) => ({
+        columnId: field as Column['columnId'],
+        field,
+        label: '',
+        orderKey,
+      })),
+    )
+  ).cells;
+
+/** The lines of a record, or the records that link to it, one page of their own
+ * list, narrowed by the database. Null: that list is no more; `company`: one
+ * has to be chosen first. */
+export async function readRowsOf(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  record: SemanticRecordDto,
+  { kind, relationId, queryId }: Omit<PageRows, 'source'>,
+  scope: string | null,
+): Promise<
+  | { readonly records: readonly SemanticRecordDto[]; readonly more: boolean }
+  | 'company'
+  | null
+> {
+  const list = registeredSemanticQueryFromPinnedView(view, queryId);
+  if (list?.queryType !== 'list') return null;
+  if (list.legalEntityScope && !scope) return 'company';
+  const key = kind === 'lines' ? 'parentScope' : 'referenceScope';
+  const result = requireSharedListResult(
+    await query(view, gateways, queryId, scope, {
+      includeArchived: false,
+      list: {
+        schemaVersion: SHARED_LIST_QUERY_VERSION,
+        cursor: null,
+        matchMode: 'substring',
+        pageSize: Math.min(PAGE_ROWS, list.maximumResultCount),
+        search: '',
+        sort: [],
+        relationLabels: [],
+        [key]: { recordId: record.recordId, relationId },
+      },
+    }),
+  );
+  const applied = result.listCoverage[key];
+  if (
+    applied?.recordId !== record.recordId ||
+    applied.relationId !== relationId
+  )
+    throw new Error('The query did not apply its exact record scope.');
+  return {
+    records: result.records as readonly SemanticRecordDto[],
+    more: result.listCoverage.hasMore,
+  };
 }
 
 /** A dataset column naming its rows' to-one link, read through the target's List. */
@@ -9688,7 +9760,7 @@ interface NumbersOf {
   readonly onHand: StockNumbersAtPlace | 'withheld' | null;
 }
 
-interface CompositionGateways {
+export interface CompositionGateways {
   /** EXCHANGE-ASKS-1: whether a record is signed, before its hand-over. */
   readonly documents?: Pick<DocumentGateway, 'signatures'> | null;
   readonly receiptRootKids?: readonly string[];

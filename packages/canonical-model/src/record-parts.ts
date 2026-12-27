@@ -1,12 +1,25 @@
 import { z } from 'zod';
 
+import {
+  asksToday,
+  PlainBoundConditionSchema,
+  conditionReads,
+  conditionTruth,
+  operandKey,
+  type BoundCondition,
+  type Condition,
+  type ConditionValue,
+} from './condition.js';
+import type { ValidationScalar } from './formula-validation.js';
+
 /**
  * RECORD-PARTS-1: "What the system knows", a part of a record page that an
  * engine fills and the company names, narrows, places and takes off. It is a
  * member of the page's own layout (`layout.ts`) beside the sections of fields.
  *
- * A part names entries of the shared catalogue `engine-sources.ts` by their ID
- * and nothing else: no part knows an engine and no engine knows a part. What
+ * A part names entries of the shared catalogue `engine-sources.ts`, or of what
+ * the page itself offers (`page-entries.ts`), by their ID and nothing else: no
+ * part knows an engine and no engine knows a part. What
  * an engine answers for one record is a `RecordPartAnswer`; the page draws any
  * of them the same way.
  */
@@ -36,8 +49,9 @@ export const RecordPartSchema = z.strictObject({
   id: z.string().regex(PART_ID),
   label: z.strictObject({ schemaVersion: z.literal('v6'), text: words }),
   entries: z.array(RecordPartEntrySchema).min(1).max(24),
-  /** Only while the record is in one of these stages; always when absent. */
-  stages: z.array(id).min(1).max(64).optional(),
+  /** Only while this holds of the record; always when absent. The one language
+   * of conditions (`condition.ts`), over the record's own values. */
+  when: PlainBoundConditionSchema.optional(),
 });
 export type RecordPartEntry = z.infer<typeof RecordPartEntrySchema>;
 export type RecordPart = z.infer<typeof RecordPartSchema>;
@@ -139,11 +153,101 @@ export const PART_STATE_WORDS = {
 } as const;
 export const CELL_NOT_SHOWN: PartCell = { text: 'Not shown to you' };
 
-/** Whether a part shows for a record that holds these values. A stage's ID is
- * the value of the record's own stage field, whatever that field is called. */
-export const partShows = (
-  { stages }: Pick<RecordPart, 'stages'>,
-  values: Readonly<Record<string, unknown>>,
+/** One record, as the condition of a part is asked of it. */
+export interface PartRecord {
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly withheld: ReadonlySet<string>;
+  readonly kindOf: (fieldId: string) => ConditionValue['kind'] | undefined;
+  /** The company's day, and the day a moment falls on for it. */
+  readonly today: string | null;
+  readonly dayOf: (moment: string) => string | null;
+}
+/** Whether a condition cannot be answered without the company's day. */
+export const needsDay = (
+  { where }: BoundCondition,
+  kindOf: PartRecord['kindOf'],
 ): boolean =>
-  stages === undefined ||
-  Object.values(values).some((value) => stages.some((one) => one === value));
+  asksToday(where) ||
+  conditionReads(where).some(
+    (one) => one.kind === 'field' && kindOf(one.fieldId) === 'moment',
+  );
+
+/** An amount whose record names no currency is of the one it is compared in:
+ * a design compares it in no other. */
+function fixedCurrency(where: Condition, key: string): string | null {
+  switch (where.kind) {
+    case 'required':
+      return null;
+    case 'not':
+      return fixedCurrency(where.term, key);
+    case 'comparison':
+      return where.right.kind === 'literal' &&
+        where.right.scalar.kind === 'decimal' &&
+        operandKey(where.left) === key
+        ? where.right.scalar.currency
+        : null;
+    default:
+      return where.terms.reduce<string | null>(
+        (found, term) => found ?? fixedCurrency(term, key),
+        null,
+      );
+  }
+}
+
+/**
+ * Whether a part shows for this record. `withheld`: it goes by a value this
+ * person may not see, which is said and never told by the part being there.
+ */
+export function partShows(
+  { when }: Pick<RecordPart, 'when'>,
+  record: PartRecord,
+): 'yes' | 'no' | 'withheld' {
+  if (!when) return 'yes';
+  const { where, currencies = [] } = when;
+  const currencyBy = new Map(currencies.map(({ of, by }) => [of, by]));
+  const read = conditionReads(where).flatMap((one) =>
+    one.kind === 'field' ? [one.fieldId] : [],
+  );
+  if ([...read, ...currencyBy.values()].some((one) => record.withheld.has(one)))
+    return 'withheld';
+  const text = (fieldId: string) => {
+    const value = record.values[fieldId];
+    return value === null || value === undefined || value === ''
+      ? null
+      : typeof value === 'object'
+        ? JSON.stringify(value)
+        : String(value as string | number | boolean);
+  };
+  const scalar = (
+    operand: ConditionValue['operand'],
+  ): ValidationScalar | null => {
+    if (operand.kind !== 'field') return null;
+    const value = text(operand.fieldId);
+    if (value === null) return null;
+    switch (record.kindOf(operand.fieldId)) {
+      case 'day':
+        return { kind: 'date', value };
+      case 'moment': {
+        const day = record.dayOf(value);
+        return day === null ? null : { kind: 'date', value: day };
+      }
+      case 'yesNo':
+        return { kind: 'boolean', value: value === 'true' };
+      case 'number':
+      case 'money': {
+        const by = currencyBy.get(operand.fieldId);
+        return {
+          kind: 'decimal',
+          value,
+          precision: 38,
+          scale: 18,
+          currency: by ? text(by) : fixedCurrency(where, operand.fieldId),
+          unit: null,
+        };
+      }
+      default:
+        return { kind: 'text', value };
+    }
+  };
+  return conditionTruth(where, scalar, record.today) === 'true' ? 'yes' : 'no';
+}

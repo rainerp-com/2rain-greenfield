@@ -221,6 +221,7 @@ export * from './address.js';
 export * from './booking.js';
 export * from './engine-facts.js';
 export * from './engine-sources.js';
+export * from './page-entries.js';
 export * from './record-parts.js';
 export * from './record-part-defaults.js';
 export * from './due-again-source.js';

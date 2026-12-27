@@ -4,7 +4,6 @@ import type {
 } from '../../../packages/runtime/src/line-put-back.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
 import {
-  partShows,
   NOTICES_MEMBER,
   PART_STATE_WORDS,
   type PartCell,
@@ -755,6 +754,8 @@ export type SurfaceDataRenderState =
       /** RECORD-PARTS-1: what the engines answered for the parts of this
        * page; how each is shown is the layout's. */
       readonly known?: readonly RecordPartAnswer[];
+      /** Whether each part the company placed shows for this record. */
+      readonly shows?: ReadonlyMap<string, 'yes' | 'no' | 'withheld'>;
       /** BUTTON-ACTS-1: the company's buttons that stand in a part or beside
        * its rows, and the page they post to. */
       readonly partButtons?: {
@@ -7248,11 +7249,16 @@ export function renderKnownPart(
 export const renderPlacedPart = (
   context: SurfaceComponentContext,
   part: RecordPart,
-  record: SemanticRecordDto,
-): string =>
-  partShows(part, record.values)
-    ? renderKnownPart(context, part.label.text, part.entries, part.id, true)
-    : '';
+): string => {
+  const shows =
+    (context.data?.status === 'READY' && context.data.shows?.get(part.id)) ||
+    'yes';
+  if (shows === 'no') return '';
+  // It goes by a value this person may not see: said, and told by nothing.
+  return shows === 'withheld'
+    ? `<section class="panel" data-record-part="${escapeHtml(part.id)}"><h2>${escapeHtml(part.label.text)}</h2><p>${escapeHtml(PART_STATE_WORDS.withheld)}</p></section>`
+    : renderKnownPart(context, part.label.text, part.entries, part.id, true);
+};
 
 /** RECORD-PARTS-1: the default parts that stand beside the page's tables,
  * where those have a slot of their own. */
@@ -7328,7 +7334,7 @@ function renderSections(context: SurfaceComponentContext): string {
           'body',
         ));
       const part = layout.parts?.find((one) => one.id === id);
-      if (part) return renderPlacedPart(context, part, data.record);
+      if (part) return renderPlacedPart(context, part);
       const section = layout.sections.find((s) => s.id === id);
       if (!section) return renderHandMade(context, id);
       if (data.fieldsFailed) return dataDiagnostic('QUERY_UNSUPPORTED');
@@ -7376,7 +7382,7 @@ function renderSections(context: SurfaceComponentContext): string {
     const members = layout
       ? layout.order.map((id) => {
           const part = layout.parts?.find((one) => one.id === id);
-          if (part) return renderPlacedPart(context, part, record);
+          if (part) return renderPlacedPart(context, part);
           const own = layout.sections.find((one) => one.id === id);
           return own ? section(own) : renderHandMade(context, id);
         })

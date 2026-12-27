@@ -1,5 +1,6 @@
+import type { FiguresOfRecord } from '../../../packages/postgres-provider/src/engine-figure-read.js';
+import { pagePartAnswers, shownParts } from './page-part-answers.js';
 import {
-  partShows,
   sourcesOf,
   type RecordPartAnswer,
 } from '../../../packages/canonical-model/src/record-parts.js';
@@ -1765,6 +1766,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordMerges?: RecordMergePageGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons?: StepButtonGateway;
+  /** RECORD-PARTS-1: what engines work out about one record. */
+  readonly figuresOfRecord?: FiguresOfRecord;
   readonly linkChanges?: LinkChangePageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
@@ -1985,7 +1988,11 @@ async function readKnownParts(
   },
   /** Only the defaults that stand here, for a page that shows no others. */
   stands?: 'afterTables',
-): Promise<readonly RecordPartAnswer[]> {
+): Promise<{
+  readonly known: readonly RecordPartAnswer[];
+  /** Whether each placed part shows for this record. */
+  readonly shows: ReadonlyMap<string, 'yes' | 'no' | 'withheld'>;
+}> {
   const page = pageKindOf(surface);
   const pageOf = (entityId: string) =>
     surfaces.find(
@@ -1994,43 +2001,52 @@ async function readKnownParts(
         one.surfaceRole === 'record' &&
         surfaceSourceEntityId(at.view, one) === entityId,
     );
-  return answersOfRecord(
-    {
-      ...at,
-      engines: gateways,
-      beside: {
-        timeEntries: composition?.timeEntries,
-        clocked: composition?.clocked,
-        bookings: composition?.bookings,
-        returnCredits: composition?.returnCredits,
-        queryId: surface.dataSourceQueryId,
-      },
-      names: {
-        own: entityLabel(surface),
-        type: (entityId) => {
-          const found = pageOf(entityId);
-          return found && entityLabel(found);
+  const own = {
+    view: at.view,
+    record: at.record,
+    company: at.company,
+    children: composition?.children ?? [],
+  };
+  const placed = stands ? [] : (page.parts ?? []);
+  const shows = await shownParts(own, gateways, placed);
+  const parts = stands
+    ? defaultPartsFor(page).filter((one) => one.stands === stands)
+    : [
+        ...placed.filter(({ id }) => shows.get(id) === 'yes'),
+        ...defaultPartsFor(page),
+      ];
+  const [engines, entries] = await Promise.all([
+    answersOfRecord(
+      {
+        ...at,
+        engines: gateways,
+        beside: {
+          timeEntries: composition?.timeEntries,
+          clocked: composition?.clocked,
+          bookings: composition?.bookings,
+          returnCredits: composition?.returnCredits,
+          queryId: surface.dataSourceQueryId,
         },
-        link: (relationId) => relationLabel({ surfaces }, relationId),
-        title: (record) => {
-          const found = pageOf(record.entityId);
-          return found
-            ? listRecordTitle(found, record, { view: at.view })
-            : 'Record';
+        names: {
+          own: entityLabel(surface),
+          type: (entityId) => {
+            const found = pageOf(entityId);
+            return found && entityLabel(found);
+          },
+          link: (relationId) => relationLabel({ surfaces }, relationId),
+          title: (record) => {
+            const found = pageOf(record.entityId);
+            return found
+              ? listRecordTitle(found, record, { view: at.view })
+              : 'Record';
+          },
         },
       },
-    },
-    sourcesOf(
-      stands
-        ? defaultPartsFor(page).filter((one) => one.stands === stands)
-        : [
-            ...(page.parts ?? []).filter((part) =>
-              partShows(part, at.record.values),
-            ),
-            ...defaultPartsFor(page),
-          ],
+      sourcesOf(parts),
     ),
-  );
+    pagePartAnswers(own, gateways, parts),
+  ]);
+  return { known: [...engines, ...entries], shows };
 }
 
 async function documentEditorPage(
@@ -2105,7 +2121,7 @@ async function documentEditorPage(
             status: 'READY',
             records: [page.record],
             composition: data,
-            known: await readKnownParts(
+            ...(await readKnownParts(
               gateways,
               {
                 view,
@@ -2119,7 +2135,7 @@ async function documentEditorPage(
                 composition: data,
               },
               'afterTables',
-            ),
+            )),
           },
           slot: recordSurface.slots[0]!,
           surface: recordSurface,
@@ -3635,7 +3651,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceRole === 'record' &&
         !url.searchParams.has('print')
       ) {
-        const known = await readKnownParts(gateways, {
+        const { known, shows } = await readKnownParts(gateways, {
           view,
           surface: selection.selected,
           surfaces: selection.surfaces,
@@ -3647,7 +3663,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             entry?.selected ?? workspaceContext?.selectedRecordId ?? null,
           query: url.searchParams,
         });
-        if (known.length) data = { ...data, known };
+        if (known.length || shows.size) data = { ...data, known, shows };
         if (
           gateways.stepButtons &&
           !data.records[0]!.archived &&

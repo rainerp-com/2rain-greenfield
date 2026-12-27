@@ -243,7 +243,7 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         .strictObject({
           label: name.optional(),
           entries: z.array(RecordPartEntrySchema).min(1).max(24).optional(),
-          stages: z.array(id).max(64).optional(),
+          when: ConditionSchema.nullable().optional(),
         })
         .optional(),
     }),
@@ -613,7 +613,7 @@ export const DRAFTER_KINDS = {
   addLayoutRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addLayoutRevision,
     guidance:
-      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back. On a detail layout a part shows what the system knows of the record: addPart with part, changePart and removePart with member. A part has a label (its title), entries (each a listed source ID, show as sentence, table or figures, and columns by listed column IDs in the order they are read, each with a label only when the person wants another word) and stages (listed stage IDs, only when the person says when it shows). changePart says all entries again, in full. rename, up and down take a part too.',
+      'Create a section (label), rename a member, move a field to a destination section, or move a member up or down, on a listed layout, using its listed IDs. On a create or edit form, hideFill removes the "Fill from file" button and showFill brings it back. On a detail layout a part shows what the system knows of the record: addPart with part, changePart and removePart with member. A part has a label (its title), entries (each a listed source ID, show as sentence, table or figures, and columns by listed column IDs in the order they are read, each with a label only when the person wants another word) and when, only if the person says when it shows: one condition node, as the conditionOnRecord trigger line states them, over the values listed for that layout as {kind: "field", fieldId, select: "value"} (null shows it always). An entry is a listed engine source, page:facts (fields of the record), page:figures, or the lines or linked records listed as page:lines/... and page:linked/.... changePart says all entries again, in full. rename, up and down take a part too.',
   },
   addDateTimeField: {
     input: member('addDateTimeField'),

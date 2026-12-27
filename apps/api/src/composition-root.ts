@@ -439,6 +439,7 @@ export async function startComposedApplication(
         recordMerges: runtime.recordMerges as never,
         linkChanges: runtime.linkChanges as never,
         stepButtons: runtime.stepButtons,
+        figuresOfRecord: runtime.figuresOfRecord,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,

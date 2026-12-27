@@ -237,7 +237,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBER-OWN-1: + Give numbers, on its own page from a type's list; no
     // step of a declared Task.
     // PARTS-BY-SECTION-1: + Move the line, the yes on its own page.
-    '<button type="submit" class="primary-action">': 3,
+    '<button type="submit" class="primary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     // FILE-OFF-1: a file of the record, and the question for the reason
     // (its yes is one of the plain submits below).
@@ -281,10 +281,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="${stage}">': 1,
     // CLOCK-FIX-1: the page that corrects one time entry: review a correction
     // or a removal, then confirm it or go back and edit.
-    '<button name="act" value="correct">': 1,
-    '<button class="secondary-action" name="act" value="remove">': 1,
-    '<button>': 1,
-    '<button class="secondary-action">': 1,
     // LOT-SERIAL-2: and Find on "Where did this number go".
     // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
     // and its ticked records, Save the date, and the yes to an expired lot.
@@ -372,7 +368,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 4,
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,

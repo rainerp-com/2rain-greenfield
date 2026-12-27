@@ -3,6 +3,7 @@ import {
   sourcesOf,
 } from '../../canonical-model/src/record-parts.js';
 import { knownForPages } from './known-for-page.js';
+import { isPageEntry } from '../../canonical-model/src/page-entries.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { ownLinesSentence } from './own-lines-words.js';
 import { resultMarkSentences } from './result-mark-words.js';
@@ -616,7 +617,8 @@ function unseenOnArrangedPages(
     const knew = new Set(before(was).sources.map(({ sourceId }) => sourceId));
     const shown = sourcesOf(arranged(page)!);
     const fresh = after(page).sources.filter(
-      ({ sourceId }) => !knew.has(sourceId) && !shown.has(sourceId),
+      ({ sourceId }) =>
+        !knew.has(sourceId) && !shown.has(sourceId) && !isPageEntry(sourceId),
     );
     const one = fresh.length === 1;
     return fresh.length
