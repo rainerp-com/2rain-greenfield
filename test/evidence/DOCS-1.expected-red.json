@@ -53,6 +53,16 @@
           "file": "test/postgres/document-attachments.test.ts",
           "name": "a full store refuses even a file it already holds",
           "expected": "the stored-byte quota allowed publication"
+        },
+        {
+          "file": "test/postgres/document-attachments.test.ts",
+          "name": "quota charges each published version of shared bytes",
+          "expected": "quota charges every version even when all five reference one blob"
+        },
+        {
+          "file": "test/postgres/document-attachments.test.ts",
+          "name": "refusals leave attachment counts unchanged",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },

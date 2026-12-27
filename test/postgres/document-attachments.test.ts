@@ -248,7 +248,7 @@ test(
             (await upload(itemUrl, Buffer.alloc(20 * 1024 * 1024 + 1))).status,
             413,
           );
-          assert.deepEqual(await counts(), { blobs: 2, versions: 3, audit: 3 });
+          assert.deepEqual(await counts(), admitted, 'a refusal wrote a file');
 
           await t.test(
             'publication requires scanner evidence before writing a version or audit',
