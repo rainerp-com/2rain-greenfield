@@ -484,7 +484,9 @@ const useSteps = (as: string, meter: string) => `
                 LEFT JOIN ${as}fell h ON h.record_id = b.record_id
                 LEFT JOIN ${as}lower w ON w.record_id = b.record_id
                 LEFT JOIN (SELECT DISTINCT mark, day, figure, above FROM ${meter}sunk) k
-                  ON k.mark = b.record_id AND k.day = b.last_day AND k.figure = b.base AND b.done_by IS NULL) z) y) x)`;
+                  ON k.mark = b.record_id AND k.day = b.last_day AND k.figure = b.base AND b.done_by IS NULL
+               -- each step once for a record, not once for each time it is named
+               OFFSET 0) z OFFSET 0) y) x)`;
 
 interface Stored {
   rule_no: number;

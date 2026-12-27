@@ -223,6 +223,30 @@ test('what is done and still to bill', { timeout: 900_000 }, (t) =>
         }
       });
 
+      await t.test(
+        'who may not read customers reads that they are not shown, never a dash',
+        async () => {
+          const set = (value: string) =>
+            w.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${value} WHERE permission_id=$1`,
+              [`${N}permission.party_read`],
+            );
+          const before = await page(w.company, 'buyer');
+          assert.match(before.text, /Birch Dairy/u);
+          assert.doesNotMatch(before.text, /not shown to you/u);
+          assert.ok((await set('now()')).rowCount);
+          try {
+            const shown = await page(w.company, 'buyer');
+            assert.equal(shown.status, 200);
+            assert.match(shown.text, /Job Alpha .*49\.50 CAD/u);
+            assert.match(shown.text, /Customer: not shown to you\./u);
+            assert.doesNotMatch(shown.text, /Birch Dairy/u);
+          } finally {
+            await set('NULL');
+          }
+        },
+      );
+
       await t.test('another company reads nothing of it', async () => {
         const other = await w.secondCompany('Southfield', 'SF');
         assert.match((await page()).text, /Job Alpha/u);
