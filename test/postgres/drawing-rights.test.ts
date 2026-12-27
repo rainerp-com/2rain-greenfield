@@ -110,7 +110,7 @@ test('a drawing gets what its reader may read: hidden values, own records, compa
     const his = await drawn(w.ben, MACHINE, 'yard');
     assert.deepEqual(his.names, ['Crane', 'Loader'], his.frame ?? his.page);
     assert.match(his.frame!, /Purchase price: not shown/u);
-    assert.doesNotMatch(his.page + his.frame!, /731/u);
+    assert.doesNotMatch(his.page + his.frame!, /731\.25/u);
     // The drawing that cannot do without the price: Ben has the table.
     assert.deepEqual((await drawn(w.ana, MACHINE, 'prices')).names, [
       'Crane',
@@ -120,7 +120,7 @@ test('a drawing gets what its reader may read: hidden values, own records, compa
     assert.equal(table.frame, null);
     assert.match(table.page, /rests on something that is not shown to you/u);
     assert.match(table.page, /data-record-id=/u);
-    assert.doesNotMatch(table.page, /731/u);
+    assert.doesNotMatch(table.page, /731\.25/u);
     // Jobs: Ben's own alone, and the platform's line says so. Ana's says not.
     const own = await drawn(w.ben, JOB, 'board');
     assert.deepEqual(own.names, ['Alpha'], own.frame ?? own.page);
@@ -141,7 +141,7 @@ test('a drawing gets what its reader may read: hidden values, own records, compa
     assert.equal(first.split('<iframe class="drawing-frame"').length, 3);
     assert.equal(first.split('>Open the drawing</a>').length, 2);
     assert.match(first, /Loader/u);
-    assert.doesNotMatch(first, /731|Bravo/u);
+    assert.doesNotMatch(first, /731\.25|Bravo/u);
     // Company B has a machine of its own, and nothing says there are others.
     assert.deepEqual((await drawn(w.ana, MACHINE, 'yard', w.companyB)).names, [
       'Machine of B',

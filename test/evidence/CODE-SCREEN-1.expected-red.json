@@ -50,6 +50,11 @@
           "file": "test/unit/picture.test.ts",
           "name": "a style is written anew from numbers, colours and known words; nothing else stands in it",
           "expected": "a style let through"
+        },
+        {
+          "file": "test/unit/picture.test.ts",
+          "name": "whoever writes a drawing with faults gets nothing",
+          "expected": "Missing expected exception"
         }
       ]
     },
