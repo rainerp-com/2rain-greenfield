@@ -18,6 +18,11 @@ import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 export interface StarterWorld {
   readonly app: RunningComposedApplication;
   readonly pool: Pool;
+  /** What the server itself was started with. */
+  readonly server: {
+    readonly databaseUrl: string;
+    readonly tenantSlug: string;
+  };
   readonly person: (
     actor: 'manager' | 'buyer',
   ) => Promise<{ readonly o: OwnerClicks; readonly page: Page }>;
@@ -36,13 +41,16 @@ export async function withStarterWorld(
   await withEphemeralPostgres(
     name,
     async ({ connection: c, pool }) => {
+      const server = {
+        databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
+        tenantSlug: name,
+      };
       const app = await startComposedApplication({
         ...(compiledApplication ? { compiledApplication } : {}),
         ...(starters ? { starters } : {}),
-        databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
+        ...server,
         port: 0,
         seedProfile: 'blank',
-        tenantSlug: name,
       });
       let browser: Browser | undefined;
       try {
@@ -66,7 +74,7 @@ export async function withStarterWorld(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
           async (view) => view.principalId as string,
         );
-        await run({ app, pool, person, principal });
+        await run({ app, pool, server, person, principal });
       } finally {
         await browser?.close();
         await app.close();

@@ -317,7 +317,7 @@
         {
           "file": "test/postgres/line-prices-buying.test.ts",
           "name": "made from the buying list: the same prices",
-          "expected": "ERR_ASSERTION"
+          "expected": "'' !== '2.2'"
         }
       ]
     },
@@ -402,7 +402,7 @@
         {
           "file": "test/postgres/line-prices-people.test.ts",
           "name": "another customer with two equal prices: refused, nothing half done",
-          "expected": "ERR_ASSERTION"
+          "expected": "The input did not match the regular expression /equally close/u"
         }
       ]
     },

@@ -6,9 +6,14 @@
 import assert from 'node:assert/strict';
 
 import type { Page } from '@playwright/test';
+import type { Pool } from 'pg';
 
-/** A page load that compiles, records or switches a release. */
-const RELEASE_WAIT = 240_000;
+/**
+ * A page load that compiles, records or switches a release. Not a promise of
+ * speed: "Approve" of the third round took 221 s on GitHub's machine and of
+ * the fourth more than 240 s, against 48 to 126 s elsewhere.
+ */
+const RELEASE_WAIT = 480_000;
 
 export const said = async (page: Page) =>
   (await page.locator('main').innerText()).replace(/\s+/gu, ' ').trim();
@@ -93,4 +98,36 @@ export async function takeRound(
     approve: approve.seconds,
     activate: activate.seconds,
   };
+}
+
+/** The changes the company has, live or not. */
+export const patchCount = async (pool: Pool) =>
+  (
+    await pool.query<{ n: string }>(
+      'SELECT count(*)::text AS n FROM platform.customization_patches',
+    )
+  ).rows[0]!.n;
+
+/** Rounds until `most` are taken or no step is left; each is one change. */
+export async function roundsByClicking(
+  page: Page,
+  baseUrl: string,
+  pool: Pool,
+  most = Infinity,
+) {
+  const rounds: StarterRound[] = [];
+  const words: string[] = [];
+  const before = Number(await patchCount(pool));
+  while (rounds.length < most) {
+    const round = await takeRound(page, baseUrl, (review, steps) => {
+      words.push(review);
+      if (steps.length > 1)
+        assert.match(review, /One approval is for all of them\./u);
+    });
+    if (!round) break;
+    rounds.push(round);
+    assert.equal(await patchCount(pool), String(before + rounds.length));
+  }
+  await page.goto(`${baseUrl}/?customize`);
+  return { rounds, words };
 }

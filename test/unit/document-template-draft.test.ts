@@ -134,6 +134,26 @@ test('"customer PO on invoices" revises the listed template and keeps everything
   assert.equal(parseCustomizationPatch(member).status, 'parsed');
 });
 
+/** The form as the page of the listed template posts it. */
+const filledIn = {
+  previousRevisionId: revision.revisionId,
+  label: revision.label,
+  identity: `${queryId}/${number}`,
+  heading: 'Invoice',
+  body: 'Thank you.',
+  field_0: `${queryId}/${number}`,
+  tableLabel: 'Work done',
+  column_0: `${linesQueryId}/${relationId}/${description}`,
+  column_1: `${linesQueryId}/${relationId}/${amount}`,
+  locale: 'en-CA',
+  timeZone: 'America/Edmonton',
+  currency: 'CAD',
+  dateStyle: 'medium',
+  pageSize: 'A4',
+  numberGrouping: 'on',
+  pageNumbers: 'on',
+};
+
 test('the drafter and the screen form produce the same member for the same choices', () => {
   const drafted = draftDocumentTemplate(
     [target],
@@ -144,27 +164,7 @@ test('the drafter and the screen form produce the same member for the same choic
       format: { pageSize: 'A4' },
     }),
   );
-  const form = templatePatchFromForm(
-    {
-      previousRevisionId: revision.revisionId,
-      label: revision.label,
-      identity: `${queryId}/${number}`,
-      heading: 'Invoice',
-      body: 'Thank you.',
-      field_0: `${queryId}/${number}`,
-      tableLabel: 'Work done',
-      column_0: `${linesQueryId}/${relationId}/${description}`,
-      column_1: `${linesQueryId}/${relationId}/${amount}`,
-      locale: 'en-CA',
-      timeZone: 'America/Edmonton',
-      currency: 'CAD',
-      dateStyle: 'medium',
-      pageSize: 'A4',
-      numberGrouping: 'on',
-      pageNumbers: 'on',
-    },
-    target,
-  );
+  const form = templatePatchFromForm(filledIn, target);
   assert.deepEqual({ ...drafted, revisionId: '' }, { ...form, revisionId: '' });
 });
 
@@ -210,6 +210,17 @@ test('a field the target does not list is refused, in the header and in the tabl
       ),
     /Choose a line table listed/u,
   );
+});
+
+test('nor does the page’s own form take one, in the header or in a column', () => {
+  for (const field of [
+    { field_1: `${queryId}/${secret}` },
+    { column_1: `${linesQueryId}/${relationId}/${secret}` },
+  ])
+    assert.throws(
+      () => templatePatchFromForm({ ...filledIn, ...field }, target),
+      /Choose a field from the selected source/u,
+    );
 });
 
 test('unlisted templates and record types, a changed kind and an incomplete new template are refused', () => {

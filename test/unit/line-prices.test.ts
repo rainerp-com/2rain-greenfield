@@ -325,6 +325,11 @@ test('a price has more places than its field: empty and said, never rounded', ()
   assert.deepEqual(at('9.500000'), { value: '9.5', basis: 'A' });
   assert.equal(at('0.125').value, null);
   assert.match(String(at('0.125').basis), /0\.125, more decimal places/u);
+  // Who reads a refusal may not see the price.
+  assert.equal(
+    at('0.125').refusal,
+    'The price has more decimal places than this field keeps',
+  );
 });
 
 test('what every company shares starts from no price', () => {
