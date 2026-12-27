@@ -1,7 +1,7 @@
 # BATCH-277: older controls that name a later text now
 
 Status: BUILT (a list beside BATCH-277.md)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394
 In money, stock, bookings, rights and signing. Their function is stated again in 0348 to 0352, so each names the last text. Not run here unless BATCH-277.md says so: for the orchestrator, on GitHub. The controls of the seven pieces are in their own records.
 
 ## The text is the same, only the file is another

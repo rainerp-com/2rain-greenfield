@@ -1,7 +1,7 @@
 # PRICE-LIST-ANY-1: price lists on lines that are there, a price per item and supplier, an amount that works itself out
 
 Status: BUILT (review ACCEPT at 9c2843ab5; gates green in lane; the join rides batch 277)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394
 Branch `packet/PRICE-LIST-ANY-1` from `packet/BATCH-276` 8ad8ed8eb, joined once with it at cf9771dba. Critical: money is read and written on lines; nothing posts. One migration (0350, one more closed row), operation reader 258, ADR-0094 amended. No role, permission, account, tax rule or new kind of change; no question for the owner. All names and amounts are invented.
 
 ## What a person gets

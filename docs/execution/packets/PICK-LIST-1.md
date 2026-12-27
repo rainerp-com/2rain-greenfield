@@ -1,7 +1,7 @@
 # PICK-LIST-1 — One pick list for the day over every kind of record the company chooses, by place and item
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/52060747394
 Branch `packet/PICK-LIST-1` from `packet/BATCH-276` at `cbb12a54e`. Stock (read only), one migration (`0351_pick_list_sources.sql`). No new role, permission, ledger role, account, tax rule, change kind or reader rung. No question for the owner, no STOP.
 
 ## Existed and is reused
