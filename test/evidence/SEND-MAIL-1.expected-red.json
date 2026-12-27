@@ -257,6 +257,11 @@
           "file": "test/postgres/document-email-reminders.test.ts",
           "name": "one yes sends one reminder with what is still to pay; it leaves the list",
           "expected": "one reminder was sent twice"
+        },
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "three ticked: one has no address, one was paid meanwhile; the third goes, and both are named",
+          "expected": "eight@late\\.test"
         }
       ]
     },
