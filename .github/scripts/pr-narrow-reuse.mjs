@@ -5,7 +5,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import console from 'node:console';
 import { readCiJobs, fullRunJobs, runsOnQuick } from './ci-job-names.mjs';
 import { browserFile, nodeFile } from './ci-selection.mjs';
-import { readAttemptJobs, repositoryGet } from './main-push-reuse.mjs';
+import { repositoryGet } from './main-push-reuse.mjs';
 import {
   eligibleEvent,
   fullTitle,
@@ -209,6 +209,26 @@ function shardsWithOwnSteps(workflow) {
   return own;
 }
 
+// Pages of 30: GitHub often answers a page of 100 jobs of a full run (700 jobs
+// with all their steps) with a 502. A listing that is short of its own count is
+// a doubt, so it throws.
+const JOBS_PER_PAGE = 30;
+export async function readJobs(run, get) {
+  const page = (number) =>
+    get(
+      `actions/runs/${run.id}/attempts/1/jobs?per_page=${JOBS_PER_PAGE}&page=${number}`,
+    );
+  const first = await page(1);
+  const pages = Math.ceil(first.total_count / JOBS_PER_PAGE);
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page(i + 2)),
+  );
+  const jobs = [first, ...rest].flatMap((result) => result.jobs);
+  if (jobs.length !== first.total_count)
+    throw new Error(`incomplete job listing of run ${run.id}`);
+  return jobs;
+}
+
 export async function lookupNarrow({ git, get, head, baseSha, number }) {
   const no = (reason) => ({ narrow: false, reason });
   const steps = smallSteps(git, head);
@@ -262,7 +282,7 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
       // A re-run lists only the jobs it repeated and hides the red before it.
       if (run.run_attempt !== 1) return no(`run ${run.id} was run again`);
       if (++runs > RUN_LIMIT) return no('too many earlier runs to read');
-      const jobs = await readAttemptJobs(run, (path) => get(`actions/${path}`));
+      const jobs = await readJobs(run, get);
       source ??= run.id;
       for (const { name, conclusion } of jobs) {
         // Of several runs of one commit, a red one is not outvoted.
@@ -364,7 +384,7 @@ export async function decideNarrow({ env, event: given, plan, git, get }) {
 export const narrowOutputs = ({ files, runId }) =>
   `tier=quick\nfiles=${JSON.stringify(files)}\nbrowser=${files.some((path) => browserFile.test(path))}\npromote=false\nreused_run=${runId}\n`;
 
-// GitHub answers a page of 100 jobs with a 502 now and then. One hiccup must not
+// GitHub answers with a server error now and then. One hiccup must not
 // cost a full run, so a server error is asked again twice; others throw at once.
 export const patiently =
   (get, wait = (attempt) => pause(attempt * 5_000)) =>
