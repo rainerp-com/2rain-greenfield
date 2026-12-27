@@ -1,12 +1,18 @@
 # RECORD-PARTS-1 — a part of a record page that an engine fills and the company places
 
-Status: CODE FINAL (gates green in lane but for the reds named below; waits for the code review)
+Status: BUILDING (the cure of the code review; see "Where this stands")
 CI tier: pull request
 
 RULE ZERO, the test: the block is the page layout a company already arranges, with one more kind of member, "What the system
 knows"; yes, a company adds, names, narrows, moves, conditions and takes off such a part in Customize without us, on a type it made.
-Base `8ff7509bbb`. Merged for it: SMART-LIST-1 `3cca63dcec` and `2ddd588d78`, BUTTON-ACTS-1 `6c459ef95d`. Design read `7b850d259`: REVISE, cured below.
+Base `8ff7509bbb`. Merged for it: SMART-LIST-1 `3cca63dcec` and `2ddd588d78`, BUTTON-ACTS-1 `6c459ef95d`. Design read `7b850d259`: REVISE, cured. Code read of `d621bd969d`: REVISE, one point, cured below.
 
+## Where this stands
+Cured, code read point 1: a missing right on a part a company placed is said ("Not shown to you."), by costs, charge, time and also "Returned,
+credit expected", where one NULL meant both "nothing waits" and "no right": the question of billed returns now tells them apart, no migration.
+Costs that do not tie are said by "By account", "Postings" and the posted margin too, not by the months alone. A page nobody arranged is as it was.
+The two filed ones: a button in a part shows whenever the part shows; the approver reads which button goes with a part that is taken off.
+Ran, all green: the PostgreSQL files and controls named under "Proof and gates". Still running: the end of the unit suite, then two slow unit files alone.
 ## Questions for the owner
 None stops the work.
 
