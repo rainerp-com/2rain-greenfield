@@ -52,6 +52,8 @@ export const CONTACT_SESSION_SECONDS = 86400,
 const asks = {
   changed:
     'This has changed since the link was sent, so this version can no longer be approved or declined. A new link follows from the person who sent it.',
+  // CANCELLED-ASKS-1: cancelled, or answered another way.
+  over: 'This no longer waits for your answer, so nothing is asked of you. If you did not expect this, contact the person who sent it.',
   passkey:
     'To approve or decline today, open the link in your message again and confirm with your passkey.',
 };

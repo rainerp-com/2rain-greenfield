@@ -201,6 +201,8 @@ export interface RecordSignatureLine {
    * live sign grant for its pointer exists, to the record's contact now.
    */
   readonly invitationLive?: boolean;
+  /** CANCELLED-ASKS-1: the record is cancelled: nobody waits for it. */
+  readonly cancelled?: true;
   readonly outcomes: readonly RecordSignatureOutcome[];
 }
 export interface RecordSignatures {

@@ -1,5 +1,6 @@
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
+import { askingStagesIn } from './first-stage.js';
 import {
   madeLinks,
   madeTotal,
@@ -18952,7 +18953,7 @@ async function executeQueryOnClient(
       : null;
   const figuresPlan =
     definition.queryType === 'list' && list
-      ? listFiguresPlan(storage, entity, list)
+      ? listFiguresPlan(storage, entity, list, request.view)
       : null;
   const searchChildPlans =
     definition.queryType === 'list' && list
@@ -22381,6 +22382,8 @@ function figurePartsPlanner(
   storage: StorageTargetPayloadV1,
   authorizedEntityIds: Readonly<Record<string, string>>,
   refuse: (subject: string, message: string) => never,
+  /** CANCELLED-ASKS-1: a cancelled parent's rows count in no figure. */
+  view?: RequestRuntimeView,
 ) {
   const entities = new Map<string, StorageEntity>();
   const entityOf = (queryId: string) => {
@@ -22501,7 +22504,9 @@ function figurePartsPlanner(
       parent,
       ...reached,
       stateColumn,
-      values: within.values,
+      values: view
+        ? askingStagesIn(view, storage, parent.entityId, within.values)
+        : within.values,
     });
   };
   const relatedPlan = (
@@ -22783,6 +22788,7 @@ function listFiguresPlan(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   list: AuthorizedSharedListRequest,
+  view: RequestRuntimeView,
 ): ListFiguresPlan | null {
   const requested = list.query.figures;
   if (!requested) return null;
@@ -22800,7 +22806,7 @@ function listFiguresPlan(
       'list figures reached the executor without authorization',
     );
   const { entities, entityOf, column, rowsPlan, withinPlan, sumPlan } =
-    figurePartsPlanner(storage, authorized.entityIds, refuse);
+    figurePartsPlanner(storage, authorized.entityIds, refuse, view);
   const listedDecimal = (fieldId: string) =>
     column(
       entity,

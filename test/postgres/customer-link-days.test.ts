@@ -725,7 +725,8 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
             assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
             assert.deepEqual(
               await said(other, second),
-              [null],
+              // CANCELLED-ASKS-1: nothing is asked of the customer any more.
+              ['over'],
               'answered by the office reads as changed',
             );
             assert.equal(await answer(other, second), false);
