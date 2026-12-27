@@ -8,6 +8,8 @@
  * `UI`, as the demo manager. It never goes through the agent, so a task's
  * starting state cannot depend on the thing being measured.
  */
+import '../helpers/orders-design-assistant.js';
+
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 

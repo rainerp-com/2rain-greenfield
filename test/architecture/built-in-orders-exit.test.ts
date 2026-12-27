@@ -189,7 +189,7 @@ test('BUILT-IN-OUT-1: the prices of the catalog do not take Undo from a rename',
 });
 
 /** Tests, and the servers they start, of posting code that still recognises the old records. */
-const STILL_ON_THE_OLD_DESIGN = 401;
+const STILL_ON_THE_OLD_DESIGN = 406;
 
 test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
   const users = globSync(['test/**/*.ts', 'apps/web/test/browser/*.ts']).filter(

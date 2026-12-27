@@ -15,6 +15,7 @@ import {
   ns,
   orderingChange,
   relation,
+  supplyFirst,
   withOrders,
 } from './part-for-record-designs.js';
 
@@ -28,10 +29,15 @@ const LINES = `${JOB}_lines`;
 export const START = `${ns}operation.${JOB}_action_start`;
 export const STOCK = deriveLineStockIds(entity(LINES));
 
+const suppliedFirst = supplyFirst().length > 0;
+const application = suppliedFirst
+  ? withOrders(firstPartyAuthored)
+  : firstPartyAuthored;
+
 /** The jobs as the form drafts them, with a needed quantity that is worked out. */
 function jobs(): Json {
   const drafted = draftLinkedDocument(
-    firstPartyAuthored as never,
+    application as never,
     entity('location'),
     'Jobs',
     'exactDecimal',
@@ -87,7 +93,7 @@ function jobs(): Json {
     );
     return [{ ...patch, fields }];
   });
-  return changed(firstPartyAuthored, { ...drafted, patches });
+  return changed(application, { ...drafted, patches });
 }
 
 /** An opened job is never both edited and approved: Customize refuses it. */
@@ -107,7 +113,7 @@ export function waitingAndSaved(asks: 'approval' | 'edits'): Json {
       takeIn: ['Open'],
     },
   });
-  const orders = withOrders(holding);
+  const orders = suppliedFirst ? holding : withOrders(holding);
   const ordering = changed(orders, orderingChange(orders));
   const parts = draftRecordAdditions(ordering, entity(JOB), {
     partReturns: true,

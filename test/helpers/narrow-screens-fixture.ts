@@ -23,6 +23,7 @@ import {
   parse,
 } from './line-stock-fixture.js';
 import { linkedStepChain } from './linked-step-fixture.js';
+import { supplyFirst } from './part-for-record-designs.js';
 
 type Row = Record<string, unknown>;
 
@@ -40,7 +41,12 @@ export function narrowScreensRelease() {
     return (result as { authored: Row }).authored;
   };
   const { before } = linkedStepChain(base);
+  const supply = supplyFirst(base).reduce<CustomizationPatch[]>(
+    (made, { draft }) => [...made, parse(draft(apply(made)))],
+    [],
+  );
   const chain = [
+    ...supply,
     ...before,
     parse(hostChange()),
     parse(lineStockMember({ noun: 'parts' }, { costing: 'withCost' })),

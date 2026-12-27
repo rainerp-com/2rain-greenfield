@@ -1,4 +1,5 @@
 // postgres-suite: postgres-602 (estimate 110 s)
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';

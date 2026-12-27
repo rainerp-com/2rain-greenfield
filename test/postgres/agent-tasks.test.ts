@@ -96,7 +96,7 @@ test(
           assert.equal(
             run.stop,
             'answered',
-            `task ${String(task.id)}: ${run.answer}`,
+            `task ${String(task.id)}: ${run.answer} ${run.error ?? ''}`,
           );
           assert.ok(
             agent.toolCalls.every((entry) => !entry.isError),

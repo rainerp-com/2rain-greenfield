@@ -70,9 +70,7 @@ export function withoutOrderingFor(
 ): Json {
   // COST-HOME-1: without the built-in receipts something must bring goods in at
   // a cost before a job can take them at one: the arrivals come first.
-  const first = !(application as { entities: Json[] }).entities.some(
-    ({ entityId }) => entityId === entity('goods_receipt'),
-  );
+  const first = supplyFirst(application).length > 0;
   const jobs = drafted(first ? withOrders(application) : application, 'Jobs', {
     ...more,
     linesLabel: 'Parts',
@@ -111,16 +109,26 @@ export function withoutOrderingFor(
 }
 
 /** Orders whose lines count as On order, and arrivals matched to them. */
-export function withOrders(authored: unknown): Json {
-  const orders = changed(authored, orderDraft(authored));
-  return drafted(orders, 'Arrivals', {
-    linesLabel: 'Entries',
-    valueLabel: 'Arrived',
-    headerReference: { label: 'Source', target: entity(ORDER) },
-    reference: product,
-    stock: 'receiveAgainstSupplyWithCost',
-  });
-}
+export const withOrders = (authored: unknown): Json =>
+  SUPPLY_STEPS.reduce(
+    (made, { draft }) => changed(made, draft(made)),
+    authored as Json,
+  );
+/** The arrivals of those orders: what brings goods in at a cost. */
+export const arrivalDraft = (authored: unknown) =>
+  draftLinkedDocument(
+    authored,
+    entity('location'),
+    'Arrivals',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Arrived',
+      headerReference: { label: 'Source', target: entity(ORDER) },
+      reference: product,
+      stock: 'receiveAgainstSupplyWithCost',
+    },
+  );
 /** The orders by themselves, as the Builder's form drafts them. */
 export const orderDraft = (authored: unknown) =>
   draftLinkedDocument(authored, entity('location'), 'Orders', 'exactDecimal', {
@@ -135,6 +143,19 @@ export const orderDraft = (authored: unknown) =>
     reference: product,
     stock: 'supply',
   });
+
+/** COST-HOME-1: goods come in at a cost before anything takes them at one. */
+export const SUPPLY_STEPS = [
+  { name: 'Orders', draft: orderDraft },
+  { name: 'Arrivals', draft: arrivalDraft },
+] as const;
+/** Those two, where the application has nothing of its own that does. */
+export const supplyFirst = (application: unknown = firstPartyAuthored) =>
+  (application as { entities: Json[] }).entities.some(
+    ({ entityId }) => entityId === entity('goods_receipt'),
+  )
+    ? []
+    : SUPPLY_STEPS;
 
 export const SENT = 'custom_sent_back';
 export const AGAIN = 'custom_taken_in_again';
