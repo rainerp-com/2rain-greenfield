@@ -836,8 +836,11 @@ for (const profile of [
         await expect(control).toHaveValue(String(storedNotes));
         await expect(disclosure).toHaveCount(0);
       }
+      // Beside a value the box shows, a blank means "clear it"; beside one it
+      // cannot show, a blank keeps it.
+      const blankMeans = unavailable ? 'nothing' : 'clear';
       await expect(page.locator(`[name="empty:${notesId}"]`)).toHaveValue(
-        'nothing',
+        blankMeans,
       );
 
       await page.getByLabel('Name', { exact: true }).fill(changedName);
@@ -848,7 +851,7 @@ for (const profile of [
       expect(params.get(`value:${notesId}`)).toBe(
         unavailable ? '' : String(storedNotes),
       );
-      expect(params.get(`empty:${notesId}`)).toBe('nothing');
+      expect(params.get(`empty:${notesId}`)).toBe(blankMeans);
       expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
         {
           accepted: true,
@@ -964,7 +967,7 @@ for (const profile of [
     );
   });
 
-  test(`required unavailable text is preserved quietly; its wire contract is unchanged (${profile.label})`, async ({
+  test(`required unavailable text is preserved quietly and never saved blank (${profile.label})`, async ({
     page,
   }) => {
     await page.setExtraHTTPHeaders({ authorization: 'fixture-user' });
@@ -1023,10 +1026,10 @@ for (const profile of [
       delete form[`empty:${nameId}`];
     });
 
-    // The wire still admits an explicit `emptyText` on update, posted by a
-    // caller other than this form.
+    // Nor may a blank required text be saved by saying so (ADR-0053,
+    // amended): it asks for a value, and nothing reaches the provider.
     const before = profileExecutor.providerVerdicts.length;
-    const accepted = await page.request.post(surfaceUrl, {
+    const blank = await page.request.post(surfaceUrl, {
       form: {
         ...renderedForm,
         idempotencyKey: randomUUID(),
@@ -1035,20 +1038,12 @@ for (const profile of [
       },
       headers: { authorization: 'fixture-user' },
     });
-    assert.ok(accepted.status() < 400, String(accepted.status()));
-    expect(profileExecutor.providerVerdicts.slice(before)).toEqual([
-      {
-        accepted: true,
-        code: null,
-        stage: 'operation-input',
-        subjectId: null,
-      },
-    ]);
-
+    assert.equal(blank.status(), 422);
+    assert.match(await blank.text(), /Enter a value for/);
+    assert.equal(profileExecutor.providerVerdicts.length, before);
     const stored = profileExecutor.readRecord(recordId);
     assert.ok(stored);
-    assert.equal(stored.values[nameId], '');
-    assert.equal(stored.values[numberId], 'AFTER-EMPTY-TEXT');
+    assert.deepEqual(stored.values, original.values);
   });
 
   test(`an emptied required text asks for a value and nothing is saved (${profile.label})`, async ({

@@ -535,10 +535,13 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
           )
         )
           continue;
+        // A line typed on a phone is a card: its figures start under their
+        // labels, as in any form. Everywhere else figures end on the right.
+        const typedCard = cards && table.closest('.draft-lines') !== null;
         near(
           (th.textContent ?? '') + ' cell right alignment',
           getComputedStyle(cell).textAlign === 'right' ? 1 : -1,
-          1,
+          typedCard ? -1 : 1,
         );
         if (cards || !th.getBoundingClientRect().width) continue;
         const control = cell.querySelector('input');
