@@ -583,8 +583,8 @@
       "name": "paste-needs-the-right-to-add",
       "claim": "Who may not add a row of the budget does not reach the page.",
       "file": "packages/postgres-provider/src/record-file-import.ts",
-      "original": "        [create.operationId, ...(role ? [role] : [])],",
-      "replacement": "        [...(role ? [role] : [])],",
+      "original": "          create.operationId,\n          ...(role ? [role] : []),\n          ...(part.step",
+      "replacement": "          ...(role ? [role] : []),\n          ...(part.step",
       "test": {
         "files": ["test/postgres/file-import-rights.test.ts"]
       },

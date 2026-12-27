@@ -137,6 +137,23 @@
           "expected": "Expected"
         }
       ]
+    },
+    {
+      "name": "ib-undo-right",
+      "claim": "An import whose rows were posted is taken back only by who may undo that step. The mutant does not ask, and says so only row by row.",
+      "file": "packages/postgres-provider/src/file-import-return.ts",
+      "original": "          ? await mayUndo(view, input, t.owned, undo)",
+      "replacement": "          ? undo !== null",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "a list taken back is voided, not archived",
+          "expected": "undone without the right"
+        }
+      ]
     }
   ]
 }

@@ -562,6 +562,16 @@ test(
             'a list taken back is voided, not archived',
             async () => {
               const before = await w.net();
+              // It takes the right to void one, asked of the step that ran.
+              await w.withoutIssue(
+                INVOICE,
+                async () => {
+                  const refused = await w.takeBack(INVOICE, first);
+                  assert.equal(refused.status, 404, 'undone without the right');
+                },
+                'void',
+              );
+              assert.deepEqual(await w.net(), before);
               const back = await w.takeBack(INVOICE, first);
               assert.match(back.text, /Taken back: 2 records undone/u);
               assert.equal(

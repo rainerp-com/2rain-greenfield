@@ -224,7 +224,11 @@ export async function moveInWorld(
       ),
     /** One right, taken from everybody meanwhile. */
     without,
-    withoutIssue(local: string, check: () => Promise<void>) {
+    withoutIssue(
+      local: string,
+      check: () => Promise<void>,
+      action: 'issue' | 'void' = 'issue',
+    ) {
       const { permissionId } = (
         moveInDesign().authored.operations as {
           operationId: string;
@@ -232,7 +236,9 @@ export async function moveInWorld(
           permissionId?: string;
         }[]
       )
-        .filter((o) => o.operationId === `${NS}operation.${local}_action_issue`)
+        .filter(
+          (o) => o.operationId === `${NS}operation.${local}_action_${action}`,
+        )
         .map((o) => ({
           permissionId: o.permission?.targetId ?? o.permissionId,
         }))[0]!;

@@ -135,8 +135,8 @@
       "name": "import-return-right",
       "claim": "Without the right to archive a record nobody takes an import back.",
       "file": "packages/postgres-provider/src/file-import-return.ts",
-      "original": "        !(await mayReturn(view, input, t.owned))",
-      "replacement": "        !(await mayReturn(view, input, t.owned).then(() => true))",
+      "original": "          : await mayReturn(view, input, t.owned))",
+      "replacement": "          : await mayReturn(view, input, t.owned).then(() => true))",
       "test": {
         "files": ["test/postgres/file-import-rights.test.ts"]
       },
