@@ -50,6 +50,7 @@ import {
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
+import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
   GOODS_MARK_OPERATION_READER,
@@ -80,6 +81,7 @@ import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/
 import { REPORT_PAPERS_SURFACE_READER } from '../../packages/canonical-model/src/report-papers.js';
 import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/src/monthly-books.js';
+import { OWN_COMPANY_BILLS_OPERATION_READER } from '../../packages/canonical-model/src/own-company-bills.js';
 import {
   CREDIT_LIMIT_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
@@ -437,8 +439,12 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
-    // ROLE-SEND-1, the same family.
+    // BUTTON-ACTS-1, in the family of pages.
+    ENGINE_ACTION_SURFACE_READER,
+    // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
+    // INTERCO-BILL-1, in the family of operations.
+    OWN_COMPANY_BILLS_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

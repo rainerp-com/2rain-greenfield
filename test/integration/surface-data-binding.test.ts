@@ -1,3 +1,4 @@
+import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import {
   APPLY,
   type Authored,
@@ -17063,7 +17064,7 @@ test('a tenant record button opens, reviews its bound field, and submits one ord
   assert.equal(executor.operationCalls.length, 1);
   assert.equal(
     executor.operationCalls[0]!.definition.operationId,
-    option.target.operationId,
+    popupOperationId(option),
   );
   assert.deepEqual(asRecord(executor.operationCalls[0]!.input).patch, {
     [description.id]: 'Stores <A>',

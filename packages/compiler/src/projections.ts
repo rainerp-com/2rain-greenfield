@@ -5,6 +5,10 @@ import {
   declaresMonthlyBooks,
 } from '../../canonical-model/src/monthly-books.js';
 import {
+  bindOwnCompanyBills,
+  declaresOwnCompanyBills,
+} from '../../canonical-model/src/own-company-bills.js';
+import {
   bindChangeHistories,
   bindLinkChangeTypes,
   declaresChangeHistory,
@@ -288,6 +292,8 @@ import {
 } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
+  ENGINE_ACTION_SURFACE_READER,
+  hasEngineButton,
   POPUP_READER,
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
@@ -1408,6 +1414,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       ...bindMonthlyBooks(verificationPackageRevision),
+    };
+  }
+  // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
+  if (declaresOwnCompanyBills(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      ...bindOwnCompanyBills(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
@@ -2580,6 +2596,8 @@ function surfaceManifestPayload(
     )
       ? POPUP_READER
       : 0,
+    // BUTTON-ACTS-1: a button that starts an engine's action.
+    hasEngineButton(original.surfaces) ? ENGINE_ACTION_SURFACE_READER : 0,
     [...compositions.values()].some((value) =>
       value?.actions.some((action) =>
         action.inputs.some((input) => input.periodFrom),

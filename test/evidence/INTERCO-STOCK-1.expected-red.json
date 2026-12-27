@@ -1,0 +1,465 @@
+{
+  "version": 1,
+  "packet": "INTERCO-STOCK-1",
+  "entries": [
+    {
+      "name": "ics-receiver-takes-an-average",
+      "claim": "What comes in costs exactly the cents that left, never the average that is there. The mutant takes one cent less for each line.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "SELECT t,e,c,m.movement_id,cur,digits,v.minor,north_star_internal.stock_rational_of(m.quantity_delta),",
+      "replacement": "SELECT t,e,c,m.movement_id,cur,digits,v.minor-1,north_star_internal.stock_rational_of(m.quantity_delta),",
+      "test": {
+        "files": ["test/postgres/company-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "5 of them: 34.30 left, 24.50 owed on both sides, 0.00 together",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "the same press again moves nothing",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "undone: 58.80 and 0.00, once",
+          "expected": "\"kind\":\"refused\""
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "3 plates at 100.00, one by one: never a cent lost",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "the cents that left come in, not the average that is there",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "two people at one moment in opposite directions both get through",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "goods that left the other company since are not taken back",
+          "expected": "Something changed since you read this"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "put together: 24.50 on both sides is taken out whole",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ics-half-a-move-stands",
+      "claim": "Both documents stand or neither, whatever wrote the row: asked again at commit.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "    IF many<>jsonb_array_length(NEW.lines) OR good<>many THEN RAISE EXCEPTION 'companyMove.half'; END IF;\n    IF NEW.in_books AND",
+      "replacement": "    IF false AND",
+      "test": {
+        "files": ["test/postgres/company-moves-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-refused.test.ts",
+          "name": "half a move is no move, whoever writes it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ics-one-company-is-enough",
+      "claim": "The rights are asked in both companies. The mutant asks them in the company the goods leave.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "\n    OR north_star_internal.stock_company_move_right(released,fence,epoch,operation,entity,b) IS NOT TRUE THEN RAISE EXCEPTION 'companyMove.unavailable'; END IF;",
+      "replacement": "\n    THEN RAISE EXCEPTION 'companyMove.unavailable'; END IF;",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "past the page: an assistant, one company, costs in one only, and closed",
+          "expected": "\"digest\""
+        }
+      ]
+    },
+    {
+      "name": "ics-assistant-may",
+      "claim": "No assistant, robot or automation. The ledger alone would let an automation's own principal through: the one right function says no at every door.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "  SELECT north_star_internal.stock_part_person(c) IS NOT NULL\n    AND platform",
+      "replacement": "  SELECT true\n    AND platform",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "past the page: an assistant, one company, costs in one only, and closed",
+          "expected": "actual - expected"
+        }
+      ]
+    },
+    {
+      "name": "ics-tax-not-asked",
+      "claim": "A company with sales tax set up moves nothing this way.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "    IF found IS NOT NULL THEN RAISE EXCEPTION 'companyMove.tax: %'",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'companyMove.tax: %'",
+      "test": {
+        "files": ["test/postgres/company-moves-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-refused.test.ts",
+          "name": "sales tax set up in either company",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "ics-tax-one-side",
+      "claim": "Either company counts. The mutant looks at the first one only.",
+      "file": "db/migrations/0383_companies_taxed.sql",
+      "original": "coalesce(bool_or(g.company_id=second),false) AS two",
+      "replacement": "false AS two",
+      "test": {
+        "files": ["test/postgres/companies-taxed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/companies-taxed.test.ts",
+          "name": "sales tax between two own companies",
+          "expected": "'second'"
+        }
+      ]
+    },
+    {
+      "name": "ics-one-side-in-books",
+      "claim": "Only when both keep stock in their books, or neither, do goods move.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "  IF books<>other THEN RAISE",
+      "replacement": "  IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/company-moves-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-refused.test.ts",
+          "name": "only one of the two keeps stock in its books",
+          "expected": "ledger.companyUnavailable"
+        }
+      ]
+    },
+    {
+      "name": "ics-other-day",
+      "claim": "One day in both companies, or nothing: owed here in one year and there in the next, together it is not nothing.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "  IF days->>'from'<>days->>'to' THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "another day in the other company: refused with both days",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "ics-changed-figures",
+      "claim": "A yes counts for the figures that were read. The mutant moves goods at another cost.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "  IF seen IS DISTINCT FROM plan->>'digest' THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/company-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "figures that changed since the review move nothing",
+          "expected": "'moved'"
+        }
+      ]
+    },
+    {
+      "name": "ics-undo-with-later-cost",
+      "claim": "A move is not taken back while a cost that came later stands in either company.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "    IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.costSince: %',bad; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "a dollar more for each filter afterwards: 7.00 to the stock, 5.00 a cost of the shop",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "ics-undo-after-they-left",
+      "claim": "A move is not taken back once goods of the item left the company that got them, and took a share of the cost.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "      PERFORM north_star_internal.stock_require_receipt_returnable(t,e,a,was.to_transaction_id);\n",
+      "replacement": "      PERFORM 1;\n",
+      "test": {
+        "files": [
+          "test/postgres/company-moves-beside.test.ts",
+          "test/postgres/company-moves.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "goods that left the other company since are not taken back",
+          "expected": "since these goods came"
+        },
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "undone after the other company sold one of its own older ones: refused in words that fit",
+          "expected": "\"undo\":true"
+        }
+      ]
+    },
+    {
+      "name": "ics-lock-late",
+      "claim": "Both stock period rows are held before the first movement: a stock close in the second company waits for the whole move and never stops it half way.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "      AND archived_at IS NULL FOR NO KEY UPDATE) held',period_table) USING t,e,c; END LOOP;",
+      "replacement": "      AND archived_at IS NULL) held',period_table) USING t,e,c; END LOOP;",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "beside a stock close in the second company",
+          "expected": "Stock is closed for today in DEFAULT"
+        }
+      ]
+    },
+    {
+      "name": "ics-books-late",
+      "claim": "Both books rows are held before the first movement: a month close in the second company waits for the whole move.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "(t,e,c) FOR NO KEY UPDATE; END LOOP;",
+      "replacement": "(t,e,c); END LOOP;",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "beside a month close in the second company",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        }
+      ]
+    },
+    {
+      "name": "ics-amounts-shown",
+      "claim": "Amounts only for a person who may read what items cost in both companies.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "  shown:=north_star_internal.stock_difference_costs_read(a,released) AND north_star_internal.stock_difference_costs_read(b,released);",
+      "replacement": "  shown:=true;",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "the right to press and none to costs: no amount, nor a code one can be guessed from",
+          "expected": "false !== true"
+        },
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "past the page: an assistant, one company, costs in one only, and closed",
+          "expected": "\"withheld\""
+        }
+      ]
+    },
+    {
+      "name": "ics-amounts-on-the-document",
+      "claim": "The document of a move shows its cents only to who reads costs in both companies.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "      AND NOT north_star_internal.stock_difference_costs_read(CASE c WHEN x.from_company_id THEN x.to_company_id ELSE x.from_company_id END,released))\n    THEN RETURN",
+      "replacement": "      AND false)\n    THEN RETURN",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "past the page: an assistant, one company, costs in one only, and closed",
+          "expected": "withheld"
+        }
+      ]
+    },
+    {
+      "name": "ics-closed-here",
+      "claim": "Closed until the installer opens it by name.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "  IF NOT north_star_internal.stock_company_moves_open() THEN RAISE EXCEPTION 'companyMove.notOpen'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "past the page: an assistant, one company, costs in one only, and closed",
+          "expected": "actual - expected"
+        }
+      ]
+    },
+    {
+      "name": "ics-lot-two-dates",
+      "claim": "A lot with one expiry date here and another there is a question for a person.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'companyMove.lotDate: %',bad; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/company-moves-numbers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-numbers.test.ts",
+          "name": "the expiry date of a lot goes with it",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "ics-currency",
+      "claim": "One currency on both sides; nothing is converted.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "      THEN RAISE EXCEPTION 'companyMove.currency'; END IF; END IF;",
+      "replacement": "      THEN NULL; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/company-moves-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-refused.test.ts",
+          "name": "another currency in the other company",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "ics-booked-unseen",
+      "claim": "What is booked is refused before the yes, not after it.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "            'SELECT north_star_internal.stock_company_move_booked($1,$2)',",
+      "replacement": "            'SELECT $1::uuid,$2::uuid',",
+      "test": {
+        "files": ["test/postgres/company-moves-booked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-booked.test.ts",
+          "name": "a booked piece never leaves for another company",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "ics-other-account",
+      "claim": "The stock books are checked line by line: the other side of a half stands on the pair's own account, not on Stock differences.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "coalesce((SELECT z.role FROM north_star_internal.stock_company_move_counter(c,f.transaction_id) z),",
+      "replacement": "coalesce(NULL,",
+      "test": {
+        "files": ["test/postgres/company-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "5 of them: 34.30 left, 24.50 owed on both sides, 0.00 together",
+          "expected": "disagree after"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "undone: 58.80 and 0.00, once",
+          "expected": "disagree after"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "3 plates at 100.00, one by one: never a cent lost",
+          "expected": "disagree after"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "the cents that left come in, not the average that is there",
+          "expected": "disagree after"
+        },
+        {
+          "file": "test/postgres/company-moves.test.ts",
+          "name": "two people at one moment in opposite directions both get through",
+          "expected": "disagree after"
+        }
+      ]
+    },
+    {
+      "name": "ics-lost-answer",
+      "claim": "The same yes again says what it did, whatever became of it since: nobody is told that nothing was moved when it was.",
+      "file": "packages/postgres-provider/src/company-moves.ts",
+      "original": "if (before) return before;",
+      "replacement": "if (!before) void before;",
+      "test": {
+        "files": ["test/postgres/company-moves-owed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-owed.test.ts",
+          "name": "the answer was lost: the same yes says what it did",
+          "expected": "\"kind\":\"refused\""
+        }
+      ]
+    },
+    {
+      "name": "ics-unseen-change",
+      "claim": "Who may not see costs says yes to the movements behind them: when these change, the yes is asked again, without telling a figure.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "||jsonb_build_object('unseen',unseen) END",
+      "replacement": "||jsonb_build_object('unseen','') END",
+      "test": {
+        "files": ["test/postgres/company-moves-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-beside.test.ts",
+          "name": "the right to press and none to costs: no amount, nor a code one can be guessed from",
+          "expected": "\"kind\":\"moved\""
+        }
+      ]
+    },
+    {
+      "name": "ics-second-window",
+      "claim": "A second form for the same goods, read before the first one was pressed, is read again: they never go twice unseen.",
+      "file": "db/migrations/0384_company_moves.sql",
+      "original": "'books',books,'before',same.move_id);",
+      "replacement": "'books',books,'before',NULL);",
+      "test": {
+        "files": ["test/postgres/company-moves-step.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-moves-step.test.ts",
+          "name": "a second window with the same goods is read again, and told",
+          "expected": "200 !== 409"
+        }
+      ]
+    }
+  ]
+}

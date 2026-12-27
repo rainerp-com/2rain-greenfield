@@ -36,6 +36,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'The stock a business already had comes into the books at its cost when they start',
   stockTransfers:
     'Stock is moved between places by hand in a company that keeps its stock in the books',
+  companyMoves:
+    "Goods go from one of the customer's own companies to another at what they cost",
   approvalAmount: 'Who approves depends on the amount',
   roleChoices: 'A company ticks what each of its own roles may see and do',
   rolePapers:

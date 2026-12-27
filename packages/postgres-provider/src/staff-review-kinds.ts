@@ -153,6 +153,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePreparedBills',
   'declareBuyingOrders',
   'declareMonthlyBooks',
+  'declareOwnCompanyBills',
   'declareOrderedCost',
   'declareMadePlan',
   'declareCostPlan',
@@ -207,6 +208,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // BUTTON-ACTS-1: a button that starts an engine's action.
+    addPopupActionRevision: ['kind=engineAction'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
     addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
@@ -351,6 +354,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
  * hand in a company that keeps its stock in the books:
  *   stockTransfers
+ * and INTERCO-STOCK-1, asked by its own functions (migration 0384): goods from
+ * one of the customer's own companies to another at cost:
+ *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
@@ -382,6 +388,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockDifferences',
   'openingStock',
   'stockTransfers',
+  'companyMoves',
   'approvalAmount',
   'roleChoices',
   'rolePapers',

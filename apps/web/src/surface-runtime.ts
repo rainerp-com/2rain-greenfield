@@ -12,6 +12,13 @@ import {
   companyDayWords,
   companyMomentWords,
 } from '../../../packages/runtime/src/company-time.js';
+import {
+  pressOf,
+  readStepSubmission,
+  stepButton,
+  stepPage,
+  type StepButtonGateway,
+} from './step-button.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { billButtonsOf } from '../../../packages/runtime/src/bill-stages.js';
 import {
@@ -34,17 +41,8 @@ import {
   roleHiddenFieldIds,
 } from '../../../packages/runtime/src/role-reads.js';
 import { ownStart } from './own-record-words.js';
-import { entityWords, timeClockSentence } from './time-clock.js';
-import { readTimeCorrection } from './time-correction.js';
-import {
-  tickCompanyOf,
-  correctedRecordWords,
-  correctTimeOperation,
-  renderCorrectionForm,
-  renderCorrectionReview,
-  loadTimeEntries,
-  namedClockOf,
-} from './surface-composition.js';
+import { timeClockSentence } from './time-clock.js';
+import { namedClockOf, tickCompanyOf } from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
@@ -426,7 +424,6 @@ import {
   type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
-import { readLineMoveAsk, type LineMovePageGateway } from './line-cost-move.js';
 import {
   linkChangeBody,
   linkChangeHref,
@@ -436,13 +433,6 @@ import {
 } from './link-change.js';
 import { linkChangeTypeOf } from '../../../packages/canonical-model/src/change-history.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
-import {
-  addNumbering,
-  numberingPlace,
-  numberingSum,
-  readGiveNumbersAsk,
-  type GiveNumbersPageGateway,
-} from './give-numbers.js';
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
 import { reportOpensEntity } from '../../../packages/runtime/src/report-authorization.js';
@@ -581,7 +571,7 @@ import {
   type ReadyPage,
   type ReadyRow,
 } from './ready-to-bill.js';
-import { uncertainFailure } from './task-refusal-certainty.js';
+import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
 import {
   BILLS_KEY,
   BILLS_STEP,
@@ -810,8 +800,6 @@ import {
   taxSettingsBody,
   budgetPasteBody,
   type BudgetPasteState,
-  giveNumbersBody,
-  lineMoveBody,
   recordMergeBody,
   openItemAccountsHtml,
   renderEmailForm,
@@ -1774,11 +1762,9 @@ export interface SurfaceRuntimeGateways {
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
-  /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
-  readonly lineCostMoves?: LineMovePageGateway;
+  /** BUTTON-ACTS-1: every engine action behind a company's own button. */
+  readonly stepButtons?: StepButtonGateway;
   readonly linkChanges?: LinkChangePageGateway;
-  /** NUMBER-OWN-1: numbers for records from before their type had them. */
-  readonly recordNumbers?: GiveNumbersPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
   readonly hostedCards?: HostedCardGateway;
@@ -3323,17 +3309,16 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.documentSends,
         gateways.documentEmails,
       );
-      if (gateways.recordNumbers && data.status === 'READY') {
-        const unnumbered = await gateways.recordNumbers
-          .offer(
-            view as never,
-            binding.query.sourceEntityId,
-            compositionScope ?? null,
-          )
-          // The list itself still shows.
-          .catch(() => null);
-        if (unnumbered && unnumbered !== 'notAllowed')
-          data = { ...data, unnumbered };
+      if (data.status === 'READY') {
+        const stepButtons = await pageStepButtons(
+          view,
+          selection.selected,
+          url.pathname + url.search,
+          compositionScope ?? null,
+          null,
+          gateways.stepButtons,
+        );
+        if (stepButtons) data = { ...data, stepButtons };
       }
       if (
         gateways.bookedStock &&
@@ -4058,7 +4043,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             data.records[0],
             url.pathname + url.search,
             compositionScope,
-            gateways.operationGateway,
+            gateways,
             data.composition,
           ),
         };
@@ -12377,6 +12362,21 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
+  // BUTTON-ACTS-1: a button of this page that starts an engine's action.
+  if (Object.hasOwn(submission, 'stepButton')) {
+    if (!sameOrigin || fragment)
+      return renderApplicationDiagnostic(400, {
+        code: 'UNTRUSTED_CONTEXT_REJECTED',
+      });
+    return submitStepButton(
+      view,
+      gateways,
+      selection,
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
   if (Object.hasOwn(submission, 'checkPress')) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
@@ -12985,7 +12985,7 @@ async function submitSurfaceRuntimeIntentInContext(
                       data.record,
                       data.url,
                       data.scope,
-                      gateways.operationGateway,
+                      gateways,
                       data,
                     ),
                   }
@@ -15604,16 +15604,118 @@ export async function mapFragment(
   };
 }
 
+/**
+ * BUTTON-ACTS-1: the form, the review and the yes of any engine action, on the
+ * page its button stands on. The page says what it was pressed on; which action
+ * it is, whether this person may and what is read is the gateway's.
+ */
+async function submitStepButton(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const asked = readStepSubmission(submission);
+  const steps = gateways.stepButtons;
+  if (!asked || !steps)
+    return renderApplicationDiagnostic(400, {
+      code: 'UNTRUSTED_CONTEXT_REJECTED',
+    });
+  const missing = () =>
+    renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = legalEntitySelectionForSurface(binding, url);
+  if (companies.length > 1) return missing();
+  const company = companies[0] ?? null;
+  const press = pressOf(asked, {
+    surfaceId: selection.selected.surfaceId,
+    company,
+    recordId: url.searchParams.get('record'),
+  });
+  const answer =
+    asked.step === 'confirm'
+      ? await steps.confirm(view, press, asked.answers, asked.yes)
+      : await steps.read(
+          view,
+          press,
+          asked.step === 'open' ? null : asked,
+          asked.step === 'edit',
+          asked.yes.requestKey ? asked.yes : undefined,
+        );
+  if (!answer) return missing();
+  await loadShellMenu(view, gateways);
+  const { title, html, status } = stepPage(answer, asked, {
+    url: url.pathname + url.search,
+    link: (entityId, recordId, own) =>
+      mergeRecordLink(
+        view,
+        selection.surfaces,
+        own ?? company,
+      )(entityId, recordId),
+    // A form keeps its key until it has done its work, so that it is never done
+    // twice; the button on a page starts another one.
+    requestKey: UUID_PATTERN.test(asked.yes.requestKey)
+      ? asked.yes.requestKey
+      : randomUUID(),
+  });
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      selection.selected,
+      `<section class="panel step-page">${html}</section>`,
+      null,
+      true,
+      null,
+      title,
+    ),
+    statusCode: status,
+  });
+}
+
+/** The page's buttons that act on what the page shows. */
+async function pageStepButtons(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  url: string,
+  company: string | null,
+  recordId: string | null,
+  actions: SurfaceRuntimeGateways['stepButtons'],
+): Promise<string> {
+  if (
+    !actions ||
+    !surface.popupActions?.some(
+      ({ revision }) => revision.target.kind === 'engineAction',
+    )
+  )
+    return '';
+  const offered = await actions
+    .offered(view, {
+      surfaceId: surface.surfaceId,
+      company,
+      recordId,
+    })
+    // The page itself still shows.
+    .catch(() => []);
+  return offered
+    .filter(({ place }) => place !== 'row')
+    .map((button) => stepButton(url, button))
+    .join('');
+}
+
 async function recordPopupButtons(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   record: SemanticRecordDto,
   url: string,
   scope: string | null,
-  gateway: SemanticOperationGateway,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway' | 'stepButtons'>,
   composition?: CompositionData,
 ) {
   if (!surface.popupActions) return '';
+  const gateway = gateways.operationGateway;
   const offered = await availablePopups(
     view,
     surface.popupActions,
@@ -15622,12 +15724,23 @@ async function recordPopupButtons(
     gateway,
     compositionValueResolver(composition),
   );
-  const buttons = offered
+  const engines = record.archived
+    ? ''
+    : await pageStepButtons(
+        view,
+        surface,
+        url,
+        scope,
+        record.recordId,
+        gateways.stepButtons,
+      );
+  const tasks = offered
     .map(
       ({ revision }) =>
         `<form method="post" action="${escapeHtml(url)}"><input type="hidden" name="compositionAction" value="${escapeHtml(revision.actionId)}"><button class="secondary-action" data-action-id="${escapeHtml(revision.actionId)}">${escapeHtml(revision.label.text)}</button></form>`,
     )
     .join('');
+  const buttons = tasks + engines;
   return buttons
     ? `<details class="action-overflow"><summary>Custom actions</summary><div class="action-overflow__menu">${buttons}</div></details>`
     : '';
@@ -22141,64 +22254,6 @@ async function mergeChoices(
     });
 }
 
-/** PARTS-BY-SECTION-1: `?moveLine=<line>&type=<type>`, and its confirmation. */
-export async function renderLineMove(
-  view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'lineCostMoves' | 'queryGateway' | 'taxSettings'
-  >,
-  submission: Readonly<Record<string, string>> | null,
-): Promise<SurfaceRuntimeResponse> {
-  await loadShellMenu(view, gateways);
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const ask = readLineMoveAsk(url);
-  const moves = gateways.lineCostMoves;
-  if (!ask || !moves || (submission && !ask.to))
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const answer = submission
-    ? await moves.confirm(view as never, {
-        ...ask,
-        token: submission.lineMoveToken ?? '',
-        digest: submission.lineMoveDigest ?? '',
-        requestKey: submission.lineMoveKey ?? '',
-      })
-    : await moves.preview(view as never, ask);
-  const { title, html } = lineMoveBody(
-    ask,
-    answer,
-    mergeRecordLink(
-      view,
-      selection.surfaces,
-      answer.kind === 'refused' ? null : answer.company,
-    ),
-    randomUUID(),
-  );
-  return Object.freeze({
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<section class="panel record-merge">${html}</section>`,
-      null,
-      false,
-      null,
-      title,
-    ),
-    statusCode:
-      answer.kind !== 'refused'
-        ? 200
-        : answer.reason === 'notFound' || answer.reason === 'unavailable'
-          ? 404
-          : answer.reason === 'notAllowed'
-            ? 403
-            : 409,
-  });
-}
-
 /** LINK-SET-LATER S3: the links of this record that this person may change. */
 async function linkChangePanel(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -22607,69 +22662,6 @@ export async function renderBudgetPaste(
   });
 }
 
-/** NUMBER-OWN-1: `?numbers=<type>&company=<company>`, and its confirmation. */
-export async function renderGiveNumbers(
-  view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
-  gateways: Pick<SurfaceRuntimeGateways, 'recordNumbers'>,
-  submission: Readonly<Record<string, string>> | null,
-): Promise<SurfaceRuntimeResponse> {
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const ask = readGiveNumbersAsk(url);
-  const numbers = gateways.recordNumbers;
-  if (!ask || !numbers)
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const after = submission ? numberingPlace(submission) : undefined;
-  // The yes was given to what one release says; another one asks for its own.
-  const done = !submission
-    ? null
-    : submission.numbersRelease !== view.release.releaseId
-      ? ('changed' as const)
-      : await numbers.give(view as never, {
-          ...ask,
-          requestKey: submission.numbersKey ?? '',
-          ...(after && { after }),
-        });
-  if (done === 'unavailable')
-    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-  const sum = numberingSum(submission ?? {});
-  const offer = await numbers.offer(view as never, ask.entityId, ask.company);
-  const list = selection.surfaces.find(
-    (s) =>
-      s.surfaceRole === 'list' &&
-      s.lifecycle === 'active' &&
-      surfaceSourceEntityId(view, s) === ask.entityId,
-  );
-  const { title, html } = giveNumbersBody(
-    ask,
-    offer,
-    done && {
-      done,
-      sum: typeof done === 'object' ? addNumbering(sum, done) : sum,
-    },
-    list
-      ? `/?${new URLSearchParams({ surface: list.surfaceId }).toString()}`
-      : null,
-    randomUUID(),
-    view.release.releaseId,
-  );
-  return Object.freeze({
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<section class="panel give-numbers">${html}</section>`,
-      null,
-      true,
-      null,
-      title,
-    ),
-    statusCode: offer === 'notAllowed' || done === 'notAllowed' ? 403 : 200,
-  });
-}
-
 /** MERGE-RECORDS-1: does this page show one record of a type whose goods are
  * put back? Asked of the page's own view, so no other page reads anything. */
 export function returnShown(
@@ -23046,146 +23038,6 @@ async function raisedWords(
       };
     }),
   );
-}
-
-/**
- * CLOCK-FIX-1: a person named for it corrects or removes one time entry:
- * `?correctTime=<entry>&type&record&company`. The entry is read again as this
- * person's own Time list shows it; nothing is written before the confirmation,
- * and the writer decides again under its locks.
- */
-export async function timeCorrectionPage(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'queryGateway' | 'operationGateway' | 'operationMediation' | 'timeClock'
-  >,
-  url: URL,
-  submission: Readonly<Record<string, string>> | null,
-): Promise<SurfaceRuntimeResponse> {
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const page = (html: string, statusCode = 200): SurfaceRuntimeResponse => ({
-    statusCode,
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<h1>Correct time</h1>${html}`,
-      null,
-      false,
-      null,
-      'Correct time',
-    ),
-  });
-  const asked = (name: string) => url.searchParams.get(name) ?? '';
-  const entityId = asked('type');
-  const recordId = asked('record');
-  const company = asked('company') || null;
-  const operation = correctTimeOperation(view, entityId);
-  const gone = () =>
-    page(
-      '<div class="panel" role="alert"><p>This time is not here for you to correct.</p></div>',
-      404,
-    );
-  if (
-    !operation ||
-    (await gateways.operationGateway.previewTaskEligibility(
-      view,
-      [operation.operationId],
-      company,
-    )) !== 'eligible'
-  )
-    return gone();
-  const time = await loadTimeEntries(
-    view,
-    { entityId, recordId },
-    company,
-    gateways,
-  );
-  const row = time?.rows?.find((one) => one.entryId === asked('correctTime'));
-  const back = recordPageHref(
-    view,
-    selection.surfaces,
-    { entityId, recordId },
-    company,
-  );
-  if (!row || !back) return gone();
-  const action = `${url.pathname}${url.search}`;
-  if (!submission)
-    return page(renderCorrectionForm(action, back, row, null, null));
-  const { form, problem } = readTimeCorrection(row, submission);
-  // Read again just now: somebody else may have corrected it meanwhile.
-  const moved =
-    submission.revision !== String(row.revision)
-      ? timeClockSentence('timeClock.entryChanged', { name: null })
-      : null;
-  if (moved) return page(renderCorrectionForm(action, back, row, null, moved));
-  if (problem || submission.stage === 'edit')
-    return page(renderCorrectionForm(action, back, row, form, problem));
-  if (submission.stage !== 'confirm') {
-    return page(
-      renderCorrectionReview(
-        action,
-        row,
-        form,
-        correctedRecordWords(view, entityId, time?.values ?? {}),
-        randomUUID(),
-      ),
-    );
-  }
-  try {
-    const done = await gateways.operationGateway.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: operation.operationId,
-        input: {
-          recordId,
-          arguments: {
-            act: form.act,
-            entryId: row.entryId,
-            entryRevision: row.revision,
-            reason: form.reason,
-            ...(form.act === 'correct' && {
-              startedAt: form.startedAt,
-              endedAt: form.endedAt,
-            }),
-          },
-        },
-        idempotencyKey: submission.key ?? '',
-        confirmationGrant: null,
-      },
-      gateways.operationMediation.issueInvocation(
-        view,
-        'UI',
-        company ?? undefined,
-      ),
-    );
-    if (done.outcome === 'succeeded')
-      return { statusCode: 303, location: back, html: '' };
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      /^(?:timeClock|worker)\.[A-Za-z]+$/u.test(error.message)
-    )
-      return page(
-        renderCorrectionForm(
-          action,
-          back,
-          row,
-          form,
-          timeClockSentence(error.message, {
-            name: null,
-            typeLabel: entityWords(entityId),
-          }),
-        ),
-        422,
-      );
-    throw error;
-  }
-  return gone();
 }
 
 /**

@@ -487,7 +487,19 @@
     ["raise.once","stage.plain","step.follows","paper.template","paper.readDays","step.makes"],
     ["time.task","time.taskNamed","record.links","link.changes"],
     ["link.changes","time.job","time.day","time.dayStart","record.links"],
-    ["time.job","time.day","time.dayStart","record.links","link.changes"]
+    ["time.task","time.taskNamed","record.links","link.changes"],
+    ["time.job","time.day","time.dayStart","record.links","link.changes"],
+    ["books.bill","owed.ownCompanies","calc.block","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes","rule.linkedHere","approval.unit"],
+    ["books.bill","owed.ownCompanies","time.job","calc.totalTime","stage.locked","rule.clocksStopped","approval.order","approval.job","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.jobStages","time.jobCorrect","time.day","time.dayStart"],
+    ["books.lineAccount","owed.ownCompanies","booking.scheduled","booking.set","stock.lines","time.order","time.task","time.taskNamed","time.log","raise.once","raise.bill","raise.collect","price.day","price.once","price.prepared","books.tax","books.handTax","books.resultMark","owed.carryIn","owed.days","owed.payment","owed.credit","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds"],
+    ["books.bill","owed.ownCompanies","raise.perLine","stock.partBack","raise.billTaken","auto.created","calc.totalPlain","calc.amount","calc.total","calc.jobCount","calc.display","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes","view.fileImport","view.budget","view.books","view.arrange","step.unit"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","owed.ownCompanies","rule.partsTaken","approval.edits","stock.plannedLeft","raise.lines","books.order","books.orderEnds","auto.moved","stage.late","view.board","step.unitIfItCan","step.field","step.ownField","step.makes","step.bills","step.takes","record.starts","record.links"],
+    ["books.bill","owed.ownCompanies","stage.plain","paper.template","paper.signature","rule.signed","stock.hold","paper.email","paper.consent","paper.view","paper.readDays","paper.sign","role.own"],
+    ["stage.plain","approval.order","role.new","books.bill","owed.ownCompanies","approval.role","step.order","step.agree"],
+    ["booking.tracked","booking.stock","books.bill","owed.ownCompanies","price.booked","view.rows","view.charge","step.handOver","step.return"],
+    ["stage.plain","paper.template","paper.decideDays","books.bill","owed.ownCompanies","paper.decide","step.opens"],
+    ["books.bill","owed.ownCompanies","time.job","step.clock","raise.billTime"],
+    ["books.bill","owed.ownCompanies","raise.once","stage.plain","step.follows","approval.values"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1594,7 +1606,18 @@
     ["paper.readDays","link.changes"],
     ["time.taskNamed","paper.readDays"],
     ["time.dayStart","paper.readDays"],
-    ["view.fileImport","paper.readDays"]
+    ["view.fileImport","paper.readDays"],
+    ["owed.ownCompanies","calc.totalLinked"],
+    ["owed.ownCompanies","view.plan"],
+    ["books.lineJob","owed.ownCompanies"],
+    ["owed.ownCompanies","stock.cost"],
+    ["due.use","owed.ownCompanies"],
+    ["owed.ownCompanies","approval.lines"],
+    ["owed.ownCompanies","cost.labour"],
+    ["raise.credit","owed.ownCompanies"],
+    ["owed.ownCompanies","view.map"],
+    ["paper.retired","owed.ownCompanies"],
+    ["books.overTime","owed.ownCompanies"]
   ],
   "differs": [
     ["stage.plain","record.field"],

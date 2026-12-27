@@ -107,6 +107,7 @@ export type MergeGuard =
   | 'connection'
   | 'agreedPrices'
   | 'taxProof'
+  | 'ownCompany'
   | 'fixedAsset'
   | 'held'
   | 'stockRight'
@@ -333,6 +334,20 @@ async function proofGuard(
   );
   return rows[0]!.stands ? ['taxProof'] : [];
 }
+/** INTERCO-BILL-1: a person said which record is which of our companies. It
+ * stays with that record, so the next invoice to the one that stays would make
+ * no bill without a word. */
+async function ownCompanyGuard(
+  client: PoolClient,
+  entityId: string,
+  recordId: string,
+): Promise<readonly MergeGuard[]> {
+  const { rows } = await client.query<{ stands: boolean }>(
+    'SELECT north_star_internal.intercompany_party_stands($1,$2) AS stands',
+    [entityId, recordId],
+  );
+  return rows[0]!.stands ? ['ownCompany'] : [];
+}
 
 /**
  * What the booking engine, the clock, the customer links, clocked time and a
@@ -535,6 +550,7 @@ async function readPlan(
       ? [
           ...(await databaseGuard(client, entity.entityId, pair.duplicateId)),
           ...(await proofGuard(client, entity.entityId, pair.duplicateId)),
+          ...(await ownCompanyGuard(client, entity.entityId, pair.duplicateId)),
           ...stock!.guards,
           ...(due.length ? (['dueHistory'] as const) : []),
         ]

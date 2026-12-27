@@ -68,10 +68,20 @@ import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
-import { createLineCostMoveGateway } from './line-cost-move.js';
+import { lineCostMoveEngine } from './line-cost-move.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
+import { companyMoveEngines } from './company-move-step.js';
+import { createCompanyMoveGateway } from './company-moves.js';
+import { ownCompanyBillEngines } from './own-company-bill-step.js';
+import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
 import { createRecordMergeGateway } from './record-merge.js';
-import { createRecordNumberingGateway } from './give-numbers.js';
+import {
+  createStepButtonGateway,
+  formReceipts,
+  stepEngines,
+} from './step-engines.js';
+import { giveNumbersEngine } from './give-numbers-action.js';
+import { timeCorrectionEngine } from './time-correction-action.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -901,12 +911,21 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
-  // PARTS-BY-SECTION-1: a saved line goes to another record its parts are for.
-  const lineCostMoves = createLineCostMoveGateway({
+  // INTERCO-STOCK-1: goods go from one of your own companies to another.
+  const companyMoves = createCompanyMoveGateway({
     pool: runtimePool,
     operationGateway,
     mediation: operationMediation,
     queryGateway,
+    storage: async (releaseId) => {
+      const serving = await servingFor(releaseId);
+      return {
+        target: serving.storageTarget,
+        contentHash: serving.storageTargetHash,
+      };
+    },
+    actorIssuer,
+    approvalPool: options.approvalPool,
   });
   // LINK-SET-LATER S3: a link of a saved record goes to another one.
   const linkChanges = createLinkChangeGateway({
@@ -918,13 +937,36 @@ export function composeServingGateways(
     // would offer a change it then always refuses (ONE-SHOP-ROLE-1).
     storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
   });
-  // NUMBER-OWN-1: numbers for records from before their type was numbered.
-  const recordNumbers = createRecordNumberingGateway({
-    pool: runtimePool,
+  // INTERCO-BILL-1: an invoice to one of your own companies becomes its bill.
+  const ownCompanyBills = createOwnCompanyBills(
+    runtimePool,
     policy,
+    queryGateway,
     operationGateway,
-    mediation: operationMediation,
-    release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    operationMediation,
+  );
+  // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
+  // its own; the catalogue says what each is, this list only hands it over.
+  const receipts = formReceipts(runtimePool);
+  const acting = { operationGateway, mediation: operationMediation, receipts };
+  const engines = stepEngines([
+    lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    timeCorrectionEngine('correct', { ...acting, queryGateway }),
+    timeCorrectionEngine('remove', { ...acting, queryGateway }),
+    giveNumbersEngine({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      release: async (releaseId) => (await servingFor(releaseId)).openItems(),
+    }),
+    ...companyMoveEngines({ moves: companyMoves, queryGateway }),
+    ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+  ]);
+  const stepButtons = createStepButtonGateway({
+    receipts,
+    operationGateway,
+    queryGateway,
+    engines,
   });
   return {
     companyCivilDays,
@@ -940,9 +982,11 @@ export function composeServingGateways(
     fileImports,
     pressTold,
     recordMerges,
-    lineCostMoves,
+    companyMoves,
     linkChanges,
-    recordNumbers,
+    ownCompanyBills,
+    engines,
+    stepButtons,
     operationGateway,
     queryGateway,
     recordApprovals,
