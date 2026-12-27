@@ -13,6 +13,8 @@ import {
   classifyLinkDependents,
   LINK_DEPENDENT_REGISTRY,
   type LinkDependentRule,
+  type LinkReferencePaths,
+  linkReferencePaths,
   type LinkSetClassification,
   linkSetMayBeEmitted,
 } from './link-set-dependents.js';
@@ -246,8 +248,14 @@ export interface LaterLink {
 export function laterLinkOf(
   definition: unknown,
   relationId: string,
+  pathsOf?: LinkReferencePaths,
 ): LaterLink {
-  const classification = classifyLinkDependents(definition, relationId, RULES);
+  const classification = classifyLinkDependents(
+    definition,
+    relationId,
+    RULES,
+    pathsOf,
+  );
   const { parties, own, into, targetOf } = knownOf(definition as object);
   const asked = new Set<LinkRest>();
   const reached = new Set([relationId]);
@@ -329,12 +337,18 @@ export function linksOf(definition: unknown, entityId: string): readonly Row[] {
 export const isPlaceOfStock = (definition: unknown, relationId: string) =>
   stockPlaceRelations(definition).has(relationId);
 
-/** Why a link cannot change later, as part of a sentence; null when it can. */
+/** Why a link cannot change later, as part of a sentence; null when it can.
+ * `pathsOf`: from `linkReferencePaths`, for whoever asks about many links. */
 export function laterLinkClosed(
   definition: unknown,
   relationId: string,
+  pathsOf?: LinkReferencePaths,
 ): string | null {
-  const { classification, mayChange } = laterLinkOf(definition, relationId);
+  const { classification, mayChange } = laterLinkOf(
+    definition,
+    relationId,
+    pathsOf,
+  );
   if (mayChange) return null;
   const at = (one: RegExp) =>
     classification.references.some(
@@ -358,8 +372,11 @@ export function laterLinkProblem(
   definition: unknown,
   nameOf: (relationId: string) => string,
 ): string | null {
-  for (const { relationId } of laterLinks(definition)) {
-    const why = laterLinkClosed(definition, relationId);
+  const links = laterLinks(definition);
+  if (!links.length) return null;
+  const pathsOf = linkReferencePaths(definition);
+  for (const { relationId } of links) {
+    const why = laterLinkClosed(definition, relationId, pathsOf);
     if (why)
       return `“${nameOf(relationId)}” may be changed on saved records now, and with this change it could not: ${why}. Take “May be changed later” off for it first, or leave this change out.`;
   }

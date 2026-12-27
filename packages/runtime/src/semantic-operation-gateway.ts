@@ -6642,11 +6642,9 @@ export class SemanticOperationGateway {
                       capabilityResult: { drafted: 0, notes: [...why] },
                     } as unknown as SemanticOperationResultEnvelope)
                   : NOTHING_DONE;
-                if (why.length)
-                  done.push({
-                    label: nameOf(step),
-                    result: said.capabilityResult,
-                  });
+                // Read before the yes, and not told after it: a step that did
+                // nothing leaves no receipt, and a press sent again has to
+                // answer as it did the first time (LOST-SAYS-1).
                 if (rehearse) await rehearse(step, said, nothing);
                 // Asked again, it is answered as it was: nothing is compared.
                 else if (!nothing.before && nothing.digest !== told.shown)

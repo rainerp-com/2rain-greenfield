@@ -26,6 +26,11 @@
           "file": "test/postgres/own-company-bills.test.ts",
           "name": "two people at one moment make one bill",
           "expected": "one invoice was billed twice"
+        },
+        {
+          "file": "test/postgres/own-company-bills.test.ts",
+          "name": "the same on types a company made up",
+          "expected": "stopped"
         }
       ]
     },

@@ -14,6 +14,7 @@ import {
   classifyLinkDependents,
   collectLinkReferencePaths,
   LINK_DEPENDENT_REGISTRY,
+  linkReferencePaths,
   linkSetMayBeEmitted,
   linkSetOpenLinksSentence,
 } from '../../packages/canonical-model/src/link-set-dependents.js';
@@ -50,6 +51,21 @@ const relationsOf = (definition: Json) =>
   (definition.relations as { relationId: string }[]).map(
     (relation) => relation.relationId,
   );
+
+test('BATCH-278: one walk finds for every link what a walk of its own finds', () => {
+  for (const [name, fixture] of Object.entries(fixtures)) {
+    const definition = fixture();
+    const pathsOf = linkReferencePaths(definition);
+    const links = relationsOf(definition);
+    assert.ok(links.length > 0, name);
+    for (const id of [...links, 'north-star:relation.nobody'])
+      assert.deepEqual(
+        pathsOf(id),
+        collectLinkReferencePaths(definition, id),
+        `${name}: ${id}`,
+      );
+  }
+});
 
 test('the Site links are found by value and every reference is classified', () => {
   const definition = fixtures.linkSet!();
