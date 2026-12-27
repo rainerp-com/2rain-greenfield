@@ -229,6 +229,7 @@ const suiteDefinitions = [
       'test/unit/draft-head-start.test.ts',
       'test/unit/drawing-block.test.ts',
       'test/unit/drawing-frame.test.ts',
+      'test/unit/drawing-upgrade.test.ts',
       'test/unit/due-again-customize.test.ts',
       'test/unit/early-out-cap.test.ts',
       'test/unit/early-out-earlier.test.ts',
