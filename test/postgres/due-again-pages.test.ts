@@ -131,7 +131,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
           await w.list({ record: { entityId: DUE.plan, id: monthly.recordId } })
         ).rows[0]!;
         const daysTo = (Date.parse(dueOn!) - Date.parse(today)) / 86_400_000;
-        const note = /due:source\.before_booking_ends/u;
+        const note = /reminders:source\.before_booking_ends/u;
         // It ends the day before the belts are due: nothing is said.
         assert.doesNotMatch(await book(mill.recordId, 2, daysTo - 1), note);
         // It ends on the day itself.
@@ -315,7 +315,7 @@ test('what is due again on the pages', { timeout: 900_000 }, async (t) => {
         const html = await recordPage('hire', hires.at(-1)!);
         assert.match(
           html,
-          /due:source\.before_booking_ends/u,
+          /reminders:source\.before_booking_ends/u,
           'nothing was said',
         );
         assert.match(text(html), /you may not open every list/u);
@@ -474,7 +474,7 @@ test(
         booking = await step('start', { ...booking, reason: null });
         assert.doesNotMatch(
           await page('hire', visit.recordId),
-          /due:source\.before_booking_ends/u,
+          /reminders:source\.before_booking_ends/u,
         );
         booking = await step('exchange', {
           ...booking,
@@ -493,7 +493,7 @@ test(
         });
         assert.doesNotMatch(
           await page('hire', visit.recordId),
-          /due:source\.before_booking_ends/u,
+          /reminders:source\.before_booking_ends/u,
           'the note is still about the one that came back',
         );
       },
