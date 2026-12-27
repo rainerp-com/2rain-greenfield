@@ -76,8 +76,8 @@ test(
             // The yes ran out, and the act was closed meanwhile.
             const late = { ...shown, token: 'gone' };
             await m.open(false);
-            assert.deepEqual(m.done(await m.confirm(four, late)), moved);
-            await m.open();
+            const closed = await m.confirm(four, late).finally(() => m.open());
+            assert.deepEqual(m.done(closed), moved);
             assert.deepEqual(m.done(await m.confirm(four, late)), moved);
             assert.deepEqual(await m.everything(), before);
             assert.deepEqual(await m.book(RENTAL, item), [4, 2000]);

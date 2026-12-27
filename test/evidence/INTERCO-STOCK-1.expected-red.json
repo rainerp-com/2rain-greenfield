@@ -257,7 +257,7 @@
         {
           "file": "test/postgres/company-moves-beside.test.ts",
           "name": "beside a month close in the second company",
-          "expected": "\"kind\":\"refused\""
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
         }
       ]
     },
