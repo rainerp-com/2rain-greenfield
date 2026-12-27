@@ -37,6 +37,7 @@ export function companyMoveTold(shown: {
     ...(books && !undo
       ? [
           `If a supplier's bill or freight for these goods comes in later at another cost, the difference stays in ${from} and is a cost there.`,
+          'Make no invoice between the two companies for these goods as well: they would be owed twice.',
         ]
       : []),
   ];
@@ -52,6 +53,10 @@ export const companyMoveHalfSaid = (
     ? `With this ${move} an earlier one was taken back.`
     : `These goods ${side === 'from' ? 'left' : 'came'} in a ${move}.`;
 };
+
+/** The press went through, and then nothing could be read. */
+export const COMPANY_MOVE_WENT =
+  'The goods were moved in both companies. What was moved cannot be shown at this moment.';
 
 const day = (date: string) =>
   !date
@@ -116,7 +121,10 @@ export function companyMoveSentence(
         return 'Something changed since you read this. Read it again before you say yes.';
     }
   })();
-  return `${said} ${NOTHING_MOVED}`;
+  // A right that is missing says nothing about what an earlier press did.
+  return ['unavailable', 'notOpen'].includes(code)
+    ? said
+    : `${said} ${NOTHING_MOVED}`;
 }
 /** For whoever has only the refusal and none of the names. */
 export const NO_NAMES: CompanyMoveNames = {
@@ -169,8 +177,6 @@ export function companyMoveStockSentence(
         return `Stock is closed for today in ${company}. Reopen the stock period there first.`;
       case 'INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED':
         return `${company} wants an approval for this much stock, which cannot be asked for from here. Move less at once.`;
-      case 'INVENTORY_POSTING_LOCK_TIMEOUT':
-        return 'Somebody else is moving the same goods right now. Try again.';
       default:
         return `${company} does not accept this stock movement (${code}).`;
     }

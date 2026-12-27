@@ -282,6 +282,29 @@ test(
             assert.equal(await m.owed(SHOP, RENTAL), 0);
             assert.doesNotMatch(await get(half), /Bring it back/u);
           });
+
+          const eight = { ...typed, 'goods.0.quantity': '8' };
+          await t.test(
+            'one form pressed twice at once: both say that the 8 went, and 8 went',
+            async () => {
+              // 4 stay: the later press finds too few for a second time.
+              const { html } = await http.review(loans, send, eight);
+              const form = engineForm(html, 'review');
+              for (const { html: said } of await Promise.all([
+                http.post(loans, form),
+                http.post(loans, form),
+              ])) {
+                assert.match(
+                  plain(said),
+                  /The goods left DEFAULT and came to RENTAL\. Cost: CAD 39\.20/u,
+                  plain(said).slice(0, 900),
+                );
+                assert.doesNotMatch(plain(said), /Nothing was moved/u);
+              }
+              assert.deepEqual(await m.book(SHOP, clay), [4, 1960]);
+              assert.deepEqual(await m.book(RENTAL, clay), [8, 3920]);
+            },
+          );
         } finally {
           await app.close();
         }

@@ -249,9 +249,10 @@ test(
               [moved.withheld, moved.total, moved.entryNumbers],
               [true, null, { from: null, to: null }],
             );
+            // Whole amounts; an ID may hold any digits.
             assert.doesNotMatch(
-              JSON.stringify([{ ...shown, token: '' }, moved]),
-              /7\.77|23\.31|2331|777/u,
+              JSON.stringify([{ ...shown, token: '', digest: '' }, moved]),
+              /(?<![-\w])(?:7\.77|23\.31|2331)(?![-\w])/u,
             );
             assert.deepEqual(await m.book(RENTAL, item), [3, 2331]);
           },

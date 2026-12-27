@@ -238,6 +238,11 @@ test('which changes may be sent for review is one list that only the installer w
           { kind: 'addPopupActionRevision', target: { kind: 'workflowStart' } },
           false,
         ],
+        // BUTTON-ACTS-1: a button that starts an engine's act.
+        [
+          { kind: 'addPopupActionRevision', target: { kind: 'engineAction' } },
+          false,
+        ],
         [{ kind: 'saveLogicBlock' }, false],
         [{ kind: 'addMetricCard' }, false],
         // By what it holds, not by its name.

@@ -182,6 +182,8 @@ export function companyMoveEngines({
           digest,
           token: proof,
         });
+        if (answer.kind === 'went')
+          return { kind: 'done', says: [answer.sentence] };
         return answer.kind === 'moved'
           ? doneAs(answer)
           : answer.kind === 'refused'
@@ -297,6 +299,7 @@ export function companyMoveEngines({
     Object.freeze({
       kind: STEP_CATALOG.takeMoveBack.kind,
       may: async (view: RequestRuntimeView, thing: StepThing) =>
+        (await companies(view)).length > 1 &&
         (await moveOf(view, thing)) !== null,
       // Only on a document that is half of a move that still stands.
       there: async (view: RequestRuntimeView, thing: StepThing) => {

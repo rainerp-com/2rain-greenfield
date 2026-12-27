@@ -10,13 +10,12 @@ import {
   type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { passingCauseOf } from '../../runtime/src/operation-fault.js';
-import { passingWords } from '../../runtime/src/step-actions.js';
 import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationConfirmationGrantError,
   SemanticOperationPolicyDeniedError,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
@@ -28,11 +27,11 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   COMPANY_MOVE_UNAVAILABLE,
+  COMPANY_MOVE_WENT,
   companyMoveSentence,
   companyMoveStockSentence,
   companyMoveHalfSaid,
   companyMoveTold,
-  NOTHING_MOVED,
   type CompanyMoveNames,
 } from './company-move-words.js';
 import { BOOKED_STOCK_CODE } from './booked-stock-refusal.js';
@@ -116,6 +115,8 @@ export type CompanyMoveAnswer =
       readonly reason: 'notAllowed' | 'changed' | 'refused';
       readonly sentence: string;
     }
+  /** It was moved, and cannot be read at this moment. */
+  | { readonly kind: 'went'; readonly sentence: string }
   | (CompanyMoveShown & {
       readonly kind: 'preview';
       readonly entries: {
@@ -798,7 +799,7 @@ export function createCompanyMoveGateway(options: {
       error instanceof SemanticQueryPolicyDeniedError ||
       error instanceof SemanticOperationPolicyDeniedError
     )
-      return said(`${COMPANY_MOVE_UNAVAILABLE} ${NOTHING_MOVED}`, 'notAllowed');
+      return said(COMPANY_MOVE_UNAVAILABLE, 'notAllowed');
     // Before both rights are proved no company is named.
     const own = prepared ? await companyIds(view) : [];
     const known =
@@ -838,6 +839,7 @@ export function createCompanyMoveGateway(options: {
       return said(late.message.slice(late.code.length + 2));
     if (error instanceof HalfRefused) {
       const { posting } = error;
+      if (posting.code === 'INVENTORY_POSTING_LOCK_TIMEOUT') throw posting;
       const { itemId, locationId, trackingNumber } = posting.details;
       // Booked stock and the books have words of their own already.
       if (
@@ -866,9 +868,8 @@ export function createCompanyMoveGateway(options: {
           : words,
       );
     }
-    // Only what is sure to have undone everything; a lost commit is not.
-    const passing = passingWords(passingCauseOf(error));
-    if (passing) return said(passing);
+    // A wait that ran out or a lost connection is no refusal: another press of
+    // the same form may still go through. Whoever asked says what is known.
     throw error;
   };
 
@@ -980,6 +981,28 @@ export function createCompanyMoveGateway(options: {
     return same ? read(view, move) : null;
   };
 
+  /** The person's yes to exactly what was read; one that ran out is read again. */
+  const granted = async (
+    view: RequestRuntimeView,
+    docs: Documents,
+    prepared: Prepared,
+    yes: { readonly digest: string; readonly token: string },
+  ) => {
+    try {
+      await mediation.resolveConfirmationGrant(view, yes.token);
+      return mediation.assertConfirmationGrant(
+        view,
+        docs.post,
+        token(docs, prepared, yes.digest),
+        yes.token,
+      );
+    } catch (error) {
+      if (error instanceof SemanticOperationConfirmationGrantError)
+        throw new Refused('companyMove.changed');
+      throw error;
+    }
+  };
+
   const admitted = async (
     view: RequestRuntimeView,
     docs: Documents,
@@ -1051,7 +1074,7 @@ export function createCompanyMoveGateway(options: {
         return {
           kind: 'refused',
           reason: 'notAllowed',
-          sentence: `${COMPANY_MOVE_UNAVAILABLE} ${NOTHING_MOVED}`,
+          sentence: COMPANY_MOVE_UNAVAILABLE,
         };
       let prepared: Prepared | null = null;
       try {
@@ -1126,7 +1149,7 @@ export function createCompanyMoveGateway(options: {
         return {
           kind: 'refused',
           reason: 'notAllowed',
-          sentence: `${COMPANY_MOVE_UNAVAILABLE} ${NOTHING_MOVED}`,
+          sentence: COMPANY_MOVE_UNAVAILABLE,
         };
       let prepared: Prepared | null = null;
       try {
@@ -1135,13 +1158,7 @@ export function createCompanyMoveGateway(options: {
         const before = await pressed(view, docs, subject, yes.requestKey);
         if (before) return before;
         prepared = await prepare(view, docs, subject, yes.requestKey);
-        await mediation.resolveConfirmationGrant(view, yes.token);
-        const confirmed = mediation.assertConfirmationGrant(
-          view,
-          docs.post,
-          token(docs, prepared, yes.digest),
-          yes.token,
-        );
+        const confirmed = await granted(view, docs, prepared, yes);
         await perform(
           view,
           docs,
@@ -1149,10 +1166,14 @@ export function createCompanyMoveGateway(options: {
           yes.digest,
           confirmed ?? prepared.keys.move,
         );
-        return await read(view, prepared.keys.move);
       } catch (error) {
         return refusal(view, docs, prepared, error);
       }
+      // It stands, whatever becomes of the reading of it.
+      const moved = await read(view, prepared.keys.move).catch(() => null);
+      return moved?.kind === 'moved'
+        ? moved
+        : { kind: 'went', sentence: COMPANY_MOVE_WENT };
     },
     async ofDocument(view, entityId, recordId) {
       const docs = documents(view);

@@ -238,7 +238,7 @@
     },
     {
       "name": "no1-right-to-press",
-      "claim": "Only who may edit the records is offered the press, told how many there are, or can make it. The mutant asks nobody.",
+      "claim": "Only who may edit the records is told how many wait, or can give the numbers: the engine asks it by itself, also without a button. The mutant asks nobody.",
       "file": "packages/postgres-provider/src/give-numbers.ts",
       "original": "    )) === 'eligible' &&",
       "replacement": "    )) !== null &&",
@@ -249,7 +249,7 @@
         {
           "file": "test/postgres/own-numbering-ways.test.ts",
           "name": "who may not edit the records is not offered it, and is refused",
-          "expected": "The input was expected to not match the regular expression"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -346,9 +346,9 @@
     {
       "name": "no1-sum-forgotten",
       "claim": "The last page of a yes says what all its parts gave and left out. The mutant says the last part only.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "addNumbering(sum, done)",
-      "replacement": "addNumbering(numberingSum({}), done)",
+      "file": "packages/postgres-provider/src/give-numbers-action.ts",
+      "original": "addNumbering(before.sum, done)",
+      "replacement": "addNumbering(NOTHING_YET, done)",
       "test": {
         "files": ["test/postgres/own-numbering-ways.test.ts"]
       },
@@ -380,9 +380,9 @@
     {
       "name": "no1-new-release-new-yes",
       "claim": "A yes given to what one release says is none to the next one. The mutant takes it.",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "submission.numbersRelease !== view.release.releaseId",
-      "replacement": "submission.numbersRelease === ''",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "releaseId: view.release.releaseId,",
+      "replacement": "releaseId: 'any',",
       "test": {
         "files": ["test/postgres/own-numbering-edges.test.ts"]
       },

@@ -316,9 +316,8 @@ const makesMoves = ({ part, operation }: DesignIndex) => {
 const MOVE_REFUSALS = {
   ...BUTTON_REFUSALS,
   notAllowed:
-    'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them. Nothing was moved in either company.',
-  notFound:
-    'This move does not exist, or you cannot open it. Nothing was moved in either company.',
+    'Goods cannot be moved between these companies here. You need the right to post stock and the right to book between companies in both of them.',
+  notFound: 'This move does not exist, or you cannot open it.',
   changed:
     'Something changed since you read this. Read it again before you say yes. Nothing was moved in either company.',
   refused:

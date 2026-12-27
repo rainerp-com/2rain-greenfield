@@ -61,6 +61,11 @@ test(
             'stock.difference D stock_differences 534',
             'stock.difference C inventory_asset 534',
           ]);
+          // INTERCO-STOCK-1: a document nobody counted has no day of counting.
+          assert.match(
+            (await c.booked(scrap)).join(' '),
+            /was booked on .* as journal entry/u,
+          );
           await c.agree('after scrap', 1335, 534);
           assert.deepEqual(await c.value(seal), ['5', 'CAD 13.35', '0']);
           await assert.rejects(c.confirm(scrap, shown), /already posted/u);

@@ -72,6 +72,7 @@ test(
               'These goods leave DEFAULT and come to RENTAL.',
               'Cost: CAD 24.50, the same in both companies.',
               "If a supplier's bill or freight for these goods comes in later at another cost, the difference stays in DEFAULT and is a cost there.",
+              'Make no invoice between the two companies for these goods as well: they would be owed twice.',
             ]);
             assert.deepEqual(
               [shown.lines[0]!.cost, shown.books, shown.withheld],

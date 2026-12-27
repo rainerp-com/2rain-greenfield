@@ -22,6 +22,10 @@ interface ListQuery {
   readonly readModel?: unknown;
   readonly maximumResultCount: number;
   readonly selections?: readonly { readonly fieldId: string }[];
+  readonly legalEntityScope?: {
+    readonly cardinality: string;
+    readonly operand: { readonly parameterId: string };
+  };
 }
 
 /**
@@ -37,6 +41,8 @@ export async function recordChoices(
   entityId: string,
   searches: readonly string[],
   chosen: readonly string[],
+  /** For a type whose records belong to companies: the one they are of. */
+  company: string | null = null,
   most = 50,
 ): Promise<readonly { readonly id: string; readonly label: string }[]> {
   const fields = recordLabelFields(view, entityId);
@@ -59,7 +65,9 @@ export async function recordChoices(
     lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
     lists[0];
   const found = new Map<string, string>();
-  if (list && name)
+  const scope = list?.legalEntityScope;
+  // A list that needs a company offers nothing until there is one.
+  if (list && name && (!scope || company))
     for (const search of searches.length ? new Set(searches) : [''])
       try {
         const { records } = requireSharedListResult(
@@ -68,6 +76,10 @@ export async function recordChoices(
             queryId: list.queryId,
             arguments: {
               includeArchived: false,
+              ...(scope && {
+                [scope.operand.parameterId]:
+                  scope.cardinality === 'exactlyOne' ? company : [company],
+              }),
               list: {
                 schemaVersion: SHARED_LIST_QUERY_VERSION,
                 cursor: null,

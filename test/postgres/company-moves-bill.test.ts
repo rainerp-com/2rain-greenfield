@@ -57,6 +57,7 @@ test('a bill at another price keeps a move from being taken back', async () => {
     const { bill } = await w.billed(lot, '12', '5.9');
     // 10.80 more: 7.20 for the eight here, 3.60 a cost of the shop.
     assert.deepEqual(await m.book(RENTAL, item), [4, 2000]);
+    assert.deepEqual(await w.told(item), ['8', 'CAD 47.20', 'CAD 5.9']);
     await m.refused(
       { undoes: moved.moveId },
       /has had a cost added in DEFAULT since: freight, or a supplier's bill at another price/u,

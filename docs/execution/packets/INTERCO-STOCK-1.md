@@ -3,7 +3,7 @@
 **Which blocks make this, and can a company build the same in Customize without us?** Yes: the button block (`addPopupActionRevision`), the general form and the general "read it and say yes" of BUTTON-ACTS-1, on any record type, a made-up one too (`company-moves-step.test.ts`). The hand-made page the brief asked for was taken out again (RULE ZERO, 27 December). Two things wait: the act over a LIST's rows and a list of the moves (below).
 
 Status: CODE FINAL, waits for the read of the entry
-CI tier: pending full
+CI tier: pull request
 Branch `packet/INTERCO-STOCK-1` from `packet/BATCH-279` (84d8e8e21), with the named contract commit 6c459ef95d of BUTTON-ACTS-1 (BATCH-281 below it) merged in. Critical: stock and money of two companies. Migrations 0379 and 0380 and the shards: provisional.
 Trades: a shop and a rental company, a fabricator. No trade word in the code. No new role, permission, ledger role, account or tax rule.
 
@@ -36,12 +36,18 @@ Trades: a shop and a rental company, a fabricator. No trade word in the code. No
 5. **One right function at all doors**; it knows no assistant, robot or automation.
 
 ## The code review (ACCEPT at d212284b4): what it asked for
-- The yes asks "did this form already do it?" right after the right: an answer that was lost is given again, also when the yes ran out or the act was closed since.
-- A movement dated ahead in EITHER company is refused at the review, in words. A lock wait that ran out says that nothing was done.
+- The yes asks "did this form already do it?" right after the right: an answer that was lost is given again, also when the yes ran out.
+- A movement dated ahead in EITHER company is refused at the review, in words.
 - The seven owed tests: six in `company-moves-owed.test.ts` (stock closed in the receiver only; the lost answer; dated ahead; costs readable in the sender only; held goods in the receiver; a lot past its date, and a place for damaged goods), the bill at 5.90 for 12 pieces in `company-moves-bill.test.ts`.
 - Meant, and now written down: an expired lot moves and is expired there too; goods in a place for damaged ones move at their cost like any other.
 - What a yes is bound to no longer holds an ID made from the form's key, and cents are shared out in the order of the lines: a look and the yes always agree.
 - Every refusal code of this lane has its sentence in the one list of the web (`refusal-words.ts`), also where no name is at hand.
+
+## The last read (REVISE at c7dfec21a, two points)
+1. **One form pressed twice at once.** With BUTTON-ACTS-1's 12f3c69445 `did` is asked again after every refusal that is not the right. Tested through the button: 8 of 12, both answers say that the goods went, 19.60 and 39.20.
+2. **A wait that ran out is no refusal.** The engine has no words of its own for it any more and hands it to whoever asked: "not known yet, the same yes again" is the shared confirm's (point 41).
+Also: a missing right no longer says that nothing was moved; a move that went and cannot be read says so; a yes that ran out is "read it again"; the review says to make no invoice for the same goods as well; a list kept per company gets its company in `record-choices.ts`; the page of an ordinary adjustment is read in `count-books-scrap.test.ts`.
+
 Tax: `north_star_internal.companies_taxed` (0379), one function with INTERCO-BILL-1.
 
 ## Refused in words, nothing moved
