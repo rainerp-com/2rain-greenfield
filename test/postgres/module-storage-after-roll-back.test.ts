@@ -533,6 +533,60 @@ test('a choice added to a live list and rolled back stops nobody', async () => {
   });
 });
 
+test('a list that lost two choices, then the field itself, stops nobody', async () => {
+  await withHarness('after-roll-back-twice', async (harness) => {
+    const other = harness.otherCompany!;
+    const v0A = await live(harness);
+    const v0B = await live(other);
+    // Gate goes live, two choices come and go one after the other, and then
+    // the field itself is taken back. The rule holds all four choices, which
+    // no single release declared.
+    const list = await stage(
+      harness,
+      design([gate('Open', 'Shut')]),
+      v0A.compiled,
+    );
+    await recordSwitched(
+      harness,
+      (await goLiveThroughAttempt(harness, list)).generationId,
+    );
+    for (const added of ['Ajar', 'Bolted'])
+      await liveThenRolledBack(
+        harness,
+        design([gate('Open', 'Shut', added)]),
+        list,
+      );
+    await goLive(harness, v0A);
+    for (const company of [harness, other])
+      assert.equal(
+        await check(company),
+        '',
+        'a list that lost two choices and then its field stops a company',
+      );
+    assert.equal(await change(other, design([note]), v0B), 'ACCEPTED');
+    // The field again with its first two choices: the stored rule has others,
+    // and records may hold them, so another label is asked for.
+    assert.match(
+      await change(harness, design([gate('Open', 'Shut')]), v0A),
+      /^INERT_STORAGE_CONFLICT: a design that was live before .*another label/u,
+    );
+    // A choice nobody ever declared, in the same leftover rule: refused.
+    const { check: rule, column } = gateCheck(list);
+    await harness.admin.query(
+      `ALTER TABLE ${tableOf(list)} DROP CONSTRAINT "${rule}",
+         ADD CONSTRAINT "${rule}" CHECK ("${column}" IN (
+           '${FIXTURE_IDS.namespace}:option.gate_open',
+           '${FIXTURE_IDS.namespace}:option.gate_painted',
+           '${FIXTURE_IDS.namespace}:option.gate_shut')) NOT VALID`,
+    );
+    assert.match(
+      await check(other),
+      /surplus managed constraint /u,
+      'a leftover rule with a choice no release had was accepted',
+    );
+  });
+});
+
 test('a choice rule no stored plan explains is refused, wider or narrower', async () => {
   await withHarness('after-roll-back-rule-drift', async (harness) => {
     const other = harness.otherCompany!;

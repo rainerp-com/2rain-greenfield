@@ -3689,6 +3689,10 @@ function liveCheckOptions(
   );
 }
 
+/** The compiler's option order. */
+const compareCodePoints = (left: string, right: string): number =>
+  left < right ? -1 : left > right ? 1 : 0;
+
 /** The option IDs a stored choice check names. */
 function enumOptionLiterals(definition: string): string[] {
   return [...definition.matchAll(/'((?:[^']|'')*)'::text/gu)].map((match) =>
@@ -4394,11 +4398,53 @@ async function verifyCatalogOnClient(
     };
     return canonicalize(union) === canonicalize(actual);
   };
+  // ROLLBACK-DRIFT-2: a list whose choices came and went, and then the whole
+  // field: its rule holds the choices of several past plans, which none of
+  // them declares alone. Explained where a past plan's own rule is (`accepted`),
+  // with every choice of that plan and only choices past plans name.
+  const pastOptions = abandonedEnumOptionsOf(everyPastPlan);
+  const leftOfSeveralPlans = (
+    actual: (typeof actualConstraints)[number],
+  ): boolean => {
+    const key = `${actual.tableName}.${actual.name}`;
+    const named = pastOptions.get(key);
+    const raw = rawConstraintDefinition.get(key);
+    if (expectedConstraintByKey.has(key) || !named || !raw) return false;
+    const options = new Set(enumOptionLiterals(raw));
+    if (![...options].every((option) => named.has(option))) return false;
+    const accepted = inert.get('managed constraint')?.accepted.get(key);
+    return everyPastPlan.some((plan) =>
+      plan.entities
+        .filter((entity) => entity.physicalTableName === actual.tableName)
+        .some((entity) =>
+          (entity.checkConstraints ?? []).some((check) => {
+            if (
+              check.physicalName !== actual.name ||
+              check.checkKind !== 'enumDomain' ||
+              !check.enumOptionIds.every((option) => options.has(option))
+            )
+              return false;
+            const rendered = (enumOptionIds: readonly string[]) =>
+              canonicalize({
+                ...actual,
+                definition: normalizeSqlExpressionRequired(
+                  enumCheckExpression(entity, { ...check, enumOptionIds }),
+                ),
+              });
+            return (
+              accepted?.has(rendered(check.enumOptionIds)) === true &&
+              rendered([...options].toSorted(compareCodePoints)) ===
+                canonicalize(actual)
+            );
+          }),
+        ),
+    );
+  };
   compareCatalogCollection(
     drift,
     'managed constraint',
     expectedConstraints,
-    actualConstraints,
+    actualConstraints.filter((actual) => !leftOfSeveralPlans(actual)),
     (value) => `${value.tableName}.${value.name}`,
     optional.constraints,
     acceptsAbandonedOptions,
