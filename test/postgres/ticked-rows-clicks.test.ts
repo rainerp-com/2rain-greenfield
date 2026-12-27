@@ -103,11 +103,9 @@ test(
                 exact: true,
               }),
             });
-            await form
-              .locator('select[name=popup]')
-              .selectOption({
-                label: `${list} — one action (over the ticked rows)`,
-              });
+            await form.locator('select[name=popup]').selectOption({
+              label: `${list} — one action (over the ticked rows)`,
+            });
             await form.getByRole('button', { name: 'Choose fields' }).click();
             await page.getByLabel('Button label').fill(label);
             await page

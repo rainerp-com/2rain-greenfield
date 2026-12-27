@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "TICK-ACT-1",
+  "entries": [
+    {
+      "name": "ta1-same-yes-does-it-again",
+      "claim": "One form does its work once, however often it is sent: the keys of what it writes come from it (silent harm: an invoice issued twice, or a refusal where it was done).",
+      "file": "packages/postgres-provider/src/tick-run.ts",
+      "original": "    openedRecordKey(key, `row ${recordId}`);\n",
+      "replacement": "    openedRecordKey(key.length ? randomUUID() : key, `row ${recordId}`);\n",
+      "test": {
+        "files": ["test/postgres/ticked-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ticked-rows.test.ts",
+          "name": "an answer that got lost: not known yet; to look does nothing, the same yes does it once; a right that went away since still tells what was done",
+          "expected": "200 !== 409|409 !== 200|did not match"
+        }
+      ]
+    },
+    {
+      "name": "ta1-prepared-without-its-lines",
+      "claim": "Who may not read the lines of an invoice is told that the prepared drafts are not theirs to see, not that there are none (rights; silent harm: nothing is issued because nothing seems to wait).",
+      "file": "packages/canonical-model/src/prepared-source.ts",
+      "original": "        ...linesOf(documentEntityId).flatMap(read),\n",
+      "replacement": "        ...linesOf(documentEntityId).slice(9).flatMap(read),\n",
+      "test": {
+        "files": ["test/postgres/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "without one list, each in turn, no other draft or run",
+          "expected": "rows are gone without a word"
+        }
+      ]
+    },
+    {
+      "name": "ta1-needs-from-a-part",
+      "claim": "What must be ordered is told only to who may read every list it is added up from (rights and stock; silent harm: an item is missing from the list, or too much is ordered).",
+      "file": "packages/canonical-model/src/buying-needs-source.ts",
+      "original": "            ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST),\n",
+      "replacement": "            ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST).slice(99),\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-safety.test.ts",
+          "name": "without one list, each in turn, no other figure",
+          "expected": "to_order without"
+        }
+      ]
+    },
+    {
+      "name": "ta1-box-without-the-right",
+      "claim": "A row has a box only for who may make the draft that row needs (rights: with both kinds in one act, the right to one does not stand for the other).",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "                  isMade(needs, recordId) ? workRight : orderRight,\n",
+      "replacement": "                  isMade(needs, recordId) ? workRight || orderRight : orderRight,\n",
+      "test": {
+        "files": ["test/postgres/made-plan-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "who may only read sees no tick for what they may not make",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "ta1-open-in-sign-in",
+      "claim": "A button over ticked rows cannot be added where people sign in until its own review.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows'],\n",
+      "replacement": "    addPopupActionRevision: ['kind=engineAction'],\n",
+      "test": {
+        "files": ["test/unit/ticked-button-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ticked-button-customize.test.ts",
+          "name": "it is closed where people sign in, by its place and by its runner",
+          "expected": "tickedRows|true"
+        }
+      ]
+    }
+  ]
+}

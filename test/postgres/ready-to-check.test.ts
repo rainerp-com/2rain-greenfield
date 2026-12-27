@@ -416,6 +416,7 @@ test(
                     (view) => work(view as never),
                   ),
                 company: COMPANY,
+                roleKeys: ['local-demo-manager'],
               });
               assert.deepEqual([...asked].sort(), [
                 'northstar.prepared:source.daily_runs',

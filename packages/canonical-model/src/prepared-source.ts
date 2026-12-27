@@ -10,7 +10,8 @@ import {
   type EngineRests,
 } from './engine-sources.js';
 import { preparedPresses } from './rate-plans-of.js';
-import { rows } from './record-fact.js';
+import { rows, target } from './record-fact.js';
+import { customersOf } from './ready-source.js';
 import { recordReadQuery } from './record-read-query.js';
 import { companyListOf } from './step-deadline.js';
 
@@ -102,8 +103,23 @@ registerEngineSourceProvider({
         { readonly queryId: string } | undefined;
       return query ? [query.queryId] : [];
     };
+    const items = rows(revision, 'openItems');
+    /** The type of the lines of an invoice, by their link to it. */
+    const linesOf = (documentEntityId: string) => {
+      const links = items.flatMap((item) => {
+        const lines = item.lines as { readonly relationId?: string } | null;
+        return item.entityId === documentEntityId && lines?.relationId
+          ? [lines.relationId]
+          : [];
+      });
+      return rows(revision, 'relations').flatMap((relation) =>
+        links.includes(String(relation.relationId))
+          ? [target(relation.sourceEntity)]
+          : [],
+      );
+    };
     // Every invoice counts: who is kept to their own is told nothing. The reader
-    // asks the prices and the lines themselves, as the draft was made with them.
+    // asks the prices themselves, as the draft was made with them.
     const rests = ({
       listId,
       billedEntityId,
@@ -111,7 +127,11 @@ registerEngineSourceProvider({
     }: (typeof presses)[number]): EngineRests => ({
       queryIds: [listId],
       wholeQueryIds: [listId],
-      readQueryIds: [...read(billedEntityId), ...read(documentEntityId)],
+      readQueryIds: [
+        ...read(billedEntityId),
+        ...read(documentEntityId),
+        ...linesOf(documentEntityId).flatMap(read),
+      ],
       fieldIds: [],
     });
     const parts = presses.map((press) => ({
@@ -123,14 +143,14 @@ registerEngineSourceProvider({
     const billed = presses.map((one) => one.billedEntityId);
     const dates = [
       ...new Set(
-        rows(revision, 'openItems').flatMap((item) =>
+        items.flatMap((item) =>
           documents.includes(String(item.entityId)) && item.documentDateFieldId
             ? [String(item.documentDateFieldId)]
             : [],
         ),
       ),
     ];
-    const credits = rows(revision, 'openItems').flatMap((item) =>
+    const credits = items.flatMap((item) =>
       item.credits ? [String(item.entityId)] : [],
     );
     const common = {
@@ -158,7 +178,21 @@ registerEngineSourceProvider({
         row: 'One draft invoice that was prepared because it was due, and that nobody has issued yet.',
         columns: [
           record(PREPARED.document, 'Opens', documents, PREPARED.customer),
-          text(PREPARED.customer, 'Customer', true),
+          {
+            ...text(PREPARED.customer, 'Customer', true),
+            rests: {
+              queryIds: [],
+              fieldIds: [],
+              names: customersOf(
+                revision,
+                items.flatMap((item) =>
+                  documents.includes(String(item.entityId))
+                    ? [String(item.counterpartyRelationId)]
+                    : [],
+                ),
+              ),
+            },
+          },
           record(PREPARED.record, 'For (record)', billed, PREPARED.recordName),
           text(PREPARED.recordName, 'For', true),
           text(PREPARED.period, 'Period'),

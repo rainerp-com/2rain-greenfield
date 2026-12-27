@@ -51,6 +51,7 @@ export async function oneListAway({
   gateway,
   run,
   company,
+  roleKeys = null,
 }: {
   readonly admin: Pick<Pool, 'query'>;
   readonly gateway: SemanticQueryGateway;
@@ -59,6 +60,9 @@ export async function oneListAway({
     work: (view: RequestRuntimeView) => Promise<T>,
   ) => Promise<T>;
   readonly company: string;
+  /** The roles of that person, where a right taken from everybody would change
+   * what happens and not only what is told (a run in somebody's name). */
+  readonly roleKeys?: readonly string[] | null;
 }): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
   const { asked, queries } = await run(async (view) => {
     const { queries: all } = payloadOf<{ queries: PinnedQuery[] }>(
@@ -161,8 +165,12 @@ export async function oneListAway({
   /** The right to one list goes, and comes back. */
   const without = async <T>(permissionId: string, work: () => Promise<T>) => {
     const { rows } = await admin.query<Record<string, unknown>>(
-      'DELETE FROM platform.current_policy_permission_grants WHERE permission_id = $1 AND revoked_at IS NULL RETURNING *',
-      [permissionId],
+      `DELETE FROM platform.current_policy_permission_grants
+        WHERE permission_id = $1 AND revoked_at IS NULL
+          AND ($2::text[] IS NULL OR role_id IN (
+            SELECT role_id FROM platform.current_policy_roles WHERE role_key = ANY($2)))
+        RETURNING *`,
+      [permissionId, roleKeys],
     );
     try {
       return await work();
