@@ -626,7 +626,9 @@ export function parseSharedListArguments(
       if (literal.has(filter.fieldId))
         throw malformed('a viewer-bound field takes no supplied value');
   }
-  if (viewCounts && (exporting || cursor !== null))
+  // An engine works its rows out once for a page and its tabs, on every page; a
+  // list of records counts its tabs apart from a later page.
+  if (viewCounts && (exporting || (cursor !== null && source === undefined)))
     throw malformed('view counts are requested without export or a cursor');
   if (sumField !== undefined) {
     assertCanonicalId(sumField, 'list sum field');

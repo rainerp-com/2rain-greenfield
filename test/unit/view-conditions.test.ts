@@ -34,7 +34,10 @@ import {
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
-import { parseSharedListArguments } from '../../packages/runtime/src/list-behavior/index.js';
+import {
+  parseSharedListArguments,
+  SHARED_LIST_QUERY_VERSION,
+} from '../../packages/runtime/src/list-behavior/index.js';
 import { patch } from '../helpers/line-host-fixture.js';
 import {
   all,
@@ -341,6 +344,44 @@ test('the page, the count and the CSV ask the same; an older reader refuses', ()
   assert.deepEqual(
     calendarTabs(list.views as never).map(({ label }) => label),
     ['All'],
+  );
+});
+
+test('the counts of the tabs come with a later page of a source, and of no other list', () => {
+  const queryId = 'northstar.app:query.custom_repair_bill_list';
+  const ask = (more: Json) =>
+    parseSharedListArguments(
+      {
+        includeArchived: false,
+        list: {
+          cursor: null,
+          matchMode: 'substring',
+          pageSize: 25,
+          relationLabels: [],
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          search: '',
+          sort: [],
+          viewCounts: [{ viewId: 'acme.moneyout:list_view.late', filters: [] }],
+          ...more,
+        },
+      } as never,
+      {
+        declaredParameterIds: [],
+        exportMaximumResultCount: 1000,
+        maximumResultCount: 100,
+        queryId,
+      },
+    );
+  const source = 'acme.moneyout:source.open';
+  const refused = /view counts are requested without export or a cursor/u;
+  assert.equal(ask({})!.viewCounts!.length, 1);
+  assert.throws(() => ask({ cursor: 'x' }), refused);
+  assert.throws(() => ask({ outputMode: 'export' }), refused);
+  assert.throws(() => ask({ outputMode: 'export', source }), refused);
+  // Past that rule: what is refused now is the cursor made up here.
+  assert.throws(
+    () => ask({ cursor: 'x', source }),
+    (error: Error) => !refused.test(error.message),
   );
 });
 

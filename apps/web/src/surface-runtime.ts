@@ -5388,10 +5388,13 @@ async function declaredListData(
       ...(candidate.conditions ? { conditions: candidate.conditions } : {}),
     }));
   // SMART-LIST-1: an engine works its rows out once for the page and its tabs.
-  const withTabs = () =>
-    list.source
+  // Where no saved view is left for this person, there is no tab to count.
+  const withTabs = () => {
+    const tabs = list.source
       ? savedGroups(list.views.filter((candidate) => candidate.layout))
-      : undefined;
+      : [];
+    return tabs.length ? tabs : undefined;
+  };
   const readPage = (listState: DeclaredListState, withheld: WithheldFigures) =>
     queryGateway.invoke(view, {
       arguments: argumentsFor(
