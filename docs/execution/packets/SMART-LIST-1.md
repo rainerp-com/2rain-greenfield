@@ -50,7 +50,8 @@ loader adds what is declared today (`engines-in-use.ts`). Proof: `engine-written
 | Journals that repeat: waiting, closed, too early | source `northstar.repeats` | — ; “Ready now”, its press and the set-up stay (TICK-ACT-1) |
 
 What a company notices: none of these lists is there by itself. Each is offered in Customize and stands after one press; until then a
-company that used the old page has neither.
+company that used the old page has neither. The assistant's Today figure asks the source and the compared values as the page does; it lists
+such rows not, and says so. Card, first page, list and file say when not everything is shown to the person.
 
 ## Slices
 1. Conditions, 2. figures beside records, 3. a list on a source, 4. the five pages above: DONE. Open, each by name:

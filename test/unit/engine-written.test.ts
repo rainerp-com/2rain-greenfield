@@ -17,11 +17,15 @@ import {
   normalizeApplicationPackage,
   type EngineSourceProvider,
 } from '../../packages/canonical-model/src/index.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   applyCustomizationPatches,
   customPermissionBindings,
 } from '../../packages/customization/src/apply.js';
 import {
+  compileCustomizationCandidate,
   customizationTargets,
   parseCustomizationPatch,
   recordedChange,
@@ -275,6 +279,29 @@ test('a recorded change that lost what it took over is refused, never filled in 
     true,
   );
   assert.equal(result.status, 'refused');
+});
+
+test('a change is not compiled for keeping without what it took over', () => {
+  const compile = (change: CustomizationPatch) =>
+    compileCustomizationCandidate({
+      acknowledgement: readUnboundPermissionAcknowledgementFor(
+        'apps/web/release/app.authored.json',
+        'northstar.app:package.application',
+      ),
+      base: plain,
+      chain: [change],
+      parent: parseCompiledApplication(
+        readCompiledRelease('apps/web/release/app.compiled'),
+      ).application,
+    });
+  const lost = compile(withoutWritten(chain[0]!));
+  assert.equal(lost.status, 'refused');
+  assert.match(
+    (lost as { message: string }).message,
+    /could not be written down with it\. Nothing was saved/u,
+  );
+  // With it the compiler is asked, which wants its own process for this.
+  assert.notEqual(compile(chain[0]!).status, 'refused');
 });
 
 test('a label, an entry more and an entry gone change no stored design and no release', () => {
