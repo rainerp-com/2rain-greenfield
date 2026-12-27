@@ -55,7 +55,10 @@ import {
   renderBudgetPaste,
   renderGiveNumbers,
   renderLineMove,
+  renderPartyPress,
   renderRecordMerge,
+  showsContacts,
+  withPartyPress,
   returnShown,
   withLandingNotice,
   withMergedNotice,
@@ -74,6 +77,7 @@ import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { LINE_MOVE_PARAMETER } from './line-cost-move.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
+import { PARTY_PRESS_PARAMETER } from './role-party-press.js';
 import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
 import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
 import type {
@@ -1596,6 +1600,36 @@ async function handleRequest(
       );
       return;
     }
+    // ROLE-SHARED-1: a contact added or corrected by a tick; a POST is the yes.
+    if (
+      gateways?.rolePartyPress &&
+      url.searchParams.has(PARTY_PRESS_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (submission && !sameOriginRequest(request)) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          }),
+        );
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderPartyPress(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     // PARTS-BY-SECTION-1: choose, read what moves and say yes (the POST).
     if (
       gateways?.lineCostMoves &&
@@ -2324,7 +2358,8 @@ async function handleRequest(
       merges && pageView && request.method === 'GET' && !submission
         ? returnShown(pageView, url)
         : null;
-    const result =
+    const party = gateways?.rolePartyPress;
+    const noticed =
       merges &&
       request.method === 'GET' &&
       url.searchParams.get('archived') === 'yes' &&
@@ -2337,6 +2372,17 @@ async function handleRequest(
               withLandingNotice(view, rendered, landing, merges!),
             )
           : rendered;
+    // ROLE-SHARED-1: only a contacts' page can have it, so no other page asks.
+    const result =
+      party &&
+      pageView &&
+      request.method === 'GET' &&
+      !submission &&
+      showsContacts(pageView, url)
+        ? await entry.run({ headers: request.headers }, (view) =>
+            withPartyPress(view, noticed, url, party),
+          )
+        : noticed;
     const page = withLocalDemoIdentity(
       gateways?.timeClock && request.method === 'GET'
         ? await withTimeClockIndicator(

@@ -10,6 +10,7 @@ import {
   sharedReadsWithoutNames,
 } from './shared-name-words.js';
 import { ROLE_CHOICE_ORDER, roleChoiceOpens } from './role-choice-words.js';
+import { idleRoleRights } from './idle-role-rights.js';
 import { clockPermissionWords } from './time-clock.js';
 
 /**
@@ -186,6 +187,8 @@ export interface StaffRoleTerms {
     readonly tick: RoleChoice;
     readonly sentence: string;
   }[];
+  /** ROLE-SHARED-1: rights that do nothing for a role held in one company. */
+  readonly idle?: readonly StaffRolePermissionChoice[];
   /** Present when the name selects an existing role: what changes. */
   readonly revises?: {
     /** The existing role's current name: this changes that role. */
@@ -443,6 +446,11 @@ export function composeStaffRole(
   const without = sharedNames
     ? null
     : sharedReadsWithoutNames(definition, applicationPermissions);
+  const idle = idleRoleRights(definition, {
+    permissionIds: applicationPermissions,
+    sharedNames,
+    choices,
+  });
   let revises: StaffRoleTerms['revises'];
   if (prior && Array.isArray(prior.applicationPermissions)) {
     const before = prior.applicationPermissions as readonly string[];
@@ -501,10 +509,16 @@ export function composeStaffRole(
         ticks: ROLE_CHOICE_ORDER.filter((tick) => choices.includes(tick)).map(
           (tick) => ({
             tick,
-            sentence: roleChoiceOpens(definition, tick, applicationPermissions),
+            sentence: roleChoiceOpens(
+              definition,
+              tick,
+              applicationPermissions,
+              choices,
+            ),
           }),
         ),
       }),
+      ...(idle.length > 0 && { idle: Object.freeze(idle.map(choice)) }),
       ...(revises && { revises }),
     }),
   });

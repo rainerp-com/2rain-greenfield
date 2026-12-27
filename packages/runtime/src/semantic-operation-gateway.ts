@@ -33,6 +33,10 @@ import {
 import { recordWithoutFields } from './item-costs.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
+  pressTickOf,
+  type PressTick,
+} from '../../canonical-model/src/role-choices.js';
+import {
   CompiledMoveConditions,
   type CompiledMoveCondition,
 } from '../../canonical-model/src/move-condition.js';
@@ -185,6 +189,7 @@ import {
   type InvocationDecisionRead,
   withInvocationDecisionRead,
   trustedContextForRequestRuntimeView,
+  type CurrentPolicyDecision,
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
 } from './request-runtime-view.js';
@@ -651,6 +656,11 @@ export interface SemanticOperationExecutionRequest {
   readonly dateTimeWorkingCompany?: string;
   /** Record address supplied by a serving entry; the locked owner is still authorized. */
   readonly recordCompanyId?: string;
+  /** ROLE-SHARED-1: this press on a shared record is allowed by a tick alone,
+   * for this company. The writer asks once the press is decided, has the
+   * database ask it again and keeps the company with the press. */
+  readonly rolePress?: () =>
+    Readonly<{ tick: PressTick; companyId: string }> | undefined;
   /**
    * LINKED-STEP S1 (A2): the verified reviewed token of a move that declares
    * a step. The serving interpreter verifies it again itself and reads the
@@ -4087,23 +4097,22 @@ export class SemanticOperationGateway {
   ): Promise<'eligible' | 'ineligible'> {
     assertRequestRuntimeView(view);
     const catalog = readPinnedOperationCatalog(view);
-    const allows = async (permissionId: string, operationId: string) =>
-      (
-        await authorizeCurrentPolicy(
-          this.currentPolicy,
-          view,
-          permissionId,
-          Object.freeze({
-            input: Object.freeze(
-              legalEntityId === null ? {} : { legalEntityId },
-            ),
-            kind: 'semanticOperationEligibilityPolicyInput',
-            operationId,
-            requestId: view.requestId,
-            schemaVersion: OPERATION_POLICY_INPUT_VERSION,
-          }),
-        )
-      ).decision === 'ALLOW';
+    const allows = async (permissionId: string, operationId: string) => {
+      const decision = await authorizeCurrentPolicy(
+        this.currentPolicy,
+        view,
+        permissionId,
+        Object.freeze({
+          input: Object.freeze(legalEntityId === null ? {} : { legalEntityId }),
+          kind: 'semanticOperationEligibilityPolicyInput',
+          operationId,
+          requestId: view.requestId,
+          schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+        }),
+      );
+      // ROLE-SHARED-1: a press a tick opens in this very company.
+      return decision.decision === 'ALLOW' || decision.rolePress !== undefined;
+    };
     for (const operationId of operationIds) {
       const definition = catalog.find(
         (candidate) => candidate.operationId === operationId,
@@ -7215,9 +7224,21 @@ export class SemanticOperationGateway {
           }),
         );
       }
+      // ROLE-SHARED-1: a tick's press names its company, and only the press
+      // itself, and the company's own page behind it, may go by the tick.
+      const tick = pressTickOf(definition.operationId);
+      let rolePress: CurrentPolicyDecision['rolePress'];
+      const byTick = (decision: CurrentPolicyDecision, own: boolean) =>
+        tick !== null &&
+        invocation.channel === 'UI' &&
+        (own
+          ? isRegisteredCapabilityOperation(definition) &&
+            decision.sharedRecord === true
+          : decision.rolePress?.tick === tick);
       const authorizeRequired = async (
         permissionId: string,
         decisionInput: ImmutableJsonValue,
+        door?: 'press' | 'ownPage',
       ) => {
         // Before the door only: `door()` ends the read, and a decision after
         // it (inside a record write) is read live as before.
@@ -7228,10 +7249,15 @@ export class SemanticOperationGateway {
           decisionInput,
           decisionRead,
         );
-        policyDecision = decision.decision;
+        const ticked =
+          decision.decision === 'DENY' &&
+          door !== undefined &&
+          byTick(decision, door === 'ownPage');
+        if (ticked && door === 'press') rolePress = decision.rolePress;
+        policyDecision = ticked ? 'ALLOW' : decision.decision;
         policyVersion = decision.policyVersion;
         if (
-          decision.decision === 'DENY' ||
+          (decision.decision === 'DENY' && !ticked) ||
           (targetAccess &&
             (decision.policyVersion !== boundaryDecision.policyVersion ||
               decision.policyVersion !== view.entryPolicyVersion))
@@ -7250,9 +7276,14 @@ export class SemanticOperationGateway {
             input,
             kind: 'registeredSemanticOperationPolicyInput',
             operationId: request.operationId,
+            // ROLE-SHARED-1: named by the page, for a record that names none.
+            ...(tick === 'addParties' && invocation.recordCompanyId
+              ? { pressCompanyId: invocation.recordCompanyId }
+              : {}),
             requestId: view.requestId,
             schemaVersion: OPERATION_POLICY_INPUT_VERSION,
           }),
+          'press',
         );
       const dateTimeWorkingCompany = await authorizedDateTimeWorkingCompany(
         view.projections.operation.payload,
@@ -7295,6 +7326,7 @@ export class SemanticOperationGateway {
         },
         ...(dateTimeWorkingCompany ? { dateTimeWorkingCompany } : {}),
         ...(recordCompanyId ? { recordCompanyId } : {}),
+        ...(tick === 'addParties' ? { rolePress: () => rolePress } : {}),
         channel: invocation.channel,
         ...(invocation.opening?.moves.includes(definition.operationId)
           ? { namedFirstMove: true as const }
@@ -7503,6 +7535,7 @@ export class SemanticOperationGateway {
             requestId: view.requestId,
             schemaVersion: 'northstar.semantic-query-policy-input/v1',
           }),
+          'ownPage',
         );
         for (const legalEntityId of capabilityAuthorization.legalEntityReadScopeIds) {
           await authorizeRequired(

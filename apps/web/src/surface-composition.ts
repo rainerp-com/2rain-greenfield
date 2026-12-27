@@ -3,6 +3,10 @@ import {
   NOT_SHOWN_FOR_ROLE,
   NOT_VISIBLE_TO_YOU,
 } from '../../../packages/canonical-model/src/role-reads.js';
+import {
+  isCompanyEntity,
+  pressTickOf,
+} from '../../../packages/canonical-model/src/role-choices.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
@@ -1447,6 +1451,24 @@ const returnCreditOperations = (
     ),
   );
 
+/**
+ * ROLE-SHARED-1: the company a Task of the company's own page is pressed for is
+ * that company, named by its address. Only for a press a tick opens; every other
+ * Task there names none, and is refused to a role of one company as before.
+ */
+function pressCompany(
+  record: SemanticRecordDto,
+  scope: string | null,
+  operationIds: readonly string[],
+): string | null {
+  return scope === null &&
+    isCompanyEntity(record.entityId) &&
+    operationIds.length > 0 &&
+    operationIds.every((id) => pressTickOf(id) === 'prepareMonth')
+    ? record.recordId
+    : scope;
+}
+
 export async function loadSurfaceComposition(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -1509,7 +1531,11 @@ export async function loadSurfaceComposition(
             (await gateways.operationGateway.previewTaskEligibility(
               view,
               action.steps.map((step) => step.operation.targetId),
-              scope,
+              pressCompany(
+                record,
+                scope,
+                action.steps.map((step) => step.operation.targetId),
+              ),
             )) === 'eligible' &&
             !(await putBackStepBlock(
               view,
@@ -1643,7 +1669,7 @@ export async function loadSurfaceComposition(
           (await gateways.operationGateway.previewTaskEligibility(
             view,
             [reviewed.operation.targetId],
-            scope,
+            pressCompany(record, scope, [reviewed.operation.targetId]),
           )) === 'eligible'
         )
           doors.push({

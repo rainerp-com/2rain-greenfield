@@ -1,4 +1,5 @@
 import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -322,6 +323,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
+ * and ROLE-SHARED-1, rights (migration 0353), each beside `roleChoices`:
+ *   rolePartiesAdd   the tick by which a role adds customers and suppliers
+ *   roleMonthPrepare the tick by which it books due costs and prepares the bank
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
@@ -339,11 +343,26 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockTransfers',
   'approvalAmount',
   'roleChoices',
+  'rolePartiesAdd',
+  'roleMonthPrepare',
   'lotExpiry',
   'pickList',
   'directDelivery',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
+
+/** ROLE-SHARED-1: the two ticks that wait for a name of their own. */
+export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
+  Object.freeze({
+    addParties: 'rolePartiesAdd',
+    prepareMonth: 'roleMonthPrepare',
+  });
+const tickParts = (change: unknown): readonly StaffPart[] => {
+  const choices = (change as { role?: { choices?: unknown } }).role?.choices;
+  return Array.isArray(choices)
+    ? choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? [])
+    : [];
+};
 
 const partsHeld = (change: unknown): readonly StaffPart[] => {
   const makes = carries(change, 'gathers') || carries(change, 'ownLine');
@@ -379,6 +398,7 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
+    ...tickParts(change),
   ];
 };
 

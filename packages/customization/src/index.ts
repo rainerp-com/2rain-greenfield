@@ -47,6 +47,7 @@ export {
   ownFieldsNotShown,
   roleChoiceOpens,
   roleChoicesOpen,
+  IDLE_RIGHTS_SENTENCE,
 } from './role-choice-words.js';
 export {
   composeMoveApproval,

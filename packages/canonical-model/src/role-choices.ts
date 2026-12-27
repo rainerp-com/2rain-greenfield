@@ -21,10 +21,12 @@ type Json = unknown;
 
 export const ROLE_CHOICES = [
   'addFiles',
+  'addParties',
   'customers',
   'items',
   'locations',
   'openFiles',
+  'prepareMonth',
   'reportFigures',
   'takeStock',
 ] as const;
@@ -38,6 +40,73 @@ const MARK = 'northstar.roles:permission.';
 export const STOCK_COST_UNSEEN_PERMISSION_ID = `${MARK}stock_cost_unseen`;
 export const STOCK_COST_UNSEEN_RESOURCE_ID =
   'northstar.roles:scope.stock-cost' as const;
+
+/**
+ * ROLE-SHARED-1: a role is held in one company, and the policy asks which
+ * company a press is for. A press on a record every company shares, or on the
+ * company itself, names none, so it is denied to such a role. These are the
+ * only presses a tick opens, each by its operation; migration 0353 holds the
+ * same list and asks again in the transaction that writes. Whatever is not
+ * here stays denied.
+ */
+const PRESS_TICKS = {
+  addParties: {
+    mark: 'adds_parties',
+    presses: [
+      'party_create',
+      'party_update',
+      'party_role_create',
+      'party_address_create',
+      'party_address_update',
+    ],
+  },
+  prepareMonth: {
+    mark: 'prepares_month',
+    presses: [
+      'bookkeeping_recognition_run',
+      'bookkeeping_bank_statement',
+      'bookkeeping_bank_match',
+    ],
+  },
+} as const satisfies Partial<
+  Record<
+    RoleChoice,
+    { readonly mark: string; readonly presses: readonly string[] }
+  >
+>;
+export type PressTick = keyof typeof PRESS_TICKS;
+export const PRESS_TICK_NAMES = Object.freeze(
+  Object.keys(PRESS_TICKS),
+) as readonly PressTick[];
+
+/** The right a press tick brings: held in one company, on nothing else. */
+export const pressTickGrant = (tick: PressTick) =>
+  [
+    `${MARK}${PRESS_TICKS[tick].mark}`,
+    `northstar.roles:scope.${PRESS_TICKS[tick].mark}`,
+  ] as const;
+
+/** The tick that opens this very operation; null: none does. */
+export function pressTickOf(operationId: string): PressTick | null {
+  const local = operationId.split(':operation.')[1] ?? '';
+  return (
+    PRESS_TICK_NAMES.find((tick) =>
+      (PRESS_TICKS[tick].presses as readonly string[]).includes(local),
+    ) ?? null
+  );
+}
+
+/** What the company's own page shows to who prepares its month. */
+const OWN_COMPANY_FIELDS = [
+  'legal_entity_code',
+  'legal_entity_name',
+  'legal_entity_status',
+] as const;
+export const isCompanyEntity = (entityId: string): boolean =>
+  entityId.split(':entity.')[1] === 'legal_entity';
+
+/** An older runtime would drop these ticks from a role it reviews. */
+export const PRESS_TICKS_OPERATION_READER = 261;
 
 const COST_SOURCES: ReadonlySet<string> = new Set(
   Object.values(costInputs.sources).map((source) => source.family),
@@ -150,6 +219,13 @@ export function choiceOfRecordMark(permissionId: string): RoleChoice | null {
 
 /** The only fields such a record shows. Empty: no tick opens the type. */
 export function sharedRecordFieldIds(entityId: string): ReadonlySet<string> {
+  // ROLE-SHARED-1: the company's own record, only ever the one asked for.
+  if (isCompanyEntity(entityId))
+    return new Set(
+      OWN_COMPANY_FIELDS.map(
+        (field) => `${entityId.split(':entity.')[0]!}:field.${field}`,
+      ),
+    );
   return new Set(listed(entityId)?.fieldIds ?? []);
 }
 
@@ -195,6 +271,15 @@ const live = (row: Record<string, Json>) => row.lifecycle !== 'retired';
 export function declaresRoleChoices(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
     (role) => role.choices !== undefined,
+  );
+}
+
+/** True when any staff role of the package has one of the press ticks. */
+export function declaresPressTicks(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) =>
+      Array.isArray(choices) &&
+      PRESS_TICK_NAMES.some((tick) => choices.includes(tick)),
   );
 }
 
@@ -272,6 +357,10 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_PERMISSION_ID,
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
+  // A role that may not see contacts whole adds none.
+  for (const tick of PRESS_TICK_NAMES)
+    if (has(tick) && (tick !== 'addParties' || has('customers')))
+      grants.push(pressTickGrant(tick));
   if (has('openFiles'))
     for (const action of ['view', 'download'])
       grants.push([`northstar.documents:permission.${action}`, DOCUMENTS]);

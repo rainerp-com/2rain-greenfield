@@ -382,6 +382,12 @@ import {
   type LandingPart,
   type RecordMergePageGateway,
 } from './record-merge.js';
+import {
+  partyPressHref,
+  partyPressPage,
+  readPartyPressAsk,
+  type RolePartyPressPageGateway,
+} from './role-party-press.js';
 import { readLineMoveAsk, type LineMovePageGateway } from './line-cost-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import {
@@ -1689,6 +1695,8 @@ export interface SurfaceRuntimeGateways {
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
+  /** ROLE-SHARED-1: a contact added or corrected by a role's tick. */
+  readonly rolePartyPress?: RolePartyPressPageGateway;
   /** PARTS-BY-SECTION-1: a saved line to another record its parts are for. */
   readonly lineCostMoves?: LineMovePageGateway;
   /** NUMBER-OWN-1: numbers for records from before their type had them. */
@@ -4660,6 +4668,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   choices: shown.choices,
                   ...(shown.unread?.length && { unread: shown.unread }),
                   ticksOpen: shown.ticksOpen === true,
+                  ...(shown.ticksOffered && {
+                    ticksOffered: shown.ticksOffered,
+                  }),
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
@@ -4682,6 +4693,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 role: {
                   choices: shown.choices,
                   ticksOpen: shown.ticksOpen === true,
+                  ...(shown.ticksOffered && {
+                    ticksOffered: shown.ticksOffered,
+                  }),
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
@@ -21433,6 +21447,108 @@ export function returnShown(
     company: query?.legalEntityScope
       ? url.searchParams.get(query.legalEntityScope.operand.parameterId)
       : null,
+  };
+}
+
+/** ROLE-SHARED-1: `?roleContact=new` or a contact's id, and its yes. */
+export async function renderPartyPress(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'rolePartyPress' | 'queryGateway' | 'taxSettings'
+  >,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  await loadShellMenu(view, gateways);
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readPartyPressAsk(url);
+  const entityId = contactEntity(selection.surfaces, view);
+  if (!ask || !gateways.rolePartyPress || !entityId)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const link = mergeRecordLink(view, selection.surfaces, null);
+  const { title, html, statusCode, doneRecordId } = await partyPressPage({
+    view: view as never,
+    gateway: gateways.rolePartyPress,
+    recordId: ask.recordId,
+    form: submission,
+    newKey: randomUUID(),
+    link: (recordId) => link(entityId, recordId),
+  });
+  if (doneRecordId)
+    return {
+      statusCode: 303,
+      location: link(entityId, doneRecordId) ?? '/',
+      html: '',
+    };
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode,
+  });
+}
+
+/** The type of the contacts every company shares, where the release has one. */
+const contactEntity = (
+  surfaces: readonly CompiledSurfaceDefinition[],
+  view: RuntimeViewContract.RequestRuntimeView,
+): string | null =>
+  surfaces
+    .filter((one) => one.lifecycle === 'active')
+    .map((one) => surfaceSourceEntityId(view, one))
+    .find((id) => id?.split(':entity.')[1] === 'party') ?? null;
+
+/** Whether this address opens the contacts' list or one of them. */
+export function showsContacts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+): boolean {
+  const selection = selectSurface(view, url.href);
+  return (
+    !('statusCode' in selection) &&
+    surfaceSourceEntityId(view, selection.selected)?.split(':entity.')[1] ===
+      'party'
+  );
+}
+
+/** ROLE-SHARED-1: the way to that page, on the contacts' list and record, for
+ * who holds the tick. Nobody else's page changes. */
+export async function withPartyPress(
+  view: RuntimeViewContract.RequestRuntimeView,
+  page: SurfaceRuntimeResponse,
+  url: URL,
+  gateway: RolePartyPressPageGateway,
+): Promise<SurfaceRuntimeResponse> {
+  const at = page.html.search(/<main\b[^>]*>/u);
+  if (page.statusCode !== 200 || at < 0) return page;
+  const selection = selectSurface(view, url.href);
+  if ('statusCode' in selection) return page;
+  const { selected } = selection;
+  const recordId = url.searchParams.get('record');
+  if (
+    !showsContacts(view, url) ||
+    (selected.surfaceRole === 'record'
+      ? !recordId || url.searchParams.has('archived')
+      : selected.surfaceRole !== 'list')
+  )
+    return page;
+  const companies = await gateway.companies(view as never).catch(() => []);
+  if (!companies.length) return page;
+  const start = page.html.indexOf('>', at) + 1;
+  const correcting = selected.surfaceRole === 'record';
+  return {
+    ...page,
+    html: `${page.html.slice(0, start)}<p class="panel" data-party-press-link><a class="${correcting ? 'secondary-action' : 'primary-action'}" href="${escapeHtml(partyPressHref(correcting ? recordId : null))}">${correcting ? 'Correct name, contact or address' : 'Add customer or supplier'}</a></p>${page.html.slice(start)}`,
   };
 }
 

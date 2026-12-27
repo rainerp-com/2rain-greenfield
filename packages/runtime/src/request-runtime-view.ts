@@ -1,3 +1,4 @@
+import type { PressTick } from '../../canonical-model/src/role-choices.js';
 import type { HeldRole } from '../../canonical-model/src/role-reads.js';
 import { recordWriterHost } from './record-writer-host.js';
 import {
@@ -420,6 +421,13 @@ export interface CurrentPolicyDecision {
    */
   readonly sharedRecord?: true;
   /**
+   * ROLE-SHARED-1: carried by a DENY only. The press stays refused, but it is
+   * one a tick opens, it names this company, and a live role of the person
+   * holds that tick there. Only the operation gateway acts on it, for the
+   * press itself; the database asks the same in the transaction that writes.
+   */
+  readonly rolePress?: Readonly<{ tick: PressTick; companyId: string }>;
+  /**
    * COST-HIDDEN-1: carried by a DENY only, and only for a question about what
    * items cost (`ITEM_COST_POLICY_INPUT_KIND`), which names no company: the
    * companies in which the person holds this one read.
@@ -810,6 +818,10 @@ export async function authorizeCurrentPolicy(
   if (decision.sharedRecord !== undefined && decision.decision !== 'DENY')
     throw new RequestRuntimeViewIntegrityError(
       'only a refusal can say that a shared record may be seen',
+    );
+  if (decision.rolePress !== undefined && decision.decision !== 'DENY')
+    throw new RequestRuntimeViewIntegrityError(
+      'only a refusal can say that a tick opens a press',
     );
   if (decision.heldLegalEntityIds !== undefined && decision.decision !== 'DENY')
     throw new RequestRuntimeViewIntegrityError(
