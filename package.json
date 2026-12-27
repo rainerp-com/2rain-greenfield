@@ -30,7 +30,7 @@
     "format": "prettier --check .",
     "format:write": "prettier --write .",
     "guard:lower-baseline": "node --import tsx packages/dev-tooling/src/lower-first-party-baseline.ts",
-    "lint": "eslint .",
+    "lint": "eslint . && node --import tsx packages/dev-tooling/src/new-document-names.ts",
     "sealer": "ICU_TIMEZONE_FILES_DIR=${ICU_TIMEZONE_FILES_DIR:-zone-data/icu} node --import tsx apps/api/src/receipt-sealer.ts start",
     "sealer:init-root": "ICU_TIMEZONE_FILES_DIR=${ICU_TIMEZONE_FILES_DIR:-zone-data/icu} node --import tsx apps/api/src/receipt-sealer.ts init-root",
     "sealer:rotate": "ICU_TIMEZONE_FILES_DIR=${ICU_TIMEZONE_FILES_DIR:-zone-data/icu} node --import tsx apps/api/src/receipt-sealer.ts rotate",

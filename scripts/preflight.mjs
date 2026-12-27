@@ -305,6 +305,18 @@ export function steps(changed) {
           ),
         ]
       : []),
+    {
+      id: 'general-block',
+      title: 'shared code names no new document type or field',
+      command: [
+        node,
+        ...tsx,
+        'packages/dev-tooling/src/new-document-names.ts',
+        changed.base,
+      ],
+      remedy:
+        'read the definition instead of naming one document, so a form or record a customer makes works too (AGENTS.md section 2)',
+    },
     architecture(
       'hygiene',
       'repository hygiene: test inventories, shard lists, PostgreSQL shard coverage',

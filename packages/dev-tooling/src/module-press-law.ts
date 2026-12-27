@@ -1221,6 +1221,136 @@ function blankRatified(text: string, ids: readonly string[]): string {
   return result;
 }
 
+interface NameLawContext {
+  readonly engines: readonly EngineRow[];
+  readonly external: ReadonlySet<string>;
+  readonly owners: ReadonlyMap<string, string>;
+  readonly policy: NameLawPolicy;
+  readonly vocabulary: ReturnType<typeof buildVocabulary>;
+}
+
+/** Every name one file's code (comments aside) and path spell. */
+function observeNames(
+  source: string,
+  repoPath: string,
+  { engines, external, owners, policy, vocabulary }: NameLawContext,
+): Map<string, ObservedKey> {
+  const sourceFile = parseScriptSource(source, repoPath);
+  const text = blankRatified(
+    withoutComments(source, sourceFile),
+    policy.ratifiedEngineIds,
+  );
+  const owner = owners.get(repoPath);
+  const keys = new Map<string, ObservedKey>();
+  const observe = (
+    key: string,
+    index: number,
+    ruleId: ModulePressLawRuleId,
+    message: string,
+  ): void => {
+    const prior = keys.get(key);
+    if (prior) {
+      prior.count += 1;
+      return;
+    }
+    keys.set(key, {
+      count: 1,
+      line: index < 0 ? 1 : lineNumber(source, index),
+      message,
+      ruleId,
+    });
+  };
+  const scopeRoot = policy.scope.find((directory) =>
+    repoPath.startsWith(`${directory}/`),
+  );
+  const pathText = repoPath
+    .slice(scopeRoot === undefined ? 0 : scopeRoot.length + 1)
+    .replace(/\.[a-z]+$/u, '')
+    .replaceAll(/[/.]/gu, ' ')
+    .replaceAll('-', '_');
+  // A static string construction owns its literal tokens: its completed
+  // value (or each statically known run) is matched instead, so
+  // 'purchase' + '_order' is one purchase_order and nothing is counted twice.
+  const constructions = staticallyConstructedStrings(source, repoPath);
+  const hits = [
+    ...nameHits(text, vocabulary, true).filter(
+      (hit) =>
+        !constructions.some((construction) =>
+          construction.literalRanges.some(
+            (range) => hit.index >= range.start && hit.index < range.end,
+          ),
+        ),
+    ),
+    ...constructions.flatMap((construction) =>
+      nameHits(
+        blankRatified(construction.value, policy.ratifiedEngineIds),
+        vocabulary,
+        true,
+      ).map((hit) => ({
+        ...hit,
+        index: construction.index,
+      })),
+    ),
+    ...nameHits(pathText, vocabulary, false).map((hit) => ({
+      ...hit,
+      index: -1,
+    })),
+  ];
+  for (const hit of hits) {
+    if (external.has(`${repoPath}\u0000${hit.entry.name}`)) continue;
+    const observation = observationFor(hit.entry, owner, engines);
+    if (observation === undefined) continue;
+    observe(
+      `${observation.layer}:${hit.entry.engine ?? hit.entry.name}`,
+      hit.index,
+      observation.ruleId,
+      observation.message,
+    );
+  }
+  for (const imported of domainImports(sourceFile, repoPath)) {
+    observe(
+      `import:${imported.target}#${imported.binding}`,
+      imported.index,
+      'PRESS013_DOMAIN_IMPORT',
+      `generic code imports ${imported.binding} from ${imported.target}`,
+    );
+  }
+  return keys;
+}
+
+/**
+ * GENERAL-BLOCK-1: counts the document and field names one file spells, with
+ * the vocabulary of the release at `root`. Engines and imports are not counted.
+ */
+export function documentNameCounter(
+  root: string,
+): (repoPath: string, source: string) => ReadonlyMap<string, number> {
+  const policy = parsePolicy(readJson(root, NAME_LAW_POLICY_PATH));
+  const engines = parseEngines(readJson(root, ENGINES_MANIFEST_PATH));
+  const context: NameLawContext = {
+    engines,
+    external: new Set(
+      policy.externalNames.map((entry) => `${entry.file}\u0000${entry.name}`),
+    ),
+    owners: new Map(),
+    policy,
+    vocabulary: buildVocabulary(
+      policy.vocabularySources.map((source) => readJson(root, source)),
+      policy,
+      engines,
+    ),
+  };
+  return (repoPath, source) =>
+    new Map(
+      policy.scope.some((directory) => repoPath.startsWith(`${directory}/`))
+        ? [...observeNames(source, repoPath, context)].flatMap(
+            ([key, { count }]) =>
+              /^(?:name|field):/u.test(key) ? [[key, count] as const] : [],
+          )
+        : [],
+    );
+}
+
 function checkNameLaw(
   root: string,
   violations: ModulePressLawViolation[],
@@ -1322,90 +1452,11 @@ function checkNameLaw(
   const files = policy.scope
     .flatMap((directory) => nameLawFilesBelow(join(root, directory)))
     .sort();
+  const context = { engines, external, owners, policy, vocabulary };
   for (const file of files) {
     scanned.add(file);
     const repoPath = normalizePath(relative(root, file));
-    const source = readFileSync(file, 'utf8');
-    const sourceFile = parseScriptSource(source, repoPath);
-    const text = blankRatified(
-      withoutComments(source, sourceFile),
-      policy.ratifiedEngineIds,
-    );
-    const owner = owners.get(repoPath);
-    const keys = new Map<string, ObservedKey>();
-    const observe = (
-      key: string,
-      index: number,
-      ruleId: ModulePressLawRuleId,
-      message: string,
-    ): void => {
-      const prior = keys.get(key);
-      if (prior) {
-        prior.count += 1;
-        return;
-      }
-      keys.set(key, {
-        count: 1,
-        line: index < 0 ? 1 : lineNumber(source, index),
-        message,
-        ruleId,
-      });
-    };
-    const scopeRoot = policy.scope.find((directory) =>
-      repoPath.startsWith(`${directory}/`),
-    );
-    const pathText = repoPath
-      .slice(scopeRoot === undefined ? 0 : scopeRoot.length + 1)
-      .replace(/\.[a-z]+$/u, '')
-      .replaceAll(/[/.]/gu, ' ')
-      .replaceAll('-', '_');
-    // A static string construction owns its literal tokens: its completed
-    // value (or each statically known run) is matched instead, so
-    // 'purchase' + '_order' is one purchase_order and nothing is counted twice.
-    const constructions = staticallyConstructedStrings(source, repoPath);
-    const hits = [
-      ...nameHits(text, vocabulary, true).filter(
-        (hit) =>
-          !constructions.some((construction) =>
-            construction.literalRanges.some(
-              (range) => hit.index >= range.start && hit.index < range.end,
-            ),
-          ),
-      ),
-      ...constructions.flatMap((construction) =>
-        nameHits(
-          blankRatified(construction.value, policy.ratifiedEngineIds),
-          vocabulary,
-          true,
-        ).map((hit) => ({
-          ...hit,
-          index: construction.index,
-        })),
-      ),
-      ...nameHits(pathText, vocabulary, false).map((hit) => ({
-        ...hit,
-        index: -1,
-      })),
-    ];
-    for (const hit of hits) {
-      if (external.has(`${repoPath}\u0000${hit.entry.name}`)) continue;
-      const observation = observationFor(hit.entry, owner, engines);
-      if (observation === undefined) continue;
-      observe(
-        `${observation.layer}:${hit.entry.engine ?? hit.entry.name}`,
-        hit.index,
-        observation.ruleId,
-        observation.message,
-      );
-    }
-    for (const imported of domainImports(sourceFile, repoPath)) {
-      observe(
-        `import:${imported.target}#${imported.binding}`,
-        imported.index,
-        'PRESS013_DOMAIN_IMPORT',
-        `generic code imports ${imported.binding} from ${imported.target}`,
-      );
-    }
+    const keys = observeNames(readFileSync(file, 'utf8'), repoPath, context);
     if (keys.size > 0) observed.set(repoPath, keys);
   }
 

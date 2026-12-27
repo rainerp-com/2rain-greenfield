@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import {
+  documentNameCounter,
   checkModulePressLaw,
   formatModulePressLaw,
   isNameLawObservationRule,
@@ -15,6 +16,7 @@ import {
   type ModulePressLawViolation,
   type NameLawBaseline,
 } from '../../packages/dev-tooling/src/module-press-law.js';
+import { newDocumentNames } from '../../packages/dev-tooling/src/new-document-names.js';
 import {
   createArchitectureFixture,
   removeArchitectureFixture,
@@ -2642,4 +2644,58 @@ test('BUILD-MODE-1: a rise on a baselined import key is PRESS013 and still fails
 test('BUILD-MODE-1: a domain import (PRESS013) is never report-only', () => {
   assert.equal(isNameLawObservationRule('PRESS013_DOMAIN_IMPORT'), false);
   assert.equal(isNameLawObservationRule('PRESS011_FIRST_PARTY_NAME'), true);
+});
+
+test('GENERAL-BLOCK-1: shared code may not begin to name one document type or field, and build mode does not relax it', () => {
+  const count = documentNameCounter(process.cwd());
+  const path = 'apps/web/src/form-fill.ts';
+  const general = 'export const offered = (form) => form.fields.length > 0;\n';
+  const added = (after: string, before: string | null = general) =>
+    newDocumentNames(count, [{ path, before, after }]);
+
+  // The mistake this stops: a button for supplier bills only.
+  for (const oneOff of [
+    "export const offered = (form) => form.entityId.endsWith(':entity.vendor_bill');\n",
+    "const SHOWN = ['purchase_order', 'sales_order'];\n",
+    'export function fillVendorBill() {}\n',
+    "const id = 'vendor' + '_bill';\n",
+  ])
+    assert.notDeepEqual(added(oneOff), [], oneOff);
+  assert.match(
+    added("const only = 'vendor_bill';\n")[0]!,
+    /vendor_bill is named 1 more time\(s\): apps\/web\/src\/form-fill\.ts/u,
+  );
+  // A new file is judged too.
+  assert.notDeepEqual(added("const only = 'vendor_bill';\n", null), []);
+
+  // What reads the definition, and a comment that gives an example, pass.
+  assert.deepEqual(added(general), []);
+  assert.deepEqual(added(`// Such as vendor_bill.\n${general}`), []);
+
+  // Old names stay where they are and may move, but not grow.
+  const old = "const only = 'vendor_bill';\n";
+  assert.deepEqual(added(old, old), []);
+  const moved = { path: 'apps/web/src/moved.ts', before: null, after: old };
+  assert.deepEqual(
+    newDocumentNames(count, [{ path, before: old, after: '' }, moved]),
+    [],
+  );
+  assert.equal(
+    newDocumentNames(count, [{ path, before: old, after: old }, moved]).length,
+    1,
+  );
+});
+
+test('GENERAL-BLOCK-1: lint on every pull request and preflight both run the check', () => {
+  const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  const check = 'packages/dev-tooling/src/new-document-names.ts';
+  assert.ok(scripts.lint!.includes(`&& node --import tsx ${check}`));
+  assert.ok(readFileSync('scripts/preflight.mjs', 'utf8').includes(check));
+  for (const file of ['CLAUDE.md', 'AGENTS.md'])
+    assert.match(
+      readFileSync(file, 'utf8'),
+      /\*\*Everything is a general block/u,
+    );
 });
