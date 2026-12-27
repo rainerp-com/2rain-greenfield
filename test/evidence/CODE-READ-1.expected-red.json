@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "company-query-hidden-field",
-      "claim": "A field kept from the person stops the query before it runs. The mutant reads on; the technician is told by figures what a hidden worth is.",
+      "claim": "A field kept from the person stops the query before it runs, also when it only narrows a read. The mutant reads on.",
       "file": "packages/postgres-provider/src/company-query-read.ts",
       "original": "if (named.some((fieldId) => kept.has(fieldId))) throw new NotShown();",
       "replacement": "if (named.some((fieldId) => !fieldId && kept.has(fieldId))) throw new NotShown();",
@@ -14,8 +14,8 @@
       "kills": [
         {
           "file": "test/postgres/company-query.test.ts",
-          "name": "a boat yard: a field hidden from the technician stops the whole query before it runs",
-          "expected": "notShown"
+          "name": "who is kept to their own records gets no answer worked out from a part, unless the design says so",
+          "expected": "a hidden field told by what it narrows"
         }
       ]
     },

@@ -6,9 +6,7 @@ import {
   companyQueries,
   companyQueryProblem,
   companyQuerySourceId,
-  companyQueryProvider,
   engineCatalogue,
-  registerEngineSourceProvider,
   LogicBlockDefinitionSchema,
   type CompanyAnswer,
   type LogicBlockDefinition,
@@ -29,7 +27,6 @@ import {
 } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import { IDLE_LOADERS, idleDesign } from '../helpers/company-code-fixture.js';
 
-registerEngineSourceProvider(companyQueryProvider);
 /** As every block reads the catalogue. */
 const sourcesOf = (design: unknown) => {
   const { sources, problems } = engineCatalogue(design);

@@ -4,6 +4,9 @@
  * query of its own. Invented words and figures only.
  */
 import {
+  companyQueryColumnId,
+  companyQuerySourceId,
+  companyQueryTitleId,
   LogicBlockDefinitionSchema,
   type LogicBlockDefinition,
 } from '../../packages/canonical-model/src/index.js';
@@ -298,6 +301,12 @@ export const hideWorth = {
   entity: entity(SKIFF),
   hiddenFields: [field(`${SKIFF}_worth`)],
 };
+/** Whether a request was refused is kept from the technician. */
+export const hideAnswers = {
+  ...role,
+  entity: entity(REQUEST),
+  hiddenFields: [field(`${REQUEST}_answer`)],
+};
 export const ownSkiffs = {
   ...role,
   entity: entity(SKIFF),
@@ -308,8 +317,63 @@ export const ownSkiffs = {
 /** The two trades, a role for the technician, and what is changed after. */
 export const trades = (...changes: readonly unknown[]) =>
   shopOf([...SHOP, ...TRADES], technicianRole, ...changes);
+type Row = Record<string, unknown>;
+/** The ordinary List of kilns once more, with the query's rows in it: what the
+ * list block writes when a company chooses a source for a list. */
+const listOverQuery = (
+  authored: Row,
+  logicBlockId: string,
+  record: string,
+  figure: string,
+): Row => {
+  const from = (authored.surfaces as Row[]).find(
+    ({ surfaceId }) => surfaceId === `northstar.app:surface.${KILN}_list`,
+  )!;
+  const local = logicBlockId.replaceAll('-', '_');
+  const column = (field: string, label: string, at: number) => ({
+    columnId: `northstar.app:list_column.${local}_${String(at)}`,
+    field,
+    label,
+    orderKey: at * 10,
+    priority: at - 1,
+    role: at === 1 ? 'title' : 'value',
+    sortable: true,
+  });
+  return {
+    ...(JSON.parse(
+      JSON.stringify(from).replaceAll(`${KILN}_list_`, `${local}_list_`),
+    ) as Row),
+    surfaceId: listSurface(logicBlockId),
+    label: `List of ${logicBlockId}`,
+    list: {
+      ...(from.list as Row),
+      source: { sourceId: companyQuerySourceId(logicBlockId) },
+      columns: [
+        column(companyQueryTitleId(logicBlockId, record), 'Name', 1),
+        column(companyQueryColumnId(logicBlockId, figure), 'Figure', 2),
+      ],
+      defaultSort: [],
+    },
+  };
+};
+const listSurface = (logicBlockId: string) =>
+  `northstar.app:surface.${logicBlockId.replaceAll('-', '_')}_list`;
+
 export const tradesRelease = (...changes: readonly unknown[]) =>
-  installed((authored) => authored, [...TRADES, technicianRole, ...changes]);
+  installed(
+    (authored) =>
+      changes.length === 0
+        ? authored
+        : {
+            ...authored,
+            surfaces: [
+              ...(authored.surfaces as Row[]),
+              listOverQuery(authored, 'cold-kilns', 'kiln', 'days'),
+              listOverQuery(authored, 'dear-skiffs', 'skiff', 'over'),
+            ],
+          },
+    [...TRADES, technicianRole, ...changes],
+  );
 /** The technician may also see who the contacts of the company are. */
 export const seesKeepers = (authored: Record<string, unknown>) =>
   technicianRole(authored, ['northstar.app:permission.party_read']);

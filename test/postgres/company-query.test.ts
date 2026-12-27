@@ -8,11 +8,17 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import type { CompanyAnswer } from '../../packages/canonical-model/src/index.js';
+import {
+  companyQueryColumnId,
+  companyQuerySourceId,
+  companyQueryTitleId,
+  type CompanyAnswer,
+} from '../../packages/canonical-model/src/index.js';
 import { runLogicBlockIsolate } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   coldKilns,
+  hideAnswers,
   hideWorth,
   KILN,
   option,
@@ -246,6 +252,7 @@ test('who is kept to their own records gets no answer worked out from a part, un
     },
     seesKeepers,
     ownSkiffs,
+    hideAnswers,
   );
   const skiff = async (name: string, keeper: string, cost: string) => {
     const id = await w.made(SKIFF, { name, worth: '100' }, { keeper });
@@ -269,6 +276,12 @@ test('who is kept to their own records gets no answer worked out from a part, un
   assert.deepEqual(rowsOf(own, 'skiff', 'over'), [['Tern', '20']]);
   assert.ok(own.outcome === 'done');
   assert.equal(own.about.onlyOwn, true);
+  // A hidden field that only narrows a read is no column, and tells as much.
+  assert.deepEqual(
+    await w.ask(w.ben, 'cold-kilns').catch((error: Error) => error.message),
+    NOT_SHOWN,
+    'a hidden field told by what it narrows',
+  );
   // A link whose other end he may not read any more stops the same query: it
   // is never handed on as "nobody".
   await w.benInOneCompany();

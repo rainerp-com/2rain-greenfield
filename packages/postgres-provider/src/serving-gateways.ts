@@ -1,4 +1,5 @@
 import type { LogicBlockOptions } from './logic-block-runtime.js';
+import { answerCompanyQueriesOf } from './company-query-source.js';
 import {
   companyQueriesOf,
   companyQueryDesign,
@@ -840,6 +841,8 @@ export function composeServingGateways(
       },
       MODULE_RUNTIME_READ_ROLE,
     );
+  /** A page's queries live as long as its view: one person, one request. */
+  const queryPages = new WeakMap<object, ReturnType<typeof companyQueriesOf>>();
   /**
    * CODE-READ-1: the company's own queries, for one request of one person. What
    * a page asks through it is read and run once, and ends with the request.
@@ -848,14 +851,20 @@ export function composeServingGateways(
     view: Parameters<typeof companyQueriesOf>[0]['view'],
     /** Test seam: replaces one isolated run. */
     options: LogicBlockOptions = {},
-  ) =>
-    companyQueriesOf({
+  ) => {
+    const known = options.execute ? undefined : queryPages.get(view);
+    if (known) return known;
+    const page = companyQueriesOf({
       ...options,
       pool: runtimePool,
       view,
       gateway: queryGateway,
       design: (await servingFor(view.release.releaseId)).companyQueries(),
     });
+    if (!options.execute) queryPages.set(view, page);
+    return page;
+  };
+  answerCompanyQueriesOf(queryGateway, companyQueries as never);
   // TIME-CLOCK (A1): the person's own clock. Its own entry point beside the
   // operation gateway, not a skip of the gateway's authorization.
   const timeClock = createTimeClockGateway({

@@ -22,9 +22,9 @@ import {
 } from './company-code.js';
 import { sourceTitleFieldId } from './due-again-title.js';
 import {
+  registerEngineSourceProvider,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
-  type EngineSourceProvider,
   type EngineValue,
 } from './engine-sources.js';
 import type { LogicBlockDefinition, LogicBlockPort } from './logic-block.js';
@@ -669,17 +669,13 @@ export function companyQuerySource(
     parts: [{ partId: `company.query:part.${logicBlockId}`, label, rests }],
     speaksOf: 'now',
     companies: 'one',
-    // The rows stand as the program gave them.
+    // A list has an order of its own; without one, the rows' own IDs.
     order: [],
     limits: { rows: COMPANY_CODE_LIMITS.rowsGiven },
   };
 }
 
-/**
- * The declaring half. It is registered together with the reading half, so that
- * no list or report can choose a query that nothing could answer yet.
- */
-export const companyQueryProvider: EngineSourceProvider = {
+registerEngineSourceProvider({
   provider: COMPANY_QUERY_PROVIDER,
   sources(definition) {
     const queries = companyQueries(definition);
@@ -692,4 +688,4 @@ export const companyQueryProvider: EngineSourceProvider = {
         : [companyQuerySource(definition, plan, fields)];
     });
   },
-};
+});
