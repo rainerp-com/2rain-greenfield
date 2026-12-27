@@ -9,7 +9,9 @@
       "original": "`r.${quoted(entity.legalEntity.column)} = $1::uuid`",
       "replacement": "`$1::text IS NOT NULL`",
       "test": {
-        "files": ["test/postgres/import-rows-edges.test.ts"]
+        "files": [
+          "test/postgres/import-rows-edges.test.ts"
+        ]
       },
       "kills": [
         {
@@ -21,18 +23,20 @@
     },
     {
       "name": "ib-edit-right",
-      "claim": "A row replaces only under the person’s own right to edit. The mutant offers the change to somebody who may only add.",
+      "claim": "A row replaces only under the person’s own right to edit. The mutant plans the change for somebody who may only add; the edit itself then stops the whole check.",
       "file": "packages/postgres-provider/src/record-file-import.ts",
       "original": "      else if (!t.edit)\n",
       "replacement": "      else if (!t.edit && !row)\n",
       "test": {
-        "files": ["test/postgres/import-rows-edges.test.ts"]
+        "files": [
+          "test/postgres/import-rows-edges.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/import-rows-edges.test.ts",
           "name": "who may add but not edit replaces nothing",
-          "expected": "Expected"
+          "expected": "422 !== 200"
         }
       ]
     },
@@ -43,7 +47,9 @@
       "original": "                )\n                  throw new ConfirmedCheckChanged();",
       "replacement": "                )\n                  void ConfirmedCheckChanged;",
       "test": {
-        "files": ["test/postgres/import-rows-edges.test.ts"]
+        "files": [
+          "test/postgres/import-rows-edges.test.ts"
+        ]
       },
       "kills": [
         {
@@ -60,7 +66,9 @@
       "original": "      if (seen.length > 1) {",
       "replacement": "      if (seen.length > 99) {",
       "test": {
-        "files": ["test/postgres/import-rows-edges.test.ts"]
+        "files": [
+          "test/postgres/import-rows-edges.test.ts"
+        ]
       },
       "kills": [
         {
@@ -77,7 +85,9 @@
       "original": "      if (!matches.length) {",
       "replacement": "      if (matches.length < 99) {",
       "test": {
-        "files": ["test/postgres/import-rows.test.ts"]
+        "files": [
+          "test/postgres/import-rows.test.ts"
+        ]
       },
       "kills": [
         {
@@ -94,7 +104,9 @@
       "original": "    (months &&\n",
       "replacement": "    (Boolean(first) &&\n",
       "test": {
-        "files": ["test/unit/pasted-rows.test.ts"]
+        "files": [
+          "test/unit/pasted-rows.test.ts"
+        ]
       },
       "kills": [
         {
@@ -111,7 +123,9 @@
       "original": "    if (!one.same || key.length !== one.same.columns.length)",
       "replacement": "    if (one.same && key.length !== one.same.columns.length)",
       "test": {
-        "files": ["test/unit/file-import-design.test.ts"]
+        "files": [
+          "test/unit/file-import-design.test.ts"
+        ]
       },
       "kills": [
         {
@@ -128,7 +142,9 @@
       "original": "        stopped = { row: seatOf(csv, one.row), ...answer };\n        break;",
       "replacement": "        stopped = { row: seatOf(csv, one.row), ...answer };",
       "test": {
-        "files": ["test/postgres/opening-bills.test.ts"]
+        "files": [
+          "test/postgres/opening-bills.test.ts"
+        ]
       },
       "kills": [
         {
@@ -145,7 +161,9 @@
       "original": "          ? await mayUndo(view, input, t.owned, undo)",
       "replacement": "          ? undo !== null",
       "test": {
-        "files": ["test/postgres/opening-bills.test.ts"]
+        "files": [
+          "test/postgres/opening-bills.test.ts"
+        ]
       },
       "kills": [
         {

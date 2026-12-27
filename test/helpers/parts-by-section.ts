@@ -4,7 +4,6 @@
  * change of Customize; nothing of it is known to the program.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 

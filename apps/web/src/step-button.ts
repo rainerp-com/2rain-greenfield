@@ -236,7 +236,7 @@ export function stepPage(
                 ' data-step-go-on',
               )}`
             : answer.more
-              ? stepButton(page.url, button)
+              ? `<p data-step-more>${h(answer.more)}</p>${stepButton(page.url, button)}`
               : ''
         }`,
       );

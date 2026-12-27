@@ -452,6 +452,7 @@ export const reachabilityProducers = [
     'test/unit/cancelled-asks.test.ts',
     'test/unit/numbers-many.test.ts',
     'test/unit/own-result-customize.test.ts',
+    'test/unit/step-buttons.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

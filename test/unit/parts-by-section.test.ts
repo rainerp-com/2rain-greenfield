@@ -84,9 +84,17 @@ test('what a line names collects costs from then on; nothing else changes', () =
     surfaces.map(({ popupActions, ...page }) => {
       if (popupActions)
         assert.deepEqual(
-          (popupActions as { label: { text: string }; target: Row }[]).map(
-            ({ label, target }) => [label.text, target.action, target.place],
-          ),
+          (
+            popupActions as {
+              label: { text: string };
+              place: string;
+              target: Row;
+            }[]
+          ).map(({ label, place, target }) => [
+            label.text,
+            target.action,
+            place,
+          ]),
           [['Change “For section”', 'moveLine', 'line']],
         );
       return page;

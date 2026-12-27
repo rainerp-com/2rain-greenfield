@@ -211,11 +211,18 @@ test('a saved line goes to another section by one button and one yes', (t) =>
         );
         await stands(gate);
         assert.deepEqual(await s.parts(SECTION, gate), ['29.40']);
-        // Pressed twice: nothing moves again.
+        // The answer was lost and the same form comes again: it says what it
+        // did, and nothing moves again.
         assert.match(
           words((await post(line, form)).html),
+          /done already by this very form\. Nothing was done a second time\. The line counts for Sections Gate now/u,
+        );
+        // Another form finds the line there.
+        assert.match(
+          words((await post(line, { ...form, stepKey: randomUUID() })).html),
           /stands there already/u,
         );
+        assert.deepEqual(await s.parts(SECTION, gate), ['29.40']);
       },
     );
     await t.test(

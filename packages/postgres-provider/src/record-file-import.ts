@@ -1771,19 +1771,37 @@ export function recordFileImport(
       ...(await saysNow(view, t)),
     };
   }
-  /** What the engine of the step says of how things stand. */
-  async function saysNow(view: RequestRuntimeView, t: Target) {
-    const { step } = t.part;
-    const says = step
-      ? await options.engines.of(step.kind)?.did?.(view, {
-          entityId: t.input.entityId,
-          company: t.input.company,
-          recordId: null,
-          rowId: null,
-        })
+  /** The step as its form opens: what follows from it, and how things stand. */
+  const opened = async (view: RequestRuntimeView, t: Target) =>
+    t.part.step
+      ? options.engines.of(t.part.step.kind)?.read(
+          view,
+          {
+            entityId: t.input.entityId,
+            company: t.input.company,
+            recordId: null,
+            rowId: null,
+          },
+          { operation: t.part.step.operationId },
+          { filled: false, search: {} },
+        )
       : undefined;
-    return says?.length ? { says } : {};
-  }
+  const standingOf = (reading: Awaited<ReturnType<typeof opened>>) => {
+    const says =
+      reading?.kind === 'ask'
+        ? reading.parts.flatMap((part) =>
+            part.kind === 'facts'
+              ? part.rows.map(({ label, value }) => {
+                  const words = typeof value === 'string' ? value : value.label;
+                  return label ? `${label}: ${words}` : words;
+                })
+              : [],
+          )
+        : [];
+    return says.length ? { says } : {};
+  };
+  const saysNow = async (view: RequestRuntimeView, t: Target) =>
+    standingOf(await opened(view, t));
   const lockType = (client: PoolClient, view: RequestRuntimeView, t: Target) =>
     client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       ['file-import', view.tenantId, view.environmentId, t.input.entityId].join(
@@ -1984,26 +2002,14 @@ export function recordFileImport(
     async open(view, input) {
       const t = await target(view, input);
       const { step } = t.part;
-      const reading = step
-        ? await options.engines.of(step.kind)?.read(
-            view,
-            {
-              entityId: input.entityId,
-              company: input.company,
-              recordId: null,
-              rowId: null,
-            },
-            { operation: step.operationId },
-            { filled: false, search: {} },
-          )
-        : undefined;
+      const reading = await opened(view, t);
       if (step && (!reading || reading.kind === 'refused'))
         throw new FileImportUnavailable();
       return {
         ...companyOf(t),
         start: {
           ...startOf(t),
-          ...(await saysNow(view, t)),
+          ...standingOf(reading),
           ...(reading?.kind === 'nothing' && { closed: reading.says }),
           ...(reading?.kind === 'ask' && {
             follows: reading.parts.flatMap((part) =>

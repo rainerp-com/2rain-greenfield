@@ -424,9 +424,9 @@ test(
               const stopped = (await goOn()).html;
               assert.match(
                 words(stopped),
-                /56 records got their number: J-0126 to J-0181\. It stopped there because of a fault\. What was given stays; press again to go on\./u,
+                /56 records got their number: J-0126 to J-0181\. It stopped there because of a fault\. What was given stays\. Press again to go on\./u,
               );
-              assert.doesNotMatch(stopped, /data-step-go-on/u);
+              assert.doesNotMatch(stopped, /<form[^>]*data-step-go-on/u);
               assert.match(
                 words((await page.open()).html),
                 /4 records of “Jobs”.*Number none J-0182 to J-0185/u,

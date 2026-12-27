@@ -148,7 +148,7 @@ export function carryInEngine(
     { entityId, recordId, company }: StepThing,
     fieldIds: readonly (string | undefined)[],
   ) => {
-    const queryId = getOf(entityId);
+    const queryId = getOf(entityId!);
     const scope = registeredQueryFromPinnedView(
       view,
       queryId,
@@ -180,13 +180,67 @@ export function carryInEngine(
             [
               view.release.releaseId,
               view.pointer.fence,
-              getOf(entityId),
+              getOf(entityId!),
               company,
               entityId,
             ],
           ),
       )
     ).rows[0]!.read;
+  /** What came in so far, and whether the books say the same of that day. */
+  const soFar = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+    now: Standing,
+  ): Promise<readonly string[]> => {
+    const binding = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    )
+      .map((op) =>
+        'openItem' in op
+          ? (op.openItem as OpenItemOperationBinding | undefined)
+          : undefined,
+      )
+      .find(
+        (one) => isOpenItemCarryIn(one) && one.item.entityId === thing.entityId,
+      );
+    if (!binding || !('item' in binding) || !now.day || !now.bills.length)
+      return [];
+    const { direction } = binding.item;
+    const { owed, account } = WORDS[direction];
+    const sums = new Map<string, { cents: bigint; count: number }>();
+    for (const { currency, amount } of now.bills) {
+      const [whole, part = ''] = amount.split('.') as [string, string?];
+      const sum = sums.get(currency) ?? { cents: 0n, count: 0 };
+      sums.set(currency, {
+        cents: sum.cents + BigInt(whole + part.padEnd(4, '0')),
+        count: sum.count + 1,
+      });
+    }
+    const said = [...sums].map(([currency, { cents, count }]) => {
+      const digits = String(cents).padStart(5, '0');
+      return `Brought in so far: ${currency} ${money(`${digits.slice(0, -4)}.${digits.slice(-4).replace(/0{1,2}$/u, '')}`)} on ${String(count)} ${count === 1 ? 'document' : 'documents'}.`;
+    });
+    const asked = await options.openAccounts.read(view, {
+      direction,
+      company: thing.company!,
+      day: now.day,
+    });
+    if (asked.kind !== 'accounts' || asked.ledger?.kind !== 'compared')
+      return [
+        ...said,
+        `It was not compared with ${account}: that needs the right to read the books.`,
+      ];
+    return [
+      ...said,
+      ...asked.ledger.rows.map((row) => {
+        const listed = `On ${asked.day}, ${row.currency ?? ''} ${money(row.listed)} is ${owed} in all, `;
+        return row.difference !== null && /^-?0(?:\.0+)?$/u.test(row.difference)
+          ? `${listed}and ${account} holds the same.`
+          : `${listed}but ${account} holds ${row.ledger === null ? 'nothing it can compare' : money(row.ledger)}. Look at the open accounts of that day to see why.`;
+      }),
+    ];
+  };
   return {
     kind: 'carryIn',
     may: mayDo(options),
@@ -203,7 +257,10 @@ export function carryInEngine(
       if (!now.open)
         return {
           kind: 'nothing',
-          says: `Your books start on ${now.start}. What was open then is booked on ${now.day!}, the day before, and that day is not over yet or is closed.`,
+          says: [
+            `Your books start on ${now.start}. What was open then is booked on ${now.day!}, the day before, and that day is not over yet or is closed.`,
+            ...(await soFar(view, thing, now)),
+          ].join(' '),
         };
       const follows = {
         kind: 'follows' as const,
@@ -214,7 +271,21 @@ export function carryInEngine(
         ],
       };
       if (!filled)
-        return { kind: 'ask', parts: [follows], starts: {}, problem: null };
+        return {
+          kind: 'ask',
+          parts: [
+            follows,
+            {
+              kind: 'facts',
+              rows: (await soFar(view, thing, now)).map((value) => ({
+                label: '',
+                value,
+              })),
+            },
+          ],
+          starts: {},
+          problem: null,
+        };
       const { number = '', outstanding = '', currency = '' } = answers;
       if (!/[1-9]/u.test(outstanding) || outstanding.startsWith('-'))
         return {
@@ -273,59 +344,6 @@ export function carryInEngine(
               )
             : CHANGED,
       };
-    },
-    /** What came in so far, and whether the books say the same of that day. */
-    async did(view, thing) {
-      const binding = parsePinnedOperationCatalog(
-        view.projections.operation.payload,
-      )
-        .map((op) =>
-          'openItem' in op
-            ? (op.openItem as OpenItemOperationBinding | undefined)
-            : undefined,
-        )
-        .find(
-          (one) =>
-            isOpenItemCarryIn(one) && one.item.entityId === thing.entityId,
-        );
-      const now = await standing(view, thing);
-      if (!binding || !('item' in binding) || !now?.day || !now.bills.length)
-        return [];
-      const { direction } = binding.item;
-      const { owed, account } = WORDS[direction];
-      const sums = new Map<string, { cents: bigint; count: number }>();
-      for (const { currency, amount } of now.bills) {
-        const [whole, part = ''] = amount.split('.') as [string, string?];
-        const sum = sums.get(currency) ?? { cents: 0n, count: 0 };
-        sums.set(currency, {
-          cents: sum.cents + BigInt(whole + part.padEnd(4, '0')),
-          count: sum.count + 1,
-        });
-      }
-      const said = [...sums].map(([currency, { cents, count }]) => {
-        const digits = String(cents).padStart(5, '0');
-        return `Brought in so far: ${currency} ${money(`${digits.slice(0, -4)}.${digits.slice(-4).replace(/0{1,2}$/u, '')}`)} on ${String(count)} ${count === 1 ? 'document' : 'documents'}.`;
-      });
-      const asked = await options.openAccounts.read(view, {
-        direction,
-        company: thing.company!,
-        day: now.day,
-      });
-      if (asked.kind !== 'accounts' || asked.ledger?.kind !== 'compared')
-        return [
-          ...said,
-          `It was not compared with ${account}: that needs the right to read the books.`,
-        ];
-      return [
-        ...said,
-        ...asked.ledger.rows.map((row) => {
-          const listed = `On ${asked.day}, ${row.currency ?? ''} ${money(row.listed)} is ${owed} in all, `;
-          return row.difference !== null &&
-            /^-?0(?:\.0+)?$/u.test(row.difference)
-            ? `${listed}and ${account} holds the same.`
-            : `${listed}but ${account} holds ${row.ledger === null ? 'nothing it can compare' : money(row.ledger)}. Look at the open accounts of that day to see why.`;
-        }),
-      ];
     },
   };
 }

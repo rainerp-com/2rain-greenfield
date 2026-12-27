@@ -206,9 +206,10 @@ test('a type that posts is offered only with a step that posts', () => {
     const offers = fileImportOffers(design).filter(
       (one) => one.entityId === entityId,
     );
+    // A new page, and the one that is there to change: both with that step.
     assert.deepEqual(
-      offers.map((one) => one.step?.operationId),
-      [carry.operationId],
+      offers.flatMap((one) => (one.off ? [] : [one.step?.operationId])),
+      [carry.operationId, carry.operationId],
       'offered without a step that posts',
     );
     const said = (more: Json) =>

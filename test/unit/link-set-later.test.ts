@@ -227,7 +227,8 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // LINK-SET-LATER S3: for the one change of a link whose effects the page
     // showed, and the suggested one that goes with it, by the person's press.
     'packages/postgres-provider/src/link-change-gateway.ts',
-    'packages/postgres-provider/src/open-item-step-engines.ts',
+    // IMPORT-BOOKS-1: the type's own Edit for a row that replaces, on the
+    // revision and to the values the person read before the yes.
     'packages/postgres-provider/src/record-file-import.ts',
     'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
@@ -235,6 +236,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
+    // over everything its engine read, which is compared first.
+    'packages/postgres-provider/src/open-item-step-engines.ts',
     // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
     // Issue and the use of each, over the figures whose digest was read.
     'packages/postgres-provider/src/payment-run.ts',

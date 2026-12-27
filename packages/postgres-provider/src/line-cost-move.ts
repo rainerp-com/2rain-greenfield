@@ -21,6 +21,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import type {
+  FormReceipts,
   StepAsking,
   StepEngine,
   StepReading,
@@ -170,6 +171,7 @@ export function lineCostMoveEngine(options: {
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
+  readonly receipts: FormReceipts;
 }): StepEngine {
   const { operationGateway, mediation, queryGateway } = options;
 
@@ -323,8 +325,12 @@ export function lineCostMoveEngine(options: {
       ],
       // The line, then its record (ADR-0094 point 9).
       locks: [
-        { entityId: ask.entityId, recordId: ask.lineId },
-        { entityId: standing.hostEntity, recordId: standing.host },
+        { kind: 'record', entityId: ask.entityId, recordId: ask.lineId },
+        {
+          kind: 'record',
+          entityId: standing.hostEntity,
+          recordId: standing.host,
+        },
       ],
       agreed: agreedTo(standing, ask),
       proof: () => mediation.issueOrdinaryGrant(view, action.setBy, input),
@@ -376,7 +382,7 @@ export function lineCostMoveEngine(options: {
     /** The action and the edit whose right it asks for; `read` asks the same
      * again in the company of the line itself. */
     may: async (view: RequestRuntimeView, thing: StepThing) => {
-      const action = actionOf(view, thing.entityId);
+      const action = actionOf(view, thing.entityId!);
       return (
         action !== null &&
         (await operationGateway.previewTaskEligibility(
@@ -394,22 +400,32 @@ export function lineCostMoveEngine(options: {
     ) =>
       read(
         view,
-        { entityId: thing.entityId, lineId: thing.recordId! },
+        { entityId: thing.entityId!, lineId: thing.recordId! },
         answers.to ?? '',
         filled,
       ),
-    did: async (view: RequestRuntimeView, thing: StepThing) => {
+    did: async (
+      view: RequestRuntimeView,
+      thing: StepThing,
+      requestKey: string,
+    ) => {
+      const { setBy } = actionOf(view, thing.entityId!)!;
+      if (!(await options.receipts(view, [setBy], requestKey))) return null;
       const now = await read(
         view,
-        { entityId: thing.entityId, lineId: thing.recordId! },
+        { entityId: thing.entityId!, lineId: thing.recordId! },
         '',
         false,
       );
       const facts = now.kind === 'ask' ? now.parts[0] : undefined;
       const counts = facts?.kind === 'facts' ? facts.rows.at(-1)!.value : null;
-      return counts && typeof counts !== 'string'
-        ? [`The line counts for ${counts.label} now.`]
-        : [];
+      return {
+        kind: 'done' as const,
+        says:
+          counts && typeof counts !== 'string'
+            ? [`The line counts for ${counts.label} now.`]
+            : [],
+      };
     },
   });
 }

@@ -13,12 +13,16 @@
  * 4. the engine, which compares again under its own locks where it says so.
  *
  * Whoever runs an act over many things (the ticked rows) calls the same half
- * for each of them, and takes what `locks` names before the first one writes.
+ * for each of them, or once for a group (`readGroup`), and takes what `locks`
+ * names before the first one writes. A `run` joins the transaction of an open
+ * `commitConfirmedSteps`: all of a list or none, an imported record with its
+ * step. An entry that goes on in parts never does: it commits by itself.
  */
 import type { Pool } from 'pg';
 
 import {
   buttonContract,
+  buttonPlace,
   buttonStands,
   type CompiledPopup,
   type PopupRevision,
@@ -47,13 +51,17 @@ const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
 /** What an act stands on, and nothing about a page. */
 export interface StepThing {
-  readonly entityId: string;
+  /** Null on a page over a source whose rows are of no record type. */
+  readonly entityId: string | null;
   readonly company: string | null;
   /** The record or the line; for a row, the record it stands for; null where
    * the act is on a whole list. */
   readonly recordId: string | null;
-  /** The row of the entry's source, by the row's own ID. */
+  /** The row of the entry's source, by the row's own ID: bounded text, which
+   * its engine reads. Such a row may stand for no record. */
   readonly rowId: string | null;
+  /** Its version as it was shown, where who asks knows it. */
+  readonly version?: string;
 }
 /** Answers by ask; those of a group as `lines.0.item`, `lines.1.item`. */
 export type StepAnswers = Readonly<Record<string, string>>;
@@ -150,15 +158,29 @@ export interface StepDone {
   readonly stopped?: string;
   /** The same yes goes on in another part, from here. */
   readonly carry?: Readonly<Record<string, string>>;
-  /** Something is left that a new press may try. */
-  readonly more?: true;
+  /** What is left, that a new press may try. */
+  readonly more?: string;
 }
-/** Something the run will hold, said beforehand, in the order of ADR-0094
- * point 9: a line before its record. */
-export interface StepLock {
-  readonly entityId: string;
-  readonly recordId: string;
-}
+/** Something the run will hold, said beforehand. Whoever runs several acts in
+ * one transaction takes them all first, in one order: keys by their text, then
+ * records by ADR-0094 point 9 (a line before its record), stock, and the plan
+ * of the entries last. */
+export type StepLock =
+  | {
+      readonly kind: 'record';
+      readonly entityId: string;
+      readonly recordId: string;
+    }
+  | {
+      readonly kind: 'stock';
+      readonly company: string;
+      readonly itemId: string;
+      readonly locationId: string;
+    }
+  /** A key that is no row: a party's, a series'. */
+  | { readonly kind: 'key'; readonly key: string }
+  /** Journal entries of a company, for the plan of them all. */
+  | { readonly kind: 'entry'; readonly company: string };
 /** What an engine has read; only this can be run. */
 export interface StepReading {
   readonly kind: 'review';
@@ -204,8 +226,25 @@ export interface StepEngine {
       readonly search: StepAnswers;
     },
   ): Promise<StepRefused | StepNothing | StepAsking | StepReading>;
-  /** What this form did, told from how things stand now. */
-  did?(view: RequestRuntimeView, thing: StepThing): Promise<readonly string[]>;
+  /** Several things put together in one act (one payment of three bills), read
+   * and run as one. They are known by their records and their company. */
+  readGroup?(
+    view: RequestRuntimeView,
+    things: readonly {
+      readonly thing: StepThing;
+      readonly answers: StepAnswers;
+    }[],
+    given: Parameters<StepEngine['read']>[3],
+  ): ReturnType<StepEngine['read']>;
+  /** What the form with this key did already; null where it did nothing. An
+   * act whose keys are derived from the form's has to say it. */
+  did?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    requestKey: string,
+  ): Promise<StepDone | null>;
+  /** The companies this person may act in: for an entry that asks for one. */
+  companies?(view: RequestRuntimeView): Promise<readonly string[]>;
   /** What the parts before did, where a yes that goes on is stopped. */
   soFar?(carry: Readonly<Record<string, string>>): readonly string[];
 }
@@ -216,6 +255,14 @@ export interface StepEngines {
 export function stepEngines(engines: readonly StepEngine[]): StepEngines {
   const byKind = new Map(engines.map((one) => [one.kind, one]));
   if (byKind.size !== engines.length) throw new Error('A step has two engines');
+  for (const { kind, did, companies } of engines) {
+    const button = buttonEntry(kind)?.button;
+    // In parts it finds by itself what is done; any other would do it twice.
+    if (button?.keys === 'derived' && !button.inParts && !did)
+      throw new Error(`${kind} does not say what a form did already`);
+    if (button?.company && !companies)
+      throw new Error(`${kind} does not say which companies a person has`);
+  }
   return Object.freeze({ of: (kind: string) => byKind.get(kind) ?? null });
 }
 
@@ -393,7 +440,7 @@ const linesIn = ({ id, asks }: StepAskLines, answers: StepAnswers) =>
 interface Button {
   readonly revision: PopupRevision;
   readonly entry: StepButtonEntry;
-  readonly entityId: string;
+  readonly entityId: string | null;
 }
 /** One ask of a button, in the company's words and order. */
 interface Worded {
@@ -404,8 +451,39 @@ interface Worded {
   readonly open: boolean;
 }
 
+/** Whether a person's form with this key did its work before: the receipt one of
+ * these operations left. */
+export type FormReceipts = (
+  view: RequestRuntimeView,
+  operationIds: readonly string[],
+  requestKey: string,
+) => Promise<boolean>;
+export const formReceipts =
+  (pool: Pool): FormReceipts =>
+  (view, operationIds, requestKey) =>
+    withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        ((
+          await client.query(
+            `SELECT 1 FROM platform.semantic_operation_receipts
+              WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3)
+                AND action_id = ANY($4::text[]) AND idempotency_key = $5::uuid`,
+            [
+              view.tenantId,
+              view.environmentId,
+              view.principalId,
+              operationIds,
+              requestKey,
+            ],
+          )
+        ).rowCount ?? 0) > 0,
+      'read committed',
+    );
+
 export function createStepButtonGateway(options: {
-  readonly pool: Pool;
+  readonly receipts: FormReceipts;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
     'previewTaskEligibility'
@@ -442,11 +520,11 @@ export function createStepButtonGateway(options: {
     return (surface?.popupActions ?? []).flatMap(({ revision }): Button[] => {
       const { target, status } = revision;
       const entry =
-        entityId && status === 'active' && target.kind === 'engineAction'
+        status === 'active' && target.kind === 'engineAction'
           ? buttonEntry(target.action)
           : null;
       return entry && buttonStands(revision) && engines.of(entry.kind)
-        ? [{ revision, entry, entityId: entityId! }]
+        ? [{ revision, entry, entityId: entityId ?? null }]
         : [];
     });
   };
@@ -456,10 +534,7 @@ export function createStepButtonGateway(options: {
     label: revision.label.text,
     title: revision.words?.title?.text ?? revision.label.text,
     yes: revision.words?.yes?.text ?? revision.label.text,
-    place:
-      revision.target.kind === 'engineAction'
-        ? revision.target.place
-        : 'record',
+    place: buttonPlace(revision),
   });
 
   const mayPress = async (
@@ -467,14 +542,28 @@ export function createStepButtonGateway(options: {
     { revision, entry }: Button,
     thing: StepThing,
     answers: StepAnswers,
-  ) =>
-    revision.target.kind === 'engineAction' &&
-    (await options.operationGateway.previewTaskEligibility(
-      view,
-      revision.target.operationIds,
-      thing.company,
-    )) === 'eligible' &&
-    (await engines.of(entry.kind)!.may(view, thing, answers));
+  ) => {
+    const { target } = revision;
+    if (target.kind !== 'engineAction') return false;
+    const engine = engines.of(entry.kind)!;
+    const { company } = entry.button;
+    // The company answered, or before that any the person has.
+    const asked = !company
+      ? [thing.company]
+      : answers[company.ask]
+        ? [answers[company.ask]!]
+        : await engine.companies!(view);
+    for (const one of asked)
+      if (
+        (await options.operationGateway.previewTaskEligibility(
+          view,
+          target.operationIds,
+          one,
+        )) === 'eligible'
+      )
+        return engine.may(view, thing, answers);
+    return false;
+  };
 
   const refused = (
     button: Button,
@@ -521,10 +610,16 @@ export function createStepButtonGateway(options: {
     if (!button) return null;
     const place = shown(button).place;
     const named = (value: string | null) => value !== null && UUID.test(value);
+    const rowNamed = (value: string | null) =>
+      value !== null && /^[\x21-\x7e]{1,200}$/u.test(value);
     if (
       (press.company !== null && !UUID.test(press.company)) ||
-      (place === 'list' ? press.recordId !== null : !named(press.recordId)) ||
-      (place === 'row' ? !named(press.rowId) : press.rowId !== null)
+      (place === 'list'
+        ? press.recordId !== null
+        : place === 'row'
+          ? press.recordId !== null && !named(press.recordId)
+          : !named(press.recordId)) ||
+      (place === 'row' ? !rowNamed(press.rowId) : press.rowId !== null)
     )
       return null;
     const thing: StepThing = {
@@ -789,51 +884,50 @@ export function createStepButtonGateway(options: {
     // Two choices that depend on one another are filled in one after the other.
     for (let turn = 0; ; turn += 1) {
       const problem = filled ? problemOf(button, answers) : null;
+      // What the company filled in by a name has to be found before anything is
+      // read with it.
+      const open = [...byWords].find((id) => !answers[id]);
       const seen = await engine.read(view, thing, answers, {
-        filled: filled && problem === null,
+        filled: filled && problem === null && open === undefined,
         search,
       });
       if (seen.kind !== 'ask') {
         // Something is still wrong or missing: it is asked, never run.
-        if (seen.kind !== 'review' || (!problem && filled))
+        if (
+          seen.kind !== 'review' ||
+          (!problem && filled && open === undefined)
+        )
           return { seen, answers, problem: null };
         return { seen: null, answers, problem };
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
-      if (!named) return { seen, answers, problem: problem ?? seen.problem };
+      if (!named) {
+        const lost =
+          open === undefined
+            ? undefined
+            : wordedAsks(button).top.find(({ ask }) => ask.id === open);
+        return {
+          seen,
+          answers,
+          problem:
+            problem ??
+            seen.problem ??
+            (lost && !lost.open
+              ? `“${lost.label}” is “${before[lost.ask.id]!}” on this button, and that is not offered to you here.`
+              : null),
+        };
+      }
       answers = named;
     }
   };
 
-  /** Whether this person's form with this key did its work before. */
   const didBefore = async (
     view: RequestRuntimeView,
-    { revision }: Button,
+    { revision: { target } }: Button,
     requestKey: string,
-  ) => {
-    const { target } = revision;
-    if (target.kind !== 'engineAction') return false;
-    return withTrustedRequestTransaction(
-      options.pool,
-      trustedContextForRequestRuntimeView(view),
-      async (client) =>
-        ((
-          await client.query(
-            `SELECT 1 FROM platform.semantic_operation_receipts
-              WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3)
-                AND action_id = ANY($4::text[]) AND idempotency_key = $5::uuid`,
-            [
-              view.tenantId,
-              view.environmentId,
-              view.principalId,
-              target.operationIds,
-              requestKey,
-            ],
-          )
-        ).rowCount ?? 0) > 0,
-      'read committed',
-    );
-  };
+  ) =>
+    target.kind === 'engineAction' &&
+    options.receipts(view, target.operationIds, requestKey);
 
   return Object.freeze({
     async offered(
@@ -873,7 +967,16 @@ export function createStepButtonGateway(options: {
       const found = open(view, press);
       if (!found) return null;
       const { button, thing } = found;
-      if (!(await mayPress(view, button, thing, typed?.answers ?? {})))
+      // With what was answered so far, and again with all of it below: a right in
+      // another company is known only once that company is.
+      if (
+        !(await mayPress(
+          view,
+          button,
+          thing,
+          typed ? taken(button, typed.answers) : {},
+        ))
+      )
         return refused(button, { reason: 'notAllowed' });
       const { seen, answers, problem } = await reading(
         view,
@@ -886,6 +989,8 @@ export function createStepButtonGateway(options: {
       if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
       if (seen?.kind === 'ask')
         return asked(button, seen, answers, typed !== null, problem);
+      if (seen && !(await mayPress(view, button, thing, answers)))
+        return refused(button, { reason: 'notAllowed' });
       if (!seen)
         return asked(
           button,
@@ -911,23 +1016,33 @@ export function createStepButtonGateway(options: {
       const found = open(view, press);
       if (!found || !UUID.test(yes.requestKey)) return null;
       const { button, engine, thing } = found;
-      if (!(await mayPress(view, button, thing, typed)))
+      if (!(await mayPress(view, button, thing, taken(button, typed))))
         return refused(button, { reason: 'notAllowed' });
       const { inParts } = button.entry.button;
       // Sent again because an answer was lost: what it did is told, and nothing
       // is done a second time, however things stand now. An act in parts finds
       // by itself what is done.
-      if (!inParts && (await didBefore(view, button, yes.requestKey)))
-        return {
-          kind: 'done' as const,
-          button: shown(button),
-          says: [
-            'This was done already by this very form. Nothing was done a second time.',
-            ...((await engine.did?.(view, thing)) ?? []),
-          ],
-          goesOn: null,
-          digest: yes.digest,
-        };
+      if (!inParts) {
+        const did = engine.did
+          ? await engine.did(view, thing, yes.requestKey)
+          : (await didBefore(view, button, yes.requestKey))
+            ? { kind: 'done' as const, says: [] }
+            : null;
+        if (did) {
+          const { carry: _carry, ...told }: StepDone = did;
+          void _carry;
+          return {
+            ...told,
+            button: shown(button),
+            says: [
+              'This was done already by this very form. Nothing was done a second time.',
+              ...did.says,
+            ],
+            goesOn: null,
+            digest: yes.digest,
+          };
+        }
+      }
       const carry = inParts ? carried(yes.carry) : null;
       const before = carry ? engine.soFar?.(carry) : undefined;
       const { seen, answers, problem } = await reading(
@@ -945,6 +1060,8 @@ export function createStepButtonGateway(options: {
           { reason: 'changed', ...(problem && { sentence: problem }) },
           before,
         );
+      if (!(await mayPress(view, button, thing, answers)))
+        return refused(button, { reason: 'notAllowed' }, before);
       const sameAs = (agreed: unknown) =>
         digestOf(view, button, press, answers, agreed) === yes.digest;
       if (!sameAs(seen.agreed))

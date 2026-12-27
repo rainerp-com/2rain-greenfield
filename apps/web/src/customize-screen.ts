@@ -265,7 +265,10 @@ import {
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
 import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
-import type { PopupOption } from '../../../packages/canonical-model/src/popup-actions.js';
+import {
+  takesFrom,
+  type PopupOption,
+} from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
   RUNNING_CHARGE_PAGE_LIMIT,
@@ -6135,21 +6138,37 @@ function layoutSubmission(
   });
 }
 
+const POPUP_PLACES: Readonly<Record<string, string>> = {
+  record: 'on the page',
+  line: 'beside each line',
+  row: 'beside each row',
+  list: 'above the list',
+};
+const popupPlace = ({ place }: PopupOption) => place && POPUP_PLACES[place];
+
 function popupPicker(options: readonly PopupOption[]) {
   if (!options.length) return '';
+  const link = (o: PopupOption, actionId: string) =>
+    `/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(actionId)}`;
   const edit = options.flatMap((o) =>
     o.existing
       .filter(
         (r) =>
           r.status === 'active' &&
-          r.target.contractVersion === o.target.contractVersion,
+          (o.target.kind === 'engineAction' ||
+            r.target.contractVersion === o.target.contractVersion),
       )
-      .map(
-        (r) =>
-          `<li><a href="/?customize&amp;popup=${encodeURIComponent(popupOptionId(o))}&amp;button=${encodeURIComponent(r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a></li>`,
-      ),
+      .map((r) => {
+        const changed =
+          o.idle ??
+          (r.target.contractVersion === o.target.contractVersion
+            ? null
+            : 'What it does changed since, so it is not shown to anybody. Open it, read it and draft it again.');
+        return `<li><a href="${link(o, r.actionId)}">Edit ${escapeHtml(r.label.text)} on ${escapeHtml(o.page)}</a>${changed ? ` <small data-button-idle>${escapeHtml(changed)}</small>` : ''}</li>`;
+      }),
   );
-  return `<form method="get"><fieldset class="panel"><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${options.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
+  const offered = options.filter(({ idle }) => !idle);
+  return `${offered.length ? `<form method="get"><fieldset class="panel"><legend>Add a record button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${offered.map((o) => `<option value="${escapeHtml(popupOptionId(o))}">${escapeHtml(o.page)} — ${escapeHtml(o.label)}${popupPlace(o) ? ` (${escapeHtml(popupPlace(o)!)})` : ''}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length ? `<ul>${edit.join('')}</ul>` : ''}`;
 }
 
 function popupEditor(
@@ -6170,28 +6189,40 @@ function popupEditor(
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const choice = (val: string, label: string, selected: boolean) =>
     `<option value="${escapeHtml(val)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-  const placed = (id: string, at: number) => {
+  const engine = o.engine?.button;
+  const retire = prior
+    ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>'
+    : '';
+  const head = `${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}`;
+  if (o.idle)
+    return `${pageHeading(`${o.page} · ${prior?.label.text ?? o.label}`)}<p data-button-idle>${escapeHtml(o.idle)}</p><form class="panel" method="post">${head}${hidden('label', prior?.label.text ?? o.label)}${retire}</form>${backLink()}`;
+  const placeOf = (id: string, at: number) => {
     const found = prior?.inputs.findIndex((i) => i.binding === id) ?? -1;
     return found < 0 ? at + 1 : found + 1;
   };
   const fields = o.fields.map((f, at) => {
     const input = prior?.inputs.find((i) => i.binding === f.id);
     const source = input?.source;
-    // BUTTON-ACTS-1: what an engine's action asks for, in the company's words
-    // and order.
-    const own = o.engine
-      ? `<label>What it is called <input name="words:${escapeHtml(f.id)}" maxlength="80" value="${escapeHtml(input?.label?.text ?? f.label)}"></label><label>Place on the form <input type="number" min="1" max="${String(o.fields.length)}" name="place:${escapeHtml(f.id)}" value="${String(placed(f.id, at))}"></label>`
+    const group = f.within && o.fields.find(({ id }) => id === f.within);
+    // BUTTON-ACTS-1: what an act asks for, in the company's words and order.
+    const own = engine
+      ? `<label>What it is called <input name="words:${escapeHtml(f.id)}" maxlength="80" value="${escapeHtml(input?.label?.text ?? f.label)}"></label><label>Place on the form <input type="number" min="1" max="${String(o.fields.length)}" name="place:${escapeHtml(f.id)}" value="${String(placeOf(f.id, at))}"></label>`
       : '';
-    return `<fieldset class="panel"><legend>${escapeHtml(f.label)}</legend>${own}<label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
+    const legend = `<legend>${escapeHtml(group ? `${group.label}: ${f.label}` : f.label)}</legend>`;
+    if (engine && !f.automatic)
+      return `<fieldset class="panel">${legend}${own}${hidden(`source:${f.id}`, 'entry')}</fieldset>`;
+    const fits = engine
+      ? o.sources.filter((s) => takesFrom(f, s))
+      : o.sources.filter(
+          (s) =>
+            (s.maximumLength ?? Infinity) <= (f.maximumLength ?? Infinity) &&
+            (!f.required || s.required),
+        );
+    const fixed = engine ? 'Fixed value' : 'Fixed text';
+    return `<fieldset class="panel">${legend}${own}<label>Input source <select name="source:${escapeHtml(f.id)}">${o.target.kind === 'update' ? choice('', 'Leave out', !source) : ''}${choice('entry', 'Ask the person', source?.kind === 'userEntry')}${
       f.automatic
-        ? choice('constant', 'Fixed text', source?.kind === 'constant') +
-          o.sources
-            .filter(
-              (s) =>
-                (s.maximumLength ?? Infinity) <=
-                  (f.maximumLength ?? Infinity) &&
-                (!f.required || s.required),
-            )
+        ? choice('constant', fixed, source?.kind === 'constant') +
+          fits
             .map((s) =>
               choice(
                 s.id,
@@ -6201,9 +6232,12 @@ function popupEditor(
             )
             .join('')
         : ''
-    }</select></label>${f.automatic ? `<label>Fixed text <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}</fieldset>`;
+    }</select></label>${f.automatic ? `<label>${fixed} <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}${engine ? `${['choice', 'record', 'company'].includes(f.type) ? '<small class="form-hint">Say it by its name, as the form lists it.</small>' : ''}<label><input type="checkbox" name="asked:${escapeHtml(f.id)}" value="yes"${input?.asked ? ' checked' : ''}> The person sees it and may change it</label>` : ''}</fieldset>`;
   });
-  return `${pageHeading(o.page + ' · ' + o.label)}${o.engine ? `<p data-engine-action>${escapeHtml(o.engine.does)}</p>` : ''}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addPopupActionRevision')}${hidden('popup', key)}${hidden('contract', o.target.contractVersion)}${hidden('predecessor', prior?.revisionId ?? '')}${hidden('button', prior?.actionId ?? '')}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${fields.join('')}<button class="primary-action">Draft button</button>${prior ? '<button class="secondary-action" name="retire" value="yes" formnovalidate>Draft retirement</button>' : ''}</form>${backLink()}`;
+  const words = engine
+    ? `<label>Heading of its page <input name="title" maxlength="80" value="${escapeHtml(prior?.words?.title?.text ?? '')}" placeholder="As the button"></label><label>Words of the yes <input name="yes" maxlength="80" value="${escapeHtml(prior?.words?.yes?.text ?? '')}" placeholder="As the button"></label>`
+    : '';
+  return `${pageHeading(o.page + ' · ' + o.label)}${engine ? `<p data-button-does>${escapeHtml(engine.does)} It stands ${escapeHtml(popupPlace(o) ?? '')}.</p>` : ''}<form class="panel" method="post">${head}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${words}${fields.join('')}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
 }
 
 function popupSubmission(
@@ -6217,8 +6251,9 @@ function popupSubmission(
   );
   if (!o)
     throw new Error('The action contract changed. Reopen the button editor.');
+  // The order of a button of a Task is the Task's own.
   const place = (id: string, at: number) =>
-    Number(form['place:' + id] ?? at + 1) || at + 1;
+    (o.engine && Number(form['place:' + id])) || at + 1;
   const ordered = o.fields
     .map((field, at) => ({ id: field.id, place: place(field.id, at), at }))
     .sort((a, b) => a.place - b.place || a.at - b.at);
@@ -6226,22 +6261,28 @@ function popupSubmission(
     const source = form['source:' + id];
     if (!source) return [];
     const label = form['words:' + id]?.trim();
-    if (source === 'entry')
-      return [{ binding: id, source, ...(label && { label }) }];
+    const own = {
+      ...(label && { label }),
+      ...(source !== 'entry' && form['asked:' + id] === 'yes'
+        ? { asked: true }
+        : {}),
+    };
+    if (source === 'entry') return [{ binding: id, source, ...own }];
     return [
       source === 'constant'
         ? {
             binding: id,
             source,
             value: form['constant:' + id] ?? '',
-            ...(label && { label }),
+            ...own,
           }
-        : { binding: id, source: 'record', fieldId: source },
+        : { binding: id, source: 'record', fieldId: source, ...own },
     ];
   });
   return popupCommand(options, {
     option: form.popup,
     label: form.label,
+    ...(o.engine && { title: form.title, yes: form.yes }),
     contract: form.contract,
     actionId: form.button,
     predecessor: form.predecessor,

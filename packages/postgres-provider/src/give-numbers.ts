@@ -677,19 +677,20 @@ export function giveNumbersEngine(
     kind: 'giveNumbers',
     // Every record there is: who sees only their own of them may not.
     may: (view: RequestRuntimeView, thing: StepThing) =>
-      numbers.may(view, thing.entityId, thing.company),
+      numbers.may(view, thing.entityId!, thing.company),
     soFar: (carry: Readonly<Record<string, string>>) => {
       const sum = fromCarry(carry)?.sum;
       return sum?.given ? [givenWords(sum)] : [];
     },
     async there(view: RequestRuntimeView, thing: StepThing) {
-      const offer = await numbers.offer(view, thing.entityId, thing.company);
+      const offer = await numbers.offer(view, thing.entityId!, thing.company);
       return offer && offer !== 'notAllowed' ? { count: offer.count } : null;
     },
     async read(
       view: RequestRuntimeView,
-      { entityId, company }: StepThing,
+      { entityId: of, company }: StepThing,
     ): ReturnType<StepEngine['read']> {
+      const entityId = of!;
       const offer = await numbers.offer(view, entityId, company);
       if (offer === 'notAllowed')
         return { kind: 'refused', reason: 'notAllowed' };
@@ -764,16 +765,15 @@ export function giveNumbersEngine(
             return {
               ...told,
               stopped:
-                'It stopped there because of a fault. What was given stays; press again to go on.',
-              more: true,
+                'It stopped there because of a fault. What was given stays.',
+              more: 'Press again to go on.',
             };
           if (done.next) return { ...told, carry: toCarry(sum, done.next) };
           const left = await numbers.offer(view, entityId, company);
           return left && left !== 'notAllowed'
             ? {
                 ...told,
-                says: [...told.says, stillWithout(left)],
-                more: true,
+                more: stillWithout(left),
               }
             : { ...told, says: [...told.says, EVERY_ONE] };
         },
