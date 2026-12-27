@@ -217,7 +217,6 @@ function receiptSettlementRead(
     link.kind === 'reduce' ||
     measure.cap.kind !== 'storedField' ||
     measure.id !== link.measureId ||
-    !measure.sourceLineType.endsWith('_lines') ||
     link.lineParentRelation !== receipt.lines.relation ||
     link.quantityField !== receipt.roles.quantity ||
     link.unitField !== receipt.roles.unit ||
@@ -225,10 +224,12 @@ function receiptSettlementRead(
     match.targetReference !== receipt.roles.item
   )
     return null;
+  const hostEntityId = lineHostOf(catalog, ops, measure);
+  if (hostEntityId === null) return null;
   return Object.freeze({
     direction: 'supply' as const,
     operationId,
-    hostEntityId: measure.sourceLineType.slice(0, -'_lines'.length),
+    hostEntityId,
     hostLineEntityId: measure.sourceLineType,
     hostParentRelationId: measure.sourceParentRelation,
     hostItemRelationId: match.sourceReference,
@@ -246,6 +247,30 @@ function receiptSettlementRead(
     takenState: receipt.state.to,
     ...goodsBackRead(ops, operationId),
   });
+}
+
+/** The record type the counted lines belong to. A definition has their parent
+ * link; the operation catalog has it on what writes those lines. Lines with a
+ * name of their own (`addLineTable.key`) do not say it in their ID. */
+function lineHostOf(
+  catalog: unknown,
+  ops: readonly Row[],
+  measure: typeof ProgressMeasure._output,
+): string | null {
+  if (measure.sourceLineType.endsWith('_lines'))
+    return measure.sourceLineType.slice(0, -'_lines'.length);
+  const declared = rows(catalog, 'relations').find(
+    (relation) => relation.relationId === measure.sourceParentRelation,
+  );
+  if (declared) return target(declared.targetEntity) || null;
+  for (const op of ops)
+    for (const input of rows(op.inputContract, 'relationInputs'))
+      if (
+        input.relationId === measure.sourceParentRelation &&
+        typeof input.targetEntityId === 'string'
+      )
+        return input.targetEntityId;
+  return null;
 }
 
 /** SUPPLIER-CREDIT-1: the return, and the goods taken in again, of an arrival. */

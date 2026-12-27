@@ -54,7 +54,7 @@ import type { SemanticOperationGateway } from '../../../../packages/runtime/src/
 async function mayMakeOrder(
   view: RequestRuntimeView,
   operations: SemanticOperationGateway,
-  orderEntityId: string,
+  { orderEntityId, orderLineEntityId }: RecordSupply,
   company: string,
 ): Promise<boolean> {
   const create = (entityId: string) =>
@@ -62,7 +62,10 @@ async function mayMakeOrder(
   return operations
     .previewEligibility(
       view,
-      [create(orderEntityId), create(orderEntityId + '_lines')],
+      [
+        create(orderEntityId),
+        create(orderLineEntityId ?? orderEntityId + '_lines'),
+      ],
       company,
     )
     .then(
@@ -80,8 +83,7 @@ async function supplyForPerson(
   company: string,
 ): Promise<RecordSupply> {
   const offered =
-    supply.offered &&
-    (await mayMakeOrder(view, operations, supply.orderEntityId, company));
+    supply.offered && (await mayMakeOrder(view, operations, supply, company));
   if (supply.status === 'withheld') return { ...supply, offered };
   const lets =
     supply.lines.some((line) => line.letGo.length) &&

@@ -3412,7 +3412,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.composition;
-          const lines = page.children.find(
+          const listed = page.children.filter(
             (child) =>
               child.status === 'ready' &&
               !child.namesWithheld &&
@@ -3420,9 +3420,16 @@ async function renderSurfaceRuntimeWithDataInContext(
               child.definition.parent.value.source === 'record' &&
               child.definition.columns.filter((column) => column.reference)
                 .length >= 2 &&
-              child.rows[0]?.record.entityId ===
-                page.record.entityId + '_lines',
+              child.rows.length > 0,
           );
+          // The first lines, by their usual ID or the first shown; the read
+          // itself decides whether they are the ones a price is compared of.
+          const lines =
+            listed.find(
+              (child) =>
+                child.rows[0]!.record.entityId ===
+                page.record.entityId + '_lines',
+            ) ?? listed[0];
           const choices = lines
             ? url.searchParams.getAll('select:' + lines.definition.datasetId)
             : [];

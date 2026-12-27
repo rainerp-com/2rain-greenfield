@@ -142,8 +142,13 @@ import {
   type GuideAudience,
   staffLineReferenceTargets,
   draftedRoleMissingRead,
-  addedMeasuredFieldIds,
+  addedNameIds,
   returnedAmountProblem,
+  returnedNameProblem,
+  returningNames,
+  storedReturning,
+  withReturning,
+  withReturningSentence,
   draftStarterSteps,
   releaseAuthored as starterDesign,
   starterProgress,
@@ -336,6 +341,9 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ACTIVATION_FAILED'
   // WRITE-FENCE-1: the swap is still waiting for in-flight changes (retryable).
   | 'CUSTOMIZE_ACTIVATION_WAITING'
+  // ROLLBACK-DRIFT-2: a storage step met a busy table, or lost its database;
+  // nothing was switched and the same approval goes on where it stopped.
+  | 'CUSTOMIZE_ACTIVATION_DATABASE_BUSY'
   // Fix round F4: a RECONCILING swap whose durable receipt could not be read.
   | 'CUSTOMIZE_ACTIVATION_UNCONFIRMED'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
@@ -722,6 +730,11 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
  */
 export function labelKeyTwoStepsSentence(label: string): string {
   return `"${label}" was used before with another type, so it is saved under a new internal name that the other parts of this change cannot use yet. Choose another name, or make the change in two steps: add "${label}" on its own first, then the rest.`;
+}
+
+/** ROLLBACK-DRIFT-2: the same for lines. Another name would not help them. */
+export function linesTwoStepsSentence(label: string): string {
+  return `Other lines were here before "${label}", so "${label}" is saved under a new internal name that the other parts of this change cannot use yet. Make the change in two steps: add the lines "${label}" first, then the rest.`;
 }
 
 /** BATCH-267: the author's line of a change whose kind was closed again. */
@@ -3765,6 +3778,7 @@ export class PostgresCustomizationService {
           ? under.candidate
           : { refusal: under };
       },
+      (entityIds) => this.#earlierNames(context, entityIds),
     );
     if (keys.status === 'notCompiled') return keys.refusal;
     // Review F4: the one plain sentence, before any member's own.
@@ -3773,6 +3787,12 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
         message: labelKeyTwoStepsSentence(keys.label),
+      };
+    if (keys.status === 'linesTwoSteps')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
+        message: linesTwoStepsSentence(keys.label),
       };
     if (keys.status === 'exhausted')
       return {
@@ -3816,7 +3836,7 @@ export class PostgresCustomizationService {
       prepared;
     // EXT-FIELDS-1: asked after the label keys are chosen, of the identity
     // that is recorded.
-    const returned = await this.#returnedAmounts(
+    const { problem: returned, names: returning } = await this.#returned(
       context,
       prepared.live,
       candidate,
@@ -3968,10 +3988,17 @@ export class PostgresCustomizationService {
         client.release();
       }
     }
-    const payload = new TextEncoder().encode(canonicalize(patch));
+    // ROLLBACK-DRIFT-2: what comes back is stored with the change, once.
+    const payload = new TextEncoder().encode(
+      canonicalize(withReturning(patch, returning)),
+    );
     const pinnedTooLarge = oversizedChange(patch, payload.length);
     if (pinnedTooLarge) return pinnedTooLarge;
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
+    // The same change drafted before it was ever taken back keeps its bytes.
+    const plainDigest = createHash('sha256')
+      .update(canonicalize(patch))
+      .digest('hex');
     // APPROVAL-FORM-2 (S2): a draft stored with the default written out is
     // this same change, so it is found again and no second one is made.
     const older = olderApprovalSpelling(patch);
@@ -4055,7 +4082,7 @@ export class PostgresCustomizationService {
             `SELECT authored_by, patch_id, resulting_release_id, resulting_revision_id
                FROM platform.customization_patches
               WHERE tenant_id = $1 AND environment_id = $2
-                AND parent_revision_id = $3 AND payload_digest IN ($4, $5)
+                AND parent_revision_id = $3 AND payload_digest IN ($4, $5, $7)
                 -- WRITTEN-AT-APPLY-1: only one that gives this same release.
                 AND resulting_release_id IN (
                   SELECT release_id FROM platform.tenant_releases
@@ -4068,6 +4095,7 @@ export class PostgresCustomizationService {
               payloadDigest,
               olderDigest ?? payloadDigest,
               candidate.compiled.releaseRoot,
+              plainDigest,
             ],
           );
         },
@@ -4213,12 +4241,17 @@ export class PostgresCustomizationService {
       };
     });
     if (recorded.status === 'refused') return recorded;
-    const rendered = withReuseReport(
-      withZeroLimits(
-        withWorkflowReview(step.rendered.text, workflowReview).renderedText,
-        patch,
+    const rendered = withWhatReturns(
+      withReuseReport(
+        withZeroLimits(
+          withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+          patch,
+        ),
+        reuse,
       ),
-      reuse,
+      recorded.reused
+        ? await this.#returningOf(context, recorded, prepared.live, candidate)
+        : returning,
     );
     return Object.freeze({
       canonicalDiffDigest: step.diff.canonicalDiffDigest,
@@ -4538,10 +4571,18 @@ export class PostgresCustomizationService {
       patch?.kind === 'changeSet',
     );
     const reuse = patch?.kind === 'changeSet' ? patch.reuseReport : undefined;
-    const binding = withStoredSharingReport(
-      releaseDiffBinding(parent, candidate),
-      patch && (await this.#countedAtZero(context, active, patch)),
-      patch,
+    const binding = withWhatReturns(
+      withStoredSharingReport(
+        releaseDiffBinding(parent, candidate),
+        patch && (await this.#countedAtZero(context, active, patch)),
+        patch,
+      ),
+      await this.#returningOf(
+        context,
+        { patchId: record.patchId, releaseId: record.resultingReleaseId },
+        parent,
+        candidate,
+      ),
     );
     return {
       status: 'drafted' as const,
@@ -5337,6 +5378,7 @@ export class PostgresCustomizationService {
       // and every draft-time check that applies to stored form passes.
       const [stored] = await this.#readPatches(context, [record]);
       if (!stored || stored.kind !== record.kind) return 'NOT_REPRODUCIBLE';
+      const returning = await this.#storedReturning(context, record.patchId);
       const parentDefinition = parseNormalizedApplicationPackageJson(
         parent.normalizedDefinitionBytes,
       );
@@ -5349,8 +5391,9 @@ export class PostgresCustomizationService {
       if (!repinned || canonicalize(repinned) !== canonicalize(stored))
         return 'POSTING_CONFLICT';
       if (
-        createHash('sha256').update(canonicalize(stored)).digest('hex') !==
-        record.payloadDigest
+        createHash('sha256')
+          .update(canonicalize(withReturning(stored, returning)))
+          .digest('hex') !== record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
       // BATCH-267: a stock part, on whichever form it stands.
@@ -5506,10 +5549,18 @@ export class PostgresCustomizationService {
       await assertExactSwapTriggerEnabled(admin);
       // The reviewers' text, bound exactly as an approval binds it.
       const binding = withAssistantNote(
-        withStoredSharingReport(
-          releaseDiffBinding(parent, candidate),
-          stored && (await this.#countedAtZero(context, active, stored)),
-          stored,
+        withWhatReturns(
+          withStoredSharingReport(
+            releaseDiffBinding(parent, candidate),
+            stored && (await this.#countedAtZero(context, active, stored)),
+            stored,
+          ),
+          await this.#returningOf(
+            context,
+            { patchId: record.patchId, releaseId: record.resultingReleaseId },
+            parent,
+            candidate,
+          ),
         ),
         record.assistantHelped === true,
       );
@@ -6176,6 +6227,16 @@ export class PostgresCustomizationService {
           patch,
         );
       }
+      if ('kind' in record)
+        binding = withWhatReturns(
+          binding,
+          await this.#returningOf(
+            context,
+            { patchId: record.patchId, releaseId: record.resultingReleaseId },
+            parent,
+            candidate,
+          ),
+        );
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
         if (patch?.kind !== 'saveWorkflow')
@@ -6701,8 +6762,8 @@ export class PostgresCustomizationService {
           });
         if (executed.disposition !== 'READY_TO_SWAP') {
           throw new CustomizationServiceRefusal(
-            'CUSTOMIZE_ACTIVATION_FAILED',
-            `the storage change did not become ready: ${executed.disposition}`,
+            'CUSTOMIZE_ACTIVATION_DATABASE_BUSY',
+            'Waiting for the database: a table this change needs is busy. Nothing was switched, and the approval stays. Make this change live again in a moment.',
           );
         }
       }
@@ -7613,23 +7674,72 @@ export class PostgresCustomizationService {
 
   /**
    * EXT-FIELDS-1: whether a decimal or money field the change adds was live
-   * before with another currency (`returnedAmountProblem`): the releases of
+   * before with another currency (`returnedAmountProblem`); ROLLBACK-DRIFT-2:
+   * or a field or choice under another name (`returnedNameProblem`). Of the
+   * releases of
    * this company whose activation was verified, and only those that name the
-   * field. Asked of the database only when the change adds such a field.
+   * field. Asked of the database only when the change adds a
+   * field or a choice.
    */
   async #returnedAmounts(
     context: TrustedRequestContext,
     live: { readonly normalizedDefinitionBytes: Uint8Array },
     candidate: { readonly normalizedDefinitionBytes: Uint8Array },
   ): Promise<string | null> {
+    return (await this.#returned(context, live, candidate)).problem;
+  }
+
+  /** The names record types and lines had, by ID, in this company's releases
+   * that were live. */
+  async #earlierNames(
+    context: TrustedRequestContext,
+    entityIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly string[]>> {
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ id: string; names: string[] }>(
+          `SELECT entity->>'entityId' AS id, array_agg(DISTINCT entity->>'label') AS names
+             FROM (SELECT DISTINCT release.app_package_revision_id AS revision_id
+                     FROM ${verifiedGenerationsSql} AS swap
+                     JOIN platform.tenant_releases AS release
+                       ON release.tenant_id=swap.tenant_id AND release.environment_id=swap.environment_id
+                      AND release.release_id=swap.activated_release_id
+                    WHERE swap.tenant_id=$1 AND swap.environment_id=$2) AS live
+             JOIN platform.app_package_revisions AS revision
+               ON revision.tenant_id=$1 AND revision.revision_id=live.revision_id
+              AND EXISTS (
+                SELECT 1 FROM unnest($3::text[]) AS asked(id)
+                 WHERE position(convert_to('"' || asked.id || '"', 'UTF8') IN revision.desired_state) > 0)
+            CROSS JOIN LATERAL jsonb_array_elements(
+              convert_from(revision.desired_state, 'UTF8')::jsonb->'entities') AS entity
+            WHERE entity->>'entityId' = ANY($3::text[])
+            GROUP BY 1`,
+          [context.tenantId, context.environmentId, entityIds],
+        ),
+    );
+    return new Map(rows.map((row) => [row.id, row.names]));
+  }
+
+  /** That question, and the names of what comes back with what was typed. */
+  async #returned(
+    context: TrustedRequestContext,
+    live: { readonly normalizedDefinitionBytes: Uint8Array },
+    candidate: { readonly normalizedDefinitionBytes: Uint8Array },
+  ): Promise<{
+    readonly problem: string | null;
+    readonly names: readonly string[];
+  }> {
     const from = parseNormalizedApplicationPackageJson(
       live.normalizedDefinitionBytes,
     );
     const to = parseNormalizedApplicationPackageJson(
       candidate.normalizedDefinitionBytes,
     );
-    const added = addedMeasuredFieldIds(from, to);
-    if (added.length === 0) return null;
+    // A field added is there by its name already, whatever it holds.
+    const added = addedNameIds(from, to);
+    if (added.length === 0) return { problem: null, names: [] };
     const { rows } = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
@@ -7651,15 +7761,69 @@ export class PostgresCustomizationService {
           [context.tenantId, context.environmentId, added],
         ),
     );
-    return returnedAmountProblem(
-      from,
-      to,
-      rows.map((row) =>
-        parseNormalizedApplicationPackageJson(
-          new Uint8Array(row.desired_state),
-        ),
-      ),
+    const earlier = rows.map((row) =>
+      parseNormalizedApplicationPackageJson(new Uint8Array(row.desired_state)),
     );
+    return {
+      problem:
+        returnedAmountProblem(from, to, earlier) ??
+        returnedNameProblem(from, to, earlier),
+      names: returningNames(from, to, earlier),
+    };
+  }
+
+  /**
+   * What a saved change brings back, for its review: what was found when it was
+   * drafted, or everything it adds when this very change was live before and
+   * was taken back (drafted again, it is that same stored change).
+   */
+  async #returningOf(
+    context: TrustedRequestContext,
+    saved: { readonly patchId: string; readonly releaseId: string },
+    parent: { readonly normalizedDefinitionBytes: Uint8Array },
+    candidate: { readonly normalizedDefinitionBytes: Uint8Array },
+  ): Promise<readonly string[]> {
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ live: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM ${verifiedGenerationsSql} AS swap
+              WHERE swap.tenant_id = $1 AND swap.environment_id = $2
+                AND swap.activated_release_id = $3) AS live`,
+          [context.tenantId, context.environmentId, saved.releaseId],
+        ),
+    );
+    if (!rows[0]!.live) return this.#storedReturning(context, saved.patchId);
+    const to = parseNormalizedApplicationPackageJson(
+      candidate.normalizedDefinitionBytes,
+    );
+    return returningNames(
+      parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+      to,
+      [to],
+    );
+  }
+
+  /** What was found to come back when this change was drafted. */
+  async #storedReturning(
+    context: TrustedRequestContext,
+    patchId: string,
+  ): Promise<readonly string[]> {
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ payload: Buffer }>(
+          `SELECT payload FROM platform.customization_patches
+            WHERE tenant_id = $1 AND environment_id = $2 AND patch_id = $3`,
+          [context.tenantId, context.environmentId, patchId],
+        ),
+    );
+    return rows[0]
+      ? storedReturning(JSON.parse(rows[0].payload.toString('utf8')))
+      : [];
   }
 
   #materializer(): PostgresModuleStorageMaterializer {
@@ -8616,6 +8780,19 @@ export function withStoredSharingReport<
         ...withReuseReport(binding.renderedText, patch.reuseReport),
       }
     : binding;
+}
+
+/** The reviewed text, its digest over the sentence about what comes back too. */
+function withWhatReturns<
+  B extends { readonly renderedText: string; readonly renderedDigest: string },
+>(binding: B, names: readonly string[]): B {
+  if (names.length === 0) return binding;
+  const renderedText = withReturningSentence(binding.renderedText, names);
+  return {
+    ...binding,
+    renderedText,
+    renderedDigest: renderedDiffDigest(renderedText),
+  };
 }
 
 const withZeroLimits = (text: string, patch: CustomizationPatch | undefined) =>

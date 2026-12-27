@@ -11,6 +11,7 @@ import {
   canonicalize,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import { mainLinesOf } from '../../packages/canonical-model/src/main-lines.js';
 import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import {
   addedFieldId,
@@ -18,6 +19,11 @@ import {
   chooseLabelKeys,
   parseCustomizationPatch,
   returnedAmountProblem,
+  returnedNameProblem,
+  returningNames,
+  storedReturning,
+  withReturning,
+  withReturningSentence,
   type CustomizationPatch,
   type LabelKeyInput,
 } from '../../packages/customization/src/index.js';
@@ -640,5 +646,427 @@ test('EXT-FIELDS-1: an amount never comes back as another currency, wherever the
   assert.equal(
     returnedAmountProblem(live, quantity('h'), [live, quantity('h')]),
     null,
+  );
+});
+
+// ROLLBACK-DRIFT-2 slice 4: an ID is the letters and digits of a name, so two
+// names can share one; what was kept under the first never reads as the second.
+test('what comes back with old values is named once and stored beside the change', () => {
+  const release = (...changes: unknown[]) =>
+    normalizeApplicationPackage(applied(...changes));
+  const field = (label: string, more: object = { type: 'text' }) => ({
+    kind: 'addField',
+    entity: `${ns}:entity.party`,
+    field: { label, ...more },
+  });
+  const grade = (...options: string[]) =>
+    field('Grade', { type: 'choice', options });
+  const type = {
+    kind: 'addRecordType',
+    label: 'Plate',
+    fields: [{ label: 'Name', type: 'text' }],
+  };
+  const live = release();
+  assert.deepEqual(
+    returningNames(live, release(type, field('Memo'), field('New')), [
+      live,
+      release(type, field('Memo')),
+    ]),
+    ['“Plate”', '“Memo” on Party'],
+  );
+  assert.deepEqual(
+    returningNames(release(grade('A')), release(grade('A', 'B', 'C')), [
+      release(grade('A', 'B')),
+    ]),
+    ['“B” in “Grade”'],
+  );
+  // What is live is not coming back, and a new name never was here.
+  const now = release(field('Memo'));
+  assert.deepEqual(returningNames(now, now, [now]), []);
+  assert.deepEqual(returningNames(live, now, [live]), []);
+
+  // Stored beside the change; the change itself reads as it was sent.
+  const change = field('Memo');
+  const stored = withReturning(change, ['“Memo” on Party']);
+  assert.deepEqual(storedReturning(stored), ['“Memo” on Party']);
+  assert.equal(withReturning(change, []), change);
+  assert.deepEqual(
+    parseCustomizationPatch(stored),
+    parseCustomizationPatch(change),
+  );
+  assert.equal(
+    withReturningSentence('Text', storedReturning(stored)),
+    'Text\n\nWhat was typed before comes back, because this was here and was taken away: “Memo” on Party.',
+  );
+});
+
+test('a field, a choice or a stage never comes back under another name', () => {
+  const release = (...changes: unknown[]) =>
+    normalizeApplicationPackage(applied(...changes));
+  const grade = (...options: string[]) => ({
+    kind: 'addField',
+    entity: `${ns}:entity.party`,
+    field: { label: 'Grade', type: 'choice', options },
+  });
+  const text = (label: string) => ({
+    kind: 'addField',
+    entity: `${ns}:entity.party`,
+    field: { label, type: 'text' },
+  });
+  const plate = (...states: string[]) => ({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Plate',
+        fields: [{ label: 'Name', type: 'text' }],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: `${ns}:entity.custom_plate`,
+        initial: 'Open',
+        states: ['Open', ...states].map((label) => ({ label })),
+        transitions: states.map((label) => ({
+          label: `To ${label.replaceAll(/[^A-Z0-9]/giu, '')}`,
+          from: 'Open',
+          to: label,
+        })),
+      },
+    ],
+  });
+  const live = release();
+  const asked = (now: unknown, ...before: unknown[]) =>
+    returnedNameProblem(
+      live,
+      release(now),
+      before.map((one) => release(one)),
+    );
+  assert.equal(
+    asked(grade('A+', 'B'), grade('A-', 'B')),
+    'Records kept with "A-" in "Grade", from before that was taken away, would read "A+". Choose another name for it.',
+    'a choice kept as A- reads A+',
+  );
+  assert.equal(
+    asked(text('Weight +'), text('Weight -')),
+    '"Weight +" would show what was typed in "Weight -" before that was taken away. Choose another name.',
+    'what was typed in one field shows under another name',
+  );
+  assert.match(
+    asked(plate('Held!'), plate('Held?')) ?? '',
+    /^Records kept with "Held\?" .* would read "Held!"/u,
+  );
+  // A choice added to a list that is live.
+  assert.match(
+    returnedNameProblem(release(grade('B')), release(grade('B', 'A+')), [
+      release(grade('B', 'A-')),
+    ]) ?? '',
+    /would read "A\+"/u,
+  );
+  // The same name returns, however its words are joined; a new one never asks.
+  assert.equal(asked(grade('On hold', 'B'), grade('on-hold', 'B')), null);
+  assert.equal(asked(text('Weight +'), text('Weight +')), null);
+  assert.equal(asked(text('Weight +')), null);
+  // A word of ours that we changed since (the ID stays) is no other field.
+  const reworded = structuredClone(release(text('Weight'))) as {
+    fields: { label: string }[];
+  };
+  reworded.fields.find((field) => field.label === 'Weight')!.label = 'Mass';
+  assert.equal(
+    returnedNameProblem(live, release(text('Weight')), [reworded]),
+    null,
+  );
+  // Renamed while it was live: either name returns.
+  assert.equal(
+    asked(grade('A+', 'B'), grade('A+', 'B'), grade('A-', 'B')),
+    null,
+  );
+});
+
+// ROLLBACK-DRIFT-2 (code review): the first lines of a record type have the ID
+// <type>_lines whatever their name. Lines taken back never return as others,
+// and never keep others from going live.
+const part = { label: 'Description', type: 'text' };
+const linesOf = (label: string, fields: object[] = [part]) => ({
+  kind: 'addLineTable',
+  entity: assetId,
+  label,
+  fields,
+});
+const lineIds = (authored: Json) =>
+  list(authored, 'relations')
+    .filter((r) => r.ownership === 'parentScopedChild')
+    .map((r) => String((r.sourceEntity as Json).targetId))
+    .filter((id) => id.startsWith(`${assetId}_`));
+
+test('lines without a key keep their ID; a stored key is their ID, on every base', () => {
+  const plain = linesOf('Parts');
+  assert.equal(canonicalize(parsed(plain) as never), canonicalize(plain));
+  assert.deepEqual(lineIds(applied(asset, plain)), [`${assetId}_lines`]);
+  assert.deepEqual(lineIds(applied(asset, plain, linesOf('Labour'))), [
+    `${assetId}_lines`,
+    `${assetId}_labour`,
+  ]);
+  const keyed = { ...linesOf('Labour'), key: 'labour' };
+  const authored = applied(asset, keyed);
+  assert.deepEqual(lineIds(authored), [`${assetId}_labour`]);
+  assert.equal(mainLinesOf(authored, assetId), `${assetId}_labour`);
+  const text = JSON.stringify(authored);
+  assert.match(text, /field\.custom_asset_labour_description"/u);
+  assert.match(text, /operation\.custom_asset_labour_create"/u);
+  assert.doesNotMatch(text, /custom_asset_lines/u);
+  // Lines added after them are further lines, and a link can start at a line.
+  const more = applied(asset, keyed, linesOf('Parts'), {
+    kind: 'addLink',
+    entity: `${assetId}_labour`,
+    label: 'Item',
+    target: `${ns}:entity.item`,
+  });
+  assert.deepEqual(lineIds(more), [`${assetId}_labour`, `${assetId}_parts`]);
+  assert.equal(mainLinesOf(more, assetId), `${assetId}_labour`);
+  assert.equal(
+    mainLinesOf(applied(asset, plain, linesOf('Labour')), assetId),
+    `${assetId}_lines`,
+  );
+  for (const key of ['parts', 'labour_1', 'labour_100', 'lines', 'Labour'])
+    assert.equal(
+      parseCustomizationPatch({ ...linesOf('Labour'), key }).status,
+      'invalid',
+      key,
+    );
+  assert.equal(
+    parseCustomizationPatch({ ...linesOf('Labour'), key: 'labour_2' }).status,
+    'parsed',
+  );
+});
+
+test('new lines get an ID of their own name when other lines had <type>_lines', () => {
+  const usual = `${assetId}_lines`;
+  const own = (key: string) => `${assetId}_${key}`;
+  const tableOf = (id: string) => physicalNameFor('table', id);
+  const columns = (...names: string[]) =>
+    names.map((name) => ({
+      name,
+      postgresqlType: 'text',
+      nullable: name !== 'id',
+    }));
+  const wanted = columns('id', 'description');
+  const compiled = (id: string) => ({
+    entityId: id,
+    physicalTableName: tableOf(id),
+    columns: [],
+  });
+  const ask = (
+    change: unknown,
+    tables: Record<string, string[]>,
+    facts: {
+      earlier?: Record<string, string[]>;
+      used?: string[];
+      required?: Record<string, string[]>;
+      expected?: string[];
+      headers?: string[];
+    } = {},
+    candidates = [usual],
+  ) =>
+    chooseLabelKeys(
+      input(
+        change,
+        Object.fromEntries(
+          Object.entries(tables).map(([id, names]) => [
+            tableOf(id),
+            Object.fromEntries(names.map((name) => [name, 'text'])),
+          ]),
+        ),
+        {
+          candidate: candidates.map(compiled) as never,
+          live: [liveAsset] as never,
+          lines: {
+            headers: new Set(facts.headers),
+            expected: new Map(
+              [usual, ...(facts.expected ?? [])].map((id) => [id, wanted]),
+            ),
+            required: new Map(
+              Object.entries(facts.required ?? {}).map(([id, names]) => [
+                tableOf(id),
+                new Set(names),
+              ]),
+            ),
+            used: new Set((facts.used ?? []).map(tableOf)),
+            earlier: new Map(Object.entries(facts.earlier ?? {})),
+          },
+        },
+      ),
+    );
+  const keyOf = (outcome: unknown) =>
+    (outcome as { change?: { key?: string } }).change?.key;
+  const same = { [usual]: ['id', 'description'] };
+  const labour = linesOf('Labour');
+
+  assert.deepEqual(ask(labour, {}), { status: 'unchanged' });
+  assert.deepEqual(
+    ask(labour, same),
+    { status: 'unchanged' },
+    'lines of the same shape in another company are the same table',
+  );
+  assert.deepEqual(
+    ask(labour, same, { earlier: { [usual]: ['labour'] } }),
+    { status: 'unchanged' },
+    'the same lines return',
+  );
+  assert.equal(
+    keyOf(ask(labour, same, { earlier: { [usual]: ['Parts'] } })),
+    'labour',
+    'lines typed as Parts come back as Labour',
+  );
+  assert.equal(
+    keyOf(ask(labour, { [usual]: ['id', 'price'] })),
+    'labour',
+    'lines of another shape can never go live',
+  );
+  const taller = { [usual]: ['id', 'description', 'price'] };
+  assert.deepEqual(ask(labour, taller, { required: { [usual]: ['id'] } }), {
+    status: 'unchanged',
+  });
+  assert.equal(
+    keyOf(ask(labour, taller, { required: { [usual]: ['id', 'price'] } })),
+    'labour',
+    'a column that may not be empty would refuse every new line',
+  );
+
+  // Its own name was taken too: by others, or by lines of another shape.
+  const parts = {
+    earlier: { [usual]: ['Parts'], [own('labour')]: ['Labour'] },
+  };
+  const twice = { ...same, [own('labour')]: ['id', 'task'] };
+  const compile = ask(labour, twice, parts);
+  assert.equal(compile.status, 'compile');
+  assert.equal((compile as { entityId: string }).entityId, own('labour'));
+  assert.equal(
+    keyOf(ask(labour, twice, { ...parts, expected: [own('labour')] })),
+    'labour_2',
+  );
+  assert.equal(
+    keyOf(
+      ask(
+        labour,
+        { ...same, [own('labour')]: ['id', 'description'] },
+        { ...parts, expected: [own('labour')] },
+      ),
+    ),
+    'labour',
+    'the same lines return under the ID they got',
+  );
+  // The name "Lines" gives the taken ID again; a script without Latin letters
+  // gives one ID to every name.
+  assert.equal(
+    keyOf(ask(linesOf('Lines'), same, { earlier: { [usual]: ['Parts'] } })),
+    'lines_2',
+  );
+  assert.equal(
+    keyOf(
+      ask(
+        linesOf('\u0420\u0430\u0431\u043e\u0442\u0430'),
+        { ...same, [own('field')]: ['id', 'description'] },
+        {
+          earlier: {
+            [usual]: ['Parts'],
+            [own('field')]: ['\u0414\u0435\u0442\u0430\u043b\u0438'],
+          },
+        },
+      ),
+    ),
+    'field_2',
+  );
+
+  // Only the first lines of a type have that ID.
+  assert.deepEqual(
+    ask(labour, same, { headers: [assetId], earlier: { [usual]: ['Parts'] } }, [
+      own('labour'),
+    ]),
+    { status: 'unchanged' },
+  );
+  const both = {
+    kind: 'changeSet',
+    patches: [labour, linesOf('Parts')],
+  };
+  assert.deepEqual(
+    (
+      ask(both, same, { earlier: { [usual]: ['Old'] } }) as {
+        change: { patches: { key?: string }[] };
+      }
+    ).change.patches.map((one) => one.key),
+    ['labour', undefined],
+  );
+
+  // Another part of the change names the lines: refused in words that help.
+  const named = {
+    kind: 'changeSet',
+    patches: [
+      labour,
+      {
+        kind: 'addLink',
+        entity: usual,
+        label: 'Item',
+        target: `${ns}:entity.item`,
+      },
+    ],
+  };
+  const refused = { status: 'linesTwoSteps', label: 'Labour' };
+  assert.deepEqual(
+    ask(named, same, { earlier: { [usual]: ['Parts'] } }),
+    refused,
+  );
+  assert.deepEqual(ask(named, { [usual]: ['id'] }, { used: [usual] }), refused);
+  assert.deepEqual(
+    ask(named, { [usual]: ['id'] }),
+    { status: 'unchanged' },
+    'empty lines that were never live are brought up to date, as before',
+  );
+});
+
+test('a record type or its lines never come back under another name', () => {
+  const release = (...changes: unknown[]) =>
+    normalizeApplicationPackage(applied(...changes));
+  const type = (label: string) => ({ ...asset, label });
+  assert.equal(
+    returnedNameProblem(release(), release(type('Grade A+')), [
+      release(type('Grade A-')),
+    ]),
+    '"Grade A+" would show the records of "Grade A-" from before that was taken away. Choose another name.',
+    'records of one type are listed in another',
+  );
+  assert.equal(
+    returnedNameProblem(release(), release(type('Grade A+')), [
+      release(type('grade a+')),
+    ]),
+    null,
+  );
+  const live = release(asset);
+  const lines = (...changes: object[]) => release(asset, ...changes);
+  // A change saved before the other lines were live carries no key.
+  assert.equal(
+    returnedNameProblem(live, lines(linesOf('Labour')), [
+      lines(linesOf('Parts')),
+    ]),
+    '"Labour" would show the lines of "Parts" from before those were taken away. Make this change again: the new lines are then kept apart.',
+    'lines typed as Parts read Labour',
+  );
+  assert.equal(
+    returnedNameProblem(live, lines({ ...linesOf('Labour'), key: 'labour' }), [
+      lines(linesOf('Parts')),
+    ]),
+    null,
+  );
+  assert.equal(
+    returnedNameProblem(release(), release(asset, linesOf('Labour')), [
+      release(asset, linesOf('Parts')),
+    ]),
+    '"Labour" would show the lines of "Parts" from before those were taken away. Give "Asset" another name.',
+  );
+  const further = lines(linesOf('Parts'));
+  assert.equal(
+    returnedNameProblem(further, lines(linesOf('Parts'), linesOf('Class A+')), [
+      lines(linesOf('Parts'), linesOf('Class A-')),
+    ]),
+    '"Class A+" would show the lines of "Class A-" from before those were taken away. Choose another name.',
   );
 });
