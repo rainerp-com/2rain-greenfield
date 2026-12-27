@@ -1,3 +1,4 @@
+import { BILL_RULE_WORDS } from '../../canonical-model/src/bill-rules.js';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
@@ -716,6 +717,16 @@ export type SuppliedLineProblem =
       readonly workEntityId: string;
       readonly work: string;
     }
+  /** STAGE-BILLS-1: an agreed total covers it, and is owed in its place. */
+  | {
+      readonly kind: 'covered';
+      readonly entityId: string;
+      readonly record: string | null;
+      readonly total: string;
+      readonly totalEntityId: string;
+      /** This line is that total, and these bills charge for its work. */
+      readonly bills?: readonly string[];
+    }
   /** Another, issued bill holds the same line whole (0275). */
   | {
       readonly kind: 'twice';
@@ -735,6 +746,7 @@ export const LINE_REFUSAL_ORDER: Readonly<
   header: 0,
   stage: 1,
   work: 1,
+  covered: 1,
   twice: 2,
   source: 3,
 };
@@ -889,6 +901,14 @@ export function suppliedLineRefusal(asked: {
         return `What ${name === undefined ? 'a line of this invoice' : line} was billed from is ${stage!.is}: the invoice can be issued once it is ${stage!.names}. ${stage!.way ? `Press ${stage!.way.join(', then ')} first.` : `No action takes it there. Use ${button} again to take the line off this invoice.`}`;
       case 'work':
         return `${name === undefined ? 'A line of this invoice' : line} bills ${why.record ? `“${why.record}”` : 'a record'}, and every ${why.work} record it was started for is cancelled. Make a new one for it, or use ${button} again to take the line off this invoice.`;
+      case 'covered':
+        return why.bills
+          ? `${line} stands for everything on ${why.record ? `“${why.record}”` : 'its record'}, and a part of that is billed on ${why.bills.join(' and ')} already. Void ${why.bills.join(' and ')} first, or credit it in full, then issue this one.`
+          : BILL_RULE_WORDS.issueCovered(
+              line,
+              why.record ? `“${why.record}”` : 'its record',
+              why.total,
+            );
       case 'twice':
         return `${line} is already billed on ${name === undefined ? 'another bill' : why.bill}. Void that bill first, or remove this draft and use ${button} again: it bills the rest.`;
       case 'source':
@@ -904,11 +924,16 @@ export function suppliedLineRefusal(asked: {
         ? 'What a line of this invoice was billed from is in a stage in which the invoice cannot be issued. Ask someone who may open that record.'
         : why.kind === 'work'
           ? 'The work a line of this invoice is for was cancelled. Ask someone who may open that record.'
-          : say(undefined),
+          : why.kind === 'covered'
+            ? 'A line of this invoice and the agreed total of its record would charge for the same work. Ask someone who may open that record.'
+            : say(undefined),
       about: [
         asked.line.entityId,
         ...(why.kind === 'stage' ? [why.entityId] : []),
         ...(why.kind === 'work' ? [why.entityId, why.workEntityId] : []),
+        ...(why.kind === 'covered'
+          ? [why.entityId, why.totalEntityId, asked.document]
+          : []),
         ...(why.kind === 'twice' && why.billType ? [why.billType] : []),
       ],
       stage: stage !== undefined,

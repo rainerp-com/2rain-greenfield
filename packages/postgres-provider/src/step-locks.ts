@@ -18,6 +18,9 @@ import type { z } from 'zod';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import { agreedOptions } from '../../canonical-model/src/bill-rules.js';
+import { billKeyOrder, coversKey } from './bill-rules-read.js';
+import { timeBillingKey } from './docgen-time.js';
 import {
   dueAgainOf,
   dueRulesBehind,
@@ -131,6 +134,17 @@ export function stepKeyTexts(
     const generation = generations.find(
       ({ operationId }) => operationId === compiled.operationId,
     );
+    // STAGE-BILLS-1: whatever bills a record with an agreed total, by a button
+    // or by its charges, and what takes such a bill back.
+    const billed = generation?.sourceEntityId ?? compiled.targetEntityId;
+    if (
+      reviewed.targetRecordId &&
+      generations.some(
+        ({ sourceEntityId, rules }) =>
+          sourceEntityId === billed && agreedOptions(rules).length,
+      )
+    )
+      engines.add(coversKey(at, billed, reviewed.targetRecordId));
     if (!generation) continue;
     const { target, sourceEntityId } = generation;
     const recordId = reviewed.targetRecordId;
@@ -140,7 +154,9 @@ export function stepKeyTexts(
       engines.add(
         `northstar.due:${[...at, company, done.relationId, recordId].join('|')}`,
       );
-    if (target.kind === 'bill' && target.lines.kind === 'relation')
+    if (target.kind === 'bill' && target.lines.kind === 'time')
+      engines.add(timeBillingKey(at, sourceEntityId, recordId));
+    else if (target.kind === 'bill' && target.lines.kind !== 'time')
       engines.add(
         `northstar.docgen.bill:${JSON.stringify([
           ...at,
@@ -486,7 +502,7 @@ export async function lockStepKeys(
     ...engines,
     ...drafts,
     ...customers.map((id) => counterpartyLockText(scope, company, id)),
-  ].sort();
+  ].sort(billKeyOrder);
   await take(turns);
   await lockCharges?.();
   await lockDiaries(client, [
@@ -602,7 +618,7 @@ export async function billedLineRecords(
     const target = generationsOf(view).find(
       ({ operationId }) => operationId === compiled.operationId,
     )?.target;
-    if (target?.kind !== 'bill' || target.lines.kind !== 'relation') continue;
+    if (target?.kind !== 'bill' || target.lines.kind === 'time') continue;
     const { relationId } = target.lines;
     const relation = storage.relations.find((r) => r.relationId === relationId);
     const entity = storage.entities.find(

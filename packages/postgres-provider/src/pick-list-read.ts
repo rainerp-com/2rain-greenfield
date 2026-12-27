@@ -133,7 +133,7 @@ export interface PickList {
   }[];
 }
 
-const surfacesOf = (view: RequestRuntimeView) =>
+const surfacesOf = (view: Pick<RequestRuntimeView, 'projections'>) =>
   (view.projections.surface.payload as { readonly surfaces?: readonly Row[] })
     .surfaces ?? [];
 const words = (id: string) => {
@@ -160,7 +160,10 @@ export function fieldLabel(
   }
   return null;
 }
-export function typeLabel(view: RequestRuntimeView, entityId: string): string {
+export function typeLabel(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+): string {
   const queryId = queryOf(entityId);
   const list = surfacesOf(view).find(
     (s) => s.surfaceRole === 'list' && s.dataSourceQueryId === queryId,

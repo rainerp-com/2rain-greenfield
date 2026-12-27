@@ -154,6 +154,8 @@ export type UnbilledLines =
       readonly amount: string | null;
       /** LINES-FOLLOW-1: lines no bill takes before their item is chosen. */
       readonly unchosen?: readonly string[];
+      /** STAGE-BILLS-1: what of that amount waits, and for what, line by line. */
+      readonly waits?: readonly string[];
     }
   | { readonly status: 'withheld' };
 
