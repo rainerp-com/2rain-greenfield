@@ -11,6 +11,7 @@ import {
 import {
   approvalFormOffered,
   waitsForReader,
+  type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { planAsRead } from '../../../packages/runtime/src/workflow-plans.js';
@@ -1845,8 +1846,11 @@ async function handleRequest(
           const id = submission?.approvalId;
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
-          const waiting = await approvalGateway.worklist(view);
-          const asked = waiting.find(({ approvalId }) => approvalId === id);
+          const asked =
+            submission &&
+            (await approvalGateway.worklist(view)).find(
+              ({ approvalId }) => approvalId === id,
+            );
           const outcome = !submission
             ? null
             : id &&
@@ -1868,11 +1872,11 @@ async function handleRequest(
               : 'Choose a decision and enter a reason of up to 1,000 characters.';
           await loadShellMenu(view, gateways);
           if (outcome !== null)
-            return renderApprovalAnswer(view, outcome, asked);
+            return renderApprovalAnswer(view, outcome, asked ?? undefined);
           const operations = parsePinnedOperationCatalog(
             view.projections.operation.payload,
           );
-          const after = (one: (typeof waiting)[number]) =>
+          const after = (one: RecordApprovalRequest) =>
             approvalFormOffered(one)
               ? ''
               : one.viewerMayDecide
@@ -1890,23 +1894,28 @@ async function handleRequest(
               untold: APPROVALS_UNTOLD,
             },
             {
-              kept: waiting.flatMap((one) =>
-                one.valuesHidden && approvalFormOffered(one)
-                  ? [one.companyId]
-                  : [],
-              ),
-              waits: waiting
-                .filter(
-                  (one) =>
-                    !one.valuesHidden && waitsForReader(one, view.principalId),
-                )
-                .map((one) => ({
-                  label: `${approvalLabel(operations, one)}${one.companyName ? `, ${one.companyName}` : ''}, asked by ${one.requestedByName ?? 'somebody'}${after(one)}`,
-                  rowId: one.approvalId,
-                  entityId: one.recordType,
-                  recordId: one.recordId,
-                  company: one.companyId,
-                })),
+              beside: async (told) => {
+                const waiting = await approvalGateway.worklist(view, told);
+                return {
+                  kept: waiting.flatMap((one) =>
+                    one.valuesHidden && approvalFormOffered(one)
+                      ? [one.companyId]
+                      : [],
+                  ),
+                  waits: waiting
+                    .filter(
+                      (one) =>
+                        !one.valuesHidden &&
+                        waitsForReader(one, view.principalId),
+                    )
+                    .map((one) => ({
+                      label: `${approvalLabel(operations, one)}${one.companyName ? `, ${one.companyName}` : ''}, asked by ${one.requestedByName ?? 'somebody'}${after(one)}`,
+                      entityId: one.recordType,
+                      recordId: one.recordId,
+                      company: one.companyId,
+                    })),
+                };
+              },
             },
           );
         },

@@ -4,6 +4,10 @@
  * types the test makes up; every step here is an ordinary change.
  */
 import assert from 'node:assert/strict';
+import {
+  STAFF_PARTS_CLOSED,
+  staffMakesLists,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import test from 'node:test';
 
 import { typeLabel } from '../../packages/postgres-provider/src/pick-list-read.js';
@@ -599,4 +603,12 @@ test('a record type is called by its own list, never by a list over an engine th
     typeLabel(view as never, 'example:entity.custom_note'),
     'Fee notes',
   );
+});
+
+test('the real sign-in leads to no list while nobody there can make one', () => {
+  assert.equal(
+    staffMakesLists(),
+    !STAFF_PARTS_CLOSED.untilOwnReview.saveListView?.includes('listLabel'),
+  );
+  assert.equal(staffMakesLists(), false);
 });

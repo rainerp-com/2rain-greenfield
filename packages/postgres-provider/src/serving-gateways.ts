@@ -688,12 +688,14 @@ export function composeServingGateways(
       }),
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
-    async worklist(view) {
+    async worklist(view, except) {
       return asRead(
         view,
         await approvals.worklist(
           view,
           trustedContextForRequestRuntimeView(view),
+          null,
+          except,
         ),
       );
     },

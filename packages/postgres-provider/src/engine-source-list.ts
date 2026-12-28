@@ -276,17 +276,10 @@ export function createSourceListReader(options: {
         const context = trustedContextForRequestRuntimeView(view);
         const at = { view, company, pool, queryGateway };
         const reader = engineSourceReader(may.source.provider);
-        // Before the rows are read, while nobody holds a connection.
+        // Counted beside the rows, on a connection of its own.
         const { untold, elsewhere } = may.source;
-        const besides = untold || elsewhere ? await may.beside() : null;
-        const outside =
-          besides &&
-          [
-            untold && untoldWords(untold, besides.untold),
-            elsewhere && untoldWords(elsewhere, besides.elsewhere),
-          ]
-            .filter(Boolean)
-            .join(' ');
+        const besides = untold || elsewhere ? may.beside() : null;
+        besides?.catch(() => undefined);
         try {
           const prepared = await once(
             view,
@@ -336,7 +329,6 @@ export function createSourceListReader(options: {
                       may,
                       remaining,
                       prepared,
-                      outside || null,
                     )
                   : null,
               );
@@ -351,11 +343,30 @@ export function createSourceListReader(options: {
                 verifyReportAuthority(client, view as never, remaining),
               remaining,
             );
-          return result && reader.shown
-            ? await withShown(result, may, (rows) =>
+          const counted = result && (await besides);
+          const outside =
+            counted &&
+            [
+              untold && untoldWords(untold, counted.untold),
+              elsewhere && untoldWords(elsewhere, counted.elsewhere),
+            ]
+              .filter(Boolean)
+              .join(' ');
+          const said =
+            result && outside
+              ? Object.freeze({
+                  ...result,
+                  listCoverage: Object.freeze({
+                    ...result.listCoverage!,
+                    untold: outside,
+                  }),
+                })
+              : result;
+          return said && reader.shown
+            ? await withShown(said, may, (rows) =>
                 reader.shown!(at, may.source.sourceId, rows),
               )
-            : result;
+            : said;
         } catch (error) {
           if (
             error instanceof Error &&
@@ -447,7 +458,6 @@ async function listRows(
   { source, columns: allowed, partIds, own, hidden }: AllowedSource,
   remaining: () => number,
   prepared: EngineRelation | null,
-  untold: string | null,
 ): Promise<SemanticQueryResultEnvelope> {
   const reader = engineSourceReader(source.provider);
   const days = await companyDays(client, [company], query.asOf ?? null);
@@ -756,7 +766,6 @@ async function listRows(
       ? { notCompared: Number(count.elsewhere) }
       : {}),
     ...(partIds.length < source.parts.length ? { partly: true as const } : {}),
-    ...(untold ? { untold } : {}),
     ...(back && since ? { reaches: { days: back, since } } : {}),
     ...(query.viewCounts
       ? {

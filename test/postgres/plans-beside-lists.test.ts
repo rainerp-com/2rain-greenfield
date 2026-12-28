@@ -54,9 +54,8 @@ const automation = (operations: readonly string[], bodyDigest: string) => ({
 
 /** The automation and the ready list over its plans, as Customize makes them. */
 async function goLive(c: AmountWorld) {
-  const { user: _, ...connection } = c.pool.options;
   const runtime = new pg.Pool({
-    ...connection,
+    ...c.pool.options,
     max: 2,
     user: 'north_star_runtime',
   });

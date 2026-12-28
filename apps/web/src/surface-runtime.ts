@@ -19982,8 +19982,6 @@ const listOver = (
 /** Something of this person's that a list may tell, and where it is. */
 interface ListWait {
   readonly label: string;
-  /** Its row in the list. */
-  readonly rowId: string;
   readonly entityId: string;
   readonly recordId: string;
   readonly company: string | null;
@@ -20013,60 +20011,63 @@ export async function renderListAddress(
   },
   {
     company = [],
-    waits = [],
-    kept = [],
+    beside,
   }: {
     /** The company the address names, which the list opens in too. */
     readonly company?: readonly string[];
-    readonly waits?: readonly ListWait[];
-    /** The company of each row this person may not see; null: of no company. */
-    readonly kept?: readonly (string | null)[];
+    /** What waits for this person but these rows, which the list tells. */
+    readonly beside?: (told: ReadonlySet<string>) => Promise<{
+      readonly waits: readonly ListWait[];
+      /** The company of each row they may not see; null: of no company. */
+      readonly kept: readonly (string | null)[];
+    }>;
   } = {},
 ): Promise<SurfaceRuntimeResponse> {
   await loadShellMenu(view, gateways);
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return selection;
   const list = listOver(selection.surfaces, sourceId);
-  let rest = waits;
   let href = '';
+  let opens = company;
+  let told: ReadonlySet<string> = new Set();
   if (list) {
     const to = new URLSearchParams({ surface: list.surfaceId });
     const parameter = registeredSemanticQueryFromPinnedView(
       view,
       list.dataSourceQueryId,
     )?.legalEntityScope?.operand.parameterId;
-    let opens = company;
-    if (parameter && !company.length && (waits.length || kept.length)) {
-      // The one company in which it all waits, else the one the list opens in.
+    if (parameter && beside && !company.length) {
+      // The company in which the list tells the most, so that the least is left
+      // to name here; of equals, the one the list opens in by itself.
       const entry = await resolveWorkspaceEntry(
         view,
         list,
         new URL(`/?${to.toString()}`, 'http://surface-runtime.local'),
         gateways.queryGateway,
       );
-      const of = new Set(
-        [...waits.map((one) => one.company), ...kept].filter(
-          (one) =>
-            one !== null &&
-            entry?.options.some(({ recordId }) => recordId === one),
-        ) as string[],
-      );
-      const one = of.size === 1 ? [...of][0]! : (entry?.selected ?? [...of][0]);
-      opens = one ? [one] : [];
+      const first = entry?.selected ?? null;
+      opens = first ? [first] : [];
+      for (const one of new Set([
+        ...opens,
+        ...(entry?.options.map(({ recordId }) => recordId) ?? []),
+      ])) {
+        const here = await rowsTold(view, gateways.queryGateway, list, [one]);
+        if (here.size > told.size) [told, opens] = [here, [one]];
+      }
     }
     if (parameter) for (const one of opens) to.append(parameter, one);
     href = `/?${to.toString()}`;
-    if (waits.some((one) => one.company !== null)) {
-      const told = await rowsTold(view, gateways.queryGateway, list, opens);
-      rest = waits.filter(({ rowId }) => !told.has(rowId));
-    }
-    if (
-      rest.length === 0 &&
-      kept.every((one) => one === null || opens.includes(one))
-    )
-      return { statusCode: 303, html: '', location: href };
   }
-  const rows = rest.map(({ label, company, entityId, recordId }) => {
+  const { waits, kept } = (await beside?.(told)) ?? { waits: [], kept: [] };
+  // What the list says of rows this person may not see, it counts for its own
+  // company and for records of none.
+  if (
+    list &&
+    waits.length === 0 &&
+    kept.every((one) => one === null || opens.includes(one))
+  )
+    return { statusCode: 303, html: '', location: href };
+  const rows = waits.map(({ label, company, entityId, recordId }) => {
     const page = recordPageHref(
       view,
       selection.surfaces,

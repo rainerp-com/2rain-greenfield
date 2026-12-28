@@ -89,6 +89,40 @@
           "expected": "northstar.time:source.days without"
         }
       ]
+    },
+    {
+      "name": "sm1-spans-ask-for-the-right",
+      "claim": "When people were clocked in, which the sum of a day asks for, is told only to whoever holds the right to the time on each type the sum is of (silent harm: a wider grant to anyone who runs as the module role).",
+      "file": "db/migrations/0381_engine_rows.sql",
+      "original": "      WHERE north_star_internal.time_holds(t,e,p,company,k.permission,k.entity) IS NOT TRUE\n        OR (",
+      "replacement": "      WHERE (",
+      "test": {
+        "files": ["test/postgres/told-beside-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/told-beside-lists.test.ts",
+          "name": "when people were clocked in is told to nobody without the right to the time",
+          "expected": "the times of another person are told without the right"
+        }
+      ]
+    },
+    {
+      "name": "sm1-outside-counts-only-ones-own",
+      "claim": "What a list says waits outside it leaves out a record that is not the person’s own (silent harm: a count that tells of somebody else’s work).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "          (await keptToOwn(row.record_type, row.company_id)) &&\n",
+      "replacement": "          (await keptToOwn('', row.company_id)) &&\n",
+      "test": {
+        "files": ["test/postgres/told-beside-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/told-beside-lists.test.ts",
+          "name": "somebody else’s record is told to nobody kept to their own, by no count either",
+          "expected": "a job that is not his is counted"
+        }
+      ]
     }
   ]
 }

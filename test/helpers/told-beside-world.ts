@@ -17,9 +17,13 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
   const w = await roleReadsWorldOf(name, releaseWithGiving(...changes));
   const { runtime } = w.world;
   let plans: readonly ApprovalPlan[] = [];
+  let listsAreMade = false;
   const server = createSurfaceRuntimeServer(
     runtime.entry,
-    runtime as never,
+    // As the real sign-in until a test says otherwise: no list can be made.
+    Object.defineProperty({ ...runtime }, 'listsAreMade', {
+      get: () => listsAreMade,
+    }) as never,
     undefined,
     undefined,
     {
@@ -40,6 +44,10 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
     records: w.list,
     runtime,
     close: () => new Promise((resolve) => server.close(resolve)),
+    /** Whether whoever may change the application can make such lists here. */
+    makesLists: (can: boolean) => {
+      listsAreMade = can;
+    },
     waiting: (these: readonly ApprovalPlan[]) => {
       plans = these;
     },

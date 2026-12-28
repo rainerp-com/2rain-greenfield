@@ -22,7 +22,6 @@ import {
   JOB,
   jobApprovals,
   ownJobs,
-  permission,
   shop,
   TECHNICIAN,
 } from '../helpers/role-reads-fixture.js';
@@ -73,6 +72,14 @@ test('a request that the list does not tell is named at its address', async (t) 
     ...kits,
     clockOnJobs,
     readyList(APPROVAL_SOURCES.waiting),
+    {
+      kind: 'saveListView',
+      surface: `${N}surface.${JOB}_list`,
+      label: 'With approvals',
+      columns: [`${N}list_column.${JOB}_list_name`, WAITS],
+      sort: [],
+      filters: [],
+    },
   );
   const { runtime, open, list } = w;
   const FINISH = `${N}operation.${JOB}_action_finish`;
@@ -117,6 +124,26 @@ test('a request that the list does not tell is named at its address', async (t) 
       },
     );
 
+    await t.test(
+      'the menu leads to no list that is not there and cannot be made',
+      async () => {
+        const menu = /<a href="\/\?myTime">/u;
+        const { html } = await open(w.ana, '/');
+        assert.match(html, /<a href="\/\?recordApprovals">/u);
+        assert.doesNotMatch(html, menu, 'My time leads where nobody can go on');
+        const typed = await open(w.ana, '/?myTime');
+        assert.match(typed.html, /stands on its own page/u);
+        assert.doesNotMatch(typed.html, /Customize, under/u);
+        w.makesLists(true);
+        assert.match((await open(w.ana, '/')).html, menu);
+        assert.match(
+          (await open(w.ana, '/?myTime')).html,
+          /Lists that are ready for you/u,
+        );
+        w.makesLists(false);
+      },
+    );
+
     const seven = await kit('Kit 7');
     await ask(`${KIT}_action_issue`, seven, null);
     await t.test(
@@ -150,9 +177,12 @@ test('a request that the list does not tell is named at its address', async (t) 
       const page = await open(w.ana, '/?recordApprovals');
       const names = named(page.html);
       assert.equal(page.status, 200);
-      // Which company the list opens in is the person's; the other one is here.
-      for (const id of [seven, there]) assert.ok(page.html.includes(id));
-      assert.ok(names.some((name) => name.includes('Company B')));
+      // The list has one in each company and opens in one of them: the other
+      // company's is named here, with the kit.
+      assert.equal(names.length, 2);
+      assert.ok(page.html.includes(seven));
+      const inB = page.html.includes(`legal_entity_scope=${w.companyB}">Open`);
+      assert.ok(page.html.includes(inB ? alpha : there));
     });
 
     await t.test(
@@ -238,11 +268,17 @@ test('a request that the list does not tell is named at its address', async (t) 
         );
         assert.equal(told.total, 501);
         assert.match(String(told.untold), /^2 more requests wait outside/u);
+        const other = await timed(
+          'the first page of the other company',
+          1_000,
+          () => list(w.ana, WAITING, 'Mine to decide', w.companyB),
+        );
+        assert.match(String(other.untold), /^502 more requests wait outside/u);
         const beside = await timed('the figure', 1_000, () =>
           w.records(w.ana, JOB, { engine: [WAITS] }),
         );
         assert.ok(beside.records.some(({ values }) => values[WAITS]));
-        const page = await timed('the address', 10_000, () =>
+        const page = await timed('the address', 2_000, () =>
           open(w.ana, '/?recordApprovals'),
         );
         assert.ok(named(page.html).length < 10, 'it names what the list tells');

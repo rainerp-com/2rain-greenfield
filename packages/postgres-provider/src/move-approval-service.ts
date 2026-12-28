@@ -1,5 +1,6 @@
 import {
   fieldsHiddenFromRoles,
+  ownRecordsFor,
   roleHiddenFieldIds,
 } from '../../runtime/src/role-reads.js';
 import { amountsChangedSince } from './approved-amount.js';
@@ -567,6 +568,15 @@ export class PostgresMoveApprovalService {
       reads.set(key, known);
       return known;
     };
+    const owns = new Map<string | null, ReturnType<typeof ownRecordsFor>>();
+    const keptToOwn = async (recordType: string, companyId: string | null) => {
+      if (!this.policy) return true;
+      const own =
+        owns.get(companyId) ??
+        ownRecordsFor(this.policy, view, companyId ? [companyId] : []);
+      owns.set(companyId, own);
+      return (await own).has(recordType);
+    };
     const said = await Promise.all(
       found.map(async (row) => {
         const one = {
@@ -576,9 +586,11 @@ export class PostgresMoveApprovalService {
         };
         const answers = approvalFormOffered(one);
         if (!answers && !one.viewerMayDecide && !row.only_to_say) return null;
-        // Somebody else's record is nothing to them.
+        // Somebody else's record is nothing to them; it is asked for each only
+        // where they are kept to their own.
         if (
           this.mayTouch &&
+          (await keptToOwn(row.record_type, row.company_id)) &&
           !(await this.mayTouch(view, row.record_type, row.record_id))
         )
           return null;
@@ -604,6 +616,8 @@ export class PostgresMoveApprovalService {
       readonly recordId: string;
       readonly companyId?: string | null;
     } | null = null,
+    /** Requests that somebody else tells: nothing of them is read. */
+    except: ReadonlySet<string> = new Set(),
   ): Promise<readonly RecordApprovalRequest[]> {
     const operations = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -657,7 +671,10 @@ export class PostgresMoveApprovalService {
             view.pointer.fence,
           ],
         );
-        const companyIds = result.rows.flatMap((row) =>
+        const asked = result.rows.filter(
+          ({ approval_id }) => !except.has(approval_id),
+        );
+        const companyIds = asked.flatMap((row) =>
           row.company_id ? [row.company_id] : [],
         );
         const master = storage.entities.find(
@@ -678,7 +695,7 @@ export class PostgresMoveApprovalService {
         const names = new Map(
           companyNames?.rows.map(({ id, name }) => [id, name]),
         );
-        return result.rows.map((row) => {
+        return asked.map((row) => {
           const {
             resolvedDateTimes,
             reviewedLine,
