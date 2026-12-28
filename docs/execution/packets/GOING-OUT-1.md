@@ -1,11 +1,11 @@
 # GOING-OUT-1 — Paid before it goes, out after its booked end, a date far away, a part that comes back for money
 
-Status: BUILDING
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/GOING-OUT-1` from `packet/BATCH-283` 462244ce2. Critical: money, stock, bookings. No new right, role, account, tax rule or dependency. Numbers are provisional: migration 0393, operation readers 277, 278 and 279, shards 840 to 843.
 
 ## Where this stands
-Parts 1, 2 and 3 are built and tested; part 4 is a page of design. Running now: the last gates and the controls.
+Finished. Parts 1, 2 and 3 are built and tested, part 4 is a page of design with five questions for an accountant. `packet/BATCH-283` was not on main when this ended, so main is not merged. Nothing waits for the owner to go on; the two choices that stay closed in the real sign-in need their own review.
 
 ## Which blocks make this, and can a company build the same thing without us?
 Yes, all of it in Customize, on any record type it makes. (1) the rule of an action ("before this action", `guardMove`) has one more kind; (2) the booking role ("Add to a booking") has one more choice; (3) one more setting of forms, for a record type. No page was made and no engine knows a page. The tests use made-up types (jobs with tents, hires with pumps, permits, visits); no shipped code names them.
@@ -43,10 +43,10 @@ Older ones: 34 name 0393 instead of 0356 and 0392, whose text it restates; five 
 ## Gates
 - **New, on PostgreSQL:** `going-out-paid` 10 (two at once, a payment taken back between page and yes, a step of another record), `going-out-stock` 4 (slip, credit of 100.00 on 600.00, another company's bill), `going-out-late` 5 (promised to somebody else, two at once, the date fails so nothing goes, the price), `going-out-far-dates` 3. Unit: `bills-paid-customize` 4, `declare-far-dates-customize` 3.
 - **Older PostgreSQL files beside it, all green:** booking-slot-tracked 2, booking-slot-ui-tasks 4, charge-so-far-possession 6, credit-limit 6, -again 10, -clicks 5, -together 12, date-time-field-appointment-form 1, document-stock-issue 13, exchange-asks 8, hire-corrections-dates 1, hire-dates 6, hire-right 8, -delivery 4, line-stock 14, linked-step 14, -move 14, -return 7, money-asks-hire 1, owner-clicks-hire-late 1, owner-clicks-part-for-record 1, proof-hire-stock 21, record-follows-clicks 5, rent-stops-moments 13, staff-open-kinds 1, staff-open-sets 1, ticked-rows-clicks 3.
-- Typecheck of both parts, eslint and prettier on touched files, boundaries, app and demo release check (same bytes), `regen-shared --check`: clean. Compiler 20 of 21 files, integration 30 of 30, architecture: see below. Unit: UNITS
+- Typecheck of both parts, eslint and prettier on touched files, boundaries, app and demo release check (same bytes), `regen-shared --check`: clean. Compiler 21 of 21 files, integration 30 of 30, architecture all but the tests named below. Unit: all 601 files ran, in parts beside other runs; what was red on the way (a release without a design, the size of a prompt, three lists that name every kind, one time limit on a busy machine) is repaired and ran again green.
 - `company-rule`: both pinned releases stand byte for byte; three pins of what Customize and the assistant OFFER moved, compared line by line with the base: only the three new choices are added.
 - Database snapshot: exactly the three functions of 0393 changed. `check:schema` itself fails here, as before this packet: this sandbox sorts two overloads the other way; the committed order is kept.
-- **Not possible in this sandbox, one by one:** `repository-hygiene` "matrix lock and legacy-process waits"; `dependency-boundaries` three "matrix ... container" tests (no Docker); `test-lock-observability` "refuses to run when it cannot record its lease" and "the wrapper refuses when it cannot record its own lease" (this sandbox is root); `performance-budget` two "cold full compile" (PERF); `check:language-coverage` stops at the missing receipt of a CI run, after it accepted the new parts.
+- **Not possible in this sandbox, one by one:** `repository-hygiene` "matrix lock and legacy-process waits"; `dependency-boundaries` three "matrix ... container" tests (no Docker); `test-lock-observability` "refuses to run when it cannot record its lease" and "the wrapper refuses when it cannot record its own lease" (this sandbox is root); `check:language-coverage` stops at the missing receipt of a CI run, after it accepted the new parts.
 
 ## Not verified
 - Not asked: an exchange of what is out, a file of bookings that is imported, and a hand-over that a step of ANOTHER record's button does past the booked end (stays refused, as before).

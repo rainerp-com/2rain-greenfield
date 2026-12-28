@@ -44,6 +44,7 @@ import {
   slotLossesRevision,
 } from '../../packages/customization/src/booking-slot-losses.js';
 import { slotDatesRevision } from '../../packages/customization/src/booking-slot-dates.js';
+import { slotLateMember } from '../../packages/customization/src/booking-slot-late.js';
 import { slotKindMember } from '../../packages/customization/src/booking-slot-kind.js';
 import {
   slotPauseIds,
@@ -1097,6 +1098,12 @@ test('every refusal cause has a plain sentence with its ID', () => {
         choices: losses,
       },
     ]),
+    s.slotId,
+  );
+  // GOING-OUT-1: nor goes out after its booked end what goes out nowhere here.
+  check(
+    'slotLate',
+    apply([...rentalTypes, r, s, slotLateMember(s.slotId, true)]),
     s.slotId,
   );
   // KIND-COUNT-1: nor anything asked for by kind.
