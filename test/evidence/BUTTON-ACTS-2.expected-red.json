@@ -73,7 +73,7 @@
     {
       "name": "ba2-expired-stock-on-one-yes-twice",
       "claim": "One form gives one yes to an expired lot, however often it arrives. The mutant forgets which form it was, so stock leaves past its day twice.",
-      "file": "db/migrations/0393_expired_lot_keys.sql",
+      "file": "db/migrations/0394_expired_lot_keys.sql",
       "original": "item,named,shown,amount,btrim(why),who,form)",
       "replacement": "item,named,shown,amount,btrim(why),who,gen_random_uuid())",
       "test": {

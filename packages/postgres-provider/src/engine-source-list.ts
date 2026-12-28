@@ -127,12 +127,6 @@ export function createSourceListReader(options: {
   readonly now?: () => number;
 }): SourceListReader & { readonly rowsOfRecord: SourceRowsOfRecord } {
   const { pool, queryGateway, mayDo, now = () => performance.now() } = options;
-  /** The time of one read. The step before the snapshot (`prepare`) is a read of
-   * its own and has its own, so what it takes is not taken from the list. */
-  const clock = () => {
-    const end = now() + REPORT_READER_POLICY.deadlineMs;
-    return () => Math.max(1, Math.floor(end - now()));
-  };
 
   // One page asks for its menu, its companies, its columns and its rows. What is
   // kept lives as long as the request's view, and tells nothing by itself: the
@@ -211,7 +205,8 @@ export function createSourceListReader(options: {
   const rowsOfRecord: SourceRowsOfRecord = (view, asked) =>
     withoutReadSnapshot(async () => {
       const { company, sourceId, most } = asked;
-      let remaining = clock();
+      const end = now() + REPORT_READER_POLICY.deadlineMs;
+      const remaining = () => Math.max(1, Math.floor(end - now()));
       const may = await allowed(view, sourceId, company, remaining);
       if (!may) return null;
       const { source, columns, partIds, own, hidden } = may;
@@ -240,7 +235,6 @@ export function createSourceListReader(options: {
             only,
           })) ?? null,
       );
-      if (before) remaining = clock();
       const rows = await withReportReadSnapshot(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -383,7 +377,8 @@ export function createSourceListReader(options: {
       // back first, so that nobody waits for a second one while holding one.
       withoutReadSnapshot(async () => {
         const { company, query } = request;
-        let remaining = clock();
+        const end = now() + REPORT_READER_POLICY.deadlineMs;
+        const remaining = () => Math.max(1, Math.floor(end - now()));
         const may = await allowed(view, query.source!, company, remaining);
         if (!may) return null;
         const storage = await options.storage(view.release.releaseId);
@@ -405,7 +400,6 @@ export function createSourceListReader(options: {
                 remaining,
               })) ?? null,
           );
-          if (prepared) remaining = clock();
           const result = await withReportReadSnapshot(
             pool,
             context,

@@ -3,7 +3,7 @@
  * a lot is good to, and the one yes that lets an expired lot go out. Both stand
  * on the record of the item. Which items have such days in which company, who may
  * enter one and whether a company lets an expired lot go at all is decided by the
- * database (0306, 0339, 0393), again at the write.
+ * database (0306, 0339, 0394), again at the write.
  */
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';

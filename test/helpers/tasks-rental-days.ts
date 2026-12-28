@@ -28,6 +28,7 @@ import {
   JOB,
   MACHINE,
   PAYMENT,
+  READY,
   REFUND,
   RENT,
   RENTAL_STEPS,
@@ -923,17 +924,21 @@ export async function monthlyBill(r: Rental, d: Days) {
     const before = await r.accounts();
     const draft = first[0]!.invoice;
     assert.equal(await r.value(YARD_INVOICE, draft, 'document_date'), date(20));
-    // Its rule and period are on "Ready to check"; its page names the place.
+    // Its rule and period are in “Ready to check”; its page names the place.
     assert.match(
       await said(r, theo, YARD_INVOICE, draft),
       /Raised from Yard places: Place 4 /u,
     );
-    const check = listOf(r, YARD_INVOICE);
-    check.searchParams.set('check', '1');
-    const checked = words(await theo.page(check));
+    // He opens the list from the menu.
+    const readyLink = /<a[^>]*href="([^"]*custom_ready_to_check_list[^"]*)"/u;
+    const home = await theo.page(new URL('/', w.app.baseUrl));
+    const at = readyLink.exec(home)?.[1]?.replaceAll('&amp;', '&');
+    assert.ok(at, `no “${READY}” in the menu: ${words(home).slice(0, 1200)}`);
+    const checked = words(await theo.page(new URL(at, w.app.baseUrl)));
+    assert.match(checked, /1 matching record/u);
     assert.match(
       checked,
-      /Brightwater Farm Place 4 20 Jun to 20 Jul CAD 160\.00 .*Prepared by the system .* for price rule “Yard rent”/u,
+      /Brightwater Farm.* Place 4 .*20 Jun.* to .*20 Jul.* 160\.00 CAD .*Prepared by the system .* for price rule “Yard rent”/u,
     );
     // The rule bills a month when it has ended, and did (nothing on day 19).
     assert.match(checked, /is billed at its end/u);
@@ -1159,6 +1164,13 @@ const CLOSED = {
   // A fee that goes with the first bill of its time (FEE-AT-28-1).
   'Hire fee': ['addRatePlanVersion'],
   'Yard rent': ['declarePreparedBills'],
+  // The list of what it prepared, with its three buttons over ticked rows.
+  'Ready to check': [
+    'saveListView',
+    'addPopupActionRevision',
+    'addPopupActionRevision',
+    'addPopupActionRevision',
+  ],
   'Hire income by machine': ['addReportRevision'],
 };
 /** Which parts of the design are closed in the real sign-in, by its steps. */

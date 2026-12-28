@@ -78,7 +78,7 @@
     {
       "name": "ss1-date-without-the-right",
       "claim": "A lot gets its date only from a person who may bring stock in there. The mutant asks for no right.",
-      "file": "db/migrations/0393_expired_lot_keys.sql",
+      "file": "db/migrations/0394_expired_lot_keys.sql",
       "original": "IF NOT platform.stock_lot_date_allowed(c,operations) THEN",
       "replacement": "IF false THEN",
       "test": {
