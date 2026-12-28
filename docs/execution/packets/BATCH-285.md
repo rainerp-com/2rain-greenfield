@@ -1,13 +1,14 @@
 # BATCH-285 — seven finished pieces that add no grant, right or role
 
-Status: STOP (still being joined; not all pieces are ready yet)
+Status: STOP (all pieces are joined; the gates on the whole tree are running)
 CI tier: pull request
 Branch `packet/BATCH-285` from `packet/BATCH-283` 3f1957ef6. Integrator lane: no new feature. Critical: money (what stands on a bill), what a person may not see.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Every piece widens a block that exists (its own record names it); yes, on any record type. The join adds no page.
 
 ## Where this stands
-All seven pieces are joined; 283's head `045e0d878` is merged. Next: the last small differences of FORTY-AGAIN-1, BILL-CONTROL-1 and GOING-OUT-1 (notes 8 to 10), and the gates on the whole tree.
+All seven pieces are joined; 283's head `309b48101` is merged. The gates run on the whole tree.
+The join review began at `1fcb3b7e7`. After it: 283's `309b48101` (CI-ONCE-1, no product code) and the closing records of FORTY-AGAIN-1 and BILL-CONTROL-1. No product code.
 
 ## Pieces, and what each means for the owner
 | Piece | Taken at | Migration, reader | In plain words |
@@ -16,8 +17,8 @@ All seven pieces are joined; 283's head `045e0d878` is merged. Next: the last sm
 | FIND-AND-NOTICE-1 | `d2ddc79c5` | none, page 278 | One box finds a customer, a number or a thing in every list, also with one letter wrong. A company can tell a person what waits for them, with the number beside the menu. |
 | SMALL-CURES-1 | `144ff6c09` | 0394 | A choice says which line it is, a button that would be refused is not shown, and a refusal says the true reason. A bill line with an account needs no kind typed. |
 | CANCELLED-CHARGES-1 | `43cbb4b14` | none | A cancelled record is charged for no time after it was cancelled. Taken up again, it counts from then, and the page says so before the yes. |
-| FORTY-AGAIN-1 | `1d6304bd7` | none | Thirty-nine of the forty everyday tasks pass; one waits for the accountant. A report asked in January for a day of the old year is shown, and says from when it counts. |
-| BILL-CONTROL-1 | `c767acbd0` | 0395, page 279, operation 277 | A supplier's bill whose line is above what was agreed waits for a yes with a reason before it can be issued or paid. Money paid ahead stands beside what is owed, and the payments leave as the file a bank reads. |
+| FORTY-AGAIN-1 | `933eaaf10` | none | Thirty-nine of the forty everyday tasks pass; one waits for the accountant. A report asked in January for a day of the old year is shown, and says from when it counts. |
+| BILL-CONTROL-1 | `682ce682e` | 0395, page 279, operation 277 | A supplier's bill whose line is above what was agreed waits for a yes with a reason before it can be issued or paid. Money paid ahead stands beside what is owed, and the payments leave as the file a bank reads. |
 | GOING-OUT-1 | `373ebda5a` | 0396, operations 278 to 280 | Nothing goes out before it is paid, where the company chose that. What goes out after its booked end gets a new end in the same yes, and a date far away is asked about once. |
 
 ## The join
@@ -33,5 +34,5 @@ All seven pieces are joined; 283's head `045e0d878` is merged. Next: the last sm
 
 ## The notes
 - **5, what is billed of a stopped record:** compared by meaning, nothing to change. `reviewArrearsCharges` cuts time at the moment of the cancelling; the supplier's difference is a line of the bill button (`docgen-bill.ts`, `unbilled-lines-read.ts`), and that button bills nothing on a cancelled record. Both ask the one rule `isCalledOff`, and they write different lines (`billing_charge_lines`, the lines of a relation), so nothing is billed by both.
-- **6, 7:** 283's later heads are merged, with the job `unit-upgrade`; main follows when 283 is on it.
+- **6, 7:** 283's later heads are merged, with the job `unit-upgrade` and CI-ONCE-1 (12); main follows when 283 is on it.
 - **4:** FORTY-AGAIN-1's journeys run on the joined tree.
