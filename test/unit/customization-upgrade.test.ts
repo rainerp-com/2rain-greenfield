@@ -2770,15 +2770,55 @@ test('upgrade diagnostic codes and meanings match v1', () => {
       'The package cannot be replayed or the refusal is unclassified.',
   });
 });
-for (const [kind, example] of Object.entries<ReplayCase>(cases)) {
-  test(`upgrade replay of ${kind} accepts a compatible base and identifies a conflicting base`, async () => {
+const replays = Object.entries<ReplayCase>(cases);
+const originsOf = (
+  chain: readonly unknown[],
+  source: NonNullable<ReplayCase['source']>,
+) =>
+  chain.map((_, index) => ({
+    patchId: String(index + 1),
+    differentBase: true,
+    ...(index === 0 && { parent: source }),
+  }));
+const chainOf = (example: ReplayCase) =>
+  [...(example.prefix ?? []), example.change].map(patch);
+const compiles = new Map<
+  string,
+  ReturnType<typeof customization.compileInSandbox>
+>();
+/** A replay on its compatible base. Each compiles in a process of its own, so
+ * the next two are started while this one is waited for: one after another they
+ * took 13 of the job's 25 minutes and left three of its four processors idle. */
+function compatibleReplay(at: number) {
+  for (const [kind, example] of replays.slice(at, at + 3)) {
+    if (compiles.has(kind)) continue;
     const source = example.source ?? base;
-    const chain = [...(example.prefix ?? []), example.change].map(patch);
-    const origins = chain.map((_, index) => ({
-      patchId: String(index + 1),
-      differentBase: true,
-      ...(index === 0 && { parent: source }),
-    }));
+    const chain = chainOf(example);
+    const compatible = structuredClone(source);
+    declaration(compatible, 'fields', 'fieldId', itemSku).label =
+      'Stock identifier';
+    if (kind === 'addReportRevision' || kind === 'addMeasureRevision')
+      declaration(compatible, 'fields', 'fieldId', reportOperand).label =
+        'Equipment condition';
+    const started = customization.compileInSandbox({
+      acknowledgement,
+      base: compatible,
+      chain,
+      origins: originsOf(chain, source),
+      tip: customization.serializeRelease(tip),
+      upgradeBaseRoot: tip.compiled.releaseRoot,
+    });
+    // Its own test awaits it and says what went wrong.
+    started.catch(() => undefined);
+    compiles.set(kind, started);
+  }
+  return compiles.get(replays[at]![0])!;
+}
+for (const [at, [kind, example]] of replays.entries()) {
+  test(`upgrade replay of ${kind} accepts a compatible base and identifies a conflicting base`, async () => {
+    const compiling = compatibleReplay(at);
+    const chain = chainOf(example);
+    const origins = originsOf(chain, example.source ?? base);
     const conflict = customization.compileCustomizationCandidate({
       acknowledgement,
       base: example.conflict,
@@ -2798,20 +2838,7 @@ for (const [kind, example] of Object.entries<ReplayCase>(cases)) {
       ),
       JSON.stringify(conflict),
     );
-    const compatible = structuredClone(source);
-    declaration(compatible, 'fields', 'fieldId', itemSku).label =
-      'Stock identifier';
-    if (kind === 'addReportRevision' || kind === 'addMeasureRevision')
-      declaration(compatible, 'fields', 'fieldId', reportOperand).label =
-        'Equipment condition';
-    const result = await customization.compileInSandbox({
-      acknowledgement,
-      base: compatible,
-      chain,
-      origins,
-      tip: customization.serializeRelease(tip),
-      upgradeBaseRoot: tip.compiled.releaseRoot,
-    });
+    const result = await compiling;
     assert.ok(
       result.status === 'compiled',
       JSON.stringify(result.status === 'compiled' ? null : result),
