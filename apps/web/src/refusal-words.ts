@@ -539,6 +539,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItemPost.creditMarkUnknown': `It cannot be read which record a line of that invoice was booked for. ${BOOKKEEPER}.`,
   'openItemPost.creditOtherPrice':
     'That bill had another price than its goods came in at, so its lines cannot be credited one by one. Enter what the supplier gives back as an ordinary credit note.',
+  'openItemPost.creditTaxInCost':
+    'Tax on that bill is not claimed back and is part of what its goods cost, so its lines cannot be credited one by one. Enter what the supplier gives back as an ordinary credit note.',
   'openItemPost.creditOverInvoice': `Together the credits would be more than the invoice. ${CREDIT}`,
   'openItemPost.creditOverLine': `Together the credits of a line would be more than was billed on it. ${CREDIT}`,
   'openItemPost.creditOverQuantity': `A line credits a larger quantity than was billed on it. ${CREDIT}`,
@@ -602,8 +604,6 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'billClaim.quantityInvalid': 'A line needs a quantity above 0.',
   'billClaim.reliefExceeded':
     'A line bills more than arrived and is not billed yet. Lower its quantity.',
-  'billClaim.taxNotClaimed':
-    'A tax on this bill is not claimed back in full, and the bill is for goods that were received. What such tax does to the cost of the goods is a question for your accountant, so this bill waits.',
   'supplierCredit.accountInactive': `The account for goods received and not yet billed is switched off. ${BOOKKEEPER} to switch it on.`,
   'supplierCredit.accountMissing': `This company has no active account for a difference in price. ${BOOKKEEPER} to add one.`,
   'supplierCredit.amountMissing':
@@ -626,6 +626,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This credit has to be booked, and its date is outside the books. Correct the date.',
   'supplierCredit.quantityMissing':
     'Every line of the credit needs a quantity above 0.',
+  'supplierCredit.returnTwoBills':
+    'These goods were billed on two bills with sales tax. Send back at most what one bill has left, and the rest on another return after it.',
   'supplierCredit.stockNotInBooks':
     'This company does not keep its stock in the books, so a credit for goods sent back has nothing to correct. Use an ordinary credit note.',
   'supplierCredit.supplierDiffers':

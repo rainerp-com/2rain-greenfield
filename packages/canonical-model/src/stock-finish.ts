@@ -254,8 +254,6 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'A cost of a supplier bill was added to these goods after they were finished, and it would stay behind on other goods. Take that cost out of stock on its bill first, then take these goods out.',
   undoMoment:
     'Something else happened to this item at or after the moment you give. Date it now, then confirm again.',
-  taxed:
-    'A supplier bill that names this record has sales tax. Whether tax on such a cost belongs in the value of stock is a question for your accountant, so goods cannot be finished with it yet. Void that bill and enter it without naming this record, and its cost stays in expense.',
   costInStock:
     'This cost is already in stock: goods made on the record it names took it. Take those goods out of stock again first (undo the finish), then do this, then finish again. If they are gone already, enter what the supplier gives back as a credit note without naming that record.',
 });
