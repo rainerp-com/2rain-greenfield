@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 
+import { PREPARED_DRAFTS_SOURCE } from '../../packages/canonical-model/src/prepared-source.js';
 import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../../packages/customization/src/report-revision.js';
 import { mayChange } from './link-later-change.js';
 import { ZONE, entity, field, relation, type Json } from './proof-names.js';
+import { readyList } from './source-lists.js';
 import {
   link,
   recordType,
@@ -289,6 +291,11 @@ const yard: readonly Step[] = [
     prepared: true,
     invoice: { newLabel: 'Yard invoice', prefix: 'YI' },
   }),
+  // The ready-made list of what was prepared, added as any other list.
+  {
+    name: 'A list of what was prepared',
+    draft: readyList(PREPARED_DRAFTS_SOURCE) as Step['draft'],
+  },
 ];
 const email: readonly Step[] = [
   {

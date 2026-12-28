@@ -922,18 +922,21 @@ export async function monthlyBill(r: Rental, d: Days) {
     const before = await r.accounts();
     const draft = first[0]!.invoice;
     assert.equal(await r.value(YARD_INVOICE, draft, 'document_date'), date(20));
-    // Its rule and period are on "Ready to check"; its page names the place.
+    // Its rule and period are on "Ready to check", a list the company placed
+    // (SMART-LIST-1); its page names the place.
     assert.match(
       await said(r, theo, YARD_INVOICE, draft),
       /Raised from Yard places: Place 4 /u,
     );
-    const check = listOf(r, YARD_INVOICE);
-    check.searchParams.set('check', '1');
-    const checked = words(await theo.page(check));
-    assert.match(
-      checked,
-      /Brightwater Farm Place 4 20 Jun to 20 Jul CAD 160\.00 .*Prepared by the system .* for price rule “Yard rent”/u,
-    );
+    const checked = words(await theo.page(listOf(r, 'custom_ready_to_check')));
+    for (const said of [
+      /Brightwater Farm/u,
+      /Place 4/u,
+      /20 Jun to 20 Jul/u,
+      /160\.00 CAD/u,
+      /Prepared by the system .* for price rule “Yard rent”/u,
+    ])
+      assert.match(checked, said);
     // The rule bills a month when it has ended, and did (nothing on day 19).
     assert.match(checked, /is billed at its end/u);
     assert.doesNotMatch(checked, /billed at its start/u);
@@ -1181,6 +1184,13 @@ const CLOSED = {
   'A machine that is down is written on the hire': ['addBookingSlotTasks'],
   // A fee that goes with the first bill of its time (FEE-AT-28-1).
   'Hire fee': ['addRatePlanVersion'],
+  // The ready-made list with its three buttons (SMART-LIST-1, TICK-ACT-1).
+  'A list of what was prepared': [
+    'saveListView',
+    'addPopupActionRevision',
+    'addPopupActionRevision',
+    'addPopupActionRevision',
+  ],
   'Yard rent': ['declarePreparedBills'],
   'Hire income by machine': ['addReportRevision'],
 };
