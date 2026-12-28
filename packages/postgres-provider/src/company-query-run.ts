@@ -82,6 +82,8 @@ export interface CompanyReadingDoor {
   /** The customer and the person, out of the trusted context. */
   readonly tenant: string;
   readonly person: string;
+  /** Said beside the answer. */
+  readonly reader?: 'person' | 'run';
   /** Whether the reader may ask at all; asked before a place is taken. */
   mayAsk(): Promise<Extract<
     CompanyCodeRefusal,
@@ -447,7 +449,7 @@ export async function answerCompanyQuery(
         digest: programDigest(block.compiled),
         asAt: reading.asAt,
         company: { companyId: company, day: reading.day },
-        reader: 'person',
+        reader: door.reader ?? 'person',
         restsOn: {
           queryIds: plan.rests.queryIds,
           fieldIds: plan.rests.fieldIds,

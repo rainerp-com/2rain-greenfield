@@ -1240,6 +1240,14 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A calculation of this application took too long and was stopped. Try again, and tell whoever may change the application if it goes on.',
   WORKFLOW_APPROVAL_LAPSED:
     'The approval of this step no longer stands. Ask for it again.',
+  'workflow.changedMeanwhile':
+    'What the workflow asks for has changed since you read it. Nothing was done. Read it again.',
+  'workflow.nothingDone':
+    'The step the workflow asked for was not done, so your yes was not kept. Read it again.',
+  'workflow.oneYesOnePress':
+    'One yes answers one question of a workflow. Answer the others one by one.',
+  'workflow.otherPress':
+    'What was done is not what the workflow asked for, so nothing was kept. Read it again.',
 
   // ---- Orders, arrivals, deliveries -----------------------------------------
   FULFILLMENT_CUSTOMER_INELIGIBLE:

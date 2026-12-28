@@ -1,0 +1,12 @@
+/**
+ * The reading halves of the engines' sources and figures that need nothing but
+ * the database, registered by being imported: for the serving process, and for
+ * the worker that runs a company's own workflows. Every source a workflow may
+ * read (`readableByWorkflow`) has its reader here; a company's own query brings
+ * its own.
+ */
+import './due-again-read.js';
+import './open-documents-read.js';
+import './reminders-read.js';
+import './step-due-read.js';
+import './stock-source-read.js';

@@ -72,7 +72,6 @@
       "'Journals that repeat'": 1,
       "'Repeat this journal'": 1,
       "Account setup needed": 1,
-      "Approvals": 1,
       "Bill remains a draft": 1,
       "Clock in": 1,
       "Confirm ${escapeHtml(label)}": 1,
@@ -163,10 +162,6 @@
     },
     "'myTime'": {
       "page": "My time",
-      "replacedBy": "after SMART-LIST-1"
-    },
-    "'approvals'": {
-      "page": "Approvals",
       "replacedBy": "after SMART-LIST-1"
     },
     "'recordApprovals'": {
@@ -412,5 +407,9 @@
     "resource-rows-view.ts": "stood on 27 December 2026",
     "timeline-view.ts": "stood on 27 December 2026"
   },
-  "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
+  "monthlyBookParts": [
+    "repeatingJournal",
+    "paymentRun",
+    "cashFlow"
+  ]
 }

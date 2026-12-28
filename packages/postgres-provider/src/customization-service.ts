@@ -33,9 +33,13 @@ import {
   ReleaseVerificationIntegrityError,
 } from './release-verification-service.js';
 import { RemovedWorkflowAction } from './workflow-sdk-version.js';
-import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import type {
+  WorkflowDefinition,
+  WorkflowTakenOff,
+} from '../../canonical-model/src/schemas.js';
 import {
   renderWorkflowReview,
+  renderWorkflowTakenOff,
   workflowReviewDecision,
 } from './workflow-review.js';
 import { compileWorkflowUnattendedOperations } from './workflow-verification.js';
@@ -107,6 +111,7 @@ import {
   replayOnStoredParents,
   serializeRelease,
   renderedDiffDigest,
+  restingWorkflows,
   storageElements,
   type customizationTargets,
   engineButtonsProblem,
@@ -164,6 +169,7 @@ import {
   countKey,
   withNotCounted,
 } from '../../customization/src/own-numbering.js';
+import { workflowStartWords } from '../../customization/src/workflow-start-words.js';
 import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -275,7 +281,17 @@ import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import {
   generateWorkflowSdk,
   workflowDraftOperationIds,
+  workflowDraftProposedIds,
 } from './workflow-sdk.js';
+import { catalogueReads } from './workflow-engine-reads.js';
+import {
+  WORKFLOW_EXAMPLES_FAIL,
+  WORKFLOW_LOST_ITS_GROUND,
+  workflowRestsBecause,
+  workflowRestsLine,
+} from '../../canonical-model/src/workflow-rests.js';
+import { readName } from '../../canonical-model/src/company-query.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
 import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
@@ -1599,6 +1615,16 @@ const STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS = 10_000;
 export const STAFF_RELEASE_BUSY =
   'Another change is being checked or made live, so this one could not be saved yet. Try again in a minute.';
 
+/** Who may read the workflows of a design, and their code. */
+const mayReadWorkflows = (principal: '$4' | '$6') => `(
+                EXISTS (SELECT 1 FROM platform.customization_permission_roles())
+                OR COALESCE((
+                  SELECT eligible FROM platform.release_approver_eligibility_events
+                   WHERE tenant_id = $1 AND principal_id = ${principal}
+                   ORDER BY policy_version DESC LIMIT 1
+                ), false)
+              )`;
+
 export class PostgresCustomizationService {
   /** SANDBOXED-LOGIC-2: the people with a calculation check in flight. */
   readonly #logicChecks = new Set<string>();
@@ -1907,29 +1933,33 @@ export class PostgresCustomizationService {
         record.baseReleaseId === baseReleaseId &&
         record.candidateReleaseId === identity.releaseId,
     );
+    // CODE-FLOW-1: one that rests in the new version has nothing to replay.
+    const resting = restingWorkflows(candidate.compiled);
+    const upgradeText: string[] = [step.rendered.text];
     if (
       'workflows' in candidateDefinition &&
       candidateDefinition.workflows?.length
     ) {
-      const finding = await checkRetainedWorkflowReplay(
-        this.connection.runtimePool,
-        context,
-        candidate.compiled,
-        identity.releaseId,
-        candidateDefinition.workflows,
-      );
-      if (finding)
-        throw new CustomizationServiceRefusal(
-          finding.code,
-          `${finding.subject}: ${finding.expected} — ${UPGRADE_CODES_V1[finding.code]}`,
-          { findings: [finding], blocked: [] },
-        );
+      for (const workflow of candidateDefinition.workflows)
+        if (
+          !resting.includes(workflow.workflowId) &&
+          (await checkRetainedWorkflowReplay(
+            this.connection.runtimePool,
+            context,
+            candidate.compiled,
+            identity.releaseId,
+            [workflow],
+          ))
+        )
+          upgradeText.push(
+            workflowRestsLine(workflow.workflowId, WORKFLOW_EXAMPLES_FAIL),
+          );
     }
     if (existing) {
       return {
         status: 'drafted' as const,
         upgradeId: existing.upgradeId,
-        renderedDiff: step.rendered.text,
+        renderedDiff: upgradeText.join('\n'),
         releaseRoot: candidate.compiled.releaseRoot,
       };
     }
@@ -1987,7 +2017,7 @@ export class PostgresCustomizationService {
     return {
       status: 'drafted' as const,
       upgradeId,
-      renderedDiff: step.rendered.text,
+      renderedDiff: upgradeText.join('\n'),
       releaseRoot: candidate.compiled.releaseRoot,
     };
   }
@@ -2690,9 +2720,17 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       this.options.writeInvariants,
     ).loadView(context);
-    const operations = workflowDraftOperationIds(
-      parsePinnedOperationCatalog(view.projections.operation.payload),
+    const operationCatalog = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
     );
+    // CODE-FLOW-1: a run makes records by itself and does nothing else, so
+    // every other act is offered as one to propose, never as one to run.
+    const operations = workflowDraftOperationIds(
+      operationCatalog.filter(
+        ({ effect }) => effect.kind === 'createRecordEffect',
+      ),
+    );
+    const proposes = workflowDraftProposedIds(operationCatalog);
     const queryCatalog = view.projections.query.payload as unknown as {
       queries: readonly {
         queryId: string;
@@ -2712,6 +2750,13 @@ export class PostgresCustomizationService {
     const { targets: listed, definition } =
       await this.#targetsAndDefinition(actor);
     const targets = scope ? scope.targets(listed) : listed;
+    // CODE-FLOW-1: rows and figures of engines a body may read.
+    const catalogue = engineCatalogue(definition);
+    const engineReads = catalogueReads(catalogue);
+    const reads = [
+      ...engineReads.sources.keys(),
+      ...engineReads.figures.keys(),
+    ].slice(0, 32);
     const refund = await this.#guidedRefund(actor, guided, definition);
     // The draft, its compile and its verification are one loop: a draft the
     // compiler or the workflow verifier refuses goes back to the model with
@@ -2747,6 +2792,7 @@ export class PostgresCustomizationService {
             bundle,
             undefined,
             workflow.trigger,
+            engineReads,
           );
           digest = await withTrustedRequestTransaction(
             this.connection.runtimePool,
@@ -2852,8 +2898,23 @@ export class PostgresCustomizationService {
         ...targets,
         ...(operations.length && !scope
           ? {
-              workflowSdk: generateWorkflowSdk(view, { queries, operations })
-                .declarations,
+              workflowSdk: generateWorkflowSdk(
+                view,
+                {
+                  queries,
+                  operations,
+                  proposes,
+                  ...(reads.length && { reads }),
+                },
+                undefined,
+                undefined,
+                undefined,
+                engineReads,
+              ).declarations,
+              workflowIds: (
+                (definition as { readonly workflows?: WorkflowDefinition[] })
+                  .workflows ?? []
+              ).map(({ workflowId }) => workflowId),
               // The same create-operation rule the compiler admits by.
               workflowRecordTypeIds: parsePinnedOperationCatalog(
                 view.projections.operation.payload,
@@ -3075,14 +3136,7 @@ export class PostgresCustomizationService {
                   (d.tenant_id, d.environment_id, d.body_digest)
             WHERE v.tenant_id = $1 AND v.environment_id = $2 AND v.activated_release_id = $3
               AND v.pointer_id = $4 AND v.fence = $5 AND v.status = 'SWAPPED_VERIFIED'
-              AND (
-                EXISTS (SELECT 1 FROM platform.customization_permission_roles())
-                OR COALESCE((
-                  SELECT eligible FROM platform.release_approver_eligibility_events
-                   WHERE tenant_id = $1 AND principal_id = $6
-                   ORDER BY policy_version DESC LIMIT 1
-                ), false)
-              )
+              AND ${mayReadWorkflows('$6')}
             ORDER BY d.workflow_id`,
             [
               context.tenantId,
@@ -3095,7 +3149,7 @@ export class PostgresCustomizationService {
           )
         ).rows,
     );
-    return workflows.map(
+    const live = workflows.map(
       ({
         eventType,
         recordType,
@@ -3126,6 +3180,79 @@ export class PostgresCustomizationService {
                       : eventType,
       }),
     );
+    return [
+      ...live,
+      ...(await this.#restingWorkflows(
+        context,
+        pointer.releaseId,
+        new Set(live.map(({ workflowId }) => workflowId)),
+      )),
+    ];
+  }
+
+  /** CODE-FLOW-1: those the live design holds and nothing starts, and why. */
+  async #restingWorkflows(
+    context: TrustedRequestContext,
+    releaseId: MintedUuid,
+    live: ReadonlySet<string>,
+  ) {
+    const declared = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ workflowId: string; bundle: Buffer | null }>(
+            `SELECT w->>'workflowId' AS "workflowId", b.bundle
+               FROM platform.tenant_releases AS r
+               JOIN platform.app_package_revisions AS p
+                 ON (p.tenant_id, p.revision_id) =
+                    (r.tenant_id, r.app_package_revision_id)
+               CROSS JOIN LATERAL jsonb_array_elements(COALESCE(
+                 convert_from(p.desired_state, 'UTF8')::jsonb->'workflows', '[]')) AS w
+               LEFT JOIN platform.workflow_body_blobs AS b
+                 ON (b.tenant_id, b.environment_id, b.body_digest) =
+                    (r.tenant_id, r.environment_id, w->>'bodyDigest')
+              WHERE (r.tenant_id, r.environment_id, r.release_id) =
+                    ($1, $2, $3)
+                AND ${mayReadWorkflows('$4')}
+              ORDER BY 1`,
+            [
+              context.tenantId,
+              context.environmentId,
+              releaseId,
+              context.principalId,
+            ],
+          )
+        ).rows,
+    );
+    const left = declared.filter(({ workflowId }) => !live.has(workflowId));
+    if (!left.length) return [];
+    const release = await this.#loadRelease(context, releaseId);
+    const design = parseNormalizedApplicationPackageJson(
+      release.normalizedDefinitionBytes,
+    );
+    const lost = restingWorkflows(release.compiled);
+    const catalogue = engineCatalogue(design);
+    return left.flatMap(({ workflowId, bundle }) => {
+      const workflow = (
+        design as { readonly workflows?: readonly WorkflowDefinition[] }
+      ).workflows?.find((one) => one.workflowId === workflowId);
+      return workflow
+        ? [
+            {
+              workflowId,
+              grants: workflow.grants,
+              body: bundle ? shownWorkflowBody(bundle) : '',
+              trigger: workflowStartWords(workflow.trigger, design),
+              rests:
+                workflowRestsBecause(design, workflow, catalogue) ??
+                (lost.includes(workflowId)
+                  ? WORKFLOW_LOST_ITS_GROUND
+                  : WORKFLOW_EXAMPLES_FAIL),
+            },
+          ]
+        : [];
+    });
   }
 
   /** What a change may target on the live release (plan §10.6 rules). */
@@ -4537,8 +4664,9 @@ export class PostgresCustomizationService {
   async #workflowReview(
     context: TrustedRequestContext,
     releaseId: MintedUuid,
-    workflow: WorkflowDefinition,
+    workflow: WorkflowDefinition | WorkflowTakenOff,
   ) {
+    if ('takenOff' in workflow) return renderWorkflowTakenOff(workflow);
     const base = await this.#loadRelease(context, releaseId);
     const view = await new PostgresWorkflowGateway(
       this.connection.runtimePool,
@@ -4552,6 +4680,14 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_DRAFT_STALE',
         'The release changed. Review this workflow again.',
       );
+    const definition = parseNormalizedApplicationPackageJson(
+      base.normalizedDefinitionBytes,
+    );
+    // The release pins only what is read already; this one's may be new.
+    const catalogue = engineCatalogue(definition);
+    // Asked with force here alone: later it rests, and stops no other change.
+    const problem = workflowRestsBecause(definition, workflow, catalogue);
+    if (problem) throw new Error(problem);
     const bundle = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
@@ -4563,12 +4699,10 @@ export class PostgresCustomizationService {
       bundle,
       undefined,
       workflow.trigger,
+      catalogueReads(catalogue),
     );
     if (verified.executable !== bundle.executable)
       throw new Error('Workflow executable does not match the pinned bundle');
-    const definition = parseNormalizedApplicationPackageJson(
-      base.normalizedDefinitionBytes,
-    );
     const labels = new Map<string, string>(
       definition.fields.map((f) => [f.fieldId, f.label]),
     );
@@ -4576,6 +4710,17 @@ export class PostgresCustomizationService {
       view.projections.operation.payload,
     ))
       if (operation.label) labels.set(operation.operationId, operation.label);
+    for (const { entityId, label } of definition.entities)
+      labels.set(entityId, label);
+    for (const id of workflow.grants.reads ?? [])
+      labels.set(
+        id,
+        readName(
+          definition,
+          id,
+          (catalogue.sources.get(id) ?? catalogue.figures.get(id))?.label ?? id,
+        ),
+      );
     for (const query of definition.queries) {
       const entity = definition.entities.find(
         (e) => e.entityId === query.sourceEntity.targetId,
@@ -4596,7 +4741,33 @@ export class PostgresCustomizationService {
       verified,
       labels,
       new Set(Object.keys(unattended)),
+      await this.#actsOfNobody(context, view, workflow.grants.proposes ?? []),
     );
+  }
+
+  /** CODE-FLOW-1: of these acts, the ones no person holds the right to. */
+  async #actsOfNobody(
+    context: TrustedRequestContext,
+    view: RequestRuntimeView,
+    acts: readonly string[],
+  ): Promise<readonly string[]> {
+    if (!acts.length) return [];
+    const needs = new Map(
+      parsePinnedOperationCatalog(view.projections.operation.payload).map(
+        ({ operationId, permissionId }) => [operationId, permissionId],
+      ),
+    );
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ right: string }>(
+          'SELECT * FROM platform.workflow_held_by_nobody($1) AS "right"',
+          [acts.map((act) => needs.get(act))],
+        ),
+    );
+    const nobody = new Set(rows.map((row) => row.right));
+    return acts.filter((act) => nobody.has(needs.get(act) ?? ''));
   }
 
   /**
@@ -8406,7 +8577,7 @@ export class PostgresCustomizationService {
             { findings: missingKinds, blocked: [] },
           );
         for (const patch of chain) {
-          if (patch.kind === 'saveWorkflow')
+          if (patch.kind === 'saveWorkflow' && !('takenOff' in patch.workflow))
             await readWorkflowBundle(
               client,
               context,
@@ -8600,7 +8771,9 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'addValidation':
       return patch.rule.message;
     case 'saveWorkflow':
-      return patch.workflow.workflowId;
+      return 'takenOff' in patch.workflow
+        ? `${patch.workflow.workflowId}: taken off`
+        : patch.workflow.workflowId;
     case 'removeCompanyRule':
       return patch.logicBlockId;
     case 'addRecordType':

@@ -7,7 +7,9 @@
  * Refused before a record is read, in this order:
  *
  * 1. who is not a person that asks: an AI employee, scheduled work, an
- *    automation (`notAPerson`); and everybody on the signed-in server, until
+ *    automation (`notAPerson`), but for the run of a workflow that names the
+ *    query, asked through a gateway that says yes only where its robot AND its
+ *    approver may (`run`); and everybody on the signed-in server, until
  *    the process that holds no login exists (ADR-0096, condition 10; `notHere`);
  * 2. any list, field or link that a read names, for a column or only to narrow,
  *    when it is kept from the person; and records of others, where the person
@@ -389,6 +391,10 @@ export interface CompanyReadingRequest {
   ) => (rests: EngineRests) => Promise<AllowedRests | null>;
   readonly storage: () => StorageTargetPayloadV1;
   readonly here?: boolean;
+  /** CODE-FLOW-1: a run of a workflow asks, and `gateway` and `ask` answer for
+   * its robot and its approver together. It gets the whole or nothing: also a
+   * read that says `onlyOwn` is refused where either is kept to a part. */
+  readonly run?: boolean;
 }
 
 /**
@@ -401,13 +407,16 @@ export async function whoMayAsk(
   /** Whether a company's code may run here: the composition says so, and
    * silence is no. */
   here: boolean,
+  /** A run of a workflow: the one automation that is answered. */
+  run = false,
 ): Promise<'notAPerson' | 'notHere' | null> {
   if (agentDelegationOf(context) || standingAuthorityOf(context))
     return 'notAPerson';
   if (!here) return 'notHere';
   // Until the process that holds no login runs a company's code.
   if (isStaffRequest(context)) return 'notHere';
-  return (await isAutomation()) ? 'notAPerson' : null;
+  // Nor may anybody else pass as a run.
+  return (await isAutomation()) === run ? null : 'notAPerson';
 }
 
 export function companyReadingDoor({
@@ -418,6 +427,7 @@ export function companyReadingDoor({
   ask,
   storage,
   here = false,
+  run = false,
 }: CompanyReadingRequest): CompanyReadingDoor {
   const context = trustedContextForRequestRuntimeView(view);
 
@@ -453,7 +463,7 @@ export function companyReadingDoor({
       if (named.some((fieldId) => kept.has(fieldId))) throw new NotShown();
       if (await gateway.previewOwnRecordsOnly(view, queryId, [company])) {
         // Worked out from a part, it would say something false.
-        if (!read.onlyOwn) throw new NotShown();
+        if (!read.onlyOwn || run) throw new NotShown();
         own = true;
       }
     }
@@ -475,7 +485,7 @@ export function companyReadingDoor({
     rests: readonly EngineRests[],
   ) => {
     const own = await everyRight(ask(company), rests);
-    if (!own || (own.size > 0 && !read.onlyOwn)) throw new NotShown();
+    if (!own || (own.size > 0 && (!read.onlyOwn || run))) throw new NotShown();
     return own;
   };
   const engineRows = async (
@@ -619,7 +629,9 @@ export function companyReadingDoor({
               ).rows[0]?.found !== false,
           ),
         here,
+        run,
       ),
+    reader: run ? 'run' : 'person',
     async read(company, asked, remaining): Promise<CompanyReading> {
       try {
         return await withReadSnapshot(pool, async () => {

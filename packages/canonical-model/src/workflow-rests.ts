@@ -1,0 +1,168 @@
+/**
+ * CODE-FLOW-1: what a workflow proposes and reads has to be there, and has to be
+ * something a workflow may propose or read. That is asked with force ONCE, when
+ * a person drafts the workflow. Afterwards a design may lose an act, or gain an
+ * approval on it, and we may change a list or an entry of our own: then the
+ * workflow RESTS. Nothing starts it, whoever approves the change reads why, and
+ * no other change of the company is ever refused for it.
+ */
+import { COMPANY_QUERY_PROVIDER } from './company-query.js';
+import {
+  engineCatalogue,
+  figureReadsWhole,
+  readsWhole,
+  type EngineCatalogue,
+  type ProvidedFigure,
+  type ProvidedSource,
+} from './engine-sources.js';
+import { linkableAction } from './linked-step.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { STEP_CATALOG } from './step-catalog.js';
+
+type Row = Readonly<Record<string, unknown>>;
+
+/** What the effects of an operation are that a person's button does to ONE
+ * record that is there: only such an act can be proposed. */
+export const PROPOSABLE_EFFECTS: ReadonlySet<string> = new Set([
+  'updateRecordEffect',
+  'transitionStateEffect',
+  'archiveRecordEffect',
+  'restoreRecordEffect',
+  'registeredCapabilityEffect',
+]);
+
+/**
+ * CODE-FLOW-1: why an act cannot be a prepared press, or null. The list is
+ * closed: an act that commits in several parts, decides something, gives a
+ * right or is a person's own clock is none, and says so when it is drafted.
+ */
+export function proposalProblem(
+  design: unknown,
+  operationId: string,
+): string | null {
+  const revision = design as Parameters<typeof linkableAction>[0];
+  const operation = revision.operations.find(
+    (one) => one.operationId === operationId && one.lifecycle !== 'retired',
+  ) as
+    | (Row & {
+        readonly effect: {
+          readonly kind: string;
+          readonly transition?: { readonly targetId: string };
+        };
+        readonly label?: string;
+      })
+    | undefined;
+  if (!operation) return 'It proposes an act that is not there any more.';
+  const act = `“${operation.label ?? operationId}”`;
+  if (operation.effect.kind === 'createRecordEffect')
+    return `A workflow makes a new record by itself or proposes a button that makes one; it cannot propose ${act}.`;
+  const merged = mergedSteps(revision);
+  const move = (
+    merged as { readonly stateMachines?: readonly Row[] }
+  ).stateMachines
+    ?.flatMap(({ transitions }) => transitions as readonly Row[])
+    .find(
+      ({ transitionId }) =>
+        transitionId === operation.effect.transition?.targetId,
+    );
+  if (move?.approval !== undefined || operation.changeApproval !== undefined)
+    return `${act} needs an approval of its own, so a workflow cannot propose it: a person asks for it on the record.`;
+  if (
+    (move && stepsOfMove(merged, move as never).length > 0) ||
+    operation.opens !== undefined
+  )
+    return `A workflow cannot propose ${act} yet: it also does other steps, and those are read on the record's own page. A person presses it there.`;
+  if (operation.effect.kind !== 'registeredCapabilityEffect')
+    return PROPOSABLE_EFFECTS.has(operation.effect.kind)
+      ? null
+      : `A workflow cannot propose ${act}.`;
+  const types = (revision as unknown as { readonly entities: readonly Row[] })
+    .entities;
+  const kind = types
+    .map(({ entityId }) =>
+      linkableAction(revision, operationId, String(entityId)),
+    )
+    .find((one) => one?.kind)?.kind;
+  if (!kind || !STEP_CATALOG[kind].workflowMayPrepare)
+    return `A workflow cannot propose ${act} yet: its button does more than one yes can prepare. A person presses it on the record.`;
+  if (kind !== 'makeRecord') return null;
+  const button = (
+    (revision as { readonly documentGenerations?: readonly Row[] })
+      .documentGenerations ?? []
+  ).find((one) => one.operationId === operationId);
+  return (button?.target as Row | undefined)?.repeat === 'once'
+    ? null
+    : `A workflow can propose only a button that makes its record once for each record; ${act} makes another at every press.`;
+}
+
+/** BATCH-284: what the body of a workflow can be handed whole: what a query can
+ * read, and the answer of a company's own query. */
+export const readableByWorkflow = (source: ProvidedSource): boolean =>
+  source.provider === COMPANY_QUERY_PROVIDER || readsWhole(source);
+/** Of these sources and figures, the ones a workflow may read, by their IDs. */
+export const workflowReadsOf = (
+  sources: Iterable<ProvidedSource>,
+  figures: Iterable<ProvidedFigure>,
+) => ({
+  sources: new Map(
+    [...sources]
+      .filter(readableByWorkflow)
+      .map((one) => [one.sourceId, one] as const),
+  ),
+  figures: new Map(
+    [...figures]
+      .filter(figureReadsWhole)
+      .map((one) => [one.figureId, one] as const),
+  ),
+});
+
+/** Why a source or a figure of an engine cannot be read, or null. */
+function readProblem(catalogue: EngineCatalogue, id: string): string | null {
+  const source = catalogue.sources.get(id);
+  const figure = catalogue.figures.get(id);
+  return source
+    ? readableByWorkflow(source)
+      ? null
+      : `A workflow cannot read “${source.label}”: what it tells depends on the person who looks, on a day somebody asks for, or is worked out for a page.`
+    : figure
+      ? figureReadsWhole(figure)
+        ? null
+        : `A workflow cannot read “${figure.label}”: it is worked out for the person and the page that show it.`
+      : `It reads ${id}, and no engine of this design gives that.`;
+}
+
+/** Why one rests whose start or grant does not resolve any more: the compiler
+ * finds that, and names the workflow in the release. */
+export const WORKFLOW_LOST_ITS_GROUND =
+  'What starts it, or an action or list it uses, is not there any more or has changed.';
+
+/** What whoever approves reads of one that rests from now on. */
+export const workflowRestsLine = (workflowId: string, why: string): string =>
+  `The workflow “${workflowId}” rests from now on: nothing starts it. ${why}`;
+
+/** Or its own examples: it is tried again before each release. */
+export const WORKFLOW_EXAMPLES_FAIL =
+  'Its own examples no longer pass in this version: something it makes or reads asks for more than it gives. Save it again with examples that pass.';
+
+/** Why this workflow cannot run in this design, or null. */
+export function workflowRestsBecause(
+  design: unknown,
+  { grants }: { readonly grants: unknown },
+  /** The catalogue of this very design, where it was asked for already. */
+  catalogue?: EngineCatalogue,
+): string | null {
+  const { proposes = [], reads = [] } = grants as {
+    readonly proposes?: readonly string[];
+    readonly reads?: readonly string[];
+  };
+  for (const act of proposes) {
+    const problem = proposalProblem(design, act);
+    if (problem) return problem;
+  }
+  const known = reads.length ? (catalogue ?? engineCatalogue(design)) : null;
+  for (const id of reads) {
+    const problem = readProblem(known!, id);
+    if (problem) return problem;
+  }
+  return null;
+}

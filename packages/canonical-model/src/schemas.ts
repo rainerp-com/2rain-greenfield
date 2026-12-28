@@ -4245,9 +4245,26 @@ export const WorkflowDefinitionSchema = z.strictObject({
   grants: z.strictObject({
     operations: workflowGrantIds,
     queries: workflowGrantIds,
+    /**
+     * CODE-FLOW-1: the acts the body may PROPOSE to a person; it never runs
+     * one. Present, also empty: the body may wait with branches as well.
+     * Absent: the workflow is what it was, to the byte.
+     */
+    proposes: workflowGrantIds.optional(),
+    /**
+     * CODE-FLOW-1: sources and figures of engines (`engine-sources.ts`) the
+     * body may read, as `queries` are. Absent: none.
+     */
+    reads: workflowGrantIds.min(1).optional(),
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
+/** CODE-FLOW-1: instead of a definition in a change: this one is taken off. */
+export const WorkflowTakenOffSchema = z.strictObject({
+  workflowId: WorkflowDefinitionSchema.shape.workflowId,
+  takenOff: z.literal(true),
+});
+export type WorkflowTakenOff = z.infer<typeof WorkflowTakenOffSchema>;
 
 const workflows = z
   .array(WorkflowDefinitionSchema)
@@ -4261,14 +4278,23 @@ const workflows = z
   )
   .optional();
 
-export const WorkflowProjectionSchema = z.strictObject({
-  kind: z.literal('workflowPayload'),
-  schemaVersion: z.literal(WORKFLOW_PAYLOAD_VERSION),
-  workflows: z
-    .array(WorkflowDefinitionSchema.extend({ sdkDigest: workflowDigest }))
-    .min(1)
-    .max(32),
-});
+export const WorkflowProjectionSchema = z
+  .strictObject({
+    kind: z.literal('workflowPayload'),
+    schemaVersion: z.literal(WORKFLOW_PAYLOAD_VERSION),
+    workflows: z
+      .array(WorkflowDefinitionSchema.extend({ sdkDigest: workflowDigest }))
+      .max(32),
+    /** CODE-FLOW-1: those of the design that rest in this release. */
+    resting: z
+      .array(WorkflowDefinitionSchema.shape.workflowId)
+      .min(1)
+      .max(32)
+      .optional(),
+  })
+  .refine(({ workflows, resting }) => workflows.length > 0 || resting, {
+    message: 'A workflow projection names at least one workflow',
+  });
 
 /** ROLE-CHOICES-1: sorted, each once, so one selection has one spelling. */
 export const RoleChoicesSchema = z

@@ -72,3 +72,24 @@ test('on the signed-in server nobody is, until a process without logins runs the
     'a company’s code ran beside the logins of the signed-in server',
   );
 });
+
+test('a run of a workflow is answered, and nobody else passes as one', async () => {
+  const yes = () => Promise.resolve(true);
+  assert.equal(await whoMayAsk(await context(), yes, true, true), null);
+  // A person, an AI employee and a composition that says no: as before.
+  assert.equal(
+    await whoMayAsk(await context(), no, true, true),
+    'notAPerson',
+    'somebody passed as a run',
+  );
+  const agent = await context({
+    agent: {
+      issuanceId: id(4),
+      humanId: id(5),
+      companyId: id(6),
+      approvingHumanId: null,
+    },
+  });
+  assert.equal(await whoMayAsk(agent, yes, true, true), 'notAPerson');
+  assert.equal(await whoMayAsk(await context(), yes, false, true), 'notHere');
+});

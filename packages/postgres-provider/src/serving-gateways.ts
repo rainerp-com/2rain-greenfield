@@ -67,6 +67,9 @@ import { tellingApprovedAmount } from './approved-amount.js';
 import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
+import { createWorkflowAnswers } from './workflow-answers.js';
+import { workflowEngines } from './workflow-acts.js';
+import { mayReadEngine } from './workflow-engine-reads.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
   createOpenAccountsGateway,
@@ -75,11 +78,10 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
-import './step-due-read.js';
+import './engine-readers.js';
+import './workflow-source-reads.js';
 import './links-again-read.js';
 import './ready-to-bill-read.js';
-import './open-documents-read.js';
-import './reminders-read.js';
 import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
@@ -1052,12 +1054,32 @@ export function composeServingGateways(
     operationGateway,
     operationMediation,
   );
+  // CODE-FLOW-1: a person answers what a company's own workflow proposes.
+  const workflowAnswers = createWorkflowAnswers({
+    pool: runtimePool,
+    operations: operationGateway,
+    mediation: operationMediation,
+    queries: queryGateway,
+    mayReadEngine: async (view, id, company) =>
+      mayReadEngine(
+        {
+          gateway: queryGateway,
+          policy: (await servingFor(view.release.releaseId)).policy,
+        },
+        view,
+        id,
+        company,
+      ),
+    readStep: async (view, step) =>
+      (await recordApprovals.readStep!(view as never, step)) ?? null,
+  });
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const engines = stepEngines([
+    ...workflowEngines(workflowAnswers),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
@@ -1118,6 +1140,7 @@ export function composeServingGateways(
     engines,
   });
   return {
+    workflowAnswers,
     companyCivilDays,
     companyQueries,
     policy,
@@ -1454,6 +1477,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['previewWithheldFields']>
   ): ReturnType<SemanticQueryGateway['previewWithheldFields']> {
     return (await this.#gateway(args[0])).previewWithheldFields(...args);
+  }
+
+  // CODE-FLOW-1: the same.
+  override async previewWithheldTotals(
+    ...args: Parameters<SemanticQueryGateway['previewWithheldTotals']>
+  ): ReturnType<SemanticQueryGateway['previewWithheldTotals']> {
+    return (await this.#gateway(args[0])).previewWithheldTotals(...args);
   }
 
   // READ-SCOPE-1: the same.

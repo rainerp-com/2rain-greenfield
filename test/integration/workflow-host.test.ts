@@ -1,6 +1,10 @@
+import {
+  assertWorkflowEvidence,
+  verifyWorkflowDefinitions,
+} from '../../packages/postgres-provider/src/workflow-admission.js';
 import { checkRetainedWorkflowReplay } from '../../packages/postgres-provider/src/release-verification-service.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/release-records.js';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { registerBookingDueWork } from '../../packages/postgres-provider/src/booking-capability-executor.js';
 import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/schemas.js';
@@ -1090,4 +1094,72 @@ test('retained workflow replay uses the proposed catalog for the same stored bod
     missing?.observed,
     'Workflow query grant does not resolve: ' + queryId,
   );
+});
+
+test('a workflow that passed for an earlier release rests when its examples no longer do; a new one is refused', async () => {
+  const { createHash, randomUUID } = await import('node:crypto');
+  const context = trustedContextForRequestRuntimeView(view);
+  const bundle = Buffer.from(
+    canonicalize({
+      authoredBy: context.principalId,
+      body: "sdk.waitForEvent('goodsReceiptPosted', 1);",
+      executable: 'none',
+      fixtures: [{ event, effects: [] }],
+    }),
+  );
+  const binding = {
+    ...WorkflowDefinitionSchema.parse({
+      schemaVersion: 'v6',
+      workflowId: 'inspect-party',
+      trigger: 'goodsReceiptPosted',
+      bodyDigest: createHash('sha256').update(bundle).digest('hex'),
+      grants: { queries: [], operations: [] },
+    }),
+    sdkDigest: 'c'.repeat(64),
+  };
+  const client = (before: boolean, evidence: Buffer | null = null) =>
+    ({
+      query: (sql: string) =>
+        Promise.resolve({
+          rows: sql.includes('FROM platform.workflow_body_blobs')
+            ? [{ bundle }]
+            : sql.includes('SELECT EXISTS')
+              ? [{ found: before }]
+              : sql.includes('FROM platform.workflow_verification_evidence') &&
+                  evidence
+                ? [
+                    {
+                      workflow_id: 'inspect-party',
+                      body_digest: null,
+                      result_bytes: evidence,
+                    },
+                  ]
+                : [],
+        }),
+    }) as unknown as PoolClient;
+  assert.deepEqual(
+    await verifyWorkflowDefinitions(client(true), context, view, [binding]),
+    [{ binding, rests: true }],
+  );
+  await assert.rejects(
+    verifyWorkflowDefinitions(client(false), context, view, [binding]),
+  );
+  // It is let through by evidence that says it rests, never without any.
+  const declared = [
+    context,
+    randomUUID() as MintedUuid,
+    'd'.repeat(64),
+    [binding],
+  ] as const;
+  const rests = (of: object) =>
+    Buffer.from(canonicalize({ kind: 'workflowRests', binding: of } as never));
+  await assertWorkflowEvidence(client(true, rests(binding)), ...declared);
+  for (const evidence of [
+    null,
+    rests({ ...binding, bodyDigest: 'e'.repeat(64) }),
+  ])
+    await assert.rejects(
+      assertWorkflowEvidence(client(true, evidence), ...declared),
+      /evidence is incomplete/u,
+    );
 });

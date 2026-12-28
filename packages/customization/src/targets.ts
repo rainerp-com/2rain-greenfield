@@ -690,6 +690,8 @@ export interface CustomizationTargets {
   readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
+  /** CODE-FLOW-1: the workflows of the design, each may be taken off. */
+  readonly workflowIds?: readonly string[];
   /** Record types whose creations the release's create operations record (ADR-0073 A1). */
   readonly workflowRecordTypeIds?: readonly string[];
   /**

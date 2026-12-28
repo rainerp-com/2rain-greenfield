@@ -1147,3 +1147,64 @@ worker, identity and verifier logins cannot write it, and no installer command d
 > Signed: ____________________  Date: ____________
 
 Until it is signed, item 1 is open and *Authority boundaries* above applies unchanged.
+
+## Proposals, and waits with branches (CODE-FLOW-1, 2026-12-27)
+
+What a run does by itself stays what it was: it makes records its definition was
+admitted for. Three calls are added; a definition has them only with `grants.proposes`,
+and one without it keeps its bytes, its declarations and its digests.
+
+**A proposal is a prepared press, never an approval.** `propose(act, input, says)` writes a
+row (migration 0393) and nothing else. The act is an operation whose entry in `STEP_CATALOG`
+has `workflowMayPrepare`; it is done whole in one transaction. A person reads the act's own
+run, rolled back at its end, and their yes is that run again, committed, through the ordinary
+door and with their own rights. The robot has no part in it. An act that needs an approval, a
+move that does other steps, and an act that pays, posts or sends by an entry of its own cannot
+be prepared. `done` says that a person did it, never that somebody agreed to what it rests on.
+
+**Once.** A proposal has one key for its life, and it is the request key of whoever says yes.
+The transaction names the proposal (`north_star.workflow_proposal`); the act's own receipt marks
+it done by a trigger, and a commit that named one without a receipt is refused. Locks, for
+everybody: release pointer, policy epoch, run, proposal, then what the act locks. The worker
+passes over a run somebody holds. However a run ends, what it still asked lapses in the same
+transaction; a run that is let go on asks again with the same proposal.
+
+**This reopens what A4 left as a gap, for records only.** `waitFor` has up to eight branches:
+the answer to a proposal, a time, a day of the company, a record saved after a revision.
+- *Registration*: one row for each wait, one for each record it names (`workflow_waits`,
+  `workflow_record_waits`), written with the journal's request.
+- *Baseline*: the body names the revision it read. A change between that read and the wait is
+  not missed, because it is compared with the revision and not with the moment.
+- *First match*: an answered proposal comes before every other branch; among the others the
+  first in the body's own order that is met. How every named proposal stands is told with it,
+  so that an answer that came at the same moment is never lost.
+- *Looking*: one bounded statement by index, in turns, over the change documents. It only makes
+  the run look; whether a record branch is met is answered by the run's own granted read, as a
+  record that does not exist would be answered where it may not be read.
+- *Replay*: the result is journaled like any other. `test/integration/workflow-flow.test.ts` and
+  `test/postgres/workflow-proposals*.test.ts` hold the replay. Reader rung 277 (provisional).
+
+`waitForEvent` stays removed: nothing here hears an outside event.
+
+**Reading engines.** With `grants.reads` the `query` call also answers for a source or a figure
+of `engine-sources.ts`, through the reader a list uses, asked with the policy that says yes only
+where both the robot and the approver may. Whoever is kept to a part is told nothing. More than
+500 rows is the answer `unsupported`. A source whose rows depend on who looks is refused.
+
+**A workflow rests instead of stopping a change.** Whether its start, its grants, its acts and
+its reads are there is asked with force when it is saved. Later one of them may go: then the
+workflow is left out of the release, whose workflow projection names it under `resting`. Nothing
+starts it; whoever approves the change and the card in Customize read why; when the ground is
+back it starts again. The examples of a body are tried before each release, as before: one that
+passed for an earlier release and no longer does gets no definition, so nothing can start it, and
+evidence of its own that says it rests; one that is new, or has no evidence at all, is refused. So no workflow refuses an upgrade or a
+publish. This takes the place of the conflicts `RETIRED_TARGET`, `REMOVED_ACTION` and
+`WORKFLOW_FIXTURE_FAILED` of ADR-0085 for what a saved workflow names (ruling of 27 December).
+
+**A company's own query** (ADR-0096) is one of the engines' sources to a workflow that names it.
+Each run asks every list beneath it whole, as the robot and as the approver.
+
+**The page of approvals is gone.** What a run asks a yes for (`requestApproval`) stands with the
+proposals in one source, `northstar.workflow:source.open`; what runs did, and starts that wait,
+in `source.runs`. Stop and Let it go on are for the people who could retry and cancel before.
+A local store only: in a signed-in store `saveWorkflow` is closed and so are these answers.

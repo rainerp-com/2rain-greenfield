@@ -126,12 +126,6 @@ import {
   type CustomizeScreenService,
   type QueryTrial,
 } from './customize-screen.js';
-import {
-  loadWorkflowApprovals,
-  workflowStepReadState,
-  WORKFLOW_APPROVALS_HREF,
-  type WorkflowApprovalsService,
-} from './workflow-approvals.js';
 
 import {
   FRAGMENT_REQUEST_HEADER,
@@ -152,7 +146,6 @@ import {
   renderRecordApprovals,
   renderGuideTourBanner,
   renderRoleGuidePage,
-  renderWorkflowApprovals,
   withLocalDemoIdentity,
   withStaffSession,
   drawingDraftAddress,
@@ -220,7 +213,6 @@ export interface SurfaceRuntimeServerOptions {
   /** FILL-FROM-FILE-2: absent, no form draws the button. */
   readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
-  readonly workflowApprovals?: WorkflowApprovalsService;
   /** LEARN-1 S1: the role guide's inputs; absent, `/?guide` is not served. */
   readonly roleGuide?: RoleGuideSource;
 }
@@ -482,7 +474,6 @@ export function createSurfaceRuntimeServer(
           options.readSnapshot,
           gateways ? options.assistant : undefined,
           documents,
-          options.workflowApprovals,
           options.selectedDemoActor,
           origins,
           frames,
@@ -517,7 +508,6 @@ async function handleRequest(
   readSnapshot?: SurfaceRuntimeServerOptions['readSnapshot'],
   assistant?: AssistantMount,
   documents?: ReturnType<typeof mountDocumentHttp>,
-  workflowApprovals?: WorkflowApprovalsService,
   selectedDemoActor?: (cookie: string | undefined) => 'buyer' | 'manager',
   origins?: ReturnType<typeof mapDisplayOrigins>,
   frames: Readonly<Record<string, MapFrameDocument>> = {},
@@ -1919,7 +1909,6 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
       );
       return;
@@ -1952,60 +1941,7 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
-      );
-      return;
-    }
-    if (
-      workflowApprovals &&
-      url.searchParams.has('approvals') &&
-      !(submission && Object.hasOwn(submission, 'localDemoActAs'))
-    ) {
-      if (submission && !sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      const result = await entry.run(
-        { headers: request.headers },
-        async (view) => {
-          if (gateways) await loadShellMenu(view, gateways);
-          return renderWorkflowApprovals(
-            view,
-            await loadWorkflowApprovals(
-              trustedContextForRequestRuntimeView(view),
-              workflowApprovals,
-              submission,
-              gateways?.queryGateway &&
-                ((plan) =>
-                  workflowStepReadState(view, gateways.queryGateway, plan)),
-              async (plan) => {
-                const read = await gateways?.recordApprovals?.readStep?.(
-                  view,
-                  plan,
-                );
-                return read === undefined
-                  ? plan
-                  : read && {
-                      ...plan,
-                      ...(read.withheldFieldIds
-                        ? { ...read, summary: '' }
-                        : {}),
-                    };
-              },
-            ),
-          );
-        },
-      );
-      const page = withLocalDemoIdentity(
-        result,
-        demoActors,
-        (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
-        WORKFLOW_APPROVALS_HREF,
-      );
-      writeHtml(
-        response,
-        assistant ? withAssistantPanel(page, WORKFLOW_APPROVALS_HREF) : page,
       );
       return;
     }
@@ -2113,7 +2049,6 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
       );
       return;
@@ -2163,12 +2098,7 @@ async function handleRequest(
       // panel comes along (end review X15).
       writeHtml(
         response,
-        assistant
-          ? withAssistantPanel(
-              customizePage,
-              workflowApprovals && WORKFLOW_APPROVALS_HREF,
-            )
-          : customizePage,
+        assistant ? withAssistantPanel(customizePage) : customizePage,
       );
       return;
     }
@@ -2418,7 +2348,6 @@ async function handleRequest(
         : result,
       demoActors,
       (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
-      workflowApprovals && WORKFLOW_APPROVALS_HREF,
     );
     if (origins && request.headers.host === origins.app.host && page.mapPage) {
       response.setHeader(
@@ -2449,11 +2378,7 @@ async function handleRequest(
       assistant &&
         (!assistant.offered ||
           (await assistant.offered(request.headers.cookie)))
-        ? withAssistantPanel(
-            toured,
-            workflowApprovals && WORKFLOW_APPROVALS_HREF,
-            assistant.notice,
-          )
+        ? withAssistantPanel(toured, assistant.notice)
         : toured,
     );
   } catch (error) {

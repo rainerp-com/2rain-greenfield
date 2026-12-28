@@ -713,7 +713,11 @@ interface LiveWorkflow {
   readonly grants: {
     readonly queries: readonly string[];
     readonly operations: readonly string[];
+    readonly proposes?: readonly string[] | undefined;
+    readonly reads?: readonly string[] | undefined;
   };
+  /** CODE-FLOW-1: why nothing starts it in the live version. */
+  readonly rests?: string;
 }
 
 import type { TrustedRequestContext } from '@north-star/runtime';
@@ -979,7 +983,7 @@ const FIELD_TYPES = [
 export async function renderCustomizeScreen(
   service: CustomizeScreenService,
   requestUrl: string,
-  submission: CustomizeScreenSubmission | null,
+  posted: CustomizeScreenSubmission | null,
   /** The runtime stylesheet's route, handed in by the app server. */
   stylesheetHref = '',
   actor?: TrustedRequestContext,
@@ -987,6 +991,11 @@ export async function renderCustomizeScreen(
    * them now. They are drawn and kept nowhere. */
   tryQuery?: QueryTrial,
 ): Promise<CustomizeScreenResponse> {
+  // CODE-FLOW-1: one press beside a live workflow drafts that it is taken off.
+  const submission: CustomizeScreenSubmission | null =
+    posted?.takeOff && !posted.action
+      ? { action: 'draft', kind: 'saveWorkflow', takeOff: posted.takeOff }
+      : posted;
   const page = renderPage.bind(null, stylesheetHref);
   const drafted = renderDraft.bind(null, page, !service.review);
   const failure = renderFailure.bind(null, page);
@@ -3439,7 +3448,7 @@ async function overview(
           : '<p>The standard application, with no customizations.</p>'
     }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + (status.rollbackHides ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>` : '') + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
     workflows.length
-      ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
+      ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
     refusal
       ? `<section class="panel" data-customize-upgrade-refusal><h2>Platform upgrade refused</h2><p>Your current release is still live.</p><p>${escapeHtml(refusal.code)} · ${escapeHtml(refusal.message)}</p>${refusal.report ? `<details><summary>Upgrade conflict report</summary><pre>${escapeHtml(JSON.stringify(refusal.report, null, 2))}</pre></details>` : (refusal.issues ?? []).map((issue) => `<pre>${escapeHtml(issue)}</pre>`).join('')}</section>`
@@ -3835,23 +3844,36 @@ export function renderCustomizeUnavailable(
   );
 }
 
+/** CODE-FLOW-1: the cards above are read only; what takes one off is here. */
+const workflowsOff = (workflows: readonly LiveWorkflow[]): string =>
+  `<section data-customize-workflows-off class="panel"><h2>Take a workflow off</h2><p class="hint">Nothing starts it any more. What it did stays, and you read the change before it goes live.</p>${customizeTable(
+    ['Workflow', ''],
+    workflows.map(({ workflowId }) => ({
+      cells: [
+        escapeHtml(workflowId.replaceAll('-', ' ')),
+        `<form method="post"><button class="secondary-action" name="takeOff" value="${escapeHtml(workflowId)}">Take it off</button></form>`,
+      ],
+    })),
+  )}</section>`;
+
 function renderLiveWorkflow(workflow: LiveWorkflow): string {
   const { trigger } = workflow;
-  const { operations, queries } = workflow.grants;
+  const { operations, queries, proposes = [], reads = [] } = workflow.grants;
   const describe = (id: string) =>
     id.slice(id.lastIndexOf('.') + 1).replaceAll('_', ' ');
   const actions = [
     ...operations.map((id) => `use the ${describe(id)} action`),
-    ...queries.map((id) => `read ${describe(id)}`),
+    ...[...queries, ...reads].map((id) => `read ${describe(id)}`),
+    ...proposes.map((id) => `ask a person to do ${describe(id)}`),
   ];
   const summary = actions.length
     ? `When ${trigger.toLowerCase()}, this workflow may ${new Intl.ListFormat('en').format(actions)}.`
     : `This workflow starts when ${trigger.toLowerCase()}.`;
   const grant = (label: string, ids: readonly string[]) =>
     `<dt>${label}</dt><dd>${ids.length ? ids.map((id) => `<code>${escapeHtml(id)}</code>`).join('<br>') : 'None'}</dd>`;
-  return `<article><h3>${escapeHtml(describe(workflow.workflowId))}</h3><p>${escapeHtml(summary)}</p>
+  return `<article><h3>${escapeHtml(describe(workflow.workflowId))}</h3>${workflow.rests ? `<p data-workflow-rests><strong>It rests: nothing starts it.</strong> ${escapeHtml(workflow.rests)}</p>` : `<p>${escapeHtml(summary)}</p>`}
     <dl><dt>Trigger</dt><dd>${escapeHtml(trigger)}</dd>
-    ${grant('Query grants', queries)}${grant('Operation grants', operations)}</dl>
+    ${grant('Query grants', queries)}${grant('Operation grants', operations)}${proposes.length ? grant('May propose', proposes) : ''}${reads.length ? grant('Reads of the system', reads) : ''}</dl>
     <details><summary>View code</summary><pre class="workflow-plan-input"><code>${escapeHtml(workflow.body)}</code></pre></details>
   </article>`;
 }
@@ -5169,6 +5191,11 @@ export function patchFromForm(
     };
   };
   switch (form.kind) {
+    case 'saveWorkflow':
+      return {
+        kind: form.kind,
+        workflow: { workflowId: form.takeOff, takenOff: true },
+      };
     case 'declareJournalCostObject': {
       if (!form.operationId)
         return { kind: form.kind, entityId: form.entityId };

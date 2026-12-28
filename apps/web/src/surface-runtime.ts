@@ -1,8 +1,4 @@
-import {
-  workedOutWords,
-  type WorkedOutMark,
-} from '../../../packages/canonical-model/src/company-code.js';
-import type { ProvidedSource } from '../../../packages/canonical-model/src/engine-sources.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
 import type { CompanyQueryPlan } from '../../../packages/canonical-model/src/company-query.js';
 import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
@@ -595,7 +591,6 @@ import type {
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import {
-  APPROVAL_READ_CHANGE_SENTENCE,
   APPROVAL_READ_UNDECLARED_SENTENCE,
   APPROVAL_AMOUNT_HIDDEN_SENTENCE,
   APPROVAL_AMOUNT_MISSING_SENTENCE,
@@ -868,11 +863,6 @@ import {
   type SurfaceOperationIntent,
 } from './surface-contract.js';
 import { NAVIGATION_ICONS, declaredIcon, svgIcon } from './navigation-icons.js';
-import {
-  WORKFLOW_APPROVALS_HREF,
-  type ApprovalPlan,
-  type WorkflowApprovalsData,
-} from './workflow-approvals.js';
 import type {
   StaffRefundChoice,
   StaffRefundResult,
@@ -18343,70 +18333,6 @@ export function renderAppBeingUpdated(retry: string): SurfaceRuntimeResponse {
   });
 }
 
-export function renderWorkflowApprovals(
-  view: RuntimeViewContract.RequestRuntimeView,
-  { worklist, message, results }: WorkflowApprovalsData,
-): SurfaceRuntimeResponse {
-  assertRequestRuntimeView(view);
-  const plans = worklist.approvals.map(renderApprovalPlan).join('');
-  const waiting = (worklist.waitingStarts ?? [])
-    .map(
-      ({ instanceId, workflowId, disposition, notBefore }) =>
-        `<li>${escapeHtml(workflowId)} · <code>${escapeHtml(instanceId)}</code> · ${disposition === 'rate-limit-overflow' ? 'Queue full. A platform operator must release or dismiss this start.' : `Waiting for capacity. Eligible from ${escapeHtml(notBefore.toISOString())}.`}</li>`,
-    )
-    .join('');
-  const runs = worklist.suspended
-    .map(
-      ({ runId, workflowId, reason }) =>
-        `<li><label><input name="run-${escapeHtml(runId)}" type="checkbox"> ${escapeHtml(workflowId)} · <code>${escapeHtml(runId)}</code></label> <span>${escapeHtml(reason)}</span></li>`,
-    )
-    .join('');
-  const notice = message
-    ? `<section class="panel" role="status" ${messageAttributes(message)}>${messageBody(message, '', 'h2')}</section>`
-    : '';
-  const outcome = results
-    ? `<section class="panel" role="status"><h2>Run results</h2><ul>${results
-        .map(
-          ({ runId, outcome }) =>
-            `<li><code>${escapeHtml(runId)}</code> · ${escapeHtml(outcome)}</li>`,
-        )
-        .join('')}</ul></section>`
-    : '';
-  const content = `<h1>Approvals</h1><div data-workflow-approvals>${notice}${outcome}
-    <section class="panel"><h2>Pending plans</h2>
-      ${plans || workflowWorklistEmpty('WORKFLOW_APPROVALS_EMPTY')}
-    </section>
-    ${waiting ? `<section class="panel"><h2>Waiting workflow starts</h2><ul>${waiting}</ul></section>` : ''}
-    <section class="panel"><h2>Suspended runs</h2>
-      ${
-        runs
-          ? `<form action="${WORKFLOW_APPROVALS_HREF}" method="post">
-        <ul>${runs}</ul>
-        <button name="action" value="retry">Retry selected</button>
-        <button name="action" value="cancel">Cancel selected</button>
-      </form>`
-          : workflowWorklistEmpty('WORKFLOW_SUSPENDED_EMPTY')
-      }
-    </section></div>
-  `;
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  return {
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      content,
-      null,
-      false,
-      null,
-      'Approvals',
-    ),
-    statusCode: 200,
-  };
-}
-
 /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
 export async function renderMyResult(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -19792,7 +19718,7 @@ export function renderRecordApprovals(
     view.projections.operation.payload,
   );
   const messages: Record<string, string> = {
-    decided: `${surfaceMessage('WORKFLOW_APPROVAL_DECIDED').sentence}.`,
+    decided: 'Decision recorded.',
     stale:
       'The record changed after submission. Decline this request to clear it.',
     selfRefused: 'Another authorized person must decide this request.',
@@ -20151,72 +20077,6 @@ export async function renderStockNumberPage(
       STOCK_NUMBER_TITLE,
     ),
   };
-}
-
-/**
- * BATCH-250A fix (review M2-b, M2-c): a workflow step on a record the
- * operator may not read, or that could not be read. No owner is named: who
- * else may approve a workflow step is not known here.
- */
-export const WORKFLOW_READ_REQUIRED_SENTENCE =
-  'You may not read this record, so you cannot approve this step. You can decline it; another person who may read the record and approve workflow steps approves it.';
-export const WORKFLOW_READ_UNAVAILABLE_SENTENCE =
-  'This record could not be read just now, so this step cannot be approved. Try again in a moment, or decline it.';
-
-/** READ-RIGHT-1: nothing in the release reads a record of that type. */
-export const WORKFLOW_READ_UNDECLARED_SENTENCE =
-  'This application has nothing that reads a record of this type for a person, so nobody can approve this step. You can decline it.';
-const WORKFLOW_READ_REFUSALS = {
-  policy: [
-    'A step on a record you may not read',
-    'you may not read this record',
-    WORKFLOW_READ_REQUIRED_SENTENCE,
-  ],
-  undeclared: [
-    'A step on a record nobody can read here',
-    'nobody can read this record here',
-    WORKFLOW_READ_UNDECLARED_SENTENCE,
-  ],
-  unavailable: [
-    'A step on a record that could not be read just now',
-    'this record could not be read just now',
-    WORKFLOW_READ_UNAVAILABLE_SENTENCE,
-  ],
-} as const;
-
-function renderApprovalPlan(plan: ApprovalPlan): string {
-  const [title, hidden, refusal] =
-    WORKFLOW_READ_REFUSALS[plan.readRefused ?? 'policy'];
-  const identity = {
-    runId: plan.runId,
-    cursor: String(plan.cursor),
-    fence: plan.fence,
-    digest: plan.digest,
-  };
-  return `<article class="panel" data-workflow-approval>
-    <h3>${plan.valuesHidden ? title : escapeHtml(plan.summary || 'A step of a workflow')}</h3>
-    <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
-        <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
-    <h4>Exact inputs</h4>
-    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: ${hidden}.</p><p data-approval-read-required>${escapeHtml(refusal)}</p>${(plan.readRefused ?? 'policy') === 'policy' ? `<p data-approval-read-change>${escapeHtml(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>${plan.withheldFieldIds ? `<p data-approval-value-hidden>${escapeHtml(APPROVAL_VALUE_HIDDEN_SENTENCE)}</p>` : ''}`}
-    <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
-      ${Object.entries(identity)
-        .map(
-          ([key, value]) =>
-            `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
-        )
-        .join('')}
-      ${plan.valuesHidden || plan.withheldFieldIds ? '' : '<button name="action" value="approve">Approve</button>'}
-      <button name="action" value="decline">Decline</button>
-    </form>
-  </article>`;
-}
-
-function workflowWorklistEmpty(
-  code: 'WORKFLOW_APPROVALS_EMPTY' | 'WORKFLOW_SUSPENDED_EMPTY',
-): string {
-  const ref = { code };
-  return `<div ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</div>`;
 }
 
 /**

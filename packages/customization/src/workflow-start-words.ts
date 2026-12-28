@@ -72,3 +72,37 @@ export function workflowStartWords(
       return `A ${type} record starts it when its condition becomes true.`;
   }
 }
+
+type Row = Readonly<Record<string, unknown>>;
+/**
+ * CODE-FLOW-1: an act a workflow may propose, as its button says it and on
+ * which record type, for the person who approves the workflow. A type that
+ * cannot be told from the design is left out; the act itself never is.
+ */
+export function actWords(operationId: string, revision: unknown): string {
+  const rows = (key: string): readonly Row[] => {
+    const found = (revision as Row)[key];
+    return Array.isArray(found) ? (found as readonly Row[]) : [];
+  };
+  const target = (value: unknown) =>
+    (value as { readonly targetId?: string } | undefined)?.targetId;
+  const operation = rows('operations').find(
+    (one) => one.operationId === operationId,
+  );
+  const effect = operation?.effect as Row | undefined;
+  const transition = target(effect?.transition);
+  const type =
+    target(effect?.entity) ??
+    (transition &&
+      target(
+        rows('stateMachines').find((machine) =>
+          (machine.transitions as readonly Row[]).some(
+            (one) => one.transitionId === transition,
+          ),
+        )?.entity,
+      )) ??
+    rows('documentGenerations').find((one) => one.operationId === operationId)
+      ?.sourceEntityId;
+  const on = rows('entities').find((one) => one.entityId === type)?.label;
+  return `“${String(operation?.label ?? operationId)}”${on ? ` on “${String(on)}”` : ''}`;
+}

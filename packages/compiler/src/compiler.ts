@@ -1223,7 +1223,7 @@ function compileApplicationInternal(
     );
   }
   try {
-    appendWorkflowProjection(basePlans, packageRevision);
+    appendWorkflowProjection(basePlans, packageRevision, options.workflowsKept);
   } catch (error) {
     if (error instanceof WorkflowTriggerBindingError)
       return failure(

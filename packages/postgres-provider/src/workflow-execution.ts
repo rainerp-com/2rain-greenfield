@@ -42,7 +42,18 @@ import {
   retryWorkflowStep,
 } from './workflow-run.js';
 import {
+  flowFirstMet,
+  flowPast,
+  flowTwin,
+  isFlowCallKind,
+  type FlowStanding,
+  type FlowTicket,
+} from '../../canonical-model/src/workflow-flow.js';
+import {
+  actedType,
   generateWorkflowSdk,
+  grantedRecordRead,
+  recordsRead,
   type WorkflowCall,
   type WorkflowEvent,
   type WorkflowGrants,
@@ -53,6 +64,24 @@ export const WORKFLOW_HOST_VERSION = 'northstar.workflow-host/v1';
 export { WORKFLOW_SDK_VERSION } from './workflow-sdk-version.js';
 
 type EffectCall = Extract<WorkflowCall, { kind: 'query' | 'operation' }>;
+type FlowWorkflowCall = Extract<
+  WorkflowCall,
+  { kind: 'propose' | 'withdraw' | 'waitFor' }
+>;
+const isFlow = (call: WorkflowCall): call is FlowWorkflowCall =>
+  isFlowCallKind(call.kind);
+/** What a flow call needs to know of the release and of records, read before
+ * the run is locked: the act's record type, the records the body has read, and
+ * for each branch on a record whether it has changed as this run may read it. */
+interface FlowFacts {
+  readonly actedType: string | null;
+  readonly seen: ReturnType<typeof recordsRead>;
+  readonly changed: readonly boolean[];
+}
+/** One customer's runs take this long of a pass; the others then have a turn. */
+const PASS_MS = 10_000;
+/** So many waits are looked at in one pass, in turns (0393). */
+const WAITS_A_PASS = 200;
 
 interface WorkflowUnattendedProof {
   readonly releaseRoot: string;
@@ -238,7 +267,9 @@ export class PostgresWorkflowExecution {
         ).rows,
     );
     const failures: unknown[] = [];
+    const over = performance.now() + PASS_MS;
     for (const { run_id } of candidates) {
+      if (performance.now() >= over) break;
       try {
         await this.step(scope, run_id);
       } catch (error) {
@@ -266,6 +297,10 @@ export class PostgresWorkflowExecution {
       if (!pointer) return;
 
       const now = await this.businessClock(client);
+      await client.query('SELECT platform.workflow_wake_waits($1,$2)', [
+        now,
+        WAITS_A_PASS,
+      ]);
       await client.query(
         `WITH ready AS (
            SELECT r.run_id FROM platform.workflow_timers AS timer
@@ -432,6 +467,17 @@ export class PostgresWorkflowExecution {
           );
           return null;
         }
+        if (isFlow(call)) {
+          await this.#flow(
+            client,
+            scopedRun,
+            journal,
+            cursor,
+            call,
+            (decision as { readonly flow?: FlowFacts }).flow,
+          );
+          return null;
+        }
         if (!isEffect(call)) {
           await setStatus(
             client,
@@ -465,6 +511,178 @@ export class PostgresWorkflowExecution {
     );
     if (!dispatch) return;
     await this.#dispatch(dispatch, journal);
+  }
+
+  /**
+   * CODE-FLOW-1: a proposal, its withdrawal, or a wait, with the run locked.
+   * The database makes the plan and answers for the proposals; nothing here
+   * does an act or says that one was done.
+   */
+  async #flow(
+    client: PoolClient,
+    run: Run & TriggerScope,
+    journal: Journal,
+    cursor: number,
+    call: FlowWorkflowCall,
+    flow: FlowFacts | undefined,
+  ): Promise<void> {
+    if (!flow) throw new Error('A flow call without its facts');
+    const answer = (value: unknown) =>
+      insertJournal(client, run, cursor, 'RESULT', value);
+    if (!journal.pending)
+      await insertJournal(client, run, cursor, 'REQUEST', call);
+    if (call.kind === 'propose') {
+      const twin = flowTwin(call, flowPast(finishedCalls(journal)));
+      if (twin === null) {
+        const { rows } = await client.query<{ opened: boolean }>(
+          'SELECT platform.workflow_open_proposal($1,$2,$3,$4,$5) AS opened',
+          [
+            run.run_id,
+            cursor,
+            workflowProposalId(run.instance_id, cursor),
+            flow.actedType,
+            JSON.stringify(flow.seen),
+          ],
+        );
+        // The record is not there, is archived or is of another company: the
+        // body is told what it is told of any proposal nobody can answer.
+        if (!rows[0]?.opened)
+          await recordControl(client, run, 'proposal-not-possible', null);
+      }
+      await answer(twin ?? cursor);
+      return;
+    }
+    if (call.kind === 'withdraw') {
+      const { rows } = await client.query<{ answer: string | null }>(
+        'SELECT platform.workflow_withdraw_proposal($1,$2) AS answer',
+        [run.run_id, call.ticket],
+      );
+      await answer(rows[0]?.answer ?? 'lapsed');
+      return;
+    }
+    const now = await this.businessClock(client);
+    const key = [...runKey(run), cursor];
+    if (!journal.pending) {
+      const times = call.branches.flatMap((one) =>
+        'milliseconds' in one ? [one.milliseconds] : [],
+      );
+      const days = call.branches
+        .flatMap((one) => ('day' in one ? [one.day] : []))
+        .sort();
+      await client.query(
+        'SELECT platform.workflow_begin_wait($1,$2,$3,$4,$5,$6)',
+        [
+          run.run_id,
+          cursor,
+          now,
+          times.length ? new Date(now.getTime() + Math.min(...times)) : null,
+          days[0] ?? null,
+          JSON.stringify(call.branches.filter((one) => 'recordId' in one)),
+        ],
+      );
+    }
+    const wait = await client.query<{ began_at: Date; today: string | null }>(
+      `SELECT began_at, platform.workflow_wait_day(run_id,$5)::text AS today FROM platform.workflow_waits
+        WHERE (tenant_id,environment_id,run_id,cursor) = ($1,$2,$3,$4)`,
+      [...key, now],
+    );
+    const began = wait.rows[0];
+    if (!began) {
+      await setStatus(client, run, 'QUARANTINED', 'missing-wait');
+      return;
+    }
+    const tickets = new Map(
+      (
+        await client.query<{
+          cursor: number;
+          status: FlowTicket['answer'];
+          made_id: string | null;
+        }>(
+          `SELECT cursor, status, made_id FROM platform.workflow_proposals
+            WHERE (tenant_id,environment_id,run_id) = ($1,$2,$3)`,
+          runKey(run),
+        )
+      ).rows.map((row) => [row.cursor, row] as const),
+    );
+    const met = flowFirstMet(
+      call.branches.map((branch, at): FlowStanding => {
+        if ('ticket' in branch) {
+          const found = tickets.get(branch.ticket);
+          return {
+            ticket: {
+              ticket: branch.ticket,
+              answer: found?.status ?? 'lapsed',
+              recordId: found?.status === 'done' ? found.made_id : null,
+            },
+          };
+        }
+        if ('milliseconds' in branch)
+          return {
+            met:
+              now.getTime() >= began.began_at.getTime() + branch.milliseconds,
+          };
+        if ('day' in branch)
+          return { met: began.today !== null && began.today >= branch.day };
+        return { met: flow.changed[at] === true };
+      }),
+    );
+    if (!met) {
+      await setStatus(client, run, 'WAITING', null);
+      return;
+    }
+    await answer(met);
+    await client.query('SELECT platform.workflow_end_wait($1,$2)', [
+      run.run_id,
+      cursor,
+    ]);
+  }
+
+  /** Read before the run is locked. A record this run may not read, or no
+   * longer, has not changed as far as the body is ever told. */
+  async #flowFacts(
+    run: Run & TriggerScope,
+    view: RequestRuntimeView,
+    journal: Journal,
+    cursor: number,
+    call: FlowWorkflowCall,
+  ): Promise<FlowFacts> {
+    const changed: boolean[] = [];
+    for (const branch of call.kind === 'waitFor' ? call.branches : []) {
+      const read =
+        'recordId' in branch
+          ? grantedRecordRead(
+              view,
+              run.grants,
+              branch.recordTypeId,
+              branch.recordId,
+              run.legal_entity_id,
+            )
+          : null;
+      if (!read || !('after' in branch)) {
+        changed.push(false);
+        continue;
+      }
+      const found = await this.gateway
+        .dispatch(run, read, workflowEffectId(run.instance_id, cursor))
+        .catch((error: unknown) => {
+          if (error instanceof WorkflowEffectRefusal) return null;
+          throw error;
+        });
+      const record = (
+        found as {
+          readonly records?: readonly { readonly revision: number }[];
+        } | null
+      )?.records?.[0];
+      changed.push(!!record && record.revision > branch.after);
+    }
+    return {
+      actedType: call.kind === 'propose' ? actedType(view, call.act) : null,
+      seen:
+        call.kind === 'propose'
+          ? recordsRead(view, finishedCalls(journal))
+          : [],
+      changed,
+    };
   }
 
   async #dispatch(
@@ -678,9 +896,11 @@ export class PostgresWorkflowExecution {
         >(
           `SELECT status, reason, execution_fence
            FROM platform.workflow_runs
-          WHERE tenant_id = $1 AND environment_id = $2 AND run_id = $3 FOR UPDATE`,
+          WHERE tenant_id = $1 AND environment_id = $2 AND run_id = $3 FOR UPDATE SKIP LOCKED`,
           runKey(snapshot),
         );
+        // CODE-FLOW-1: a person who answers one of its proposals holds the run
+        // to the end of their press. It is looked at again in the next pass.
         const run = rows[0];
         if (
           !run ||
@@ -834,6 +1054,17 @@ export class PostgresWorkflowExecution {
           reason: 'changed-pending-request',
         };
       }
+      if (decision.kind === 'call' && isFlow(decision.call))
+        return {
+          ...decision,
+          flow: await this.#flowFacts(
+            run,
+            view,
+            journal,
+            decision.cursor,
+            decision.call,
+          ),
+        };
       return decision;
     } catch (error) {
       if (error instanceof WorkflowEffectRefusal)
@@ -954,6 +1185,16 @@ async function persistEffectResult(
     return false;
   }
   const reason = 'oversized-effect-result';
+  // CODE-FLOW-1: to a body that waits for people, a limit is an answer: it can
+  // say so to somebody. It never tries for ever, and is not stopped for good.
+  if (dispatch.call.kind === 'query' && run.grants.proposes) {
+    await recordControl(client, run, reason, null);
+    await insertJournal(client, run, dispatch.cursor, 'RESULT', {
+      outcome: 'unsupported',
+      records: [],
+    });
+    return false;
+  }
   await setStatus(client, run, 'SUSPENDED', reason);
   if (dispatch.call.kind === 'operation') {
     await insertJournal(client, run, dispatch.cursor, 'CONTROL', {
@@ -1330,8 +1571,27 @@ export function sha256(value: string | Uint8Array): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-export function workflowEffectId(instanceId: string, cursor: number): string {
-  const hash = sha256(`northstar.workflow-effect/v1:${instanceId}:${cursor}`);
+/** The finished calls of a journal with their results, by cursor. */
+const finishedCalls = (journal: Journal) =>
+  journal.prefix.map(({ request, result }) => ({
+    call: JSON.parse(request) as unknown,
+    result: JSON.parse(result) as unknown,
+  }));
+
+/** One ID for the life of a proposal, whoever presses and however often: it is
+ * also the request key of the act, so an engine's own "did I do this?" and the
+ * uniqueness of receipts stand behind the mark in the database. */
+export const workflowProposalId = (
+  instanceId: string,
+  cursor: number,
+): string =>
+  derivedId(`northstar.workflow-proposal/v1:${instanceId}:${cursor}`);
+
+export const workflowEffectId = (instanceId: string, cursor: number): string =>
+  derivedId(`northstar.workflow-effect/v1:${instanceId}:${cursor}`);
+
+function derivedId(name: string): string {
+  const hash = sha256(name);
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 

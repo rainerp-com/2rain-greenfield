@@ -1,4 +1,4 @@
-// postgres-suite: postgres-627 (estimate 330 s)
+// postgres-suite: postgres-634 (estimate 330 s)
 /**
  * CODE-READ-1 by clicking, in a real browser: a pottery, a trade no code names,
  * writes its own query in Customize, tries it with its own kilns, reads what it

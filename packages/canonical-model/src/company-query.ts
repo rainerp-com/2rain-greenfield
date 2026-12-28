@@ -23,6 +23,8 @@ import {
 import { sourceTitleFieldId } from './due-again-title.js';
 import {
   engineCatalogue,
+  figureReadsWhole,
+  readsWhole,
   registerEngineSourceProvider,
   type EngineCatalogue,
   type EngineColumnDeclaration,
@@ -358,12 +360,7 @@ type Planned = {
 /** What a query can read of the engines: rows known now, the same for whoever
  * may read them all, on the one snapshot its other reads stand in. */
 const queryable = (source: ProvidedSource): boolean =>
-  source.provider !== COMPANY_QUERY_PROVIDER &&
-  source.speaksOf === 'now' &&
-  source.rows !== 'mine' &&
-  !source.judged &&
-  !source.ofOneRecord &&
-  !source.ownStep;
+  source.provider !== COMPANY_QUERY_PROVIDER && readsWhole(source);
 /** The rows of an engine as a read. */
 function planSource(
   types: Design,
@@ -529,8 +526,8 @@ function planRead(
     }
     const figure = types.engines().figures.get(column.of);
     if (figure?.ofTypeId === typeId) {
-      if (figure.speaksOf !== 'now')
-        return `${key} reads “${figure.label}”, which asks for a day; a query cannot read it yet`;
+      if (!figureReadsWhole(figure))
+        return `${key} reads “${figure.label}”, which asks for a day, or is known for the records of one page only; a query cannot read it yet`;
       const planned = engineColumn(column, type, figure, read.columns);
       if (typeof planned === 'string') return planned;
       figures.set(figure.figureId, figure);
@@ -825,7 +822,7 @@ export function companyQueryOffers(
       ];
     });
     for (const figure of types.engines().figuresOf.get(typeId) ?? [])
-      if (figure.speaksOf === 'now' && figure.known === 'every')
+      if (figureReadsWhole(figure))
         fields.push(
           ...engineOffer(figure.figureId, figure.label, figure.value),
         );
@@ -1021,3 +1018,38 @@ registerEngineSourceProvider({
     });
   },
 });
+
+/** CODE-FLOW-1: the lists a company's own query reads, by their names, for who
+ * approves a workflow that reads through it; null: the source is no query. */
+export function listsBehindQuery(
+  definition: unknown,
+  sourceId: string,
+): readonly string[] | null {
+  const queries = companyQueries(definition);
+  const id = queries.ids.find((one) => companyQuerySourceId(one) === sourceId);
+  const plan = id === undefined ? undefined : queries.of(id);
+  if (!plan || typeof plan === 'string') return null;
+  const { queryIds } = plan.rests;
+  const types = new Set(
+    rows(definition, 'queries')
+      .filter(({ queryId }) => queryIds.includes(String(queryId)))
+      .map(({ sourceEntity }) => target(sourceEntity)),
+  );
+  return [
+    ...plan.reads.flatMap(({ source }) => (source ? [source.label] : [])),
+    ...rows(definition, 'entities')
+      .filter(({ entityId }) => types.has(String(entityId)))
+      .map(({ label }) => String(label)),
+  ];
+}
+/** What a workflow reads of engines, named; through a query, with its lists. */
+export function readName(
+  definition: unknown,
+  sourceId: string,
+  label: string,
+): string {
+  const lists = listsBehindQuery(definition, sourceId);
+  return lists
+    ? `“${label}”, your own query, and through it ${lists.map((one) => `“${one}”`).join(', ')}`
+    : `“${label}”`;
+}

@@ -89,8 +89,9 @@ export type SourceRowsOfRecord = (
   asked: {
     readonly sourceId: string;
     readonly company: string;
-    readonly entityId: string;
-    readonly recordId: string;
+    /** Which record; without it all the source's rows (CODE-FLOW-1). */
+    readonly entityId?: string;
+    readonly recordId?: string;
     readonly most: number;
   },
 ) => Promise<{
@@ -213,13 +214,17 @@ export function createSourceListReader(options: {
       const may = await allowed(view, sourceId, company, remaining);
       if (!may) return null;
       const { source, columns, partIds, own, hidden } = may;
-      const by = narrowsTo(source, asked.entityId);
+      const by =
+        asked.entityId === undefined
+          ? undefined
+          : narrowsTo(source, asked.entityId);
       const storage = await options.storage(view.release.releaseId);
-      if (!by || !storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
-      const only = {
+      if ((!by && asked.entityId !== undefined) || !storage)
+        throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+      const only = by && {
         by: {
           columnId: by,
-          values: [`${asked.entityId} ${asked.recordId}`],
+          values: [`${asked.entityId!} ${asked.recordId!}`],
         },
       };
       const at = { view, company, pool, queryGateway };
@@ -235,7 +240,7 @@ export function createSourceListReader(options: {
             own,
             hidden,
             remaining,
-            only,
+            ...(only && { only }),
           })) ?? null,
       );
       // What is prepared keeps a time limit of its own.
@@ -268,7 +273,7 @@ export function createSourceListReader(options: {
                 },
                 sourceId,
                 partIds,
-                only,
+                only || undefined,
               ));
             if (relation.kind === 'tooMany')
               throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
@@ -299,7 +304,7 @@ export function createSourceListReader(options: {
                     `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
                 )
                 .join('')}
-                 FROM (${text}) r WHERE r.${columnName(by)} = ${bind(only.by.values[0])}
+                 FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}
                 ORDER BY ${order}r.row_id LIMIT ${bind(most + 1)}::int`,
               values,
             );

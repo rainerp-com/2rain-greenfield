@@ -3066,6 +3066,50 @@ export class SemanticQueryGateway {
       : fields;
   }
 
+  /**
+   * CODE-FLOW-1: the totals of this record's read that the person is not told
+   * in these companies, asked of the code that decides it for the read itself:
+   * one over records or lines they may not see, or see only their own of. A
+   * query that is itself a sum of a withheld field names that sum. Advisory.
+   */
+  async previewWithheldTotals(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    companies: readonly string[],
+  ): Promise<ReadonlySet<string>> {
+    assertRequestRuntimeView(view);
+    const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+    if (!definition || definition.queryType === 'list') return new Set();
+    const hidden = await this.#withheldFields(
+      view,
+      definition,
+      null,
+      undefined,
+      companies,
+    );
+    if (definition.queryType === 'aggregate')
+      return new Set(
+        hidden.size && !queryWithoutFields(definition, hidden) ? [queryId] : [],
+      );
+    if (definition.queryType !== 'get') return new Set();
+    const scope = definition.legalEntityScope;
+    const decided = await authorizeRollups(
+      this.currentPolicy,
+      view,
+      definition,
+      scope
+        ? { members: companies, parameterId: scope.operand.parameterId }
+        : null,
+      this.policyNarrowing !== undefined && this.policyNarrowing !== null,
+      scope ? companies : undefined,
+      this.observePredicateReceipt,
+      hidden,
+      undefined,
+      await ownRecordsFor(this.currentPolicy, view, companies),
+    );
+    return new Set(decided?.withheld);
+  }
+
   /** ROLE-CHOICES-1: whether only a tick lets the person read this query. */
   async #seesSharedRecord(
     view: IssuedRequestRuntimeView,

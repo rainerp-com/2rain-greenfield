@@ -669,6 +669,7 @@ export function createStepButtonGateway(options: {
       : answers[company.ask]
         ? [answers[company.ask]!]
         : await engine.companies!(view);
+    if (entry.button.rightsByRow) return engine.may(view, thing, answers);
     for (const one of asked)
       if (
         (await options.operationGateway.previewTaskEligibility(

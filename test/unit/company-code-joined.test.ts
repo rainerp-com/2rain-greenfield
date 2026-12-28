@@ -32,7 +32,7 @@ test('a part of a record page says whose program gave its rows, also when the re
   const part = async (workedOut: WorkedOutMark | undefined, names: string[]) =>
     pagePartAnswers(
       {
-        view: {},
+        view: { engines: { sources: [{ sourceId: SOURCE }] } },
         company: 'a',
         record: { entityId: 'kiln', recordId: 'one' },
         children: [],

@@ -1,6 +1,7 @@
 /**
  * SMART-LIST-1: what the engines of ONE release declare, as far as its lists use
- * it and the parts of its record pages (RECORD-PARTS-1), the words of the
+ * it, the parts of its record pages (RECORD-PARTS-1) and its workflows
+ * (CODE-FLOW-1), the words of the
  * conditions its views go by, and (TICK-ACT-1) the buttons
  * over ticked rows with what each does. It is worked out by the
  * code of today from the release's own design whenever a release is loaded, and
@@ -63,12 +64,20 @@ interface Design {
     readonly queryId: string;
     readonly sourceEntity?: { readonly targetId?: string };
   }[];
+  readonly workflows?: readonly {
+    readonly grants?: { readonly reads?: readonly string[] };
+  }[];
 }
 
 /** Null for a release none of whose lists uses an engine, a condition or a button
- * over ticked rows, and none of whose record pages shows a part. */
+ * over ticked rows, none of whose record pages shows a part, and none of whose
+ * workflows reads an engine. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
-  const { surfaces = [], queries = [] } = (definition ?? {}) as Design;
+  const {
+    surfaces = [],
+    queries = [],
+    workflows = [],
+  } = (definition ?? {}) as Design;
   const lists = surfaces.flatMap(
     ({ surfaceId, lifecycle, dataSource, list }) => {
       if (!list || lifecycle === 'retired') return [];
@@ -99,6 +108,12 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     if (source === PAGE_FIGURES)
       for (const { columnId } of columns) figures.add(columnId);
     else if (!isPageEntry(source)) sources.add(source);
+  // CODE-FLOW-1: a workflow reads an engine's rows, or a figure.
+  for (const { grants } of workflows)
+    for (const id of grants?.reads ?? []) {
+      sources.add(id);
+      figures.add(id);
+    }
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)

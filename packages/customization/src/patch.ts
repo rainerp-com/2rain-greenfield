@@ -153,6 +153,7 @@ import {
   RoleChoicesSchema,
   SurfaceListSchema,
   WorkflowDefinitionSchema,
+  WorkflowTakenOffSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
 import { changeMemberTitle } from './change-member.js';
@@ -1187,7 +1188,8 @@ const singlePatchKinds = [
   ...ChangeMemberSchema.options,
   z.strictObject({
     kind: z.literal('saveWorkflow'),
-    workflow: WorkflowDefinitionSchema,
+    // CODE-FLOW-1: or the workflow of this name is taken off.
+    workflow: z.union([WorkflowDefinitionSchema, WorkflowTakenOffSchema]),
   }),
   // SANDBOXED-LOGIC-1: a pure calculation with its own examples. Saving the
   // same ID again is its next version in this lineage.

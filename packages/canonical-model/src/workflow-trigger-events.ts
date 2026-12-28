@@ -13,6 +13,7 @@ import {
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
   SCHEDULED_FIELD_TRIGGER_READER,
+  WORKFLOW_PROPOSES_SURFACE_READER,
 } from './workflows.js';
 import { TIME_CLOCK_STATE_FACT } from './time-clock.js';
 import type { WorkflowScheduleFieldTarget } from './workflow-schedule.js';
@@ -117,6 +118,20 @@ export function workflowTriggerReaderFloor(
     ),
   );
 }
+
+/** CODE-FLOW-1: the rung the grants of a set of workflows need, 0 for older. */
+export const workflowGrantReaderFloor = (
+  workflows: readonly {
+    readonly grants: {
+      readonly operations: readonly string[];
+      readonly proposes?: readonly string[] | undefined;
+      readonly reads?: readonly string[] | undefined;
+    };
+  }[],
+): number =>
+  workflows.some(({ grants }) => grants.proposes ?? grants.reads)
+    ? WORKFLOW_PROPOSES_SURFACE_READER
+    : 0;
 
 /** The TypeScript name the body's `event` parameter has for each member. */
 export function workflowEventTypeName(trigger: WorkflowTrigger): string {

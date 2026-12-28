@@ -10,6 +10,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import { readWorkflowBundle, verifyWorkflowBundle } from './workflow-bundle.js';
+import { SandboxFailure } from '../../customization/src/sandbox.js';
 import { workflowTriggerSource } from './workflow-consumer.js';
 import {
   sha256,
@@ -104,20 +105,34 @@ export async function verifyWorkflowDefinitions(
   view: RequestRuntimeView,
   bindings: readonly WorkflowBinding[],
 ) {
-  const verified = [];
+  const verified: VerifiedDefinition[] = [];
   for (const binding of bindings) {
     const bundle = await readWorkflowBundle(
       client,
       context,
       binding.bodyDigest,
     );
-    const compiled = await verifyWorkflowBundle(
-      view,
-      binding.grants,
-      bundle,
-      undefined,
-      binding.trigger,
-    );
+    let compiled;
+    try {
+      compiled = await verifyWorkflowBundle(
+        view,
+        binding.grants,
+        bundle,
+        undefined,
+        binding.trigger,
+      );
+    } catch (error) {
+      // CODE-FLOW-1: one that passed in an earlier release rests from now on: it
+      // gets no definition, so nothing can start it, and evidence that says so.
+      // One that is new, or that could not be tried at all, is refused as before.
+      if (
+        error instanceof SandboxFailure ||
+        !(await verifiedBefore(client, context, binding, view.release))
+      )
+        throw error;
+      verified.push({ binding, rests: true });
+      continue;
+    }
     if (compiled.executable !== bundle.executable)
       throw new Error('Workflow executable does not match the pinned bundle');
     verified.push({
@@ -130,9 +145,37 @@ export async function verifyWorkflowDefinitions(
   return verified;
 }
 
-type VerifiedDefinition = Awaited<
-  ReturnType<typeof verifyWorkflowDefinitions>
->[number];
+/** Whether this very workflow, body and grants, passed for another release. */
+async function verifiedBefore(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  { workflowId, bodyDigest, grants }: WorkflowBinding,
+  { releaseId }: { readonly releaseId: string },
+): Promise<boolean> {
+  const { rows } = await client.query<{ found: boolean }>(
+    `SELECT EXISTS (SELECT FROM platform.workflow_definitions
+       WHERE (tenant_id, environment_id, workflow_id, body_digest) = ($1, $2, $3, $4)
+         AND grants = $5::jsonb AND release_id <> $6) AS found`,
+    [
+      context.tenantId,
+      context.environmentId,
+      workflowId,
+      bodyDigest,
+      JSON.stringify(grants),
+      releaseId,
+    ],
+  );
+  return rows[0]?.found === true;
+}
+
+type VerifiedDefinition =
+  | { readonly binding: WorkflowBinding; readonly rests: true }
+  | {
+      readonly binding: WorkflowBinding;
+      readonly author: string;
+      readonly executable: Buffer;
+      readonly sdkDeclarationDigest: string;
+    };
 
 export async function persistWorkflowDefinitions(
   client: PoolClient,
@@ -145,12 +188,44 @@ export async function persistWorkflowDefinitions(
     context.environmentId,
     candidate.releaseId,
   ] as const;
-  for (const {
-    binding,
-    author,
-    executable,
-    sdkDeclarationDigest,
-  } of verified) {
+  const record = async (
+    workflow: { id: string; digest: string; grants: WorkflowBinding['grants'] },
+    result: Buffer,
+  ) => {
+    await client.query('SET LOCAL ROLE north_star_workflow_verifier');
+    await recordVerifiedWorkflow(
+      client,
+      {
+        artifacts: candidate.compiledRelease.bundle.artifacts,
+        release: {
+          tenantId: context.tenantId,
+          environmentId: context.environmentId,
+          releaseId: candidate.releaseId,
+          verificationEvidenceId: candidate.evidenceId,
+          contentHash: candidate.compiledRelease.releaseRoot,
+        },
+      },
+      workflow,
+      result,
+    );
+    await client.query('SET LOCAL ROLE north_star_runtime');
+  };
+  for (const one of verified) {
+    const { binding } = one;
+    if ('rests' in one) {
+      const bytes = restsEvidenceBytes(binding);
+      await record(
+        {
+          id: binding.workflowId,
+          digest: sha256(bytes),
+          // It may do nothing while it rests.
+          grants: { operations: [], queries: [] },
+        },
+        bytes,
+      );
+      continue;
+    }
+    const { author, executable, sdkDeclarationDigest } = one;
     const executableDigest = sha256(executable);
     const source = workflowTriggerSource(binding.trigger);
     const principal = workflowAutomationPrincipal(
@@ -237,25 +312,16 @@ export async function persistWorkflowDefinitions(
         'The persisted workflow definition disagrees with verified code',
       );
     const bindingDigest = rows[0].digest;
-    await client.query('SET LOCAL ROLE north_star_workflow_verifier');
-    await recordVerifiedWorkflow(
-      client,
-      {
-        artifacts: candidate.compiledRelease.bundle.artifacts,
-        release: {
-          tenantId: context.tenantId,
-          environmentId: context.environmentId,
-          releaseId: candidate.releaseId,
-          verificationEvidenceId: candidate.evidenceId,
-          contentHash: candidate.compiledRelease.releaseRoot,
-        },
-      },
+    await record(
       { id: binding.workflowId, digest: bindingDigest, grants: binding.grants },
       workflowEvidenceBytes(binding, executableDigest, sdkDeclarationDigest),
     );
-    await client.query('SET LOCAL ROLE north_star_runtime');
   }
 }
+
+/** That it was tried for this release, did not pass, and rests. */
+const restsEvidenceBytes = (binding: WorkflowBinding): Buffer =>
+  Buffer.from(canonicalize({ kind: 'workflowRests', binding }));
 
 function workflowEvidenceBytes(
   binding: WorkflowBinding,
@@ -289,7 +355,8 @@ export async function assertWorkflowEvidence(
     field_id: string | null;
     schedule: unknown;
     condition: unknown;
-    body_digest: string;
+    /** Null: there is no definition. */
+    body_digest: string | null;
     executable_digest: string;
     sdk_digest: string;
     grants: unknown;
@@ -299,7 +366,7 @@ export async function assertWorkflowEvidence(
     `SELECT e.workflow_id, d.body_digest, d.event_type, d.record_type, d.to_state, d.from_state, d.fact_id, d.field_id, d.schedule, d.condition, d.executable_digest, d.sdk_digest, d.grants,
        e.result_bytes, e.binding_digest = platform.workflow_definition_digest(d) AS matches
      FROM platform.workflow_verification_evidence e
-     JOIN platform.workflow_definitions d
+     LEFT JOIN platform.workflow_definitions d
        ON (d.tenant_id, d.environment_id, d.release_id, d.workflow_id) =
           (e.tenant_id, e.environment_id, e.verified_release_id, e.workflow_id)
     WHERE (e.tenant_id, e.environment_id, e.verification_evidence_id, e.verified_release_root) = ($1, $2, $3, $4)`,
@@ -310,6 +377,9 @@ export async function assertWorkflowEvidence(
     rows.length !== bindings.length ||
     bindings.some((binding) => {
       const row = byId.get(binding.workflowId);
+      // CODE-FLOW-1: it rests: it has no definition, and the evidence says so.
+      if (row && row.body_digest === null)
+        return !row.result_bytes.equals(restsEvidenceBytes(binding));
       return (
         !row?.matches ||
         row.body_digest !== binding.bodyDigest ||

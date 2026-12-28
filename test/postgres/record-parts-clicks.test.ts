@@ -1,4 +1,4 @@
-// postgres-suite: postgres-765 (estimate 200 s)
+// postgres-suite: postgres-627 (estimate 200 s)
 /**
  * RECORD-PARTS-1 in Chromium: on the page of a record type its company made,
  * an owner renames a part an engine fills, narrows it to three columns, puts

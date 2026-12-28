@@ -1366,6 +1366,31 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       }),
     },
   },
+  // CODE-FLOW-1: the screen takes one off; only the assistant writes a body.
+  'screen saveWorkflow': {
+    kind: 'saveWorkflow',
+    status: {
+      measured: async () => ({
+        builder: patchFromForm({
+          kind: 'saveWorkflow',
+          action: 'draft',
+          takeOff: 'asks-first',
+        }),
+        ai: await aiPatch(
+          {
+            ...targetsOf(appBase),
+            workflowSdk: '/** none */',
+            workflowIds: ['asks-first'],
+          },
+          'saveWorkflow',
+          {
+            kind: 'saveWorkflow',
+            workflow: { workflowId: 'asks-first', takenOff: true },
+          },
+        ),
+      }),
+    },
+  },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
     status: { exception: true },
@@ -1593,7 +1618,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareOpenItemCarryIn',
   // CUSTOMER-TERMS-1: the same form; parity in declare-due-terms-customize.
   'declareDueTerms',
-  'saveWorkflow',
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
   // outside the enumerated builder option sets (batch 245).
   'saveStaffRole',

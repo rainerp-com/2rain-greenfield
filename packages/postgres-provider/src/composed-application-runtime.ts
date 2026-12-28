@@ -9,6 +9,7 @@ import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
+import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
@@ -371,6 +372,8 @@ export interface ComposedApplicationRuntime {
   readonly recordMerges: RecordMergeGateway;
   readonly companyMoves: CompanyMoveGateway;
   readonly linkChanges: LinkChangeGateway;
+  /** CODE-FLOW-1. */
+  readonly workflowAnswers: WorkflowAnswers;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
@@ -710,6 +713,7 @@ export async function createComposedApplicationRuntime(
       companyMoves,
       linkChanges,
       ownCompanyBills,
+      workflowAnswers,
       engines,
       ledgerFiles,
       stepButtons,
@@ -783,6 +787,7 @@ export async function createComposedApplicationRuntime(
       companyMoves,
       linkChanges,
       ownCompanyBills,
+      workflowAnswers,
       engines,
       stepButtons,
       figuresOfRecord,

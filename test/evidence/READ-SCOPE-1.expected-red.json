@@ -506,9 +506,9 @@
     {
       "name": "read-scope-step-value-unseen",
       "claim": "No yes to a waiting step of a workflow with a value this person may not see.",
-      "file": "apps/web/src/workflow-approvals.ts",
-      "original": "          (seen?.withheldFieldIds !== undefined || (await refusal(seen))));",
-      "replacement": "          (seen?.withheldFieldIds === null || (await refusal(seen))));",
+      "file": "packages/postgres-provider/src/workflow-asked.ts",
+      "original": "    !read.withheldFieldIds?.length &&\n",
+      "replacement": "",
       "test": {
         "files": ["test/unit/approval-read-state.test.ts"],
         "namePattern": "READ-SCOPE-1: a waiting step"
@@ -516,7 +516,7 @@
       "kills": [
         {
           "file": "test/unit/approval-read-state.test.ts",
-          "name": "READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor Approve; somebody else’s is not there",
+          "name": "READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor a yes; somebody else’s is not there",
           "expected": "an unseen value was approved"
         }
       ]
@@ -541,19 +541,19 @@
     },
     {
       "name": "read-scope-the-page-asks-too",
-      "claim": "The page of waiting workflow steps shows and decides a step only as the question of requests on records answers it.",
-      "file": "apps/web/src/app-server.ts",
-      "original": "                const read = await gateways?.recordApprovals?.readStep?.(",
-      "replacement": "                const read = await (\n                  undefined as typeof gateways\n                )?.recordApprovals?.readStep?.(",
+      "claim": "The list of what workflows ask a yes for tells of a step and takes its decision only as the question of requests on records answers it.",
+      "file": "packages/postgres-provider/src/workflow-asked.ts",
+      "original": "    input: row.input,\n  });\n  if (!read) return null;",
+      "replacement": "    input: row.input,\n  }).then(() => ({ input: row.input, withheldFieldIds: [] as string[] }));\n  if (!read) return null;",
       "test": {
         "files": ["test/postgres/role-reads-approvals.test.ts"],
-        "namePattern": "the page of waiting workflow steps"
+        "namePattern": "the list of what workflows ask"
       },
       "kills": [
         {
           "file": "test/postgres/role-reads-approvals.test.ts",
-          "name": "the page of waiting workflow steps asks the same question before it shows or decides one",
-          "expected": "the page shows a hidden value"
+          "name": "the list of what workflows ask a yes for asks the same question before it tells of a step or decides one",
+          "expected": "the list shows a hidden value"
         }
       ]
     }

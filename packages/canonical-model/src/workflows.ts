@@ -54,3 +54,9 @@ export const ENGINE_TRANSITION_TRIGGER_READER = 73;
  * refuses the release.
  */
 export const ENGINE_HAPPENED_TRIGGER_READER = 172;
+/**
+ * CODE-FLOW-1: a workflow that may propose acts to a person and wait with
+ * branches. An older runtime reads neither the grant nor the calls, so it
+ * refuses the release. Provisional; renumbered at merge.
+ */
+export const WORKFLOW_PROPOSES_SURFACE_READER = 277;

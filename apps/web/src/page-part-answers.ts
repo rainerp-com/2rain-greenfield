@@ -277,6 +277,10 @@ async function engineRows(
   source: string,
 ): Promise<RecordPartAnswer | null> {
   if (!gateways.rowsOfRecord || !company) return null;
+  // CODE-FLOW-1: no engine of this version gives it (the last workflow was
+  // taken off): there is nothing, for everybody, and nobody is kept from it.
+  if (!view.engines?.sources.some(({ sourceId }) => sourceId === source))
+    return null;
   const found = await gateways.rowsOfRecord(view, {
     sourceId: source,
     company,

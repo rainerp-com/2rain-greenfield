@@ -644,6 +644,18 @@ export function sourcesByRecordType({
   }
   return byType;
 }
+/** Whether a company's own code can be handed ALL rows of a source: known now,
+ * the same for whoever may read them all, and read on the snapshot of the
+ * other reads. A program would take a part for the whole. */
+export const readsWhole = (source: EngineSourceDeclaration): boolean =>
+  source.speaksOf === 'now' &&
+  source.rows !== 'mine' &&
+  !source.judged &&
+  !source.ofOneRecord &&
+  !source.ownStep;
+/** The same of a figure: worked out for every record, not for one page. */
+export const figureReadsWhole = (figure: EngineFigureDeclaration): boolean =>
+  figure.speaksOf === 'now' && figure.known === 'every' && !figure.judged;
 /** The sources a report can be over: every one that lists rows. */
 export const reportable = (
   sources: EngineCatalogue['sources'],

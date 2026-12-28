@@ -7,14 +7,21 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
-import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import {
   recordApprovalFacts,
   recordApprovalForm,
 } from '../../apps/web/src/surface-composition.js';
+import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  askedReads,
+  createWorkflowAnswers,
+} from '../../packages/postgres-provider/src/workflow-answers.js';
+import {
+  createAsked,
+  type AskedRow,
+} from '../../packages/postgres-provider/src/workflow-asked.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
@@ -34,7 +41,7 @@ import {
   visitCalendar,
 } from '../helpers/role-reads-fixture.js';
 import { COMPANY, roleReadsWorldOf } from '../helpers/role-reads-world.js';
-import { headers, type Person } from '../helpers/time-clock-world.js';
+import type { Person } from '../helpers/time-clock-world.js';
 
 const N = 'northstar.app:';
 let shared: ReturnType<typeof shop> | undefined;
@@ -299,107 +306,266 @@ test('a waiting step of a workflow is read as a request is', async () => {
   assert.equal(await step(randomUUID()), null);
 });
 
-test('the page of waiting workflow steps asks the same question before it shows or decides one', async () => {
-  const w = await world();
-  const { runtime } = w.world;
-  const step = (runId: string, recordId: string, name: string) => ({
-    runId,
-    cursor: 0,
-    fence: '7',
-    digest: 'a'.repeat(64),
-    companyId: COMPANY,
-    operationId: `${N}operation.${JOB}_update`,
-    summary: `Raise the estimate of ${name} to 7431`,
-    input: {
-      recordId,
-      patch: { [ESTIMATE]: '7431', [field(`${JOB}_name`)]: name },
+/** Only the steps and the decision are made up: the reads, the gateways and the
+ * rights are the ones that serve. */
+const askedSteps = (
+  w: Awaited<ReturnType<typeof world>>,
+  rows: readonly AskedRow[],
+  decided: string[],
+) =>
+  createAsked<RequestRuntimeView>({
+    ...askedReads({
+      mayReadEngine: () => Promise.resolve(null),
+      queries: w.world.runtime.queryGateway,
+      readStep: async (view, step) =>
+        (await w.world.runtime.recordApprovals.readStep!(view, step)) ?? null,
+    }),
+    rows: (_view, { run }) =>
+      Promise.resolve(rows.filter(({ run_id }) => !run || run_id === run)),
+    decide: (_view, { run_id }, decision) => {
+      decided.push(`${run_id} ${decision}`);
+      return Promise.resolve(true);
     },
   });
-  const mine = step(randomUUID(), w.mine, 'Alpha step');
-  const hers = step(randomUUID(), w.hers, 'Bravo step');
-  const decided: string[] = [];
-  // Only the worker's list is made up: the server, the page, the gateways and
-  // the rights are the ones that serve.
-  const server = createSurfaceRuntimeServer(
-    runtime.entry,
-    {
-      operationGateway: runtime.operationGateway,
-      operationMediation: runtime.operationMediation,
-      queryGateway: runtime.queryGateway,
-      recordApprovals: runtime.recordApprovals,
-    },
-    undefined,
-    undefined,
-    {
-      workflowApprovals: {
-        worklist: async () => ({ approvals: [mine, hers], suspended: [] }),
-        decide: async (_actor, { runId }, decision) => {
-          decided.push(`${runId} ${decision}`);
-          return true;
-        },
-        remedy: async () => null,
-      },
-    },
-  );
-  await new Promise<void>((resolve) =>
-    server.listen(0, '127.0.0.1', () => resolve()),
-  );
-  const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-  const page = async (
-    who: Person,
-    press?: { readonly action: string; readonly plan: typeof mine },
-  ) => {
-    const { cookie } = headers(who.actor).headers;
-    const response = await fetch(new URL('/?approvals', base), {
-      headers: { cookie, ...(press ? { origin: base } : {}) },
-      ...(press
-        ? {
-            method: 'POST',
-            body: new URLSearchParams({
-              action: press.action,
-              runId: press.plan.runId,
-              cursor: String(press.plan.cursor),
-              fence: press.plan.fence,
-              digest: press.plan.digest,
-            }),
-          }
-        : {}),
+const stepOf = (
+  recordId: string,
+  act: string,
+  says: string,
+  input: unknown,
+): AskedRow => ({
+  run_id: randomUUID(),
+  cursor: 0,
+  fence: '7',
+  digest: 'a'.repeat(64),
+  workflow_id: 'made-up',
+  company_id: COMPANY,
+  act: `${N}operation.${act}`,
+  record_type: `${N}entity.${JOB}`,
+  record_id: recordId,
+  input: input as AskedRow['input'],
+  says,
+  status: 'open',
+  asked_at: new Date('2026-12-01T10:00:00Z'),
+  reads: [],
+});
+const keyOf = ({ run_id }: AskedRow) => `${run_id}.0`;
+
+test('the list of what workflows ask a yes for asks the same question before it tells of a step or decides one', async () => {
+  const w = await world();
+  const step = (recordId: string, name: string) =>
+    stepOf(recordId, `${JOB}_update`, `Raise the estimate of ${name} to 7431`, {
+      recordId,
+      patch: { [ESTIMATE]: '7431', [field(`${JOB}_name`)]: name },
     });
-    const html = await response.text();
-    assert.equal(response.status, 200, html.slice(0, 2_000));
-    return html;
-  };
-  try {
-    // Ana sees both whole.
-    const whole = await page(w.ana);
-    assert.match(whole, /7431/u);
-    assert.match(whole, /Alpha step/u);
-    assert.match(whole, /Bravo step/u);
-    // Ben: his own without the hidden estimate, and nothing of hers.
-    const his = await page(w.ben);
-    assert.match(his, /Alpha step/u);
-    assert.ok(
-      !/(?<![0-9a-f-])7431/u.test(his),
-      'the page shows a hidden value',
+  const [mine, hers] = [step(w.mine, 'Alpha step'), step(w.hers, 'Bravo step')];
+  const decided: string[] = [];
+  const asked = askedSteps(w, [mine, hers], decided);
+  /** All that is told of them: the list, and what each opens. */
+  const told = (who: Person) =>
+    w.run(who.actor, async (view) =>
+      JSON.stringify([
+        await asked.open(view, {}),
+        await asked.read(view, keyOf(mine)),
+        await asked.read(view, keyOf(hers)),
+      ]),
     );
-    assert.ok(!his.includes(hers.runId), 'the page shows a step on her job');
-    assert.doesNotMatch(his, /Bravo/u);
-    for (const [action, plan] of [
-      ['approve', mine],
-      ['approve', hers],
-      ['decline', hers],
-    ] as const)
-      await page(w.ben, { action, plan });
-    assert.deepEqual(decided, [], 'he decided what he may not see');
-    await page(w.ben, { action: 'decline', plan: mine });
-    await page(w.ana, { action: 'approve', plan: hers });
-    assert.deepEqual(decided, [
-      `${mine.runId} DECLINED`,
-      `${hers.runId} APPROVED`,
+  const press = (
+    who: Person,
+    row: AskedRow,
+    decision: 'APPROVED' | 'DECLINED',
+  ) =>
+    w.run(who.actor, (view) =>
+      asked.decide(view, keyOf(row), decision, row.digest),
+    );
+  // Ana sees both whole.
+  const whole = await told(w.ana);
+  assert.match(whole, /7431/u);
+  assert.match(whole, /Alpha step/u);
+  assert.match(whole, /Bravo step/u);
+  // Ben: that his own waits, nothing it says, and nothing of hers.
+  const his = await told(w.ben);
+  assert.ok(his.includes(mine.run_id));
+  assert.ok(!/(?<![0-9a-f-])7431/u.test(his), 'the list shows a hidden value');
+  assert.ok(!his.includes(hers.run_id), 'the list tells of a step on her job');
+  assert.doesNotMatch(his, /Bravo/u);
+  await press(w.ben, mine, 'APPROVED');
+  await press(w.ben, hers, 'APPROVED');
+  await press(w.ben, hers, 'DECLINED');
+  assert.deepEqual(decided, [], 'he decided what he may not see');
+  await press(w.ben, mine, 'DECLINED');
+  await press(w.ana, hers, 'APPROVED');
+  assert.deepEqual(decided, [
+    `${mine.run_id} DECLINED`,
+    `${hers.run_id} APPROVED`,
+  ]);
+});
+
+test('CODE-FLOW-1: a step of a run that read other people’s records has no words and no yes for who sees only their own', async () => {
+  const w = await world();
+  // Nothing of a task is hidden from Ben; he sees those of his own jobs.
+  const queryId = `${N}query.${TASK}_list`;
+  const row = {
+    ...stepOf(w.mine, `${JOB}_update`, 'Bravo pays 8412, so rename it', {
+      recordId: w.mine,
+      patch: { [field(`${JOB}_name`)]: 'Alpha soon' },
+    }),
+    reads: [{ call: { id: queryId } }],
+  };
+  const decided: string[] = [];
+  const asked = askedSteps(w, [row], decided);
+  const seen = (who: Person) =>
+    w.run(who.actor, async (view) => ({
+      kept: [
+        await w.world.runtime.queryGateway.previewEligibility(
+          view,
+          queryId,
+          COMPANY,
+        ),
+        (
+          await w.world.runtime.queryGateway.previewWithheldFields(
+            view,
+            queryId,
+            [COMPANY],
+          )
+        ).size,
+      ],
+      says: (await asked.open(view, {})).map(({ says }) => says),
+      read: (await asked.read(view, keyOf(row)))?.status,
+      yes: (await asked.decide(view, keyOf(row), 'APPROVED', row.digest))
+        ?.status,
+    }));
+  assert.deepEqual(await seen(w.ben), {
+    kept: ['eligible', 0],
+    says: [null],
+    read: 'withheld',
+    yes: 'withheld',
+  });
+  assert.deepEqual(decided, [], 'he agreed to what he may not see');
+  assert.deepEqual(await seen(w.ana), {
+    kept: ['eligible', 0],
+    says: ['Bravo pays 8412, so rename it'],
+    read: 'review',
+    yes: 'answered',
+  });
+});
+
+test('CODE-FLOW-1: nor is he told what a workflow proposes, says or was answered where it read other people’s records, and he cannot say yes', async () => {
+  const w = await world();
+  const { runtime, databaseUrl } = w.world;
+  const [proposal, run] = [randomUUID(), randomUUID()];
+  const says = 'Bravo pays 8412, so rename it';
+  const note = 'Bravo still owes 40.00';
+  const call = { id: `${N}query.${TASK}_list` };
+  const record = { record_type: entity(JOB), record_id: w.mine };
+  const at = '2026-12-01T10:00:00Z';
+  const act = `${N}operation.${JOB}_update`;
+  /** Only what the database holds of the workflow is made up: the reads, the
+   * gateways and the rights are the ones that serve. */
+  const held: Record<string, readonly object[]> = {
+    workflow_unanswerable: [],
+    workflow_asked_rows: [],
+    workflow_proposal_rows: [
+      {
+        ...record,
+        proposal_id: proposal,
+        run_id: run,
+        workflow_id: 'made-up',
+        company_id: COMPANY,
+        act,
+        plan: {
+          input: {
+            recordId: w.mine,
+            patch: { [field(`${JOB}_name`)]: 'Alpha soon' },
+          },
+          says,
+          seen: [],
+        },
+        digest: 'a'.repeat(64),
+        status: 'open',
+        proposed_at: new Date(at),
+        answered_by: null,
+        made_type: null,
+        made_id: null,
+        seen_now: [],
+        reads: [{ call, result: { records: [] } }],
+      },
+    ],
+    workflow_run_rows: [
+      {
+        ...record,
+        run_id: run,
+        workflow_id: 'made-up',
+        company_id: COMPANY,
+        status: 'WAITING',
+        reason: null,
+        began_at: new Date(at),
+        waits_until: null,
+        waits_day: null,
+        steps: [
+          { cursor: 0, at, kind: 'query', id: call.id, finished: true },
+          {
+            ...{ cursor: 1, at, kind: 'propose', id: act, finished: true },
+            ...{ says, note, answer: 'declined', proposal },
+          },
+        ],
+      },
+    ],
+  };
+  const pool = rolePool(databaseUrl, 'north_star_runtime', 2);
+  pool.on('connect', (client) => {
+    const asked = client.query.bind(client) as (...all: unknown[]) => unknown;
+    client.query = ((...all: unknown[]) => {
+      const name = Object.keys(held).find((one) =>
+        String(all[0]).includes(`platform.${one}(`),
+      );
+      return name ? Promise.resolve({ rows: held[name] }) : asked(...all);
+    }) as typeof client.query;
+  });
+  try {
+    const answers = createWorkflowAnswers({
+      pool,
+      operations: runtime.operationGateway,
+      queries: runtime.queryGateway,
+      mediation: {
+        issueInvocation: () => assert.fail('an act was tried'),
+        issueConfirmationGrant: () => assert.fail('an act was tried'),
+      },
+      readStep: async (view, step) =>
+        (await runtime.recordApprovals.readStep!(view, step)) ?? null,
+      mayReadEngine: () => Promise.resolve(null),
+    });
+    const seen = (who: Person) =>
+      w.run(who.actor, async (view) => ({
+        says: (await answers.open(view)).rows.map((one) => one.says),
+        steps: (await answers.runs(view)).runs.map(({ steps }) =>
+          steps.map((step) => [step.kind, step.says, step.note]),
+        ),
+      }));
+    assert.deepEqual(await seen(w.ben), {
+      says: [null],
+      steps: [
+        [
+          ['query', null, null],
+          ['propose', null, null],
+        ],
+      ],
+    });
+    assert.deepEqual(await seen(w.ana), {
+      says: [says],
+      steps: [
+        [
+          ['query', null, null],
+          ['propose', says, note],
+        ],
+      ],
+    });
+    const tried = await w.run(w.ben.actor, async (view) => [
+      (await answers.read(view, proposal))?.status,
+      (await answers.yes(view, proposal, 'a'.repeat(64)))?.status,
     ]);
+    assert.deepEqual(tried, ['withheld', 'withheld']);
   } finally {
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await pool.end();
   }
 });
 
@@ -444,82 +610,32 @@ test('a waiting step that makes a record is nothing to who will not see that rec
   assert.ok(await make(w.ben, VISIT));
 });
 
-test('the page of waiting steps asks it too: neither shown nor decided', async () => {
+test('the list of waiting steps asks it too: neither shown nor decided', async () => {
   const w = await world();
-  const plan = (technician: string, runId: string) => ({
-    runId,
-    cursor: 1,
-    fence: '1',
-    digest: 'a'.repeat(64),
-    companyId: COMPANY,
-    operationId: `${N}operation.${JOB}_create`,
-    summary: `Make ${runId.slice(0, 8)}`,
-    input: {
+  const plan = (technician: string, name: string) =>
+    stepOf(w.mine, `${JOB}_create`, `Make ${name}`, {
       recordId: randomUUID(),
       legalEntityId: COMPANY,
-      values: { [field(`${JOB}_name`)]: `Work ${runId.slice(0, 8)}` },
+      values: { [field(`${JOB}_name`)]: `Work ${name}` },
       relations: { [`${N}relation.${JOB}_technician`]: technician },
-    },
-  });
-  const [his, hers] = [randomUUID(), randomUUID()];
+    });
+  const [his, hers] = [plan(w.ben.worker, 'his'), plan(w.ana.worker, 'hers')];
   const decided: string[] = [];
-  const workflowApprovals = {
-    worklist: () =>
-      Promise.resolve({
-        approvals: [plan(w.ben.worker, his), plan(w.ana.worker, hers)],
-        suspended: [],
-      }),
-    decide: (_: unknown, { runId }: { runId: string }) => {
-      decided.push(runId);
-      return Promise.resolve(true);
-    },
-    remedy: () => Promise.resolve(null),
-  };
-  const { runtime } = w.world;
-  const server = createSurfaceRuntimeServer(
-    runtime.entry,
-    {
-      queryGateway: runtime.queryGateway,
-      operationGateway: runtime.operationGateway,
-      operationMediation: runtime.operationMediation,
-      recordApprovals: runtime.recordApprovals,
-    } as never,
-    undefined,
-    undefined,
-    { workflowApprovals },
-  );
-  await new Promise<void>((resolve) =>
-    server.listen(0, '127.0.0.1', () => resolve()),
-  );
-  try {
-    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-    const { headers: who } = headers(w.ben.actor);
-    const html = await (
-      await fetch(`${base}/?approvals`, { headers: who as never })
-    ).text();
-    assert.ok(html.includes(his), 'his own is not offered');
-    assert.ok(!html.includes(hers.slice(0, 8)), 'another’s new job is told');
-    for (const action of ['approve', 'decline'])
-      for (const runId of [his, hers])
-        await fetch(`${base}/?approvals`, {
-          method: 'POST',
-          headers: {
-            ...(who as Record<string, string>),
-            origin: base,
-            'content-type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams({
-            action,
-            runId,
-            cursor: '1',
-            fence: '1',
-            digest: 'a'.repeat(64),
-          }).toString(),
-        });
-    assert.deepEqual(decided, [his, his]);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
+  const asked = askedSteps(w, [his, hers], decided);
+  await w.run(w.ben.actor, async (view) => {
+    assert.deepEqual(
+      (await asked.open(view, {})).map(({ says }) => says),
+      ['Make his'],
+      'his own is not offered, or another’s new job is told',
+    );
+    for (const decision of ['APPROVED', 'DECLINED'] as const)
+      for (const row of [his, hers])
+        await asked.decide(view, keyOf(row), decision, row.digest);
+  });
+  assert.deepEqual(decided, [
+    `${his.run_id} APPROVED`,
+    `${his.run_id} DECLINED`,
+  ]);
 });
 
 test('a saved job given to somebody else is gone from the sight of who gave it', async () => {

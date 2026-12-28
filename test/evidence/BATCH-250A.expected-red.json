@@ -100,9 +100,9 @@
     {
       "name": "b250-trace-workflow-approval-hidden",
       "claim": "LABOUR-COST-1 trace, workflow approval tasks (crossed read boundary): a workflow step that writes an owner-built record is listed to an approver who may not read that record without its exact inputs, and Approve is refused for it.",
-      "file": "packages/postgres-provider/src/workflow-worker.ts",
-      "original": "      if (!held) hidden.add(approval.runId);\n",
-      "replacement": "      if (held === null) hidden.add(approval.runId);\n",
+      "file": "packages/postgres-provider/src/workflow-asked.ts",
+      "original": "      if (!rests) return { status: 'withheld', proposal: shown };\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/workflow-record-created-approval.test.ts"]
       },
@@ -207,41 +207,61 @@
     {
       "name": "b250f-m2b-workflow-summary-hidden",
       "claim": "BATCH-250A review M2-b, ruling (crossed read boundary): a workflow step on a record the operator may not read shows neither its summary (free text that can carry record values) nor its inputs.",
-      "file": "apps/web/src/workflow-approvals.ts",
-      "original": "            summary: '',\n",
-      "replacement": "            summary: plan.summary,\n",
+      "file": "packages/postgres-provider/src/workflow-asked.ts",
+      "original": "      says: rests ? row.says : null,\n",
+      "replacement": "      says: row.says,\n",
       "test": {
         "files": ["test/unit/approval-read-state.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/approval-read-state.test.ts",
-          "name": "review M2-b, M2-d: the workflow approval page hides the summary and inputs and refuses Approve where the read gateway refuses",
+          "name": "review M2-b, M2-d: a waiting workflow step hides its summary and inputs and refuses the yes where the read gateway refuses",
           "expected": "the step summary was shown"
+        },
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "CODE-FLOW-1: a step whose run read what this person may not see has no words and no yes",
+          "expected": "Raise Ben"
+        },
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor a yes; somebody else’s is not there",
+          "expected": "42"
         }
       ]
     },
     {
       "name": "b250f-m2b-workflow-approve-refused",
       "claim": "BATCH-250A review M2-b/M2-d, ruling (wider grant): Approve on a workflow step is refused, before the worker is asked, where the page's read gateway refuses the step's record.",
-      "file": "apps/web/src/workflow-approvals.ts",
-      "original": "        !refused &&\n",
-      "replacement": "        true &&\n",
+      "file": "packages/postgres-provider/src/workflow-asked.ts",
+      "original": "      if (decision === 'APPROVED' && !rests)\n",
+      "replacement": "      if (decision === 'APPROVED' && rests === null)\n",
       "test": {
         "files": ["test/unit/approval-read-state.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/approval-read-state.test.ts",
-          "name": "review M2-b, M2-d: the workflow approval page hides the summary and inputs and refuses Approve where the read gateway refuses",
+          "name": "review M2-b, M2-d: a waiting workflow step hides its summary and inputs and refuses the yes where the read gateway refuses",
           "expected": "Approve reached the worker on a policy read"
+        },
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "CODE-FLOW-1: a step whose run read what this person may not see has no words and no yes",
+          "expected": "withheld"
+        },
+        {
+          "file": "test/unit/approval-read-state.test.ts",
+          "name": "READ-SCOPE-1: a waiting step with a value this person may not see has neither that value, a summary nor a yes; somebody else’s is not there",
+          "expected": "an unseen value was approved"
         }
       ]
     },
     {
       "name": "b250f-m2d-workflow-asks-read-gateway",
       "claim": "BATCH-250A review M2-d, ruling (crossed read boundary): the workflow approval page asks the record type's get query as the operator through the semantic query gateway, the record page's read, not a grant row.",
-      "file": "apps/web/src/workflow-approvals.ts",
+      "file": "packages/postgres-provider/src/workflow-asked.ts",
       "original": "  return recordReadState(queries, view, {\n",
       "replacement": "  if (queries) return 'read';\n  return recordReadState(queries, view, {\n",
       "test": {
@@ -251,7 +271,7 @@
         {
           "file": "test/postgres/workflow-record-created-approval.test.ts",
           "name": "recordCreated runs ask for approval in their own company, link only their trigger type and never restart themselves",
-          "expected": "the read gateway let an approver who may not read the record read it"
+          "expected": "an approver who may not read the record saw the workflow step summary"
         }
       ]
     }

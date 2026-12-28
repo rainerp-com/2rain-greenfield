@@ -21,6 +21,7 @@ import { compileLiteralFormulaRules } from '../../compiler/src/formula-validatio
 import {
   GIVES_WAY_PARTS,
   givesWay,
+  WORKFLOW_GIVES_WAY_PARTS,
 } from '../../canonical-model/src/company-code.js';
 import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
 import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
@@ -117,6 +118,7 @@ const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
 // decides (`uses`) never gives way, whatever else it has.
 const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
 const givesWayKeys = [...logicBlockProseKeys, ...GIVES_WAY_PARTS, 'arranged'];
+const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS];
 
 function referencedIds(
   value: unknown,
@@ -141,9 +143,11 @@ function referencedIds(
         ? givesWay((value as { block?: object }).block ?? {})
           ? givesWayKeys
           : logicBlockProseKeys
-        : changeKindDescriptor(kind)?.brings
-          ? [...skipped, 'buttons']
-          : skipped;
+        : kind === 'saveWorkflow'
+          ? workflowProseKeys
+          : changeKindDescriptor(kind)?.brings
+            ? [...skipped, 'buttons']
+            : skipped;
     for (const [key, child] of Object.entries(value))
       if (!keys.includes(key)) referencedIds(child, out, keys);
   }
@@ -900,6 +904,14 @@ function applyRefusal(
           : 'RETIRED_TARGET',
       subject: patch.target.id,
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
+      observed: outcome.message,
+    };
+  // CODE-FLOW-1: the workflow it takes off is not there.
+  if (patch.kind === 'saveWorkflow' && 'takenOff' in patch.workflow)
+    return {
+      code: 'RETIRED_TARGET',
+      subject: patch.workflow.workflowId,
+      expected: { workflow: patch.workflow.workflowId },
       observed: outcome.message,
     };
   // COMPANY-RULES-1: the rule, or CODE-READ-1 the query, it takes off is not there.

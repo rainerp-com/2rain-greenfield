@@ -305,7 +305,8 @@ export async function startComposedApplication(
         : undefined;
     if (options.workflowScheduler && runtime.identityMode === 'LOCAL_DEMO') {
       workflows = startWorkflowScheduler(
-        options.workflowScheduler,
+        // The local demo holds no customer's login.
+        { ...options.workflowScheduler, companyCodeHere: true },
         () => {
           process.stderr.write('WORKFLOW_SCHEDULER_POLL_FAILED\n');
         },
@@ -460,7 +461,6 @@ export async function startComposedApplication(
         ...(options.formFill
           ? { formFill: formFillEndpoint(runtime, options.formFill) }
           : {}),
-        ...(workflows ? { workflowApprovals: workflows.worker } : {}),
         // LEARN-1 S1: the role guide reads the Customize service's release
         // loader, so it is served where Customize is (local demo).
         ...(runtime.identityMode === 'LOCAL_DEMO'

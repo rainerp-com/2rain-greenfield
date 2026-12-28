@@ -63,6 +63,8 @@ import { preparedAuthored } from '../helpers/prepared-design.js';
 import { remindersAuthored } from '../helpers/reminders-design.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
+import { levyOver250 } from '../helpers/workflow-flow-levy.js';
+import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 
 type Row = Record<string, unknown>;
@@ -96,6 +98,22 @@ const design = (steps: readonly unknown[]) =>
     })),
   ).authored as Row;
 const kilns = design(firings);
+/** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */
+const flows = () => {
+  const { workflowId, trigger, grants } = levyOver250();
+  return flowRelease([
+    {
+      kind: 'saveWorkflow',
+      workflow: {
+        schemaVersion: 'v6',
+        workflowId,
+        trigger,
+        bodyDigest: 'a'.repeat(64),
+        grants,
+      },
+    },
+  ]).authored as Row;
+};
 const DESIGNS = [
   kilns,
   composeSteps(SECTION_STEPS).authored as Row,
@@ -106,6 +124,7 @@ const DESIGNS = [
   ]).authored as Row,
   preparedAuthored(),
   remindersAuthored(),
+  flows(),
 ];
 const defOf = (authored: Row) => authored as unknown as LayoutDefinition;
 const surfaceOf = (authored: Row, surfaceId: string) =>
@@ -328,6 +347,33 @@ test('every entry says all a button needs, or in words why it stands behind none
   }
 });
 
+test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer to a workflow is ever a step, a rule or prepared', () => {
+  const all = Object.values(STEP_CATALOG) as StepCatalogEntry[];
+  assert.deepEqual(
+    all.filter((one) => one.workflowMayPrepare).map(({ kind }) => kind),
+    ['move', 'setField', 'makeRecord'],
+  );
+  for (const one of all) {
+    const answers =
+      typeof one.button !== 'string' && one.button.rightsByRow === true;
+    assert.equal(
+      answers,
+      ['sayYes', 'sayNo', 'stopRun', 'tryAgain'].includes(one.kind),
+      one.kind,
+    );
+    if (answers)
+      assert.ok(
+        one.onlyByYes &&
+          one.notAStep &&
+          !one.proposable &&
+          !one.workflowMayPrepare,
+        one.kind,
+      );
+    // Paying, posting and sending wait for a person at the act itself.
+    if (one.onlyByYes) assert.ok(!one.workflowMayPrepare, one.kind);
+  }
+});
+
 for (const entry of entries)
   test(`${entry.kind}: behind a button in Customize, drawn by the one form and review, refused without its right`, async () => {
     const { authored, option } = placeOf(entry);
@@ -348,11 +394,14 @@ for (const entry of entries)
     for (const effect of stepEffects(entry)) assert.ok(said.includes(effect));
     assert.match(
       said,
-      /The button gives nobody a right\. Only who holds “[^”:]+”/u,
+      entry.button.rightsByRow
+        ? /The button gives nobody a right\. For each row it asks the right of what that row names/u
+        : /The button gives nobody a right\. Only who holds “[^”:]+”/u,
     );
     const press = pressOf(option, revision);
     const view = viewOf(after);
     const did: string[] = [];
+    // With keys of its own it says itself what a form did.
     const engine = engineOf(entry, did, {
       ...(entry.button.keys === 'derived' && {
         did: () => Promise.resolve(null),
@@ -367,9 +416,10 @@ for (const entry of entries)
       ...engine,
       may: () => Promise.resolve(false),
     });
-    // No operation carries the right of an act that only reads: its engine alone
-    // says no (`ledger-file-button` takes that right away in the database).
-    for (const gateway of entry.button.readsOnly
+    // No operation carries the right of an act that only reads, nor of one whose
+    // right each row names: its engine alone says no (`may`; `ledger-file-button`
+    // takes that right away in the database).
+    for (const gateway of entry.button.readsOnly || entry.button.rightsByRow
       ? [elsewhere]
       : [denied, elsewhere]) {
       const at = {
@@ -1710,6 +1760,13 @@ test('every entry says truly what it does, compared with what its operations and
         /operationGateway|mediation|INSERT|UPDATE|DELETE/u,
         `${entry.kind} writes`,
       );
+      continue;
+    }
+    if (button.button.rightsByRow) {
+      // Each row names the act and with it the right: the button rests on no
+      // operation, and says the most that any of those acts may do.
+      assert.deepEqual(rests, [], entry.kind);
+      assert.ok(says('posts'), entry.kind);
       continue;
     }
     assert.ok(rests.length, entry.kind);
