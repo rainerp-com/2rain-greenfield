@@ -389,6 +389,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
     'test/unit/agent-run-state.test.ts',
+    'test/unit/agent-run-talk.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

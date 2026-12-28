@@ -317,6 +317,29 @@ test('stop: what was under way is found out, helpers stop, then it ends', () => 
   refused(run, step(2), 'ended');
 });
 
+test('what did not happen may be given up, and does not happen after a Stop', () => {
+  const looked = (yes: unknown): Loose[] => [
+    write(1, { yes }),
+    { kind: 'lookedUp', no: 1, found: 'notDone' },
+  ];
+  const giveUp: Loose = { kind: 'stepEnded', no: 1, how: 'refused' };
+  const run = begun(...looked(null));
+  assert.equal(play([giveUp], run).steps[0]!.state, 'refused');
+  refused(run, ended(1), 'badStep');
+  // Its yes went with the Stop, so it could never be done again nor put down.
+  const stopped = begun(
+    yesFor('p1'),
+    said('yes', 'p1'),
+    ...looked({ waitId: 'q1', plan: 'p1', deed: 1 }),
+    { kind: 'stopAsked' },
+    { kind: 'ended', end: 'stopped' },
+    { kind: 'said' },
+    TAKEN,
+  );
+  assert.equal(stopped.steps[0]!.state, 'refused');
+  assert.equal(nextRunAct(stopped, 'w1', stopped.at).do, 'think');
+});
+
 test('a chat rests between two words, is taken up after a stop, and goes on unseen', () => {
   const rests = begun({ kind: 'slept', until: 'word' }, { kind: 'released' });
   assert.equal(runStanding(rests).now, 'resting');

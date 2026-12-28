@@ -125,6 +125,12 @@
     },
     {
       "schema": "platform",
+      "table": "agent_limits",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "agent_messages",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

@@ -1,0 +1,1045 @@
+// postgres-suite: postgres-816 (estimate 150 s)
+// AI-BASE-1: the worker of the AI's runs, on the real database and the real
+// operation gateway. The model is scripted: it goes by what it reads in the
+// conversation, never by how often it was called, as a new process would.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import test from 'node:test';
+
+import pg from 'pg';
+
+import { createAssistantEndpoint } from '../../apps/api/src/assistant-endpoint.js';
+import {
+  createAssistantRuns,
+  type AssistantRunsOptions,
+} from '../../apps/api/src/assistant-runs.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
+import type {
+  ConversationEntry,
+  ModelAdapter,
+  RunStore,
+} from '../../packages/operations-agent/src/index.js';
+import {
+  RUN_LIMITS,
+  runStanding,
+  runStepKey,
+} from '../../packages/operations-agent/src/run-state.js';
+import {
+  AgentRunsOfPerson,
+  AgentRunWorker,
+  type RunClock,
+} from '../../packages/postgres-provider/src/agent-run-store.js';
+import {
+  rolePool,
+  type ComposedApplicationRuntime,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  BUSINESS_CALENDAR,
+  COMPANY,
+  NS,
+  withAgentWorlds,
+  type DemoActor,
+} from '../agent/agent-world.js';
+import { f, ids, NAMES, op, q, rel } from '../agent/arrange.js';
+
+/** A worker that died long enough ago to be replaced. */
+const LONG_AGO: RunClock = (database) =>
+  database - 2 * RUN_LIMITS.silentMilliseconds;
+const cookie = (actor: DemoActor) => `northstar-demo-actor=${actor}`;
+const ORDER = `${NS}:entity.purchase_order`;
+
+type Card = Record<string, unknown>;
+type Asked = { name: string; input: unknown };
+
+// ------------------------------------------------------------ the made-up model
+
+const resolve = (entity: string, search: string): Asked => ({
+  name: 'erp_discover',
+  input: { mode: 'resolve', canonicalIds: [entity], search },
+});
+const plan = (...intents: unknown[]): Asked => ({
+  name: 'erp_plan',
+  input: { intents },
+});
+/** One order with two lines: three deeds. */
+const orderPlan = (reference: string) => {
+  const { cascade, notebook } = ids();
+  const line = (number: string) => ({
+    operationId: op('purchase_order_line_create'),
+    values: {
+      [f('purchase_order_line_line_number')]: number,
+      [f('purchase_order_line_item_id')]: notebook,
+      [f('purchase_order_line_ordered_quantity')]: '1',
+      [f('purchase_order_line_unit_price')]: '1',
+    },
+    relations: { [rel('purchase_order_line_order')]: { fromStep: 1 } },
+  });
+  return plan(
+    {
+      operationId: op('purchase_order_create'),
+      values: {
+        [f('purchase_order_supplier_party_id')]: cascade,
+        [f('purchase_order_order_date')]: '2026-12-28T12:00:00.000Z',
+        [f('purchase_order_currency')]: 'CAD',
+        [f('purchase_order_supplier_reference')]: reference,
+      },
+    },
+    line('1'),
+    line('2'),
+  );
+};
+
+interface Seen {
+  /** What the person said last, without what the host added. */
+  readonly said: string;
+  /** Every request so far, the newest last. */
+  readonly all: readonly string[];
+  /** Results of tools since then. */
+  readonly results: readonly Record<string, unknown>[];
+}
+function seen(conversation: readonly ConversationEntry[]): Seen {
+  const last = conversation.findLastIndex((entry) => entry.role === 'user');
+  const texts = conversation.flatMap((entry) =>
+    entry.role === 'user' ? [entry.text] : [],
+  );
+  return {
+    said: texts.at(-1)!,
+    all: texts,
+    results: conversation
+      .slice(last)
+      .flatMap((entry) =>
+        entry.role === 'tool'
+          ? entry.results.map(
+              ({ content }) => JSON.parse(content) as Record<string, unknown>,
+            )
+          : [],
+      ),
+  };
+}
+
+/**
+ * "order X": looks two things up, makes order X with two lines, says how it
+ * went. "rename X": renames the notebook's supplier. Anything else: "heard".
+ */
+const answers = (what: Seen): Asked[] | string => {
+  const [, order] = /^order (\S+)/mu.exec(what.said) ?? [];
+  const [, name] = /^rename (\S+)/mu.exec(what.said) ?? [];
+  if (!order && !name) return `heard: ${what.said.split('\n')[0]!}`;
+  if (what.results.length === 0)
+    return [resolve('party', NAMES.cascade), resolve('item', NAMES.notebook)];
+  if (what.results.length === 2)
+    return [
+      order
+        ? orderPlan(order)
+        : plan({
+            operationId: op('party_update'),
+            target: ids().cascade,
+            patch: { name },
+          }),
+    ];
+  const { approval, error, execution, reason } = what.results.at(-1)!;
+  const outcomes = (
+    (execution as { steps?: { outcome: string }[] } | undefined)?.steps ?? []
+  ).map(({ outcome }) => outcome);
+  return `${String(approval ?? reason ?? error)}; ${outcomes.join(',')}`;
+};
+
+let made = 0;
+const adapter = (
+  think: (what: Seen) => Asked[] | string | Promise<Asked[] | string>,
+  modelId = 'made-up',
+): ModelAdapter => ({
+  modelId,
+  async next({ conversation, signal, onText }) {
+    // As a real service does: a tool that was asked for has its result.
+    for (const [at, entry] of conversation.entries())
+      if (entry.role === 'assistant' && entry.toolCalls.length > 0) {
+        const after = conversation[at + 1];
+        assert.deepEqual(
+          after?.role === 'tool' ? after.results.map(({ id }) => id) : [],
+          entry.toolCalls.map(({ id }) => id),
+        );
+      }
+    const said = await new Promise<Asked[] | string>((done, fail) => {
+      signal?.addEventListener('abort', () => {
+        fail(new Error('aborted'));
+      });
+      Promise.resolve(think(seen(conversation))).then(done, fail);
+    });
+    if (typeof said === 'string') onText?.(said);
+    return {
+      text: typeof said === 'string' ? said : '',
+      toolCalls:
+        typeof said === 'string'
+          ? []
+          : said.map((call) => ({
+              ...call,
+              id: `call-${String((made += 1))}`,
+            })),
+      stop: typeof said === 'string' ? 'end' : 'tools',
+      usage: {
+        inputTokens: 100,
+        outputTokens: 10,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
+    };
+  },
+});
+
+// ---------------------------------------------------------------- a killed process
+
+class Killed extends Error {
+  override readonly name = 'Killed';
+}
+/** Dies at one moment: before or after the nth thing it does outside itself. */
+class Life {
+  moments = 0;
+  dead = false;
+  constructor(readonly until: number) {}
+  #moment(): void {
+    if (this.dead || this.moments === this.until) {
+      this.dead = true;
+      throw new Killed();
+    }
+    this.moments += 1;
+  }
+  async does<T>(work: () => Promise<T>): Promise<T> {
+    this.#moment();
+    const done = await work();
+    this.#moment();
+    return done;
+  }
+  /** Signs of life do not count, or the moments would not be the same twice. */
+  async lives<T>(work: () => Promise<T>): Promise<T> {
+    if (this.dead) throw new Killed();
+    return work();
+  }
+}
+
+const mortalStore = (store: RunStore, life: Life): RunStore => ({
+  workerId: store.workerId,
+  claim: (leaveOut) =>
+    life.dead ? Promise.resolve(null) : store.claim(leaveOut),
+  add: (held, entries) => life.does(() => store.add(held, entries)),
+  heard: (held) => life.lives(() => store.heard(held)),
+  stopHelpers: (held) => life.lives(() => store.stopHelpers(held)),
+  words: (held, after, most) =>
+    life.lives(() => store.words(held, after, most)),
+});
+
+/** The same product, with something done around each call of the gateway. */
+function around(
+  runtime: ComposedApplicationRuntime,
+  invoke: <T>(operationId: string, work: () => Promise<T>) => Promise<T>,
+  receipt: <T>(work: () => Promise<T>) => Promise<T> = (work) => work(),
+): ComposedApplicationRuntime {
+  const operationGateway = new Proxy(runtime.operationGateway, {
+    get(target, name) {
+      const value = Reflect.get(target, name, target) as unknown;
+      if (typeof value !== 'function') return value;
+      if (name !== 'invoke') return value.bind(target) as unknown;
+      return (...input: Parameters<typeof target.invoke>) =>
+        invoke((input[1] as { operationId: string }).operationId, () =>
+          target.invoke(...input),
+        );
+    },
+  });
+  return {
+    ...runtime,
+    operationGateway,
+    agentRuns: {
+      ...runtime.agentRuns!,
+      receipt: (operationId, key) =>
+        receipt(() => runtime.agentRuns!.receipt(operationId, key)),
+    },
+  };
+}
+
+// -------------------------------------------------------------------- the page
+
+class Page {
+  constructor(
+    private readonly url: string,
+    private readonly actor: DemoActor,
+  ) {}
+
+  post(action: string, body: object, signal?: AbortSignal) {
+    return fetch(`${this.url}/?assistant=${action}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-northstar-assistant': '1',
+        origin: this.url,
+        cookie: cookie(this.actor),
+      },
+      body: JSON.stringify({ page: '', screen: null, ...body }),
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  /** Every event of the answer, also while it comes in. */
+  async *ask(
+    text: string,
+    conversation: string | null,
+    signal?: AbortSignal,
+  ): AsyncGenerator<Card> {
+    const response = await this.post(
+      'ask',
+      conversation === null
+        ? { text, startId: randomUUID() }
+        : { text, conversation },
+      signal,
+    );
+    assert.equal(response.status, 200);
+    let rest = '';
+    for await (const chunk of response.body!.pipeThrough(
+      new TextDecoderStream(),
+    )) {
+      rest += chunk;
+      const lines = rest.split('\n');
+      rest = lines.pop()!;
+      for (const line of lines) yield JSON.parse(line) as Card;
+    }
+  }
+
+  async whole(text: string, conversation: string | null = null) {
+    const events: Card[] = [];
+    for await (const event of this.ask(text, conversation)) events.push(event);
+    return {
+      id: String(events[0]!.id),
+      events,
+      answer: events.findLast(({ type }) => type === 'answer')!,
+    };
+  }
+
+  /** The answer up to the card that waits for a yes. The page then goes away. */
+  async untilCard(text: string, conversation: string | null = null) {
+    const gone = new AbortController();
+    let id = '';
+    for await (const event of this.ask(text, conversation, gone.signal)) {
+      if (event.type === 'conversation') id = String(event.id);
+      if (event.type === 'answer')
+        assert.fail(`no question: ${String(event.text)}`);
+      if (event.type === 'plan') {
+        gone.abort();
+        return { id, card: event };
+      }
+    }
+    return assert.fail('the answer ended without a question');
+  }
+
+  async history(conversation: string) {
+    const response = await this.post('history', { conversation });
+    return response.status === 204
+      ? null
+      : ((await response.json()) as {
+          transcript: Card[];
+          pending: Card | null;
+          did: Card | null;
+          running: boolean;
+        });
+  }
+
+  async rested(conversation: string) {
+    for (let tries = 0; tries < 400; tries += 1) {
+      const now = await this.history(conversation);
+      if (now && !now.running) return now;
+      await new Promise((done) => setTimeout(done, 25));
+    }
+    return assert.fail('it never came to rest');
+  }
+
+  decide(conversation: string, card: Card, approve: boolean) {
+    return this.post('decide', {
+      conversation,
+      planId: card.planId,
+      digest: card.digest,
+      approve,
+    }).then(({ status }) => status);
+  }
+}
+
+test('the worker of the AI on the real gateway', async (t) => {
+  await withAgentWorlds('agent-run-worker', async (worlds) => {
+    const world = await worlds.fresh('worker');
+    const pages = rolePool(world.databaseUrl, 'north_star_runtime', 6);
+    const working = rolePool(
+      world.databaseUrl,
+      'north_star_workflow_worker',
+      8,
+    );
+    const admin = new pg.Pool({ connectionString: world.databaseUrl, max: 4 });
+    const troubles: unknown[] = [];
+    const { runtime } = world;
+    const { scope } = runtime.agentRuns!;
+
+    const options = (
+      model: ModelAdapter,
+      more: Partial<AssistantRunsOptions> = {},
+    ): AssistantRunsOptions => ({
+      runtime,
+      workerPool: working,
+      cookies: [cookie('buyer'), cookie('manager')],
+      immediateEdits: firstPartyImmediateEdits(),
+      businessCalendar: BUSINESS_CALENDAR,
+      model: () => Promise.resolve(model),
+      pollMilliseconds: 50,
+      onTrouble: (error) => troubles.push(error),
+      ...more,
+    });
+    /** A server with its worker: one process. */
+    const process = async (
+      model: ModelAdapter,
+      more: Partial<AssistantRunsOptions> = {},
+      kept = true,
+    ) => {
+      const chosen = options(model, more);
+      const runs = kept ? createAssistantRuns(chosen) : null;
+      const endpoint = createAssistantEndpoint({
+        runtime: chosen.runtime,
+        immediateEdits: chosen.immediateEdits,
+        businessCalendar: BUSINESS_CALENDAR,
+        model: chosen.model,
+        company: () =>
+          Promise.resolve({ companyId: COMPANY, label: 'Foothills Supply' }),
+        ...(runs ? { runs } : {}),
+      });
+      const server = createServer((request, response) => {
+        endpoint
+          .handle(request, response, new URL(request.url!, 'http://local'))
+          .catch((error: unknown) => {
+            troubles.push(error);
+            response.statusCode = 500;
+            response.end();
+          });
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      const { port } = server.address() as { port: number };
+      return {
+        page: (actor: DemoActor = 'buyer') =>
+          new Page(`http://127.0.0.1:${String(port)}`, actor),
+        close: async () => {
+          endpoint.close();
+          await runs?.close();
+          server.closeAllConnections();
+          await new Promise((done) => server.close(done));
+        },
+      };
+    };
+    const orders = async (reference: string) => {
+      const all = await world.list(q('purchase_order_list'));
+      const made = all.filter(
+        ({ values }) =>
+          values[f('purchase_order_supplier_reference')] === reference,
+      );
+      const lines = await Promise.all(
+        made.map(({ recordId }) =>
+          world.list(q('purchase_order_line_list'), {
+            parentScope: {
+              recordId,
+              relationId: rel('purchase_order_line_order'),
+            },
+          }),
+        ),
+      );
+      return `${String(made.length)} order, ${String(lines.flat().length)} lines`;
+    };
+    const wordsOf = async (runId: string, actor: DemoActor = 'buyer') =>
+      runtime.entry.run({ headers: { cookie: cookie(actor) } }, (view) =>
+        runtime.agentRuns!.ofPerson(view, COMPANY).words(runId, 0, 1000),
+      );
+    const stateOf = async (runId: string, actor: DemoActor = 'buyer') =>
+      runtime.entry.run(
+        { headers: { cookie: cookie(actor) } },
+        async (view) =>
+          (await runtime.agentRuns!.ofPerson(view, COMPANY).open(runId)).run,
+      );
+    const asPerson = <T>(
+      actor: DemoActor,
+      clock: RunClock,
+      work: (person: AgentRunsOfPerson) => Promise<T>,
+    ) =>
+      runtime.entry.run({ headers: { cookie: cookie(actor) } }, (view) =>
+        work(
+          new AgentRunsOfPerson(
+            pages,
+            trustedContextForRequestRuntimeView(view),
+            COMPANY,
+            clock,
+          ),
+        ),
+      );
+    /** Until it rests, or `enough`. A plan that waits gets its yes. */
+    const come = async (runId: string, enough = () => false) => {
+      for (const began = performance.now(); ;) {
+        const run = await stateOf(runId);
+        if (enough() || runStanding(run).now === 'resting') return run;
+        for (const wait of run.waits)
+          if (wait.state === 'open' && wait.for.kind === 'yes') {
+            const { plan } = wait.for;
+            await asPerson('buyer', LONG_AGO, (person) =>
+              person.add(runId, [
+                {
+                  event: {
+                    kind: 'answered',
+                    waitId: wait.waitId,
+                    answer: 'yes',
+                    plan,
+                  },
+                },
+              ]),
+            );
+          }
+        assert.ok(
+          performance.now() - began < 20_000,
+          `it does not come to rest: ${JSON.stringify(runStanding(run))}`,
+        );
+        await new Promise((done) => setTimeout(done, 10));
+      }
+    };
+    const limits = <T>(
+      actor: DemoActor,
+      work: (limits: Limits) => Promise<T>,
+    ) =>
+      runtime.entry.run({ headers: { cookie: cookie(actor) } }, (view) =>
+        work(runtime.agentRuns!.limitsOf(view, COMPANY)),
+      );
+    const ASK_BEFORE_ORDERS = {
+      kinds: 'all',
+      recordTypeIds: [ORDER],
+      how: 'ask',
+      when: 'always',
+      above: null,
+    } as const;
+
+    t.beforeEach(() => {
+      troubles.length = 0;
+    });
+    try {
+      await t.test('no limit: an order is made at once, and said', async () => {
+        const app = await process(adapter(answers));
+        try {
+          const { id, answer, events } = await app.page().whole('order FREE');
+          assert.equal(
+            answer.text,
+            'done at once: no limit of the company asks first; succeeded,succeeded,succeeded',
+          );
+          assert.equal(await orders('FREE'), '1 order, 2 lines');
+          assert.ok(!events.some(({ type }) => type === 'plan'));
+          const run = await stateOf(id);
+          assert.equal(runStanding(run).now, 'resting');
+          assert.equal(run.worker, null);
+          // Each deed stands in the books of the gateway under its own key.
+          for (const step of run.steps.filter(({ writes }) => writes)) {
+            assert.equal(step.key, runStepKey(id, step.no));
+            assert.ok(
+              await runtime.agentRuns!.receipt(step.tool, step.key),
+              step.tool,
+            );
+          }
+          assert.equal(run.steps.filter(({ writes }) => writes).length, 3);
+          assert.deepEqual(troubles, []);
+        } finally {
+          await app.close();
+        }
+      });
+
+      await t.test('killed at each moment, every deed once', async (t) => {
+        // Both ways: at once, and after a yes. The process dies before or
+        // after each thing it does outside itself; another one goes on.
+        for (const asks of [false, true])
+          await t.test(asks ? 'with a yes' : 'at once', async () => {
+            const limitId = asks
+              ? await limits('manager', (them) => them.add(ASK_BEFORE_ORDERS))
+              : null;
+            const done: string[] = [];
+            try {
+              for (let until = 0; ; until += 1) {
+                assert.ok(until < 200, 'it never got through');
+                const reference = `${asks ? 'YES' : 'KILL'}-${String(until)}`;
+                const life = new Life(until);
+                const runId = randomUUID();
+                await asPerson('buyer', LONG_AGO, (person) =>
+                  person.begin({ runId, limit: 1_500_000, mayWrite: true }, [
+                    {
+                      what: 'said',
+                      body: {
+                        text: `order ${reference}`,
+                        screen: null,
+                        company: 'Foothills Supply',
+                      },
+                    },
+                  ]),
+                );
+                const first = createAssistantRuns(
+                  options(adapter(answers), {
+                    runtime: around(
+                      runtime,
+                      (_operation, work) => life.does(work),
+                      (work) => life.lives(work),
+                    ),
+                    store: mortalStore(
+                      new AgentRunWorker(
+                        working,
+                        scope,
+                        randomUUID(),
+                        LONG_AGO,
+                      ),
+                      life,
+                    ),
+                    pollMilliseconds: 20,
+                    onTrouble: () => undefined,
+                  }),
+                );
+                await come(runId, () => life.dead);
+                await first.close();
+                const second = life.dead
+                  ? createAssistantRuns(options(adapter(answers)))
+                  : null;
+                const run = await come(runId);
+                await second?.close();
+                assert.equal(
+                  await orders(reference),
+                  '1 order, 2 lines',
+                  `killed at moment ${String(until)}`,
+                );
+                assert.deepEqual(
+                  run.steps
+                    .filter(({ writes }) => writes)
+                    .map(({ state }) => state),
+                  ['done', 'done', 'done'],
+                );
+                const said = (await wordsOf(runId)).filter(
+                  ({ what, body }) =>
+                    what === 'card' && (body as Card).type === 'answer',
+                );
+                assert.equal(said.length, 1);
+                assert.match(
+                  String((said[0]!.body as Card).text),
+                  /; succeeded,succeeded,succeeded$/u,
+                );
+                done.push(reference);
+                if (!life.dead) break;
+              }
+              t.diagnostic(`${String(done.length - 1)} moments`);
+              assert.ok(done.length > 15, String(done.length));
+              assert.deepEqual(troubles, []);
+            } finally {
+              if (limitId)
+                await limits('manager', (them) => them.lift(limitId));
+            }
+          });
+      });
+
+      await t.test('an open yes survives a restart', async () => {
+        const limitId = await limits('manager', (them) =>
+          them.add(ASK_BEFORE_ORDERS),
+        );
+        const before = await process(adapter(answers));
+        const { id, card } = await before.page().untilCard('order PATIENT');
+        assert.match(
+          JSON.stringify(card.reasons),
+          /Your company wants a person to say yes to this/u,
+        );
+        await before.close();
+        assert.equal((await stateOf(id)).worker, null);
+        const app = await process(adapter(answers));
+        try {
+          const page = app.page();
+          const open = await page.history(id);
+          assert.deepEqual(open!.pending, card);
+          assert.equal(open!.running, true);
+          assert.equal(await orders('PATIENT'), '0 order, 0 lines');
+          // Not theirs, not that plan: nothing happens.
+          assert.equal(await app.page('manager').decide(id, card, true), 409);
+          assert.equal(
+            await page.decide(id, { ...card, digest: 'x' }, true),
+            409,
+          );
+          assert.equal(await page.decide(id, card, true), 204);
+          const now = await page.rested(id);
+          assert.equal(await orders('PATIENT'), '1 order, 2 lines');
+          assert.match(
+            String(now.transcript.at(-1)!.text),
+            /^approved by the person; succeeded,succeeded,succeeded$/u,
+          );
+          // A yes counts once.
+          assert.equal(await page.decide(id, card, true), 409);
+
+          // A no does nothing; so does writing something else.
+          const no = await page.untilCard('order NO', id);
+          assert.equal(await page.decide(id, no.card, false), 204);
+          assert.match(
+            String((await page.rested(id)).transcript.at(-1)!.text),
+            /^declined by the person; $/u,
+          );
+          const other = await page.untilCard('order OTHER', id);
+          const { answer } = await page.whole('leave it', id);
+          assert.equal(answer.text, 'heard: leave it');
+          assert.equal(await page.decide(id, other.card, true), 409);
+          for (const reference of ['NO', 'OTHER'])
+            assert.equal(await orders(reference), '0 order, 0 lines');
+          assert.deepEqual(troubles, []);
+        } finally {
+          await app.close();
+          await limits('manager', (them) => them.lift(limitId));
+        }
+      });
+
+      await t.test(
+        'a closed page stops nothing; words are read while it works; one slow chat holds up no other',
+        async () => {
+          const gate = Promise.withResolvers<undefined>();
+          const read: (readonly string[])[] = [];
+          const app = await process(
+            adapter(async (what) => {
+              if (!what.all.some((text) => text.startsWith('slow')))
+                return answers(what);
+              read.push(what.all.map((text) => text.split('\n')[0]!));
+              if (read.length > 1) return answers(what);
+              await gate.promise;
+              return [resolve('party', NAMES.cascade)];
+            }),
+          );
+          try {
+            const page = app.page();
+            const gone = new AbortController();
+            let id = '';
+            for await (const event of page.ask('slow', null, gone.signal)) {
+              id ||= String(event.id);
+              if (event.label === 'Thinking') break;
+            }
+            gone.abort();
+            assert.equal((await page.history(id))!.running, true);
+            const other = await page.whole('hello');
+            assert.equal(other.answer.text, 'heard: hello');
+            // Today this was refused with 409.
+            const more = page.whole('and this too', id);
+            while ((await stateOf(id)).unread === 0)
+              await new Promise((done) => setTimeout(done, 5));
+            gate.resolve(undefined);
+            assert.equal((await more).answer.text, 'heard: and this too');
+            assert.deepEqual(read, [['slow'], ['slow', 'and this too']]);
+            assert.deepEqual(
+              (await page.rested(id)).transcript.map(({ type, text }) => [
+                type,
+                text,
+              ]),
+              [
+                ['said', 'slow'],
+                ['said', 'and this too'],
+                ['answer', 'heard: and this too'],
+              ],
+            );
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
+        },
+      );
+
+      await t.test('Stop, then "do this instead"', async () => {
+        let deeds = 0;
+        let pressed: Promise<unknown> | null = null;
+        let id = '';
+        const app = await process(
+          adapter((what) =>
+            what.said.startsWith('hang')
+              ? new Promise<string>(() => undefined)
+              : answers(what),
+          ),
+          {
+            // The person presses while the first of three deeds is done.
+            runtime: around(runtime, async (_operation, work) => {
+              const done = await work();
+              deeds += 1;
+              if (deeds === 1) {
+                pressed = page.post('stop', { conversation: id });
+                await pressed;
+                await new Promise((later) => setTimeout(later, 50));
+              }
+              return done;
+            }),
+          },
+        );
+        const page = app.page();
+        try {
+          for await (const event of page.ask('order HALF', null)) {
+            id ||= String(event.id);
+            if (event.type === 'answer') {
+              assert.equal(event.stop, 'stopped');
+              assert.match(
+                String(event.text),
+                /anything already done stays done and was checked\.$/u,
+              );
+            }
+          }
+          assert.ok(pressed);
+          assert.equal(await orders('HALF'), '1 order, 0 lines');
+          const instead = await page.whole('order INSTEAD', id);
+          assert.equal(instead.id, id);
+          assert.match(String(instead.answer.text), /succeeded$/u);
+          assert.equal(await orders('INSTEAD'), '1 order, 2 lines');
+          // What was stopped does not happen after all.
+          assert.equal(await orders('HALF'), '1 order, 0 lines');
+
+          // While the model thinks: the call is broken off, not waited for.
+          const hanging = page.whole('hang', id);
+          while ((await stateOf(id)).worker === null)
+            await new Promise((done) => setTimeout(done, 5));
+          const stopped = performance.now();
+          await page.post('stop', { conversation: id });
+          const after = page.whole('something else', id);
+          assert.equal((await after).answer.text, 'heard: something else');
+          assert.ok(performance.now() - stopped < 2_000);
+          await hanging;
+          assert.deepEqual(troubles, []);
+        } finally {
+          await app.close();
+        }
+      });
+
+      await t.test('a right taken away in the middle', async () => {
+        const right = async (held: boolean) => {
+          const { rowCount } = await admin.query(
+            `UPDATE platform.current_policy_permission_grants
+                SET revoked_at=${held ? 'NULL' : 'transaction_timestamp()'}
+              WHERE permission_id LIKE '%purchase_order_line_create%'`,
+          );
+          assert.ok(rowCount! > 0, 'no such right');
+        };
+        let deeds = 0;
+        const app = await process(adapter(answers), {
+          runtime: around(runtime, async (_operation, work) => {
+            const done = await work();
+            deeds += 1;
+            if (deeds === 1) await right(false);
+            return done;
+          }),
+        });
+        try {
+          const { id, answer } = await app.page().whole('order REVOKED');
+          assert.match(String(answer.text), /; succeeded,failed,not-run$/u);
+          assert.equal(await orders('REVOKED'), '1 order, 0 lines');
+          assert.deepEqual(
+            (await stateOf(id)).steps
+              .filter(({ writes }) => writes)
+              .map(({ state }) => state),
+            ['done', 'refused'],
+          );
+          assert.deepEqual(troubles, []);
+        } finally {
+          await right(true);
+          await app.close();
+        }
+      });
+
+      await t.test(
+        'a limit that forbids, and one that comes in the middle',
+        async () => {
+          const never = { ...ASK_BEFORE_ORDERS, how: 'never' } as const;
+          const app = await process(adapter(answers));
+          try {
+            const limitId = await limits('manager', (them) => them.add(never));
+            const { answer } = await app.page().whole('order FORBIDDEN');
+            assert.match(
+              String(answer.text),
+              /^Your company does not let the AI do this/u,
+            );
+            assert.equal(await orders('FORBIDDEN'), '0 order, 0 lines');
+            // About orders only: something else is still done at once.
+            const renamed = await app.page().whole('rename Kept');
+            assert.match(String(renamed.answer.text), /; succeeded$/u);
+            assert.equal(
+              await limits('manager', (them) => them.lift(limitId)),
+              true,
+            );
+            assert.equal(
+              await limits('manager', (them) => them.lift(limitId)),
+              false,
+            );
+            assert.match(
+              String((await app.page().whole('order LIFTED')).answer.text),
+              /succeeded$/u,
+            );
+          } finally {
+            await app.close();
+          }
+          // Set after the first of three deeds: the other two are not done.
+          let limitId: string | null = null;
+          const late = await process(adapter(answers), {
+            runtime: around(runtime, async (_operation, work) => {
+              const done = await work();
+              limitId ??= await limits('manager', (them) =>
+                them.add({
+                  ...never,
+                  recordTypeIds: [`${NS}:entity.purchase_order_line`],
+                }),
+              );
+              return done;
+            }),
+          });
+          try {
+            const { answer } = await late.page().whole('order LATE');
+            assert.match(String(answer.text), /; succeeded,not-run,not-run$/u);
+            assert.equal(await orders('LATE'), '1 order, 0 lines');
+            assert.deepEqual(troubles, []);
+          } finally {
+            await late.close();
+            await limits('manager', (them) => them.lift(limitId!));
+          }
+        },
+      );
+
+      await t.test(
+        'an AI cannot change limits, nor can who is no owner',
+        async () => {
+          const manager = { headers: { cookie: cookie('manager') } };
+          const helper = await runtime.aiEmployees.create(manager, 'Helper');
+          await runtime.aiEmployees.assignRole(
+            manager,
+            helper,
+            'local-demo-full-release',
+            null,
+          );
+          const { entry } = await runtime.aiEmployees.open(
+            manager,
+            helper,
+            COMPANY,
+          );
+          const mine = await limits('manager', (them) =>
+            them.add(ASK_BEFORE_ORDERS),
+          );
+          const code = (work: Promise<unknown>) =>
+            work.then(
+              () => 'done',
+              (error: { code?: string }) => error.code ?? String(error),
+            );
+          for (const change of [
+            (them: Limits): Promise<unknown> => them.add(ASK_BEFORE_ORDERS),
+            (them: Limits): Promise<unknown> => them.lift(mine),
+          ]) {
+            // The AI employee, with every right of its owner, for that owner.
+            assert.equal(
+              await code(
+                entry.run(manager, (view) =>
+                  change(runtime.agentRuns!.limitsOf(view, COMPANY)),
+                ),
+              ),
+              '42501',
+            );
+            await admin.query(
+              "UPDATE platform.current_policy_permission_grants SET revoked_at=transaction_timestamp() WHERE permission_id='northstar.runtime:permission.ai_employee_manage'",
+            );
+            assert.equal(await code(limits('buyer', change)), '42501');
+            await admin.query(
+              "UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id='northstar.runtime:permission.ai_employee_manage'",
+            );
+          }
+          // The worker's login may read, and nothing else; no login has the table.
+          for (const [pool, statement] of [
+            [
+              working,
+              `SELECT platform.agent_limit_add('${COMPANY}',NULL,NULL,'ask',false,NULL,NULL)`,
+            ],
+            [
+              working,
+              `SELECT platform.agent_limit_lift('${COMPANY}','${mine}')`,
+            ],
+            [working, 'SELECT * FROM platform.agent_limits'],
+            [pages, 'SELECT * FROM platform.agent_limits'],
+            [pages, 'UPDATE platform.agent_limits SET lifted_at=now()'],
+          ] as const)
+            assert.equal(await code(pool.query(statement)), '42501', statement);
+          // Lifted, never removed or rewritten, also by who may do everything.
+          assert.equal(
+            await limits('manager', (them) => them.lift(mine)),
+            true,
+          );
+          for (const statement of [
+            'DELETE FROM platform.agent_limits',
+            'UPDATE platform.agent_limits SET lifted_by=NULL,lifted_at=NULL',
+            "UPDATE platform.agent_limits SET how='never'",
+          ])
+            assert.equal(
+              await code(admin.query(statement)),
+              '55000',
+              statement,
+            );
+          assert.deepEqual(await limits('manager', (them) => them.list()), []);
+        },
+      );
+
+      await t.test('Undo, after a restart too', async () => {
+        const nameOf = async () =>
+          (await world.read('party', ids().cascade)).values[f('party_name')];
+        const was = await nameOf();
+        const first = await process(adapter(answers));
+        const { id, answer } = await first.page().whole('rename Renamed');
+        await first.close();
+        assert.equal(await nameOf(), 'Renamed');
+        const did = answer.did as Card;
+        assert.equal(did.undoable, true);
+        const app = await process(adapter(answers));
+        try {
+          const page = app.page();
+          assert.deepEqual((await page.history(id))!.did, did);
+          const undo = async () => {
+            const response = await page.post('undo', {
+              conversation: id,
+              changeId: did.changeId,
+            });
+            return [response.status, await response.json()] as const;
+          };
+          const [status, undone] = await undo();
+          assert.equal(status, 200);
+          assert.equal((undone as Card).outcome, 'undone');
+          assert.match(String((undone as Card).text), /\(checked\)$/u);
+          assert.equal(await nameOf(), was);
+          assert.equal((await undo())[0], 409);
+          assert.equal((await page.history(id))!.did, null);
+          assert.deepEqual(troubles, []);
+        } finally {
+          await app.close();
+        }
+      });
+
+      await t.test('what the store adds to a short answer', async (t) => {
+        const median = async (kept: boolean) => {
+          const app = await process(adapter(answers), {}, kept);
+          try {
+            const page = app.page();
+            const { id } = await page.whole('warm up');
+            const times: number[] = [];
+            for (let turn = 0; turn < 40; turn += 1) {
+              const begun = performance.now();
+              for await (const event of page.ask('hello', id))
+                if (event.type === 'answer')
+                  times.push(performance.now() - begun);
+            }
+            assert.equal(times.length, 40);
+            return times.sort((a, b) => a - b)[20]!;
+          } finally {
+            await app.close();
+          }
+        };
+        const [before, now] = [await median(false), await median(true)];
+        t.diagnostic(
+          `a short answer: ${before.toFixed(1)} ms before, ${now.toFixed(1)} ms kept`,
+        );
+        // The target is 20 ms. A loaded machine is allowed more, not anything.
+        assert.ok(now - before < 100, `${String(now - before)} ms`);
+      });
+    } finally {
+      await Promise.all([pages.end(), working.end(), admin.end()]);
+      await world.close();
+    }
+  });
+});
+
+type Limits = ReturnType<
+  NonNullable<ComposedApplicationRuntime['agentRuns']>['limitsOf']
+>;

@@ -326,8 +326,11 @@ export class RunTalk {
     return run.unread === 0 ? [] : this.#heard.slice(-run.unread);
   }
 
-  planOf(callId: string): TalkPlan | undefined {
-    return [...this.plans.values()].find((plan) => plan.callId === callId);
+  /** Said, and then stopped before the AI had read it. */
+  stopped(run: Pick<RunState, 'unread'>): readonly string[] {
+    return this.#heard
+      .slice(0, this.#heard.length - run.unread)
+      .flatMap(({ kind, text }) => (kind === 'said' ? [text] : []));
   }
 
   /**

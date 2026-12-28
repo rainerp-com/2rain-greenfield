@@ -50,9 +50,9 @@ CREATE FUNCTION north_star_internal.agent_limit_owner(c uuid) RETURNS uuid
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE who uuid:=north_star_internal.agent_caller(c); BEGIN
   IF who IS NULL THEN RAISE EXCEPTION 'agent.limitsByOwner' USING ERRCODE='42501'; END IF;
-  BEGIN
-    PERFORM north_star_internal.ai_require_owner();
-  EXCEPTION WHEN raise_exception THEN RAISE EXCEPTION 'agent.limitsByOwner' USING ERRCODE='42501'; END;
+  -- It raises for everybody else; here that has a name of its own.
+  <<owner_asked>> BEGIN PERFORM north_star_internal.ai_require_owner();
+    EXCEPTION WHEN raise_exception THEN RAISE EXCEPTION 'agent.limitsByOwner' USING ERRCODE='42501'; END owner_asked;
   RETURN who; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.agent_limit_owner(uuid) FROM PUBLIC;
 

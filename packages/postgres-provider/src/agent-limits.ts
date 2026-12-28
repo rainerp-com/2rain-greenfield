@@ -144,9 +144,8 @@ export function deedReceipt(
               coalesce(mutation_result->>'recordId',mutation_result#>>'{readBack,recordId}') AS record_id,
               coalesce(mutation_result->>'revision',mutation_result#>>'{readBack,revision}') AS revision
          FROM platform.semantic_operation_receipts
-        WHERE (tenant_id,environment_id,action_id,idempotency_key)=
-              (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),$1,$2)`,
-      [operationId, key],
+        WHERE (tenant_id,environment_id,action_id,idempotency_key)=($1,$2,$3,$4)`,
+      [person.tenantId, person.environmentId, operationId, key],
     );
     const row = rows[0];
     return row

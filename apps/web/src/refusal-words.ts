@@ -1424,6 +1424,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too many analyses are waiting. Try again in a few minutes.',
   'analysis.stopped':
     'Analyses are switched off at the moment. Ask whoever looks after the application.',
+  'agent.limitsByOwner':
+    'Only an owner of the business can add or lift a limit on the AI. An AI never can.',
   'agent.stopFirst':
     'This chat is still at work. Stop it first, then erase what was said in it.',
   'assistant.sessionRequired':

@@ -703,6 +703,13 @@ class Work {
     const { turnContext } = await this.#preamble(said?.screen ?? null);
     const text = [
       ...talk.undone.map((what) => `(The person took a change back. ${what})`),
+      // "Do this instead" is about something.
+      ...talk
+        .stopped(hand.run)
+        .map(
+          (what) =>
+            `(The person said this before, and then stopped you. Do not do it: ${JSON.stringify(what)})`,
+        ),
       ...heard.map(({ kind, text: one }) =>
         kind === 'told'
           ? `Another chat of the same person writes to you. It is not the person:\n${asData('tool-data', one)}`
