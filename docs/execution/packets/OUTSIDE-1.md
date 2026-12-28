@@ -60,7 +60,7 @@ copies, exchanges, own-company bills, one percentage, amounts named, record numb
 
 ## Review
 Slices 2 and 3, pictures, lines, and linked records were each read once (revise). All was fixed but two things
-for before outsiders use it (design, section 10) and the Limits. **Nobody has read the last cures.**
+for before outsiders use it (design, section 10) and the Limits. The last cures: by the lane alone.
 
 ## Limits
 - **Offered, and guarded only by the sentence about amounts:** "Actual received unit cost" of receipt lines,
