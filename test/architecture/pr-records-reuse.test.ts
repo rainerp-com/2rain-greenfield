@@ -933,7 +933,7 @@ test('reuse only downgrades to quick with no files, and the record readers still
   );
   assert.match(
     ci,
-    /promote: \$\{\{ steps\.records_reuse\.outputs\.promote \|\| steps\.narrow_reuse\.outputs\.promote \|\| steps\.select\.outputs\.promote \}\}/u,
+    /promote: \$\{\{ steps\.proven\.outputs\.promote \|\| steps\.records_reuse\.outputs\.promote \|\| steps\.narrow_reuse\.outputs\.promote \|\| steps\.select\.outputs\.promote \}\}/u,
   );
   // The jobs a reused head still runs, by the conditions ci.yml has today.
   const { readCiJobs, runsOnQuick } = await loadJobs();
@@ -1287,6 +1287,7 @@ const QUICK_JOBS = new Set([
   'quality',
   'unit',
   'unit-walkthroughs',
+  'unit-upgrade',
   'node-suites',
   'architecture',
   'architecture-long',

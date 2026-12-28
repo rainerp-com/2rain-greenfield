@@ -28,9 +28,12 @@ const text = (html: string) =>
     .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gu, ' ')
     .replaceAll(/<[^>]*>/gu, ' ')
     .replaceAll(/(\d),(?=\d{3})/gu, '$1');
-/** Without the IDs, whose digits are chance. */
+/** Without the IDs and the moment it was read, whose digits are chance. */
 const noIds = (said: string) =>
-  said.replaceAll(/[0-9a-f]{8}-[0-9a-f-]{27}|\b[0-9a-f]{64}\b/gu, '#');
+  said.replaceAll(
+    /[0-9a-f]{8}-[0-9a-f-]{27}|\b[0-9a-f]{64}\b|T\d\d:\d\d:\d\d\.\d+/gu,
+    '#',
+  );
 /** What each figure would tell him: another shop, not marked, or the whole. */
 const FOREIGN = {
   'the name of another shop': /South/u,

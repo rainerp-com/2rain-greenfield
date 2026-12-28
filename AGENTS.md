@@ -80,6 +80,14 @@ stands above it.
 
 Spend effort where a mistake would be silent.
 
+**Do nothing that is not expected to find something** (owner, 28 December 2026).
+Before an optional run, read or round, name what it could still catch. Nothing to
+name: leave it out. What passed is not run again on the same files. A small fix gets its
+own tests, plus a few important ones where it matters; a change of words or documents
+gets no full run. Money, stock, permissions, company separation and migrations keep
+one full run and one read. A required check is never skipped or bypassed: one that
+asks for more than it finds is reported and changed.
+
 **Pre-tenant development mode is in force** ([ADR-0066](docs/decisions/ADR-0066-pre-tenant-development-re-baselines-the-release-lineage.md)).
 There is no production tenant. Until the first one, a storage change the planner
 refuses is resolved by re-baselining the release lineage, not by building a
@@ -159,8 +167,8 @@ continues. Mechanics: `mission-cadence`.
 
 ## 5. Gates
 
-- For the [merge queue](docs/execution/evidence-on-demand.md#packet-and-main-ci), lanes may open PRs from `packet/<ID>`. Include `docs/execution/packets/<ID>.md` with the line `CI tier: pull request`, finished before the full run; never push a commit only to cite a run. After a red full run let it finish, cure every red, push once: a [cure in tests only](docs/execution/evidence-on-demand.md#a-small-change-after-a-full-run-ci-small-changes-1) does not run full again. Work in progress is a draft. The orchestrator queues PRs, with a Critical read first for changes to `.github/` or §4 Critical paths.
-- Each queue entry must pass full CI on its cumulative SHA. Migration and rung PRs use the train until MERGE-QUEUE-1 control 4 is green and HOT-FILES-1 is on main. The orchestrator batches ledger and review-log rows on the fallback train.
+- For the [merge queue](docs/execution/evidence-on-demand.md#packet-and-main-ci), lanes may open PRs from `packet/<ID>`. Include `docs/execution/packets/<ID>.md` with the line `CI tier: pull request`, finished before the full run; never push a commit only to cite a run. After a red full run let it finish, cure every red, push once: a [cure in tests or documents only](docs/execution/evidence-on-demand.md#a-small-change-after-a-full-run-ci-small-changes-1) does not run full again. Work in progress is a draft. The orchestrator queues PRs, with a Critical read first for changes to `.github/` or §4 Critical paths.
+- The queue runs full only when main moved, or when these files have no green run of their own on this main (CI-ONCE-1). Migration and rung PRs use the train until MERGE-QUEUE-1 control 4 is green and HOT-FILES-1 is on main. The orchestrator batches ledger and review-log rows on the fallback train.
 - Lanes never push main, use `--admin` or bypass a ruleset. Before every direct main push the orchestrator runs `node scripts/check-merge-window.mjs <owner> <tip>`. Executable or Critical ranges and red main require exact full green. Live main queue commits are ineligible for trains.
 - Lanes get migration and release schema snapshots [from CI](docs/execution/evidence-on-demand.md#regenerating-the-schema-snapshots-without-postgresql-ci-9). The evidence workflow runs up to 20 named tests in files mode. Preflight checks the [PostgreSQL shard budget](docs/execution/evidence-on-demand.md#postgresql-shard-time-budget-ci-9).
 - **Evidence depth is proportionate.** One discriminating red per claim that a
