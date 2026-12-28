@@ -127,7 +127,10 @@
     }
   },
   "general": {
-    "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts"
+    "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
+    "apps/web/src/outside-page.ts | ${text} | 1": "test/unit/outside-page.test.ts",
+    "OUTSIDE_PARAMETER": "outside-page.ts, the page made of parts for people outside: which page or view of the design is looked at",
+    "CUSTOMER_PARAMETER": "outside-page.ts, the page made of parts for people outside: whose page is looked at, a record of any type a view names as its customer"
   },
   "handMadePages": {
     "BOOKS": {

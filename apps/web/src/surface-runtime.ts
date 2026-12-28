@@ -22041,6 +22041,17 @@ export async function renderOutsidePreview(
     });
   }
   const target = asked!;
+  // Whose page it is, for whoever may know it.
+  const theirs = customer
+    ? page.parts
+        .flatMap((part) =>
+          part.kind === 'records'
+            ? views.filter((one) => one.viewId === part.viewId)
+            : [],
+        )
+        .find((one) => one.customer)
+    : undefined;
+  const chosen = theirs && (await nameOf(theirs, customer!).catch(() => null));
   return Object.freeze({
     html: outsideDocument(page, company.label, shown, {
       note: `Preview. Nobody outside can open this page. You see it with your own rights${withheld || unnamed ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}`,
@@ -22061,11 +22072,13 @@ export async function renderOutsidePreview(
           ? [
               {
                 label: 'As',
-                options: [...customers].map(([id, label]) => ({
-                  label,
-                  href: href(target, { customer: id }),
-                  current: false,
-                })),
+                options: [...customers]
+                  .sort(([, a], [, b]) => (a < b ? -1 : 1))
+                  .map(([id, label]) => ({
+                    label,
+                    href: href(target, { customer: id }),
+                    current: false,
+                  })),
               },
             ]
           : customer
@@ -22073,6 +22086,9 @@ export async function renderOutsidePreview(
                 {
                   label: 'As',
                   options: [
+                    ...(chosen
+                      ? [{ label: chosen, href: href(target), current: true }]
+                      : []),
                     {
                       label: 'Another customer',
                       href: href(target, { customer: null }),

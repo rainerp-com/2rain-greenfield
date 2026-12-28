@@ -213,7 +213,7 @@ test('a customer page asks whose it is, and then shows that one alone', async ()
   const asked = await look(pageId('Your account'));
   assert.deepEqual(asked.names, []);
   assert.match(asked.html, /choose whose page to look at/u);
-  assert.match(asked.html, />Ben Okafor</u);
+  assert.match(asked.html, />Ben Okafor worker/u);
   const choices = [
     ...asked.html.matchAll(/href="([^"]*customer=([^"&]+)[^"]*)"/gu),
   ].map(([, , id]) => id);
@@ -224,6 +224,7 @@ test('a customer page asks whose it is, and then shows that one alone', async ()
   );
   const ben = await look(pageId('Your account'), { customer: w.ben.worker });
   assert.deepEqual(ben.names, ['Fence']);
+  assert.match(ben.html, /aria-current="true">Ben Okafor worker/u);
   // The button to the next page keeps whose page it is.
   assert.match(
     ben.html,
