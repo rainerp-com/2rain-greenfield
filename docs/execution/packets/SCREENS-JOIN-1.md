@@ -2,12 +2,12 @@
 
 Status: BUILT (gates green in lane; the full run is GitHub's)
 CI tier: pull request
-Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 (`f892124e8`) and b3fdd18bc (`ca247a1a5`) merged. No new feature, no migration, no new right.
+Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 (`f892124e8`), b3fdd18bc (`ca247a1a5`) and 3f1957ef6 (`516eac5b4`) merged. No new feature, no migration, no new right.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
 
 ## Where this stands
-Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`. `packet/BATCH-283` is merged at `b3fdd18bc`. Left: `origin/main` once more when batch 283 is on it, the lists by the scripts.
+Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`. `packet/BATCH-283` is merged at `3f1957ef6`. Left: `origin/main` once more when batch 283 is on it, the lists by the scripts.
 
 ## The join
 - 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
@@ -16,6 +16,8 @@ Accepted at `b4c58c484` (fourth read); the join and the two filed points were re
 - `change-kinds.json` gained `declareCompanyLook` alone. The golden pages moved by the style sheet's name, the light-or-dark choice and the mark on a zero count; nothing else. Of the company-rule pins only the four of the assistant's words moved.
 
 - The second merge (`b3fdd18bc`), by hand: `package.json` (batch 283's side, the lint line of this branch, the rest derived again), `test/fixtures/company-rule-pins.json` (this branch's three pins of words; "targets" taken again, for batch 283's `ledgerFile` names its record now and this branch has its own words), `surface-runtime.ts` ("Show prices" keeps the general cure of the style sheet; batch 283's paragraph around it is not needed: `pause-rent-clicks` 5 of 5). Nothing else clashed; no migration of this branch.
+
+- The third merge (`3f1957ef6`), by hand: `package.json` (batch 283's side, the lint line of this branch) and `test/helpers/reachability-producers.ts` (batch 283's side); the scripts placed this branch's files again and no file is lost.
 
 ## One language of conditions
 - A rule of a page or list and a form field that waits for an answer hold a condition of `condition.ts`: judged by `conditionTruth`, checked by `conditionProblem`, asked for in the rows of a saved view (`customize-condition.ts`), and drafted by the assistant as the same node.
@@ -53,12 +55,10 @@ Reports name the company, not its code. Figures of charts and report tables have
 "Show prices" stood in one of twelve narrow columns, so its words lay over the buttons beside it (`pause-rent-clicks` 5 of 5; nothing lies over anything in light, dark, 1366 and 390 wide). What stands between the slots of a page has a row of its own now, on every record page.
 
 ## Filed (one line each)
-- Review 5, 6, 7, 8, 10, 11, 12: as the review words them. Of 11, the Gantt's row order adds one window over the type of the rows.
+- Review 5, 6, 7, 8, 10, 11, 12: as the review words them. Of 11, the Gantt's row order adds one window over the type of the rows. The approver's text words a colour rule by `describeCondition` still, not by `conditionWords`.
 - A list grouped by a name that was later kept back from the person is refused until the grouping is taken off; the browser may remember it.
 - Third read 3, older: the line editor says agreed work in general words. 4, older: a Gantt bar of a type with lines opens the editor without the dates it was moved to. 6: "This is no address yet" could name its field.
-- The approver's text words a colour rule by `describeCondition` still, not by `conditionWords`.
 - The general blocks' list (`general-blocks.baseline.json`) gained ten addresses of the list, timeline and look blocks and the kind `declareCompanyLook`, under `general`.
-- `new-document-names` compares with `origin/main`: it is clean against b3fdd18bc and names batch 283's own words until 283 is on main.
 
 ## Test it yourself
 1. A list, "Edit rows": type only spaces in a required text and save: the same record comes back, naming the field. Correct it and save: you are back in the list, and nothing is there twice.
@@ -70,6 +70,11 @@ Reports name the company, not its code. Figures of charts and report tables have
 - Types in both halves, eslint, format, production build, `check:app-release`, `check:demo-release`, `check:boundaries`, `check:expected-red` (8,538), `regen-shared --check`, names against b3fdd18bc: green. `preflight` on `ba39a2b42`: green but for `general-block`, which compares with main and names batch 283's own words, and the two cases of `test-lock-observability` above. The roll-up of language coverage and reachability over a full run is GitHub's.
 - Browser files of the upgrade on `b4c58c484`: `dispatch-day`, `look`, `surface-data-binding`, `ui-alignment`, green.
 - PostgreSQL, 59 files: the lane's own three, lists, boards, charts, timelines and parts, and every file of batch 283 with "clicks" in its name. Three were red and are cured in `1e1aff102` and after: two buttons of Customize were both called "Choose page" (the one under "Looks and rules" says "Choose its looks" now), and `step-buttons-clicks` and `record-parts-made-up` open the row's "…" before they press a button that no longer fits beside the others.
-- After `a092315f5` only that button's name, those two tests and one case of `page-look` changed: types, lint and every unit file that draws Customize ran again.
 - Controls, red and restored in the sandbox: `sj1-waits-for-asked-by-itself`, `sj1-withheld-is-not-empty`, `presentation-withheld-operand`, `bs1-lock-page-only`.
-- Not verified: GitHub's full run, the other PostgreSQL files; `customer-link-days` is batch 283's own work still. No test holds that a field kept back gives no order to Gantt rows.
+- Not verified: GitHub's full run and the other PostgreSQL files. No test holds that a field kept back gives no order to Gantt rows.
+- On the third merge `516eac5b4`: types, eslint, format, production build, `regen-shared --check`, all 52 architecture files (the same six cases red as above), `customization-upgrade` 145 of 145, `customer-link-days` 10 of 10, `made-unit-clicks`, `unit-parts` green.
+
+## Times of the long jobs (GitHub, run 52304295097, batch 283 without this branch)
+- Unit parts 1 to 9: 1045, 1150, 1134, 941, 909, 584, 927, 793, 1047 of 1500 s; the scripts pack them now at about 2,075 s of file time each, 68 files at most. Unit walkthroughs 1173 of 1500. Long architecture tests 1184 of 2100. Shard 610: 1499 of 1800 (83 percent), the longest.
+- One job was over 85 percent: "Browser runner", 1066 of 1200 s (89). `stage-total.spec.ts` (210 s of file time) moved to "Surfaces browser runner" (685 of 1200): by its share about 930 and 825 s, 78 and 69 percent. Every spec is in one job still (`test-reachability` asks it).
+- That run has one red, shard 593, by chance: `result-report` looks for the digits 333 in a page, and the page was read at 14:01:54.300333. No amount of another company is in it. Not cured here: it is an older test, for whoever queues batch 283 again.

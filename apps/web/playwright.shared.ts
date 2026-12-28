@@ -44,9 +44,11 @@ export const stockBrowserSpecs =
  * Keep order pricing in the default Sales job. On the two-worker surfaces
  * runner the map fixture can then start as soon as dispatch finishes, while
  * the other worker finishes order entry (run 49917708992, attempt 1).
+ * SCREENS-JOIN-1: stage totals came here too, for the default runner took
+ * 1,066 of its 1,200 seconds and this one 685 (run 52304295097).
  */
 export const surfacesBrowserSpecs =
-  /(?:^|\/)(?:customer-defaults|declared-list|order-entry|planner-map|dispatch-day)\.spec\.ts$/u;
+  /(?:^|\/)(?:customer-defaults|declared-list|order-entry|planner-map|dispatch-day|stage-total)\.spec\.ts$/u;
 
 /**
  * BATCH-258: the purchase, supplier bill and price list specs; every one also
