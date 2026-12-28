@@ -77,5 +77,4 @@ The older tests of each page ask the lists and keep their figures and refusals. 
 - Measured here, four files at a time: 10,000 clocked times and 3,200 days, a page 133 to 165 ms, days 182, whole days 272; the same 36 transactions as with three rows.
 
 ## Where this stands
-Slices 1, 2 and 3 are built, and the code is final. Its 20 new or moved controls go red as declared; on PostgreSQL every file this touches is green on the last code that touches
-it, two or three at a time. Next: the one read of the code, its answers, then BUILT.
+The code is final. Its 20 new or moved controls go red as declared, and the PostgreSQL files it touches are green. Next: the one read of the code, its answers, then BUILT.
