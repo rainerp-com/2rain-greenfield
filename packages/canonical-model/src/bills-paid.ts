@@ -5,9 +5,8 @@
  * (`bills-paid-fact.ts`).
  *
  * What counts is what a button or a price rule billed from the record, on any
- * type of customer invoice. Money held for the record counts as paid, by the
- * word the company gave it: where one of its kinds is said to be a part of the
- * price, only those do, as `held-worth.ts` reads it.
+ * type of customer invoice, and of the money held for the record the kinds the
+ * rule names: a security that comes back pays nothing.
  */
 import { percentText, percentUnits } from './bill-share.js';
 import { creditAmountText } from './credit-limit.js';
@@ -19,6 +18,8 @@ export interface BillsPaidDeclaration {
   readonly kind: 'billsPaid';
   /** So many percent of what was billed; absent, all of it. */
   readonly share?: string | undefined;
+  /** The kinds of held money (record types) that count as paid; absent, none. */
+  readonly held?: readonly string[] | undefined;
   /** And again when something of the record goes out. */
   readonly atOut?: true | undefined;
   readonly otherwise: 'refuse' | 'warn';
@@ -98,9 +99,15 @@ const goesOut = (revision: unknown, entityId: string) =>
   });
 
 /** What the forms, the assistant and the checks choose from. */
+export interface HeldKindOffer {
+  readonly entityId: string;
+  readonly label: string;
+  /** The company said that it is a part of the price: ticked at the start. */
+  readonly partOfPrice: boolean;
+}
 export interface BillsPaidOffer {
   readonly bills: readonly string[];
-  readonly held: readonly string[];
+  readonly held: readonly HeldKindOffer[];
   readonly goesOut: boolean;
 }
 export function billsPaidOffer(
@@ -117,9 +124,11 @@ export function billsPaidOffer(
     bills: customerInvoices(revision).map((item) =>
       labelOf(revision, String(item.entityId)),
     ),
-    held: heldFor(revision, entityId).map((item) =>
-      labelOf(revision, String(item.entityId)),
-    ),
+    held: heldFor(revision, entityId).map((item) => ({
+      entityId: String(item.entityId),
+      label: labelOf(revision, String(item.entityId)),
+      partOfPrice: item.heldAs === 'partOfPrice',
+    })),
     goesOut: goesOut(revision, entityId),
   };
 }
@@ -157,6 +166,8 @@ export function billsPaidProblem(
     return 'only a record type of one company, from which a button or a price rule bills a customer, can wait until its bills are paid';
   if (c.share !== undefined && paidShareText(c.share) !== c.share)
     return 'the share that has to be paid is a percentage between 0 and 100';
+  if (c.held?.some((id) => !offer.held.some((one) => one.entityId === id)))
+    return 'only a kind of money that is held for this record type can count as paid';
   if (c.atOut && !offer.goesOut)
     return 'only a record type whose booking is handed over, or whose lines are taken from stock, can be asked again when something goes out';
   if (c.atOut && c.otherwise !== 'refuse')
@@ -164,19 +175,185 @@ export function billsPaidProblem(
   return null;
 }
 
-/** The stages an action that lets a record through leads to, where no action
- * that refuses leads there too: nothing is asked while it stands there. */
-const letThroughStages = (revision: unknown, entityId: string): string[] => {
-  const own = billsPaidIn(revision).filter((one) => one.entityId === entityId);
-  const into = (otherwise: BillsPaidDeclaration['otherwise']) =>
-    new Set(
-      own
-        .filter((one) => one.condition.otherwise === otherwise)
-        .map((one) => target(one.move.toState)),
-    );
-  const refused = into('refuse');
-  return [...into('warn')].filter((state) => !refused.has(state)).sort();
+/** Whether the yes to `let` was a yes to all that `rule` asks: no smaller share,
+ * and no kind of held money counted that the rule leaves out. */
+const asksAsMuch = (
+  letting: BillsPaidDeclaration,
+  rule: BillsPaidDeclaration,
+) => {
+  const share = (c: BillsPaidDeclaration) =>
+    (c.share === undefined ? null : percentUnits(c.share)) ?? ALL;
+  return (
+    share(letting) >= share(rule) &&
+    (letting.held ?? []).every((id) => rule.held?.includes(id))
+  );
 };
+
+/** What else brings a record of this type into the stage than the actions of
+ * `lets`, in words: another action, or an engine, a customer's own answer or an
+ * import, whichever action's edge it takes. Nobody was asked by any of them. */
+function otherWaysInto(
+  revision: unknown,
+  machine: Json,
+  stateId: string,
+  lets: readonly Json[],
+): string[] {
+  const entityId = target(machine.entity);
+  const operations = rows(revision, 'operations').filter(active);
+  const label = (one: Json | undefined, id: unknown) =>
+    `“${String(one?.label ?? id)}”`;
+  const into = rows(machine, 'transitions').filter(
+    (move) => target(move.toState) === stateId,
+  );
+  const answers = new Set(
+    rows(revision, 'customerLinks')
+      .filter(active)
+      .flatMap((link) => {
+        const purpose = link.purpose as Json | undefined;
+        return purpose?.kind === 'decide'
+          ? [
+              String(purpose.approveOperationId),
+              String(purpose.declineOperationId),
+            ]
+          : [];
+      }),
+  );
+  const ways = new Set<string>();
+  for (const move of into) {
+    const own = rows(revision, 'operations').filter(
+      (op) =>
+        (op.effect as Json | undefined)?.kind === 'transitionStateEffect' &&
+        target((op.effect as Json).transition) === move.transitionId,
+    );
+    // An action that was taken off moves nothing any more.
+    if (!lets.includes(move) && (!own.length || own.some(active)))
+      ways.add(label(move, move.transitionId));
+    if (own.some((op) => answers.has(String(op.operationId))))
+      ways.add(`the customer’s answer by ${label(move, move.transitionId)}`);
+  }
+  for (const op of operations) {
+    const effect = op.effect as Json | undefined;
+    if (effect?.kind !== 'registeredCapabilityEffect') continue;
+    const moves = ((effect.transitions ?? []) as unknown[]).map(target);
+    if (
+      into.some((move) => moves.includes(String(move.transitionId))) ||
+      writesStage(op.documentPosting, entityId, stateId) ||
+      writesStage(op.openItem, entityId, stateId)
+    )
+      ways.add(label(op, op.operationId));
+  }
+  if (
+    rows(revision, 'openItems').some((i) => writesStage(i, entityId, stateId))
+  )
+    ways.add('the engine that keeps its open amount');
+  return [...ways].sort();
+}
+/** Whether what an engine is bound to puts a record of this type into the
+ * stage: the stage it posts to, or one its open amount leads to. */
+function writesStage(
+  bound: unknown,
+  entityId: string,
+  stateId: string,
+): boolean {
+  if (Array.isArray(bound))
+    return bound.some((one) => writesStage(one, entityId, stateId));
+  if (bound === null || typeof bound !== 'object') return false;
+  const one = bound as Json;
+  const states = one.states as Json | undefined;
+  return (
+    (one.entityId === entityId &&
+      Object.entries(states ?? {}).some(
+        ([name, state]) =>
+          name !== 'draft' && (state === stateId || target(state) === stateId),
+      )) ||
+    ((one.header as Json | undefined)?.entity === entityId &&
+      (one.state as Json | undefined)?.to === stateId) ||
+    Object.values(one).some((part) => writesStage(part, entityId, stateId))
+  );
+}
+
+/**
+ * The stages in which nothing is asked when something goes out: those that only
+ * actions lead to that let a record go by this rule. Everything else that leads
+ * there, added first or last, closes the way by itself; and nothing is let go
+ * in the first stage, where every new record stands.
+ */
+export function letThroughStages(
+  revision: unknown,
+  entityId: string,
+  rule: BillsPaidDeclaration,
+): string[] {
+  const lets = billsPaidIn(revision)
+    .filter(
+      (one) =>
+        one.entityId === entityId &&
+        one.condition.otherwise === 'warn' &&
+        asksAsMuch(one.condition, rule),
+    )
+    .map((one) => one.move);
+  return [
+    ...new Set(
+      rows(revision, 'stateMachines')
+        .filter((m) => active(m) && target(m.entity) === entityId)
+        .flatMap((machine) =>
+          lets
+            .map((move) => target(move.toState))
+            .filter(
+              (state) =>
+                state !== target(machine.initialState) &&
+                !otherWaysInto(revision, machine, state, lets).length,
+            ),
+        ),
+    ),
+  ].sort();
+}
+
+/**
+ * Why nobody could tell afterwards which record was let go unpaid: another way
+ * leads to the stage of the action that lets one go, or it is the first one.
+ * Asked when the rule is made and of every later change; `also`: an action that
+ * is about to let one go. A stage that this names is asked all the same.
+ */
+export function letGoStageProblem(
+  revision: unknown,
+  about?: { readonly entityId: string; readonly also: Json },
+): { readonly subject: string; readonly rule: string } | null {
+  const all = billsPaidIn(revision);
+  for (const machine of rows(revision, 'stateMachines').filter(active)) {
+    const entityId = target(machine.entity);
+    if (about ? about.entityId !== entityId : false) continue;
+    const own = all.filter((one) => one.entityId === entityId);
+    if (!about && !own.some((one) => one.condition.atOut)) continue;
+    const lets = [
+      ...own
+        .filter((one) => one.condition.otherwise === 'warn')
+        .map((one) => one.move),
+      ...(about ? [about.also] : []),
+    ];
+    const type = labelOf(revision, entityId);
+    for (const move of lets) {
+      const stateId = target(move.toState);
+      const stage = String(
+        rows(machine, 'states').find((one) => one.stateId === stateId)?.label ??
+          stateId,
+      );
+      const name = `“${String(move.label)}”`;
+      const cure = `Let ${name} lead to a stage of its own, which nothing else leads to.`;
+      if (stateId === target(machine.initialState))
+        return {
+          subject: entityId,
+          rule: `${name} lets a ${type} go unpaid and leads to “${stage}”, where every new ${type} begins, so nobody could tell afterwards which one was let go. ${cure}`,
+        };
+      const others = otherWaysInto(revision, machine, stateId, lets);
+      if (others.length)
+        return {
+          subject: entityId,
+          rule: `${name} lets a ${type} go unpaid and leads to “${stage}”, and so does ${listed(others)}, which asks nobody. Nobody could tell afterwards which ${type} was let go, and one that is not paid would go out. ${cure}`,
+        };
+    }
+  }
+  return null;
+}
 
 export function compileBillsPaid(
   revision: unknown,
@@ -196,8 +373,19 @@ export function compileBillsPaid(
     ...(c.share === undefined ? {} : { share: c.share }),
     billReadQueryIds: reads(customerInvoices(revision)),
     heldReadQueryIds: reads(heldFor(revision, entityId)),
+    held: heldFor(revision, entityId).map((item) => ({
+      itemId: String(item.entityId),
+      label: labelOf(revision, String(item.entityId)),
+      ...(c.held?.includes(String(item.entityId))
+        ? { counts: true as const }
+        : {}),
+    })),
     ...(c.atOut
-      ? { atOut: { letThroughStateIds: letThroughStages(revision, entityId) } }
+      ? {
+          atOut: {
+            letThroughStateIds: letThroughStages(revision, entityId, c),
+          },
+        }
       : {}),
     otherwise: c.otherwise,
   };
@@ -228,12 +416,22 @@ export interface BillSaid {
   readonly name: string | null;
   readonly owes: string;
 }
+/** Money held for the record, as a sentence names it. */
+export interface HeldSaid {
+  readonly label: string;
+  readonly amount: string;
+}
 export interface PaidFigures {
   readonly currency: string;
   readonly billed: string;
   /** Paid on the bills, credits left out. */
   readonly paid: string;
-  readonly held: string;
+  /** Held for it and counted, by its kind. */
+  readonly held: readonly HeldSaid[];
+  /** Held for it, but the rule does not count it. */
+  readonly apart: readonly HeldSaid[];
+  /** The kinds that would count. */
+  readonly counting: readonly string[];
   readonly needed: string;
   /** What is missing; null when it is enough. */
   readonly missing: string | null;
@@ -244,6 +442,10 @@ const money = (currency: string, value: string) =>
   `${currency} ${creditAmountText(value)}`;
 const listed = (names: readonly string[]) =>
   `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${String(names.length - 3)} more` : ''}`;
+const heldAs = (currency: string, all: readonly HeldSaid[]) =>
+  all
+    .map((one) => `${money(currency, one.amount)} (${one.label})`)
+    .join(' and ');
 const wanted = (share: string | undefined) =>
   share === undefined
     ? 'all of it has to be paid'
@@ -255,11 +457,16 @@ export const BILLS_PAID_SENTENCES = Object.freeze({
       f.missing === null
         ? `The bills of ${subject} in ${f.currency} are paid as far as they have to be.`
         : `${subject} is not paid yet: ${money(f.currency, f.missing)} is missing.`,
-      `Its bills come to ${money(f.currency, f.billed)}, and ${wanted(share)}${share === undefined ? '' : `, ${money(f.currency, f.needed)}`}. Paid ${money(f.currency, f.paid)}, held for it ${money(f.currency, f.held)}.`,
+      `Its bills come to ${money(f.currency, f.billed)}, and ${wanted(share)}${share === undefined ? '' : `, ${money(f.currency, f.needed)}`}. Paid ${money(f.currency, f.paid)}, held for it ${f.held.length ? heldAs(f.currency, f.held) : money(f.currency, '0')}.`,
+      ...(f.apart.length
+        ? [
+            `${heldAs(f.currency, f.apart)} is held for it and does not count as paid.`,
+          ]
+        : []),
       ...(f.missing !== null && f.open.length
         ? [
             `Open: ${listed(f.open.map((one) => `${one.name ?? 'a bill'} with ${money(f.currency, one.owes)}`))}.`,
-            'Record the payment and use it on the bill, or hold it for this record.',
+            `Record the payment and use it on the bill${f.counting.length ? `, or hold it for this record as ${f.counting.join(' or ')}` : ''}.`,
           ]
         : []),
     ].join(' '),

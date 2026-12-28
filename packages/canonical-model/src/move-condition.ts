@@ -207,6 +207,8 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     kind: z.literal('billsPaid'),
     /** So many percent of what was billed; absent, all of it. */
     share: z.string().max(8).optional(),
+    /** The kinds of held money (record types) that count; absent, none. */
+    held: z.array(id).min(1).max(64).optional(),
     /** Asked again when a booking of it is handed over or its stock leaves. */
     atOut: z.literal(true).optional(),
     /** `warn` only on the action that lets a record through. */
@@ -448,6 +450,16 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     /** The gets of the customer invoices, and of the money held for it. */
     billReadQueryIds: z.array(id).min(1).max(64),
     heldReadQueryIds: z.array(id).max(64),
+    /** Every kind that can be held for it, and which of them count as paid. */
+    held: z
+      .array(
+        z.strictObject({
+          itemId: id,
+          label: z.string().min(1).max(200),
+          counts: z.literal(true).optional(),
+        }),
+      )
+      .max(64),
     /** The stages a record that was let through stands in: not asked there. */
     atOut: z
       .strictObject({ letThroughStateIds: z.array(id).max(100) })

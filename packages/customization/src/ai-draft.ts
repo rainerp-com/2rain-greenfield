@@ -2442,6 +2442,7 @@ function guardMoveMember(
   if (req.billsPaid !== undefined) {
     const { letThrough, ...wanted } = req.billsPaid as {
       share?: string;
+      held?: string[];
       atOut?: true;
       letThrough?: { action: string; reason: string };
     };

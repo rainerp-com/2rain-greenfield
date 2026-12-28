@@ -15,9 +15,13 @@ export function billsPaidSubmission(
     (move) => move.operationId === form.letThrough,
   );
   const share = typeof form.share === 'string' ? form.share.trim() : '';
+  const held = target.billsPaid.held.flatMap(({ entityId }, index) =>
+    form[`held${String(index)}`] === 'yes' ? [entityId] : [],
+  );
   return {
     kind: 'billsPaid',
     ...(share && share !== '100' ? { share } : {}),
+    ...(held.length ? { held } : {}),
     ...(target.billsPaid.goesOut && form.atOut === 'yes'
       ? { atOut: true as const }
       : {}),

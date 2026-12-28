@@ -252,7 +252,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     // carries what this person may read of it.
     'booking.notPaid': {
       sentence: (w) =>
-        `${w.because ?? 'The bills of this record are not paid as far as they have to be.'} Nothing was handed over.`,
+        `${w.because ?? 'The bills of this record are not paid as far as they have to be.'} Nothing was ${w.verb === 'exchange' ? 'exchanged' : 'handed over'}.`,
       returnsToEntry: false,
     },
     'booking.capacityTaken': {

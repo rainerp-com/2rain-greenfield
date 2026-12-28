@@ -13,7 +13,7 @@ import test from 'node:test';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
-import { entity, N } from '../helpers/proof-names.js';
+import { entity, N, relation } from '../helpers/proof-names.js';
 import {
   BUILD_STEPS,
   JOB,
@@ -23,7 +23,7 @@ import {
 } from '../helpers/proof2-make-build.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { day, workshop } from '../helpers/proof2-make-world.js';
-import { paidRule } from '../helpers/going-out-design.js';
+import { alsoLetsGo, paidRule } from '../helpers/going-out-design.js';
 import { recordTables } from '../helpers/sections-tables.js';
 import { STEPS } from '../helpers/three-in-one-setup.js';
 
@@ -41,6 +41,26 @@ test('parts leave the shelf when the job is paid', { timeout: 900_000 }, (t) =>
       named('Customer payments'),
       named('Credit notes'),
       paidRule(JOB, 'Close'),
+      // It leads to the stage of the everyday "Open", in which stock leaves.
+      {
+        name: 'One may be opened unpaid',
+        draft: () => ({
+          kind: 'extendLifecycle',
+          entity: entity(JOB),
+          states: [],
+          transitions: [{ label: 'Open unpaid', from: 'Draft', to: 'Open' }],
+          stock: {
+            lines: relation(`${PART}_parent`),
+            moves: [
+              { action: 'Open', does: 'holds' },
+              { action: 'Open unpaid', does: 'holds' },
+              { action: 'Close', does: 'releases' },
+              { action: 'Cancel', does: 'releases' },
+            ],
+            takeIn: ['Open'],
+          },
+        }),
+      },
     ],
     async (company) => {
       const w = await workshop(company);
@@ -223,5 +243,6 @@ test('parts leave the shelf when the job is paid', { timeout: 900_000 }, (t) =>
         },
       );
     },
+    alsoLetsGo(JOB, 'Open unpaid'),
   ),
 );

@@ -8,8 +8,8 @@ import { randomUUID } from 'node:crypto';
 
 import { FIGURES_SEEN } from '../../packages/canonical-model/src/credit-limit.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { GOING_STEPS } from './going-out-design.js';
-import { PAYMENT } from './money-asks-design.js';
+import { alsoLetsGo, GOING_STEPS } from './going-out-design.js';
+import { JOB, PAYMENT } from './money-asks-design.js';
 import {
   formsOf,
   MANAGER,
@@ -116,6 +116,12 @@ export function goingOver(w: MoneyWorld) {
       at = done.capabilityResult as unknown as typeof at;
     };
     await step('confirm');
+    const why = (run: Promise<unknown>) =>
+      run.then(
+        () => 'done',
+        (error: Error & { why?: string }) =>
+          `${error.message} ${error.why ?? ''}`.trim(),
+      );
     return {
       tent,
       /** What the hand-over's own page says before the yes. */
@@ -128,12 +134,50 @@ export function goingOver(w: MoneyWorld) {
             COMPANY,
           ),
         ),
-      out: () =>
-        step('start', { reason: null }).then(
-          () => 'done',
-          (error: Error & { why?: string }) =>
-            `${error.message} ${error.why ?? ''}`.trim(),
+      out: () => why(step('start', { reason: null })),
+      /** What the exchange's own page says before the yes. */
+      swapStops: () =>
+        runtime.entry.run(MANAGER, (view) =>
+          runtime.operationGateway.previewGoingOut(
+            view,
+            op(`${type}_${slot}_exchange`),
+            id,
+            COMPANY,
+          ),
         ),
+      /** Another tent in its place, as its own button does it. */
+      swap: async () => {
+        tents += 1;
+        const other = await w.create('custom_tents', {
+          name: `T-${String(tents)}`,
+        });
+        return why(
+          step('exchange', { replacementResourceId: other, reason: null }),
+        );
+      },
+      /** The same press, by the same key, as often as it is called. */
+      outByKey: async () => {
+        const input = await w.onRecord(type, id, {
+          bookingId: at.bookingId,
+          bookingRevision: at.revision,
+          reason: null,
+        });
+        const idempotencyKey = randomUUID();
+        return () =>
+          why(
+            w.world.invoke(`${type}_${slot}_start`, input as never, {
+              idempotencyKey,
+            }),
+          );
+      },
+      /** Which one it has. */
+      unit: async () =>
+        (
+          await w.pool.query<{ unit: string }>(
+            'SELECT resource_key::text AS unit FROM platform.booking_commitments WHERE booking_id=$1',
+            [at.bookingId],
+          )
+        ).rows[0]!.unit,
       back: () => step('return', { reason: null }),
       state: async () =>
         (
@@ -218,4 +262,10 @@ export const withGoingWorld = (
   slug: string,
   run: (world: GoingWorld) => Promise<void>,
   steps: readonly Step[] = GOING_STEPS,
-) => withMoneyWorld(slug, (w) => run(goingOver(w)), steps);
+) =>
+  withMoneyWorld(
+    slug,
+    (w) => run(goingOver(w)),
+    steps,
+    alsoLetsGo(JOB, 'Send unpaid'),
+  );

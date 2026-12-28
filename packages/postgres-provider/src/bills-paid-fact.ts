@@ -6,7 +6,7 @@
  * page finds them (`storedInvoiceLinesSql`), of its own company alone. What was
  * paid is what every bill's own balance says, so a payment that was taken back
  * is owed again. Money held for the record counts as far as its payment still
- * funds it. One currency never pays another.
+ * funds it, and only of the kinds the rule names. One currency never pays another.
  *
  * Who refuses holds the bills and the money held still first: taking a payment
  * back writes both, so of two at once one goes first. It never waits, as no
@@ -84,7 +84,7 @@ interface Bill {
   readonly credited: bigint;
 }
 
-/** The bills of the record, and what is held for it, by currency. */
+/** The bills of the record, and what is held for it: by kind, then currency. */
 export async function readPaid(
   {
     client,
@@ -94,7 +94,7 @@ export async function readPaid(
   hold: boolean,
 ): Promise<{
   readonly bills: readonly Bill[];
-  readonly held: ReadonlyMap<string, bigint>;
+  readonly held: ReadonlyMap<string, ReadonlyMap<string, bigint>>;
 }> {
   const storage = stored as unknown as StorageTargetPayloadV1;
   const { company, entityId, recordId } = given;
@@ -197,7 +197,6 @@ export async function readPaid(
         credited: credited.get(row.id) ?? 0n,
       });
   }
-  // Only what the company calls a part of the price, where it says so of any.
   const kinds = operations.flatMap((one) =>
     isOpenItemTargetIssue(one) &&
     holdsMoney(one) &&
@@ -209,11 +208,12 @@ export async function readPaid(
       ? [one.issue.item]
       : [],
   );
-  const priced = kinds.filter((item) => item.heldAs === 'partOfPrice');
-  const held = new Map<string, bigint>();
+  const held = new Map<string, Map<string, bigint>>();
   for (const item of new Map(
-    (priced.length ? priced : kinds).map((one) => [one.entityId, one]),
+    kinds.map((one) => [one.entityId, one]),
   ).values()) {
+    const of = new Map<string, bigint>();
+    held.set(item.entityId, of);
     const entity = entityOf(storage, item.entityId);
     const link = columnOf(storage, entity, heldForRelationId(item.entityId));
     for (const row of await rowsOf(item, `${link} = $2`, [recordId])) {
@@ -222,11 +222,16 @@ export async function readPaid(
       // What its balance says was released, or its payment was taken back.
       const funds = units(row.total) - units(row.balance);
       if (funds > 0n && row.currency)
-        held.set(row.currency, (held.get(row.currency) ?? 0n) + funds);
+        of.set(row.currency, (of.get(row.currency) ?? 0n) + funds);
     }
   }
   return { bills, held };
 }
+
+const heldSaid = (one: { readonly label: string; readonly funds: bigint }) => ({
+  label: one.label,
+  amount: text(one.funds),
+});
 
 /** The answer; `within` asks for the figures of a record that is paid too. */
 export async function billsPaidAnswer(
@@ -281,7 +286,14 @@ export async function billsPaidAnswer(
     const billed = sum((one) => one.total - one.credited);
     const paid = billed - sum((one) => one.owes);
     const needed = percent === null ? billed : shareOf(billed, percent);
-    const kept = held.get(currency) ?? 0n;
+    const kinds = rule.held.map((kind) => ({
+      ...kind,
+      funds: held.get(kind.itemId)?.get(currency) ?? 0n,
+    }));
+    const kept = kinds.reduce(
+      (all, kind) => all + (kind.counts ? kind.funds : 0n),
+      0n,
+    );
     const missing = needed - paid - kept;
     if (missing > 0n) over = true;
     else if (!within) continue;
@@ -292,7 +304,9 @@ export async function billsPaidAnswer(
       currency,
       billed: text(billed),
       paid: text(paid),
-      held: text(kept),
+      held: kinds.filter((one) => one.counts && one.funds > 0n).map(heldSaid),
+      apart: kinds.filter((one) => !one.counts && one.funds > 0n).map(heldSaid),
+      counting: rule.held.flatMap((one) => (one.counts ? [one.label] : [])),
       needed: text(needed),
       missing: missing > 0n ? text(missing) : null,
       open: await Promise.all(

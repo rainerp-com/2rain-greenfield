@@ -4235,7 +4235,8 @@ export class SemanticOperationGateway {
           : undefined
         : definition &&
             isRegisteredCapabilityOperation(definition) &&
-            definition.booking?.operation === 'start'
+            (definition.booking?.operation === 'start' ||
+              definition.booking?.operation === 'swap')
           ? definition.booking.ownerEntity
           : undefined;
     if (

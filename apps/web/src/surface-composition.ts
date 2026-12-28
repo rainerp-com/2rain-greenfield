@@ -7662,7 +7662,7 @@ async function submitTaskStage(
       // would be refused gets no yes.
       const goes = firstStepBooking(view, current.action);
       const notNow =
-        goes?.operation === 'start' &&
+        (goes?.operation === 'start' || goes?.operation === 'swap') &&
         current.data.scope &&
         asksAtOut(
           view.projections.operation.payload,

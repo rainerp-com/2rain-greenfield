@@ -9,7 +9,11 @@ import test from 'node:test';
 
 import { billsPaidSubmission } from '../../apps/web/src/bills-paid-form.js';
 import { billsPaidForms } from '../../apps/web/src/customize-screen.js';
-import { compileBillsPaid } from '../../packages/canonical-model/src/bills-paid.js';
+import {
+  compileBillsPaid,
+  letGoStageProblem,
+  type BillsPaidDeclaration,
+} from '../../packages/canonical-model/src/bills-paid.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import {
@@ -35,7 +39,13 @@ import {
   REASON,
 } from '../helpers/credit-limit-design.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
-import { HIRE_STEPS, JOB } from '../helpers/money-asks-design.js';
+import {
+  BILL,
+  HELD,
+  HIRE_STEPS,
+  JOB,
+  PRICE_STEPS,
+} from '../helpers/money-asks-design.js';
 import { entity } from '../helpers/proof-names.js';
 import {
   NS,
@@ -128,6 +138,221 @@ test('every action into the stage asks, and the one that is named lets one go', 
     { letThroughStateIds: [`${NS}state.${ORDER}_let_go`] },
     'only the stage it was let go into is not asked again',
   );
+});
+
+/** An action into the stage “Let go unpaid” leads to. */
+const goOn = (from = 'Open', to = 'Let go') => ({
+  kind: 'extendLifecycle',
+  entity: TYPE,
+  states: [],
+  transitions: [{ label: 'Go on site', from, to }],
+});
+const ruleOf = (design: Row) =>
+  (movesOf(design)[0]!.conditions as BillsPaidDeclaration[])[0]!;
+const LET_GO = `${NS}state.${ORDER}_let_go`;
+const free = (design: Row, asks = ruleOf(design)) =>
+  compileBillsPaid(design, TYPE, asks)!.atOut!.letThroughStateIds;
+/** The design with the rule, changed by hand as no form would. */
+const changed = (change: (design: Row, moves: Row[]) => void) => {
+  const design = structuredClone(asked);
+  change(design, movesOf(design));
+  return design;
+};
+
+test('a stage is free of the question only while nothing else leads to it', () => {
+  assert.deepEqual(free(asked), [LET_GO]);
+  const into = (label: string, more: Row = {}) =>
+    changed((_, moves) => {
+      const own = moves.find((move) => move.label === label)!;
+      moves.push({ ...own, transitionId: `${NS}x`, label: 'Go on site' });
+      const copy = moves.at(-1)!;
+      copy.toState = structuredClone(
+        moves.find((move) => move.label === 'Let go unpaid')!.toState,
+      );
+      copy.conditions = [];
+      Object.assign(copy, more);
+    });
+  assert.deepEqual(free(into('Open')), [], 'an everyday action leads there');
+  assert.deepEqual(
+    free(
+      into('Open', { conditions: [{ kind: 'billsPaid', otherwise: 'warn' }] }),
+    ),
+    [LET_GO],
+    'another one that lets a record go in the same way',
+  );
+  for (const less of [{ share: '50' }, { held: ['some:kind'] }])
+    assert.deepEqual(
+      free(
+        into('Open', {
+          conditions: [{ kind: 'billsPaid', otherwise: 'warn', ...less }],
+        }),
+      ),
+      [],
+      'its yes was to less than the rule asks',
+    );
+  const move = movesOf(asked).find((one) => one.label === 'Let go unpaid')!;
+  // An engine takes the same step, and asks nobody.
+  const engine = (more: Row, effect: Row = {}) =>
+    changed((design) => {
+      (design.operations as Row[]).push({
+        operationId: `${NS}operation.engine`,
+        label: 'Post it',
+        effect: { kind: 'registeredCapabilityEffect', ...effect },
+        ...more,
+      });
+    });
+  for (const design of [
+    engine({}, { transitions: [{ targetId: move.transitionId }] }),
+    engine({
+      documentPosting: { header: { entity: TYPE }, state: { to: LET_GO } },
+    }),
+    engine({
+      openItem: { item: { entityId: TYPE, states: { open: LET_GO } } },
+    }),
+    // A customer's own answer runs no question of the action.
+    changed((design) => {
+      const own = (design.operations as Row[]).find(
+        (op) => op.label === 'Let go unpaid',
+      )!;
+      design.customerLinks = [
+        { purpose: { kind: 'decide', approveOperationId: own.operationId } },
+      ];
+    }),
+    // Every new record, and one that is imported, begins in the first stage.
+    changed((design) => {
+      const machine = (design.stateMachines as Row[]).find(
+        (m) => (m.entity as Row).targetId === TYPE,
+      )!;
+      machine.initialState = structuredClone(move.toState);
+    }),
+  ]) {
+    assert.deepEqual(free(design), []);
+    assert.ok(letGoStageProblem(design), 'and it is said');
+  }
+  assert.equal(letGoStageProblem(asked), null);
+});
+
+test('no other action may lead to the stage of the one that lets go', async () => {
+  const why =
+    /“Let go unpaid” lets a .* go unpaid and leads to “Let go”, and so does “Go on site”, which asks nobody\..*Let “Let go unpaid” lead to a stage of its own/u;
+  const letsGo = rule({ letThrough: through });
+  // Whichever comes last.
+  assert.match(refusedAs(goOn(), letsGo), why);
+  assert.match(refusedAs(letsGo, goOn()), why);
+  assert.match(refusedAs(letsGo, goOn('Draft')), why);
+  // Where nothing is asked at the hand-over, the stage says nothing.
+  applied(rule({ letThrough: through, atOut: undefined }), goOn());
+  // And one that leads back to where every record begins.
+  assert.match(
+    refusedAs(
+      {
+        kind: 'extendLifecycle',
+        entity: TYPE,
+        states: [],
+        transitions: [{ label: 'Back unpaid', from: 'Open', to: 'Draft' }],
+      },
+      rule({ letThrough: { action: 'Back unpaid', reason: REASON } }),
+    ),
+    /leads to “Draft”, where every new .* begins/u,
+  );
+  // What the assistant drafts is the same change, and is refused the same.
+  const shared = customizationTargets(
+    normalizeApplicationPackage(applied(goOn()) as never) as never,
+  ) as CustomizationTargets;
+  const answers = [
+    { name: CHOOSE_CUSTOMIZATION_KINDS_TOOL, input: { kinds: ['guardMove'] } },
+    {
+      name: DRAFT_CUSTOMIZATION_TOOL,
+      input: {
+        kind: 'guardMove',
+        entity: TYPE,
+        action: operationOf('Open'),
+        billsPaid: {
+          atOut: true,
+          letThrough: { action: operationOf('Let go unpaid'), reason: REASON },
+        },
+      },
+    },
+  ];
+  const drafted = await draftPatchFromRequest(
+    {
+      modelId: 'bills-paid-scripted',
+      next() {
+        const answer = answers.shift();
+        return Promise.resolve({
+          text: '',
+          toolCalls: answer ? [{ id: 'c' + answer.name, ...answer }] : [],
+        });
+      },
+    },
+    'Open an order only when it is paid',
+    shared,
+  );
+  assert.ok('status' in drafted && drafted.status === 'parsed');
+  assert.match(refusedAs(goOn(), drafted.patch), why);
+});
+
+test('held money counts by the kinds that are ticked', () => {
+  const kind = entity(HELD);
+  const offered = (steps: readonly Step[]) =>
+    (
+      customizationTargets(
+        normalizeApplicationPackage(
+          composeSteps(steps).authored as never,
+        ) as never,
+      ) as CustomizationTargets
+    ).guardMoves!.find((one) => one.entityId === entity(JOB))!;
+  const stages: Step = {
+    name: 'The stages of a job',
+    draft: () => ({
+      kind: 'declareLifecycle',
+      entity: entity(JOB),
+      initial: 'Draft',
+      states: [{ label: 'Draft' }, { label: 'Ready' }],
+      transitions: [{ label: 'Make ready', from: 'Draft', to: 'Ready' }],
+    }),
+  };
+  const box = (steps: readonly Step[]) =>
+    /<input type="checkbox" name="held0" value="yes"( checked)?> Deposits held/u.exec(
+      billsPaidForms(offered(steps))[0]!,
+    );
+  // A security that comes back is no part of the price: not ticked.
+  const loose = [...HIRE_STEPS, stages];
+  assert.ok(box(loose) && !box(loose)![1]);
+  assert.equal(box([...PRICE_STEPS, stages])![1], ' checked');
+  const target = offered(loose);
+  assert.deepEqual(
+    billsPaidSubmission(target, { requires: 'billsPaid', held0: 'yes' }),
+    { kind: 'billsPaid', held: [kind] },
+  );
+  assert.deepEqual(billsPaidSubmission(target, { requires: 'billsPaid' }), {
+    kind: 'billsPaid',
+  });
+  const ruled = (held?: string[]) => {
+    const step: Step = {
+      name: 'only when it is paid',
+      draft: () => ({
+        kind: 'guardMove',
+        entity: entity(JOB),
+        action: 'Make ready',
+        requires: { kind: 'billsPaid', ...(held ? { held } : {}) },
+      }),
+    };
+    return moveConditionLines(
+      normalizeApplicationPackage(
+        composeSteps(loose).authored as never,
+      ) as never,
+      normalizeApplicationPackage(
+        composeSteps([...loose, step]).authored as never,
+      ) as never,
+    ).join('\n');
+  };
+  assert.match(
+    ruled([kind]),
+    /Money held for the record as Deposits held counts as paid/u,
+  );
+  assert.match(ruled(), /Money held for it as Deposits held does not count/u);
+  assert.throws(() => ruled([entity(BILL)]), /Only money that is held for/u);
 });
 
 test('the form, the assistant and the approver say the same', async () => {

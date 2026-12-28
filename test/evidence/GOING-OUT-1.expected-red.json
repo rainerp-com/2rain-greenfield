@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "going-out-asked-at-the-hand-over",
-      "claim": "What a record books goes out only when its bills are paid, asked again in the transaction of the hand-over. Without it a payment taken back between the page and the yes lets the thing go unpaid.",
+      "claim": "What a record books goes out, or is exchanged for another one while it is out, only when its bills are paid, asked again in the transaction of the press. Without it a payment taken back between the page and the yes lets the thing go unpaid.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "      if (!why) return;\n      try {\n        refused('booking.notPaid'",
-      "replacement": "      if (!why || why) return;\n      try {\n        refused('booking.notPaid'",
+      "original": "        if (!missing) return;\n        try {\n          refused('booking.notPaid'",
+      "replacement": "        if (!missing || missing) return;\n        try {\n          refused('booking.notPaid'",
       "test": {
         "files": ["test/postgres/going-out-paid.test.ts"]
       },
@@ -31,6 +31,38 @@
           "file": "test/postgres/going-out-paid.test.ts",
           "name": "one action lets a job go, with a reason",
           "expected": "one that nobody let go went out"
+        },
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "let go by one action, not by another that leads to its stage",
+          "expected": "it went out, and nobody was asked"
+        },
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "another one goes out only when it is paid",
+          "expected": "Dome is not paid yet"
+        },
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "the same press again says what the first did",
+          "expected": "Bench is not paid yet"
+        }
+      ]
+    },
+    {
+      "name": "going-out-only-let-go-is-free",
+      "claim": "Nothing is asked at the hand-over only in a stage that nothing but the action that lets one go leads to. Free by the stage alone, an everyday action into it takes the thing out unpaid, with no reason and no yes.",
+      "file": "packages/canonical-model/src/bills-paid.ts",
+      "original": "                !otherWaysInto(revision, machine, state, lets).length,",
+      "replacement": "                otherWaysInto(revision, machine, state, lets).length >= 0,",
+      "test": {
+        "files": ["test/postgres/going-out-paid.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/going-out-paid.test.ts",
+          "name": "let go by one action, not by another that leads to its stage",
+          "expected": "asks nothing"
         }
       ]
     },

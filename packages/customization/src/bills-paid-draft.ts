@@ -10,6 +10,8 @@ import { z } from 'zod';
 import {
   billsPaidOffer,
   billsPaidProblem,
+  letGoStageProblem,
+  letThroughStages,
   paidShareText,
   type BillsPaidDeclaration,
   type BillsPaidOffer,
@@ -33,6 +35,8 @@ export const BillsPaidRequirement = z.strictObject({
   kind: z.literal('billsPaid'),
   /** So many percent of what is billed; absent, all of it. */
   share: z.string().min(1).max(8).optional(),
+  /** The kinds of held money (record types) that count as paid; absent, none. */
+  held: z.array(id).min(1).max(64).optional(),
   /** Asked again when it is handed over or its stock is taken. */
   atOut: z.literal(true).optional(),
   /** Another action (label) lets one record go unpaid. */
@@ -77,6 +81,14 @@ export function applyBillsPaid(
     return 'The share that has to be paid is a percentage above 0 and below 100, with at most four decimals. Leave it empty for all of it.';
   if (requires.atOut && !offer.goesOut)
     return `Nothing of ${type} goes out: no booking of it is handed over, and its lines are not taken from stock.`;
+  const held = [...new Set(requires.held ?? [])].sort();
+  if (held.some((id) => !offer.held.some((one) => one.entityId === id)))
+    return offer.held.length
+      ? `Only money that is held for ${type} can count as paid: ${joined(
+          offer.held.map((one) => one.label),
+          'or',
+        )}.`
+      : `No kind of money is held for ${type}, so none can count as paid.`;
   const moves = rows(machine, 'transitions');
   const into = (move: Json) => target(move.toState) === target(chosen.toState);
   const through = requires.letThrough
@@ -91,12 +103,16 @@ export function applyBillsPaid(
       return `“${String(through.label)}” has the same right as “${action}”, so everybody who may do one could do the other. Name an action with a right of its own.`;
     if (requires.atOut && into(through))
       return `“${String(through.label)}” leads to the same stage as “${action}”, so nobody could tell afterwards which ${type} was let go unpaid, and it would be stopped when it goes out. Let “${String(through.label)}” lead to a stage of its own.`;
+    const shared =
+      requires.atOut && letGoStageProblem(source, { entityId, also: through });
+    if (shared) return shared.rule;
   }
   const condition = (
     otherwise: BillsPaidDeclaration['otherwise'],
   ): BillsPaidDeclaration => ({
     kind: 'billsPaid',
     ...(share === undefined ? {} : { share }),
+    ...(held.length ? { held } : {}),
     ...(requires.atOut && otherwise === 'refuse' ? { atOut: true } : {}),
     otherwise,
   });
@@ -170,22 +186,33 @@ export function billsPaidSentence(
     return `${moves} on ${type} lets one ${type} record go although ${what} is not paid. The person reads the figures first and gives a reason; if the figures change before the yes, it is asked again; the action, the person and the reason stay in the record's history. Who may do it is a right of its own: ${roles.length ? `the ${roles.length > 1 ? 'roles' : 'role'} ${joined(roles, 'and')} ${roles.length > 1 ? 'have' : 'has'} it now` : 'no role has it now'}, and you give it to a role or take it away under staff roles.`;
   }
   const offer = billsPaidOffer(source, entityId);
+  const stages = condition.atOut
+    ? letThroughStages(source, entityId, condition)
+    : [];
   const free = rows(machine, 'transitions').filter((move) =>
-    rows(move, 'conditions').some(
-      (one) => one.kind === 'billsPaid' && one.otherwise === 'warn',
-    ),
+    stages.includes(target(move.toState)),
   );
+  const kinds = (counts: boolean) =>
+    (offer?.held ?? [])
+      .filter((one) => (condition.held ?? []).includes(one.entityId) === counts)
+      .map((one) => one.label);
+  const [counted, apart] = [kinds(true), kinds(false)];
   return [
     `${moves} on ${type} is refused until ${what} is paid.`,
     `What counts is every issued bill that a button or a price rule made from the record or its lines, whole, also where it bills other records too. A bill in draft, or none at all, is not enough. A payment that was taken back does not count, a credit note lowers what has to be paid, and nothing is converted from another currency.`,
-    ...(offer?.held.length
+    ...(counted.length
       ? [
-          `Money held for the record (${joined(offer.held, 'and')}) counts as paid. Where a kind of it is said to be a part of the price, only that kind does.`,
+          `Money held for the record as ${joined(counted, 'and')} counts as paid.`,
+        ]
+      : []),
+    ...(apart.length
+      ? [
+          `Money held for it as ${joined(apart, 'or')} does not count: the bills have to be paid beside it.`,
         ]
       : []),
     ...(condition.atOut
       ? [
-          `It is asked again, at that very moment, when a booking of the ${type} is handed over or its stock is taken, whoever or whatever does it${
+          `It is asked again, at that very moment, when a booking of the ${type} is handed over, when what is out is exchanged for another one, or when its stock is taken, whoever or whatever does it${
             free.length
               ? `; not while the ${type} stands where ${joined(
                   free.map((move) => `“${String(move.label)}”`),
@@ -204,14 +231,15 @@ export const DRAFTER_BILLS_PAID = {
   billsPaid: z
     .strictObject({
       share: z.string().min(1).max(8).optional(),
+      held: z.array(id).min(1).max(64).optional(),
       atOut: z.literal(true).optional(),
       letThrough: z.strictObject({ action: id, reason: id }).optional(),
     })
     .optional(),
 } as const;
 export const BILLS_PAID_GUIDANCE =
-  'billsPaid, only where the target lists it, stops the action until the bills of the record are paid ("nothing goes out before it is paid"): share, a percentage such as 50, only when the request names a part; atOut true, only where it is listed, asks again at the hand-over and when stock is taken, and is right whenever the request is about something that goes out. Money held for the record counts as paid. letThrough only when the request says that somebody may let one go unpaid: action, ANOTHER listed action, with atOut one that leads to another stage, and reason, a listed text; if there is no such action or text, say that it has to be added first. Never warn.';
+  'billsPaid, only where the target lists it, stops the action until the bills of the record are paid ("nothing goes out before it is paid"): share, a percentage such as 50, only when the request names a part; atOut true, only where it is listed, asks again at the hand-over and when stock is taken, and is right whenever the request is about something that goes out. held: the listed kinds of held money that count as paid; leave it out and none does. Take those listed as part of the price unless the request says otherwise, and never a security that comes back, such as a damage deposit. letThrough only when the request says that somebody may let one go unpaid: action, ANOTHER listed action, with atOut one that leads to a stage nothing else leads to, and reason, a listed text; if there is no such action or text, say that it has to be added first. Never warn.';
 export const offeredBillsPaid = (offer: BillsPaidOffer | undefined): string =>
   offer
-    ? `. Its bills (billsPaid is possible${offer.goesOut ? ', atOut too' : ''})`
+    ? `. Its bills (billsPaid is possible${offer.goesOut ? ', atOut too' : ''}${offer.held.length ? `; held: ${offer.held.map((one) => `${one.entityId} (${one.label}${one.partOfPrice ? ', part of the price' : ''})`).join(', ')}` : ''})`
     : '';
