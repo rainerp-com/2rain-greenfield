@@ -135,3 +135,4 @@ Your cures of 78 and 76 (d9a1b6ec0) are being read by the orchestrator. When 79 
  (b) document_grants_of_page is a second copy of document_granted that nothing compares: one test that asks both for every right of a person with a role in one company, a role in all, a revoked role and a revoked grant.
  (c) b283-page-judges-as-one-link goes dead after 26 January 2027: tie its dates to the test's own clock.
  (d) the record says again, in one sentence, from how many ended links the list still says "too much".
+82. (28 Dec, 08:02Z) b3fdd18bc was read by the orchestrator: 79, 80 and 81 are right; it is packet/BATCH-283 now and full run 52252353165 goes on it. PUSH NOTHING to packet/BATCH-283 until it is on main. Write the last record (status BUILT, the run) on claude/cure-BATCH-283 only when the run is green and the orchestrator says so.
