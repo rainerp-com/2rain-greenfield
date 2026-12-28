@@ -227,12 +227,12 @@ export function createRecordCodesGateway(options: {
         const record = { entityId: e, recordId: r };
         // A type whose codes were taken off again finds nothing.
         const type = typeOf(view, e);
-        if (type && (await mayOpen(view, company, record)))
-          found.push({
-            ...record,
-            trackingNumber:
-              t !== null && (await seesNumbers(view, type, company)) ? t : null,
-          });
+        if (!type || !(await mayOpen(view, company, record))) continue;
+        // The record may be shared, its batches and units never are. Who may
+        // not see those of this company is told nothing: not even the record,
+        // for that would say that the company has some.
+        if (t === null || (await seesNumbers(view, type, company)))
+          found.push({ ...record, trackingNumber: t });
       }
       return found;
     },

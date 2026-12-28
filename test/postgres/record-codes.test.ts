@@ -25,6 +25,7 @@ import { rentalApplication } from '../helpers/line-totals-fixture.js';
 const KETTLE = `${NS}:entity.custom_kettle`;
 const SHELF = `${NS}:entity.custom_shelf`;
 const BROOM = `${NS}:entity.custom_broom`;
+const ITEM = `${NS}:entity.item`;
 const type = (label: string, companyOwnership: string) => ({
   kind: 'addRecordType',
   label,
@@ -38,6 +39,7 @@ function release() {
     type('Broom', 'entityOwned'),
     { kind: 'declareRecordCodes', entity: KETTLE, codes: 'addAndMake' },
     { kind: 'declareRecordCodes', entity: SHELF, codes: 'add' },
+    { kind: 'declareRecordCodes', entity: ITEM, codes: 'addAndMake' },
   ]);
   authored.package = baseAuthored().package;
   return rentalApplication(
@@ -449,6 +451,53 @@ test('a code names one record, for whoever may open it', async (t) => {
       },
     );
 
+    await t.test(
+      'a batch of a shared item is told only to who sees stock in its company',
+      async () => {
+        const item = { entityId: ITEM, recordId: randomUUID() };
+        const made = await invoke('item_create', {
+          recordId: item.recordId,
+          relations: {},
+          values: {
+            [`${NS}:field.item_sku`]: 'OIL',
+            [`${NS}:field.item_name`]: 'Lamp oil',
+            [`${NS}:field.item_base_unit`]: 'EA',
+          },
+        });
+        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        await add({ ...item, trackingNumber: 'O-1' }, 'BATCH-ONE');
+        await add(
+          { ...item, trackingNumber: 'O-9' },
+          'BATCH-NINE',
+          'manager',
+          second,
+        );
+        const told = (code: string, actor: Actor, company: string) =>
+          w.as(actor, (view) => codes.find(view, company, code));
+        const buyer = await w.rolesFor('buyer');
+        const everywhere = { company: null, only: ['item_read'] };
+        await buyer(everywhere, { company: scope });
+        assert.deepEqual(await told('BATCH-ONE', 'buyer', scope), [
+          { ...item, trackingNumber: 'O-1' },
+        ]);
+        // The item is everybody's. That the other company has a batch of it is
+        // not told, whichever company the page is asked for.
+        assert.deepEqual(await told('BATCH-NINE', 'buyer', scope), []);
+        assert.deepEqual(await told('BATCH-NINE', 'buyer', second), []);
+        assert.deepEqual(await told('BATCH-NINE', 'manager', second), [
+          { ...item, trackingNumber: 'O-9' },
+        ]);
+        // Nor to who reads items here and not what came and went.
+        await buyer(everywhere, {
+          company: scope,
+          without: ['inventory_movement_read'],
+        });
+        assert.deepEqual(await told('BATCH-ONE', 'buyer', scope), []);
+        assert.deepEqual(await listed(item, 'buyer'), []);
+        assert.equal((await listed(item))!.length, 1);
+      },
+    );
+
     await t.test('a code gives nobody a right', async () => {
       const buyer = await w.rolesFor('buyer');
       await buyer({ company: scope, without: ['custom_kettle_update'] });
@@ -484,12 +533,11 @@ test('a code names one record, for whoever may open it', async (t) => {
         await asked('manager', `SELECT platform.${call}`, values);
       }
       const codesOf = (actor: Actor) =>
-        asked(actor, 'SELECT * FROM platform.record_codes_of($1,$2,$3,$4,NULL)', [
-          `${NS}:permission.custom_kettle_read`,
-          KETTLE,
-          scope,
-          blue.recordId,
-        ]);
+        asked(
+          actor,
+          'SELECT * FROM platform.record_codes_of($1,$2,$3,$4,NULL)',
+          [`${NS}:permission.custom_kettle_read`, KETTLE, scope, blue.recordId],
+        );
       assert.ok((await codesOf('buyer')).length);
       await buyer({
         company: scope,

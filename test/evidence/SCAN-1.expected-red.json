@@ -6,8 +6,8 @@
       "name": "scan-hidden-record",
       "claim": "A code never tells of a record the person may not open.",
       "file": "packages/postgres-provider/src/record-codes.ts",
-      "original": "if (typeOf(view, e) && (await mayOpen(view, company, record)))",
-      "replacement": "if (typeOf(view, e) && (r || (await mayOpen(view, company, record))))",
+      "original": "if (!type || !(await mayOpen(view, company, record))) continue;",
+      "replacement": "if (!type) continue;",
       "test": {
         "files": ["test/postgres/record-codes.test.ts"]
       },
@@ -40,8 +40,8 @@
       "name": "scan-other-company",
       "claim": "Nobody puts a code on a record of another company by naming their own.",
       "file": "packages/postgres-provider/src/record-codes.ts",
-      "original": "if (!type || !(await mayOpen(view, company, record)))\n      throw new RecordCodeRefusal('notFound');\n    if (!(await mayEdit",
-      "replacement": "if (!type) throw new RecordCodeRefusal('notFound');\n    if (!(await mayEdit",
+      "original": "      (record.trackingNumber && !company) ||\n      !(await mayOpen(view, company, record))\n    )",
+      "replacement": "      (record.trackingNumber && !company)\n    )",
       "test": {
         "files": ["test/postgres/record-codes.test.ts"]
       },
@@ -203,8 +203,8 @@
       "name": "scan-list-right",
       "claim": "The codes of a record are listed only for who may read it.",
       "file": "db/migrations/0394_record_codes.sql",
-      "original": "      AND c.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)\n    ORDER BY",
-      "replacement": "      AND c.company_id IS NOT DISTINCT FROM company AND permission IS NOT NULL\n    ORDER BY",
+      "original": "      AND north_star_internal.file_import_reader(permission,entity,c.company_id)\n    ORDER BY",
+      "replacement": "      AND permission IS NOT NULL\n    ORDER BY",
       "test": {
         "files": ["test/postgres/record-codes.test.ts"]
       },
@@ -247,6 +247,57 @@
           "file": "test/postgres/label-paper-clicks.test.ts",
           "name": "none without a code, none of another company, none kept, none for who may not",
           "expected": "200 !== 404"
+        }
+      ]
+    },
+    {
+      "name": "scan-part-told",
+      "claim": "A code of a batch or a unit is told only to who may see what came and went in its company.",
+      "file": "packages/postgres-provider/src/record-codes.ts",
+      "original": "if (t === null || (await seesNumbers(view, type, company)))",
+      "replacement": "if (t === null || type)",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a batch of a shared item is told only to who sees stock in its company",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "scan-part-listed",
+      "claim": "The page of a shared record lists the codes of its batches and units only for who may see those.",
+      "file": "packages/postgres-provider/src/record-codes.ts",
+      "original": ".filter((row) => numbers || row.tracking_number === null)",
+      "replacement": ".filter((row) => type || row.tracking_number === null)",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a batch of a shared item is told only to who sees stock in its company",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "scan-part-company",
+      "claim": "The database never names a batch of another company.",
+      "file": "db/migrations/0394_record_codes.sql",
+      "original": "      AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company)\n$$;",
+      "replacement": "      AND c.removed_at IS NULL AND (c.company_id IS NULL OR company IS NOT NULL)\n$$;",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "a batch of a shared item is told only to who sees stock in its company",
+          "expected": "deep-equal"
         }
       ]
     }

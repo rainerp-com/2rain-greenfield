@@ -3331,7 +3331,9 @@ export class PostgresCustomizationService {
                 target.kind === 'engineAction' ? [] : [target.operationId],
               ),
               ...lists.flatMap((o) =>
-                o.type.entries.map((entry) => entry.operationId),
+                o.type.entries.flatMap(({ ticked, operationId }) =>
+                  ticked.named ? [] : [operationId],
+                ),
               ),
             ]),
           ])
@@ -3346,10 +3348,12 @@ export class PostgresCustomizationService {
           target.kind === 'engineAction' || permitted.has(target.operationId),
       ),
       // TICK-ACT-1: a button there now can be changed or taken off by anybody
-      // who may change the application.
+      // who may change the application. An act of an engine that has a name of
+      // its own is no operation: as above, its right is asked at the press.
       tickedButtons: lists.flatMap((o) => {
-        const entries = o.type.entries.filter((entry) =>
-          permitted.has(entry.operationId),
+        const entries = o.type.entries.filter(
+          ({ ticked, operationId }) =>
+            ticked.named || permitted.has(operationId),
         );
         return entries.length || o.existing.length
           ? [{ ...o, type: { ...o.type, entries } }]
