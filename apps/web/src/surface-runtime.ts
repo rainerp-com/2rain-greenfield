@@ -10175,6 +10175,7 @@ async function submitSurfaceRuntimeIntentInContext(
             meanwhileWords(since, await movedNames(since)),
             backFromEdit(requestUrl, intent, submission, selection.surfaces),
             reference,
+            intent === 'update' ? typedWords(view, selection, submission) : [],
           ),
         }
       : null;
@@ -14526,7 +14527,11 @@ function typedWords(
   submission: SurfaceRuntimeSubmission,
 ): readonly (readonly [string, string])[] {
   const label = formFieldLabels(view, selected, surfaces, 'edit');
-  const fields = submission[ROW_FIELDS]?.split(' ') ?? formFieldIds(selected);
+  // Only fields of the form, as the save reads them, whatever a request names.
+  const row = submission[ROW_FIELDS]?.split(' ');
+  const fields = formFieldIds(selected).filter(
+    (fieldId) => !row || row.includes(fieldId),
+  );
   return fields.flatMap((fieldId) => {
     const typed = submission[`value:${fieldId}`]?.trim();
     if (!typed) return [];

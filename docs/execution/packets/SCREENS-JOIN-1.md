@@ -7,13 +7,15 @@ Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packe
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
 
 ## Where this stands
-Merged, all three reads answered, types green; wide unit, compiler, integration and architecture runs done once (see Gates). Next: the browser and database runs, the wide run once more on the last code, then `CODE FINAL`. `packet/BATCH-283` is to be merged once more when its record says BUILT.
+Accepted at `b4c58c484` (fourth read). `packet/BATCH-283` at `b3fdd18bc` is merged, the two filed points are cured. The wide runs go on over the joined tree; then `BUILT`.
 
 ## The join
 - 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
 - A company's button that starts an engine's act is drawn by `rowButtonsHtml`, beside lines and beside the rows of a part: what fits is in sight, the rest in the row's one "…". The rows of a part have one column "Actions" instead of one for each button. On its page such a button can be coloured, greyed out, named in a drop-down and moved; on rows it stands by its own place.
 - The company's look of a page holds on a page with parts too.
 - `change-kinds.json` gained `declareCompanyLook` alone. The golden pages moved by the style sheet's name, the light-or-dark choice and the mark on a zero count; nothing else. Of the company-rule pins only the four of the assistant's words moved.
+
+- The second merge (`b3fdd18bc`), by hand: `package.json` (batch 283's side, the lint line of this branch, the rest derived again), `test/fixtures/company-rule-pins.json` (this branch's three pins of words; "targets" taken again, for batch 283's `ledgerFile` names its record now and this branch has its own words), `surface-runtime.ts` ("Show prices" keeps the general cure of the style sheet; batch 283's paragraph around it is not needed: `pause-rent-clicks` 5 of 5). Nothing else clashed; no migration of this branch.
 
 ## One language of conditions
 - A rule of a page or list and a form field that waits for an answer hold a condition of `condition.ts`: judged by `conditionTruth`, checked by `conditionProblem`, asked for in the rows of a saved view (`customize-condition.ts`), and drafted by the assistant as the same node.
@@ -37,6 +39,9 @@ Merged, all three reads answered, types green; wide unit, compiler, integration 
 - **A4.** The form of a type with lines is the line editor, which cannot show a row typed in a list. A refused edit of such a type gets a plain page: the sentence, naming the field where there is one, what was typed, and "Back" to the posted list, or to the record's edit form where there was none (`refused-edit-agreed`: agreed work, a blank name, a stale revision; amounts and number of records unchanged).
 - **A5.** "Cancel" on the page of what an edit also changes, and "Try again" when the app went live meanwhile, lead to the edit of that record (`surface-data-binding`, `app-being-updated`).
 - **A6.** Three controls of `UI-CUSTOM-1-s1.expected-red.json` went, for the code they broke is gone: `presentation-edit-in-place`, `presentation-diff-condition`, `presentation-redraft-after-remove`. `bs1-lock-page-only` of BOOKED-STAGES-1 was given the new wording of the line it breaks. New: `sj1-waits-for-asked-by-itself`, `sj1-withheld-is-not-empty`.
+
+## The fourth read (ACCEPT at b4c58c484), its filed points
+1, cured: the page that says a record was changed meanwhile says what was typed too. 2, cured: only fields of the form are named there, whatever a request posts. Both in `refused-edit-agreed`. 3, open: a company's rule on an optional text that is empty says "Enter a value for ..." and not its own sentence. 4, open: after "Back" the row shows the stored values, and what was typed is typed once more.
 
 ## Small faults
 Reports name the company, not its code. Figures of charts and report tables have thousands separators. Gantt rows stand in the order of their own list, over pages too; a list without one: by name. A field kept back from a person gives no order.

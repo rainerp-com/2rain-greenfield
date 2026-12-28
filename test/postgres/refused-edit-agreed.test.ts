@@ -203,7 +203,15 @@ test(
         );
         const late = await row(free);
         await w.edit(SECTIONS, free, { amount: '80' });
-        told(await send(late, { [amount]: '72' }), free, 409);
+        // A request that names a field outside the form gets no word of it.
+        const outside = field(`${JOBS}_name`);
+        const stale = await send(late, {
+          [amount]: '72',
+          rowFields: `${field(`${SECTIONS}_amount`)} ${outside}`,
+          [`value:${outside}`]: 'Mallow',
+        });
+        told(stale, free, 409, /<dt>Amount<\/dt><dd>72<\/dd>/u);
+        assert.doesNotMatch(stale.html, /Mallow/u);
         const held = async (id: string) =>
           Number(
             (await w.world.read(SECTIONS, id)).values[
