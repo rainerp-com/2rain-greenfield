@@ -52,3 +52,7 @@ A4. (blocking) refusedForm on a type WITH LINES: renderSurfaceRuntimeWithData go
 A5. Filed 1 and 2 with it, by editedHere: "Cancel" on the page "this also changes records that follow" and "Try again" during a go-live lead to an edit's own record, never to an empty new form. A test each.
 A6. Filed 5: the three controls that went are named in the record. Filed 3, 4 and 6: one line each in the record.
 Then the wide runs and CODE FINAL; only the difference since 8abec6a52 is read, and it is short.
+THE FOURTH READ: ACCEPT at b4c58c484 (28 Dec, 08:00Z; origin/claude/review-SCREENS-JOIN-1-diff2), nothing blocking. YOU LAND NEXT, right after batch 283. Now, in this order:
+1. Merge b3fdd18bcb07e8bb36850d017d2f6da5ee44f976 (packet/BATCH-283, its code is closed; full run 52252353165 goes on it). Do not wait for main. Keep one of the two "Show prices" cures (the general one, proved with pause-rent-clicks); migrations of yours above 0393; the pin targets and CLASSIFIED derived again, a sentence for the pin.
+2. Filed 2 (typedWords keeps only the fields of formFieldIds, one test) and filed 1 (the page for a stale revision says what was typed, by the same words); 3 and 4: one line each in the record.
+3. The wide runs on the joined tree, the record finished (status BUILT, gates with numbers and commits, what the owner can click), a commit "BUILT SCREENS-JOIN-1: ...". The orchestrator opens the pull request; you open none. Only what follows b4c58c484 is read, with the hand resolutions of the merge listed by file in the record.
