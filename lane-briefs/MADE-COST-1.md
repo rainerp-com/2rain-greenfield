@@ -47,3 +47,5 @@ Go on with part 3 (with point 5) and part 5, which need no yes. Write the design
 
 THE SECOND READ OF THE DESIGN: ACCEPT at 3ccebbb163 (21:00Z). `git show origin/claude/review-MADE-COST-1-design-2`. Take T1 to T7 as that review says, into the design first, each with its test by name; no third read of the design. T2: two presses. If function 6 needs another granted name (T6), stop there and write it at the top of the record.
 The owner is being asked for the seven functions now. Until a note FOR THE LANE says the owner said yes: write no grant and no function of the list; parts 3 and 5 go on.
+
+FROM THE READ OF CASH-BASIS-1 (accepted at 7e301c0d0; it lands before you): your finish keeps the reason `stock.finished` and adds a line on "Being built". `when-paid-ways` goes red only on a NEW reason, so it would stay green while 247.00 of wages counts as 494.00 "when paid". Your waiting accounts must count as waiting in its `whole`, like the clearing account, and your cases A to E must join its drawn test. Do this when CASH-BASIS-1 is under you; until then it stands as open in your record.
