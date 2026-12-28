@@ -13,8 +13,7 @@ All seven pieces are in, each accepted; the join reviews accept up to `67c97ae1b
 - **(b) cured:** `ledgerFile` says what it shows. **(c) cured:** both list refusals have their reason declared.
 - **(d) cured, a fault of the page:** "Show prices" is a line of its own and covers no button, at 1,200 and at 390 pixels. `pause-rent-clicks` 5/5.
 - **(e) a ruled block took the place of each, nothing was lost:** put-back-part, take-quantity (`northstar.outstanding`), due-again-pages (`northstar.service`), batch-273-direct (the plan is a list), batch-271-opening (a tick box), step-buttons-clicks (a part of the page). The refusal "Take or discard it first" is still said.
-- **(f) cured, a fault of WRITTEN-AT-APPLY-1:** a stored design is written out again with its defaults (`stored-design.ts`), so a set-up that was right is not refused.
-- **(g) cured, a fault:** no kind was closed. The key the server gives a line table no longer makes an approved change look like another one (`linked-document-draft.ts`).
+- **(f) cured, a fault of WRITTEN-AT-APPLY-1:** a stored design is written out again with its defaults (`stored-design.ts`), so a set-up that was right is not refused. **(g) cured, a fault:** no kind was closed. The key the server gives a line table no longer makes an approved change look like another one (`linked-document-draft.ts`).
 - **(h) cured:** the rewording helper and the order 0390, 0391. **(i) cured:** the type stands beside a stage only when two stages share a name.
 - **(j) cured, a fault of the join, as ruled in notes 76 and 83 a:** each link was judged by itself and read the live design again (12 s for a page of 50), and the list's five seconds went by. The page is ONE question now (`0393_links_in_one_question`): the design (2.3 MB), the tables and the person's rights are read once and cut to the lists, fields and types its papers name. The functions that judge a link are repeated word for word from their own definitions, nobody else may call them, and no right is given.
 - **Measured, with the memory behaviour of GitHub's database image (Alpine), the reason it was three times slower there:** the question is asked once for a page (a card, the tabs and the list share it). 60 links: card 0.72 s, list 0.80 s; a judgement costs 10 ms after 0.1 s of shared reading, the two names 0.4 ms of it, so a count asks for them too. 200 links: card 2.2 s. "Too much" is said from about 450 links here, 350 on GitHub by the ratio of its times (worked out, not measured); main read them 50 at a time, however long it took.
@@ -65,3 +64,17 @@ Left (18, each with its successor in `general-blocks.baseline.json`): Journals t
 
 ## Shards and parts
 839 database shards, all within their budget. The unit suite runs as nine parts, the walkthroughs and the upgrade replays.
+
+**Product code after the join review of `67c97ae1b`, each read since by the orchestrator:** `3895dba5a` one sentence; `ab86b86c9` stored designs, line keys, "Show prices", `ledgerFile`; `0393_links_in_one_question` (`d9a1b6ec0`, made faster in `09d5fc805`).
+
+## Controls to run on GitHub
+New: `b283-tick-field-in-report`, `b283-tick-link-in-report`, `lf-button-asks-right`, and, each longer than ten minutes, `b283-page-judges-as-one-link`, `b283-page-reads-the-design-once`, `b283-page-cut-to-its-papers`. Aimed anew: `link-days-list-asks-the-right`, `read-link-count-asks-the-right`, the 19 of the closed parts (now in 0392). 79 new and 93 changed in the whole batch, in each lane's `test/evidence` file.
+Gone with their code: `every-kept-release-is-proved`, `b271-first-stage-not-picked`, five `bm1-`, `paste-count-near-the-limit`, `mi1-bill-heading-guess`, two `ss1-`.
+
+## Left open, by name
+All own companies together in one report (INTERCO-REPORT: a source would have to say `companies: 'several'`). More than about 350 ended links in one company. "Ready to check" in the real sign-in only with the installed design. Shard 610 (one file) took 1,360 of 1,800 s.
+
+## Test it yourself
+1. Customize, "Save a list view": "New list: Links to send again", draft, Approve, Activate now. Open it: each link says whether it can be sent again; "Send a new link" opens the page to send it.
+2. On a list of your own: "Records from a file", bring in ten rows, then "Add a button", "one action (over the ticked rows)". Tick three rows and press it: you read what will happen before anything does.
+3. Customize, "Arrange a form or record page": add "Facts of this record" and give it your own name.
