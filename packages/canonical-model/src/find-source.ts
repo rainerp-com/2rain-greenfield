@@ -88,6 +88,8 @@ export function typesToFind(revision: unknown): readonly (FindType & {
       surface.surfaceRole === 'list' &&
       !(surface.list as { readonly source?: unknown } | undefined)?.source &&
       query?.queryType === 'list' &&
+      // Asked whole, as for every source: a list the design itself cuts is not.
+      query.tier === 'q0' &&
       !query.readModel &&
       pages.has(type)
     )

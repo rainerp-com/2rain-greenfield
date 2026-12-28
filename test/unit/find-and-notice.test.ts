@@ -96,6 +96,15 @@ test('the search takes every type with a list and a page, ours or not', () => {
     assert.ok(types.includes(at(`entity.${type}`)));
   assert.ok(types.includes(at('entity.party')), 'and a shared one');
   assert.ok(typesToFind(linked)[0]!.scoped, 'its page says which company');
+  // A list the design itself cuts cannot be asked whole, so it is no part: it
+  // would be missing for everybody, and everybody would be told so.
+  const cut = new Set(
+    (linked.queries as Json[])
+      .filter(({ tier }) => tier !== 'q0')
+      .map(({ queryId }) => queryId),
+  );
+  assert.ok(cut.size > 0);
+  assert.ok(!typesToFind(linked).some(({ queryId }) => cut.has(queryId)));
   const retired = structuredClone(linked);
   for (const surface of retired.surfaces as Json[])
     if (surface.surfaceId === listOf(BILL)) surface.lifecycle = 'retired';

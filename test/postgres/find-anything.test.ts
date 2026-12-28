@@ -183,6 +183,7 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       );
       assert.equal(rows[2]![2], 'Name: Repaint the Kestrel');
       assert.equal(rows[3]![2], 'Job: Repaint the Kestrel');
+      assert.doesNotMatch(body, /data-list-partly/u, 'she may open every type');
     });
     await t.test('shared by all companies: a customer, a person', async () => {
       const { rows } = await find(w.ben.name);
