@@ -132,7 +132,8 @@ test('a saved change that holds the first writing is still read, and goes live a
     layout,
     wait(NOTES, KIND, answer('Repair'), answer('Audit')),
   );
-  const { when: _when, ...edit } = made.edits[0] as { when?: unknown };
+  const { when, ...edit } = made.edits[0] as { when?: unknown };
+  assert.ok(when);
   const values = [answer('Repair'), answer('Audit')];
   const body = {
     ...layout.body,

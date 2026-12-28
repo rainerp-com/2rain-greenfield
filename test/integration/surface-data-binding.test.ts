@@ -1187,7 +1187,7 @@ test('SCREENS-UPGRADE-1: a greyed-out field is sent as it is, and the page saves
     const page = targets.find(
       (one) => one.page && one.label === 'Item detail',
     )!;
-    const { kind: _kind, ...presentation } = presentationMember(targets, {
+    const { kind, ...presentation } = presentationMember(targets, {
       kind: 'addPresentationRevision',
       surface: page.surfaceId,
       rules: [
@@ -1209,6 +1209,7 @@ test('SCREENS-UPGRADE-1: a greyed-out field is sent as it is, and the page saves
         },
       ],
     });
+    assert.equal(kind, 'addPresentationRevision');
     Object.assign(
       (source.surfaces as Record<string, unknown>[]).find(
         (one) => one.surfaceId === page.surfaceId,

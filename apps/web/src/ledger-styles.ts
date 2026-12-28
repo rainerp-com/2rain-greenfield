@@ -240,6 +240,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .surface-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--gap)}
 /* What says nothing of its own place is as wide as the page, never one twelfth. */
 :where(.surface-grid>.surface-slot>*){grid-column:1/-1}
+/* What stands between the slots, such as a lone link after the buttons, has a
+   row of its own: in one narrow column its words lay over what is beside it. */
+:where(.surface-grid>:not(.surface-slot)){grid-column:1/-1}
+:where(.surface-grid>a){justify-self:start}
 .surface-slot{display:contents}
 .panel,.diagnostic{grid-column:1/-1;min-width:0;border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--sheet)}
 .panel{box-shadow:var(--shadow-card)}

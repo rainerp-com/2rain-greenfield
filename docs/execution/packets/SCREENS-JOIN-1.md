@@ -1,0 +1,47 @@
+# SCREENS-JOIN-1 — the screens upgrade on the code of batch 283
+
+Status: BUILDING (code written; the wide runs go on)
+CI tier: pull request
+Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 merged once (`f892124e8`). No new feature, no migration, no new right.
+
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
+
+## Where this stands
+Merged, code written, types and lint green. Next: the wide unit, architecture, integration, browser and database runs, then `CODE FINAL`. `packet/BATCH-283` is to be merged once more when its record says BUILT.
+
+## The join
+- 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
+- A company's button that starts an engine's act is drawn by `rowButtonsHtml`, beside lines and beside the rows of a part: what fits is in sight, the rest in the row's one "…". The rows of a part have one column "Actions" instead of one for each button. On its page such a button can be coloured, greyed out, named in a drop-down and moved; on rows it stands by its own place.
+- The company's look of a page holds on a page with parts too.
+- `change-kinds.json` gained `declareCompanyLook` alone. The golden pages moved by the style sheet's name, the light-or-dark choice and the mark on a zero count; nothing else. Of the company-rule pins only the four of the assistant's words moved.
+
+## One language of conditions
+- A rule of a page or list and a form field that waits for an answer hold a condition of `condition.ts`: judged by `conditionTruth`, checked by `conditionProblem`, asked for in the rows of a saved view (`customize-condition.ts`), and drafted by the assistant as the same node.
+- The first writing of a waiting field (`on`, `values`) is still read and goes live with its own digest. The stored form of a colour rule was a part of the language already: no byte changes.
+- One form for the page and one for each line table, so a rule of a line cannot be given a value of the record.
+- Decision — a look cannot go by today: a page is drawn without the company's day. It is refused in words. A follow-up, not an accident.
+- Decision — a waiting field follows one or several answers of one other field, the only thing a form can follow while somebody fills it in; every other condition is refused in words.
+
+## The code review (REVISE at ec1bd8592), answered
+- **A, blocking.** `refusedForm` draws every refused form (blank required field, date and time, a rule): the record in the address, the update operation, the revision that was posted. A change made meanwhile is said on the page and refused at the next save. A typed row keeps its way back, also for Cancel. `refused-edit-keeps-record`: through the form's own `action`, spaces and a rule, from the form and from a row, a second person in between; three records before, three after.
+- **B.** An address goes only when all of it was emptied; with parts left its one line is made of them.
+- **C.** 2: an emptied required number, day or choice is named. 3: the typed row is posted for real, stale too. 4: if a day of the record is greyed out a bar proposes nothing and says so. 9: "which is archived".
+
+## Small faults
+Reports name the company, not its code. Figures of charts and report tables have thousands separators. Gantt rows stand in the order of their own list, over pages too; without one by name. A field kept back from a person gives no order.
+
+## Rights
+`screens-keep-back`: one person reads moorings and not berths. A chart says "Restricted", a grouped table says that berths are not shown, a Gantt says it is not available, a board card names none; no page holds a name or an ID of a berth.
+
+## Point 74(d) of batch 283
+"Show prices" stood in one of twelve narrow columns, so its words lay over the buttons beside it. What stands between the slots of a page has a row of its own now, on every record page.
+
+## Filed (one line each)
+- Review 5, 6, 7, 8, 10, 11, 12: as the review words them. Of 11, the Gantt's row order adds one window over the type of the rows.
+- A list grouped by a name that was later kept back from the person is refused until the grouping is taken off; the browser may remember it.
+- The approver's text words a colour rule by `describeCondition` still, not by `conditionWords`.
+- `new-document-names` compares with `origin/main`: it is clean against d11d42a25 and names batch 283's own words until 283 is on main.
+
+## Test it yourself
+1. A list, "Edit rows": type only spaces in a required text and save: the same record comes back, naming the field. Correct it and save: you are back in the list, and nothing is there twice.
+2. Customize, "Looks and rules": say when in the rows you know from a saved view.

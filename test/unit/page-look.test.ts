@@ -180,6 +180,36 @@ test('a row shows two buttons and folds the others, unless the company says whic
   );
 });
 
+test('a company’s button that starts an engine’s act shares the row with the page’s own, its look and its “…”', () => {
+  const act = (label: string) => ({
+    actionId: button(label),
+    label,
+    html: `<form method="post">${plain(label)}</form>`,
+  });
+  const page = shown({
+    buttons: [{ button: button('Invoice'), purpose: 'danger' }],
+  });
+  const drawn = rowButtonsHtml(
+    page,
+    values({}),
+    [
+      {
+        buttonId: pay,
+        label: 'Record payment',
+        refusedBy: () => false,
+      },
+    ],
+    '/r',
+    null,
+    'SO-1',
+    [act('Ship'), act('Invoice')],
+  );
+  const [before, after] = drawn.split('<details');
+  assert.match(before!, /Record payment[^]*Ship/u);
+  assert.match(after!, /More for SO-1[^]*data-purpose="danger">Invoice/u);
+  assert.equal(drawn.match(/<details/gu)?.length, 1);
+});
+
 test('a greyed-out button says why, a hidden one is not drawn, and a coloured one says its word', () => {
   const field = order.operands.find((one) => one.type.kind === 'text')!;
   const rule = (extra: Json) => ({

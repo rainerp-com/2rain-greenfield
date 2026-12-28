@@ -47,7 +47,7 @@ Decision — places are the page's own parts, never pixels; one page has one mai
 button; a line is coloured, never hidden, so its amounts add up in sight.
 Decision — ADR-0036 gains behaviours 8 (dragging) and 9 (how a page is shown);
 ADR-0086 is amended: a drop prefills, never saves.
-Decision — new readers 258 to 263, so an older runtime refuses these designs.
+Decision — new readers 277 to 282 (renumbered by SCREENS-JOIN-1), so an older runtime refuses these designs.
 Decision — staff may not open `declareCompanyLook` until it is ruled on.
 Decision — any button that opens a task may stand on a row, a form or behind a
 field; a link to another record stays on the page that names it.
