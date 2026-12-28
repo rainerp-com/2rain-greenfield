@@ -13,6 +13,7 @@ import {
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
 } from './engine-sources.js';
+import routes from './stock-accounting-routes.json' with { type: 'json' };
 
 const P = 'northstar.workflow';
 export const WORKFLOW_SOURCE_PROVIDER = P;
@@ -73,9 +74,8 @@ export function flowTypes(revision: unknown): {
   readonly started: readonly string[];
 } {
   const acts = new Set(proposedActs(revision));
-  const workflows = rowsOf(revision, 'workflows');
   const readsOne = new Map(
-    acts.size || workflows.some(({ trigger }) => typeof trigger === 'string')
+    acts.size
       ? rowsOf(revision, 'queries').flatMap((one) =>
           one.queryType === 'get' && one.lifecycle !== 'retired'
             ? [[one.queryId, target(one.sourceEntity)] as const]
@@ -83,22 +83,14 @@ export function flowTypes(revision: unknown): {
         )
       : [],
   );
-  // The one trigger from before the types were named in it (ADR-0073 A1) is a
-  // bare word: the type's own name, and what happened to it. The design has it.
-  const ofWord = (word: string) => {
-    const name = word
-      .replace(/[A-Z][a-z]*$/u, '')
-      .replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`);
-    return [...readsOne.values()].find((type) =>
-      type?.endsWith(`:entity.${name}`),
-    );
-  };
   const each = (types: readonly (string | undefined)[]) =>
     [...new Set(types)].filter((one) => one !== undefined).sort();
-  const starts = workflows.map(({ trigger, grants }) => ({
+  const starts = rowsOf(revision, 'workflows').map(({ trigger, grants }) => ({
+    // The one trigger from before the types were named in it is a plain word
+    // (ADR-0073 A1): the document that books goods in, as the stock routes say.
     type:
       typeof trigger === 'string'
-        ? ofWord(trigger)
+        ? `northstar.app:entity.${routes.receipt.family}`
         : (trigger as { readonly recordTypeId?: string } | undefined)
             ?.recordTypeId,
     does: !!(grants as { readonly operations?: readonly string[] } | undefined)

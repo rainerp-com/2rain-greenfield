@@ -33,6 +33,7 @@ import {
 import { withHistoryWorld } from '../helpers/change-history-world.js';
 import { startedDrawing } from '../helpers/drawing-start.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
+import { scriptElements } from '../helpers/visible-text.js';
 
 type Row = Record<string, unknown>;
 type Asked = Record<string, string>;
@@ -155,9 +156,10 @@ test(
           headers: { cookie: 'northstar-demo-actor=manager', ...headers },
         });
         // The page's own script names the marks it looks for; it is no tool.
-        const html = (await answer.text()).replaceAll(
-          /<script\b[^]*?<\/script>/gu,
-          '<script></script>',
+        const page = await answer.text();
+        const html = scriptElements(page).reduce(
+          (rest, { body }) => (body ? rest.replace(body, () => '') : rest),
+          page,
         );
         return { status: answer.status, html };
       };

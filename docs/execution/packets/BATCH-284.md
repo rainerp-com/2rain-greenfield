@@ -1,13 +1,13 @@
 # BATCH-284 — a company's own code: queries, view-only screens, workflows
 
-Status: STOP (the join with the screens: the gates are still running)
+Status: BUILT (gates green in lane; full CI is pull request 388's)
 CI tier: pull request
 Branch `packet/BATCH-284` from `packet/BATCH-283` d11d42a25. Integrator lane: no new feature. Critical: rights, sandbox walls, workflows. Into the queue only after the OWNER's yes; the owner is told of all the grants below.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The logic block (a query, a drawing), the saved view, the workflow, the part and the button, each over the shared catalogues; yes. `company-code-together-clicks` does it by clicking, on a type no code names.
 
 ## Where this stands
-The code is accepted at `883dce1d7` (join review and three reads after it: B1 to B5, F1 to F13). Batch 283 is on main (`9e079f1bc`) and merged from there; only `package.json` was derived again. `packet/SCREENS-JOIN-1` (`aaf860a21`) is in it since `ad90eb3a4`; it lands after the screens (pull request 387).
+The code is accepted at `883dce1d7` (join review and three reads after it: B1 to B5, F1 to F13). Batch 283 is on main (`9e079f1bc`) and merged from there; only `package.json` was derived again. The screens (`aaf860a21`, then `baee83277` and main `c846b14d4`) are in it; the join was read at `f0e16f8bf`: ACCEPT (claude/review-BATCH-284-screens-join).
 
 ## Pieces, and what each means for the owner
 | Piece | Joined at | Migration, reader | In plain words |
@@ -48,8 +48,10 @@ Gone (1): Approvals. Left (17), each with its successor in `general-blocks.basel
 - **One fault of the meeting, cured:** a drawn view offered "Edit rows" and "Display", which did nothing there. The table beside it has both, and stays the table. `drawing-beside-screens` (a made-up mooring; red without the cure): the drawing holds data and links alone, and no board, timeline, waiting form or record page draws.
 - **Derived:** shards 840 to 842 were given out twice, so three files of this batch have 844 to 846, the new test 847; every shard stands in one job, and the 2,263 test files are those of both sides, none lost. Golden pages: the screens' own but for the name of the style sheet. `general-blocks.baseline`: the page Approvals stays gone, the addresses of both sides stand under `general`.
 - **`company-rule-pins`:** only the four of words moved, each part equal to one side's: `looksUp` lists and sources, block and workflow from here; look, layout, timeline, report and presentation from the screens. Customer B's release and definition keep their pins.
-- **An older red, cured:** `surface-runtime-contract` counted 75 messages; the five of the Approvals page went with it (CODE-FLOW-1), so 70.
-- **Open:** a drawing's frame and its page for a wall follow the device's light or dark, not the person's choice or the company's colour.
+- **Two reds of this batch, cured:** `surface-runtime-contract` counted 75 messages; the five of the Approvals page went with it (CODE-FLOW-1), so 70. `lint` holds the screens' check of names now, and `workflow-sources` named a document; it reads the stock routes instead (`a7b3c173e`, after the read; a test in `company-code-joined` holds that the answer is the same).
+- **Gates of the join:** types in both halves, eslint, format, names, `regen-shared --check`, `check-expected-red` (8,589): green. 221 unit, compiler and integration files: green, the 21 that the screens' last cures touch once more. PostgreSQL, 27 files where the two sides meet: green (`workflow-told-doors` and `workflow-consumer` on another writing of the cure above, with the same answer); `workflow-query-told` (924 s) and `company-code-together-clicks` (1,038 s, both of 1,200) ran out of time once with five heavy files beside them and passed on a quiet machine. **Not run:** the browser files, the rest of the architecture files (stopped on the word of the orchestrator): for GitHub.
+- **CodeQL**, no required check: its one alert on the new test is cured; `guard-move` and `report-revision` are not of this batch; three stand in tests of the lanes (`drawing.spec`, `workflow-flow`, `workflow-host`).
+- **Open:** a drawing's frame and its page for a wall follow the device's light or dark, not the person's choice or the company's colour. A table that was grouped hands its order on to the drawing, which does not say so.
 
 ## Controls for GitHub
 Ran red here and went back: BATCH-284's nine (`company-code-hidden-read-through`, `-own-read-through`, `-grown-read-rests`, `-query-tells-names`, `-told-as-read`, `-record-asked-today`, `-gone-read-untold`, `-currency-kept`, `-judged-not-whole`), every unit and integration control of the three lanes, `code-flow-own-records-only`, `first-page-late-not-all`.

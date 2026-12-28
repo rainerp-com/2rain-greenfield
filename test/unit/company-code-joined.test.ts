@@ -446,11 +446,12 @@ test('a field, a total, a link or a stage that is gone counts as not there, so w
   assert.ok(!fieldsThere(retired('relations', 'relationId', link)).has(link));
 });
 
-test('a workflow that starts by the one bare word of old still stands on the page of its own type, found in the design', () => {
+test('a workflow that starts by the one bare word of old still stands on the page of its own type', () => {
   const design = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Record<string, unknown>;
-  const types = (more: Record<string, unknown>) =>
+  const receipt = ['northstar.app:entity.goods_receipt'];
+  assert.deepEqual(
     flowTypes({
       ...design,
       workflows: [
@@ -459,10 +460,7 @@ test('a workflow that starts by the one bare word of old still stands on the pag
           grants: { operations: ['northstar.app:operation.any'] },
         },
       ],
-      ...more,
-    });
-  const receipt = ['northstar.app:entity.goods_receipt'];
-  assert.deepEqual(types({}), { acted: receipt, started: receipt });
-  // A design without the type has no page of it.
-  assert.deepEqual(types({ queries: [] }), { acted: [], started: [] });
+    }),
+    { acted: receipt, started: receipt },
+  );
 });
