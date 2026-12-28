@@ -111,6 +111,7 @@ import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
+import { ownEquipmentEngines } from './own-equipment-step.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
 import { mergeDuplicateEngine } from './record-merge-action.js';
@@ -1052,7 +1053,7 @@ export function composeServingGateways(
     charges: chargesSoFar(runtimePool, queryGateway),
   });
   // INTERCO-STOCK-1: goods go from one of your own companies to another.
-  const companyMoves = createCompanyMoveGateway({
+  const stockActs: Parameters<typeof createCompanyMoveGateway>[0] = {
     pool: runtimePool,
     operationGateway,
     mediation: operationMediation,
@@ -1066,7 +1067,8 @@ export function composeServingGateways(
     },
     actorIssuer,
     approvalPool: options.approvalPool,
-  });
+  };
+  const companyMoves = createCompanyMoveGateway(stockActs);
   // LINK-SET-LATER S3: a link of a saved record goes to another one.
   const linkChanges = createLinkChangeGateway({
     pool: runtimePool,
@@ -1159,6 +1161,7 @@ export function composeServingGateways(
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
+    ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
     prepareDueEngine(
       runtimePool,

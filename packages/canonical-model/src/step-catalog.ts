@@ -97,7 +97,9 @@ export type StepEngineKind =
   | 'writeOff'
   | 'chooseCosts'
   | 'costsWait'
-  | 'costsBack';
+  | 'costsBack'
+  | 'becomeEquipment'
+  | 'backToStock';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -904,6 +906,30 @@ const gatheredCost =
           ]
         : [];
     });
+/** Every record type that stands for a unit in stock: what hands it over moves
+ * that piece. With the actions that post a stock document. */
+const unitsInStock = (index: DesignIndex): readonly StepOffer[] => {
+  const moves = makesMoves(index);
+  if (!moves) return [];
+  const units = index.bound('documentPosting').flatMap((one) => {
+    const { effect, header } = one.documentPosting as Row;
+    return effect === 'transfer'
+      ? [[String((header as Row).entity), String(one.operationId)] as const]
+      : [];
+  });
+  return [...new Map(units)].map(([entityId, operationId]) => ({
+    entityId,
+    operationIds: [operationId, ...moves.operationIds],
+  }));
+};
+const EQUIPMENT_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You need the rights to move stock, to see what stock costs, and to set up or dispose of fixed assets. Nothing was changed.',
+  changed:
+    'Something changed since you looked. Look again, then confirm. Nothing was changed.',
+  refused: 'This cannot be done as it stands. Nothing was changed.',
+} as const;
 const COST_DAY: StepAsk = {
   id: 'day',
   label: 'Up to and on which day',
@@ -2799,6 +2825,77 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     }),
     onlyByYes: 'posts',
   },
+  // MADE-COST-1: a piece you made or bought to sell stays with you.
+  becomeEquipment: engine('becomeEquipment', ['record', 'figures'], {
+    notAStep: 'a person reads the amount and says how long it will be used',
+    onlyByYes: 'posts',
+    also: ['movesStock'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Becomes own equipment',
+      does: 'It takes one piece out of stock at what the books hold for it and registers it as equipment of the company, in one journal entry: no profit and no cost of sales. From then on it goes out and comes back without moving stock.',
+      asks: [
+        {
+          id: 'ready',
+          label: 'Ready for use on',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'months',
+          label: 'How many months it will be used',
+          type: 'quantity',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'residual',
+          label: 'What it is worth at the end (empty: nothing)',
+          type: 'amount',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'account',
+          label: 'Account of this equipment',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: unitsInStock },
+      reads: [
+        'what the books hold for one piece of its item',
+        'the fixed asset accounts of the company',
+      ],
+      refusals: EQUIPMENT_REFUSALS,
+      again: 'A second press finds that it is own equipment already.',
+      undo: { entry: 'backToStock' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  backToStock: engine('backToStock', ['record', 'figures'], {
+    notAStep: 'a person reads at which amount it comes back',
+    onlyByYes: 'posts',
+    also: ['movesStock'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Back into stock',
+      does: 'It puts own equipment that came out of stock back into stock, at what it cost less its wear, and closes it in the asset register, in one journal entry: no profit and no loss.',
+      asks: [],
+      offered: { byDesign: unitsInStock },
+      reads: ['what it cost and what is worn of it'],
+      refusals: EQUIPMENT_REFUSALS,
+      again: 'A second press finds that it is no own equipment any more.',
+      undo: { entry: 'becomeEquipment' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
 };
 
 function engine(

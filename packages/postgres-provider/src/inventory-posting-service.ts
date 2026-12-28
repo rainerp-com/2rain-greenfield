@@ -1203,6 +1203,16 @@ export interface CompanyMoveHalf {
   readonly takesBack: ReadonlyMap<string, string>;
   /** A review: every check of the posting and nothing after them. */
   readonly checkOnly: boolean;
+  /**
+   * MADE-COST-1: no half, but one whole document of one company: a piece that
+   * becomes own equipment, or comes back into stock. `stands`: what its row of
+   * this very transaction makes of the record.
+   */
+  readonly ownEquipment?: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly stands: boolean;
+  };
 }
 /** The end of a half that was only to be checked. It never leaves this file. */
 class CompanyMoveChecked extends Error {}
@@ -3144,17 +3154,27 @@ export class PostgresInventoryPostingService {
           [parsed.legalEntityId, reviewedGrant(posting), action],
         );
       } else if (moving) {
-        await client.query(
-          `SELECT set_config('north_star.creation_action', $5, true)
-             FROM north_star_internal.stock_check_company_move($1,$2,$3,$4)`,
-          [
-            parsed.legalEntityId,
-            moving.moveId,
-            parsed.transactionId,
-            legacyApproval?.grantId ?? null,
-            action,
-          ],
-        );
+        if (moving.ownEquipment) {
+          const { entityId, recordId, stands } = moving.ownEquipment;
+          const { rowCount } = await client.query(
+            `SELECT set_config('north_star.creation_action', $1, true)
+              WHERE north_star_internal.own_equipment_stands($2,$3)=$4`,
+            [action, entityId, recordId, stands],
+          );
+          if (rowCount !== 1 || !legacyApproval)
+            throw new Error('ownEquipment.changed');
+        } else
+          await client.query(
+            `SELECT set_config('north_star.creation_action', $5, true)
+               FROM north_star_internal.stock_check_company_move($1,$2,$3,$4)`,
+            [
+              parsed.legalEntityId,
+              moving.moveId,
+              parsed.transactionId,
+              legacyApproval?.grantId ?? null,
+              action,
+            ],
+          );
         if (moving.checkOnly) {
           // What is booked is judged by the movements themselves.
           for (const movement of ordered)
@@ -3254,7 +3274,10 @@ export class PostgresInventoryPostingService {
           }),
           ...('countedAt' in parsed && { countedAt: parsed.countedAt }),
           ...(legacyApproval.openingAt && { opening: true }),
-          ...(moving && { companyMove: moving.moveId }),
+          ...(moving &&
+            (moving.ownEquipment
+              ? { ownEquipment: moving.moveId }
+              : { companyMove: moving.moveId })),
           ...(legacyApproval.confirmationId && {
             confirmation: legacyApproval.confirmationId,
           }),
@@ -3697,11 +3720,13 @@ export class PostgresInventoryPostingService {
             [SUPPLIER_RETURN_CAPABILITY_ID],
           );
         await client.query(
-          moving
-            ? 'SELECT platform.stock_finish_company_move($1,$2,$3)'
-            : legacyApproval.difference
-              ? 'SELECT platform.stock_finish_difference($1,$2,$3)'
-              : 'SELECT platform.stock_finish_legacy($1,$2,$3)',
+          moving?.ownEquipment
+            ? "SELECT platform.own_equipment_apply('finish',NULL,NULL,NULL,NULL,NULL,NULL,$3,NULL,NULL,NULL,$1,$2)"
+            : moving
+              ? 'SELECT platform.stock_finish_company_move($1,$2,$3)'
+              : legacyApproval.difference
+                ? 'SELECT platform.stock_finish_difference($1,$2,$3)'
+                : 'SELECT platform.stock_finish_legacy($1,$2,$3)',
           [legacyApproval.grantId, ids.invocationId, parsed.transactionId],
         );
         if (sendsBack)
@@ -14012,7 +14037,11 @@ export function translateInventoryPostingError(error: unknown): unknown {
   }
   const named = String(postgresErrorProperty(error, 'message'));
   // INTERCO-STOCK-1: its caller knows both companies and says it in words.
-  if (code === 'P0001' && named.startsWith('companyMove.')) return error;
+  if (
+    code === 'P0001' &&
+    /^(?:companyMove|ownEquipment|fixedAsset)\./u.test(named)
+  )
+    return error;
   const booksRefusal =
     code === 'P0001'
       ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
