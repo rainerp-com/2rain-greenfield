@@ -67,6 +67,11 @@
           "file": "test/unit/company-query-who.test.ts",
           "name": "an AI employee, scheduled work and an automation are not",
           "expected": "somebody who is no person was answered"
+        },
+        {
+          "file": "test/unit/company-query-who.test.ts",
+          "name": "a run of a workflow is answered, and nobody else passes as one",
+          "expected": "somebody who is no person was answered"
         }
       ]
     },

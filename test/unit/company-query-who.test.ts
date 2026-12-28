@@ -90,6 +90,10 @@ test('a run of a workflow is answered, and nobody else passes as one', async () 
       approvingHumanId: null,
     },
   });
-  assert.equal(await whoMayAsk(agent, yes, true, true), 'notAPerson');
+  assert.equal(
+    await whoMayAsk(agent, yes, true, true),
+    'notAPerson',
+    'somebody who is no person was answered',
+  );
   assert.equal(await whoMayAsk(await context(), yes, false, true), 'notHere');
 });
