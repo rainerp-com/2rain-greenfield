@@ -7,9 +7,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import {
+  applyCustomizationPatches,
+  parseCustomizationPatch,
   replayOnStoredParents,
   type ReplayOrigin,
 } from '../../packages/customization/src/index.js';
+import { authoredOfStored } from '../../packages/customization/src/stored-design.js';
+import { applyChain } from '../helpers/line-stock-fixture.js';
+import {
+  sellingUnitHost,
+  sellingUnitMember,
+} from '../helpers/stock-dimensions-fixture.js';
 
 const origins: ReplayOrigin[] = ['first', 'second', 'third'].map((patchId) => ({
   patchId,
@@ -65,4 +77,29 @@ test('one that does not fit the design it was drafted on either is reported, onc
   );
   assert.deepEqual(result, stoppedAt(2));
   assert.equal(times, 2);
+});
+
+test('the next change reads of a live design what it read of the applied one: also what goes without saying', () => {
+  const first = applyChain([sellingUnitHost()]);
+  assert.ok(first.status === 'applied');
+  const stored = normalizeApplicationPackage(
+    structuredClone(first.authored) as never,
+  );
+  const bytes = canonicalize(stored as never);
+  const live = authoredOfStored(new TextEncoder().encode(bytes));
+  assert.equal(
+    canonicalize(
+      normalizeApplicationPackage(structuredClone(live) as never) as never,
+    ),
+    bytes,
+    'the live design is not the stored one any more',
+  );
+  // It looks for fields of the lines that are said to be optional.
+  const next = parseCustomizationPatch(sellingUnitMember());
+  assert.ok(next.status === 'parsed', JSON.stringify(next));
+  const [onApplied, onLive] = [first.authored, live].map((design) =>
+    applyCustomizationPatches(design, [next.patch]),
+  );
+  assert.equal(onApplied!.status, 'applied', JSON.stringify(onApplied));
+  assert.equal(onLive!.status, 'applied', JSON.stringify(onLive));
 });

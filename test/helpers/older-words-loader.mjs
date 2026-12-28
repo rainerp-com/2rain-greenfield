@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 
 const older = [
   [
-    '/customization/src/apply/record-type.ts',
+    '/customization/src/apply/own-records-group.ts',
     "label: 'Custom',",
     "label: 'Own records',",
   ],
