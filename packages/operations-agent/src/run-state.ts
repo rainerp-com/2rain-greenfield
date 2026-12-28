@@ -1,0 +1,763 @@
+/**
+ * AI-BASE-1: what a run of the AI is, and what comes next in it.
+ *
+ * A run is a list of events. Its state is folded from them, so whoever picks
+ * it up after a restart knows exactly what the one before knew. This file
+ * decides which event may follow (`applyRunEvent`) and what a worker does now
+ * (`nextRunAct`). It is fixed code: no model, no database, no clock of its own.
+ *
+ * It names no tool, trade, record type or AI service. The store keeps the
+ * events; the worker calls the model and the gateways. What it guarantees:
+ *
+ * - A step is written down, with its key, BEFORE it is done. The key comes from
+ *   the run and the step number alone, so a second try can never become a
+ *   second deed.
+ * - After a restart every write that was under way is looked up first. Not
+ *   known is told to a person, never assumed.
+ * - One worker holds a run. One that was thought dead and comes back is
+ *   refused (`fence`).
+ * - A yes counts for exactly the plan that was shown, and each deed of that
+ *   plan is begun under it once: no second time after a restart either.
+ * - Helpers look and prepare; only the lead writes. Their money is taken out
+ *   of the lead's.
+ * - A run is not done while a line of its work list is open, a helper works,
+ *   an answer is awaited or something a person said is unread.
+ */
+import { createHash } from 'node:crypto';
+
+export const RUN_LIMITS = Object.freeze({
+  /** Helpers at work at once; the store may set fewer. */
+  helpers: 5,
+  lines: 10_000,
+  waits: 100,
+  /** A worker that has said nothing for this long is taken for dead. */
+  silentMilliseconds: 60_000,
+});
+
+export type RunStatus = 'open' | 'paused' | 'stopping' | RunEnd;
+export type RunEnd = 'done' | 'stopped' | 'failed';
+
+/** The yes a write rests on, and which deed of that plan it is, from 1. */
+export interface RunYes {
+  readonly waitId: string;
+  readonly plan: string;
+  readonly deed: number;
+}
+
+export interface RunStep {
+  readonly no: number;
+  readonly tool: string;
+  /** Digest of the exact input: a second try must be the same deed. */
+  readonly input: string;
+  readonly writes: boolean;
+  readonly yes: RunYes | null;
+  readonly key: string;
+  /**
+   * `underWay` until it is known how it ended. `notDone`: looked up, and it
+   * did not happen; it may be tried again under the same key. `unknown`: it
+   * cannot be found out; a person has to look.
+   */
+  readonly state:
+    'underWay' | 'done' | 'refused' | 'notDone' | 'unknown' | 'settled';
+}
+
+/** What the run waits for. The caller gives the ids; they mean nothing here. */
+export type RunWaitFor =
+  /** A person's yes to one plan, bound to its digest and its number of deeds. */
+  | { readonly kind: 'yes'; readonly plan: string; readonly deeds: number }
+  /** An answer or a deed of a person. */
+  | { readonly kind: 'person'; readonly taskId: string }
+  | { readonly kind: 'time' }
+  | { readonly kind: 'happening'; readonly topic: string }
+  | { readonly kind: 'helper'; readonly runId: string };
+
+export interface RunWait {
+  readonly waitId: string;
+  readonly for: RunWaitFor;
+  /** When waiting ends by itself; `null` is never. */
+  readonly until: number | null;
+  /** `timeUp` is an answer too: nobody replied. */
+  readonly state: 'open' | 'yes' | 'no' | 'answered' | 'timeUp' | 'dropped';
+}
+
+export interface RunLine {
+  readonly lineId: string;
+  readonly state: 'open' | 'done' | 'unsure' | 'failed';
+}
+
+export interface RunHelper {
+  readonly runId: string;
+  /** Millionths of a US dollar, taken out of the lead's limit. */
+  readonly limit: number;
+  readonly state: 'working' | RunEnd;
+}
+
+export interface RunState {
+  readonly runId: string;
+  /** The lead's run, for a helper. */
+  readonly leadId: string | null;
+  readonly status: RunStatus;
+  /** Millionths of a US dollar. */
+  readonly limit: number;
+  readonly spent: number;
+  readonly steps: readonly RunStep[];
+  readonly waits: readonly RunWait[];
+  readonly lines: readonly RunLine[];
+  readonly helpers: readonly RunHelper[];
+  /** Said by a person and not yet read by the AI. */
+  readonly unread: number;
+  /** Asleep until one, or all, of its open waits have ended. */
+  readonly asleep: 'one' | 'all' | null;
+  readonly worker: {
+    readonly id: string;
+    readonly heardAt: number;
+  } | null;
+  /** Goes up with every new worker; an older one is refused. */
+  readonly fence: number;
+  readonly at: number;
+}
+
+interface Base {
+  /** Milliseconds since the epoch, on the server's clock. */
+  readonly at: number;
+}
+interface ByWorker extends Base {
+  readonly fence: number;
+}
+
+/** From outside: people, the clock, helpers, the store. */
+type OutsideEvent =
+  | (Base & {
+      readonly kind: 'began';
+      readonly runId: string;
+      readonly leadId: string | null;
+      readonly limit: number;
+    })
+  | (Base & { readonly kind: 'taken'; readonly workerId: string })
+  | (Base & { readonly kind: 'said' })
+  | (Base & {
+      readonly kind: 'answered';
+      readonly waitId: string;
+      readonly answer: 'yes' | 'no' | 'answered';
+      /** For a yes or a no: the digest of the plan that was on the screen. */
+      readonly plan: string | null;
+    })
+  | (Base & { readonly kind: 'timeUp'; readonly waitId: string })
+  | (Base & {
+      readonly kind: 'helperEnded';
+      readonly runId: string;
+      readonly end: RunEnd;
+      readonly spent: number;
+    })
+  | (Base & {
+      readonly kind: 'settled';
+      readonly no: number;
+    })
+  | (Base & { readonly kind: 'paused' })
+  | (Base & { readonly kind: 'goOn'; readonly limit: number })
+  | (Base & { readonly kind: 'stopAsked' });
+
+/** From the one worker that holds the run. */
+type WorkerEvent =
+  | (ByWorker & { readonly kind: 'heard' })
+  | (ByWorker & { readonly kind: 'released' })
+  | (ByWorker & { readonly kind: 'read'; readonly count: number })
+  | (ByWorker & { readonly kind: 'spent'; readonly amount: number })
+  | (ByWorker & {
+      readonly kind: 'stepBegan';
+      readonly no: number;
+      readonly tool: string;
+      readonly input: string;
+      readonly writes: boolean;
+      /** For a write: the yes it rests on, or `null` for a setting of the owner. */
+      readonly yes: RunYes | null;
+    })
+  | (ByWorker & {
+      readonly kind: 'stepEnded';
+      readonly no: number;
+      readonly how: 'done' | 'refused';
+    })
+  | (ByWorker & {
+      readonly kind: 'lookedUp';
+      readonly no: number;
+      readonly found: 'done' | 'notDone' | 'unknown';
+    })
+  | (ByWorker & {
+      readonly kind: 'waits';
+      readonly waitId: string;
+      readonly for: RunWaitFor;
+      readonly until: number | null;
+    })
+  | (ByWorker & { readonly kind: 'waitDropped'; readonly waitId: string })
+  | (ByWorker & { readonly kind: 'slept'; readonly until: 'one' | 'all' })
+  | (ByWorker & {
+      readonly kind: 'linesAdded';
+      readonly lineIds: readonly string[];
+    })
+  | (ByWorker & {
+      readonly kind: 'lineEnded';
+      readonly lineId: string;
+      readonly how: 'done' | 'unsure' | 'failed';
+    })
+  | (ByWorker & {
+      readonly kind: 'helperBegan';
+      readonly runId: string;
+      readonly limit: number;
+    })
+  | (ByWorker & { readonly kind: 'ended'; readonly end: RunEnd });
+
+export type RunEvent = OutsideEvent | WorkerEvent;
+
+/** Who may say it hangs on the kind, never on which fields came along. */
+const FROM_OUTSIDE: Readonly<Record<OutsideEvent['kind'], true>> = {
+  began: true,
+  taken: true,
+  said: true,
+  answered: true,
+  timeUp: true,
+  helperEnded: true,
+  settled: true,
+  paused: true,
+  goOn: true,
+  stopAsked: true,
+};
+const byTheWorker = (event: RunEvent): event is WorkerEvent =>
+  !Object.hasOwn(FROM_OUTSIDE, event.kind);
+
+export type RunRefusalCode =
+  | 'notBegun'
+  | 'ended'
+  | 'clockWentBack'
+  | 'heldByAnother'
+  | 'notTheWorker'
+  | 'notOpen'
+  | 'badAmount'
+  | 'overLimit'
+  | 'badStep'
+  | 'writeUnderWay'
+  | 'lookUpFirst'
+  | 'helperWrites'
+  | 'noYes'
+  | 'otherPlan'
+  | 'deedDone'
+  | 'badWait'
+  | 'badLine'
+  | 'badHelper'
+  | 'nothingToWaitFor'
+  | 'notFinished';
+
+export class RunRefusal extends Error {
+  constructor(readonly code: RunRefusalCode) {
+    super(`This cannot happen in the run now: ${code}.`);
+    this.name = 'RunRefusal';
+  }
+}
+
+/** The key of a step: from the run and the number alone (ADR-0095, 2). */
+export function runStepKey(runId: string, no: number): string {
+  const hex = createHash('sha256')
+    .update(`${runId}\u0000${String(no)}`)
+    .digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+export const runEnded = (status: RunStatus): status is RunEnd =>
+  status === 'done' || status === 'stopped' || status === 'failed';
+
+/** What is left of the limit, with what helpers may still spend set aside. */
+export const runLeft = (run: RunState): number =>
+  run.limit -
+  run.spent -
+  run.helpers.reduce(
+    (sum, h) => sum + (h.state === 'working' ? h.limit : 0),
+    0,
+  );
+
+const amount = (n: number) => Number.isSafeInteger(n) && n >= 0;
+const openWaits = (run: RunState) =>
+  run.waits.filter((w) => w.state === 'open');
+const stepsIn = (run: RunState, ...states: RunStep['state'][]) =>
+  run.steps.filter((s) => states.includes(s.state));
+
+/** Whether the worker of the run may be replaced. */
+export const runFree = (run: RunState, now: number): boolean =>
+  run.worker === null ||
+  now - run.worker.heardAt > RUN_LIMITS.silentMilliseconds;
+
+/** Asleep, and nothing has happened yet that wakes it. */
+function sleeping(run: RunState): boolean {
+  if (!run.asleep || run.unread > 0) return false;
+  return openWaits(run).length > 0;
+}
+
+/** The state after one more event, or a refusal. Never a silent no. */
+export function applyRunEvent(run: RunState | null, event: RunEvent): RunState {
+  const refuse = (code: RunRefusalCode): never => {
+    throw new RunRefusal(code);
+  };
+  if (event.kind === 'began') {
+    if (run) refuse('ended');
+    if (!amount(event.limit) || !Number.isFinite(event.at)) refuse('badAmount');
+    return {
+      runId: event.runId,
+      leadId: event.leadId,
+      status: 'open',
+      limit: event.limit,
+      spent: 0,
+      steps: [],
+      waits: [],
+      lines: [],
+      helpers: [],
+      unread: 0,
+      asleep: null,
+      worker: null,
+      fence: 0,
+      at: event.at,
+    };
+  }
+  if (!run) return refuse('notBegun');
+  if (!(event.at >= run.at)) refuse('clockWentBack');
+  // A helper's end is taken in even after the lead ended: money was spent.
+  if (runEnded(run.status) && event.kind !== 'helperEnded') refuse('ended');
+  if (byTheWorker(event)) {
+    if (!run.worker || event.fence !== run.fence) refuse('notTheWorker');
+    return {
+      ...byWorker(run, event, refuse),
+      at: event.at,
+      ...(event.kind === 'released' || event.kind === 'ended'
+        ? { worker: null }
+        : { worker: { id: run.worker!.id, heardAt: event.at } }),
+    };
+  }
+  return { ...fromOutside(run, event, refuse), at: event.at };
+}
+
+type Refuse = (code: RunRefusalCode) => never;
+
+function fromOutside(
+  run: RunState,
+  event: Exclude<OutsideEvent, { kind: 'began' }>,
+  refuse: Refuse,
+): RunState {
+  const endWait = (waitId: string, state: RunWait['state']): RunState => {
+    const next = {
+      ...run,
+      waits: run.waits.map((w) => (w.waitId === waitId ? { ...w, state } : w)),
+    };
+    const stillOpen = next.waits.some((w) => w.state === 'open');
+    return run.asleep === 'one' || !stillOpen
+      ? { ...next, asleep: null }
+      : next;
+  };
+  switch (event.kind) {
+    case 'taken':
+      if (!runFree(run, event.at)) refuse('heldByAnother');
+      return {
+        ...run,
+        fence: run.fence + 1,
+        worker: { id: event.workerId, heardAt: event.at },
+      };
+    case 'said':
+      return { ...run, unread: run.unread + 1 };
+    case 'answered': {
+      const wait = run.waits.find((w) => w.waitId === event.waitId);
+      if (wait?.state !== 'open') return refuse('badWait');
+      const asksYes = wait.for.kind === 'yes';
+      if (asksYes !== (event.answer !== 'answered')) refuse('badWait');
+      // The yes is for what the person saw, not for what the plan became.
+      if (wait.for.kind === 'yes' && wait.for.plan !== event.plan)
+        refuse('otherPlan');
+      if (wait.for.kind === 'time' || wait.for.kind === 'helper')
+        refuse('badWait');
+      if (wait.until !== null && event.at >= wait.until) refuse('badWait');
+      return endWait(event.waitId, event.answer);
+    }
+    case 'timeUp': {
+      const wait = run.waits.find((w) => w.waitId === event.waitId);
+      if (wait?.state !== 'open' || wait.until === null)
+        return refuse('badWait');
+      if (event.at < wait.until) refuse('badWait');
+      return endWait(event.waitId, 'timeUp');
+    }
+    case 'helperEnded': {
+      const helper = run.helpers.find((h) => h.runId === event.runId);
+      if (helper?.state !== 'working') return refuse('badHelper');
+      if (!amount(event.spent)) refuse('badAmount');
+      const next: RunState = {
+        ...run,
+        // More than its share can only be the last call's; it is counted.
+        spent: run.spent + event.spent,
+        helpers: run.helpers.map((h) =>
+          h.runId === event.runId ? { ...h, state: event.end } : h,
+        ),
+      };
+      const wait = openWaits(run).find(
+        (w) => w.for.kind === 'helper' && w.for.runId === event.runId,
+      );
+      return wait
+        ? {
+            ...endWait(wait.waitId, 'answered'),
+            spent: next.spent,
+            helpers: next.helpers,
+          }
+        : next;
+    }
+    case 'settled': {
+      // A person looked at a deed nobody could look up.
+      const step = run.steps.find((s) => s.no === event.no);
+      if (step?.state !== 'unknown') return refuse('badStep');
+      return withStep(run, event.no, 'settled');
+    }
+    case 'paused':
+      if (run.status !== 'open') refuse('notOpen');
+      return { ...run, status: 'paused' };
+    case 'goOn':
+      if (run.status !== 'paused') refuse('notOpen');
+      if (!amount(event.limit) || event.limit < run.limit) refuse('badAmount');
+      return { ...run, status: 'open', limit: event.limit };
+    case 'stopAsked':
+      return { ...run, status: 'stopping' };
+  }
+}
+
+const withStep = (
+  run: RunState,
+  no: number,
+  state: RunStep['state'],
+): RunState => ({
+  ...run,
+  steps: run.steps.map((s) => (s.no === no ? { ...s, state } : s)),
+});
+
+function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
+  // Paused or stopping: only what was begun may be brought to its end.
+  const mustBeOpen = () => {
+    if (run.status !== 'open') refuse('notOpen');
+  };
+  switch (event.kind) {
+    case 'heard':
+    case 'released':
+      return run;
+    case 'read':
+      if (!amount(event.count) || event.count > run.unread) refuse('badAmount');
+      // Woken by a person: it is up until it goes to sleep again.
+      return { ...run, unread: run.unread - event.count, asleep: null };
+    case 'spent':
+      if (!amount(event.amount)) refuse('badAmount');
+      return { ...run, spent: run.spent + event.amount };
+    case 'stepBegan':
+      return stepBegan(run, event, refuse);
+    case 'stepEnded': {
+      const step = run.steps.find((s) => s.no === event.no);
+      if (step?.state !== 'underWay') refuse('badStep');
+      return withStep(run, event.no, event.how);
+    }
+    case 'lookedUp': {
+      const step = run.steps.find((s) => s.no === event.no);
+      if (step?.state !== 'underWay') refuse('badStep');
+      return withStep(run, event.no, event.found);
+    }
+    case 'waits':
+      mustBeOpen();
+      if (
+        run.waits.some((w) => w.waitId === event.waitId) ||
+        openWaits(run).length >= RUN_LIMITS.waits ||
+        (event.until !== null && !(event.until > event.at)) ||
+        (event.for.kind === 'time' && event.until === null) ||
+        (event.for.kind === 'yes' &&
+          !(amount(event.for.deeds) && event.for.deeds > 0))
+      )
+        refuse('badWait');
+      if (event.for.kind === 'helper') {
+        const { runId } = event.for;
+        if (
+          !run.helpers.some((h) => h.runId === runId && h.state === 'working')
+        )
+          refuse('badHelper');
+      }
+      return {
+        ...run,
+        waits: [
+          ...run.waits,
+          {
+            waitId: event.waitId,
+            for: event.for,
+            until: event.until,
+            state: 'open',
+          },
+        ],
+      };
+    case 'waitDropped':
+      if (!openWaits(run).some((w) => w.waitId === event.waitId))
+        refuse('badWait');
+      return {
+        ...run,
+        waits: run.waits.map((w) =>
+          w.waitId === event.waitId ? { ...w, state: 'dropped' } : w,
+        ),
+      };
+    case 'slept':
+      mustBeOpen();
+      if (openWaits(run).length === 0) refuse('nothingToWaitFor');
+      if (stepsIn(run, 'underWay').length > 0) refuse('lookUpFirst');
+      return { ...run, asleep: event.until };
+    case 'linesAdded': {
+      mustBeOpen();
+      const ids = new Set([
+        ...run.lines.map((l) => l.lineId),
+        ...event.lineIds,
+      ]);
+      // The same line twice is a mistake of whoever made the list, said here.
+      if (
+        event.lineIds.length === 0 ||
+        ids.size !== run.lines.length + event.lineIds.length ||
+        ids.size > RUN_LIMITS.lines
+      )
+        refuse('badLine');
+      return {
+        ...run,
+        lines: [
+          ...run.lines,
+          ...event.lineIds.map((lineId) => ({
+            lineId,
+            state: 'open' as const,
+          })),
+        ],
+      };
+    }
+    case 'lineEnded': {
+      const line = run.lines.find((l) => l.lineId === event.lineId);
+      if (line?.state !== 'open') refuse('badLine');
+      return {
+        ...run,
+        lines: run.lines.map((l) =>
+          l.lineId === event.lineId ? { ...l, state: event.how } : l,
+        ),
+      };
+    }
+    case 'helperBegan':
+      mustBeOpen();
+      if (
+        run.leadId !== null ||
+        run.helpers.some((h) => h.runId === event.runId) ||
+        run.helpers.filter((h) => h.state === 'working').length >=
+          RUN_LIMITS.helpers
+      )
+        refuse('badHelper');
+      if (!amount(event.limit) || event.limit === 0) refuse('badAmount');
+      if (event.limit > runLeft(run)) refuse('overLimit');
+      return {
+        ...run,
+        helpers: [
+          ...run.helpers,
+          { runId: event.runId, limit: event.limit, state: 'working' },
+        ],
+      };
+    case 'ended':
+      if (stepsIn(run, 'underWay').length > 0) refuse('lookUpFirst');
+      if (run.helpers.some((h) => h.state === 'working')) refuse('notFinished');
+      if (event.end === 'stopped') {
+        if (run.status !== 'stopping') refuse('notOpen');
+      } else mustBeOpen();
+      if (
+        event.end === 'done' &&
+        (run.unread > 0 ||
+          openWaits(run).length > 0 ||
+          run.lines.some((l) => l.state === 'open') ||
+          stepsIn(run, 'notDone', 'unknown').length > 0)
+      )
+        refuse('notFinished');
+      return { ...run, status: event.end, asleep: null };
+  }
+}
+
+function stepBegan(
+  run: RunState,
+  event: Extract<WorkerEvent, { kind: 'stepBegan' }>,
+  refuse: Refuse,
+): RunState {
+  if (run.status !== 'open') refuse('notOpen');
+  const earlier = run.steps.find((s) => s.no === event.no);
+  // A new step takes the next number; an earlier one only if it did not happen.
+  if (earlier) {
+    if (
+      earlier.state !== 'notDone' ||
+      earlier.tool !== event.tool ||
+      earlier.input !== event.input ||
+      earlier.writes !== event.writes ||
+      earlier.yes?.waitId !== event.yes?.waitId ||
+      earlier.yes?.deed !== event.yes?.deed
+    )
+      refuse('badStep');
+  } else if (event.no !== run.steps.length + 1) refuse('badStep');
+  if (event.writes) {
+    if (run.leadId !== null) refuse('helperWrites');
+    // One write at a time, and none past a deed of which nobody knows.
+    if (run.steps.some((s) => s.writes && s.state === 'underWay'))
+      refuse('writeUnderWay');
+    if (
+      run.steps.some(
+        (s) =>
+          s.no !== event.no &&
+          s.writes &&
+          (s.state === 'unknown' || s.state === 'notDone'),
+      )
+    )
+      refuse('lookUpFirst');
+    if (event.yes) {
+      const { waitId, plan, deed } = event.yes;
+      const wait = run.waits.find((w) => w.waitId === waitId);
+      if (wait?.for.kind !== 'yes' || wait.state !== 'yes')
+        return refuse('noYes');
+      if (wait.for.plan !== plan) refuse('otherPlan');
+      if (!amount(deed) || deed < 1 || deed > wait.for.deeds) refuse('noYes');
+      if (
+        run.steps.some(
+          (s) =>
+            s.no !== event.no &&
+            s.yes?.waitId === waitId &&
+            s.yes.deed === deed,
+        )
+      )
+        refuse('deedDone');
+    }
+  } else if (event.yes) refuse('badStep');
+  const step: RunStep = {
+    no: event.no,
+    tool: event.tool,
+    input: event.input,
+    writes: event.writes,
+    yes: event.yes,
+    key: runStepKey(run.runId, event.no),
+    state: 'underWay',
+  };
+  return {
+    ...run,
+    steps: earlier
+      ? run.steps.map((s) => (s.no === event.no ? step : s))
+      : [...run.steps, step],
+  };
+}
+
+export const foldRun = (events: readonly RunEvent[]): RunState | null =>
+  events.reduce<RunState | null>(
+    (run, event) => applyRunEvent(run, event),
+    null,
+  );
+
+export type RunAct =
+  /** Over, held by another worker, paused, or asleep. `wakeAt`: look again. */
+  | { readonly do: 'nothing'; readonly wakeAt: number | null }
+  /** Write `timeUp` for these. */
+  | { readonly do: 'endWaits'; readonly waitIds: readonly string[] }
+  | { readonly do: 'take' }
+  /** Find out by its key what became of each, before anything else. */
+  | { readonly do: 'lookUp'; readonly steps: readonly RunStep[] }
+  /** Same input, same key. */
+  | { readonly do: 'tryAgain'; readonly steps: readonly RunStep[] }
+  /** Tell a person; go on only when it is settled. */
+  | { readonly do: 'askAbout'; readonly steps: readonly RunStep[] }
+  | { readonly do: 'stopHelpers'; readonly runIds: readonly string[] }
+  | { readonly do: 'end'; readonly end: 'stopped' }
+  /** The limit is reached: pause and say so. */
+  | { readonly do: 'pause' }
+  /** The model's turn, with `unread` new words of a person first. */
+  | { readonly do: 'think'; readonly unread: number };
+
+/**
+ * What the worker does now. `workerId` is who asks. The order is the safety:
+ * first what may have happened, then what has to end, only then the model.
+ */
+export function nextRunAct(
+  run: RunState,
+  workerId: string,
+  now: number,
+): RunAct {
+  const nothing = (wakeAt: number | null = null): RunAct => ({
+    do: 'nothing',
+    wakeAt,
+  });
+  if (runEnded(run.status)) return nothing();
+  const over = openWaits(run).filter((w) => w.until !== null && w.until <= now);
+  if (over.length > 0)
+    return { do: 'endWaits', waitIds: over.map((w) => w.waitId) };
+  const mine = run.worker?.id === workerId;
+  if (!mine && !runFree(run, now))
+    return nothing(run.worker!.heardAt + RUN_LIMITS.silentMilliseconds + 1);
+  const underWay = stepsIn(run, 'underWay');
+  const working = run.helpers.filter((h) => h.state === 'working');
+  const nextEnd = openWaits(run).reduce<number | null>(
+    (soonest, { until }) =>
+      until !== null && (soonest === null || until < soonest) ? until : soonest,
+    null,
+  );
+  const stopping = run.status === 'stopping';
+  // Nothing to do for it: leave it where it is, without a worker or a cost.
+  if (underWay.length === 0 && !stopping) {
+    if (run.status === 'paused') return nothing(nextEnd);
+    if (sleeping(run)) return nothing(nextEnd);
+  }
+  if (!mine) return { do: 'take' };
+  if (underWay.length > 0) return { do: 'lookUp', steps: underWay };
+  if (stopping)
+    return working.length > 0
+      ? { do: 'stopHelpers', runIds: working.map((h) => h.runId) }
+      : { do: 'end', end: 'stopped' };
+  const unknown = stepsIn(run, 'unknown');
+  if (unknown.length > 0) return { do: 'askAbout', steps: unknown };
+  const again = stepsIn(run, 'notDone');
+  if (again.length > 0) return { do: 'tryAgain', steps: again };
+  // What helpers do not spend comes back; until then the lead waits.
+  if (runLeft(run) <= 0)
+    return working.length > 0 ? nothing(nextEnd) : { do: 'pause' };
+  return { do: 'think', unread: run.unread };
+}
+
+/** What a person sees on the card. Words belong to the page. */
+export interface RunStanding {
+  readonly now:
+    | 'working'
+    | 'needsYes'
+    | 'waitsForPerson'
+    | 'waitsForTime'
+    | 'waitsForHelpers'
+    | 'waitsForHappening'
+    | 'needsLook'
+    | 'paused'
+    | 'stopping'
+    | RunEnd;
+  readonly steps: number;
+  readonly lines: Readonly<Record<RunLine['state'], number>>;
+  readonly helpers: { readonly working: number; readonly failed: number };
+  readonly spent: number;
+  readonly limit: number;
+}
+
+export function runStanding(run: RunState): RunStanding {
+  const waiting = (kind: RunWaitFor['kind']) =>
+    openWaits(run).some((w) => w.for.kind === kind);
+  const now = (): RunStanding['now'] => {
+    if (run.status !== 'open') return run.status;
+    if (stepsIn(run, 'unknown').length > 0) return 'needsLook';
+    // What waits for a person is said first, also while other work goes on.
+    if (waiting('yes')) return 'needsYes';
+    if (!sleeping(run)) return 'working';
+    if (waiting('person')) return 'waitsForPerson';
+    if (waiting('helper')) return 'waitsForHelpers';
+    if (waiting('happening')) return 'waitsForHappening';
+    return 'waitsForTime';
+  };
+  const lines = { open: 0, done: 0, unsure: 0, failed: 0 };
+  for (const line of run.lines) lines[line.state] += 1;
+  return {
+    now: now(),
+    steps: run.steps.length,
+    lines,
+    helpers: {
+      working: run.helpers.filter((h) => h.state === 'working').length,
+      failed: run.helpers.filter((h) => h.state === 'failed').length,
+    },
+    spent: run.spent,
+    limit: run.limit,
+  };
+}
