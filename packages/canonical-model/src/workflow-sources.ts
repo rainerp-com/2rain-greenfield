@@ -13,6 +13,7 @@ import {
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
 } from './engine-sources.js';
+import routes from './stock-accounting-routes.json' with { type: 'json' };
 
 const P = 'northstar.workflow';
 export const WORKFLOW_SOURCE_PROVIDER = P;
@@ -85,10 +86,11 @@ export function flowTypes(revision: unknown): {
   const each = (types: readonly (string | undefined)[]) =>
     [...new Set(types)].filter((one) => one !== undefined).sort();
   const starts = rowsOf(revision, 'workflows').map(({ trigger, grants }) => ({
-    // The one trigger from before the types were named in it (ADR-0073 A1).
+    // The one trigger from before the types were named in it is a plain word
+    // (ADR-0073 A1): the document that books goods in, as the stock routes say.
     type:
-      trigger === 'goodsReceiptPosted'
-        ? 'northstar.app:entity.goods_receipt'
+      typeof trigger === 'string'
+        ? `northstar.app:entity.${routes.receipt.family}`
         : (trigger as { readonly recordTypeId?: string } | undefined)
             ?.recordTypeId,
     does: !!(grants as { readonly operations?: readonly string[] } | undefined)
