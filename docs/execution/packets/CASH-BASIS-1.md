@@ -1,6 +1,6 @@
 # CASH-BASIS-1 — Income and costs when paid, as a source of the report block
 
-Status: BUILDING
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/CASH-BASIS-1` from `packet/BATCH-286` 83bd083259. Critical: money is read. Nothing posts and nothing is written.
 **RULE ZERO, the test.** Which blocks make this? The report block (`addReportRevision`) over two more entries of `engine-sources.ts`. Can a company build the same without us? Yes: both ready reports are data that fill in its form; `when-paid-real.test.ts` builds a third on types a test made, with its own lines.
@@ -52,5 +52,14 @@ Costs that finished goods took over were paid as costs and count again in the go
 1. For the accountant: is a deposit already income when it comes in? It stands under its own name.
 2. For the owner: money entered and matched on one day but dated in a month that was closed between those two presses counts in that month. Rare; is that right?
 
+## Gates so far, in this sandbox (4 cores, no real docker)
+- Own PostgreSQL files: when-paid-cases 22, -real 9, -ahead 2, -ways 1; source-rights-everywhere 2 (both sources, every column, every right to a list). Unit: source-report-choice 4, -form 7.
+- The three hundred drawn cases, ten periods each (five, for both answers about goods): same rows as a plain model, money rows = movement of the money accounts also by `ledger_source_balances`, nothing left over.
+- **The proof over books other tests left** (scratch copy, not committed): after 14 older tests of bills, bill prices, finished goods, returns, prepaid costs and their credits, carried papers, assets and companies, both functions were read for the whole time and each month: 19 books closed at 0.00; the twentieth names a kind of bill its design does not know, and nothing is told.
+- Older PostgreSQL files green: source-report-books, -sql, cash-flow, application-grants, engine-grants-explicit. `migrations`: 3 red here and the same 3 on the base (this sandbox sorts one pair of functions the other way).
+- Controls red and restored: the five of `CASH-BASIS-1.expected-red.json`, and `br1-paper-type-as-zero` of BOOKS-REPORT-1, whose line moved.
+- Types, eslint, prettier, `regen-shared --check`, boundaries, application release, language coverage, all manifests: clean. `company-rule-pins.json`: four digests moved; compared piece by piece with the base: additions only.
+- Red without this lane too: `ai-builder-parity`, `bill-rules-draft`, `combined-business-compose`, `learn-tour`; `test-lock-observability` needs docker.
+
 ## Where this stands
-- Built and pushed: functions, sources, both ready reports, tests, five controls. Open: the last gates, then CODE FINAL.
+- CODE FINAL: ready for the code review. Still running: the rest of the unit and architecture files, and more older PostgreSQL files near the report block.

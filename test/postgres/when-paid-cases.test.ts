@@ -9,13 +9,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { REPORT_READER_POLICY } from '../../packages/runtime/src/declared-report.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   supplierTypes,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
-import { drawnBooks } from '../helpers/when-paid-drawn.js';
+import { busyBooks, drawnBooks } from '../helpers/when-paid-drawn.js';
 import { model, MONEY, PROFIT } from '../helpers/when-paid-model.js';
 import {
   anotherCompany,
@@ -864,6 +865,33 @@ export async function drawn(
     }
     assert.ok(compared > 5000, `only ${String(compared)} rows were compared`);
   });
+
+  await t.test(
+    'a busy year with a year behind it stays within the time a report has',
+    async () => {
+      // Measured with 10,000 payments a year and three years behind them: see
+      // the record. Here it guards that no plan of the database gets lost.
+      const company = await anotherCompany(first);
+      const books = busyBooks(2, 2026, 4_000);
+      await writeBooks(company, books);
+      const plain = model(books, new Map(), 'paid').filter(
+        ({ day }) => day >= '2027-01-01',
+      );
+      const { deadlineMs } = REPORT_READER_POLICY;
+      const start = performance.now();
+      const found = await whenPaid(company, 'paid', '2027-01-01', '2027-12-31');
+      const read = performance.now();
+      const why = await steps(company, 'paid', '2027-01-01', '2027-12-31');
+      const proved = performance.now();
+      assert.deepEqual(
+        sums(found, ({ what }) => what),
+        sums(plain, ({ what }) => what),
+      );
+      assert.ok(why.every(({ reason }) => !/^(?:not_e|tie)/u.test(reason)));
+      assert.ok(read - start < deadlineMs, `${String(read - start)} ms`);
+      assert.ok(proved - read < deadlineMs, `${String(proved - read)} ms`);
+    },
+  );
 }
 /** Rows without money: written by hand, and the cost of goods as in the books. */
 const isWritten = (row: { what: string }, goods: Goods) =>
