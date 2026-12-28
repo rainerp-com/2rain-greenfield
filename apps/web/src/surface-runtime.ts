@@ -608,6 +608,7 @@ import {
   refusalSentence,
 } from './plain-refusals.js';
 import { refusalWords } from './refusal-words.js';
+import { choiceNames, lineNameJoins } from './choice-names.js';
 import { closedLists, linkedRecords, openCompanies } from './linked-records.js';
 import type {
   HousekeepingShown,
@@ -2324,6 +2325,10 @@ async function renderSurfaceRuntimeWithDataInContext(
       selection.selected.surfaceRole === 'list' &&
         !selection.selected.report &&
         !selection.selected.openItemAccount,
+      selection.selected.surfaceRole === 'record' &&
+        (!binding.query.legalEntityScope || legalEntitySelection.length === 1)
+        ? { lines: lineWrites(view, selection) }
+        : undefined,
     ),
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
@@ -4944,6 +4949,21 @@ async function starterInvitation(
     : undefined;
 }
 
+/** The writes of lines that the form of this record's page makes. */
+function lineWrites(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { selected, surfaces }: SelectedSurface,
+): readonly string[] {
+  const form = selected.documentEditor?.lineFormSurfaceId;
+  const surface = surfaces.find(({ surfaceId }) => surfaceId === form);
+  return surface
+    ? readCompiledSurfaceDataBinding(view, surface).operations.flatMap(
+        ({ intent, operationId }) =>
+          intent === 'create' || intent === 'update' ? [operationId] : [],
+      )
+    : [];
+}
+
 export async function offeredSurfaceOperations(
   view: RuntimeViewContract.RequestRuntimeView,
   operations: CompiledSurfaceDataBinding['operations'],
@@ -4951,6 +4971,10 @@ export async function offeredSurfaceOperations(
   gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
   legalEntitySelection: readonly string[],
   previewListCreate = false,
+  /** SMALL-CURES-1: the page of a record offers nothing its reader has no
+   * right to; `lines`: what its form writes beside the record itself. Absent
+   * where the record's company is not known: the press answers there. */
+  asked?: { readonly lines: readonly string[] },
 ): Promise<CompiledSurfaceDataBinding['operations']> {
   // Payment applications require the balance picker and a signed review.
   operations = operations.filter((operation) => !operation.paymentApplication);
@@ -4963,6 +4987,7 @@ export async function offeredSurfaceOperations(
     operation: CompiledSurfaceDataBinding['operations'][number],
   ) =>
     operation.roleRestricted ||
+    (asked !== undefined && operation.intent !== 'create') ||
     (previewListCreate && operation.intent === 'create') ||
     Boolean(previewTransitions && operation.transition);
   if (!operations.some(needsPreview)) return operations;
@@ -4972,13 +4997,20 @@ export async function offeredSurfaceOperations(
     operations.map(async (operation) => {
       if (!needsPreview(operation)) return operation;
       try {
-        return (await gateway.previewTaskEligibility(
-          view,
-          [operation.operationId],
-          company,
-        )) === 'eligible'
-          ? operation
-          : null;
+        // A form that writes lines is there for who may write one of them.
+        for (const operationId of [
+          operation.operationId,
+          ...(operation.intent === 'update' ? (asked?.lines ?? []) : []),
+        ])
+          if (
+            (await gateway.previewTaskEligibility(
+              view,
+              [operationId],
+              company,
+            )) === 'eligible'
+          )
+            return operation;
+        return null;
       } catch {
         return null;
       }
@@ -5039,23 +5071,7 @@ async function loadFormReferences(
         if (!labelShown(shared.records, labelFieldId))
           return [reference.field, unavailable] as const;
         const options = shared.records
-          .map((record) => {
-            const label = labelOrName(
-              view.projections.query.payload,
-              record,
-              labelFieldId,
-              record.displayValues?.[labelFieldId] ??
-                record.values[labelFieldId] ??
-                null,
-            );
-            return Object.freeze({
-              label:
-                typeof label === 'string' && label.trim() !== ''
-                  ? label
-                  : shortIdentity(record.recordId),
-              recordId: record.recordId,
-            });
-          })
+          .map(namedChoice(view, shared.records, labelFieldId))
           .sort((left, right) => left.label.localeCompare(right.label));
         return [
           reference.field,
@@ -13467,6 +13483,29 @@ function labelShown(
   );
 }
 
+/** SMALL-CURES-1: each record as a choice, by the name it is told apart by. */
+function namedChoice(
+  view: RuntimeViewContract.RequestRuntimeView,
+  records: readonly SemanticRecordDto[],
+  labelFieldId: string | null | undefined,
+) {
+  const names = choiceNames(view, records, (record) => {
+    const label = labelFieldId
+      ? labelOrName(
+          view.projections.query.payload,
+          record,
+          labelFieldId,
+          record.displayValues?.[labelFieldId] ??
+            record.values[labelFieldId] ??
+            null,
+        )
+      : null;
+    return typeof label === 'string' ? label : null;
+  });
+  return ({ recordId }: SemanticRecordDto) =>
+    Object.freeze({ label: names.get(recordId)!, recordId });
+}
+
 async function recordPickerOptions(
   ...asked: Parameters<typeof recordNames>
 ): Promise<RecordPickerEnumeration | null> {
@@ -13506,7 +13545,16 @@ async function recordNames(
             cursor,
             matchMode: 'substring',
             pageSize: query.maximumResultCount,
-            relationLabels: [],
+            relationLabels: (
+              await lineNameJoins(
+                view,
+                queryGateway,
+                query.queryId,
+                legalEntitySelection.length === 1
+                  ? legalEntitySelection[0]!
+                  : null,
+              )
+            ).map((label) => ({ ...label })),
             schemaVersion: SHARED_LIST_QUERY_VERSION,
             search,
             sort: [],
@@ -13525,25 +13573,7 @@ async function recordNames(
     const displayFieldId = target.binding.displayFieldId;
     if (!labelShown(shared.records, displayFieldId)) return 'withheld';
     const options = shared.records
-      .map((record) => {
-        const displayValue = displayFieldId
-          ? labelOrName(
-              view.projections.query.payload,
-              record,
-              displayFieldId,
-              record.displayValues?.[displayFieldId] ??
-                record.values[displayFieldId] ??
-                null,
-            )
-          : null;
-        return Object.freeze({
-          label:
-            typeof displayValue === 'string' && displayValue.trim() !== ''
-              ? displayValue
-              : shortIdentity(record.recordId),
-          recordId: record.recordId,
-        });
-      })
+      .map(namedChoice(view, shared.records, displayFieldId))
       .sort((left, right) => left.label.localeCompare(right.label));
     return Object.freeze({
       hasMore: shared.listCoverage.hasMore,

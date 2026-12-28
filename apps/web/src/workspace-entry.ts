@@ -15,6 +15,7 @@ import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
+import type { LabelJoin } from './choice-names.js';
 import { mayOpenList, sourceOfList } from './engine-list.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 
@@ -287,6 +288,8 @@ export async function workspaceSearch(
   searchChildren?: readonly ReferenceSearchChild[],
   /** Supplementary figures from a compiled List declaration. */
   figures?: ImmutableJsonValue,
+  /** SMALL-CURES-1: what a line names, where the records are lines. */
+  relationLabels: readonly LabelJoin[] = [],
 ): Promise<{
   records: readonly SemanticRecordDto[];
   hasMore: boolean;
@@ -321,7 +324,7 @@ export async function workspaceSearch(
           search,
           matchMode: 'substring',
           sort: [],
-          relationLabels: [],
+          relationLabels: relationLabels.map((label) => ({ ...label })),
           ...(figures ? { figures } : {}),
           ...(relatedFilter ? { relatedFilter } : {}),
           ...(parentScope ? { parentScope } : {}),
@@ -491,6 +494,8 @@ export async function workspaceGet(
   recordId: string,
   /** COST-HIDDEN-1: what the read is for, where it starts a line's price. */
   purpose?: Pick<SemanticQueryExecutionContext, 'itemCostStartsPriceOf'>,
+  /** The links whose records are stated beside it. */
+  relationTargets: readonly string[] = [],
 ): Promise<SemanticRecordDto | null> {
   const definition = registeredSemanticQueryFromPinnedView(view, getQueryId);
   if (!definition || definition.queryType !== 'get')
@@ -505,6 +510,9 @@ export async function workspaceGet(
         includeArchived: false,
         ...(definition.legalEntityScope
           ? { [definition.legalEntityScope.operand.parameterId]: scope }
+          : {}),
+        ...(relationTargets.length
+          ? { relationTargets: [...relationTargets] }
           : {}),
       },
     },

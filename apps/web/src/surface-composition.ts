@@ -152,6 +152,7 @@ import { compactCardFacts } from './compact-card.js';
 import type { TickDraw } from './tick-actions.js';
 import { escapeHtml as h } from './html.js';
 import { moneyText } from './list-declaration.js';
+import { choiceNames, lineNameJoins } from './choice-names.js';
 import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
 import {
   DECIMAL_KINDS,
@@ -5805,9 +5806,11 @@ async function submitTaskStage(
               (choice) => choice.recordId === inputs[input.inputId],
             );
             if (!selected) throw new Error('Task reference is unavailable');
-            displayInputs[input.inputId] = text(
-              recordValue(selected, input.labelField!.targetId),
-            );
+            displayInputs[input.inputId] = referenceNames(
+              view,
+              choices,
+              input.labelField!.targetId,
+            ).get(selected.recordId)!;
           }
         }
         renderData = fresh;
@@ -5936,7 +5939,7 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popupOperationId(popup.revision)!)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -7370,9 +7373,11 @@ async function submitTaskStage(
           caution = [notYet, closes, caution].filter(Boolean).join(' ');
         if (!choice) error = 'Choose an available reference.';
         else
-          referenceLabels[input.inputId] = text(
-            recordValue(choice, input.labelField!.targetId),
-          );
+          referenceLabels[input.inputId] = referenceNames(
+            view,
+            choices,
+            input.labelField!.targetId,
+          ).get(choice.recordId)!;
       }
     } catch {
       error = 'Choose an available reference.';
@@ -9087,7 +9092,7 @@ async function submitTaskStage(
         const chosen =
           current.inputs[input.inputId] ??
           referenceDefault(input, renderData, choices);
-        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
+        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(view, choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
         // Not known is said, never shown as free.
         if (
           hold?.resourceInputId === input.inputId &&
@@ -9245,15 +9250,28 @@ async function submitTaskStage(
 /** The records a reference input offers. BOOKING-EDGES-1 (N7): the ones that
  * are not free for the hours shown stand apart, each with its reason; other
  * hours may suit them, so they can be chosen and are checked again. */
+/** SMALL-CURES-1: what each of these is called where one of them is chosen. */
+const referenceNames = (
+  view: RequestRuntimeView,
+  choices: readonly SemanticRecordDto[],
+  labelField: string,
+) =>
+  choiceNames(view, choices, (record) => {
+    const value = recordValue(record, labelField);
+    return value === null ? null : text(value);
+  });
+
 function referenceOptions(
+  view: RequestRuntimeView,
   choices: readonly SemanticRecordDto[],
   labelField: string,
   chosen: string,
   taken: ReadonlyMap<string, string> | null,
 ): string {
+  const names = referenceNames(view, choices, labelField);
   const option = (record: SemanticRecordDto) => {
     const why = taken?.get(record.recordId);
-    const label = text(recordValue(record, labelField));
+    const label = names.get(record.recordId)!;
     return `<option value="${h(record.recordId)}" ${chosen === record.recordId ? 'selected' : ''}>${h(why ? `${label} (not available: ${why})` : label)}</option>`;
   };
   const free = choices.filter((one) => !taken?.has(one.recordId));
@@ -9375,6 +9393,12 @@ async function referenceChoices(
     throw new Error('Reference input requires a list');
   const records: SemanticRecordDto[] = [];
   let cursor: string | null = null;
+  const relationLabels = await lineNameJoins(
+    view,
+    gateways.queryGateway,
+    input.query.targetId,
+    scope,
+  );
   // Declared eligibility narrows the list before paging, as a draft editor
   // picker's does; an executor that did not apply it cannot echo it.
   const relatedFilter = input.eligibility
@@ -9404,7 +9428,7 @@ async function referenceChoices(
               pageSize: definition.maximumResultCount,
               search: '',
               sort: [],
-              relationLabels: [],
+              relationLabels: relationLabels.map((label) => ({ ...label })),
               ...(relatedFilter ? { relatedFilter } : {}),
             },
           },
