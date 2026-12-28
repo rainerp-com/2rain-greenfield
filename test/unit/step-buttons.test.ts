@@ -1772,6 +1772,10 @@ test('every entry says truly what it does, compared with what its operations and
       );
       continue;
     }
+    // Its receipts are found by those operations. One that rests on none has
+    // to say itself what a form did already, or a lost answer is done twice.
+    if (!rests.length && !button.button.onward)
+      assert.match(engines[0]!, /\bdid\b/u, `${entry.kind} says what it did`);
     // One without any says so: its own right is asked, and `any` marks it.
     assert.ok(
       rests.length || (option.target as { needs?: string }).needs === 'any',

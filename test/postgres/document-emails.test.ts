@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { placedButton } from '../helpers/engine-press.js';
 import { escapeIdentifier } from 'pg';
 
 import { emailSaidDigest } from '../../packages/canonical-model/src/document-email.js';
@@ -27,6 +28,10 @@ import {
 
 const HARBOUR = 'accounts@harbour.test';
 const SEND = `${NS}:operation.custom_fee_note_action_issue.send_email`;
+
+const PRESS = {
+  stepButton: placedButton('emailPaper', 'custom_fee_note', 'detail'),
+};
 
 test(
   'SEND-MAIL-1: a document goes to the customer by email, once, after a person’s yes',
@@ -81,12 +86,12 @@ test(
               assert.equal(review.status, 200, review.html);
               assert.match(
                 review.html,
-                /data-email-to>accounts@harbour\.test</u,
+                /<dt>To<\/dt><dd>accounts@harbour\.test</u,
               );
               assert.match(review.html, /From “Email” of Harbour Clinic\./u);
               assert.match(
                 review.html,
-                /data-email-words class="work-log-body">Hello &lt;b&gt;all&lt;\/b&gt;,\n\n&amp; thank you\.</u,
+                /<dt>Words<\/dt><dd class="work-log-body">Hello &lt;b&gt;all&lt;\/b&gt;,\n\n&amp; thank you\.</u,
               );
               assert.deepEqual(await w.outbox(id), []);
               // The very file: what the link shows is what is kept.
@@ -102,7 +107,7 @@ test(
               );
               assert.match(documentPdfText(file), /Spring visit/u);
               const confirm = w.formOf(review.html, 'confirm');
-              assert.equal((await w.page(at, confirm)).status, 303);
+              assert.equal((await w.page(at, confirm)).sent, true);
               const [email, ...more] = await w.outbox(id);
               assert.deepEqual(more, []);
               assert.deepEqual(
@@ -125,7 +130,7 @@ test(
                 /Waiting to be handed over/u,
               );
               // The same press again answers, and writes nothing.
-              assert.equal((await w.page(at, confirm)).status, 303);
+              assert.equal((await w.page(at, confirm)).sent, true);
               assert.equal((await w.outbox(id)).length, 1);
               await w.work();
               assert.deepEqual(
@@ -159,7 +164,7 @@ test(
             async () => {
               const id = await w.issuedNote(harbour, 'Accepted');
               const at = w.path('fee_note', id);
-              assert.equal((await w.send(at)).status, 303);
+              assert.equal((await w.send(at)).sent, true);
               const { sender, handed } = testSender();
               await Promise.all([
                 w.work(sender),
@@ -188,7 +193,7 @@ test(
               // Sending again says so first, and needs a yes of its own.
               const again = await w.prepare(at);
               assert.match(again.html, /already recorded as sent on/u);
-              assert.equal((await w.send(at)).status, 303);
+              assert.equal((await w.send(at)).sent, true);
               await w.work(sender);
               assert.equal(handed.length, 2);
               assert.equal((await w.sends(id)).length, 1, 'two standing sends');
@@ -277,8 +282,8 @@ test(
                 );
                 const id = await w.issuedNote(own, name);
                 assert.equal(
-                  (await w.send(w.path('fee_note', id))).status,
-                  303,
+                  (await w.send(w.path('fee_note', id))).sent,
+                  true,
                   name,
                 );
                 await between(id, own);
@@ -378,12 +383,12 @@ test(
                 ),
               );
               assert.deepEqual(
-                both.map(({ status }) => status).sort(),
-                [303, 422],
+                both.map((one) => one.sent).sort(),
+                [false, true],
                 'two people sent one document twice',
               );
               assert.match(
-                both.find(({ status }) => status === 422)!.html,
+                both.find((one) => !one.sent)!.html,
                 /still on its way/u,
               );
               assert.equal((await w.outbox(id)).length, 1);
@@ -395,13 +400,13 @@ test(
               await w.work();
               const late = await w.page(there, w.formOf(early.html, 'confirm'));
               assert.equal(
-                late.status,
-                422,
+                late.sent,
+                false,
                 'a second email was approved by somebody who did not see the first',
               );
               assert.match(
                 late.html,
-                /Another email of this document was approved/u,
+                /its emails changed since you looked\. Nothing was sent/u,
               );
               assert.equal((await w.outbox(other)).length, 1);
             },
@@ -422,10 +427,17 @@ test(
                 { subject: ' ' },
               ]) {
                 const refused = await w.review(at, change);
-                assert.equal(refused.status, 422, JSON.stringify(change));
+                assert.ok(
+                  !refused.html.includes(' data-step-review'),
+                  JSON.stringify(change),
+                );
                 assert.match(
                   refused.html,
-                  /one email address, a subject on one line/u,
+                  'to' in change
+                    ? /type one email address\./u
+                    : change.subject === ' '
+                      ? /Fill in “Subject”/u
+                      : /one email address, a subject on one line/u,
                 );
               }
               const typed = await w.review(at, { to: 'ann@typed.test' });
@@ -434,20 +446,19 @@ test(
                 /Typed by you, not the address of Harbour Clinic\./u,
               );
               const confirm = w.formOf(typed.html, 'confirm');
-              assert.equal(confirm.toFieldId, '');
-              // Said to be the customer's, it is not; nor another field's.
+              // What was not read is not what the yes is for.
               for (const over of [
-                { toFieldId: ACCOUNT_EMAIL },
+                { stepProof: `${randomUUID()} ${randomUUID()}` },
                 { to: 'x@y.test' },
                 { words: 'Other words' },
               ])
                 assert.equal(
-                  (await w.page(at, { ...confirm, ...over })).status,
-                  422,
+                  (await w.page(at, { ...confirm, ...over })).sent,
+                  false,
                   JSON.stringify(over),
                 );
               assert.deepEqual(await w.outbox(id), []);
-              assert.equal((await w.page(at, confirm)).status, 303);
+              assert.equal((await w.page(at, confirm)).sent, true);
               assert.equal((await w.outbox(id))[0]!.field, null);
               // A customer whose field holds two addresses: never the first.
               const two = await w.account('Two', 'a@x.test; b@x.test');
@@ -474,6 +485,15 @@ test(
               const id = await w.issuedNote(harbour, 'Direct');
               const review = await w.review(w.path('fee_note', id));
               const form = w.formOf(review.html, 'confirm');
+              /** The file its yes is for. */
+              const fileOf = async (yes: Readonly<Record<string, string>>) => {
+                const versionId = yes.stepProof!.split(' ')[1]!;
+                const { rows } = await pool.query<{ digest: string }>(
+                  'SELECT digest FROM platform.document_versions WHERE version_id=$1',
+                  [versionId],
+                );
+                return { versionId, digest: rows[0]!.digest };
+              };
               const said = {
                 to: form.to!,
                 subject: form.subject!,
@@ -481,12 +501,11 @@ test(
               };
               const input = {
                 recordId: id,
-                expectedRevision: Number(form.expectedRevision),
+                expectedRevision: (await w.read('fee_note', id)).revision,
                 arguments: {
                   saidDigest: emailSaidDigest(said),
                   toFieldId: ACCOUNT_EMAIL,
-                  versionId: form.versionId,
-                  digest: form.digest,
+                  ...(await fileOf(form)),
                   earlier: 0,
                   earlierGone: 0,
                   standingSend: 0,
@@ -598,10 +617,7 @@ test(
               );
               assert.equal(
                 await direct({
-                  args: {
-                    versionId: theirs.versionId,
-                    digest: theirs.digest,
-                  },
+                  args: await fileOf(theirs),
                 }),
                 'openItem.emailFile',
                 "another document's file was attached",
@@ -629,10 +645,10 @@ test(
               ];
               const a = await w.issuedNote(north, 'A');
               const b = await w.issuedNote(south, 'B', companyB, '75');
-              assert.equal((await w.send(w.path('fee_note', a))).status, 303);
+              assert.equal((await w.send(w.path('fee_note', a))).sent, true);
               assert.equal(
-                (await w.send(w.path('fee_note', b, companyB))).status,
-                303,
+                (await w.send(w.path('fee_note', b, companyB))).sent,
+                true,
               );
               const { sender, handed } = testSender();
               await w.work(sender);
@@ -648,15 +664,8 @@ test(
               );
               assert.equal((await w.outbox(b))[0]!.company, companyB);
               // Asked for in the wrong company, the document is not there.
-              assert.notEqual(
-                (
-                  await w.page(w.path('fee_note', b), {
-                    emailAction: 'prepare',
-                    expectedRevision: '1',
-                  })
-                ).status,
-                200,
-              );
+              const elsewhere = await w.page(w.path('fee_note', b), PRESS);
+              assert.notEqual(elsewhere.status, 200);
             },
           );
 
@@ -666,13 +675,9 @@ test(
               const { recordId } = await w.draftNote(harbour);
               const draft = await w.page(w.path('fee_note', recordId));
               assert.ok(!draft.html.includes('data-document-email'));
-              const forced = await w.page(w.path('fee_note', recordId), {
-                emailAction: 'prepare',
-                expectedRevision: String(
-                  (await w.read('fee_note', recordId)).revision,
-                ),
-              });
-              assert.equal(forced.status, 422);
+              assert.ok(!draft.html.includes(PRESS.stepButton));
+              const forced = await w.page(w.path('fee_note', recordId), PRESS);
+              assert.equal(forced.status, 409);
               assert.match(forced.html, /cannot be sent in its present stage/u);
               const id = await w.issuedNote(harbour, 'One connection');
               const at = w.path('fee_note', id);
@@ -682,8 +687,8 @@ test(
                   await onPoolOfOne('sending by email', () =>
                     w.page(at, confirm),
                   )
-                ).status,
-                303,
+                ).sent,
+                true,
               );
             },
           );

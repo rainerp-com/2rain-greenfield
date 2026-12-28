@@ -105,7 +105,7 @@ import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js
 import { mergeDuplicateEngine } from './record-merge-action.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { prepareDueEngine } from './prepare-due-action.js';
-import { sendReminderEngine } from './send-reminder.js';
+import { emailEngine } from './send-paper.js';
 import { settleRows } from './settle-rows.js';
 import {
   createStepButtonGateway,
@@ -1026,6 +1026,13 @@ export function composeServingGateways(
     queryGateway,
     sends: documentSendReader(runtimePool, queryGateway),
   };
+  const emailing = {
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    documents,
+    sender: NO_MAIL_SERVICE,
+  };
   const engines = stepEngines([
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
@@ -1063,13 +1070,8 @@ export function composeServingGateways(
       operationGateway,
       operationMediation,
     ),
-    sendReminderEngine({
-      ...acting,
-      pool: runtimePool,
-      queryGateway,
-      documents,
-      sender: NO_MAIL_SERVICE,
-    }),
+    emailEngine('emailPaper', emailing),
+    emailEngine('sendReminder', emailing),
     ...buyingNeeds(
       runtimePool,
       buyingOrders(

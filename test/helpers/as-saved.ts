@@ -77,3 +77,16 @@ export const placeButtons =
       ];
     }
   };
+
+/** That act on every record page that offers it. */
+export const placeEvery =
+  (action: StepEngineKind) =>
+  (authored: Design): void =>
+    placeButtons(
+      ...allPopupOptions(authored as unknown as LayoutDefinition).flatMap(
+        ({ surface, engine }): (readonly [string, StepEngineKind])[] =>
+          engine?.kind === action && surface.endsWith('_detail')
+            ? [[surface.split(':surface.')[1]!.slice(0, -7), action]]
+            : [],
+      ),
+    )(authored);

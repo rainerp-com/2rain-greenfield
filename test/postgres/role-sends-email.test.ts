@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { emailSent } from '../helpers/email-forms.js';
+import { placedButton } from '../helpers/engine-press.js';
 import {
   emailSaidDigest,
   PAPER_EMAIL_SUFFIX,
@@ -165,7 +167,8 @@ test(
             answer: { status: number; html: string },
             words: RegExp,
           ) => {
-            assert.equal(answer.status, 422, answer.html.slice(0, 3000));
+            assert.ok(!emailSent(answer), answer.html.slice(0, 3000));
+            assert.ok(!answer.html.includes(' data-step-review'));
             assert.match(answer.html, words);
             assert.ok(!answer.html.includes(OFFICE), 'the address was told');
           };
@@ -303,17 +306,21 @@ test(
               for (const html of [form, shown]) {
                 assert.match(html, /Brightwater Farm/u);
                 assert.match(html, /which is not shown to you/u);
-                assert.match(html, /Fee note PDF FN-\d+\.pdf/u);
                 assert.ok(!html.includes(OFFICE), 'the address was shown');
               }
+              assert.match(shown, /Fee note PDF FN-\d+\.pdf/u);
               assert.ok(
-                !form.includes('Email address'),
+                !form.includes('name="ask:address"'),
                 'an address is asked for',
               );
               const yes = w.formOf(shown, 'confirm');
               const both = await Promise.all([page(at, yes), page(at, yes)]);
-              assert.ok(both.some(({ status }) => status === 303));
-              assert.notEqual((await page(at, yes)).status, 200);
+              assert.ok(both.some((one) => one.sent));
+              // Told again, never done again.
+              assert.match(
+                (await page(at, yes)).html,
+                /This was done already by this very form/u,
+              );
               const outbox = await w.outbox(recordId);
               assert.equal(outbox.length, 1, 'a double press sent it twice');
               assert.deepEqual(
@@ -357,8 +364,8 @@ test(
               const recordId = await issued();
               const sent = await send(w.path('fee_note', recordId));
               assert.equal(
-                sent.status,
-                303,
+                sent.sent,
+                true,
                 'who opens the paper anyway could not send it by the tick',
               );
               const outbox = await w.outbox(recordId);
@@ -464,10 +471,10 @@ test(
               const { shown } = await review(at);
               await readdress(whom, 'two@cedar.example');
               const answer = await press(at, 'confirm', shown);
-              assert.equal(answer.status, 422, 'the changed address was used');
+              assert.equal(answer.sent, false, 'the changed address was used');
               refused(
                 answer,
-                /The customer’s record changed after you opened/u,
+                /its customer or its emails changed since you looked/u,
               );
               assert.ok(!answer.html.includes('cedar.example'));
               const none = await customer('Dune Works', null);
@@ -504,8 +511,13 @@ test(
                 'openItem.emailPaperNotShown',
                 'a total made of a hidden rate was sent',
               );
+              const work = w.path('work', recordId);
               refused(
-                await press(w.path('work', recordId), 'prepare'),
+                await press(
+                  work,
+                  'review',
+                  (await press(work, 'prepare')).html,
+                ),
                 /something you may not see|cannot be made or read/u,
               );
               // The ordinary right, everywhere, with files and an own address.
@@ -551,7 +563,7 @@ test(
                 may,
               });
               const at = w.path('visit', mine);
-              assert.equal((await send(at)).status, 303);
+              assert.equal((await send(at)).sent, true);
               assert.equal((await w.outbox(mine)).length, 1);
               assert.equal(
                 await atTheDatabase({
@@ -568,8 +580,11 @@ test(
                 'another’s work was sent',
               );
               const posted = await page(w.path('visit', theirs), {
-                emailAction: 'prepare',
-                expectedRevision: '2',
+                stepButton: placedButton(
+                  'emailPaper',
+                  'custom_visit',
+                  'detail',
+                ),
               });
               assert.notEqual(posted.status, 200);
               assert.deepEqual(await w.outbox(theirs), []);
@@ -644,8 +659,8 @@ test(
               const open = await issued('31');
               const role = await desk();
               assert.equal(
-                (await send(w.path('fee_note', waiting))).status,
-                303,
+                (await send(w.path('fee_note', waiting))).sent,
+                true,
               );
               const { shown } = await review(w.path('fee_note', open));
               await off(role);
@@ -654,7 +669,7 @@ test(
                 'confirm',
                 shown,
               );
-              assert.ok([403, 422].includes(late.status), String(late.status));
+              assert.equal(late.sent, false, String(late.status));
               assert.deepEqual(await w.outbox(open), []);
               await w.work(sender);
               assert.equal(
@@ -723,12 +738,12 @@ test(
               assert.equal(first?.to, OFFICE);
               for (let n = 0; n < 4; n++)
                 assert.equal(
-                  (await send(w.path('fee_note', await issued('1')))).status,
-                  303,
+                  (await send(w.path('fee_note', await issued('1')))).sent,
+                  true,
                 );
               const sixth = await issued('6');
               const more = await send(w.path('fee_note', sixth));
-              assert.equal(more.status, 422, 'a sixth email was approved');
+              assert.equal(more.sent, false, 'a sixth email was approved');
               refused(more, /You approved five emails in the last 15 minutes/u);
               assert.deepEqual(await w.outbox(sixth), []);
               await w.work(sender);
@@ -759,8 +774,8 @@ test(
                 const recordId = await issued('160');
                 const before = handed.length;
                 assert.equal(
-                  (await send(w.path('fee_note', recordId))).status,
-                  303,
+                  (await send(w.path('fee_note', recordId))).sent,
+                  true,
                 );
                 const [email] = await w.outbox(recordId);
                 await w.work(sender);

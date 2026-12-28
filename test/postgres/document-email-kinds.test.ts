@@ -139,7 +139,7 @@ test(
                 },
               });
               const at = w.path('credit_note', recordId);
-              assert.equal((await w.send(at)).status, 303);
+              assert.equal((await w.send(at)).sent, true);
               const { sender, handed } = testSender();
               await w.work(sender);
               assert.equal(handed.length, 1);
@@ -255,7 +255,7 @@ test(
               const form = w.formOf(prepared.html, 'review');
               assert.equal(form.to, 'office@birch.test');
               assert.equal(form.subject, 'Quote Q-1');
-              assert.equal((await w.send(at)).status, 303);
+              assert.equal((await w.send(at)).sent, true);
               const { sender, handed } = testSender();
               await w.work(sender);
               assert.match(
@@ -279,14 +279,14 @@ test(
               assert.equal((await w.read('quote', recordId)).revision, before);
               const late = await w.page(at, w.formOf(review.html, 'confirm'));
               assert.equal(
-                late.status,
-                422,
+                late.sent,
+                false,
                 'a quote of 400.00 was approved after its line became 450.00',
               );
               assert.match(late.html, /not this document as it stands now/u);
               assert.deepEqual(await w.outbox(recordId), []);
               // Made anew: the file has the new amount.
-              assert.equal((await w.send(at)).status, 303);
+              assert.equal((await w.send(at)).sent, true);
               await reprice(changed, '500');
               const { sender, handed } = testSender();
               await w.work(sender);
@@ -299,7 +299,7 @@ test(
                 'stopped:documentChanged',
               ]);
               // Another line counts as well.
-              assert.equal((await w.send(at)).status, 303);
+              assert.equal((await w.send(at)).sent, true);
               await w.invoke('custom_quote_lines_create', {
                 recordId: randomUUID(),
                 legalEntityId: COMPANY,
@@ -315,7 +315,7 @@ test(
               await w.work(sender);
               assert.deepEqual(handed, []);
               // Moved on: no longer in a stage it may be sent in.
-              assert.equal((await w.send(at)).status, 303);
+              assert.equal((await w.send(at)).sent, true);
               await w.invoke('custom_quote_action_accept', {
                 recordId,
                 expectedRevision: (await w.read('quote', recordId)).revision,
@@ -356,7 +356,7 @@ test(
                   const { recordId } = await quote(name);
                   await offer(recordId);
                   const at = w.path('quote', recordId);
-                  assert.equal((await w.send(at)).status, 303);
+                  assert.equal((await w.send(at)).sent, true);
                   // Read by somebody else while the first waits.
                   const open = await w.review(at);
                   assert.match(open.html, /waits for a passkey/u);
@@ -372,26 +372,29 @@ test(
                     w.formOf(open.html, 'confirm'),
                   );
                   assert.equal(
-                    second.status,
-                    422,
+                    second.sent,
+                    false,
                     'a second email was approved by somebody who was not told of the first',
                   );
-                  assert.match(second.html, /went or may have gone/u);
+                  assert.match(
+                    second.html,
+                    /its emails changed since you looked\. Nothing was sent/u,
+                  );
                   assert.equal((await w.outbox(recordId)).length, 1);
                   // Told of it, a person may decide to send it again.
                   const told = await w.review(at);
                   assert.match(told.html, says);
                   assert.equal(
-                    (await w.page(at, w.formOf(told.html, 'confirm'))).status,
-                    303,
+                    (await w.page(at, w.formOf(told.html, 'confirm'))).sent,
+                    true,
                   );
                 }
                 // The same is asked once more at the handing over.
                 const { recordId } = await quote('Q-6');
                 await offer(recordId);
                 const at = w.path('quote', recordId);
-                assert.equal((await w.send(at)).status, 303);
-                assert.equal((await w.send(at)).status, 303);
+                assert.equal((await w.send(at)).sent, true);
+                assert.equal((await w.send(at)).sent, true);
                 const [first, second] = await w.outbox(recordId);
                 await signer.sign(COMPANY, second!.id);
                 await pool.query(
@@ -418,7 +421,7 @@ test(
               const { recordId } = await quote('Q-3');
               await offer(recordId);
               const at = w.path('quote', recordId);
-              assert.equal((await w.send(at)).status, 303);
+              assert.equal((await w.send(at)).sent, true);
               await service.rollback();
               const { sender, handed } = testSender();
               await w.work(sender);
@@ -435,7 +438,7 @@ test(
               );
               const own = await w.account('Still', 'still@here.test');
               const id = await w.issuedNote(own, 'Still');
-              assert.equal((await w.send(w.path('fee_note', id))).status, 303);
+              assert.equal((await w.send(w.path('fee_note', id))).sent, true);
               await w.work(sender);
               assert.equal(handed.length, 1);
             },
@@ -452,7 +455,7 @@ test(
               const handed: readonly { messageId: string }[] = sent;
               const signer = await openSigner(connection, pool, w.scope);
               try {
-                assert.equal((await w.send(at)).status, 303);
+                assert.equal((await w.send(at)).sent, true);
                 await w.work(sender);
                 assert.deepEqual(
                   handed,
@@ -497,8 +500,8 @@ test(
                   email!.id,
                 );
                 // Approved again and never signed: replaced by the next yes.
-                assert.equal((await w.send(at)).status, 303);
-                assert.equal((await w.send(at)).status, 303);
+                assert.equal((await w.send(at)).sent, true);
+                assert.equal((await w.send(at)).sent, true);
                 const [, second, third] = await w.outbox(id);
                 await assert.rejects(signer.review(COMPANY, second!.id));
                 await signer.review(COMPANY, third!.id);

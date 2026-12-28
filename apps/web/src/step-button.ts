@@ -288,7 +288,7 @@ export function stepPage(
       const field = (ask: StepAskShown, called?: string) =>
         control(ask, from.search[ask.id] ?? '', called);
       return whole(
-        `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${form(
+        `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
           '',
           `${answer.asks
             .map((ask) =>

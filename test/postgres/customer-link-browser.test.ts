@@ -96,6 +96,7 @@ test(
           );
           const erp = createSurfaceRuntimeServer(f.app.runtime.entry, {
             contactStaffOrigin: staffOrigin,
+            stepButtons: f.app.runtime.stepButtons,
             documents: f.app.runtime.documents!,
             queryGateway: f.app.runtime.queryGateway,
             operationGateway: f.app.runtime.operationGateway,

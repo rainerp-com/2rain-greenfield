@@ -539,11 +539,12 @@ test(
               const review = await w.review(at);
               assert.match(review.html, /500\.00 CAD of/u);
               const confirm = w.formOf(review.html, 'confirm');
-              // The amount left out: the words still name one.
-              const { owed, ...without } = confirm;
-              assert.equal(owed, '500.00');
-              assert.equal((await w.page(at, without)).status, 422);
-              assert.equal((await w.send(at)).status, 303);
+              // A yes to other words is none.
+              assert.equal(
+                (await w.page(at, { ...confirm, words: 'Pay 1.00 CAD.' })).sent,
+                false,
+              );
+              assert.equal((await w.send(at)).sent, true);
               await pay(own, id, '500');
               const { sender, handed } = testSender();
               await w.work(sender);
@@ -563,8 +564,8 @@ test(
               const part = await late('Part', 2, '90');
               await pay(part.own, part.id, '30');
               assert.equal(
-                (await w.send(w.path('fee_note', part.id))).status,
-                303,
+                (await w.send(w.path('fee_note', part.id))).sent,
+                true,
               );
               await w.work(sender);
               assert.match(handed[0]!.words, /^Hello Part,\n\n60\.00 CAD of/u);
@@ -577,10 +578,7 @@ test(
               const bad = await late('Bad', 2, '11');
               const good = await late('Good', 2, '12');
               for (const { id } of [bad, good])
-                assert.equal(
-                  (await w.send(w.path('fee_note', id))).status,
-                  303,
-                );
+                assert.equal((await w.send(w.path('fee_note', id))).sent, true);
               const [stuck] = await w.outbox(bad.id);
               await pool.query(
                 `CREATE FUNCTION public.fail_one() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -648,7 +646,9 @@ test(
                 );
                 if (panel !== null)
                   assert.equal(
-                    /<button type="submit">Send by email</u.test(html),
+                    html.includes(
+                      ':action.custom_email_paper_custom_fee_note_detail',
+                    ),
                     panel,
                     what,
                   );

@@ -3,6 +3,7 @@
  * FORTY-TASKS.md. Each task says its amounts, its stock of machines and its
  * entries, is undone, and is done once more for the next one.
  */
+import { emailBody, emailForm } from './email-forms.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
@@ -986,41 +987,17 @@ export async function monthlyBill(r: Rental, d: Days) {
 async function emailed(r: Rental, d: Days, invoice: string) {
   const at = r.w.urlOf(YARD_INVOICE, invoice);
   const url = new URL(at.search, d.papers.app.baseUrl);
-  const plain = (value: string) =>
-    value
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'")
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&amp;', '&');
-  const formOf = (html: string, action: string) => {
-    const form = [...html.matchAll(/<form\b[\s\S]*?<\/form>/gu)]
-      .map(([whole]) => whole)
-      .find((whole) => whole.includes(`name="emailAction" value="${action}"`));
-    assert.ok(form, `no form offers ${action}: ${words(html).slice(-900)}`);
-    return Object.fromEntries([
-      ...[...form.matchAll(/<input\b[^>]*>/gu)].flatMap(([input]) => {
-        const name = /\bname="([^"]*)"/u.exec(input)?.[1];
-        return name
-          ? [[name, plain(/\bvalue="([^"]*)"/u.exec(input)?.[1] ?? '')]]
-          : [];
-      }),
-      ...[
-        ...form.matchAll(
-          /<textarea name="([^"]*)"[^>]*>\n?([\s\S]*?)<\/textarea>/gu,
-        ),
-      ].map(([, name, value]) => [name!, plain(value!)]),
-    ]) as Record<string, string>;
-  };
   const send = async (who: Person) => {
     const { post } = who.poster(url);
-    const form = await post(formOf(await who.page(url), 'prepare'));
-    const shown = await post(formOf(form.html, 'review'));
+    const form = await post(
+      emailBody(emailForm(await who.page(url), 'prepare')),
+    );
+    const shown = await post(emailBody(emailForm(form.html, 'review')));
     assert.match(
       words(shown.html),
-      /Send this email\? .*To the email address on the customer’s record, which is not shown to you The address on the record of Brightwater Farm\. .*The total is 160\.00 CAD\. Attached Invoice PDF YI-\d+\.pdf/u,
+      /To the email address on the customer’s record, which is not shown to you This address The address on the record of Brightwater Farm\. .*The total is 160\.00 CAD\. Attached Invoice PDF YI-\d+\.pdf/u,
     );
-    return post(formOf(shown.html, 'confirm'));
+    return post(emailBody(emailForm(shown.html, 'confirm')));
   };
   // ROLE-PDF-1 and ROLE-SEND-1: Theo makes the PDF and sends it.
   await send(r.theo);

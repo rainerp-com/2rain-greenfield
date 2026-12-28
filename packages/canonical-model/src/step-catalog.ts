@@ -75,6 +75,7 @@ export type StepEngineKind =
   | 'makeBillThere'
   | 'nameOwnCompany'
   | 'prepareDue'
+  | 'emailPaper'
   | 'sendReminder'
   | 'orderItems'
   | 'draftNeeds'
@@ -504,6 +505,42 @@ const opensToCustomers = ({ part }: DesignIndex): readonly StepOffer[] =>
     operationIds: [],
     needs: 'any',
   }));
+/** SEND-MAIL-1: the types whose papers this app sends. A customer's statement is
+ * sent from the page of the account. */
+const documentsWeEmail = ({ part }: DesignIndex): readonly StepOffer[] =>
+  part('documentEmails').flatMap(
+    ({ entityId, customerRelationId }): readonly StepOffer[] =>
+      customerRelationId
+        ? [{ entityId: String(entityId), operationIds: [], needs: 'any' }]
+        : [],
+  );
+/** What a person reads and may change of one email before it goes. */
+const EMAIL_ASKS: readonly StepAsk[] = [
+  {
+    id: 'address',
+    label: 'Email address',
+    type: 'text',
+    required: true,
+    starts: 'now',
+    maximumLength: EMAIL_ADDRESS_MAXIMUM,
+  },
+  {
+    id: 'subject',
+    label: 'Subject',
+    type: 'text',
+    required: true,
+    starts: 'now',
+    maximumLength: EMAIL_SUBJECT_MAXIMUM,
+  },
+  {
+    id: 'words',
+    label: 'Words',
+    type: 'text',
+    required: true,
+    starts: 'now',
+    maximumLength: EMAIL_WORDS_MAXIMUM,
+  },
+];
 const SENT_REFUSALS = {
   ...BUTTON_REFUSALS,
   said: 'Nothing was recorded.',
@@ -1730,6 +1767,38 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   // TICK-ACT-1: a reminder of an unpaid document, as SEND-MAIL-1 sends one.
+  emailPaper: {
+    ...engine('emailPaper', ['record', 'value'], {
+      notAStep: 'a person reads the email before it goes',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Send by email',
+        does: 'It sends the customer the PDF of the document by email. The person reads the address, the words and the PDF first, and may change the address and the words; a role that may send papers sends to the address on the customer’s record only.',
+        asks: EMAIL_ASKS,
+        offered: { byDesign: documentsWeEmail },
+        reads: [
+          'the document, its customer and the customer’s address',
+          'the emails it had before, and how it was sent otherwise',
+          'its PDF, made when the email is read',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          unavailable: 'This document is not sent by email from here.',
+          notAllowed:
+            'Only somebody who may issue this document, or whose role sends its papers, can send it.',
+          changed:
+            'This document, its customer or its emails changed since you looked. Nothing was sent. Read it again.',
+        },
+        again:
+          'The same form sends one email. Another form of the same document says first that one went, and is refused where one went since it was read.',
+        undo: 'An email that went cannot be taken back.',
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    onlyByYes: 'sends',
+  },
   sendReminder: {
     ...engine('sendReminder', ['record', 'value'], {
       notAStep: 'a person reads each email before it goes',
@@ -1738,32 +1807,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         on: 'record',
         label: 'Send a reminder',
         does: 'It sends the customer a reminder by email, with the PDF of the document, on one of the days your company chose. The person reads the address, the words and the PDF first.',
-        asks: [
-          {
-            id: 'address',
-            label: 'Email address',
-            type: 'text',
-            required: true,
-            starts: 'now',
-            maximumLength: EMAIL_ADDRESS_MAXIMUM,
-          },
-          {
-            id: 'subject',
-            label: 'Subject',
-            type: 'text',
-            required: true,
-            starts: 'now',
-            maximumLength: EMAIL_SUBJECT_MAXIMUM,
-          },
-          {
-            id: 'words',
-            label: 'Words',
-            type: 'text',
-            required: true,
-            starts: 'now',
-            maximumLength: EMAIL_WORDS_MAXIMUM,
-          },
-        ],
+        asks: EMAIL_ASKS,
         offered: {
           // A design that sends no email is not walked for it.
           byDesign: ({ part }) =>

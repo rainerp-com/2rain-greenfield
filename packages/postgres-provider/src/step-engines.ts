@@ -193,6 +193,9 @@ export interface StepAsking {
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
   readonly hints?: readonly string[];
+  /** An ask that this person is not asked, each with what stands in its place:
+   * whatever is sent for it is the engine's to refuse. */
+  readonly closed?: StepAnswers;
   /** What is wrong with what was filled in. */
   readonly problem: string | null;
 }
@@ -312,6 +315,11 @@ export interface StepEngine {
       readonly filled: boolean;
       /** What was typed to look for a record, by ask. */
       readonly search: StepAnswers;
+      /** The asks answered by the button itself, and not by who presses it. */
+      readonly byButton?: readonly string[];
+      /** Only at the yes: the proof its review gave, to read the same thing
+       * again. It came back from a browser, so nothing in it is believed. */
+      readonly proof?: string | null;
     },
   ): Promise<StepRefused | StepNothing | StepAsking | StepReading | StepOnward>;
   /** Several things put together in one act (one payment of three bills), read
@@ -452,6 +460,11 @@ export type StepAnswer =
       readonly parts: readonly StepPart[];
       readonly asks: readonly (StepAskShown | StepAskLinesShown)[];
       readonly hints: readonly string[];
+      /** What is not asked of this person, and what stands in its place. */
+      readonly closed?: readonly {
+        readonly label: string;
+        readonly says: string;
+      }[];
       readonly problem: string | null;
     })
   | (Named & {
@@ -1054,9 +1067,14 @@ export function createStepButtonGateway(options: {
     return found;
   };
 
-  const problemOf = (button: Button, answers: StepAnswers): string | null => {
+  const problemOf = (
+    button: Button,
+    answers: StepAnswers,
+    closed: StepAnswers = {},
+  ): string | null => {
     const worded = wordedAsks(button);
     for (const { ask, label, open } of worded.top) {
+      if (Object.hasOwn(closed, ask.id)) continue;
       if (ask.type === 'lines') {
         const lines = linesIn(ask, answers);
         if (!lines.length) return `Fill in at least one line of “${label}”.`;
@@ -1112,8 +1130,18 @@ export function createStepButtonGateway(options: {
       parts: asking.parts,
       hints: asking.hints ?? [],
       problem,
+      ...(asking.closed && {
+        closed: worded.top.flatMap(({ ask, label }) =>
+          Object.hasOwn(asking.closed!, ask.id)
+            ? [{ label, says: asking.closed![ask.id]! }]
+            : [],
+        ),
+      }),
       asks: worded.top
-        .filter(({ open }) => open)
+        .filter(
+          ({ ask, open }) =>
+            open && !Object.hasOwn(asking.closed ?? {}, ask.id),
+        )
         .map(({ ask, label }): StepAskShown | StepAskLinesShown => {
           if (ask.type !== 'lines')
             return one(ask, label, ask.id, asking.choices?.[ask.id]);
@@ -1175,6 +1203,7 @@ export function createStepButtonGateway(options: {
     press: StepPress,
     typed: StepTyped | null,
     editing: boolean,
+    proof: string | null = null,
   ) => {
     const before = await filledBefore(view, stored, press);
     const button = askingWhatIsMissing(stored, before);
@@ -1209,14 +1238,19 @@ export function createStepButtonGateway(options: {
       ...typed?.search,
     };
     // Two choices that depend on one another are filled in one after the other.
+    let closed: StepAnswers = {};
     for (let turn = 0; ; turn += 1) {
-      const problem = filled ? problemOf(button, answers) : null;
+      const problem = filled ? problemOf(button, answers, closed) : null;
       // What the company filled in by a name has to be found before anything is
       // read with it.
       const open = [...byWords].find((id) => !answers[id]);
       const seen = await engine.read(view, thing, answers, {
         filled: filled && problem === null && open === undefined,
         search,
+        proof,
+        byButton: Object.keys(before).filter(
+          (id) => before[id] === answers[id],
+        ),
       });
       if (seen.kind !== 'ask') {
         // Something is still wrong or missing: it is asked, never run.
@@ -1226,6 +1260,12 @@ export function createStepButtonGateway(options: {
         )
           return { seen, answers, problem: null, button, act };
         return { seen: null, answers, problem, button, act };
+      }
+      // What this person is not asked is no answer that is missing.
+      if (problem && turn < 8 && seen.closed) {
+        const already = Object.keys(closed).length;
+        closed = { ...closed, ...seen.closed };
+        if (Object.keys(closed).length > already) continue;
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {
@@ -1459,6 +1499,7 @@ export function createStepButtonGateway(options: {
       press,
       { answers: typed, search: {} },
       false,
+      yes.proof,
     );
     if (seen?.kind === 'refused') return stopped(seen);
     if (seen?.kind === 'nothing')

@@ -1,11 +1,13 @@
 /**
- * SEND-MAIL-1's reminder behind the catalogue (TICK-ACT-1): one unpaid document,
- * one of the days its company chose, one email. It is read as it will go: to
- * whom, the words with their names filled in, and the PDF, which is made when it
- * is read. The database compares all of it again behind the document's lock
- * (`document_email_apply`, 0284); nothing goes without the yes.
+ * SEND-MAIL-1 behind the catalogue (TICK-ACT-1, BUTTON-ACTS-2): one document and
+ * one email of it. `emailPaper` sends it with the words its company chose,
+ * `sendReminder` on one of the days it chose for one that is unpaid. Both are
+ * read as they will go: to whom, the words with their names filled in, and the
+ * PDF, which is made when it is read. The database compares all of it again
+ * behind the document's lock (`document_email_apply`, 0379); nothing goes
+ * without the yes.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import {
@@ -15,6 +17,7 @@ import {
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   emailGone,
+  emailNamesIn,
   fillEmailNames,
   isEmailAddress,
   type DocumentEmailBinding,
@@ -62,7 +65,9 @@ import { documentEmailReader } from './document-email.js';
 import { documentSendReader } from './document-send.js';
 import { withTrustedRequestRead } from './request-context.js';
 import type {
+  FormReceipts,
   StepAnswers,
+  StepDone,
   StepEngine,
   StepRefused,
   StepThing,
@@ -75,27 +80,36 @@ const refused = (reason: string, sentence?: string): StepRefused => ({
 });
 const says = (code: string) =>
   refused('changed', DOCUMENT_EMAIL_REFUSALS[`openItem.${code}`]);
+/** The file a review showed, as its yes brings it back. */
+const fileShown = (proof: string | null | undefined) => {
+  const [linkId, versionId, ...more] = proof?.split(' ') ?? [];
+  return linkId && versionId && !more.length ? { linkId, versionId } : null;
+};
 /** How long one PDF may take. */
 const FILE_MS = 20_000;
 
-export function sendReminderEngine(options: {
-  readonly pool: Pool;
-  readonly queryGateway: SemanticQueryGateway;
-  readonly operationGateway: Pick<
-    SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
-  >;
-  readonly mediation: Pick<
-    SemanticOperationMediationAuthority,
-    'issueInvocation' | 'issueOrdinaryGrant'
-  >;
-  /** Makes the PDF; without it no document is sent from here. */
-  readonly documents: Pick<
-    DocumentGateway,
-    'generate' | 'read' | 'papersByTick'
-  > | null;
-  readonly sender: Pick<MailSender, 'id' | 'nothingLeaves'>;
-}): StepEngine {
+export function emailEngine(
+  act: 'emailPaper' | 'sendReminder',
+  options: {
+    readonly pool: Pool;
+    readonly queryGateway: SemanticQueryGateway;
+    readonly operationGateway: Pick<
+      SemanticOperationGateway,
+      'invoke' | 'previewTaskEligibility'
+    >;
+    readonly mediation: Pick<
+      SemanticOperationMediationAuthority,
+      'issueInvocation' | 'issueOrdinaryGrant'
+    >;
+    /** Makes the PDF; without it no document is sent from here. */
+    readonly documents: Pick<
+      DocumentGateway,
+      'generate' | 'read' | 'papersByTick'
+    > | null;
+    readonly sender: Pick<MailSender, 'id' | 'nothingLeaves'>;
+    readonly receipts: FormReceipts;
+  },
+): StepEngine {
   const { pool, queryGateway, operationGateway, mediation, documents } =
     options;
   type OperationView = Parameters<typeof operationGateway.invoke>[0];
@@ -113,7 +127,10 @@ export function sendReminderEngine(options: {
         entityId,
         byRole,
       );
-    return operation && operation.documentEmail.reminders ? operation : null;
+    return operation &&
+      (act === 'emailPaper' || operation.documentEmail.reminders)
+      ? operation
+      : null;
   };
   /** ROLE-SEND-1: by which right this person sends it, as on the email's own
    * page. Who holds the tick of a role, and may not issue the document or does
@@ -195,13 +212,17 @@ export function sendReminderEngine(options: {
         () => null,
       );
   };
-  /** The PDF of the document as it stands: the same one, for whoever reads it
-   * again the same day while nothing of it changed. */
+  /** The PDF of the document as it stands. A reminder is of an issued one: the
+   * same file again, for whoever reads it the same day while nothing of it
+   * changed. Any other paper may have got other lines, which move no version of
+   * its record: it is made at each look, and the yes reads the one that was
+   * shown (the digest that was agreed to and the database compare it). */
   const fileOf = async (
     view: RequestRuntimeView,
     email: DocumentEmailBinding,
     thing: { readonly company: string; readonly recordId: string },
     stands: readonly unknown[],
+    shown: string | null | undefined,
   ) => {
     const surfaceId = documentDefinition(view)?.bindings.find(
       ({ entityId }) => entityId === email.entityId,
@@ -212,13 +233,20 @@ export function sendReminderEngine(options: {
       recordId: thing.recordId,
       companyId: thing.company,
     };
-    const { linkId, versionId } = await documents.generate(
-      view,
-      target,
-      email.templateId,
-      openedRecordKey(thing.recordId, `reminder ${JSON.stringify(stands)}`),
-      AbortSignal.timeout(FILE_MS),
-    );
+    const { linkId, versionId } =
+      fileShown(shown) ??
+      (await documents.generate(
+        view,
+        target,
+        email.templateId,
+        act === 'emailPaper'
+          ? randomUUID()
+          : openedRecordKey(
+              thing.recordId,
+              `reminder ${JSON.stringify(stands)}`,
+            ),
+        AbortSignal.timeout(FILE_MS),
+      ));
     let read = { fileName: '', digest: '' };
     await documents.read(
       view,
@@ -250,22 +278,35 @@ export function sendReminderEngine(options: {
     view: RequestRuntimeView,
     thing: StepThing,
     typed: StepAnswers,
-    { filled }: { readonly filled: boolean },
+    { filled, byButton, proof }: Parameters<StepEngine['read']>[3],
   ): ReturnType<StepEngine['read']> => {
     const operation = await sendsBy(view, thing);
     const { company, recordId } = thing;
     if (!operation || !company || !recordId) return refused('unavailable');
     const email = operation.documentEmail;
     const { reminders, customerRelationId: link } = email;
-    if (!reminders || !link) return refused('unavailable');
+    if (!link) return refused('unavailable');
     const record = await recordOf(view, email.entityId, company, recordId, [
       link,
     ]);
     if (!record || record.archived) return refused('notFound');
     const customerId = record.relationLabels?.[link]?.recordId;
     if (!customerId) return says('emailCustomer');
-    const due = await dueOf(view, email, company, recordId);
-    if (!due) return refused('notDue');
+    const remind =
+      act === 'sendReminder' && reminders
+        ? {
+            ...reminders,
+            due: await dueOf(view, email, company, recordId),
+          }
+        : null;
+    if (remind) {
+      if (!remind.due) return refused('notDue');
+    } else if (
+      !email.stateIds.includes(String(record.values[email.stateFieldId]))
+    )
+      return says('emailStage');
+    const due = remind?.due ?? null;
+    const starting = remind ?? email;
     const customer = await recordOf(
       view,
       email.counterpartyEntityId,
@@ -281,9 +322,14 @@ export function sendReminderEngine(options: {
       const value = fieldId && record.values[fieldId];
       return typeof value === 'string' ? value : null;
     };
-    const owed = text(reminders.balanceFieldId);
-    if (owed === null || !/^\d+(?:\.\d+)?$/u.test(owed))
+    // Words that name what is still to pay hold only for the amount of now.
+    const namesOwed =
+      remind !== null ||
+      emailNamesIn(`${email.subject} ${email.words}`).names.includes('owed');
+    const stands = text(remind?.balanceFieldId ?? email.names.owed);
+    if (namesOwed && (stands === null || !/^\d+(?:\.\d+)?$/u.test(stands)))
       return says('emailAmount');
+    const owed = namesOwed ? stands : null;
     const stored =
       email.addressFieldId && customer.values[email.addressFieldId];
     const own = typeof stored === 'string' ? stored.trim() : '';
@@ -298,8 +344,9 @@ export function sendReminderEngine(options: {
       (!email.addressFieldId || (addressShown && !isEmailAddress(own)))
     )
       return says('emailNoAddress');
+    // Not asked by the tick: anything else that is sent for it is refused.
     const fixed = byRole ? (addressShown ? own : ADDRESS_NOT_SHOWN) : null;
-    if (fixed !== null && filled && typed.address !== fixed)
+    if (fixed !== null && typed.address && typed.address !== fixed)
       return says('emailTyped');
     const emails =
       (await emailsOf(view, email, [company], [recordId])).get(recordId) ?? [];
@@ -318,13 +365,13 @@ export function sendReminderEngine(options: {
       amount === null
         ? ''
         : `${moneyText(amount)}${currency ? ` ${currency}` : ''}`;
-    const day = text(reminders.dueDateFieldId);
+    const day = text(remind?.dueDateFieldId ?? email.names.due);
     const civil = day && readCivilDate('dateFieldType', day);
     const values: Record<EmailName, string> = {
       number: text(email.names.number) ?? '',
       customer: name,
       total: money(text(email.names.total)),
-      owed: money(owed),
+      owed: money(stands),
       due: civil
         ? new Intl.DateTimeFormat('en', {
             dateStyle: 'medium',
@@ -335,11 +382,11 @@ export function sendReminderEngine(options: {
     const starts = {
       address: fixed ?? (isEmailAddress(own) ? own : ''),
       // Held to one line and to the limit; the person reads it.
-      subject: fillEmailNames(reminders.subject, values)
+      subject: fillEmailNames(starting.subject, values)
         .replace(/\s+/gu, ' ')
         .trim()
         .slice(0, EMAIL_SUBJECT_MAXIMUM),
-      words: fillEmailNames(reminders.words, values)
+      words: fillEmailNames(starting.words, values)
         .slice(0, EMAIL_WORDS_MAXIMUM)
         .trim(),
     };
@@ -352,11 +399,15 @@ export function sendReminderEngine(options: {
             kind: 'facts',
             rows: [
               { label: 'Customer', value: name },
-              { label: 'Still to pay', value: values.owed },
-              {
-                label: 'Reminder',
-                value: `${String(due.days)} ${due.days === 1 ? 'day' : 'days'} after it was due`,
-              },
+              ...(due
+                ? [
+                    { label: 'Still to pay', value: values.owed },
+                    {
+                      label: 'Reminder',
+                      value: `${String(due.days)} ${due.days === 1 ? 'day' : 'days'} after it was due`,
+                    },
+                  ]
+                : []),
             ],
           },
           ...(notices.length
@@ -365,14 +416,16 @@ export function sendReminderEngine(options: {
         ],
         starts,
         ...(fixed !== null && {
-          hints: [
-            'It goes to the address on this customer’s record and to no other.',
-          ],
+          closed: {
+            address: addressShown
+              ? `It goes to ${own}, the address on this customer’s record, and to no other.`
+              : `It goes to ${ADDRESS_NOT_SHOWN}, and to no other.`,
+          },
         }),
         ...(!starts.address && {
           hints: [
             own
-              ? `The address of ${name} reads “${own}”, which is not one email address.`
+              ? `The address of ${name} reads “${own}”, which is not one email address. Correct it there, or type one address here.`
               : `${name} has no email address that you can see. Type it.`,
           ],
         }),
@@ -380,15 +433,21 @@ export function sendReminderEngine(options: {
       };
     let file: Awaited<ReturnType<typeof fileOf>>;
     try {
-      file = await fileOf(view, email, { company, recordId }, [
-        view.release.releaseId,
-        email.templateId,
-        record.revision,
-        customerId,
-        customer.revision,
-        due,
-        emails.length,
-      ]);
+      file = await fileOf(
+        view,
+        email,
+        { company, recordId },
+        [
+          view.release.releaseId,
+          email.templateId,
+          record.revision,
+          customerId,
+          customer.revision,
+          due,
+          emails.length,
+        ],
+        proof,
+      );
     } catch (error) {
       if (!(error instanceof DocumentRequestError)) throw error;
       // The PDF's own refusal, written for a person.
@@ -407,7 +466,7 @@ export function sendReminderEngine(options: {
     const said = (
       byRole ? DocumentPaperEmailArguments : DocumentEmailArguments
     ).safeParse({
-      to: addressShown ? typed.address : null,
+      to: byRole ? (addressShown ? own : null) : typed.address,
       toFieldId:
         email.addressFieldId && (byRole || typed.address === own)
           ? email.addressFieldId
@@ -419,7 +478,7 @@ export function sendReminderEngine(options: {
       earlier: emails.length,
       earlierGone: emails.filter(emailGone).length,
       standingSend: standing?.sendNo ?? 0,
-      reminder: { days: due.days },
+      reminder: due && { days: due.days },
       owed,
       sender: options.sender.id,
       ...(byRole && {
@@ -454,6 +513,7 @@ export function sendReminderEngine(options: {
                 : addressSource(
                     said.data.toFieldId ? (email.addressLabel ?? null) : null,
                     name,
+                    byButton?.includes('address'),
                   ),
             },
             { label: 'Subject', value: said.data.subject },
@@ -476,12 +536,17 @@ export function sendReminderEngine(options: {
           kind: 'follows',
           sentences: [
             ...notices,
-            `${name} gets this email, for ${String(due.days)} ${due.days === 1 ? 'day' : 'days'} after it was due.`,
+            due
+              ? `${name} gets this email, for ${String(due.days)} ${due.days === 1 ? 'day' : 'days'} after it was due.`
+              : `${name} gets this email. One that went cannot be taken back.`,
           ],
         },
       ],
       agreed: { operationId, company, ...input },
       locks: [{ kind: 'record', entityId: email.entityId, recordId }],
+      ...(act === 'emailPaper' && {
+        proof: () => `${file.linkId} ${file.versionId}`,
+      }),
       run: async ({ requestKey }) => {
         try {
           const own = view as OperationView;
@@ -521,19 +586,50 @@ export function sendReminderEngine(options: {
     };
   };
   return Object.freeze({
-    kind: 'sendReminder',
+    kind: act,
     may,
     there: async (view: RequestRuntimeView, thing: StepThing) => {
-      const operation = operationOf(view, thing.entityId);
-      return operation && thing.company && thing.recordId
-        ? (await dueOf(
-            view,
-            operation.documentEmail,
-            thing.company,
-            thing.recordId,
-          )) && {}
-        : null;
+      const { company, entityId, recordId } = thing;
+      const email = operationOf(view, entityId)?.documentEmail;
+      if (!email || !company || !recordId) return null;
+      if (act === 'sendReminder')
+        return (await dueOf(view, email, company, recordId)) && {};
+      const record = await recordOf(view, email.entityId, company, recordId);
+      if (
+        !record ||
+        record.archived ||
+        !email.stateIds.includes(String(record.values[email.stateFieldId]))
+      )
+        return null;
+      // One that is still on its way is waited for.
+      const emails = await emailsOf(view, email, [company], [recordId]);
+      return emails
+        .get(recordId)
+        ?.some(({ outcome }) => outcome === 'waiting' || outcome === 'handing')
+        ? null
+        : {};
     },
     read,
+    // Neither operation is one that a button of the design rests on, and by
+    // the tick it is another one: so the receipt is looked for here. To whom it
+    // went is not said, for who asks again may not see it.
+    did: async (
+      view: RequestRuntimeView,
+      thing: StepThing,
+      requestKey: string,
+    ): Promise<StepDone | null> => {
+      const sent = [false, true].flatMap(
+        (byRole) =>
+          operationOf(view, thing.entityId, byRole)?.operationId ?? [],
+      );
+      return sent.length && (await options.receipts(view, sent, requestKey))
+        ? {
+            kind: 'done',
+            says: [
+              'The email was approved. What became of it stands on the page of the document.',
+            ],
+          }
+        : null;
+    },
   });
 }
