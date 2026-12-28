@@ -43,7 +43,7 @@ test(
             assert.equal(cell.atEnd, 'all');
             assert.match(
               await pages.list(),
-              /data-charge-split>0\.00 billed, 0\.00 not yet billed\. Billed once, when it ends\.</u,
+              /data-figure-note>0\.00 billed, 0\.00 not yet billed\. Billed once, when it ends\.</u,
               'the list must say why nothing is charged yet',
             );
             const record = await pages.record(id);
@@ -71,7 +71,7 @@ test(
               assert.match(record, /Nothing more is due now\./u);
               assert.match(
                 await pages.list(),
-                /data-charge-split>240\.00 billed, 0\.00 not yet billed</u,
+                /data-figure-note>240\.00 billed, 0\.00 not yet billed</u,
               );
             },
           );

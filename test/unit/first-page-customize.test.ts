@@ -34,6 +34,7 @@ import {
   TWO_DAYS,
   byPromise,
   deadline,
+  lateList,
   officePage,
   officePageWithReport,
   officeRole,
@@ -74,14 +75,19 @@ const targetsOf = (design: Json) =>
 
 test('both choices stand beside the design and leave the same bytes when taken off', () => {
   const plain = made();
-  const chosen = made(byPromise, roundsInTwo, technicianPage, officePage);
+  const chosen = made(
+    byPromise,
+    roundsInTwo,
+    page(TECHNICIAN, PART.jobs),
+    page(OFFICE, PART.newRound),
+  );
   const { firstPages, stepDeadlines, ...rest } = chosen;
   assert.equal((firstPages as Json[]).length, 2);
   assert.equal((stepDeadlines as Json[]).length, 2);
   assert.equal(JSON.stringify(rest), JSON.stringify(plain));
   const off = made(
     byPromise,
-    technicianPage,
+    page(TECHNICIAN, PART.jobs),
     page(TECHNICIAN),
     deadline(JOB, 'open', { remove: 'yes' }),
   );
@@ -89,12 +95,14 @@ test('both choices stand beside the design and leave the same bytes when taken o
 });
 
 test('a page offers a role only what it has the right to', () => {
-  const offers = targetsOf(made(byPromise, technicianPage)).firstPageOffers!;
+  const offers = targetsOf(
+    made(byPromise, lateList, technicianPage),
+  ).firstPageOffers!;
   const of = (roleKey: string) =>
     offers.find((one) => one.roleKey === roleKey)!;
   const technician = of(TECHNICIAN).parts.map(({ value }) => value);
   assert.ok(technician.includes(PART.jobs));
-  assert.ok(technician.includes('late'));
+  assert.ok(technician.includes(PART.late));
   assert.ok(!technician.some((value) => value.includes(`${ROUND}_`)));
   assert.deepEqual(of(TECHNICIAN).now, technicianPage.parts);
   assert.ok(
@@ -106,7 +114,7 @@ test('a page offers a role only what it has the right to', () => {
   assert.ok(of('admin').parts.length > of(OFFICE).parts.length);
   assert.ok(
     !targetsOf(made()).firstPageOffers!.some(({ parts }) =>
-      parts.some(({ value }) => value === 'late'),
+      parts.some(({ value }) => value === PART.late),
     ),
     'Late is offered although nothing can be late',
   );
@@ -132,7 +140,7 @@ test('a list its first view narrows is offered by its views alone', () => {
 });
 
 test('a report stands on a page of whoever may open its list', () => {
-  const design = made(roundsReport, byPromise, officePageWithReport);
+  const design = made(roundsReport, byPromise, lateList, officePageWithReport);
   const offers = targetsOf(design).firstPageOffers!;
   const report = reportPart(design);
   const has = (roleKey: string) =>
@@ -144,10 +152,7 @@ test('a report stands on a page of whoever may open its list', () => {
 });
 
 test('what cannot be said is refused in words', () => {
-  assert.match(
-    refused(page(TECHNICIAN, 'late')),
-    /Nothing says by when a stage must be done yet/u,
-  );
+  assert.match(refused(page(TECHNICIAN, PART.late)), /Choose a listed part/u);
   assert.match(refused(page('nobody', PART.jobs)), /Choose a listed role/u);
   assert.match(
     refused(page(TECHNICIAN, `card ${surface('custom_none_list')}`)),
@@ -217,13 +222,14 @@ test('what a page or Late still needs cannot be taken away', () => {
   assert.match(
     refused(
       byPromise,
+      lateList,
       technicianPage,
       deadline(JOB, 'open', { remove: 'yes' }),
     ),
-    /The first page of “Technician” shows what is late.*Take Late off that page first/u,
+    /The first page of “Technician” shows “Late” in a way that would no longer be there\. Take that part off the page first/u,
   );
   // And the compiler says the same of a design written by hand.
-  const design = made(byPromise, technicianPage);
+  const design = made(byPromise, lateList, technicianPage);
   const without = (section: string, key: string, id: string) => {
     const copy = structuredClone(design);
     for (const row of copy[section] as Json[])
@@ -247,8 +253,8 @@ test('what a page or Late still needs cannot be taken away', () => {
 
 test('a date hidden from a role and own records may stand beside Late', () => {
   made(byPromise, hide(JOB, PROMISED));
-  made(byPromise, technicianPage, ownJobs);
-  made(ownJobs, byPromise, technicianPage);
+  made(byPromise, lateList, technicianPage, ownJobs);
+  made(ownJobs, byPromise, lateList, technicianPage);
 });
 
 test('both stay closed in the real sign-in', () => {
@@ -260,7 +266,7 @@ test('both stay closed in the real sign-in', () => {
 
 test('the approver reads the rule, the page in its order, and that it gives no right', () => {
   const plain = made();
-  const chosen = made(byPromise, roundsInTwo, officePage);
+  const chosen = made(byPromise, roundsInTwo, lateList, officePage);
   const lines = firstPageSentences(plain, chosen);
   assert.ok(
     lines.some((line) =>
@@ -280,7 +286,7 @@ test('the approver reads the rule, the page in its order, and that it gives no r
   );
   assert.ok(
     lines.some((line) =>
-      /Who has the role “Office” first meets this page, in this order: 1\. Button: new rounds; 2\. Number of records: Machines; 3\. List: Rounds; 4\. Late.*gives nobody a right/u.test(
+      /Who has the role “Office” first meets this page, in this order: 1\. Button: new rounds; 2\. Number of records: Machines; 3\. List: Rounds; 4\. Number of records: Late, Late\..*gives nobody a right/u.test(
         line,
       ),
     ),
@@ -296,7 +302,7 @@ test('only a release with the choice carries it and asks for the new reader', ()
   const surfaceOf = (...changes: readonly unknown[]) =>
     pageManifest(...BASE, ...changes);
   const plain = surfaceOf();
-  const chosen = surfaceOf(byPromise, technicianPage);
+  const chosen = surfaceOf(byPromise, page(TECHNICIAN, PART.jobs));
   for (const key of ['firstPages', 'firstPageRoles', 'stepDeadlines'])
     assert.ok(!(key in plain.payload), key);
   assert.ok(plain.floor < FIRST_PAGE_SURFACE_READER);
@@ -318,16 +324,16 @@ test('only a release with the choice carries it and asks for the new reader', ()
 for (const [kind, design, pick, form, member] of [
   [
     firstPageKind,
-    () => made(byPromise),
+    () => made(byPromise, lateList),
     (offer: Json) => offer.roleKey === TECHNICIAN,
     // An empty place is left out and the order stays.
     {
-      'parts:1': 'late',
+      'parts:1': PART.late,
       'parts:3': PART.jobsList,
       'parts:2': '',
       'parts:12': PART.newJob,
     },
-    page(TECHNICIAN, 'late', PART.jobsList, PART.newJob),
+    page(TECHNICIAN, PART.late, PART.jobsList, PART.newJob),
   ],
   [
     stepDeadlineKind,

@@ -10,7 +10,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import type { CostPlanStanding } from '../../packages/canonical-model/src/cost-plan.js';
-import { buyingPages, type Page } from '../helpers/buying-orders-pages.js';
+import {
+  withBuyingList,
+  buyingPages,
+  type Page,
+} from '../helpers/buying-orders-pages.js';
 import { KIT, REPAIR, yardDesign } from '../helpers/made-plan-yard.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { partForRecordBooks } from '../helpers/part-for-record-books.js';
@@ -31,8 +35,7 @@ test(
       'made-plan-yard',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          yardDesign(),
-          undefined,
+          ...withBuyingList(yardDesign(), undefined, 'plan'),
           'made-plan-yard',
           connection,
           pool,
@@ -256,12 +259,12 @@ test(
 
           await t.test('drafted from the plan, once', async () => {
             const page = await p.open();
-            const review = await p.review(page, { [kit]: null });
-            assert.equal(review.status, 200, review.text.slice(-600));
-            const made = await p.confirm(review, {
-              [`work_${kit}_place`]: w.main,
+            const review = await p.read(await p.ask(page, [kit]), {
+              madeAt: w.main,
             });
-            assert.match(made.text, /Drafts made/u);
+            assert.equal(review.status, 200, review.text.slice(-600));
+            const made = await p.confirm(review);
+            assert.match(made.text, /Done: 1 row/u);
             const after = await p.open();
             assert.equal(p.row(after, 'SITE-LIGHT').Missing, '0 EA');
           });

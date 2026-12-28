@@ -102,7 +102,6 @@ const suiteDefinitions = [
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui-states.test.ts',
       'test/unit/booking-slot-ui.test.ts',
-      'test/unit/budget-paste.test.ts',
       'test/unit/builtin-links-2.test.ts',
       'test/unit/builtin-links.test.ts',
       'test/unit/calculated-display.test.ts',
@@ -126,6 +125,7 @@ const suiteDefinitions = [
       'test/unit/catalog-planning-fields.test.ts',
       'test/unit/cca-pool.test.ts',
       'test/unit/change-kind-descriptors.test.ts',
+      'test/unit/change-kind-ids.test.ts',
       'test/unit/change-title.test.ts',
       'test/unit/charge-page.test.ts',
       'test/unit/charge-so-far.test.ts',
@@ -237,7 +237,9 @@ const suiteDefinitions = [
       'test/unit/early-out-sums.test.ts',
       'test/unit/early-out.test.ts',
       'test/unit/engine-buttons-stored.test.ts',
+      'test/unit/engine-one-list-away.test.ts',
       'test/unit/engine-sources.test.ts',
+      'test/unit/engine-written.test.ts',
       'test/unit/entered-units.test.ts',
       'test/unit/exchange-asks-customize.test.ts',
       'test/unit/exchange-asks-words.test.ts',
@@ -248,6 +250,7 @@ const suiteDefinitions = [
       'test/unit/facts-of-dates-design.test.ts',
       'test/unit/fee-with-time.test.ts',
       'test/unit/field-validation.test.ts',
+      'test/unit/file-import-design.test.ts',
       'test/unit/file-import-plan.test.ts',
       'test/unit/file-words.test.ts',
       'test/unit/files-fields.test.ts',
@@ -399,6 +402,7 @@ const suiteDefinitions = [
       'test/unit/parts-by-section.test.ts',
       'test/unit/party-definition.test.ts',
       'test/unit/passing-cause.test.ts',
+      'test/unit/pasted-rows.test.ts',
       'test/unit/pause-rent-amounts.test.ts',
       'test/unit/pause-rent-customize.test.ts',
       'test/unit/pick-sheet.test.ts',
@@ -460,6 +464,7 @@ const suiteDefinitions = [
       'test/unit/record-invoiced-words.test.ts',
       'test/unit/record-move-after.test.ts',
       'test/unit/record-pairs-customize.test.ts',
+      'test/unit/record-parts.test.ts',
       'test/unit/record-profitability-web.test.ts',
       'test/unit/record-read-query.test.ts',
       'test/unit/record-stays.test.ts',
@@ -489,6 +494,10 @@ const suiteDefinitions = [
       'test/unit/return-credit.test.ts',
       'test/unit/returned-unit.test.ts',
       'test/unit/reverse-on-surface.test.ts',
+      'test/unit/reworded-kinds-1.test.ts',
+      'test/unit/reworded-kinds-2.test.ts',
+      'test/unit/reworded-kinds-3.test.ts',
+      'test/unit/reworded-kinds-4.test.ts',
       'test/unit/role-choices.test.ts',
       'test/unit/role-line.test.ts',
       'test/unit/role-papers.test.ts',
@@ -496,6 +505,7 @@ const suiteDefinitions = [
       'test/unit/role-sends.test.ts',
       'test/unit/role-shared.test.ts',
       'test/unit/rollups-nested.test.ts',
+      'test/unit/rows-pages-replay.test.ts',
       'test/unit/said-account.test.ts',
       'test/unit/sales-definition.test.ts',
       'test/unit/sales-tax-form.test.ts',
@@ -519,6 +529,13 @@ const suiteDefinitions = [
       'test/unit/signed-move.test.ts',
       'test/unit/small-gaps-275.test.ts',
       'test/unit/sole-owner-sentences.test.ts',
+      'test/unit/source-lists.test.ts',
+      'test/unit/source-report-form.test.ts',
+      'test/unit/source-report-lists.test.ts',
+      'test/unit/source-report-replay.test.ts',
+      'test/unit/source-report-rights.test.ts',
+      'test/unit/source-report-walks.test.ts',
+      'test/unit/source-report.test.ts',
       'test/unit/staff-activation-failure-text.test.ts',
       'test/unit/staff-customize.test.ts',
       'test/unit/staff-drafting-setting.test.ts',
@@ -555,8 +572,14 @@ const suiteDefinitions = [
       'test/unit/stock-lists-without-orders.test.ts',
       'test/unit/stock-tracking-binding.test.ts',
       'test/unit/stock-tracking-screen.test.ts',
+      'test/unit/stored-parents.test.ts',
+      'test/unit/stored-release-proof.test.ts',
       'test/unit/stored-release-reads.test.ts',
       'test/unit/stored-set-replay.test.ts',
+      'test/unit/stored-start-chains.test.ts',
+      'test/unit/stored-start-combined.test.ts',
+      'test/unit/stored-start-kinds.test.ts',
+      'test/unit/stored-start-removals.test.ts',
       'test/unit/structure.test.ts',
       'test/unit/supplier-credit.test.ts',
       'test/unit/supplier-tax-design.test.ts',
@@ -574,6 +597,7 @@ const suiteDefinitions = [
       'test/unit/tax-report-page.test.ts',
       'test/unit/tax-rules-form.test.ts',
       'test/unit/three-in-one-setup.test.ts',
+      'test/unit/ticked-button-customize.test.ts',
       'test/unit/time-billing.test.ts',
       'test/unit/time-clock-customize.test.ts',
       'test/unit/time-clock-web.test.ts',
@@ -597,6 +621,7 @@ const suiteDefinitions = [
       'test/unit/verification-cleanup-order.test.ts',
       'test/unit/verification-leftovers.test.ts',
       'test/unit/verification-sentence-ports.test.ts',
+      'test/unit/view-conditions.test.ts',
       'test/unit/viewer-filters.test.ts',
       'test/unit/visible-text.test.ts',
       'test/unit/waiting-stock.test.ts',
@@ -632,15 +657,16 @@ const suiteDefinitions = [
       'test:unit:core:5',
       'test:unit:core:6',
       'test:unit:core:7',
+      'test:unit:core:8',
+      'test:unit:core:9',
     ],
     script: 'test:unit:core',
   },
   {
     discoveryPattern:
-      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,resource-allocation,language-coverage-recursion,customization-upgrade}.test.ts',
+      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,resource-allocation,language-coverage-recursion}.test.ts',
     expectedFiles: [
       'test/unit/combined-business-compose.test.ts',
-      'test/unit/customization-upgrade.test.ts',
       'test/unit/dist-discovery.test.ts',
       'test/unit/fab-project-discovery.test.ts',
       'test/unit/handyman-discovery.test.ts',
@@ -650,6 +676,11 @@ const suiteDefinitions = [
       'test/unit/resource-allocation.test.ts',
     ],
     script: 'test:unit:walkthroughs',
+  },
+  {
+    discoveryPattern: 'test/unit/customization-upgrade.test.ts',
+    expectedFiles: ['test/unit/customization-upgrade.test.ts'],
+    script: 'test:unit:upgrade',
   },
   {
     discoveryPattern: 'test/unit/compile-perf-combined.test.ts',
@@ -726,6 +757,11 @@ const suiteDefinitions = [
   },
   {
     discoveryPattern: 'test/architecture/**/*.test.ts',
+    excludedFiles: [
+      'test/architecture/preflight.test.ts',
+      'test/architecture/record-claim-fidelity.test.ts',
+      'test/architecture/test-lock-observability.test.ts',
+    ],
     expectedFiles: [
       'test/architecture/block-pairs.test.ts',
       'test/architecture/broken-build-stop.test.ts',
@@ -755,9 +791,8 @@ const suiteDefinitions = [
       'test/architecture/pilot-identity-boundary.test.ts',
       'test/architecture/pr-narrow-reuse.test.ts',
       'test/architecture/pr-records-reuse.test.ts',
-      'test/architecture/preflight.test.ts',
       'test/architecture/press-undo-tables.test.ts',
-      'test/architecture/record-claim-fidelity.test.ts',
+      'test/architecture/proven-reuse.test.ts',
       'test/architecture/record-creation-writers.test.ts',
       'test/architecture/record-state-writers.test.ts',
       'test/architecture/refusal-words.test.ts',
@@ -773,13 +808,23 @@ const suiteDefinitions = [
       'test/architecture/surface-grammar-conformance.test.ts',
       'test/architecture/surface-runtime-seam.test.ts',
       'test/architecture/tenant-completeness.test.ts',
-      'test/architecture/test-lock-observability.test.ts',
       'test/architecture/test-reachability.test.ts',
+      'test/architecture/type-check-parts.test.ts',
       'test/architecture/ux-grammar-skill.test.ts',
       'test/architecture/write-fence-placement.test.ts',
       'test/architecture/x30-line-writer-header-lock.test.ts',
     ],
     script: 'test:architecture',
+  },
+  {
+    discoveryPattern:
+      'test/architecture/{preflight,record-claim-fidelity,test-lock-observability}.test.ts',
+    expectedFiles: [
+      'test/architecture/preflight.test.ts',
+      'test/architecture/record-claim-fidelity.test.ts',
+      'test/architecture/test-lock-observability.test.ts',
+    ],
+    script: 'test:architecture:long',
   },
   {
     discoveryPattern: 'test/agent/**/*.test.ts',
@@ -936,6 +981,16 @@ test('suite commands exactly cover all independently discovered test files', () 
       `${scriptNames.join(', ')} diverges from ${suite.discoveryPattern}`,
     );
   }
+});
+
+test('every architecture test file runs in exactly one of its two suites', () => {
+  const listed = suiteDefinitions
+    .filter(({ script }) => script.startsWith('test:architecture'))
+    .flatMap(({ expectedFiles }) => [...expectedFiles]);
+  assert.deepEqual(
+    listed.toSorted(),
+    globSync('test/architecture/**/*.test.ts').sort(),
+  );
 });
 
 test('every PostgreSQL test file runs in exactly one suite script, the one its tag names', () => {
@@ -1396,13 +1451,17 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:unit:core:5',
     'corepack pnpm test:unit:core:6',
     'corepack pnpm test:unit:core:7',
+    'corepack pnpm test:unit:core:8',
+    'corepack pnpm test:unit:core:9',
     'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
+    'corepack pnpm test:unit:upgrade',
     'corepack pnpm test:compiler',
     'corepack pnpm test:performance',
     'corepack pnpm test:integration',
     'corepack pnpm test:agent',
     'corepack pnpm test:architecture',
+    'corepack pnpm test:architecture:long',
     'corepack pnpm check:demo-release',
     'corepack pnpm test:contracts',
     'corepack pnpm check:schema',
@@ -1519,9 +1578,11 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}quality:$/mu);
   assert.match(workflow, /^ {2}unit:$/mu);
   assert.match(workflow, /^ {2}unit-walkthroughs:$/mu);
+  assert.match(workflow, /^ {2}unit-upgrade:$/mu);
   assert.match(workflow, /^ {2}node-suites:$/mu);
   assert.match(workflow, /^ {2}language-coverage:$/mu);
   assert.match(workflow, /^ {2}architecture:$/mu);
+  assert.match(workflow, /^ {2}architecture-long:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
   assert.match(workflow, /^ {2}postgres-b:$/mu);

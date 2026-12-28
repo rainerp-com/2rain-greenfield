@@ -71,6 +71,7 @@ import {
   customerCreditRefundPreview,
   refundReferenceTargets,
   heldReferenceTargets,
+  withoutReturning,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -213,7 +214,9 @@ export async function savedStaffChanges(
         )
           continue;
         try {
-          changes.push(JSON.parse(row.payload.toString('utf8')));
+          changes.push(
+            withoutReturning(JSON.parse(row.payload.toString('utf8'))),
+          );
         } catch {
           continue;
         }

@@ -2,9 +2,9 @@
 
 Status: BUILT, slices 1 to 3 of 9 (light gates in lane; the full CI has not run on it)
 CI tier: pull request
-Branch `packet/OUTSIDE-1` from main 8cbfe2c74a; in no batch and no queue. Design: `docs/design-notes/OUTSIDE-1.md`.
-No migration, permission, grant, role, account, dependency or outside service. Surface reader 273 is provisional:
-open branches use up to 282, so it is renumbered at the join.
+Branch `packet/OUTSIDE-1`, joined with main 9e079f1bca (batch 283); in no batch and no queue. Design: `docs/design-notes/OUTSIDE-1.md`.
+No migration, permission, grant, role, account, dependency or outside service. Surface reader 277 is provisional:
+main has up to 276 and open branches more, so it is renumbered at each join (it was 273).
 
 ## What a company gets
 - **Show outside** (`declareOutsideView`): on any record type, to everyone or to the customer it belongs to: which

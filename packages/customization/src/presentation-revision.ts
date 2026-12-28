@@ -1,3 +1,4 @@
+import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
@@ -14,6 +15,7 @@ import {
   bindToneCondition,
   compilePresentation,
   presentationOperands,
+  typedByRule,
   PresentationProblem,
   type PresentationOperand,
   type PresentationSource,
@@ -64,6 +66,7 @@ export interface PresentationTarget {
 
 export function presentationTargets(
   def: PresentationSource,
+  engines?: () => EngineCatalogue,
 ): PresentationTarget[] {
   return def.surfaces.flatMap((surface: Row) => {
     const list = surface.list as
@@ -96,7 +99,7 @@ export function presentationTargets(
         revisionId: current?.revisionId ?? null,
         current,
         inert,
-        operands: presentationOperands(def, surface),
+        operands: presentationOperands(def, surface, engines),
         columns: list.columns.map((c) => ({
           fieldId: c.field,
           label: c.label,
@@ -255,6 +258,15 @@ export function presentationMember(
   const used = new Set<string>();
   const toneRules = (draft.tones ?? []).map((tone) => {
     const left = operand(tone.fieldId);
+    // What an engine works out has its type from its engine, which a stored
+    // design does not ask: the value beside it says it.
+    if (
+      'fieldId' in tone.compareTo &&
+      (left.engine || operand(tone.compareTo.fieldId).engine)
+    )
+      throw new Error(
+        `Compare ${(left.engine ? left : operand(tone.compareTo.fieldId)).label} with a value you type, not with another column.`,
+      );
     const right: ValidationOperand =
       'fieldId' in tone.compareTo
         ? field(operand(tone.compareTo.fieldId).fieldId)
@@ -400,7 +412,11 @@ export function presentationReplayProblem(
   const operands = presentationOperands(def, surface);
   try {
     for (const rule of patch.toneRules)
-      bindToneCondition(operands, rule.ruleId, rule.when);
+      bindToneCondition(
+        [...operands, ...typedByRule(surface, rule.when)],
+        rule.ruleId,
+        rule.when,
+      );
   } catch (error) {
     if (error instanceof PresentationProblem)
       return { subject: error.subject, message: error.message };

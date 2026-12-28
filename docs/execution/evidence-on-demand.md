@@ -120,22 +120,30 @@ not push a commit only to cite it. A record on the fallback train
 ### A small change after a full run (CI-SMALL-CHANGES-1)
 
 When everything that changed since a full run on the same base is tests, test
-helpers, expected-red controls or packet records, the next push of the pull
+helpers, expected-red controls, packet records or documents (Markdown), the next push of the pull
 request, or marking it ready or reopening it, does not run full again. It runs the quick jobs, the changed tests, the
 tests that reach a changed helper, and every file of each database shard that was
 red or never finished. The `Select CI tier` job prints the decision and the reason.
 
 It still runs full when any other file changed, main moved, a red or unfinished
 job is not a plain database shard, a helper is named in a script or a workflow,
-the files take more than 25 minutes, or anything is unclear. The merge queue
-always runs everything on the exact commit.
+the files take more than 25 minutes, or anything is unclear. A red run in the
+merge queue counts as a full run: cure its reds the same way.
+
+### The merge queue does not repeat what passed (CI-ONCE-1)
+
+When main has not moved since the pull request's own green CI, the queue's commit
+holds the same files on the same main. Its gate then says yes at once and names the
+run; after the landing main runs the quick jobs. The queue runs full when main moved,
+when these files were red in the queue before, when a Critical change had only a quick
+run, or on any doubt. So let one pull request land before the next starts its full run.
 
 So, after a red full run:
 
 1. Let the run finish. Stopped early, it leaves jobs without an answer, and the
    next push is full again.
 2. Cure every red, test the cures in files mode, and push them once.
-3. Do not merge main only to be up to date; the queue does that.
+3. Do not merge main only to be up to date; the queue runs full when main moved.
 
 Open a pull request as a draft while it is still being worked on. A draft gets the
 quick jobs at each push and no full run, and its `CI gate` stays red when it needs

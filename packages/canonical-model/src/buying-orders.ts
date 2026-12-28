@@ -214,6 +214,7 @@ export interface BuyingRead {
         /** Items not asked for, with an open line in another unit that the
          * worklist counts for more than it is, or cannot count. */
         readonly leftOut: readonly {
+          readonly itemId: string;
           readonly item: string;
           readonly lines: readonly OrderedLine[];
         }[];

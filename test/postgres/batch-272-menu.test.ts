@@ -1,6 +1,6 @@
 // postgres-suite: postgres-325 (estimate 130 s)
 /**
- * BATCH-272: the menu's question about the pick list and the dates of lots is
+ * BATCH-272: the menu's question about the dates of lots is
  * carried by the statement that opens a page's read snapshot. The two links
  * still come and go with the owner's switch on the very next page, and only
  * for a person who works in the company that added the part.
@@ -37,7 +37,7 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
     const { dailyStock } = runtime;
     const person = (who: typeof BUYER) =>
       runtime.entry.run(who, (view) => Promise.resolve(view.principalId));
-    /** The two links in the menu of this person's next page. */
+    /** The links of daily stock in the menu of this person's next page. */
     const links = async (who: typeof BUYER, path = '') => {
       const response = await fetch(app.baseUrl + path, who);
       const html = await response.text();
@@ -83,6 +83,13 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
         [scope.tenantId, scope.environmentId, buyer, where],
       );
     const buyer = await person(BUYER);
+    /** The date of one item; its own page asks more of the item (0306). */
+    const dated = () =>
+      pool.query(
+        `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,item_id,turned_on,principal_id)
+         VALUES($1,$2,$3,'lotExpiry',$4,true,$5)`,
+        [scope.tenantId, scope.environmentId, company, item, owner],
+      );
     const owner = await managerIsOwner({ app } as never, pool, scope);
     await switchStockTracking(pool, scope, owner, company);
 
@@ -91,34 +98,23 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
       assert.deepEqual(await links(BUYER), []);
     });
     await openDailyStock(pool, scope, ['lotExpiry', 'pickList']);
-    await t.test('open: the owner’s menu leads to both at once', async () => {
-      assert.deepEqual(await links(MANAGER), [
-        'Pick list',
-        'Expiry dates of lots',
-      ]);
+    await t.test('open: the owner’s menu leads there at once', async () => {
+      assert.deepEqual(await links(MANAGER), ['Expiry dates of lots']);
       assert.deepEqual(await links(BUYER), [], 'no company added one yet');
     });
     await t.test(
       'the links come and go with the owner’s switch, on the next page',
       async () => {
+        // Which records take from stock is no page of a buyer's.
         await turn('pickList', true);
-        assert.deepEqual(await links(BUYER), ['Pick list']);
-        // The date of one item; its own page asks more of the item (0306).
-        await pool.query(
-          `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,item_id,turned_on,principal_id)
-           VALUES($1,$2,$3,'lotExpiry',$4,true,$5)`,
-          [scope.tenantId, scope.environmentId, company, item, owner],
-        );
-        assert.deepEqual(await links(BUYER), [
-          'Pick list',
-          'Expiry dates of lots',
-        ]);
+        assert.deepEqual(await links(BUYER), []);
         await turn('pickList', false);
+        await dated();
         assert.deepEqual(await links(BUYER), ['Expiry dates of lots']);
         await turn('lotExpiry', false);
         assert.deepEqual(await links(BUYER), []);
-        await turn('pickList', true);
-        assert.deepEqual(await links(BUYER), ['Pick list']);
+        await dated();
+        assert.deepEqual(await links(BUYER), ['Expiry dates of lots']);
       },
     );
     await t.test(
@@ -136,7 +132,7 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
         // Items are shared: this page serves a person of any company.
         assert.deepEqual(await links(BUYER, ITEMS), []);
         await buyerWorksIn(company);
-        assert.deepEqual(await links(BUYER, ITEMS), ['Pick list']);
+        assert.deepEqual(await links(BUYER, ITEMS), ['Expiry dates of lots']);
         assert.equal((await told(BUYER)).added.length, 1);
         await pool.query(
           `UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp()
@@ -167,7 +163,7 @@ test('BATCH-272 menu', { timeout: 600_000 }, async (t) => {
             (await ask(BUYER)).owner,
             (await ask(MANAGER)).owner,
           ];
-          await turn('pickList', false);
+          await turn('lotExpiry', false);
           return [...first, (await ask(BUYER)).added.length];
         });
         assert.deepEqual(seen, [true, false, true, 0]);

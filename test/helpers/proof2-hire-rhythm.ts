@@ -3,9 +3,9 @@
  * rhythm by a record type of its own, 28 days billed at the price reached with
  * percentages, and drafts that are prepared when they are due.
  */
+import { readyToCheck } from './ready-to-check.js';
 import assert from 'node:assert/strict';
 
-import { COMPANY } from '../agent/agent-world.js';
 import {
   EVERY28,
   INVOICE,
@@ -15,17 +15,7 @@ import {
   hires,
   later,
 } from './proof2-hire-parts.js';
-import { formWith, post } from './proof2-hire-money.js';
-import {
-  DAY,
-  HOUR,
-  N,
-  at,
-  field,
-  when,
-  words,
-  type ProofWorld,
-} from './proof-world.js';
+import { DAY, HOUR, at, field, when, type ProofWorld } from './proof-world.js';
 
 export async function openRhythm(w: ProofWorld) {
   await w.books();
@@ -147,23 +137,14 @@ export async function preparedDrafts({ w, h, alder }: Rhythm) {
   const p3 = await outFor(5);
   const fourth = await h.hire(EVERY28, alder, later(NOW, 1), later(NOW, 9));
   await w.clock(at(NOW) + HOUR);
-  const url = new URL('/', w.app.baseUrl);
-  url.searchParams.set('surface', `${N}surface.${INVOICE}_list`);
-  url.searchParams.set(
-    `${N}parameter.${INVOICE}_list_legal_entity_scope`,
-    COMPANY,
-  );
-  url.searchParams.set('check', '1');
+  const list = readyToCheck(w.app.baseUrl, INVOICE);
   const morning = async () => {
-    const page = await (
-      await fetch(url, { headers: { cookie: 'northstar-demo-actor=manager' } })
-    ).text();
-    const press = {
-      checkPress: 'prepare',
-      checkKey: formWith(page, 'name="checkKey"').checkKey!,
-    };
-    const [answer] = await Promise.all([post(url, press), post(url, press)]);
-    return words(answer!.html);
+    const press = await list.preparing();
+    const [answer] = await Promise.all([
+      list.prepare(press),
+      list.prepare(press),
+    ]);
+    return answer.text;
   };
   const all = async () =>
     Promise.all([p1, p2, p3, fourth].map((one) => one.amounts()));

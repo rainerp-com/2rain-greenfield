@@ -20,7 +20,11 @@ import {
   type TimelineBody,
 } from '@north-star/canonical-model';
 import { collectionOffer, type BoardCheck } from './board-revision.js';
-import { bookingDiary, writeRowsSurface } from './resource-rows-revision.js';
+import {
+  bookingDiary,
+  takeOffDiaries,
+  writeRowsSurface,
+} from './resource-rows-revision.js';
 import {
   linksOf,
   type Catalog,
@@ -706,8 +710,19 @@ export function applyWorkPlanRevision(
           words: { Resource: labelOf(source, resourceEntityId) },
         };
     }
+  // The reads the plan before this one added (WRITTEN-AT-APPLY-1).
+  const had = prior ? diariesOf(source, prior.body) : [];
   if (!writeRowsSurface(source, patch, current))
     return { cause: 'noType', subject: body.listSurfaceId };
+  if (had.length)
+    takeOffDiaries(
+      source,
+      had,
+      new Set(
+        workPlansOf(source.surfaces).flatMap((p) => diariesOf(source, p.body)),
+      ),
+      previous,
+    );
   if (full) {
     let problem: string | null;
     try {
@@ -722,6 +737,17 @@ export function applyWorkPlanRevision(
   }
   return null;
 }
+
+const diariesOf = (source: Catalog, body: TimelineBody): string[] =>
+  body.sources.flatMap((s) =>
+    s.kind === 'plannedWork'
+      ? planPlaces(s).flatMap(
+          ({ resourceEntityId }) =>
+            bookingDiary(source, resourceEntityId, body.entityId)?.queryIds ??
+            [],
+        )
+      : [],
+  );
 
 /**
  * What the plan does, for the author's preview and the approver alike: every

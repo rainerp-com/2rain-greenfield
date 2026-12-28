@@ -26,6 +26,7 @@ import { entity } from '../helpers/proof-names.js';
 import { office } from '../helpers/proof2-make-deal.js';
 import * as days from '../helpers/proof2-make-deal-days.js';
 import { readyWhen } from '../helpers/ready-lines-fixture.js';
+import { readyToBillList } from '../helpers/ready-list.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import {
   composeSteps,
@@ -34,7 +35,11 @@ import {
 } from '../helpers/three-in-one-setup.js';
 
 /** 29: the owner says that a section that is Done is ready to bill. */
-const READY_STEPS = [...LIMITED_STEPS, readyWhen(SECTION, 'Done')];
+const READY_STEPS = [
+  ...LIMITED_STEPS,
+  readyWhen(SECTION, 'Done'),
+  readyToBillList,
+];
 
 test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
   withMakeWorld('proof2-make-contract', READY_STEPS, async (w) => {
@@ -149,10 +154,10 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
           [ready!.ready, ready!.again].map(({ offered, asked, page }) => ({
             offered,
             asked,
-            listed: /Done North .*?(CAD [\d,.]+)/u.exec(page)?.[1],
+            listed: /Done North .*?([\d,.]+ CAD)/u.exec(page)?.[1],
           })),
           [
-            { offered: true, asked: 200, listed: 'CAD 8,000.00' },
+            { offered: true, asked: 200, listed: '8,000.00 CAD' },
             { offered: true, asked: 200, listed: undefined },
           ],
         );

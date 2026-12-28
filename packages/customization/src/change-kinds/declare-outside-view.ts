@@ -154,7 +154,6 @@ const offered =
       label,
     }));
 const now = (offer: unknown) => (offer as OutsideViewOffer).now;
-const one = (value: string | undefined) => (value ? [value] : []);
 const byWhat = (all: NonNullable<OutsideViewOffer['once']>) =>
   all.map(({ label, by }) => `“${label}” (by ${by})`).join(', ');
 /** What is not offered for its past, first what goes out all the same; the
@@ -232,14 +231,14 @@ export const outsideViewKind = defineChangeKind({
         label: 'Name outsiders read (empty: the name of the record type)',
         control: 'text',
         maxLength: 80,
-        value: (offer) => now(offer)?.title ?? '',
+        now: (offer) => now(offer)?.title ?? '',
       },
       {
         name: 'ownBy',
         label: 'The link that says whose record it is',
         control: 'select',
         options: offered('owners'),
-        chosen: (offer) => one(now(offer)?.ownBy),
+        now: (offer) => now(offer)?.ownBy ?? '',
       },
       {
         name: 'fields',
@@ -269,7 +268,7 @@ export const outsideViewKind = defineChangeKind({
         label: 'Only records that say yes in',
         control: 'select',
         options: offered('yes'),
-        chosen: (offer) => one(now(offer)?.onlyWhen),
+        now: (offer) => now(offer)?.onlyWhen ?? '',
       },
     ],
     offerInput: (offer) => {

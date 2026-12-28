@@ -164,12 +164,12 @@ test('the form and the drafter give the same change', async () => {
     .find((one) => (one as { entityId: string }).entityId === PLAIN);
   assert.ok(offer);
   const input = customization.changeKindFormInput(fileImportKind, offer, {});
-  assert.deepEqual(input, takes(PLAIN));
   const [built] = customization.changeKindMembers(
     fileImportKind,
     input,
     targets,
   );
+  assert.deepEqual(built, takes(PLAIN), 'an empty form says more than before');
   let asked = 0;
   const answers = [
     {

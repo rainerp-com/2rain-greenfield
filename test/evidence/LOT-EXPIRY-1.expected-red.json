@@ -107,7 +107,7 @@
         },
         {
           "file": "test/postgres/lot-expiry-arrival.test.ts",
-          "name": "the list: by place, within the days the company set, and what it is worth",
+          "name": "the list: which place, within the days asked, and what it is worth",
           "expected": "did not match|Expected values"
         }
       ]
@@ -134,7 +134,7 @@
         },
         {
           "file": "test/postgres/lot-expiry-arrival.test.ts",
-          "name": "the list: by place, within the days the company set, and what it is worth",
+          "name": "the list: which place, within the days asked, and what it is worth",
           "expected": "did not match|Expected values"
         }
       ]

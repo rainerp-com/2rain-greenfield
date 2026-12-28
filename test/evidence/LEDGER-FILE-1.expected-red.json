@@ -164,6 +164,23 @@
           "expected": "a ledger with a line missing was sent"
         }
       ]
+    },
+    {
+      "name": "lf-button-asks-right",
+      "claim": "The act “Whole ledger as a file” asks the journal inquiry right itself: no button and no reading for a person without it (silent harm: the button tells that these books can be read).",
+      "file": "packages/postgres-provider/src/ledger-file-action.ts",
+      "original": "    mayOpenTrialBalance(view, queryGateway, company);",
+      "replacement": "    Promise.resolve(view !== null && company !== '');",
+      "test": {
+        "files": ["test/postgres/ledger-file-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-file-button.test.ts",
+          "name": "who lacks the right to the reports of the books",
+          "expected": "the button is shown to somebody without the right"
+        }
+      ]
     }
   ]
 }

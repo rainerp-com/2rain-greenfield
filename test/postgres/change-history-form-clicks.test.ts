@@ -50,7 +50,9 @@ test(
             await expect(page.locator('main')).toContainText('Made before');
           };
           await record();
-          await expect(page.locator('[data-record-changes]')).toHaveCount(0);
+          await expect(
+            page.locator('[data-known="northstar.history:source.changes"]'),
+          ).toHaveCount(0);
 
           await page.goto(`${w.f.app.baseUrl}/?customize`);
           const form = page
@@ -78,7 +80,9 @@ test(
           page.setDefaultTimeout(15_000);
 
           await record();
-          const panel = page.locator('[data-record-changes="shown"]');
+          const panel = page.locator(
+            '[data-known="northstar.history:source.changes"]',
+          );
           await expect(panel).toContainText(PEOPLE.buyer);
           await expect(panel).toContainText('Created');
         } finally {

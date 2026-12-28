@@ -18,6 +18,7 @@ import test from 'node:test';
 
 import {
   CanonicalModelError,
+  chargeFigureId,
   listNeedsRunningChargeReader,
   normalizeApplicationPackage,
   RUNNING_CHARGE_PAGE_LIMIT,
@@ -42,6 +43,7 @@ import { compileOpenItems } from '../helpers/open-item-fixture.js';
 
 type Json = Record<string, unknown>;
 const NS = 'northstar.app';
+const FIGURE = chargeFigureId(`${NS}:entity.custom_agreement`);
 const QUOTE = `${NS}:query.custom_agreement_billing_quote`;
 
 const rule = (over: Partial<ReviewedCharge> = {}): ReviewedCharge => ({
@@ -254,10 +256,24 @@ test('saveListView adds the charge so far column where a price rule drafts charg
   const offered = (from: Json) =>
     customization
       .customizationTargets(from as never)
-      .lists.find((l) => l.surfaceId === AGREEMENT_LIST)!.savedView!
-      .chargeSoFar;
+      .lists.find((l) => l.surfaceId === AGREEMENT_LIST)!
+      .savedView!.columns.some(({ columnId }) => columnId === FIGURE);
+  // SMART-LIST-1: as a column like any other, once.
   assert.equal(offered(authored), true);
-  assert.equal(offered(unbound), undefined);
+  assert.equal(offered(unbound), false);
+  assert.equal(offered((applied as { authored: Json }).authored), false);
+  const { chargeSoFar, ...plain } = view;
+  assert.equal(chargeSoFar, true);
+  const named = { ...plain, columns: [...view.columns, FIGURE] };
+  assert.equal(apply(authored, [named]).status, 'applied');
+  for (const [on, twice] of [
+    [authored, { ...named, chargeSoFar }],
+    [(applied as { authored: Json }).authored, { ...named, label: 'Twice' }],
+  ] as const) {
+    const again = apply(on, [twice]);
+    assert.equal(again.status, 'refused');
+    assert.match((again as { message: string }).message, /already/u);
+  }
 });
 
 test('the canonical model refuses a charge so far column that is not an unsorted money value over a bound quote', () => {

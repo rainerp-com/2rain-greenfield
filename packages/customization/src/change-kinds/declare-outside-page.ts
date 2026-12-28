@@ -121,7 +121,7 @@ export const outsidePageKind = defineChangeKind({
         label: 'Name of the page',
         control: 'text',
         maxLength: 80,
-        value: (offer) => now(offer)?.title ?? '',
+        now: (offer) => now(offer)?.title ?? '',
       },
       {
         name: 'opensFirst',

@@ -37,6 +37,7 @@ import {
   SurfaceLayoutSchema,
   type SurfaceLayout,
 } from '../../../packages/canonical-model/src/layout.js';
+import { withChargeAsFigure } from '../../../packages/canonical-model/src/charge-figure-source.js';
 import { recordCatalogParse } from '../../../packages/runtime/src/catalog-parse-count.js';
 import {
   BoardPresentationSchema,
@@ -717,7 +718,11 @@ export function surfaceSourceEntityId(
   surface: CompiledSurfaceDefinition,
 ): string | null {
   try {
-    return readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId;
+    // SMART-LIST-1: rows an engine gives are no list of the query's records.
+    return (
+      surface.list?.source?.sourceId ??
+      readCompiledSurfaceDataBinding(view, surface).query.sourceEntityId
+    );
   } catch {
     return null;
   }
@@ -1297,7 +1302,7 @@ export function readCompiledSurfaceManifest(
       parsedManifestsByPayload.set(payload, cached);
       return cached;
     }
-    const parsed = parseCompiledSurfaceManifest(projection);
+    const parsed = parseCompiledSurfaceManifest(view.projections);
     if (content !== undefined) {
       if (parsedManifestsByContent.size >= PARSED_MANIFEST_LIMIT)
         parsedManifestsByContent.delete(
@@ -1308,7 +1313,7 @@ export function readCompiledSurfaceManifest(
     parsedManifestsByPayload.set(payload, parsed);
     return parsed;
   }
-  return parseCompiledSurfaceManifest(projection);
+  return parseCompiledSurfaceManifest(view.projections);
 }
 
 /** How many releases' parsed manifests are kept; the oldest goes first. */
@@ -1321,9 +1326,13 @@ const parsedManifestsByPayload = new WeakMap<object, CompiledSurfaceManifest>();
  */
 export { catalogParseCount } from '../../../packages/runtime/src/catalog-parse-count.js';
 
-function parseCompiledSurfaceManifest(
-  projection: RuntimeViewContract.RequestRuntimeView['projections']['surface'],
-): CompiledSurfaceManifest {
+function parseCompiledSurfaceManifest({
+  surface: projection,
+  query: queries,
+}: Pick<
+  RuntimeViewContract.RequestRuntimeView['projections'],
+  'surface' | 'query'
+>): CompiledSurfaceManifest {
   recordCatalogParse('surfaceManifest');
   if (
     !SUPPORTED_SURFACE_MANIFEST_PAYLOAD_VERSIONS.some(
@@ -1352,6 +1361,16 @@ function parseCompiledSurfaceManifest(
   }
 
   const seenSurfaceIds = new Set<string>();
+  const entityOf = (queryId: string) => {
+    const known = queries.payload;
+    const found =
+      isRecord(known) && Array.isArray(known.queries)
+        ? known.queries.find(
+            (one: unknown) => isRecord(one) && one.queryId === queryId,
+          )
+        : undefined;
+    return isRecord(found) ? String(found.sourceEntityId) : '';
+  };
   const logical = parseLogicalFieldBindings(payload);
   const proposals = new Set(
     (Array.isArray(payload.billingPlans) ? payload.billingPlans : []).flatMap(
@@ -1364,7 +1383,7 @@ function parseCompiledSurfaceManifest(
     ),
   );
   const surfaces = payload.surfaces.map((value, index) => {
-    const parsed = parseSurface(value, index, logical);
+    const parsed = parseSurface(value, index, logical, entityOf);
     const held = parsed.fieldIds.filter((id) => proposals.has(id));
     const surface = held.length
       ? Object.freeze({
@@ -1557,10 +1576,54 @@ function invalidNavigation(message: string): SurfaceProjectionError {
   return new SurfaceProjectionError('INVALID_SURFACE_NAVIGATION', message);
 }
 
+/** SMART-LIST-1: colours and widths of a column that is read by another name
+ * than it is stored by (`withChargeAsFigure`). */
+function ofShownColumns(
+  compiled: CompiledPresentation,
+  stored: unknown,
+  list: SurfaceList | undefined,
+): CompiledPresentation {
+  const before = SurfaceListSchema.safeParse(stored).data?.columns ?? [];
+  const now = new Map<string, (typeof before)[number]['field']>(
+    before.flatMap(({ field }, at) => {
+      const shown = list?.columns[at]?.field;
+      return shown !== undefined && shown !== field
+        ? [[field, shown] as const]
+        : [];
+    }),
+  );
+  if (now.size === 0) return compiled;
+  const { revision } = compiled;
+  return {
+    ...compiled,
+    revision: {
+      ...revision,
+      toneRules: revision.toneRules.map((rule) =>
+        rule.target.kind === 'listCell'
+          ? {
+              ...rule,
+              target: {
+                ...rule.target,
+                fieldId: now.get(rule.target.fieldId) ?? rule.target.fieldId,
+              },
+            }
+          : rule,
+      ),
+      sizing: revision.sizing.map((entry) =>
+        entry.kind === 'listColumn'
+          ? { ...entry, fieldId: now.get(entry.fieldId) ?? entry.fieldId }
+          : entry,
+      ),
+    },
+  };
+}
+
 function parseSurface(
   value: unknown,
   index: number,
   logical: ReadonlyMap<string, CompiledLogicalField> = new Map(),
+  /** The record type a query lists. */
+  entityOf: (queryId: string) => string = () => '',
 ): CompiledSurfaceDefinition {
   if (!isRecord(value)) invalidSurface(index);
   const archetype = value.archetype;
@@ -1602,6 +1665,12 @@ function parseSurface(
   });
 
   const fields = parseSurfaceFields(value, index, logical);
+  const list =
+    value.list === undefined
+      ? undefined
+      : withChargeAsFigure(SurfaceListSchema.parse(value.list), () =>
+          entityOf(String(value.dataSourceQueryId)),
+        );
 
   return Object.freeze({
     ...(value.recordTemplateBinding === undefined
@@ -1659,13 +1728,19 @@ function parseSurface(
     ...(value.workspace === undefined
       ? {}
       : { workspace: SurfaceWorkspaceSchema.parse(value.workspace) }),
-    ...(value.list === undefined
+    ...(list === undefined
       ? {}
-      : { list: SurfaceListSchema.parse(value.list) }),
+      : {
+          list,
+        }),
     ...(value.presentation === undefined
       ? {}
       : {
-          presentation: CompiledPresentationSchema.parse(value.presentation),
+          presentation: ofShownColumns(
+            CompiledPresentationSchema.parse(value.presentation),
+            value.list,
+            list,
+          ),
         }),
     ...(value.popupActions === undefined
       ? {}

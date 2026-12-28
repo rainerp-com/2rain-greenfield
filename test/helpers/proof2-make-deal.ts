@@ -20,6 +20,7 @@ import {
 } from './proof2-make-contract.js';
 import { N, ZONE, field, relation, words, type Json } from './proof-world.js';
 import type { MakeWorld } from './proof2-make-open.js';
+import { READY_LIST } from './ready-list.js';
 
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 /** An amount as a form stores it: 500, not 500.00. */
@@ -291,23 +292,20 @@ export function office(w: MakeWorld, customer: string) {
     return (await visit(page, confirm)).status;
   };
 
-  /** The list of a record type: does its page lead to "Ready to bill", and
-   * what does that page answer when it is asked for by its address. */
+  /** The list "Ready to bill": what it answers when it is opened, and what it
+   * holds of one record type. */
   const readyToBill = async (type: string) => {
     const list = new URL('/', app.baseUrl);
-    list.searchParams.set('surface', `${N}surface.${type}_list`);
+    list.searchParams.set('surface', READY_LIST);
     list.searchParams.set(
       `${N}parameter.${type}_list_legal_entity_scope`,
       COMPANY,
     );
     const page = await visit(list);
-    assert.match(words(page.html), /Sections/u, 'the list was not shown');
-    list.searchParams.set('ready', '1');
-    const ready = await visit(list);
     return {
       offered: /Ready to bill/u.test(page.html),
-      asked: ready.status,
-      page: words(ready.html),
+      asked: page.status,
+      page: words(page.html),
     };
   };
 

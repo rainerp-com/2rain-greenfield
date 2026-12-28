@@ -40,6 +40,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   document_tax_lines: AMOUNTS,
   document_upload_staging:
     'a file nobody attached yet; an attached one is asked',
+  file_import_changes:
+    'what stood on a record before a row replaced it; the change itself is asked',
   file_import_records:
     'which file a record came from; what happened with it since is asked',
   file_import_returns: 'an archive, which leaves its own change',

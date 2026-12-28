@@ -591,6 +591,8 @@ export function dateTimeConsumerRefusal(
       // a shift, or is one; its binder types every position by logical type
       // (bindLineTotals) and refuses a number position.
       if (path.startsWith('derivedDecimals.')) return;
+      // SMART-LIST-1: a condition compares the day it falls on for the company.
+      if (path.startsWith('surfaces.list.views.conditions.')) return;
       // LINK-START-1: a moment starts as the same kind of moment of a linked
       // record; its binder asks that both keep time the same way.
       if (

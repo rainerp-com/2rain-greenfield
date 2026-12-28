@@ -6,7 +6,7 @@ import {
   type ValidationPredicate,
 } from './formula-validation.js';
 
-interface CanonicalValidationScalars {
+export interface CanonicalValidationScalars {
   readonly canonicalId: z.ZodType<string>;
   readonly currencyCode: z.ZodType<string>;
   readonly date: z.ZodType<string>;
@@ -14,13 +14,20 @@ interface CanonicalValidationScalars {
   readonly integer: z.ZodType<string>;
 }
 
-export function formulaValidationRuleSchema({
-  canonicalId,
-  currencyCode,
-  date,
-  decimal,
-  integer,
-}: CanonicalValidationScalars) {
+/**
+ * The language's operands and its two leaves. `condition.ts` widens the same
+ * nodes with operands of its own, so there is one language and not two.
+ */
+export function validationLeaves(
+  {
+    canonicalId,
+    currencyCode,
+    date,
+    decimal,
+    integer,
+  }: CanonicalValidationScalars,
+  widened: readonly z.ZodObject<z.ZodRawShape>[] = [],
+) {
   const schemaVersion = z.literal(VALIDATION_NODE_VERSION);
   const scalar = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('text'), value: z.string().max(4_000) }),
@@ -63,6 +70,7 @@ export function formulaValidationRuleSchema({
       schemaVersion,
       relationId: canonicalId,
     }),
+    ...(widened as unknown as readonly never[]),
   ]);
   const required = z.strictObject({
     kind: z.literal('required'),
@@ -83,6 +91,14 @@ export function formulaValidationRuleSchema({
     left: operand,
     right: operand,
   });
+  return { schemaVersion, required, comparison };
+}
+
+export function formulaValidationRuleSchema(
+  scalars: CanonicalValidationScalars,
+) {
+  const { canonicalId } = scalars;
+  const { schemaVersion, required, comparison } = validationLeaves(scalars);
 
   function predicateAtDepth(depth: number): z.ZodType<ValidationPredicate> {
     if (depth === STRUCTURAL_LIMITS_V0.maximumExpressionDepth) {

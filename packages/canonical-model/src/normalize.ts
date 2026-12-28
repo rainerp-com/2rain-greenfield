@@ -1,3 +1,4 @@
+import { engineSourceIndex } from './engine-sources.js';
 import { linesEditedBy } from './own-lines.js';
 import {
   bindOpenItemDetail,
@@ -802,8 +803,10 @@ function normalizeParsed(
     // IMPORT-FILE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.fileImports && {
-        fileImports: [...authored.fileImports].sort((left, right) =>
-          compareCodeUnits(left.entityId, right.entityId),
+        fileImports: [...authored.fileImports].sort(
+          (left, right) =>
+            compareCodeUnits(left.entityId, right.entityId) ||
+            compareCodeUnits(left.id ?? '', right.id ?? ''),
         ),
       }),
     // RECORD-FOLLOWS-1: emitted only when declared.
@@ -1883,6 +1886,8 @@ function validateSemantics(
   validateReferenceLocality(packageRevision, diagnostics);
   if (packageRevision.languageVersion === 'v6')
     validateReportSources(packageRevision, diagnostics);
+  // Read when the first report asks, and once for all of them.
+  const sources = engineSourceIndex(packageRevision);
   if (packageRevision.languageVersion === 'v6')
     for (const surface of packageRevision.surfaces) {
       if (surface.openItemAccount && surface.lifecycle === 'active') {
@@ -1928,7 +1933,7 @@ function validateSemantics(
         surface.surfaceId !==
           reportId.replace(':report.custom_', ':surface.custom_report_')
           ? reportId
-          : reportBindingProblem(packageRevision, body);
+          : reportBindingProblem(packageRevision, body, sources);
       if (problem)
         diagnostics.push(
           diagnostic(

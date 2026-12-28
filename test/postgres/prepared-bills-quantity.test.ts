@@ -8,23 +8,16 @@
  * Units are a test case only (rule 17).
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { COMPANY } from '../agent/agent-world.js';
 import {
   HIRE_INVOICE,
   hireInvoices,
   publishedEarlier,
 } from '../helpers/hire-invoices.js';
 import { preparing } from '../helpers/prepared-bills.js';
-import {
-  controls,
-  HOUR,
-  UNITS,
-  withHires,
-  words,
-} from '../helpers/rate-hires.js';
+import { readyToCheck } from '../helpers/ready-to-check.js';
+import { controls, HOUR, UNITS, withHires } from '../helpers/rate-hires.js';
 
 const HIRES = {
   local: 'custom_hires',
@@ -167,28 +160,11 @@ test(
               const generated = await record.generate();
               assert.match(generated, /750\.00/u);
               assert.doesNotMatch(generated, /1,?250\.00/u);
-              const url = new URL('/', app.baseUrl);
-              url.searchParams.set(
-                'surface',
-                `${NS}surface.${HIRE_INVOICE}_list`,
-              );
-              url.searchParams.set(
-                `${NS}parameter.${HIRE_INVOICE}_list_legal_entity_scope`,
-                COMPANY,
-              );
-              url.searchParams.set('check', '1');
-              const done = await fetch(url, {
-                method: 'POST',
-                headers: {
-                  cookie: 'northstar-demo-actor=manager',
-                  origin: url.origin,
-                },
-                body: new URLSearchParams({
-                  checkPress: 'prepare',
-                  checkKey: randomUUID(),
-                }),
-              });
-              const said = words(await done.text());
+              const done = await readyToCheck(
+                app.baseUrl,
+                HIRE_INVOICE,
+              ).prepare();
+              const said = done.text;
               assert.equal(done.status, 200, said.slice(-900));
               for (const on of [page, record])
                 assert.deepEqual(
@@ -302,28 +278,11 @@ test(
                 STOPPED,
                 'the added units are billed too little without a word',
               );
-              const url = new URL('/', app.baseUrl);
-              url.searchParams.set(
-                'surface',
-                `${NS}surface.${HIRE_INVOICE}_list`,
-              );
-              url.searchParams.set(
-                `${NS}parameter.${HIRE_INVOICE}_list_legal_entity_scope`,
-                COMPANY,
-              );
-              url.searchParams.set('check', '1');
-              const pressed = await fetch(url, {
-                method: 'POST',
-                headers: {
-                  cookie: 'northstar-demo-actor=manager',
-                  origin: url.origin,
-                },
-                body: new URLSearchParams({
-                  checkPress: 'prepare',
-                  checkKey: randomUUID(),
-                }),
-              });
-              assert.match(words(await pressed.text()), STOPPED);
+              const pressed = await readyToCheck(
+                app.baseUrl,
+                HIRE_INVOICE,
+              ).prepare();
+              assert.match(pressed.text, STOPPED);
               await assert.rejects(on.generate(), STOPPED);
               assert.deepEqual(await amounts(on.recordId), invoiced);
             },

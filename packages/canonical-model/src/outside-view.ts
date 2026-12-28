@@ -33,7 +33,7 @@ import { fieldLabels } from './role-reads.js';
  * name of every other field, and once more those that are amounts
  * (`amountsShown`): a cost can come into a field in ways no list knows.
  */
-export const OUTSIDE_VIEW_SURFACE_READER = 273;
+export const OUTSIDE_VIEW_SURFACE_READER = 277;
 export const MAX_OUTSIDE_PARTS = 16;
 export const MAX_OUTSIDE_LINE_FIELDS = 8;
 export const MAX_OUTSIDE_STAGES = 64;

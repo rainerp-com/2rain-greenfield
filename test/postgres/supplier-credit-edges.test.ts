@@ -9,8 +9,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { CREDIT_EXPECTED_SOURCE } from '../../packages/canonical-model/src/stock-facts-source.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { placedWords } from '../helpers/record-part-pages.js';
 import { T, withSupplierCredit } from '../helpers/supplier-credit-world.js';
 
 test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', async (t) => {
@@ -170,9 +172,32 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
           'a design that shows no waiting credit went live',
         );
         // BATCH-258: without the right to read costs (or one other read of the
-        // return) the question answers nothing: no amount, no quantity.
+        // return) the question tells no amount and no quantity. RECORD-PARTS-1:
+        // it says that a right is missing, the same where nothing waits.
         // What goods cost is read from the supplier invoices among others.
         const costRight = 'northstar.app:permission.vendor_bill_read';
+        const nobody = await w.supplier('NOTHING BACK');
+        const placed = (entity: string, recordId: string) =>
+          w.runtime.entry.run(w.manager, async (view) => {
+            const told = await placedWords(
+              {
+                view,
+                engines: w.runtime,
+                company: COMPANY,
+                record: {
+                  entityId: `northstar.app:entity.${entity}`,
+                  recordId,
+                },
+              },
+              CREDIT_EXPECTED_SOURCE,
+            );
+            return told[CREDIT_EXPECTED_SOURCE];
+          });
+        assert.match(
+          (await placed('party', supplier))!,
+          /Credit expected in all: CAD 5\.00/u,
+        );
+        assert.equal(await placed('party', nobody), null);
         const lost = await w.pool.query<{ role_id: string }>(
           `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
             WHERE (tenant_id,environment_id)=($1,$2) AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id`,
@@ -181,8 +206,15 @@ test('SUPPLIER-CREDIT-1: used goods, waiting goods, repeats and closed days', as
         assert.ok(lost.rowCount);
         const told: string[] = [];
         try {
-          for (const [entity, id] of pages(sent))
-            if ((await w.waiting(entity, id)) !== null) told.push(entity);
+          for (const [entity, id] of [...pages(sent), ['party', nobody]] as [
+            string,
+            string,
+          ][])
+            if (
+              (await w.waiting(entity, id)) !== 'withheld' ||
+              (await placed(entity, id)) !== 'Not shown to you.'
+            )
+              told.push(entity);
           assert.equal(await w.offTheBill(lot.lines[0]!), null);
         } finally {
           await w.pool.query(

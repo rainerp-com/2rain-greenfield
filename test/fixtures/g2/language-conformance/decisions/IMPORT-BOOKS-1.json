@@ -1,0 +1,22 @@
+{
+  "packet": "IMPORT-BOOKS-1",
+  "rationale": {
+    "unobserved": "IMPORT-BOOKS-1 widens fileImports: a company names the page, its button and columns, a date that stands for its month, a column for each month, the totals a person types, what makes two rows the same and what then happens, and the step that follows. No first-party package declares it, so the coverage packages do not observe it. designProblemIn is its one check, called by Customize apply and the compiler; test/unit/file-import-design.test.ts and test/unit/declare-file-import-customize.test.ts observe each part present, absent and refused, and test/postgres/import-rows.test.ts, opening-bills.test.ts and import-rows-clicks.test.ts what it does on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.fileImports[].across.$presence",
+    "authoredLanguage:$.fileImports[].button.$presence",
+    "authoredLanguage:$.fileImports[].columns.$presence",
+    "authoredLanguage:$.fileImports[].columns[].label.$presence",
+    "authoredLanguage:$.fileImports[].columns[].month",
+    "authoredLanguage:$.fileImports[].columns[].month.$presence",
+    "authoredLanguage:$.fileImports[].id.$presence",
+    "authoredLanguage:$.fileImports[].same.$presence",
+    "authoredLanguage:$.fileImports[].same.then",
+    "authoredLanguage:$.fileImports[].step.$presence",
+    "authoredLanguage:$.fileImports[].title.$presence",
+    "authoredLanguage:$.fileImports[].totals.$presence",
+    "authoredLanguage:$.fileImports[].totals[].must",
+    "authoredLanguage:$.fileImports[].totals[].must.$presence"
+  ]
+}

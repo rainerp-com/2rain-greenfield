@@ -1,16 +1,12 @@
 /**
  * SMALL-GAPS-275 in Customize: what a second number at an action, two links
  * that agree, a linked record that is still active and the stages that are
- * ready to bill refuse, in which words, what the approver and the assistant
- * read, and what the page "Ready to bill" says when it cannot tell all.
+ * ready to bill refuse, in which words, and what the approver and the assistant
+ * read. What the list "Ready to bill" holds is on PostgreSQL (`ready-lines`).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  NO_PRICES,
-  renderReadyLines,
-} from '../../apps/web/src/surface-runtime.js';
 import {
   applyCustomizationPatches,
   parseCustomizationPatch,
@@ -19,11 +15,6 @@ import {
 } from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage as normalize } from '../../packages/canonical-model/src/index.js';
 import { agreeKey } from '../../packages/canonical-model/src/linked-record-facts.js';
-import {
-  lookForOpen,
-  READY_LOOK,
-  READY_PAGE,
-} from '../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { presentationOperands } from '../../packages/canonical-model/src/surface-presentation.js';
 import {
   DRAFTER_RECORD_FACTS,
@@ -261,10 +252,13 @@ test('ready to bill: the stages an owner names, and nothing guessed', () => {
   const text = w.reads([done]);
   assert.match(
     text,
-    /The list of Orders gets a page “Ready to bill”: every Orders record that is “Done” or “Closed” and of which “Bill the work” has not billed everything/u,
+    /The list “Ready to bill”, which you make with one press .* holds every Orders record that is “Done” or “Closed” and of which “Bill the work” has not billed everything/u,
   );
   const none = ways([...TRADES, done]).reads([readyWhen(ORDER)]);
-  assert.match(none, /no longer has the page “Ready to bill”/u);
+  assert.match(
+    none,
+    /The list “Ready to bill” no longer holds Orders records/u,
+  );
 });
 
 test('a colour rule reads a total the list shows', () => {
@@ -290,97 +284,4 @@ test('a colour rule reads a total the list shows', () => {
     JSON.stringify(surfaces.find((one) => one.surfaceId === list)),
     /Hours run ahead of the work/u,
   );
-});
-
-test('the page says what it cannot tell, and never a total of what it did not read', () => {
-  const page = (read: object) =>
-    renderReadyLines(
-      'Orders <b>',
-      [{ operationId: 'x', label: 'Bill', read: read as never }],
-      undefined,
-      {
-        record: (id) => `/r/${id}`,
-        at: (part, after) => `/p/${String(part)}/${after ?? 'first'}`,
-        list: '/list',
-        day: () => '1 Dec',
-      },
-    );
-  const none = {
-    status: 'read',
-    rows: [],
-    zone: 'UTC',
-    unread: 0,
-    later: false,
-    next: null,
-  };
-  assert.ok(page({ status: 'withheld' }).includes(NO_PRICES));
-  assert.match(page(none), /Nothing that is done is left to bill/u);
-  assert.doesNotMatch(page(none), /earlier pages/u);
-  assert.match(
-    page({ ...none, later: true }),
-    /Nothing further on is left to bill\. There may be some on earlier pages\./u,
-  );
-  const some = page({ ...none, unread: 1, later: true, next: 'x_1' });
-  assert.match(some, /There may be some on earlier pages/u);
-  assert.match(some, /Nothing this page looked at is known to be left/u);
-  assert.match(
-    some,
-    /1 more is done, but what is left to bill cannot be told/u,
-  );
-  assert.match(
-    some,
-    /href="\/p\/0\/first"[^>]*>Look from the first one again/u,
-  );
-  assert.match(some, /href="\/p\/0\/x_1"[^>]*>Look at the next ones/u);
-  assert.doesNotMatch(some, /<b>/u);
-  const row = {
-    record: { recordId: 'a', values: {} },
-    customer: 'Birch',
-    since: '',
-    amount: 'CAD 8000.00 and USD 1234567.50',
-  };
-  assert.match(
-    page({ ...none, rows: [row] }),
-    /CAD 8,000\.00 and USD 1,234,567\.50/u,
-  );
-});
-
-test('a look goes on past what is billed, to a stated end, and the next one starts there', async () => {
-  const id = (n: number) =>
-    `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-  const done = Array.from({ length: 1003 }, (_, n) => ({
-    recordId: id(n),
-    // Two came there at the same instant; the last ones have no history.
-    since:
-      n > 1000
-        ? null
-        : `2026-12-01T00:00:00.${String(n >> 1).padStart(6, '0')}Z`,
-  }));
-  let worked = 0;
-  const look = (after: string | null, open: (n: number) => boolean) => {
-    worked = 0;
-    return lookForOpen(done, after, ({ recordId }) => {
-      worked += 1;
-      const n = Number(recordId.slice(-12));
-      return Promise.resolve(open(n) ? n : null);
-    });
-  };
-  // 1,000 are billed and three are new.
-  const fresh = (n: number) => n >= 1000;
-  let after: string | null = null;
-  const seen: number[] = [];
-  for (let page = 1; page <= 6; page += 1) {
-    const { rows, next } = await look(after, fresh);
-    seen.push(...rows);
-    assert.equal(worked, page < 6 ? READY_LOOK : 3);
-    assert.equal(next === null, page === 6);
-    after = next;
-  }
-  assert.deepEqual(seen, [1000, 1001, 1002]);
-  // A full page ends at its last row, and none is told twice or left out.
-  const first = await look(null, (n) => n % 3 === 0);
-  assert.equal(first.rows.length, READY_PAGE);
-  assert.equal(worked, 73);
-  const second = await look(first.next, (n) => n % 3 === 0);
-  assert.equal(second.rows[0], 75);
 });
