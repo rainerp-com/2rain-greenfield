@@ -11,7 +11,10 @@ import {
   draftSlotExchange,
   slotExchangeTargets,
 } from '../../packages/customization/src/booking-slot-exchange.js';
-import { billsPaidSubmission } from '../../apps/web/src/bills-paid-form.js';
+import {
+  billsPaidSubmission,
+  HELD_TICK,
+} from '../../apps/web/src/bills-paid-form.js';
 import { EXTRA, HELD, HIRE_STEPS, JOB } from './money-asks-design.js';
 import { entity, field, relation } from './proof-names.js';
 import { set, type Step } from './three-in-one-setup.js';
@@ -46,11 +49,7 @@ export const paidRule = (
       letThrough: id(chosen.through),
       reason: UNPAID,
       ...Object.fromEntries(
-        (offer.billsPaid?.held ?? []).flatMap((one, index) =>
-          chosen.held?.includes(one.entityId)
-            ? [[`held${String(index)}`, 'yes']]
-            : [],
-        ),
+        (chosen.held ?? []).map((kind) => [HELD_TICK + kind, 'yes']),
       ),
     });
     assert.ok(requires, 'the form offers no such rule');

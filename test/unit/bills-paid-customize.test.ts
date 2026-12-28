@@ -7,7 +7,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { billsPaidSubmission } from '../../apps/web/src/bills-paid-form.js';
+import {
+  billsPaidSubmission,
+  HELD_TICK,
+} from '../../apps/web/src/bills-paid-form.js';
 import { billsPaidForms } from '../../apps/web/src/customize-screen.js';
 import {
   compileBillsPaid,
@@ -313,7 +316,7 @@ test('held money counts by the kinds that are ticked', () => {
     }),
   };
   const box = (steps: readonly Step[]) =>
-    /<input type="checkbox" name="held0" value="yes"( checked)?> Deposits held/u.exec(
+    /<input type="checkbox" name="held:[^"]*custom_deposits_held" value="yes"( checked)?> Deposits held/u.exec(
       billsPaidForms(offered(steps))[0]!,
     );
   // A security that comes back is no part of the price: not ticked.
@@ -321,10 +324,21 @@ test('held money counts by the kinds that are ticked', () => {
   assert.ok(box(loose) && !box(loose)![1]);
   assert.equal(box([...PRICE_STEPS, stages])![1], ' checked');
   const target = offered(loose);
+  const ticked = { requires: 'billsPaid', [HELD_TICK + kind]: 'yes' };
+  const wanted = { kind: 'billsPaid', held: [kind] };
+  assert.deepEqual(billsPaidSubmission(target, ticked), wanted);
+  // Another kind stands first since the form was opened, or this one is gone:
+  // the tick stays with the kind that was ticked.
+  const now = (held: NonNullable<typeof target.billsPaid>['held']) => ({
+    ...target,
+    billsPaid: { ...target.billsPaid!, held },
+  });
+  const other = { entityId: 'a:other', label: 'Bonds', partOfPrice: false };
   assert.deepEqual(
-    billsPaidSubmission(target, { requires: 'billsPaid', held0: 'yes' }),
-    { kind: 'billsPaid', held: [kind] },
+    billsPaidSubmission(now([other, ...target.billsPaid!.held]), ticked),
+    wanted,
   );
+  assert.deepEqual(billsPaidSubmission(now([other]), ticked), wanted);
   assert.deepEqual(billsPaidSubmission(target, { requires: 'billsPaid' }), {
     kind: 'billsPaid',
   });
@@ -413,6 +427,10 @@ test('the form, the assistant and the approver say the same', async () => {
   ).join('\n');
   assert.match(lines, /is refused until 50 %/u);
   assert.match(lines, /Who may do it is a right of its own/u);
+  assert.match(
+    lines,
+    /not while the .* stands where “Let go unpaid” brought it\. One that “Let go unpaid” brought there before this rule was made goes out without the question too/u,
+  );
 });
 
 test('what cannot be asked is refused in words', () => {

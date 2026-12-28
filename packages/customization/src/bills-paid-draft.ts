@@ -220,6 +220,14 @@ export function billsPaidSentence(
                 )} brought it`
               : ''
           }.`,
+          ...(free.length
+            ? [
+                `One that ${joined(
+                  free.map((move) => `“${String(move.label)}”`),
+                  'or',
+                )} brought there before this rule was made goes out without the question too, though nobody saw its figures.`,
+              ]
+            : []),
         ]
       : []),
     `The figures are shown only to a person who may read the bills and the money held; anybody else reads that it is not paid.`,

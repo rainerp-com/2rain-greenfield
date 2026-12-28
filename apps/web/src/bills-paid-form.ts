@@ -5,6 +5,9 @@
 import type { BillsPaidRequirement } from '../../../packages/customization/src/bills-paid-draft.js';
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
 
+/** The tick of a kind of held money: this, then the kind. */
+export const HELD_TICK = 'held:';
+
 /** What was chosen, or null when it is not on offer. */
 export function billsPaidSubmission(
   target: GuardMoveTarget,
@@ -15,8 +18,12 @@ export function billsPaidSubmission(
     (move) => move.operationId === form.letThrough,
   );
   const share = typeof form.share === 'string' ? form.share.trim() : '';
-  const held = target.billsPaid.held.flatMap(({ entityId }, index) =>
-    form[`held${String(index)}`] === 'yes' ? [entityId] : [],
+  // By the kind itself, never by its place in the list, which another change
+  // may have moved since; one that is gone is refused in words by the change.
+  const held = Object.keys(form).flatMap((name) =>
+    name.startsWith(HELD_TICK) && form[name] === 'yes'
+      ? [name.slice(HELD_TICK.length)]
+      : [],
   );
   return {
     kind: 'billsPaid',
