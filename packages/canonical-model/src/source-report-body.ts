@@ -13,6 +13,7 @@ import { ReportBodyV5Schema, type ReportBodyV5 } from './schemas.js';
 import {
   perOf,
   SOURCE_REPORT_VERSION,
+  sourceReportMisfit,
   sourceReportProblem,
   type SourceReportChoices,
 } from './source-report.js';
@@ -20,6 +21,12 @@ import { conditionColumns } from './source-condition.js';
 
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 275;
+/** CASH-BASIS-1: a report that says which answer of its source it goes by. */
+export const SOURCE_CHOICE_SURFACE_READER = 284;
+/** Whether a stored body makes such a choice. */
+export const makesSourceChoice = (body: unknown): boolean =>
+  (body as { engine?: { chosen?: unknown } } | undefined)?.engine?.chosen !==
+  undefined;
 
 /** A report over a source, with what the source is today. */
 export interface SourceReport {
@@ -130,7 +137,7 @@ export function openedSourceReport(
   choices: SourceReportChoices,
 ): SourceReport | null {
   const source = sources.of(choices.sourceId);
-  if (!source || sourceReportProblem(choices, (id) => sources.of(id)) !== null)
+  if (!source || sourceReportMisfit(choices, (id) => sources.of(id)) !== null)
     return null;
   const stood =
     choices.balance && source.stoodAt !== undefined

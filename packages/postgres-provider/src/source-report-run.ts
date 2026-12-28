@@ -15,6 +15,7 @@ import {
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   hasPeriod,
+  unsaidChoice,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
 import {
@@ -169,6 +170,12 @@ export async function runSourceReport(
   const { source, stood } = report;
   const asked = sourceReportAsk(report, parameters);
   if (!asked) return { kind: 'days' };
+  const unsaid = unsaidChoice(source, report.choices);
+  if (unsaid !== null)
+    return {
+      kind: 'refused',
+      why: `This report shows nothing yet. ${unsaid} It is said in Customize, on the form of this report.`,
+    };
   // The reader may look within other days than the company wrote down.
   const choices: SourceReportChoices =
     asked.days === null || !report.choices.keep
@@ -253,10 +260,17 @@ export async function runSourceReport(
   // A part is never shown as the whole.
   let partly = mine.partly || theirs?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
+  const chosen = Object.fromEntries(
+    (choices.chosen ?? []).map(({ choiceId, optionId }) => [
+      choiceId,
+      optionId,
+    ]),
+  );
   /** What every reader is told, whichever step it is asked in. */
   const told = (of: ProvidedSource, may: Seen, time: Time) => ({
     view,
     answers,
+    chosen,
     own: may.own,
     hidden: may.names,
     // A figure that is kept from this person is not worked out at all.
@@ -285,6 +299,8 @@ export async function runSourceReport(
           )
         : null,
     );
+  // An engine's own refusal in the database, in its own words.
+  const refusals = new Map<string, string>();
   const answer = await withReportReadSnapshot(pool, context, async (client) => {
     await budget(client);
     const person = await personOf(client);
@@ -325,6 +341,9 @@ export async function runSourceReport(
         if (relation.kind !== 'statement' && relation.kind !== 'rows')
           return none(relation);
         said.push(...(relation.said ?? []));
+        if (relation.kind === 'statement')
+          for (const [code, why] of Object.entries(relation.refusals ?? {}))
+            refusals.set(code, why);
         if (relation.kind === 'rows' && (relation.partly || relation.unread))
           partly = true;
         await budget(client);
@@ -379,6 +398,11 @@ export async function runSourceReport(
         ],
       } as const;
     });
+  }).catch((error: unknown): None => {
+    const why =
+      error instanceof Error ? refusals.get(error.message) : undefined;
+    if (why === undefined) throw error;
+    return { kind: 'refused', why };
   });
   remaining();
   if (answer.kind !== 'read') return answer;

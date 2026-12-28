@@ -121,7 +121,8 @@ export function model(rows: Rows, said: Said, goods: Goods): ModelRow[] {
             },
           ];
         });
-        return [entry.record!, { entry, lines, settled: 0 }] as const;
+        const page = { entry, lines, settled: 0 };
+        return [entry.record!, page] as const;
       }),
   );
   const acts = rows.uses

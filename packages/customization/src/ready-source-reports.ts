@@ -6,6 +6,10 @@
 import {
   BOOKS_COLUMNS as C,
   BOOKS_LINES_SOURCE,
+  BOOKS_WHEN_PAID_SOURCE,
+  BOOKS_WHY_PAID_SOURCE,
+  WHEN_PAID,
+  WHY_PAID,
 } from '../../canonical-model/src/books-sources.js';
 import {
   STOCK_COLUMNS as K,
@@ -35,6 +39,18 @@ const kinds = (
   label,
   when: { where: isOneOf(C.kind, values) },
 });
+
+/** A line for one answer of a column, under the name the source gives it. */
+const lineOf =
+  <T extends string>(columnId: string, names: Readonly<Record<T, string>>) =>
+  (lineId: T, label: string = names[lineId]) => ({
+    kind: 'sorted' as const,
+    lineId,
+    label,
+    when: { where: isOneOf(columnId, [lineId]) },
+  });
+const paid = lineOf(C.what, WHEN_PAID);
+const why = lineOf(C.reason, WHY_PAID);
 
 export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
   {
@@ -108,6 +124,101 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
         closing: 'At the end',
         by: [C.account],
       },
+      csv: true,
+    },
+  },
+  {
+    id: 'when_paid',
+    label: 'Income and costs when paid',
+    words:
+      'The income that was paid to you and the costs you paid, by the day the money moved, with the profit; below it the money that is no income and no cost. You say whether goods count when paid for or when sold or used.',
+    choices: {
+      sourceId: BOOKS_WHEN_PAID_SOURCE,
+      rows: {
+        kind: 'lines',
+        against: false,
+        lines: [
+          paid('income'),
+          paid('goods'),
+          paid('cost'),
+          paid('earlier'),
+          paid('ahead'),
+          paid('hand'),
+          {
+            kind: 'sum',
+            lineId: 'profit',
+            label: 'Profit when paid',
+            of: ['income', 'goods', 'cost', 'earlier', 'ahead', 'hand'],
+          },
+          paid(
+            'unmatched',
+            'Not matched to a paper yet. Match these payments first; money that came in counts when it is matched.',
+          ),
+          paid('held'),
+          paid('tax'),
+          paid('stock'),
+          paid('apart'),
+          paid('before'),
+          paid(
+            'mixed',
+            'Not sorted: one entry with several things, such as wages with tax kept back',
+          ),
+          paid('by_hand'),
+          paid('moved'),
+          paid('not_explained'),
+        ],
+        rest: 'Something else',
+        onlyFilled: true,
+      },
+      figures: [{ columnId: C.paidAmount, label: 'Amount', show: 'net' }],
+      csv: true,
+    },
+  },
+  {
+    id: 'why_when_paid',
+    label: 'Why it differs from the books',
+    words:
+      'It starts at the profit in the books and ends at the profit when paid, with every step between them. Make it with the same choice about goods as the report “Income and costs when paid”.',
+    choices: {
+      sourceId: BOOKS_WHY_PAID_SOURCE,
+      rows: {
+        kind: 'lines',
+        against: false,
+        lines: [
+          why('books'),
+          why('not_yet'),
+          why('earlier'),
+          why('spread'),
+          why('goods_sold'),
+          why('goods_billed'),
+          why('by_hand'),
+          why('moved'),
+          why('mixed'),
+          why('not_explained'),
+          {
+            kind: 'sum',
+            lineId: 'profit',
+            label: 'Profit when paid',
+            of: [
+              'books',
+              'not_yet',
+              'earlier',
+              'spread',
+              'goods_sold',
+              'goods_billed',
+              'by_hand',
+              'moved',
+              'mixed',
+              'not_explained',
+            ],
+          },
+          why('tie_money'),
+          why('tie_owed'),
+        ],
+        rest: 'Something else',
+        onlyFilled: true,
+      },
+      figures: [{ columnId: C.paidAmount, label: 'Amount', show: 'net' }],
       csv: true,
     },
   },

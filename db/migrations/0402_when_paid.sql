@@ -353,8 +353,8 @@ RETURNS TABLE (row_id text, entry text, day date, code text, account text, kind 
   what text, counts text, from_type text, from_record uuid, by_type text, by_record uuid, job_type text, job_record uuid)
 LANGUAGE plpgsql STABLE ROWS 20000 SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
 #variable_conflict use_column
-BEGIN
-  IF NOT EXISTS (SELECT FROM north_star_internal.ledger_source_days(company, released, pinned_fence, epoch)) THEN
+DECLARE allowed boolean := EXISTS (SELECT FROM north_star_internal.ledger_source_days(company, released, pinned_fence, epoch)); BEGIN
+  IF NOT allowed THEN
     RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
   IF goods IS NULL OR goods NOT IN ('paid', 'sold') THEN RAISE EXCEPTION 'ledger.goodsNotSaid'; END IF;
   RETURN QUERY SELECT * FROM north_star_internal.ledger_cash_rows(company, released, goods, since_day, through_day, true); END $$;
