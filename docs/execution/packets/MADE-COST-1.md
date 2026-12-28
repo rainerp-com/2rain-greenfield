@@ -2,7 +2,7 @@
 
 Status: DESIGN
 CI tier: pull request
-Branch `packet/MADE-COST-1` from `packet/BATCH-286` 3a11c645a. Critical: money, stock, rights. Migration 0420, provisional.
+Branch `packet/MADE-COST-1` from `packet/BATCH-286` 3a11c645a. Critical: money, stock, rights. Migration 0402 here (the stream has to be without a gap), provisional.
 **RULE ZERO, the test.** Which blocks make this? The finish of any record type, the pay rates of any clock, and entries of the button catalogue. Can a company build the same without us? Yes: it says in Customize which cost lines its type gathers and puts the buttons where it wants them. Proof: "Kiln loads", a type no code names.
 Read once: REVISE at 68206342b (`claude/review-MADE-COST-1-design`), fourteen points, all taken with the orchestrator's rulings. "(R4)" below: the answer to point 4.
 

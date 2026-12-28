@@ -237,6 +237,7 @@ import {
   hasClockStarts,
 } from './clock-starts.js';
 import { CLOCK_ASKS_OPERATION_READER, hasClockAsks } from './clock-asks.js';
+import { hasRateAsks, RATE_ASKS_OPERATION_READER } from './rate-asks.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
   BILL_PRICE_OPERATION_READER,
@@ -595,6 +596,8 @@ export function postingOperationReaderFloors(
   if (hasClockAsks(revision)) declared.push(CLOCK_ASKS_OPERATION_READER);
   // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
+  // MADE-COST-1: an older runtime would drop what a rate is for.
+  if (hasRateAsks(revision)) declared.push(RATE_ASKS_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.

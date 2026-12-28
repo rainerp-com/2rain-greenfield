@@ -131,6 +131,10 @@ import {
   withClockAsks,
 } from '../../canonical-model/src/clock-asks.js';
 import {
+  compiledRateAsks,
+  withRateAsks,
+} from '../../canonical-model/src/rate-asks.js';
+import {
   CLOCK_BREAK_SURFACE_READER,
   readsClockBreak,
   readsTimeClock,
@@ -2208,7 +2212,12 @@ function operationCatalogPayload(
           : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
-          ? { timeClock: compiledClockAsks(original, operation.timeClock) }
+          ? {
+              timeClock: compiledRateAsks(
+                original,
+                compiledClockAsks(original, operation.timeClock),
+              ),
+            }
           : {}),
         // WORK-LOG: the block's Add log entry binding.
         ...('workLog' in operation && operation.workLog
@@ -2481,7 +2490,7 @@ function surfaceManifestPayload(
     original.surfaces.map((surface) => [
       surface.surfaceId,
       'composition' in surface
-        ? withClockAsks(original, surface.composition)
+        ? withRateAsks(original, withClockAsks(original, surface.composition))
         : undefined,
     ]),
   );

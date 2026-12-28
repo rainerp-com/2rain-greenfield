@@ -228,6 +228,7 @@ import {
   STAFF_CREDIT_ROLES,
   CREDIT_INVOICE_LINES,
   CREDIT_WRITTEN_OFF,
+  CREDIT_WRITTEN_OFF_ANY_COST,
   staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
@@ -4619,8 +4620,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
             (payingSupplier
               ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
-              : `Issuing a credit debits <strong>${escapeHtml(receipt?.creditRole === CREDIT_WRITTEN_OFF ? 'Other expense' : creditAccount)}</strong> and credits receivables.</p>`) +
-            (receipt?.creditRole === CREDIT_WRITTEN_OFF
+              : `Issuing a credit debits <strong>${escapeHtml(receipt?.creditRole === CREDIT_WRITTEN_OFF ? 'Other expense' : receipt?.creditRole === CREDIT_WRITTEN_OFF_ANY_COST ? 'the Expense or Other expense account it names' : creditAccount)}</strong> and credits receivables.</p>`) +
+            (receipt?.creditRole === CREDIT_WRITTEN_OFF ||
+            receipt?.creditRole === CREDIT_WRITTEN_OFF_ANY_COST
               ? `<p>${escapeHtml(WRITE_OFF_WORDS)}</p>`
               : '') +
             `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +

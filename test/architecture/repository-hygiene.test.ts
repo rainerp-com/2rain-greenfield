@@ -441,6 +441,7 @@ const suiteDefinitions = [
       'test/unit/published-stock-books-selection.test.ts',
       'test/unit/purchasing-definition.test.ts',
       'test/unit/query-catalog-memo.test.ts',
+      'test/unit/rate-asks.test.ts',
       'test/unit/rate-card.test.ts',
       'test/unit/rate-other-form.test.ts',
       'test/unit/rate-prices.test.ts',

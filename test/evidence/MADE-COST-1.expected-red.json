@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "MADE-COST-1",
+  "entries": [
+    {
+      "name": "mc-closest-match-counts",
+      "claim": "An hour is valued at the rate that names most of it; a rate for the work alone never takes the place of one for the work and the kiln.",
+      "file": "db/migrations/0402_made_cost.sql",
+      "original": "(SELECT count(*) FROM jsonb_object_keys(l.matches)) DESC,",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/rate-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-asks.test.ts",
+          "name": "the rate that names most of the hour wins, then the one that names the person",
+          "expected": "the rate that names most of the hour does not count"
+        }
+      ]
+    },
+    {
+      "name": "mc-rate-through-a-link-is-a-persons",
+      "claim": "A rate that leads to a person by a link is kept as that person's, so it can never be taken for a rate of work that goes into the books.",
+      "file": "db/migrations/0402_made_cost.sql",
+      "original": "named := named OR coalesce((one.field->>'person')::boolean,false);",
+      "replacement": "named := named;",
+      "test": {
+        "files": ["test/postgres/rate-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-asks.test.ts",
+          "name": "a rate that leads to a person is kept as theirs, by itself or by a link, and one for work is not",
+          "expected": "a rate that leads to a person is kept as anybody’s"
+        }
+      ]
+    },
+    {
+      "name": "mc-rate-names-its-own-company",
+      "claim": "A rate never names a record of another company.",
+      "file": "db/migrations/0402_made_cost.sql",
+      "original": "||CASE WHEN spec ? 'legalEntity' THEN",
+      "replacement": "||CASE WHEN false THEN",
+      "test": {
+        "files": ["test/postgres/rate-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rate-asks.test.ts",
+          "name": "a rate names only what is offered and is there: another option, another company, another field are refused",
+          "expected": "a record of another company was taken"
+        }
+      ]
+    },
+    {
+      "name": "mc-write-off-on-expense-is-one",
+      "claim": "A customer's credit on an account of the kind Expense is a write-off like one on Other expense: no sales tax is ever set on it.",
+      "file": "packages/canonical-model/src/write-off.ts",
+      "original": "WRITTEN_OFF_ROLES.some((role) => roles.includes(role))",
+      "replacement": "roles.includes(WRITTEN_OFF_ROLES[1])",
+      "test": {
+        "files": ["test/unit/write-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/write-off.test.ts",
+          "name": "MADE-COST-1: it may go to any cost account the company names, and stays a write-off",
+          "expected": "a credit on Expense is no write-off"
+        }
+      ]
+    }
+  ]
+}
