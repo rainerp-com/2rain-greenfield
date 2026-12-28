@@ -3,6 +3,7 @@ import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
+import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   atZeroSentence,
@@ -3331,8 +3332,8 @@ export class PostgresCustomizationService {
                 target.kind === 'engineAction' ? [] : [target.operationId],
               ),
               ...lists.flatMap((o) =>
-                o.type.entries.flatMap(({ ticked, operationId }) =>
-                  ticked.named ? [] : [operationId],
+                o.type.entries.flatMap(({ operationId }) =>
+                  isNamedAct(operationId) ? [] : [operationId],
                 ),
               ),
             ]),
@@ -3352,8 +3353,8 @@ export class PostgresCustomizationService {
       // its own is no operation: as above, its right is asked at the press.
       tickedButtons: lists.flatMap((o) => {
         const entries = o.type.entries.filter(
-          ({ ticked, operationId }) =>
-            ticked.named || permitted.has(operationId),
+          ({ operationId }) =>
+            isNamedAct(operationId) || permitted.has(operationId),
         );
         return entries.length || o.existing.length
           ? [{ ...o, type: { ...o.type, entries } }]
@@ -4380,7 +4381,8 @@ export class PostgresCustomizationService {
       member.kind === 'addPopupActionRevision' &&
       member.target.kind !== 'workflowStart' &&
       !(member.target.kind === 'tickedRows' && member.status === 'retired') &&
-      member.target.kind !== 'engineAction'
+      member.target.kind !== 'engineAction' &&
+      !isNamedAct(member.target.operationId)
         ? [member.target.operationId]
         : [],
     );

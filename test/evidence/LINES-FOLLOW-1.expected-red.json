@@ -397,7 +397,7 @@
     {
       "name": "lf-closed-for-staff",
       "claim": "A signed-in owner cannot choose that held and taken stock follow a changed line before that has had its own review; the database closes it as the worker does.",
-      "file": "db/migrations/0392_closed_parts_together.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "      ('extendLifecycle','$.**.linesFollow'),\n",
       "replacement": "",
       "test": {

@@ -2322,16 +2322,20 @@ async function answerCode(
   const all = [...found.values()].flat();
   if (all.length === 1)
     return { html: '', statusCode: 303, location: all[0]!.href };
+  // Hidden and unknown are one answer.
+  const ref: SurfaceMessageRef = {
+    code: all.length ? 'SCAN_SEVERAL' : 'SCAN_NO_MATCH',
+  };
   return {
     html: shellDocument(
       view,
       surfaces,
       navigation,
       selected,
-      `<section class="panel" data-code-answer><h1>${all.length ? 'Which one?' : 'Nothing by this code'}</h1>${
+      `<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h1')}${
         all.length
           ? `<ul>${all.map(({ href, label }) => `<li><a href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`).join('')}</ul>`
-          : '<p>This code is not on any record you can open.</p>'
+          : ''
       }</section>`,
       null,
     ),

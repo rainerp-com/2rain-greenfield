@@ -1,15 +1,13 @@
 # SCAN-1 — a code on any record, scanned on any page, and scans that fill forms
 
-Status: BUILDING (slices 1 and 2 are accepted; the first half of slice 3 is built; the rest of 3, and 4 to 7, are not)
+Status: BUILDING (slices 1 and 2 accepted; 3 to 7 built, their tests green; wide gates running)
 CI tier: pull request
-Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; b3fdd18bc (batch 283) is merged. Critical: one migration, grants, rights, company separation. The plan: `SCAN-1-charter.md`.
+Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; 60c93ea75 (batch 283) is merged. Critical: one migration, grants, rights, company separation. The plan: `SCAN-1-charter.md`.
 
 **The test of RULE ZERO.** The blocks are "Codes to scan" (`declareRecordCodes`), the part "Codes" of a record page, and four acts behind a company's own buttons, on any record type with a page and an edit. Yes: a company turns it on, words, places, moves and takes it off in Customize without us. A scan fills any form by what its boxes take. Nothing here names a part, a person, an asset or a page.
 
 ## Where this stands
-Slice 1 ACCEPTED at 50d2786ef, slice 2 at 971e1c1b2 (its last correction is in: a box the role lacks is not named).
-Slice 3, first half, BUILT: a company makes a label, or puts the code on any paper, in Customize, and prints it from the page of a record.
-Next, in this order: (a) labels of ticked rows: the address prints 50 labels of several records already (`/documents?mode=labels`), but no button of a company reaches it, for the runner of ticked rows always asks a yes and an act that only prints has none; (b) one label for each batch or unit when goods arrive; then slices 4 to 7. Of slice 5 nothing takes out of stock by a scan alone.
+Slice 1 ACCEPTED at 50d2786ef, slice 2 at 971e1c1b2. Slices 3 to 7 BUILT, but for one thing that is the owner's: taking out of stock at once by a scan. No right, grant or role beyond the eight EXECUTE grants; no package.
 
 ## Blocks that exist near this one
 | Block | Answer | Why |
@@ -33,19 +31,29 @@ Next, in this order: (a) labels of ticked rows: the address prints 50 labels of 
 3. Lines: one more on the line that has the record, else a new line with 1, in the draft; nothing is saved. Which box counts is said by an act of the design or is the only number of the line (`line-count.ts`); else a person is told to change it. A line that names a unit by its number is not counted twice.
 4. Each scan says what it did, with Undo. Scans wait for one another; one without an answer says so and is never sent again.
 
-## Slice 3, first half
-1. A paper has one more element, `code`, as a QR code or as bars, and one more kind, `label`, on five sizes with a short form of its own. Only where the type has codes; codes cannot be turned off while a paper prints them. Reader 278, provisional. Closed for the staff sign-in until its own review, in `staff-review-kinds.ts` and in `staff_member_closed_part`, stated again in 0394 with two rows more.
-2. Drawn by us (`code-drawing.ts`), no new dependency. Printed: the newest code made here, else the newest one it came with, never one of a batch. What does not fit, or no scanner could read (under 0.25 mm), is refused in words.
-3. Right: that of a preview, or the tick "May make and open papers", as the owner allowed it for records a role reads whole. No new right or grant. A label is not kept, sent, signed or linked.
+## Slice 3
+1. A paper has one more element, `code` (QR, bars, or a QR with our address), and one more kind, `label`, on five sizes. Only where the type has codes. Reader 278, provisional. Drawn by us (`code-drawing.ts`). What does not fit, or no scanner could read (under 0.25 mm), is refused in words. A label is not kept, sent, signed or linked; the right is that of a preview, or "May make and open papers".
+2. Ticked rows: an entry of the catalogue may say `opens`. The runner then says how many, names the rows left out and why, and opens the paper, with no yes; an act that writes keeps its yes. "Print labels", "Make a code" and "Put its code on it" stand on any list.
+3. Goods that arrive: a new list source, "What came in, by lot or number", with both buttons. A code of a batch or unit is of the company whose stock it is, and told only to who may see what came and went there; to others it is an unknown code.
+
+## Slice 4, the camera
+A small window of its own, `/scan-camera`, that a page opens; it hands on the code it read, inside the browser, and the page does what it does for any scan. A company turns it on ("Codes to scan", `camera`), off until then. Closed for the staff sign-in until its security review (`staff-review-kinds.ts`, `staff_member_closed_part`).
+- Before: no page sent `permissions-policy`. After: every page `camera=()`, their script rule unchanged; the window alone `camera=(self), microphone=(), geolocation=()`, `referrer-policy: no-referrer` and `default-src 'none'; script-src '<its own hash>'; style-src 'self'; font-src 'self'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. So no picture can leave it.
+- FOR THE OWNER: it uses the reader the browser has. iPhones have none, and the page says so. A reader of our own for QR and bars from a moving picture is more than a few hundred lines; the choice is that, a package, or handheld scanners and tapped links on iPhones.
+
+## Slices 5 to 7
+1. "When scanned" on a button of a company: on its own page, where the scanned record answers its question, or when a record of the type is scanned on any page or opened by a link, with a condition if wanted. It is an address that opens the button: whatever writes waits for its one press. Two alike are refused; a record that meets several conditions asks the person. Never away from a form that is being filled.
+2. `goTo` looks through a saved view for the record that links to this one: one opens, several are asked, none is said. `countLine` opens the record's form with one more on its line; Save is the press.
+3. NOT BUILT, `atOnce`: a mark on the entry; the Start press bound to person, session, record, place and version; a band with Stop; one posting per scan with its own key, right, stage and stock asked again under the locks; the pause for the same label; Undo as a return. The owner is asked first.
+4. An address on a tag or QR (`/?code=...`) opens the one button of that record, or the record; several are asked; an unknown and a hidden one get the same words. Not signed in: the one fixed sign-in page, sent before anything is looked up. It does not keep the code: after signing in the person taps again.
+5. The import that exists has one more step for each row, "Put its code on it", under the edit of the type. A code that is in use, or twice in the file, refuses its row.
 
 ## Not here (follow-ups)
 - The record box of a company's own button form takes a scan only through its search. A scanner slower than 50 ms a key is not known as one.
-- A QR code says the code alone, not a link: a phone that reads it opens nothing until slice 6.
-- A code moved to a shared record does not move back by that button: take it off, then add it again.
-- An own record first and a shared one after may both have a code; a scan then asks which. The other way round is refused.
-- `countLine` as an act on the lines of a SAVED record, and `goTo` (slice 5). Codes of a batch or a unit: the column is there, nothing writes it. "Add it to a record" beside an unknown code.
-- Merging: a code stays on the record it was put on, until somebody moves it. Aliases of kind barcode still live beside the codes; `launcher.scan.targets` still stands in the language.
-- Who added or took off a code is stored and not shown. A role of one company opens no shared record without its mark, so it finds no code of one (the platform's rule).
+- A code for a button itself (a sticker "Clock out"): it would be a constant in the design, no row in the table. "Add it to a record" beside an unknown code.
+- A code moved to a shared record does not move back by that button. An own record first and a shared one after may both have a code; a scan then asks which.
+- Merging: a code stays on its record until somebody moves it. Aliases of kind barcode still live beside the codes; `launcher.scan.targets` still stands in the language.
+- Who added or took off a code is stored and not shown. A role of one company opens no shared record without its mark (the platform's rule).
 
 ## Decisions
 - Codes are compared without case, spaces and invisible signs; a 12-digit UPC is its 13-digit form.

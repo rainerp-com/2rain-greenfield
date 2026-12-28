@@ -90,7 +90,7 @@
     {
       "name": "rp-closed-for-staff",
       "claim": "Arranging the parts of a page stays closed in the real sign-in until its own review.",
-      "file": "db/migrations/0392_closed_parts_together.sql",
+      "file": "db/migrations/0394_record_codes.sql",
       "original": "      ('addLayoutRevision','$.**.kind ? (@ == \"placePart\")'),\n",
       "replacement": "",
       "test": {

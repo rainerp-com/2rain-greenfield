@@ -77,6 +77,14 @@ export interface TickAction {
   readonly target: TickedRowsTarget;
 }
 
+/** SCAN-1: whether a button over ticked rows names an act of an engine by the
+ * act's own name, and no operation. Such a button gives nobody a right: that is
+ * asked where a row is done, as behind the engine's button on a record. */
+export const isNamedAct = (operationId: string): boolean =>
+  Object.values(STEP_CATALOG).some(
+    ({ ticked }) => ticked?.named === operationId,
+  );
+
 /** Two buttons of one list are the same when a person reads them as the same. */
 export const tickButtonKey = (button: string): string =>
   button.trim().replaceAll(/\s+/gu, ' ').toLocaleLowerCase('en');

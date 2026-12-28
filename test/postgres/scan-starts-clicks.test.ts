@@ -259,7 +259,10 @@ test(
             async () => {
               const answer = await page.goto(`${app.baseUrl}/?code=NOBODY-9`);
               assert.equal(answer!.status(), 404);
-              assert.match(await said(), /not on any record you can open/u);
+              assert.match(
+                await said(),
+                /No code or number of a record you can open/u,
+              );
               // Without a rule of its own a record just opens.
               await page.goto(`${app.baseUrl}/?code=KT-100`);
               assert.match(await said(), /Red kettle/u);
