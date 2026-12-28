@@ -13,3 +13,5 @@
 11. READY TO JOIN NOW: GOING-OUT-1 at 373ebda5a (its three changes are read and right). That is the last piece: with FORTY-AGAIN-1 and GOING-OUT-1 in, push `merge(BATCH-285): all pieces joined`; a small difference from a piece's long gates may still follow as a second merge.
 12. packet/BATCH-283 is at 309b48101 now: CI-ONCE-1 (the queue does not repeat what passed; ci.yml, .github/scripts, their tests, AGENTS.md, CLAUDE.md) and `unit-upgrade`. Take it with your next merge of 283 or of main. Read CI-RULES-1227.md again, its last section.
 13. CODE FINAL, only the record after what you joined: BILL-CONTROL-1 682ce682e, FORTY-AGAIN-1 933eaaf10. Take both records in one merge. The join review has begun on 1fcb3b7e7 and reads your later pushes as differences: name each change after it in the record.
+14. packet/BATCH-283 is at 14abdf95c now (one cured test). Soon a full run starts only when your packet record's Status line says BUILT: keep STOP until everything is in and your gates are green, then write BUILT in the last push.
+15. GOING-OUT-1 is CODE FINAL at 84b3df9a5, only its record after 373ebda5a: take it with the other two records.
