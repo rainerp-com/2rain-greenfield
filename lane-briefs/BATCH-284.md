@@ -61,3 +61,4 @@ UNIT TESTS run as seven parts since 275 (`test:unit:core:1` to `7`): regen-share
 CLOSED-PART TESTS read the LAST migration that states the function, never a fixed file name.
 
 THE CONTROLS you add or re-point: write their names in one list in the record, ready for a GitHub dispatch, and say which take longer than ten minutes.
+NOTE (28 Dec, 03:30Z): the full run of batch 283 on d11d42a25 is red in 17 jobs; the cures come on packet/BATCH-283 (every red by name: lane-briefs/BATCH-283-NOTES.md, point 74). Start on d11d42a25 all the same. A red named there is not yours: do not cure it, do not count it as yours. Merge packet/BATCH-283 once more when its record says BUILT.
