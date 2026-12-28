@@ -61,7 +61,7 @@ const BY_HARBOUR = (() => {
     dimensions: [{ kind: 'direct', fieldId: f('harbour') }],
     filters: [{ kind: 'dateRange', fieldId: f('sailed_on') }],
     measures: [count.value],
-    outputs: [{ kind: 'table' }],
+    outputs: [{ kind: 'table' }, { kind: 'csv' }],
   } as never) as unknown as Json;
 })();
 const BY_ACCOUNT = sourceReportPatch(
@@ -285,6 +285,12 @@ void test(
                 /Report unavailable|View not available/u,
               );
             }
+            // Nothing stands before the year 1 for what starts from a day before.
+            const early = await ask(await open(CASH), SOURCE.button, {
+              from: '0001-01-01',
+              through: '0001-01-01',
+            });
+            assert.match(early.text, /Give the first and the last day/u);
             const sheet = await open('Balance sheet');
             const never = await ask(sheet, BOOKS.button, {
               'inquiry.asOf': '0001-01-01',
@@ -352,6 +358,84 @@ void test(
           ]);
         });
 
+        await t.test(
+          'the file, the next page and what stands behind a figure, after a day was moved',
+          async () => {
+            for (let n = 0; n < 60; n += 1) {
+              const made = await w.world.invoke(`${FERRY}_create`, {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [f('name')]: `Tour ${String(n)}`,
+                  [f('harbour')]: `Quay ${String(n).padStart(2, '0')}`,
+                  [f('sailed_on')]: '2026-05-05',
+                },
+                relations: {},
+              } as never);
+              assert.equal(made.outcome, 'succeeded');
+            }
+            const page = await ask(await w.visit(trips), APPLY, {
+              [since]: '2027-01-01',
+              [until]: '2027-01-01',
+            });
+            const link = (html: string, words: string) => {
+              const href = [
+                ...html.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/gu),
+              ].find(([, , text]) => text === words)?.[1];
+              assert.ok(href, `the page has no "${words}"`);
+              return new URL(
+                href.replaceAll('&amp;', '&'),
+                w.app.baseUrl,
+              ).toString();
+            };
+            const second = await w.visit(link(page.html, 'Next page'));
+            assert.equal(second.status, 200, second.text.slice(0, 600));
+            assert.match(second.text, /quay 59 1 /u);
+            assert.doesNotMatch(second.text, /Results changed/u);
+            assert.match(second.text, /All groups 62/u);
+            const file = await fetch(link(page.html, 'Export CSV'), {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            });
+            const text = await file.text();
+            assert.equal(file.status, 200, text.slice(0, 400));
+            assert.match(file.headers.get('content-type') ?? '', /text\/csv/u);
+            const lines = text.toLowerCase().split('\r\n');
+            assert.equal(
+              lines.filter((one) => /quay \d\d/u.test(one)).length,
+              60,
+            );
+            assert.ok(
+              lines.some((one) => /north.*\b2\b/u.test(one)),
+              text,
+            );
+            assert.ok(!text.toLowerCase().includes('south'), 'another year');
+            // The figure "2" of North opens its two trips, and says the days.
+            const north = />north<\/td><td[^>]*><a\b[^>]*href="([^"]+)"/u.exec(
+              second.html + page.html,
+            )?.[1];
+            assert.ok(north, 'the figure of North opens nothing');
+            const behind = await w.visit(
+              new URL(north.replaceAll('&amp;', '&'), w.app.baseUrl).toString(),
+            );
+            assert.match(behind.text, /2 records/u);
+            assert.match(behind.text, /It was moved to 2026-01-01/u);
+
+            // The same over an engine's rows, whose file has the days on it.
+            const cash = await ask(await open(CASH), SOURCE.button, {
+              from: '2027-01-01',
+              through: YEAR_END,
+            });
+            const sheet = await fetch(link(cash.html, 'Export CSV'), {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            });
+            assert.equal(sheet.status, 200);
+            const rows = await sheet.text();
+            assert.match(rows, /"2026-01-01","2026-12-31"/u);
+            assert.match(rows, /It was moved to 2026-01-01/u);
+            assert.match(rows, /970\.00/u);
+          },
+        );
+
         // From here on the book year of the company begins in July.
         await w.pool.query(
           'INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id) VALUES ($1,$2,$3,$1)',
@@ -389,6 +473,7 @@ void test(
             '2025-07-01',
             '2026-07-01',
           ]);
+          // The spring's tours stand in it too.
           assert.match(page.text, /north 1 /u);
         });
       },

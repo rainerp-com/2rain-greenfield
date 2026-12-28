@@ -17,6 +17,7 @@ import {
 } from '../../runtime/src/record-inquiry.js';
 import {
   firstDayMoved,
+  forAskedDays,
   isReportDay,
   NO_REPORT_FOR_DAY,
   NO_SUCH_DAY,
@@ -459,38 +460,26 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       return emit();
     };
     let refused: 'asOf' | 'from' | null = null;
-    /**
-     * The days as they were asked. No answer for them: the first day after the
-     * last one moves to where the report opens for that last day, the start of
-     * its book year; a day no report can have is refused in its box. What is
-     * kept from this person has no answer for any day, and stays hidden.
-     */
     const dated = async (
       read: (asOf: string | null, from: string | null) => Promise<unknown>,
     ): Promise<unknown> => {
-      const asOf = ask.asOf ?? null;
-      const answer = await read(asOf, ask.from ?? null);
-      if (answer || (!ask.from && !asOf)) return answer;
-      if (ask.from) {
-        const opened = await read(asOf, null);
-        if (opened) {
-          const days = datedMeta.safeParse(opened);
-          if (!days.success) return opened;
-          const { meta } = days.data;
-          const through = (meta.through ?? meta.asOf)!;
-          if (meta.from && ask.from > through) {
-            const { from } = meta;
-            moved = [
-              firstDayMoved(box('from')!.label, ask.from, { from, through }),
-            ];
-            return opened;
-          }
-          refused = 'from';
-          return null;
-        }
+      const found = await forAskedDays(
+        { from: ask.from, through: ask.asOf },
+        (days) => read(days.through ?? null, days.from ?? null),
+        (answer) => {
+          const days = datedMeta.safeParse(answer).data?.meta;
+          const through = days?.through ?? days?.asOf;
+          return days?.from && through ? { from: days.from, through } : null;
+        },
+      );
+      if (!found) return null;
+      if ('refused' in found) {
+        refused = found.refused === 'from' ? 'from' : 'asOf';
+        return null;
       }
-      if (asOf && (await read(null, null))) refused = 'asOf';
-      return null;
+      if (found.moved)
+        moved = [firstDayMoved(box('from')!.label, ask.from!, found.moved)];
+      return found.answer;
     };
     form('currency', 'Currency', 'text', ask.currency ?? '');
     if (detail) form('account', 'Account ID', 'text', ask.account ?? '');
@@ -895,6 +884,8 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
           if (!at) return hidden;
           Object.assign(at, { value, refused: NO_SUCH_DAY });
         }
+        // What the report was divided by is not lost over a day.
+        if (by) output.keep = { by: by.id };
         return emit();
       }
       if (by) {

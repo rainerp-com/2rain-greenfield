@@ -137,6 +137,8 @@ export interface ReportRecords {
   readonly figure: readonly GroupedCell[];
   /** The names of linked records the figure is grouped by. */
   readonly keyLabels: readonly (string | null)[];
+  /** NEW-YEAR-1: the first days that were moved for the figure. */
+  readonly moved?: MovedDays;
   readonly horizon: ReportHorizon;
 }
 export type ReportRecordsResult =

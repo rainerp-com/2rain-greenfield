@@ -1745,10 +1745,11 @@ export class PostgresModuleRuntimeInterpreter
         remaining,
       );
       return Buffer.byteLength(JSON.stringify(snapshot)) <= limits.bytes
-        ? snapshot
+        ? { ...snapshot, ...(Object.keys(moved).length && { moved }) }
         : { kind: 'narrow' };
     }
-    const paged = reportPage(view, report, input, snapshot, limits);
+    // Bound to the days that were read: the page's links carry those.
+    const paged = reportPage(view, report, used, snapshot, limits);
     if (paged.kind !== 'page') return paged;
     const page = Object.keys(moved).length ? { ...paged, moved } : paged;
     const verifyAuthority = (client: PoolClient) =>

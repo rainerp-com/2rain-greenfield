@@ -244,6 +244,12 @@ export async function runSourceReport(
           : comparedPeriod(first, choices.compare),
       );
   }
+  // Nothing stands before the year 1: no day to compare with or to start from.
+  if (
+    times.some(({ from }) => from < '0001-01-01') ||
+    (stood && times.some(({ from }) => from === '0001-01-01'))
+  )
+    return { kind: 'days' };
   // A part is never shown as the whole.
   const partly = mine.partly || theirs?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));

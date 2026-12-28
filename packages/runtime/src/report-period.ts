@@ -37,3 +37,48 @@ export const DAY_MISSING = 'Give this day too, or leave both empty.';
 /** What is wrong with a box that holds a day, or null. */
 export const dayRefusal = (typed: string): string | null =>
   typed === '' || isReportDay(typed) ? null : NO_SUCH_DAY;
+
+/** The days of one answer; null: it is no answer about days. */
+type DaysOf<T> = (
+  answer: T,
+) => { readonly from: string; readonly through: string } | null;
+
+/**
+ * One report read for the days somebody asked. No answer for them: a first day
+ * after the last one moves to where the report opens for that last day, the
+ * start of its book year; a day no report can have is named. What is kept from
+ * this person has no answer for any day, and that is what is told: null.
+ */
+export async function forAskedDays<T>(
+  asked: {
+    readonly from?: string | undefined;
+    readonly through?: string | undefined;
+  },
+  read: (days: typeof asked) => Promise<T | null | undefined>,
+  daysOf: DaysOf<T>,
+): Promise<
+  | {
+      readonly answer: T;
+      /** Where the first day was moved to. */
+      readonly moved?: { readonly from: string; readonly through: string };
+    }
+  | { readonly refused: 'from' | 'through' }
+  | null
+> {
+  const { from, through } = asked;
+  const answer = await read(asked);
+  if (answer) return { answer };
+  if (from !== undefined) {
+    const opened = await read({ through });
+    if (opened) {
+      const days = daysOf(opened);
+      if (!days) return { answer: opened };
+      return from > days.through
+        ? { answer: opened, moved: days }
+        : { refused: 'from' };
+    }
+  }
+  return through !== undefined && (await read({}))
+    ? { refused: 'through' }
+    : null;
+}
