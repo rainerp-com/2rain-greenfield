@@ -26,7 +26,6 @@ import {
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { readyList } from '../helpers/source-lists.js';
 
-const LIST = `${NS}:surface.custom_notices_list`;
 const SCOPE = `${NS}:parameter.`;
 const READY = 'A job of yours is done. Have a look.';
 const LATE = 'This machine is past its check.';
