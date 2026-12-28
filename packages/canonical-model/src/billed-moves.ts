@@ -110,6 +110,26 @@ export function isFinished(book: StageBook, state: string): boolean {
   );
 }
 
+/**
+ * CANCELLED-CHARGES-1: a stage that closes a record for good or files it: a
+ * record that was cancelled stays so when it goes on to one ("Struck off", then
+ * "Filed"), and is taken up again only by an action into a stage where work goes
+ * on. No action leads on from it, or it is marked as a success, or each one
+ * leads back to a stage every way here goes through.
+ */
+export function staysCalledOff(book: StageBook, state: string): boolean {
+  if (
+    state === book.initial ||
+    book.means(state, 'inProgress') ||
+    isCancelled(book, state)
+  )
+    return false;
+  if (book.means(state, 'success')) return true;
+  if (!real(book).some(({ from }) => from === state)) return true;
+  const next = onward(book, state);
+  return next.length > 0 && next.every((to) => liesBefore(book, to, state));
+}
+
 export function billedMove(
   book: StageBook,
   { from, to, cancels }: StageMove,

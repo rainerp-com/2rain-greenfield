@@ -8,11 +8,12 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool, PoolClient } from 'pg';
 
-import { stageFieldOf } from '../../runtime/src/bill-stages.js';
+import { staysCalledOff } from '../../canonical-model/src/billed-moves.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { stageBook } from './billed-stands.js';
 import { pageBatchedRead, rowRead } from './charge-page.js';
 import { cancelledStagesIn } from './first-stage.js';
 import {
@@ -34,23 +35,24 @@ export interface CalledOffTime {
 /** One change of a record's stage, in the order they were made. */
 export interface StageChange {
   readonly at: string;
-  /** It led to a cancelled stage. */
-  readonly off: boolean;
+  /** Where it led: to a cancelled stage, or to one that only closes the record
+   * (`staysCalledOff`) and so takes up nothing that was cancelled. */
+  readonly to: 'off' | 'closed' | 'on';
 }
 
-/** The time in which a record was in a cancelled stage. `now` is where it
- * stands at the moment of the review: for the bill that a cancelling prepares
- * itself, that change is stored only with the rest of the press. */
+/** The time in which a record was cancelled. `now` is where it stands at the
+ * moment of the review: for the bill that a cancelling prepares itself, that
+ * change is stored only with the rest of the press. */
 export function calledOffTimes(
   changes: readonly StageChange[],
   now: StageChange,
 ): readonly CalledOffTime[] {
   const times: { start: string; end: string | null }[] = [];
-  for (const { at, off } of [...changes, now]) {
+  for (const { at, to } of [...changes, now]) {
     const last = times.at(-1);
     const open = last?.end === null ? last : undefined;
-    if (off && !open) times.push({ start: at, end: null });
-    else if (!off && open) open.end = at;
+    if (to === 'off' && !open) times.push({ start: at, end: null });
+    else if (to === 'on' && open) open.end = at;
   }
   return together(times);
 }
@@ -72,19 +74,42 @@ export function together(
   return result;
 }
 
+/** On which record a line stood, and when; without a bound, always. */
+interface Stood {
+  readonly from?: string | undefined;
+  readonly until?: string | undefined;
+}
+/** Of these times what lies while a line stood there. */
+export function within(
+  times: readonly CalledOffTime[],
+  { from, until }: Stood,
+): readonly CalledOffTime[] {
+  const at = Date.parse;
+  return times.flatMap(({ start, end }) => {
+    const since = from !== undefined && at(from) > at(start) ? from : start;
+    const to =
+      until !== undefined && (end === null || at(until) < at(end))
+        ? until
+        : end;
+    return to === null || at(since) < at(to) ? [{ start: since, end: to }] : [];
+  });
+}
+
+/** The stages of a type that say something here, and the field they are in. */
+interface Stages {
+  readonly fieldId: string;
+  readonly off: readonly string[];
+  readonly closed: readonly string[];
+}
 /** What of a type can be cancelled: its own stages, and the records it is a
  * line of. Null where neither can: then nothing is ever asked. */
 interface Watched {
-  readonly own: {
-    readonly fieldId: string;
-    readonly stages: readonly string[];
-  };
-  readonly parents: readonly {
+  readonly own: Stages;
+  readonly parents: readonly (Stages & {
     readonly entityId: string;
+    readonly relationId: string;
     readonly column: string;
-    readonly fieldId: string;
-    readonly stages: readonly string[];
-  }[];
+  })[];
 }
 const watched = new WeakMap<
   StorageTargetPayloadV1,
@@ -99,10 +124,18 @@ function watchedOf(
   watched.set(storage, known);
   const found = known.get(entityId);
   if (found !== undefined) return found;
-  const of = (id: string) => ({
-    fieldId: stageFieldOf(view, id) ?? '',
-    stages: cancelledStagesIn(view, storage, id),
-  });
+  const of = (id: string): Stages => {
+    const book = stageBook(view, storage, id);
+    return {
+      fieldId: book?.stateFieldId ?? '',
+      off: cancelledStagesIn(view, storage, id),
+      closed: book
+        ? [...new Set(book.moves.map(({ to }) => to))].filter((state) =>
+            staysCalledOff(book, state),
+          )
+        : [],
+    };
+  };
   const own = of(entityId);
   const parents = storage.relations.flatMap((relation) => {
     if (
@@ -111,35 +144,35 @@ function watchedOf(
     )
       return [];
     const parent = of(relation.targetEntityId);
-    return parent.stages.length
+    return parent.off.length
       ? [
           {
             ...parent,
             entityId: relation.targetEntityId,
+            relationId: relation.relationId,
             column: relation.relationColumn.physicalName,
           },
         ]
       : [];
   });
-  const answer = own.stages.length || parents.length ? { own, parents } : null;
+  const answer = own.off.length || parents.length ? { own, parents } : null;
   known.set(entityId, answer);
   return answer;
 }
+
+const UTC = `to_char(d.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 async function changesOf(
   client: PoolClient,
   view: RequestRuntimeView,
   entityId: string,
-  { fieldId, stages }: Watched['own'],
+  { fieldId, off, closed }: Stages,
   records: readonly string[],
 ): Promise<ReadonlyMap<string, readonly StageChange[]>> {
-  const { rows } = await client.query<{
-    id: string;
-    at: string;
-    off: boolean;
-  }>(
-    `SELECT d.record_id AS id, coalesce(c#>>'{newState,value}'=ANY($6::text[]),false) AS off,
-            to_char(d.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
+  const { rows } = await client.query<{ id: string } & StageChange>(
+    `SELECT d.record_id AS id, ${UTC} AS at,
+            CASE WHEN c#>>'{newState,value}'=ANY($6::text[]) THEN 'off'
+                 WHEN c#>>'{newState,value}'=ANY($7::text[]) THEN 'closed' ELSE 'on' END AS "to"
        FROM platform.trust_business_change_documents d
       CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
       WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3 AND d.record_id=ANY($4::text[])
@@ -151,20 +184,21 @@ async function changesOf(
       entityId,
       [...records],
       auditFieldId(fieldId),
-      [...stages],
+      [...off],
+      [...closed],
     ],
   );
   const found = new Map<string, StageChange[]>();
-  for (const { id, at, off } of rows)
-    found.set(id, [...(found.get(id) ?? []), { at, off }]);
+  for (const { id, at, to } of rows)
+    found.set(id, [...(found.get(id) ?? []), { at, to }]);
   return found;
 }
 
 /** One record as its table has it, with the changes of its stage. */
 interface Moves {
   readonly changes: readonly StageChange[];
-  /** It stands in a cancelled stage. */
-  readonly off: boolean;
+  /** The stage it stands in now. */
+  readonly now: StageChange['to'];
 }
 type Entity = StorageTargetPayloadV1['entities'][number];
 const entityOf = (
@@ -181,14 +215,14 @@ async function stagesOf(
   client: PoolClient,
   view: RequestRuntimeView,
   entity: Entity,
-  own: Watched['own'],
+  own: Stages,
   records: readonly string[],
   links: readonly string[] = [],
 ): Promise<
   ReadonlyMap<string, Moves & { readonly links: readonly (string | null)[] }>
 > {
   const column = entity.columns.find((c) => c.canonicalFieldId === own.fieldId);
-  const stage = own.stages.length && column && identifier(column.physicalName);
+  const stage = own.off.length && column && identifier(column.physicalName);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{
       id: string;
@@ -205,15 +239,70 @@ async function stagesOf(
   const changes = stage
     ? await changesOf(client, view, entity.entityId, own, records)
     : new Map<string, readonly StageChange[]>();
+  const at = (state: string | null): StageChange['to'] =>
+    state !== null && own.off.includes(state)
+      ? 'off'
+      : state !== null && own.closed.includes(state)
+        ? 'closed'
+        : 'on';
   return new Map(
     rows.map((row) => [
       row.id,
       {
         changes: changes.get(row.id) ?? [],
-        off: row.stage !== null && own.stages.includes(row.stage),
+        now: at(row.stage),
         links: row.links,
       },
     ]),
+  );
+}
+
+/** Which records each line stood on: one that was moved brings its own days
+ * along, and never takes those of the record it came to. */
+async function stoodOn(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  entityId: string,
+  relationId: string,
+  now: ReadonlyMap<string, string | null>,
+): Promise<
+  ReadonlyMap<string, readonly (Stood & { readonly parent: string })[]>
+> {
+  const { rows } = await client.query<{
+    id: string;
+    at: string;
+    was: string;
+  }>(
+    `SELECT d.record_id AS id, ${UTC} AS at, c#>>'{oldState,value}' AS was
+       FROM platform.trust_business_change_documents d
+      CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+      WHERE d.tenant_id=$1 AND d.environment_id=$2 AND d.record_type=$3 AND d.record_id=ANY($4::text[])
+        AND d.invocation_outcome='SUCCEEDED' AND c->>'fieldId'=$5
+        AND c#>>'{oldState,value}' IS NOT NULL
+      ORDER BY d.record_id, d.revision, d.recorded_at`,
+    [
+      view.tenantId,
+      view.environmentId,
+      entityId,
+      [...now.keys()],
+      auditFieldId(relationId),
+    ],
+  );
+  return new Map(
+    [...now].map(([id, parent]) => {
+      const left = rows.filter((row) => row.id === id);
+      return [
+        id,
+        [
+          ...left.map((row, k) => ({
+            parent: row.was,
+            from: left[k - 1]?.at,
+            until: row.at,
+          })),
+          ...(parent ? [{ parent, from: left.at(-1)?.at }] : []),
+        ],
+      ];
+    }),
   );
 }
 
@@ -225,7 +314,7 @@ async function movesOf(
   entityId: string,
   { own, parents }: Watched,
   records: readonly string[],
-): Promise<ReadonlyMap<string, readonly Moves[]>> {
+): Promise<ReadonlyMap<string, readonly (Moves & Stood)[]>> {
   return withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
@@ -238,33 +327,40 @@ async function movesOf(
         records,
         parents.map(({ column }) => column),
       );
-      const above: ReadonlyMap<string, Moves>[] = [];
-      for (const [k, parent] of parents.entries())
-        above.push(
-          await stagesOf(
-            client,
-            view,
-            entityOf(storage, parent.entityId),
-            parent,
-            [...new Set([...mine.values()].flatMap((m) => m.links[k] ?? []))],
-          ),
-        );
-      return new Map(
+      const found = new Map<string, (Moves & Stood)[]>(
         records.map((id) => {
           const one = mine.get(id);
-          return [
-            id,
-            one
-              ? [
-                  one,
-                  ...one.links.flatMap(
-                    (link, k) => (link && above[k]!.get(link)) || [],
-                  ),
-                ]
-              : [],
-          ];
+          return [id, one ? [one] : []];
         }),
       );
+      for (const [k, parent] of parents.entries()) {
+        const stood = await stoodOn(
+          client,
+          view,
+          entityId,
+          parent.relationId,
+          new Map([...mine].map(([id, one]) => [id, one.links[k] ?? null])),
+        );
+        const above = await stagesOf(
+          client,
+          view,
+          entityOf(storage, parent.entityId),
+          parent,
+          [
+            ...new Set(
+              [...stood.values()].flatMap((all) =>
+                all.map((one) => one.parent),
+              ),
+            ),
+          ],
+        );
+        for (const [id, all] of stood)
+          for (const { parent: on, from, until } of all) {
+            const of = above.get(on);
+            if (of) found.get(id)!.push({ ...of, from, until });
+          }
+      }
+      return found;
     },
   );
 }
@@ -291,13 +387,16 @@ export async function calledOffOf(
   const read = (records: readonly string[]) =>
     movesOf(pool, view, storage, entityId, watch, records);
   const moves = await rowRead(`${scope}:${recordId}`, () =>
-    pageBatchedRead<readonly Moves[]>(scope, recordId, read, async () =>
-      (await read([recordId])).get(recordId)!,
+    pageBatchedRead<readonly (Moves & Stood)[]>(
+      scope,
+      recordId,
+      read,
+      async () => (await read([recordId])).get(recordId)!,
     ),
   );
   return together(
-    moves.flatMap(({ changes, off }) =>
-      calledOffTimes(changes, { at: asOf, off }),
+    moves.flatMap(({ changes, now, from, until }) =>
+      within(calledOffTimes(changes, { at: asOf, to: now }), { from, until }),
     ),
   );
 }

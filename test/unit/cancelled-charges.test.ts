@@ -14,6 +14,10 @@ import {
   dueNote,
 } from '../../packages/canonical-model/src/billing-running-charge.js';
 import { chargeTogether } from '../../packages/canonical-model/src/billing-together.js';
+import {
+  staysCalledOff,
+  type StageBook,
+} from '../../packages/canonical-model/src/billed-moves.js';
 import type { BillingQuoteEvidence } from '../../packages/canonical-model/src/billing-evidence.js';
 import {
   pricePlan,
@@ -29,6 +33,7 @@ import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import {
   calledOffTimes,
   together,
+  within,
 } from '../../packages/postgres-provider/src/called-off-times.js';
 
 const ZONE = 'America/Edmonton';
@@ -48,6 +53,8 @@ interface Ask {
   readonly out?: readonly [number, number | null];
   readonly early?: NonNullable<ServiceUseInput['earlyReturn']>;
   readonly quantity?: string;
+  /** Billed ahead to this day before it was cancelled. */
+  readonly paid?: number;
 }
 /** Pressed until nothing is due: what each press bills, in cents. */
 function bills(ask: Ask, before: readonly Billed[] = []) {
@@ -97,6 +104,14 @@ function bills(ask: Ask, before: readonly Billed[] = []) {
       ],
       pauses: [],
       ...(off?.length && { calledOff: off }),
+      // What was billed ahead before the first cancelling (`ask.paid`).
+      ...(ask.paid && {
+        billedAhead: off!.map((gap, k) => ({
+          componentId: plan.components[0]!.id,
+          start: gap.start,
+          end: at(Math.min(ask.paid!, ask.off![k]![1] ?? Infinity)),
+        })),
+      }),
       usage: [],
       tables: [
         {
@@ -381,22 +396,59 @@ test('cancelled before the first day: nothing, whatever the rule charges', () =>
       );
 });
 
+/** The plan says itself that a period billed ahead is kept. */
+const keeps = (plan: { readonly components: readonly object[] }) => ({
+  ...byDates(plan),
+  components: plan.components.map((c) => ({
+    ...c,
+    timing: { when: 'advance', earlyEnd: 'keepPaidPeriod' },
+  })),
+});
+const UPKEEP = fee({}, { fixedFeeDuringPause: 'continue' });
+
 test('billed ahead and then cancelled: nothing more, nothing back, no new period', () => {
-  for (const [plan, first] of [
-    [ahead(DAYS), 280000],
-    [ahead(fee({}, { fixedFeeDuringPause: 'continue' })), 10000],
+  for (const [plan, first, days] of [
+    [ahead(DAYS), 280000, 28],
+    [ahead(UPKEEP), 10000, 10],
   ] as const) {
     const ask = { plan, values: PRICE, end: 90 };
     const before = bills({ ...ask, now: 0.1 });
     assert.deepEqual(cents(before), [first]);
-    const after = bills({ ...ask, now: 70, off: [[5, null]] }, before);
+    const after = bills(
+      { ...ask, now: 70, off: [[5, null]], paid: days },
+      before,
+    );
     assert.deepEqual(cents(after), [], 'a period after it is billed ahead');
     assert.equal(after.overBilled, undefined);
-    // Nobody pressed in time: what had opened is owed as the rule says.
-    assert.deepEqual(cents(bills({ ...ask, now: 70, off: [[5, null]] })), [
-      first,
-    ]);
   }
+});
+
+test('in advance but not billed yet: only the days until the cancelling', () => {
+  const of = (
+    plan: unknown,
+    values: Readonly<Record<string, string>>,
+    off: Off,
+    now = 70,
+  ) => cents(bills({ plan, values, now, end: 90, off }));
+  assert.deepEqual(of(ahead(DAYS), PRICE, [[5, null]]), [50000]);
+  assert.deepEqual(of(ahead(UPKEEP), PRICE, [[5, null]]), [5000]);
+  // 480.00 for a week of 120.00 a day; at the 28-day price 1,200.00.
+  assert.deepEqual(of(ahead(CARD), card(CARD), [[5, null]]), [48000]);
+  assert.deepEqual(of(ahead(CARD), card(CARD), [[20, null]]), [120000]);
+  // 1,000.00 a month: 28 of the 31 days of May, nine of the 30 of June.
+  const rent = ahead(time(['month'], 'calendarMonth'));
+  assert.deepEqual(of(rent, { price: '1000' }, [[37 + NINE, null]]), [120323]);
+  // Opened again on day 9: without the four days between.
+  assert.deepEqual(of(ahead(DAYS), PRICE, [[5, 9]], 27), [240000]);
+  // The plan says that such a period is kept: all of it.
+  assert.deepEqual(of(keeps(DAYS), PRICE, [[5, null]]), [280000]);
+  assert.deepEqual(of(keeps(UPKEEP), PRICE, [[5, null]]), [10000]);
+  assert.deepEqual(of(keeps(DAYS), PRICE, [[5, 9]], 27), [280000]);
+  // It simply ends early: as it always was.
+  assert.deepEqual(
+    cents(bills({ plan: ahead(DAYS), values: PRICE, now: 70, end: 5 })),
+    [50000],
+  );
 });
 
 test('opened again: charged on from then, never for the time between', () => {
@@ -437,16 +489,19 @@ test('opened again: charged on from then, never for the time between', () => {
 
 test('opened again, billed ahead: a period that opened meanwhile begins then', () => {
   const ask = { plan: ahead(DAYS), values: PRICE, end: 200 };
-  // Paid to day 28; opened again on day 40: 16 days of the second period.
+  // Five days, and sixteen of the second period from day 40 on.
+  assert.deepEqual(cents(bills({ ...ask, now: 41, off: [[5, 40]] })), [210000]);
+  // The first period was billed before: sixteen days more.
+  const paid = bills({ ...ask, now: 1 });
   assert.deepEqual(
-    cents(bills({ ...ask, now: 41, off: [[5, 40]] })),
-    [
-      // One press bills both: 28 and 16 days.
-      440000,
-    ],
+    cents(bills({ ...ask, now: 41, off: [[5, 40]], paid: 28 }, paid)),
+    [160000],
   );
-  // Opened again inside the period that is paid: nothing more for it.
-  assert.deepEqual(cents(bills({ ...ask, now: 27, off: [[5, 9]] })), [280000]);
+  // Opened again inside the period that is billed: nothing more for it.
+  assert.deepEqual(
+    cents(bills({ ...ask, now: 27, off: [[5, 9]], paid: 28 }, paid)),
+    [],
+  );
   const repeats = {
     plan: ahead(fee({}, { fixedFeeDuringPause: 'continue' })),
     values: PRICE,
@@ -454,8 +509,8 @@ test('opened again, billed ahead: a period that opened meanwhile begins then', (
   };
   assert.deepEqual(
     cents(bills({ ...repeats, now: 41, off: [[5, 38]] })),
-    // Two of the ten days of the period that opened meanwhile.
-    [10000, 2000, 10000],
+    // Five days, two of the ten in which it was opened again, and ten.
+    [5000, 2000, 10000],
   );
 });
 
@@ -544,28 +599,49 @@ test('a least time and a least amount that the rule says stay owed', () => {
 });
 
 test('when it was cancelled is read from its stages, in their order', () => {
-  const change = (day: number, off: boolean) => ({ at: at(day), off });
-  const standing = change(9, false);
-  assert.deepEqual(calledOffTimes([change(0, false)], standing), []);
+  const change = (day: number, to: 'off' | 'closed' | 'on') => ({
+    at: at(day),
+    to,
+  });
+  const standing = change(9, 'on');
+  assert.deepEqual(calledOffTimes([change(0, 'on')], standing), []);
   const changes = [
-    change(0, false),
-    change(1, true),
-    // From one cancelled stage to another it stays cancelled.
-    change(2, true),
-    change(3, false),
-    change(4, true),
+    change(0, 'on'),
+    change(1, 'off'),
+    // To another cancelled stage or a closing one: it stays cancelled.
+    change(2, 'off'),
+    change(2.5, 'closed'),
+    change(3, 'on'),
+    change(4, 'off'),
   ];
-  assert.deepEqual(calledOffTimes(changes, change(9, true)), [
+  assert.deepEqual(calledOffTimes(changes, change(9, 'closed')), [
     { start: at(1), end: at(3) },
     { start: at(4), end: null },
   ]);
+  // Closed without a cancelling is no cancelling.
+  assert.deepEqual(calledOffTimes([change(1, 'closed')], standing), []);
   // A bill that the move itself prepares: its change is not stored yet.
-  assert.deepEqual(calledOffTimes([change(0, false)], change(6, true)), [
+  assert.deepEqual(calledOffTimes([change(0, 'on')], change(6, 'off')), [
     { start: at(6), end: null },
   ]);
-  assert.deepEqual(calledOffTimes([change(1, true)], change(6, false)), [
+  assert.deepEqual(calledOffTimes([change(1, 'off')], change(6, 'on')), [
     { start: at(1), end: at(6) },
   ]);
+  // A line that was moved: of a record only while it stood there.
+  const times = [
+    { start: at(1), end: at(3) },
+    { start: at(5), end: null },
+  ];
+  assert.deepEqual(within(times, {}), times);
+  assert.deepEqual(within(times, { from: at(2) }), [
+    { start: at(2), end: at(3) },
+    { start: at(5), end: null },
+  ]);
+  assert.deepEqual(within(times, { until: at(6) }), [
+    { start: at(1), end: at(3) },
+    { start: at(5), end: at(6) },
+  ]);
+  assert.deepEqual(within(times, { from: at(3), until: at(5) }), []);
   // A line and the record it stands on: either stops it.
   assert.deepEqual(
     together([
@@ -580,6 +656,41 @@ test('when it was cancelled is read from its stages, in their order', () => {
       { start: at(5), end: null },
     ],
   );
+});
+
+test('from cancelled to a closing stage it stays cancelled; into work it does not', () => {
+  const move = (from: string, to: string, cancels = false) => ({
+    from,
+    to,
+    cancels,
+    waitsFor: [],
+  });
+  const book = (marks: Record<string, string> = {}): StageBook => ({
+    initial: 'new',
+    moves: [
+      move('new', 'taken'),
+      move('taken', 'off', true),
+      move('off', 'filed'),
+      move('filed', 'taken'),
+      move('off', 'put away'),
+      move('off', 'resumed'),
+      move('resumed', 'done'),
+      move('taken', 'done'),
+    ],
+    means: (state, meaning) => marks[state] === meaning,
+    buttons: [],
+    agreed: [],
+  });
+  const closing = (marks?: Record<string, string>) =>
+    ['new', 'taken', 'off', 'filed', 'put away', 'resumed', 'done'].filter(
+      (state) => staysCalledOff(book(marks), state),
+    );
+  assert.deepEqual(closing(), ['filed', 'put away', 'done']);
+  assert.deepEqual(closing({ filed: 'inProgress', resumed: 'success' }), [
+    'put away',
+    'resumed',
+    'done',
+  ]);
 });
 
 test('the page says when it stopped and what is still owed, in one sentence', () => {
@@ -620,7 +731,7 @@ test('the page says when it stopped and what is still owed, in one sentence', ()
   );
   assert.equal(
     dueNote(said(now, '0', at(7))),
-    'Cancelled on 9 May 2026, 10:00; its price rule charges on until 11 May 2026, 10:00, as it says of an early end.',
+    'Cancelled on 9 May 2026, 10:00; it is charged until 11 May 2026, 10:00, by its price rule or by a bill that stands: nothing is left to bill.',
   );
   assert.equal(
     dueNote(said([{ start: at(1), end: at(2) }], '0', null)),

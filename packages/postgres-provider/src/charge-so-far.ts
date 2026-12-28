@@ -851,7 +851,10 @@ export function chargesSoFar(
           })),
         );
         const calledOff = chargeCalledOffOf(
-          reviews.map((r) => r.reviewed.evidence),
+          reviews.map((r) => ({
+            ...r.reviewed.evidence,
+            kept: r.due?.quote.keptAhead,
+          })),
         );
         const charge =
           calledOff && summed.status === 'charge'

@@ -203,7 +203,8 @@ export interface ChargeCalledOff {
   readonly since: string | null;
   /** Its time had begun by then, under any of its rules. */
   readonly began: boolean;
-  /** A rule of it bills on until then, as it says of an early end. */
+  /** It is charged until then all the same: a rule of it says so of an early
+   * end, or that time stood on a bill already. */
   readonly until?: string;
   /** While it was cancelled, before it was opened again. */
   readonly breaks: readonly { readonly start: string; readonly end: string }[];
@@ -218,6 +219,9 @@ export function chargeCalledOffOf(
     readonly calledOff?:
       | readonly { readonly start: string; readonly end: string | null }[]
       | undefined;
+    /** What of the cancelled time is charged all the same. */
+    readonly kept?:
+      readonly { readonly start: string; readonly end: string }[] | undefined;
   }[],
 ): ChargeCalledOff | undefined {
   const [first] = rules;
@@ -229,11 +233,12 @@ export function chargeCalledOffOf(
     since === null
       ? undefined
       : rules
-          .flatMap(({ serviceEnd }) =>
-            serviceEnd !== null && at(serviceEnd) > at(since)
-              ? [serviceEnd]
-              : [],
+          .flatMap(({ serviceEnd, kept = [] }) =>
+            [serviceEnd, ...kept.map(({ end }) => end)].filter(
+              (end) => end !== null && at(end) > at(since),
+            ),
           )
+          .filter((end) => end !== null)
           .sort()
           .at(-1);
   return {
@@ -241,9 +246,17 @@ export function chargeCalledOffOf(
     since,
     began: since === null || rules.some(({ anchor }) => at(anchor) < at(since)),
     ...(until !== undefined && { until }),
-    breaks: times.flatMap(({ start, end }) =>
-      end === null ? [] : [{ start, end }],
-    ),
+    // Of a break only what no rule of it charges.
+    breaks: times.flatMap(({ start, end }) => {
+      if (end === null) return [];
+      const from = rules
+        .flatMap(({ kept = [] }) => kept)
+        .filter((one) => at(one.start) <= at(start) && at(one.end) > at(start))
+        .reduce((so, one) => Math.max(so, at(one.end)), at(start));
+      return from < at(end)
+        ? [{ start: new Date(from).toISOString(), end }]
+        : [];
+    }),
   };
 }
 
@@ -286,9 +299,10 @@ export function calledOffWords(
     return `${part({ day: 'numeric', month: 'long', year: 'numeric' })}, ${part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
   };
   const { since, began, until, breaks } = calledOff;
-  const left = /[1-9]/u.test(charge.unbilled)
-    ? `${charge.currency} ${moneyText(charge.unbilled)} for the time before is still to bill`
-    : 'nothing for the time before is left to bill';
+  const left = (time: string) =>
+    /[1-9]/u.test(charge.unbilled)
+      ? `${charge.currency} ${moneyText(charge.unbilled)} ${time}is still to bill`
+      : `nothing ${time}is left to bill`;
   return [
     ...breaks.map(
       ({ start, end }) =>
@@ -302,10 +316,10 @@ export function calledOffWords(
           ]
         : until
           ? [
-              `Cancelled on ${moment(since)}; its price rule charges on until ${moment(until)}, as it says of an early end.`,
+              `Cancelled on ${moment(since)}; it is charged until ${moment(until)}, by its price rule or by a bill that stands: ${left('')}.`,
             ]
           : [
-              `Cancelled on ${moment(since)}, and its charges stopped then: ${left}.`,
+              `Cancelled on ${moment(since)}, and its charges stopped then: ${left('for the time before ')}.`,
             ]),
   ].join(' ');
 }

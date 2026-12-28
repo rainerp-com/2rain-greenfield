@@ -98,6 +98,7 @@ import {
 } from '../../domain/src/billing/arrears.js';
 import {
   bandsWithoutCalledOff,
+  billedBeforeCalledOff,
   calledOffSince,
   calledOffSpans,
 } from '../../canonical-model/src/called-off.js';
@@ -262,6 +263,8 @@ export interface BillingPriorCoverage {
   readonly billedFrom?: readonly BilledStart[] | undefined;
   /** REPEAT-BILL-1: the quantity each invoiced day was charged for. */
   readonly billedQuantities?: readonly BilledQuantity[] | undefined;
+  /** CANCELLED-CHARGES-1: the lines that stand on its bills. */
+  readonly billed?: BillingCoverage['lines'] | undefined;
   /** FEE-AT-28-1: what the bills of its time say to a fee that goes with them. */
   readonly withTime?: FeeTurn | undefined;
 }
@@ -730,8 +733,13 @@ async function reviewService(
       prices: Pick<BillingPriorCoverage, 'termPins' | 'pricedAt'> | undefined,
       quantities: readonly BilledQuantity[] = prior?.billedQuantities ?? [],
       earlierQuantities = quantities.filter((days) => days.quantity !== null),
-    ) =>
-      BillingQuoteEvidenceSchema.parse({
+      billed: BillingCoverage['lines'] = prior?.billed ?? [],
+    ) => {
+      const billedAhead = billedBeforeCalledOff(
+        billed,
+        calledOffSpans({ calledOff: [...calledOff] }),
+      );
+      return BillingQuoteEvidenceSchema.parse({
         schemaVersion: 'northstar.billing-quote-evidence/v1',
         tenantId: view.tenantId,
         environmentId: view.environmentId,
@@ -762,6 +770,7 @@ async function reviewService(
         ],
         pauses: [],
         ...(calledOff.length && { calledOff: [...calledOff] }),
+        ...(billedAhead.length && { billedAhead }),
         ...(b.meterReadings && {
           meterReadings: meterReadingsOf(b.meterReadings, row.values, revision),
         }),
@@ -785,6 +794,7 @@ async function reviewService(
         ...(prices?.pricedAt &&
           hasBillingServiceTerm(plan) && { pricedAt: prices.pricedAt }),
       });
+    };
     if (planned) {
       const stored = await billedCoverageOf(pool, view, [
         company,
@@ -836,6 +846,8 @@ async function reviewService(
                 }),
               })),
             }),
+            undefined,
+            issued,
           ),
           asOf: new Date(
             Math.max(Date.parse(until), snapshot.as_of.getTime()),

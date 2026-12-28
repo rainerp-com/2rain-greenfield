@@ -1298,6 +1298,7 @@ export async function reviewChargeBinding(
         ),
         issued: line.issued,
         released: line.released,
+        suppliedAt: line.suppliedAt,
         ...(beforeTakeBack(line, told?.since, told?.again) && {
           undone: true as const,
         }),

@@ -1404,7 +1404,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'Ready to bill returns something of a change document but an instant',
   );
   // CANCELLED-CHARGES-1: of the one field that is the stage it answers with the
-  // moment of a change and whether it led to a cancelled one, never the value.
+  // moment of a change and what kind of stage it led to, never the value; of
+  // the link of a line, which record it left and when, for its own reads only.
   const calledOff = source('called-off-times');
   assert.deepEqual(
     [
@@ -1413,9 +1414,14 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
       calledOff.match(/\b(?:oldState|newState)\b[^\n]*/gu),
     ],
     [
-      ['d.changes) c'],
-      ["c->>'fieldId'=$5"],
-      ["newState,value}'=ANY($6::text[]),false) AS off,"],
+      ['d.changes) c', 'd.changes) c'],
+      ["c->>'fieldId'=$5", "c->>'fieldId'=$5"],
+      [
+        "newState,value}'=ANY($6::text[]) THEN 'off'",
+        "newState,value}'=ANY($7::text[]) THEN 'closed' ELSE 'on' END AS \"to\"",
+        "oldState,value}' AS was",
+        "oldState,value}' IS NOT NULL",
+      ],
     ],
     'when a record was cancelled says more of a change document',
   );

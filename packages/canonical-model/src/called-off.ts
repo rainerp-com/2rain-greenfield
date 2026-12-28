@@ -1,3 +1,5 @@
+import type { BillingCoverageLine } from './billing-charge-set.js';
+import { coverSpans } from './billing-cover.js';
 import type { BillingQuoteEvidence } from './billing-evidence.js';
 import { instant } from './billing-selection.js';
 import type { ServiceUseSnapshot } from './service-evidence.js';
@@ -66,6 +68,37 @@ function without<
     }));
   });
 }
+
+/** What of that time stood on a bill already when it was cancelled. A bill made
+ * after says nothing: it was worked out without that time. */
+export const billedBeforeCalledOff = (
+  lines: readonly Pick<
+    BillingCoverageLine,
+    'componentId' | 'covers' | 'periodEnd' | 'suppliedAt'
+  >[],
+  off: readonly Span[],
+): NonNullable<BillingQuoteEvidence['billedAhead']> =>
+  lines.flatMap((line) =>
+    off.flatMap((gap) =>
+      line.suppliedAt !== undefined && Date.parse(line.suppliedAt) <= gap.start
+        ? coverSpans(line).flatMap(([from, to]) => {
+            const [start, end] = [
+              Math.max(from, gap.start),
+              Math.min(to, gap.end),
+            ];
+            return start < end
+              ? [
+                  {
+                    componentId: line.componentId,
+                    start: iso(start),
+                    end: iso(end),
+                  },
+                ]
+              : [];
+          })
+        : [],
+    ),
+  );
 
 export const bandsWithoutCalledOff = (
   bands: BillingQuoteEvidence['bands'],

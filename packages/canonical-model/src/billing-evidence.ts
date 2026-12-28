@@ -110,6 +110,12 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
     .array(z.strictObject({ start: time, end: time.nullable() }))
     .max(256)
     .optional(),
+  // Beside it: what of that time was billed ahead before it was cancelled, by
+  // the part of the rule. Such a period stays as it is billed.
+  billedAhead: z
+    .array(z.strictObject({ componentId: id, start: time, end: time }))
+    .max(4096)
+    .optional(),
   periodMeter: z
     .strictObject({
       streamId: id,

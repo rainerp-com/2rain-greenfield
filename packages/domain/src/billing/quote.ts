@@ -225,6 +225,11 @@ function addParts(
 type Sums = Pick<PricedPart, 'gross' | 'net'>;
 const occurrenceId = (...parts: string[]) => JSON.stringify(parts);
 type Component = BillingPlan['components'][number];
+/** What of these spans lies in one cycle. */
+const inside = (
+  spans: readonly Span[],
+  { start, fullEnd: end }: Pick<Occurrence, 'start' | 'fullEnd'>,
+) => exclude([{ start, end }], exclude([{ start, end }], spans));
 /** B2: a recurring fixed fee declared in advance (calculation v5). */
 export function isAdvanceFee(c: Component): c is Extract<
   Component,
@@ -1170,25 +1175,39 @@ function calculate(
     e.agreedEnd === null || e.agreedEnd === undefined
       ? Number.POSITIVE_INFINITY
       : instant(e.agreedEnd);
-  // CANCELLED-CHARGES-1: billed in advance, a cycle that had opened before the
-  // record was cancelled is the rule's own to keep, as after any early end; one
-  // that opened meanwhile is billed from the moment it was opened again. This is
-  // the cancelled time that none of these kept cycles holds.
+  // CANCELLED-CHARGES-1: the cancelled time that a rule in advance does not
+  // charge: all of it, but what was billed before the cancelling, and the rest
+  // of a cycle that had opened by then where the plan itself states that such a
+  // period is kept. A plan that says nothing has not said so.
   const off = calledOffSpans(e);
+  const keptAhead: Span[] = [];
   const meanwhile = (
+    c: Component,
     cycles: readonly Occurrence[],
     until = Number.POSITIVE_INFINITY,
-  ): readonly Span[] =>
-    exclude(
-      off,
-      union(
-        cycles
-          .filter(
+  ): readonly Span[] => {
+    if (!off.length) return off;
+    const states =
+      'timing' in c && c.timing?.earlyEnd === 'keepPaidPeriod'
+        ? cycles.filter(
             (o) => !off.some((s) => s.start <= o.start && o.start < s.end),
           )
-          .map((o) => ({ start: o.start, end: Math.min(o.fullEnd, until) })),
-      ),
+        : [];
+    const left = exclude(
+      off,
+      union([
+        ...(e.billedAhead ?? [])
+          .filter(({ componentId }) => componentId === c.id)
+          .map((s) => ({ start: instant(s.start), end: instant(s.end) })),
+        ...states.map((o) => ({
+          start: o.start,
+          end: Math.min(o.fullEnd, until),
+        })),
+      ]),
     );
+    keptAhead.push(...exclude(off, left));
+    return left;
+  };
   const advanceCoverage = advance.length
     ? union([
         { start: anchor, end: agreedEnd },
@@ -1282,10 +1301,11 @@ function calculate(
           )
       : anchor;
   /** Cancelled time that no floor of advance time holds. */
-  const notAhead =
+  const notAhead = (c: Component) =>
     off.length && plan.schedule.kind !== 'onServiceEnd'
       ? exclude(
           meanwhile(
+            c,
             openedOccurrences(calendar, plan.schedule, asOf, serviceEnd),
             agreedEnd,
           ),
@@ -1706,8 +1726,15 @@ function calculate(
     // need the agreed quantity of each.
     if (isAdvanceTime(c) && coverage.bands.length !== 1)
       throw new Error('Advance time requires one commercial quantity');
+    const without = inAdvance ? notAhead(c) : off;
+    // Cut short by a cancelling, its line ends where its time does.
     const timeThrough = inAdvance
-      ? Math.max(through, advancedThrough)
+      ? Math.max(
+          through,
+          ...exclude([{ start: anchor, end: advancedThrough }], without).map(
+            (s) => s.end,
+          ),
+        )
       : through;
     const timeWindows =
       timeThrough > through ? windowsThrough(timeThrough) : windows;
@@ -1717,7 +1744,7 @@ function calculate(
         : inAdvance
           ? exclude(
               union([...band.active, { start: anchor, end: advancedThrough }]),
-              notAhead,
+              without,
             )
           : band.active;
       timeRated = true;
@@ -2122,7 +2149,10 @@ function calculate(
         const held = binding ? [binding] : [];
         const agreed = exclude(
           advanceCoverage,
-          meanwhile(owed.filter((o) => !o.term)),
+          meanwhile(
+            c,
+            owed.filter((o) => !o.term),
+          ),
         );
         const opened = binding ? union([...agreed, binding]) : agreed;
         const afterReturn = binding
@@ -2144,7 +2174,11 @@ function calculate(
             occurrenceId('fee', iso(o.fullStart)),
             o.start,
             // A loss ends the period of the line too: nothing of it is ahead.
-            o.term || e.noMinimum ? o.end : o.fullEnd,
+            o.term || e.noMinimum
+              ? o.end
+              : off.length
+                ? Math.max(o.start, ...inside(opened, o).map((x) => x.end))
+                : o.fullEnd,
             decimal(t.values[c.amount]!).times(fraction).times(units),
             [
               {
@@ -2471,6 +2505,12 @@ function calculate(
     resultDigest: digest(result),
     ...(ratedWindows.length && { timeWindows: ratedWindows }),
     ...(ratedShares.length && { timeShares: ratedShares }),
+    ...(keptAhead.length && {
+      keptAhead: union(keptAhead).map((s) => ({
+        start: iso(s.start),
+        end: iso(s.end),
+      })),
+    }),
     ...(thing && { priceSources: sources }),
     ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };
