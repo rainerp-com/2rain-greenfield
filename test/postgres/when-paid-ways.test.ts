@@ -3,8 +3,14 @@
  * CASH-BASIS-1: every way an entry is posted has one answer to the question when
  * its income and costs count. The ways are read out of the database itself: the
  * reasons its functions write on an entry, the kinds an entry can have, and why a
- * paper can be without one. A new way fails here until somebody has answered it,
- * in `ledger_cash_parts` and in this table.
+ * paper can be without one; the kinds of account, and the ways to split a cost
+ * that is added to goods. A new one fails here until somebody has answered it, in
+ * `ledger_cash_parts` and in this file.
+ *
+ * NOT SEEN HERE: a reason that is built from parts, or handed over from
+ * TypeScript, and a known reason that gets a line on another account. Whoever
+ * adds one draws it in `when-paid-drawn.ts`: when all is settled in the end, both
+ * profits have to be the same.
  */
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -67,6 +73,54 @@ const KINDS = [
   'repost',
   'reversal',
 ];
+
+/** What a line on each kind of account is. `waits`: it counts once its money
+ * moves; `waits when paid for`: only where goods count when they are paid for. */
+const ACCOUNTS: Readonly<Record<string, string>> = {
+  cash: 'money',
+  undeposited_funds: 'money',
+  receivable: 'owed on a paper',
+  payable: 'owed on a paper',
+  accrued_liability: 'waits',
+  deferred_revenue: 'waits',
+  prepaid_expense: 'waits',
+  inventory_asset: 'waits when paid for',
+  cost_of_sales: 'goods',
+  purchase_price_variance: 'goods',
+  stock_differences: 'goods',
+  revenue: 'income',
+  other_income: 'income',
+  discounts_given: 'income',
+  expense: 'cost',
+  other_expense: 'cost',
+  bank_fees: 'cost',
+  rounding_difference: 'cost',
+  tax_payable: 'tax',
+  tax_recoverable: 'tax',
+  customer_deposits: 'held for later',
+  supplier_prepayments: 'held for later',
+  opening_balance: 'from before these books',
+  // No income and no cost: what is written against these counts on its own day.
+  accumulated_depreciation: 'apart',
+  currency_clearing: 'apart',
+  customer_credit: 'apart',
+  fixed_asset: 'apart',
+  loan: 'apart',
+  other_current_asset: 'apart',
+  other_current_liability: 'apart',
+  owner_equity: 'apart',
+  retained_earnings: 'apart',
+  supplier_credit: 'apart',
+};
+/** Where goods count when they are sold or used: is a cost that was added to
+ * goods taken off the line of the bill it came from? */
+const SPLITS: Readonly<Record<string, string>> = {
+  value: 'off the bill',
+  quantity: 'off the bill',
+  typed: 'off the bill',
+  gathered: 'by its own entry, stock.finished',
+  bill: 'by the bill itself: its own lines say it',
+};
 
 /** Words in the same functions that stand on no entry: what a claim is called,
  * and what a refusal says. */
@@ -134,6 +188,37 @@ test('every way an entry is posted has an answer', async () => {
         ),
         KINDS,
         'a new kind of entry has no answer yet',
+      );
+      const { rows: kinds } = await client.query<{ kind: string }>(
+        `SELECT split_part(role_id,':role.',2) AS kind FROM platform.ledger_core_roles ORDER BY 1`,
+      );
+      assert.deepEqual(
+        kinds.map(({ kind }) => kind),
+        Object.keys(ACCOUNTS).sort(),
+        'a new kind of account has no answer yet: does a line on it count, and when?',
+      );
+      const { rows: splits } = await client.query<{ said: string }>(
+        `SELECT pg_get_constraintdef(oid) AS said FROM pg_constraint
+          WHERE conrelid='platform.stock_cost_additions'::regclass AND conname='stock_cost_additions_split_check'`,
+      );
+      assert.deepEqual(
+        [
+          ...new Set(
+            [...splits[0]!.said.matchAll(/'([A-Za-z]+)'::text/gu)].map(
+              ([, one]) => one!,
+            ),
+          ),
+        ].sort(),
+        Object.keys(SPLITS).sort(),
+        'a new way to split an added cost has no answer yet: is it taken off its bill?',
+      );
+      // The function takes off its bill what this table says, no more and no less.
+      const { rows: parts } = await client.query<{ taken: string }>(
+        `SELECT substring(prosrc from 'a[.]split IN [(]([^)]*)[)]') AS taken FROM pg_proc WHERE proname='ledger_cash_parts'`,
+      );
+      assert.deepEqual(
+        [...parts[0]!.taken.matchAll(/'([a-z]+)'/gu)].map(([, one]) => one),
+        Object.keys(SPLITS).filter((one) => SPLITS[one] === 'off the bill'),
       );
       // A paper without an entry counts nowhere: neither it nor its settlements.
       assert.deepEqual(

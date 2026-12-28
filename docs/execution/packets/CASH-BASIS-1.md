@@ -1,6 +1,6 @@
 # CASH-BASIS-1 — Income and costs when paid, as a source of the report block
 
-Status: CODE FINAL AGAIN
+Status: BUILT
 CI tier: pull request
 Branch `packet/CASH-BASIS-1` from `packet/BATCH-286` 83bd083259. Critical: money is read. Nothing posts and nothing is written.
 **RULE ZERO, the test.** Which blocks make this? The report block (`addReportRevision`) over two more entries of `engine-sources.ts`. Can a company build the same without us? Yes: both ready reports are data that fill in its form; `when-paid-real.test.ts` builds a third on types a test made, with its own lines.
@@ -16,7 +16,7 @@ EXECUTE for `north_star_module_runtime` only, PUBLIC nothing; each asks the gate
 - A payment waits under "Not matched to a paper yet" from its own day, less what is settled. The rows of money and settlements are the movement of the money accounts; a difference is a row "Not explained".
 - Nothing is told (in words) while a settlement has no act that names it, a paper's own "applied" is another sum, more counts than was owed, a spread line is not the sum of its plan, or a kind of paper left the design.
 
-## Every way an entry is posted has one answer; `when-paid-ways.test.ts` reads the ways out of the database and fails on a new one
+## Every way an entry is posted has one answer; `when-paid-ways.test.ts` reads the ways, the kinds of account and the ways to split an added cost out of the database and fails on a new one
 | Way | Answer |
 |---|---|
 | `openItem.issue`, `.void` | a paper: by what is settled; a payment: money on its day |
@@ -90,4 +90,5 @@ After C1 to C4:
 Before, at 4353b7c76, and not run again: `source-rights-everywhere` 2, source-report-sql, cash-flow, application-grants, engine-grants-explicit; the books of eleven older tests (29 sets closed at 0.00; one names a kind of bill its design does not know: nothing is told; the one of the bank was not read); `br1-paper-type-as-zero`.
 
 ## Where this stands
-- CODE FINAL AGAIN: C1 to C4 are done; ready for the read of the difference since 4353b7c76. Then "BUILT", with "Blocks near this one" and "Test it yourself". `packet/BATCH-286` is merged again when its record says BUILT.
+- BUILT. The cures were read and ACCEPTED at 7e301c0d0 (`claude/review-CASH-BASIS-1-code-2`); its two small points are in `when-paid-ways.test.ts`. It lands with batch 287, after the owner's yes to the two functions at the top. `packet/BATCH-286` was not BUILT yet, so it is not merged again here.
+- For the lane MADE-COST-1: `stock.finished` has an answer already, so no test goes red when it gets a line on an account where costs wait. That account has to count as waiting in `whole` of `ledger_cash_parts`, or wages count twice when goods count when paid for. Add its entries to `when-paid-drawn.ts`.
