@@ -902,8 +902,11 @@ export async function monthlyBill(r: Rental, d: Days) {
   await clock(moment(19, '10:00'));
   const yard = await place('Place 4', '2027-06-20T00:00');
   await w.publish(YARD, yard, YARD_RENT, { price: '160' });
-  const drafts = async () =>
-    (await r.charged(yard, YARD_INVOICE)).map(({ amount, invoice }) => ({
+  // Another place, let alike: the draft of it that is taken away unread.
+  const other = await place('Place 5', '2027-06-20T00:00');
+  await w.publish(YARD, other, YARD_RENT, { price: '160' });
+  const drafts = async (of = yard) =>
+    (await r.charged(of, YARD_INVOICE)).map(({ amount, invoice }) => ({
       amount,
       invoice,
     }));
@@ -929,20 +932,23 @@ export async function monthlyBill(r: Rental, d: Days) {
       await said(r, theo, YARD_INVOICE, draft),
       /Raised from Yard places: Place 4 /u,
     );
-    const checked = words(await theo.page(listOf(r, 'custom_ready_to_check')));
-    for (const said of [
-      /Brightwater Farm/u,
-      /Place 4/u,
-      /20 Jun to 20 Jul/u,
-      /160\.00 CAD/u,
-      /Prepared by the system .* for price rule “Yard rent”/u,
-    ])
-      assert.match(checked, said);
+    // One row says it all: whose, which place, which month, how much.
+    const list = await theo.page(listOf(r, 'custom_ready_to_check'));
+    const rows = [...list.matchAll(/<tr\b[\s\S]*?<\/tr>/gu)]
+      .map(([row]) => allWords(row))
+      .filter((row) => /Place 4/u.test(row));
+    assert.equal(rows.length, 1, words(list));
+    assert.match(
+      rows[0]!,
+      /Brightwater Farm .*Place 4 .*20 Jun to 20 Jul .*160\.00 CAD .*Prepared by the system .* for price rule “Yard rent”/u,
+    );
     // The rule bills a month when it has ended, and did (nothing on day 19).
-    assert.match(checked, /is billed at its end/u);
-    assert.doesNotMatch(checked, /billed at its start/u);
-    // Undo before the yes: the draft is removed, and stays away.
-    for (const line of await w.linesOf(YARD_INVOICE, first[0]!.invoice))
+    assert.match(rows[0]!, /is billed at its end/u);
+    assert.doesNotMatch(rows[0]!, /billed at its start/u);
+    // Undo before the yes: a draft is removed, and stays away.
+    const [taken, ...more] = await drafts(other);
+    assert.deepEqual([taken?.amount, more.length], ['160.00', 0]);
+    for (const line of await w.linesOf(YARD_INVOICE, taken!.invoice))
       ok(
         await nora.tried(
           `${YARD_INVOICE}_lines_archive`,
@@ -952,36 +958,42 @@ export async function monthlyBill(r: Rental, d: Days) {
     ok(
       await nora.tried(
         `${YARD_INVOICE}_archive`,
-        await w.onRecord(YARD_INVOICE, first[0]!.invoice),
+        await w.onRecord(YARD_INVOICE, taken!.invoice),
       ),
     );
     await daily.run(scheduleId);
-    assert.deepEqual(await drafts(), [], 'a removed draft came back');
-    const issued = async () => {
-      ok(
-        await theo.tried(
-          `${YARD}_billing_generate`,
-          await w.onRecord(YARD, yard),
-        ),
-      );
-      const [draft, ...more] = await drafts();
-      assert.deepEqual([draft?.amount, more.length], ['160.00', 0]);
-      const invoice = draft!.invoice;
-      ok(await theo.edit(YARD_INVOICE, invoice, { document_date: date(20) }));
+    assert.deepEqual(await drafts(other), [], 'a removed draft came back');
+    const issued = async (invoice: string) => {
       ok(await theo.issue(YARD_INVOICE, invoice));
-      return invoice;
+      assert.deepEqual(await r.accounts(), {
+        ...before,
+        '1100': (Number(before['1100'] ?? 0) + 160).toFixed(2),
+        '4000': (Number(before['4000'] ?? 0) - 160).toFixed(2),
+      });
     };
-    const wrong = await issued();
-    assert.deepEqual(await r.accounts(), {
-      ...before,
-      '1100': (Number(before['1100'] ?? 0) + 160).toFixed(2),
-      '4000': (Number(before['4000'] ?? 0) - 160).toFixed(2),
-    });
-    ok(await theo.voided(YARD_INVOICE, wrong));
+    // Undo after the yes, on that place too: billed by hand, issued, voided.
+    ok(
+      await theo.tried(
+        `${YARD}_billing_generate`,
+        await w.onRecord(YARD, other),
+      ),
+    );
+    const [wrong, ...none] = await drafts(other);
+    assert.deepEqual([wrong?.amount, none.length], ['160.00', 0]);
+    ok(
+      await theo.edit(YARD_INVOICE, wrong!.invoice, {
+        document_date: date(20),
+      }),
+    );
+    await issued(wrong!.invoice);
+    ok(await theo.voided(YARD_INVOICE, wrong!.invoice));
     assert.deepEqual(await r.accounts(), before);
-    const invoice = await issued();
-    assert.equal(await r.amount(YARD_INVOICE, invoice, 'balance'), '160.00');
-    await emailed(r, d, invoice);
+    // The yes: Theo issues the very draft that was prepared, as it stands.
+    assert.deepEqual(await drafts(), first);
+    await issued(draft);
+    assert.deepEqual(await drafts(), first);
+    assert.equal(await r.amount(YARD_INVOICE, draft, 'balance'), '160.00');
+    await emailed(r, d, draft);
   } finally {
     await daily.close();
   }
