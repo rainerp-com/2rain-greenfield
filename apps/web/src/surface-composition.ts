@@ -50,6 +50,13 @@ import {
   type StepButtonGateway,
   type StepButtonShown,
 } from './step-button.js';
+import {
+  taskCompanyOf,
+  taskForCompany,
+  tickedTask,
+  type TickedTask,
+  type TickOffers,
+} from './tick-press.js';
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import {
   popupOperationId,
@@ -551,6 +558,8 @@ export interface CompositionData {
   exchangeReasons?: readonly ExchangeReasonNote[];
   /** Current-request advisory offers, never authority for a later invocation. */
   offeredActionIds: ReadonlySet<string>;
+  /** ROLE-SHARED-2: those among them that only a tick of the role opens. */
+  ticked?: ReadonlyMap<string, TickedTask>;
   /** RETURN-CREDIT-1: what can be credited of what came back, on the record
    * and on its return. */
   returnCredits?: readonly ReturnCreditOffer[];
@@ -1770,6 +1779,8 @@ export async function loadSurfaceComposition(
   const lineOf = await lineRecordOf(view, gateways, surface, record, scope);
   if (lineOf) data.lineOf = lineOf;
   const offeredActionIds = new Set<string>();
+  const ticked = new Map<string, TickedTask>();
+  const tickOffers: TickOffers = new Map();
   if (gateways.stockDifferences && scope && postsStock(record.entityId))
     data.stockBooked = await gateways
       .stockDifferences(view, scope, record.entityId, record.recordId)
@@ -1781,6 +1792,17 @@ export async function loadSurfaceComposition(
     data.returnCredits = await gateways
       .returnCredit(view, scope, record)
       .catch(() => []);
+  const opensByTick = async (action: Action): Promise<boolean> => {
+    const task = await tickedTask(
+      view,
+      gateways.operationGateway,
+      action,
+      scope,
+      tickOffers,
+    );
+    if (task) ticked.set(action.actionId, task);
+    return task !== null;
+  };
   await Promise.all(
     composition.actions
       .filter((action) => !action.navigate)
@@ -1804,13 +1826,14 @@ export async function loadSurfaceComposition(
               (step) => !requiresIssueReview(view, step.operation.targetId),
             ) &&
             firstStepGuardHolds(view, surface, record, action) &&
-            (await mayPress(
+            ((await mayPress(
               view,
               gateways.operationGateway,
               record,
               action.steps.map((step) => step.operation.targetId),
               scope,
-            )) &&
+            )) ||
+              (await opensByTick(action))) &&
             !(await putBackStepBlock(
               view,
               surface,
@@ -1827,6 +1850,7 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
+  if (ticked.size) data.ticked = ticked;
   const offers = (operationId: string) =>
     composition.actions.some(
       (action) =>
@@ -4813,6 +4837,8 @@ interface TaskRun {
 }
 interface TaskSession {
   action: Action;
+  /** ROLE-SHARED-2: for which company a tick presses it, written out. */
+  companyLine?: string;
   surfaceId: string;
   data: CompositionData;
   identity: string;
@@ -5551,10 +5577,10 @@ async function resumeTask(
       refusal:
         '<div role="alert" data-task-journal-refusal><p>The application went live in another version since this task started. The steps done stay done; it is not finished under the new version.</p></div>',
     };
-  const action = surface.composition?.actions.find(
+  const declared = surface.composition?.actions.find(
     (candidate) => candidate.actionId === claimed.actionId,
   );
-  if (!action) return null;
+  if (!declared) return null;
   const frame = claimed.frame as unknown as TaskJournalFrame;
   const read = await query(
     view,
@@ -5574,6 +5600,7 @@ async function resumeTask(
     frame.scope,
     gateways,
   );
+  const action = data.ticked?.get(declared.actionId)?.action ?? declared;
   // TASKS-SURVIVE-3 (M1): the steps still to run bind what was reviewed and
   // confirmed, not what the record or its lines say now. A door's own
   // revision and state checks refuse a step whose record has moved on.
@@ -5936,14 +5963,14 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popupOperationId(popup.revision)!)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${session.companyLine ?? ''}${popup ? `<p>Operation: ${h(popupOperationId(popup.revision)!)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' && !session.companyLine ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
       );
     }
     return renderTask(
-      `<section class="panel" data-composition-task>${session ? `<h1>${h(taskLabel(session.action, renderData))}</h1>` : ''}${taskPolicy && renderData && !session?.prepared ? renderTaskSummary(renderData, taskPolicy) : ''}<div class="composition-task-layout"><div>${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div>${!taskPolicy && selection ? `<section class="composition-task-context"><h2>Current selection</h2>${selection}</section>` : ''}</div></section>`,
+      `<section class="panel" data-composition-task>${session ? `<h1>${h(taskLabel(session.action, renderData))}</h1>${session.companyLine ?? ''}` : ''}${taskPolicy && renderData && !session?.prepared ? renderTaskSummary(renderData, taskPolicy) : ''}<div class="composition-task-layout"><div>${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div>${!taskPolicy && selection ? `<section class="composition-task-context"><h2>Current selection</h2>${selection}</section>` : ''}</div></section>`,
       renderData,
       renderData ? 200 : 422,
     );
@@ -6117,7 +6144,7 @@ async function submitTaskStage(
       return taskDocument(() =>
         compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
       );
-    const action = surface.composition!.actions.find(
+    const declared = surface.composition!.actions.find(
       (candidate) => candidate.actionId === submission.compositionAction,
     );
     const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -6129,7 +6156,7 @@ async function submitTaskStage(
       scope,
       recordArguments(view, surface, url.searchParams.get('record')),
     );
-    if (!action || !result.records[0])
+    if (!declared || !result.records[0])
       return taskDocument(() =>
         compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
       );
@@ -6141,6 +6168,10 @@ async function submitTaskStage(
       scope,
       gateways,
     );
+    const ticked = data.ticked?.get(declared.actionId);
+    const forCompany =
+      ticked && (await taskForCompany(view, gateways.queryGateway, ticked));
+    const action = forCompany?.action ?? declared;
     const popup = surface.popupActions?.find(
       (p) => p.revision.actionId === action.actionId,
     );
@@ -6154,6 +6185,7 @@ async function submitTaskStage(
             scope,
             gateways.operationGateway,
             compositionValueResolver(data),
+            data.ticked,
           )
         ).length) ||
       !applicable(action, data) ||
@@ -6266,6 +6298,7 @@ async function submitTaskStage(
       created: now,
       busy: false,
       committedWithheld: false,
+      ...(forCompany?.companyLine && { companyLine: forCompany.companyLine }),
     };
     await applyTaskDefaults(view, gateways, session);
     // TAKE-QUANTITY-1: one box per line that is still owed stock.
@@ -6352,6 +6385,7 @@ async function submitTaskStage(
           current.data.scope,
           gateways.operationGateway,
           compositionValueResolver(current.data),
+          current.data.ticked,
         )
       ).length
     ) {
@@ -8501,10 +8535,11 @@ async function submitTaskStage(
             : null;
         runningOperationId = operation.operationId;
         invokedRun = current.next;
-        const tickCompany = tickCompanyOf(
-          current.data.record,
-          operation.operationId,
-        );
+        const tickCompany =
+          taskCompanyOf(
+            current.data.ticked?.get(current.action.actionId),
+            current.inputs,
+          ) ?? tickCompanyOf(current.data.record, operation.operationId);
         const result = await gateways.operationGateway.invoke(
           view,
           {
@@ -10712,11 +10747,8 @@ export function fillableFieldIds(
     operation.inputFields.map((field) => [field.fieldId, field]),
   );
   const writable = new Set(contract.writableFieldIds);
-  // Fields a write assigns, derives or resolves itself are never an input.
   const owned = new Set<string>([
-    ...(contract.assignedFields ?? []).map((field) => field.fieldId),
-    ...(contract.derivedFields ?? []).map((field) => field.fieldId),
-    ...(contract.resolvedValues ?? []).map((rule) => rule.fieldId),
+    ...writerFilledFieldIds(view, operation.operationId),
     ...(operation.derivedFields ?? []).map((field) => field.fieldId),
     ...(mode === 'edit'
       ? [
@@ -10754,6 +10786,19 @@ function recordPickingFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
       ),
     ),
   );
+}
+
+/** Fields a write assigns, derives or resolves itself: never an input. */
+export function writerFilledFieldIds(
+  view: RequestRuntimeView,
+  operationId: string,
+): ReadonlySet<string> {
+  const contract = fillInputContract(view, operationId);
+  return new Set([
+    ...(contract?.assignedFields ?? []).map((field) => field.fieldId),
+    ...(contract?.derivedFields ?? []).map((field) => field.fieldId),
+    ...(contract?.resolvedValues ?? []).map((rule) => rule.fieldId),
+  ]);
 }
 
 function fillInputContract(
@@ -11056,7 +11101,18 @@ export const resolveFormFillTarget = async (
   const eligible = await options.operationGateway
     .previewTaskEligibility(view, [operationId], scope)
     .catch(() => 'ineligible');
-  if (eligible !== 'eligible')
+  // ROLE-SHARED-2: whom a tick lets save it fills what the tick may write.
+  const ticked =
+    eligible === 'eligible' || popup
+      ? null
+      : await options.operationGateway
+          .previewTickPress(
+            view,
+            operationId,
+            mode === 'edit' ? str('record') : null,
+          )
+          .catch(() => null);
+  if (eligible !== 'eligible' && !ticked?.companyIds.length)
     throw new FileReadRefusal(
       403,
       'You cannot save this form, so it cannot be filled.',
@@ -11072,7 +11128,9 @@ export const resolveFormFillTarget = async (
     labelOf,
     popup
       ? popupFillableFieldIds(view, popup)
-      : fillableFieldIds(view, surface, operation!, formMode, labelOf),
+      : fillableFieldIds(view, surface, operation!, formMode, labelOf).filter(
+          (fieldId) => !ticked || ticked.fields.has(fieldId),
+        ),
   );
   const filled = new Set(fields.map((field) => field.fieldId));
   const drawn = popup
@@ -11082,7 +11140,13 @@ export const resolveFormFillTarget = async (
     formName: popup?.revision.label.text ?? surface.label,
     fields,
     others: drawn
-      .filter((fieldId) => !filled.has(fieldId))
+      .filter(
+        (fieldId) =>
+          !filled.has(fieldId) &&
+          (!ticked ||
+            ticked.fields.has(fieldId) ||
+            fieldId === ticked.relationId),
+      )
       .map((fieldId) => ({
         label: labelOf(fieldId),
         ...countedIn(view, fieldId),
