@@ -122,24 +122,47 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
   assert.doesNotMatch(selectJob, /: write\b/u, 'the lookup token is read-only');
 });
 
-test('a landing that ran only its scans leaves main healthy, a red scan does not', async () => {
+test('a landing that ran only its scans is no red, and does not end an older one', async () => {
   const { lastMainConclusion } = (await import(
     pathToFileURL(resolve('scripts/check-merge-window.mjs')).href
   )) as {
     lastMainConclusion: (
       runs: object[],
       previous: undefined,
-      jobs: () => object[],
+      jobs: (run: object) => object[],
     ) => { conclusion: string };
   };
   const run = { status: 'completed', conclusion: 'success', head_sha: sha };
-  const after = (gate: string, scans: string, rollUp: string) =>
-    lastMainConclusion([run], undefined, () => [
-      { name: 'CI gate', conclusion: gate },
-      { name: 'Dependency and secret scans (ancestry)', conclusion: scans },
-      { name: `Executed-file reachability (quick ${sha})`, conclusion: rollUp },
-    ]).conclusion;
+  const after = (
+    gate: string,
+    scans: string,
+    rollUp: string,
+    before = 'success',
+  ) => {
+    const older = { ...run, head_sha: other, conclusion: before };
+    const jobs = (of: object) =>
+      of === older
+        ? [
+            {
+              name: `Executed-file reachability (full ${other})`,
+              conclusion: before,
+            },
+          ]
+        : [
+            { name: 'CI gate', conclusion: gate },
+            {
+              name: 'Dependency and secret scans (ancestry)',
+              conclusion: scans,
+            },
+            {
+              name: `Executed-file reachability (quick ${sha})`,
+              conclusion: rollUp,
+            },
+          ];
+    return lastMainConclusion([run, older], undefined, jobs).conclusion;
+  };
   assert.equal(after('success', 'success', 'skipped'), 'success');
+  assert.equal(after('success', 'success', 'skipped', 'failure'), 'failure');
   assert.notEqual(after('failure', 'success', 'skipped'), 'success');
   assert.notEqual(after('success', 'skipped', 'skipped'), 'success');
   assert.notEqual(after('success', 'success', 'failure'), 'success');

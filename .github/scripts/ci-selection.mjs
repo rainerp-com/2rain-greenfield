@@ -257,7 +257,7 @@ export function withPromotion(
 export function unfinishedPacket(headRef, read) {
   const id = /^packet\/([\w.-]+)$/u.exec(headRef ?? '')?.[1];
   if (!id) return false;
-  return !/^Status:\s*\**\s*BUILT\b/mu.test(
+  return !/^Status:\s*\**\s*(?:BUILT|CODE FINAL)\b/mu.test(
     read(`docs/execution/packets/${id}.md`) ?? '',
   );
 }

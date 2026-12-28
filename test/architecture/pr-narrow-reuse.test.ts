@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -300,28 +299,6 @@ test('anything but tests, helpers, controls and records runs full', async (t) =>
       assert.equal(decision.narrow, false, Object.keys(files)[0]);
     }
   }
-});
-
-test('a change of words repeats the tests that name the file or quote its old words', async (t) => {
-  const w = world(t);
-  const words = 'apps/web/src/plain-refusals.ts';
-  const before = w.commit({
-    [words]: "export const a = 'The unit is out already.';\n",
-    [pg('quotes')]: w.tagged(3, 50, '// The unit is out already\n'),
-    [pg('names')]: w.tagged(3, 50, "import '../../plain-refusals.js';\n"),
-  });
-  const cured = "export const a = 'This unit was handed over.';\n";
-  w.ran(before, { [shard(2)]: 'failure' });
-  const decision = await w.decide(w.commit({ [words]: cured }));
-  assert.equal(decision.narrow, true, decision.reason);
-  assert.deepEqual(
-    decision.files,
-    ['names', 'quotes', 'second-too', 'second'].map(pg).sort(),
-  );
-  const other = w.commit({ 'apps/web/src/surface-runtime.ts': cured });
-  assert.equal((await w.decide(other)).narrow, false, 'any other program file');
-  const { WORDS } = await load<{ WORDS: Set<string> }>('pr-narrow-reuse.mjs');
-  for (const path of WORDS) assert.ok(existsSync(path), `${path} is gone`);
 });
 
 test('a run replaced before its first job says nothing, one stopped later does', async (t) => {

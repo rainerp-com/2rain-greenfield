@@ -154,8 +154,8 @@ jobs:
           PLAN_TIER: ${{ steps.select.outputs.tier }}
           PLAN_PROMOTE: ${{ steps.select.outputs.promote }}
         run: node .github/scripts/pr-records-reuse.mjs
-      # CI-SMALL-CHANGES-1: when only tests, test helpers, controls, records and
-      # listed files of words changed since a full run on the same base, run the quick jobs with the
+      # CI-SMALL-CHANGES-1: when only tests, test helpers, controls and records
+      # changed since a full run on the same base, run the quick jobs with the
       # changed tests and the database shards that were not green, not all of
       # full again. A red queue run on this base counts as such a full run, and one
       # that is well under way is waited for (CI-ONCE-2). Any

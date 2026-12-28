@@ -38,6 +38,14 @@ const yes = (run) => ({
 const greenAtOnce = (run) =>
   run?.conclusion === 'success' && run.run_attempt === 1;
 
+const tookOver = (jobs) =>
+  jobs.some(({ steps }) =>
+    steps?.some(
+      ({ name, conclusion }) =>
+        name === REUSED_STEP && conclusion === 'success',
+    ),
+  );
+
 async function lookupQueue({
   git,
   get,
@@ -153,13 +161,24 @@ async function lookupQueue({
     ).length !== 1
   )
     return no(`run ${run.id} has no green gate`);
-  const reused = jobs.some(({ steps }) =>
-    steps?.some(
-      ({ name, conclusion }) =>
-        name === REUSED_STEP && conclusion === 'success',
-    ),
-  );
-  if (reused) return yes(run);
+  const reused = tookOver(jobs);
+  if (reused) {
+    // CI-ONCE-2: a red is repeated once. A small run of these files that was red
+    // before this green one was that repeat, so now everything runs.
+    for (const { run: other } of same) {
+      if (other === run || greenAtOnce(other)) continue;
+      const shown = await readJobs(other, get);
+      if (
+        tookOver(shown) &&
+        (other.run_attempt !== 1 ||
+          shown.some(({ conclusion }) =>
+            ['failure', 'timed_out'].includes(conclusion),
+          ))
+      )
+        return no(`small run ${other.id} of the same files was red before`);
+    }
+    return yes(run);
+  }
   if (critical(base, commit))
     return no(`run ${run.id} was quick and the change is Critical`);
   // A quick run never looks at what the queue said. So a red of this pull
@@ -238,7 +257,9 @@ export async function decideProven({
       env.GITHUB_REF === 'refs/heads/main';
     if (!queue && !main && !night)
       return no('neither the merge queue nor main');
-    if (env.PLAN_TIER !== 'full') return no(`plan is ${env.PLAN_TIER}`);
+    // A landing of documents plans quick; the queue passed its commit as well.
+    if (!main && env.PLAN_TIER !== 'full')
+      return no(`plan is ${env.PLAN_TIER}`);
     // A second attempt would hide the red of the first.
     if (queue && env.GITHUB_RUN_ATTEMPT !== '1')
       return no('this run was run again');

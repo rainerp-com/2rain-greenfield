@@ -33,8 +33,9 @@ function reached(run, jobs, tier) {
   );
 }
 
-// CI-ONCE-2: main holds the commit that passed in full in the queue. Only the
-// scans ran, the gate read them, and no roll-up answered.
+// CI-ONCE-2: main holds the commit that passed in the queue. Only the
+// scans ran, the gate read them, and no roll-up answered. Like a quick green it
+// is no red, and it does not end an older one.
 const landed = (jobs) => {
   const ended = (start, conclusion) =>
     jobs.some(
@@ -71,8 +72,8 @@ export function lastMainConclusion(
     }
     if (run.conclusion !== 'success') return run;
     const jobs = jobsFor(run);
-    if (reached(run, jobs, 'full') || landed(jobs)) return run;
-    if (!reached(run, jobs, 'quick'))
+    if (reached(run, jobs, 'full')) return run;
+    if (!reached(run, jobs, 'quick') && !landed(jobs))
       return { ...run, conclusion: 'missing reachability' };
   }
   return { conclusion: 'no completed full main run' };

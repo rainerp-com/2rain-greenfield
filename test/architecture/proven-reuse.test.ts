@@ -394,6 +394,26 @@ test('a red of the same files in the queue stands until one later repeat is gree
   }
 });
 
+test('a red part is repeated once, not until it is green', async () => {
+  const earlier = { ...own, id: 45, conclusion: 'failure' };
+  const at = (jobs: Job[], run: object = earlier) =>
+    decide({
+      ...small,
+      more: [run],
+      jobs: { ...small.jobs, 45: jobs },
+    });
+  const red: Job = { name: 'Database', conclusion: 'failure' };
+  const again = await at([answered('success'), red]);
+  assert.equal(again.proven, false);
+  assert.match(again.reason!, /small run 45 of the same files was red/u);
+  // The first red itself, and a small run that was only replaced, say nothing.
+  assert.equal((await at([answered('skipped'), red])).proven, true);
+  const stopped = { ...earlier, conclusion: 'cancelled' };
+  assert.equal((await at([answered('success')], stopped)).proven, true);
+  const hidden = { ...earlier, conclusion: 'success', run_attempt: 2 };
+  assert.equal((await at([answered('success')], hidden)).proven, false);
+});
+
 test('main runs full once a night, and not again on a commit that was green', async () => {
   const env = { GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main' };
   const night = {
@@ -439,6 +459,13 @@ test('main takes the green queue run of its own commit, and no other', async () 
   const on = (changes: object, jobs: Job[] = [gate]) =>
     decide({ env, queue: [{ ...landed, ...changes }], jobs: { 9: jobs } });
   assert.deepEqual(await on({}), { proven: true, runId: 9, url: null });
+  // A landing of documents plans quick; the queue passed that commit too.
+  const documents = await decide({
+    env: { ...env, PLAN_TIER: 'quick' },
+    queue: [landed],
+    jobs: { 9: [gate] },
+  });
+  assert.equal(documents.proven, true, documents.reason);
   for (const changes of [
     { conclusion: 'failure' },
     { head_sha: OTHER },
@@ -529,6 +556,7 @@ test('a packet that does not say BUILT is not finished and gets no full run', as
     });
   assert.equal(says('# L\n\nStatus: BUILT (gates green)\n'), false);
   assert.equal(says('# L\n\nStatus: **BUILT**\n'), false);
+  assert.equal(says('# L\n\nStatus: CODE FINAL (gates green)\n'), false);
   for (const text of [
     '',
     '# L\n\nStatus: STOP (still being joined)\n',
