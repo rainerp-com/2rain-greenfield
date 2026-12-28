@@ -216,6 +216,11 @@
           "file": "test/postgres/bought-cost-parts.test.ts",
           "name": "billed for two trips: nothing is to come",
           "expected": "makes CAD 43"
+        },
+        {
+          "file": "test/postgres/bought-cost-parts.test.ts",
+          "name": "but none that came where it no longer stood",
+          "expected": "makes CAD 43"
         }
       ]
     },
