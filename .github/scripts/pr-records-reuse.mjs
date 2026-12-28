@@ -219,7 +219,11 @@ export async function lookupPrReuse({ git, get, head, baseSha, number }) {
   for (const run of await listed(
     `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
   ))
-    if (run?.head_branch !== queueBranch || run.conclusion !== 'success')
+    if (
+      run?.head_branch !== queueBranch ||
+      run.conclusion !== 'success' ||
+      (run.run_attempt ?? 1) !== 1
+    )
       return {
         reuse: false,
         reason: `queue run ${run?.id} of this pull request on this base did not succeed`,

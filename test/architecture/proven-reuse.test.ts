@@ -37,6 +37,7 @@ type World = {
   more?: object[];
   full?: object[];
   queue?: object[];
+  earlier?: object[];
   jobs?: Record<number, Job[]>;
   commits?: Record<string, { parents: string[]; tree: string }>;
 };
@@ -79,7 +80,15 @@ const fullJobs: Job[] = [
 const small: World = { full: [], jobs: { 50: [gate, answered('success')] } };
 const quick: World = { full: [], jobs: { 50: [gate, answered('skipped')] } };
 const redQueue = (tree: string): World => ({
-  queue: [{ id: 9, run_attempt: 1, conclusion: 'failure', head_sha: OTHER }],
+  queue: [
+    {
+      id: 9,
+      run_attempt: 1,
+      conclusion: 'failure',
+      head_sha: OTHER,
+      head_branch: BRANCH,
+    },
+  ],
   commits: { [OTHER]: { parents: [BASE, hash('1')], tree } },
 });
 
@@ -123,6 +132,12 @@ async function decide(w: World = {}) {
       return `${at === 'HEAD' ? QUEUE : TREE}\n`;
     },
     get: (path: string) => {
+      if (path.includes('event=merge_group&created='))
+        return list([
+          { id: 60, head_branch: BRANCH },
+          ...(w.queue ?? []),
+          ...(w.earlier ?? []),
+        ]);
       if (path.includes('event=merge_group'))
         return list([{ id: 60 }, ...(w.queue ?? [])]);
       if (path.includes(`head_sha=${HEAD}&event=pull_request`))
@@ -151,6 +166,20 @@ test('the same files on the same main are not run a second time', async () => {
   for (const [name, world] of [
     ['a small run after a full one, Critical', { ...small, critical: true }],
     ['a change that never owed a full run', quick],
+    [
+      'a change that never owed one, beside a red of another request',
+      {
+        ...quick,
+        earlier: [
+          {
+            id: 8,
+            run_attempt: 1,
+            conclusion: 'failure',
+            head_branch: `gh-readonly-queue/main/pr-77-${OTHER}`,
+          },
+        ],
+      },
+    ],
     ['a cure after a red in the queue', { ...small, ...redQueue(hash('2')) }],
     ['a full run after a red in the queue', redQueue(hash('2'))],
   ] as const) {
@@ -213,7 +242,22 @@ test('another main, other files, any red and any doubt run full', async () => {
     [
       'a quick run after a red in the queue',
       { ...quick, ...redQueue(hash('2')) },
-      /did not repeat the queue's red/u,
+      /was quick and queue run 9 was not green/u,
+    ],
+    [
+      'a quick run after a red in the queue on an earlier main',
+      {
+        ...quick,
+        earlier: [
+          {
+            id: 8,
+            run_attempt: 1,
+            conclusion: 'failure',
+            head_branch: `gh-readonly-queue/main/pr-7-${OTHER}`,
+          },
+        ],
+      },
+      /was quick and queue run 8 was not green/u,
     ],
     [
       'a red of the same files in the queue',

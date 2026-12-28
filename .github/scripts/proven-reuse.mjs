@@ -24,6 +24,7 @@ const SHA = /^[0-9a-f]{40}$/u;
 const TITLE = /^CI (?:quick|full) · ([0-9a-f]{40})$/u;
 const QUEUE =
   /^refs\/heads\/(gh-readonly-queue\/main\/pr-(\d+)-([0-9a-f]{40}))$/u;
+const QUEUE_DAYS = 30;
 // The select job shows this step only when it answered for an earlier full run.
 export const REUSED_STEP = 'An earlier full run is reused';
 
@@ -34,7 +35,18 @@ const yes = (run) => ({
   url: run.html_url ?? null,
 });
 
-async function lookupQueue({ git, get, repository, ref, runId, critical }) {
+const greenAtOnce = (run) =>
+  run?.conclusion === 'success' && run.run_attempt === 1;
+
+async function lookupQueue({
+  git,
+  get,
+  repository,
+  ref,
+  runId,
+  critical,
+  now,
+}) {
   const [commit, ...parents] = git('rev-list', '--parents', '-n', '1', 'HEAD')
     .trim()
     .split(' ');
@@ -49,16 +61,12 @@ async function lookupQueue({ git, get, repository, ref, runId, critical }) {
     baseSha: base,
   });
 
-  // A red of this pull request in the queue on this main. Of the same files it
-  // stands; of an earlier head it asks for a run that looked at it. A second
-  // attempt hides the first, so it counts as red.
-  let redBefore = false;
+  // A red of these very files in the queue stands. A second attempt hides the
+  // first, so it counts as red.
   for (const run of await listed(
     `branch=${encodeURIComponent(queueBranch)}&event=merge_group`,
   )) {
-    if (run?.id === runId) continue;
-    if (run?.conclusion === 'success' && run.run_attempt === 1) continue;
-    redBefore = true;
+    if (run?.id === runId || greenAtOnce(run)) continue;
     if ((await mergeCommit(run?.head_sha)).tree === tree)
       return no(`queue run ${run.id} of the same files was not green`);
   }
@@ -141,10 +149,23 @@ async function lookupQueue({ git, get, repository, ref, runId, critical }) {
         name === REUSED_STEP && conclusion === 'success',
     ),
   );
-  if (!reused && redBefore)
-    return no(`run ${run.id} was quick and did not repeat the queue's red`);
-  if (!reused && critical(base, commit))
+  if (reused) return yes(run);
+  if (critical(base, commit))
     return no(`run ${run.id} was quick and the change is Critical`);
+  // A quick run never looks at what the queue said. So a red of this pull
+  // request there, on this main or an earlier one, asks for everything.
+  const since = new Date(now - QUEUE_DAYS * 86_400_000).toISOString();
+  for (const entry of await listed(
+    `event=merge_group&created=${encodeURIComponent(`>=${since.slice(0, 10)}`)}`,
+  ))
+    if (
+      entry?.id !== runId &&
+      entry?.head_branch?.startsWith(`gh-readonly-queue/main/pr-${number}-`) &&
+      !greenAtOnce(entry)
+    )
+      return no(
+        `run ${run.id} was quick and queue run ${entry.id} was not green`,
+      );
   return yes(run);
 }
 
@@ -170,7 +191,13 @@ async function lookupMain({ git, get, sha }) {
 }
 
 // Whatever goes wrong, the answer is the normal run.
-export async function decideProven({ env, git, get, critical = criticalDiff }) {
+export async function decideProven({
+  env,
+  git,
+  get,
+  critical = criticalDiff,
+  now = Date.now(),
+}) {
   try {
     const queue = env.GITHUB_EVENT_NAME === 'merge_group';
     const main =
@@ -191,6 +218,7 @@ export async function decideProven({ env, git, get, critical = criticalDiff }) {
           ref: env.GITHUB_REF ?? '',
           runId: Number(env.GITHUB_RUN_ID),
           critical,
+          now,
         })
       : await lookupMain({ git, get, sha });
   } catch (error) {
