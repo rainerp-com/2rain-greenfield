@@ -503,18 +503,19 @@ test(
           );
 
           await t.test(
-            'where the kettles cannot be read just now, a scan says so and opens nothing',
+            'one kettle has the code, but the items cannot be read just now: a scan says so and opens nothing',
             async () => {
               const { rows } = await pool.query<{ name: string }>(
                 `SELECT DISTINCT e->>'physicalTableName' AS name
                    FROM platform.release_artifact_blobs blob
                   CROSS JOIN LATERAL jsonb_array_elements(convert_from(blob.canonical_bytes, 'UTF8')::jsonb->'entities') e
                   WHERE blob.artifact_kind = 'projectionChunk' AND e->>'entityId' = $1 AND e ? 'physicalTableName'`,
-                [`${N}entity.${KETTLES}`],
+                [`${N}entity.item`],
               );
               const table = `north_star_module.${escapeIdentifier(rows[0]!.name)}`;
               await open(GUESTS, guest);
-              await pool.query(`ALTER TABLE ${table} RENAME TO kettles_away`);
+              // An item could have it as its number: then the page would ask.
+              await pool.query(`ALTER TABLE ${table} RENAME TO items_away`);
               try {
                 await page.locator('h1').first().click();
                 await page.keyboard.type('KT-850');
@@ -533,7 +534,7 @@ test(
                 assert.doesNotMatch(await said(), /Nothing matches that code/u);
               } finally {
                 await pool.query(
-                  `ALTER TABLE north_star_module.kettles_away RENAME TO ${escapeIdentifier(rows[0]!.name)}`,
+                  `ALTER TABLE north_star_module.items_away RENAME TO ${escapeIdentifier(rows[0]!.name)}`,
                 );
               }
               await open(GUESTS, guest);

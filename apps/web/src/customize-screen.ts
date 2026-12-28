@@ -1014,11 +1014,7 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Document templates',
-          documentTemplateForm(
-            target,
-            url.searchParams.get('revision'),
-            url.searchParams.has('label'),
-          ),
+          documentTemplateForm(target, url.searchParams.get('revision')),
         );
       }
       const layout = url.searchParams.get('layout');
@@ -7008,7 +7004,6 @@ function documentTemplateSelector(targets: readonly DocumentTemplateTarget[]) {
 function documentTemplateForm(
   target: DocumentTemplateTarget | undefined,
   revisionId: string | null,
-  label = false,
 ): string {
   if (!target)
     return (
@@ -7137,7 +7132,7 @@ function documentTemplateForm(
   const value = (value: string | undefined) => escapeHtml(value ?? '');
 
   // SCAN-1: a label asks only what a label has.
-  if (target.codes && (current ? isLabel(current) : label))
+  if (target.codes && (current ? isLabel(current) : revisionId === 'label'))
     return `${pageHeading('Labels for ' + target.label)}
     ${active ? `<ul>${active}</ul>` : ''}
     <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
@@ -7165,7 +7160,7 @@ function documentTemplateForm(
 
   return `${pageHeading('Document templates for ' + target.label)}
     ${active ? `<ul>${active}</ul>` : ''}
-    ${target.codes && !current ? `<p><a href="/?${escapeHtml(new URLSearchParams({ ...Object.fromEntries(baseUrl), label: '1' }).toString())}">New label with its code</a></p>` : ''}
+    ${target.codes && !current ? `<p><a href="/?${escapeHtml(new URLSearchParams({ ...Object.fromEntries(baseUrl), revision: 'label' }).toString())}">New label with its code</a></p>` : ''}
     <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
     <legend>${current ? 'Revise template' : 'New template'}</legend>
     <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">

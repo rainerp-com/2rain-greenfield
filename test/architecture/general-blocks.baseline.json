@@ -106,6 +106,7 @@
     "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
     "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source",
     "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",
+    "'copies'": "the document design block: how many labels of each record are printed from a company's own label",
     "'importPage'": "the file import block: which of the pages a company made for the rows of a type"
   },
   "handMadePages": {
