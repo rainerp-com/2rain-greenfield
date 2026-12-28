@@ -87,7 +87,11 @@ interface AllowedSource {
   readonly partIds: readonly string[];
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
   readonly hidden: ReadonlySet<string>;
-  readonly untold?: string;
+  /** What is no row here; asked once, and only by who says it. */
+  readonly beside: () => Promise<{
+    readonly untold: number;
+    readonly elsewhere: number;
+  }>;
 }
 
 export function createSourceListReader(options: {
@@ -98,12 +102,16 @@ export function createSourceListReader(options: {
     releaseId: string,
   ) => Promise<StorageTargetPayloadV1 | null>;
   readonly mayDo?: RestsAsker['mayDo'];
-  /** By a source that says `untold`: how many of its rows this person may act on
-   * in the company and not see, of the types whose lists are not theirs. */
-  readonly untold?: Readonly<
+  /** By a source that says `untold` or `elsewhere`: how many there are of each
+   * for this person beside the rows of these parts in the company. */
+  readonly beside?: Readonly<
     Record<
       string,
-      (view: RequestRuntimeView, company: string) => Promise<number>
+      (
+        view: RequestRuntimeView,
+        company: string,
+        partIds: readonly string[],
+      ) => Promise<{ readonly untold: number; readonly elsewhere: number }>
     >
   >;
   /** The monotonic clock the read is held to. */
@@ -170,15 +178,15 @@ export function createSourceListReader(options: {
       may.own.forEach((plans, queryId) => own.set(queryId, plans));
       may.hidden.forEach((fieldId) => hidden.add(fieldId));
     }
-    // Asked only where a list is not this person's to open.
-    const untold =
-      source.untold && partIds.length < source.parts.length
-        ? untoldWords(
-            source.untold,
-            (await options.untold?.[sourceId]?.(view, company)) ?? 0,
-          )
-        : null;
-    if (partIds.length === 0 && !untold) return null;
+    let counted: ReturnType<AllowedSource['beside']> | undefined;
+    const beside = () =>
+      (counted ??=
+        options.beside?.[sourceId]?.(view, company, partIds) ??
+        Promise.resolve({ untold: 0, elsewhere: 0 }));
+    // Without a list of its records there is nothing to open, unless something
+    // waits here that the person may answer and not see.
+    if (partIds.length === 0 && !(source.untold && (await beside()).untold > 0))
+      return null;
     const withheld = new Set<string>();
     for (const { columnId, rests } of source.columns)
       if (rests && !(await ask(rests))) withheld.add(columnId);
@@ -212,7 +220,7 @@ export function createSourceListReader(options: {
       partIds,
       own,
       hidden,
-      ...(untold && { untold }),
+      beside,
     };
   };
 
@@ -268,6 +276,17 @@ export function createSourceListReader(options: {
         const context = trustedContextForRequestRuntimeView(view);
         const at = { view, company, pool, queryGateway };
         const reader = engineSourceReader(may.source.provider);
+        // Before the rows are read, while nobody holds a connection.
+        const { untold, elsewhere } = may.source;
+        const besides = untold || elsewhere ? await may.beside() : null;
+        const outside =
+          besides &&
+          [
+            untold && untoldWords(untold, besides.untold),
+            elsewhere && untoldWords(elsewhere, besides.elsewhere),
+          ]
+            .filter(Boolean)
+            .join(' ');
         try {
           const prepared = await once(
             view,
@@ -317,6 +336,7 @@ export function createSourceListReader(options: {
                       may,
                       remaining,
                       prepared,
+                      outside || null,
                     )
                   : null,
               );
@@ -424,9 +444,10 @@ async function listRows(
     readonly company: string;
     readonly query: SharedListQueryRequest;
   },
-  { source, columns: allowed, partIds, own, hidden, untold }: AllowedSource,
+  { source, columns: allowed, partIds, own, hidden }: AllowedSource,
   remaining: () => number,
   prepared: EngineRelation | null,
+  untold: string | null,
 ): Promise<SemanticQueryResultEnvelope> {
   const reader = engineSourceReader(source.provider);
   const days = await companyDays(client, [company], query.asOf ?? null);

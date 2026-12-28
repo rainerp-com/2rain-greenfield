@@ -34,6 +34,10 @@ export const APPROVALS_UNTOLD = {
   one: 'more request waits on a record you may not open',
   many: 'more requests wait on records you may not open',
 } as const;
+export const APPROVALS_ELSEWHERE = {
+  one: 'more request waits outside this list, in another company or on a record that no list of a company has; “Record approvals” in your account menu tells of it',
+  many: 'more requests wait outside this list, in another company or on records that no list of a company has; “Record approvals” in your account menu tells of them',
+} as const;
 export const APPROVALS = {
   record: `${P}:column.record`,
   title: `${P}:column.title`,
@@ -254,6 +258,7 @@ registerEngineSourceProvider({
         columns: [...columns, state, ...who],
         actsWhen: { columnId: APPROVALS.can },
         untold: APPROVALS_UNTOLD,
+        elsewhere: APPROVALS_ELSEWHERE,
         order: [{ columnId: APPROVALS.since, direction: 'ascending' }],
         ready: [
           {

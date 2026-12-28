@@ -3,13 +3,15 @@ import {
   APPROVAL_SOURCES,
   APPROVALS_UNTOLD,
 } from '../../../packages/canonical-model/src/approval-source.js';
-import { untoldWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   APPROVAL_OUTCOMES,
   approvalLabel,
   changeRefusal,
 } from '../../../packages/runtime/src/approval-card.js';
-import { approvalFormOffered } from '../../../packages/runtime/src/record-approvals.js';
+import {
+  approvalFormOffered,
+  waitsForReader,
+} from '../../../packages/runtime/src/record-approvals.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { planAsRead } from '../../../packages/runtime/src/workflow-plans.js';
 import {
@@ -155,6 +157,7 @@ import {
   clockInNamed,
   renderApprovalAnswer,
   renderStockNumberPage,
+  plansOnList,
   renderListAddress,
   renderGuideTourBanner,
   renderRoleGuidePage,
@@ -1869,28 +1872,43 @@ async function handleRequest(
           const operations = parsePinnedOperationCatalog(
             view.projections.operation.payload,
           );
-          return renderListAddress(view, APPROVAL_SOURCES.waiting, {
-            title: 'Approvals',
-            none: 'No requests are waiting for your decision.',
-            untold: untoldWords(
-              APPROVALS_UNTOLD,
-              waiting.filter(
-                (one) => one.valuesHidden && approvalFormOffered(one),
-              ).length,
-            ),
-            waits: waiting
-              .filter(
-                (one) =>
-                  !one.valuesHidden &&
-                  (approvalFormOffered(one) || one.viewerMayDecide),
-              )
-              .map((one) => ({
-                label: `${approvalLabel(operations, one)}, asked by ${one.requestedByName ?? 'somebody'}${approvalFormOffered(one) ? '' : ' (an earlier yes no longer counts; it is given again from the list)'}`,
-                entityId: one.recordType,
-                recordId: one.recordId,
-                company: one.companyId,
-              })),
-          });
+          const after = (one: (typeof waiting)[number]) =>
+            approvalFormOffered(one)
+              ? ''
+              : one.viewerMayDecide
+                ? ` (an earlier yes no longer counts${one.companyId === null ? '' : '; it is given again from the list'})`
+                : ' (nobody can answer it now; the record says why)';
+          return renderListAddress(
+            view,
+            gateways,
+            APPROVAL_SOURCES.waiting,
+            {
+              title: 'Approvals',
+              none: 'No requests are waiting for your decision.',
+              named: 'These wait for you. Open one to read and answer it:',
+              instead: 'A request is read and answered on its record.',
+              untold: APPROVALS_UNTOLD,
+            },
+            {
+              kept: waiting.flatMap((one) =>
+                one.valuesHidden && approvalFormOffered(one)
+                  ? [one.companyId]
+                  : [],
+              ),
+              waits: waiting
+                .filter(
+                  (one) =>
+                    !one.valuesHidden && waitsForReader(one, view.principalId),
+                )
+                .map((one) => ({
+                  label: `${approvalLabel(operations, one)}${one.companyName ? `, ${one.companyName}` : ''}, asked by ${one.requestedByName ?? 'somebody'}${after(one)}`,
+                  rowId: one.approvalId,
+                  entityId: one.recordType,
+                  recordId: one.recordId,
+                  company: one.companyId,
+                })),
+            },
+          );
         },
       );
       writeHtml(
@@ -1916,8 +1934,9 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           await loadShellMenu(view, gateways);
-          return renderListAddress(view, TIME_SOURCES.entries, {
+          return renderListAddress(view, gateways, TIME_SOURCES.entries, {
             title: 'My time',
+            instead: 'The time on a record stands on its own page.',
           });
         },
       );
@@ -1985,17 +2004,20 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           if (gateways) await loadShellMenu(view, gateways);
+          const waiting = await loadWorkflowApprovals(
+            trustedContextForRequestRuntimeView(view),
+            workflowApprovals,
+            submission,
+            gateways?.queryGateway &&
+              ((plan) =>
+                workflowStepReadState(view, gateways.queryGateway, plan)),
+            (plan) => planAsRead(view, gateways?.recordApprovals, plan),
+          );
           return renderWorkflowApprovals(
             view,
-            await loadWorkflowApprovals(
-              trustedContextForRequestRuntimeView(view),
-              workflowApprovals,
-              submission,
-              gateways?.queryGateway &&
-                ((plan) =>
-                  workflowStepReadState(view, gateways.queryGateway, plan)),
-              (plan) => planAsRead(view, gateways?.recordApprovals, plan),
-            ),
+            waiting,
+            gateways?.queryGateway &&
+              (await plansOnList(view, gateways.queryGateway, waiting)),
           );
         },
       );

@@ -23,6 +23,7 @@ import { releaseLineStockHoldsOnDecline } from './line-stock-hold.js';
 import type pg from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { SurfaceDocumentEditorSchema } from '@north-star/canonical-model';
+import { approvalFormOffered } from '../../runtime/src/record-approvals.js';
 import { emptiedUnseen } from '../../runtime/src/agreed-prices.js';
 import { authorizedDateTimeWorkingCompany } from '../../runtime/src/date-time-working-company.js';
 import {
@@ -40,6 +41,7 @@ import type {
 import {
   pinnedRecordReadQuery,
   recordReadState,
+  type RecordReadState,
 } from '../../runtime/src/record-read-state.js';
 import type {
   ImmutableJsonValue,
@@ -447,10 +449,25 @@ export function approvalBindings(view: RequestRuntimeView, entityId?: string) {
   });
 }
 
+/** What the database says this person may do about a request. */
+const viewersPart = (row: {
+  readonly viewer_basis: string | null;
+  readonly instead: RecordApprovalRequest['viewerInstead'] | null;
+}): Pick<
+  RecordApprovalRequest,
+  'viewerDecidedBefore' | 'viewerInstead' | 'viewerMayDecide'
+> =>
+  !row.viewer_basis || row.viewer_basis === 'selfRefused'
+    ? {}
+    : row.instead
+      ? { viewerDecidedBefore: true, viewerInstead: row.instead }
+      : { viewerMayDecide: true };
+
 export class PostgresMoveApprovalService {
   constructor(
     private readonly pool: pg.Pool,
-    private readonly queries?: Pick<SemanticQueryGateway, 'invoke'>,
+    private readonly queries?: Pick<SemanticQueryGateway, 'invoke'> &
+      Partial<Pick<SemanticQueryGateway, 'previewEligibility'>>,
     private readonly policy?: CurrentPolicyGateway,
     /** READ-SCOPE-1: whether this person may do anything about a record. */
     private readonly mayTouch?: (
@@ -493,6 +510,90 @@ export class PostgresMoveApprovalService {
     if (this.mayTouch && !(await this.mayTouch(view, entityId, input.recordId)))
       throw notFound();
     return companies;
+  }
+
+  /**
+   * SOURCES-MORE-1: what waits for this person and is no row of the list over
+   * the requests in this company, whose rows are those of `types`. `untold` is
+   * on records they may not open, `elsewhere` everything else. One statement,
+   * and one question for each type, however many wait.
+   */
+  async outsideList(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    list: { readonly company: string; readonly types: readonly string[] },
+  ): Promise<{ readonly untold: number; readonly elsewhere: number }> {
+    const bindings = approvalBindings(view);
+    if (bindings.length === 0) return { untold: 0, elsewhere: 0 };
+    const found = await this.#begin(
+      view,
+      context,
+      false,
+      async (client) =>
+        (
+          await client.query<{
+            company_id: string | null;
+            record_id: string;
+            record_type: string;
+            approval_status: RecordApprovalRequest['status'];
+            viewer_basis: string | null;
+            lapsed: RecordApprovalRequest['lapsed'] | null;
+            only_to_say: boolean | null;
+            instead: RecordApprovalRequest['viewerInstead'] | null;
+          }>(
+            `SELECT company_id::text, record_id::text, record_type, approval_status, viewer_basis, lapsed, only_to_say, instead
+               FROM north_star_internal.move_approval_worklist($1::jsonb, NULL, NULL, $2::uuid, $3::bigint)
+              WHERE (company_id = $4::uuid AND record_type = ANY($5::text[])) IS NOT TRUE`,
+            [
+              JSON.stringify(bindings),
+              view.release.releaseId,
+              view.pointer.fence,
+              list.company,
+              [...list.types],
+            ],
+          )
+        ).rows,
+    );
+    const reads = new Map<string, Promise<RecordReadState>>();
+    const readable = (recordType: string, companyId: string | null) => {
+      const key = JSON.stringify([recordType, companyId]);
+      const known =
+        reads.get(key) ??
+        recordReadState(this.queries, view, {
+          recordType,
+          recordId: null,
+          companyId,
+        });
+      reads.set(key, known);
+      return known;
+    };
+    const said = await Promise.all(
+      found.map(async (row) => {
+        const one = {
+          status: row.approval_status,
+          ...(row.lapsed ? { lapsed: row.lapsed } : {}),
+          ...viewersPart(row),
+        };
+        const answers = approvalFormOffered(one);
+        if (!answers && !one.viewerMayDecide && !row.only_to_say) return null;
+        // Somebody else's record is nothing to them.
+        if (
+          this.mayTouch &&
+          !(await this.mayTouch(view, row.record_type, row.record_id))
+        )
+          return null;
+        if ((await readable(row.record_type, row.company_id)) === 'read')
+          return 'elsewhere';
+        if (!answers) return null;
+        return row.company_id === null || row.company_id === list.company
+          ? 'untold'
+          : 'elsewhere';
+      }),
+    );
+    return {
+      untold: said.filter((one) => one === 'untold').length,
+      elsewhere: said.filter((one) => one === 'elsewhere').length,
+    };
   }
 
   async worklist(
@@ -618,14 +719,7 @@ export class PostgresMoveApprovalService {
             ...(row.lapsed ? { lapsed: row.lapsed } : {}),
             onlyToSay: row.only_to_say === true,
             // OWNER-APPROVER-1: what the lists say about who decides.
-            ...(row.viewer_basis && row.viewer_basis !== 'selfRefused'
-              ? row.instead
-                ? {
-                    viewerDecidedBefore: true as const,
-                    viewerInstead: row.instead,
-                  }
-                : { viewerMayDecide: true as const }
-              : {}),
+            ...viewersPart(row),
             ...(row.gave_more ? { gaveMoreSteps: true as const } : {}),
             ...(row.decided_as === 'sole-owner'
               ? { soleOwnerDecision: { departures: row.departures ?? [] } }

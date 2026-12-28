@@ -379,6 +379,7 @@ export async function startComposedApplication(
         operationMediation: runtime.operationMediation,
         queryGateway: runtime.queryGateway,
         recordApprovals: runtime.recordApprovals,
+        listsAreMade: true,
         taskInputReview: runtime.taskInputReview,
         ratePrices: runtime.ratePrices,
         lineStockPosition: runtime.lineStockPosition,

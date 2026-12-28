@@ -107,6 +107,10 @@ registerEngineSourceReader({
     // The jobs inside a day stand on other records than the day does.
     const asked =
       records && sourceId !== TIME_SOURCES.shifts ? bind(records) : null;
+    const kinds = types.map((type) => ({
+      entity: type.entityId,
+      permission: permissionOf(view, type.rests.readQueryIds![0]!),
+    }));
     const all = types
       .map(
         (
@@ -124,7 +128,7 @@ registerEngineSourceReader({
       elsewhere AS MATERIALIZED (${
         sourceId === TIME_SOURCES.entries
           ? 'SELECT NULL AS nobody WHERE false'
-          : `SELECT s.* FROM north_star_internal.time_spans_of(ARRAY(SELECT DISTINCT principal_id FROM time_all), ${since}) s
+          : `SELECT s.* FROM north_star_internal.time_spans_of(${bind(JSON.stringify(kinds))}::jsonb, $1::uuid, ARRAY(SELECT DISTINCT principal_id FROM time_all), ${since}) s
               WHERE s.entry_id NOT IN (SELECT j.entry_id FROM time_all j${sourceId === TIME_SOURCES.days ? ' WHERE j.is_live' : ''})`
       })${sourceId === TIME_SOURCES.shifts ? `, ${INSIDE_A_DAY}` : ''}`;
     const mine = `COALESCE(t.principal_id = ${me}::uuid, false) AS mine`;

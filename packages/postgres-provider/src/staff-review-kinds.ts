@@ -173,6 +173,13 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
 export const STAFF_KINDS_OPENABLE: readonly string[] =
   Object.freeze(EVERYDAY_KINDS);
 
+/** SOURCES-MORE-1: whether a signed-in owner can make a list over an engine's
+ * rows. Until that part has its own review nothing leads there. */
+export const staffMakesLists = (): boolean =>
+  !Object.values(STAFF_PARTS_CLOSED).some((kinds) =>
+    kinds.saveListView?.includes('listLabel'),
+  );
+
 /**
  * A kind is judged by what it contains, not by its name: these parts of an
  * openable kind stay closed whatever is opened, in the worker here and in the

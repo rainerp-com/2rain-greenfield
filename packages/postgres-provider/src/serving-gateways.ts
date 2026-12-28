@@ -24,7 +24,10 @@ import {
   withoutWithheldValues,
   type RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
-import { PostgresMoveApprovalService } from './move-approval-service.js';
+import {
+  approvalBindings,
+  PostgresMoveApprovalService,
+} from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
 import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
@@ -97,8 +100,11 @@ import {
   approvalAnswerEngines,
   planAnswerEngines,
 } from './approval-answers.js';
-import { APPROVAL_SOURCES } from '../../canonical-model/src/approval-source.js';
-import { approvalFormOffered } from '../../runtime/src/record-approvals.js';
+import {
+  APPROVAL_SOURCES,
+  APPROVALS_PROVIDER,
+} from '../../canonical-model/src/approval-source.js';
+import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import type { WorkflowApprovalsService } from '../../runtime/src/workflow-plans.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
@@ -884,15 +890,23 @@ export function composeServingGateways(
       queryGateway,
       policy: async (view) => (await servingFor(view.release.releaseId)).policy,
       storage: async (releaseId) => (await servingFor(releaseId)).storage,
-      // The same worklist and right as the record's page asks.
-      untold: {
-        [APPROVAL_SOURCES.waiting]: async (view, company) =>
-          (await recordApprovals.worklist(view)).filter(
-            (one) =>
-              one.companyId === company &&
-              one.valuesHidden === true &&
-              approvalFormOffered(one),
-          ).length,
+      beside: {
+        // The same worklist and right as the record's page asks.
+        [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
+          approvals.outsideList(
+            view,
+            trustedContextForRequestRuntimeView(view),
+            {
+              company,
+              types: [
+                ...new Set(
+                  approvalBindings(view).map(({ record_type }) => record_type),
+                ),
+              ].filter((type) =>
+                partIds.includes(typePartId(APPROVALS_PROVIDER, type)),
+              ),
+            },
+          ),
       },
     }),
   );

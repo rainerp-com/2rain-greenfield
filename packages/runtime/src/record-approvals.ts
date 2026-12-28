@@ -290,6 +290,18 @@ export function approvalFormOffered(
   );
 }
 
+/** SOURCES-MORE-1: whether a request of their worklist waits for this reader: to
+ * answer it, to give a yes again that no longer counts, or, for the owner, to
+ * be told that nobody can answer it now. */
+export const waitsForReader = (
+  request: Parameters<typeof approvalFormOffered>[0] &
+    Pick<RecordApprovalRequest, 'approver' | 'requestedBy'>,
+  reader: string,
+): boolean =>
+  approvalFormOffered(request) ||
+  request.viewerMayDecide === true ||
+  (request.requestedBy !== reader && Boolean(request.approver?.nobody));
+
 /** What a list shown to a person carries for a record they may not read. */
 export function withoutHiddenValues(
   asked: RecordApprovalRequest,

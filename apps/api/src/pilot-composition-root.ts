@@ -1,3 +1,4 @@
+import { staffMakesLists } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import { recordOrderedRead } from '../../../packages/postgres-provider/src/record-ordered-read.js';
 import type { StaffDrafting } from './staff-drafting.js';
 import {
@@ -401,7 +402,10 @@ export async function createPilotApplication(options: {
           starterInvite: staffStarterInvite(pool, STARTERS),
         }),
         ...(options.customize &&
-          options.drafting && { customizePage: true as const }),
+          options.drafting && {
+            customizePage: true as const,
+            listsAreMade: staffMakesLists(),
+          }),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,

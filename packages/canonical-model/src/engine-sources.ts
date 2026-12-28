@@ -203,7 +203,7 @@ export interface ReadySourceList {
   }[];
 }
 
-/** The sentence of `untold`; none where there is nothing to say. */
+/** The sentence of `untold` or `elsewhere`; none where there is nothing to say. */
 export const untoldWords = (
   { one, many }: NonNullable<EngineSourceDeclaration['untold']>,
   count: number,
@@ -220,6 +220,10 @@ export interface EngineSourceDeclaration {
    * not open what the row stands for. The list says how many, in these words,
    * and nothing else of them; whoever reads the source counts them. */
   readonly untold?: { readonly one: string; readonly many: string };
+  /** What is this person's and no row of the list in its company: on a record
+   * every company shares, or in another company. The list says how many, in
+   * these words, which also say where they are named. */
+  readonly elsewhere?: { readonly one: string; readonly many: string };
   /** TICK-ACT-1: how its figures come about and what they leave out, for whoever
    * reads a list over it. */
   readonly explains?: string;

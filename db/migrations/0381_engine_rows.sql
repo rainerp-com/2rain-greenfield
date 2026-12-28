@@ -53,17 +53,29 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET t
     FROM north_star_internal.time_entries_read(r,permission,entity,company,ARRAY[record],NULL) v $$;
 
 -- When these people were clocked in, on whatever it was and in whatever company, a whole day's clock left out:
--- only so that a sum which is not of everything can say so. It names no record and no company.
-CREATE FUNCTION north_star_internal.time_spans_of(people uuid[],since date)
+-- only so that a sum which is not of everything can say so. It names no record and no company, and asks what
+-- time_entries_read asks: the right to the time on each type (`kinds`: entity, permission) that the sum is of.
+CREATE FUNCTION north_star_internal.time_spans_of(kinds jsonb,company uuid,people uuid[],since date)
 RETURNS TABLE (entry_id uuid,principal_id uuid,work_day date,started_at timestamptz,counted_to timestamptz)
-LANGUAGE sql STABLE ROWS 20000 SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
-  WITH at_now AS MATERIALIZED (SELECT north_star_internal.time_now() AS moment)
+LANGUAGE plpgsql STABLE ROWS 20000 SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; BEGIN
+  IF p IS NULL OR company IS NULL OR coalesce(jsonb_array_length(kinds),0) = 0
+    OR EXISTS (SELECT FROM jsonb_to_recordset(kinds) AS k(entity text,permission text)
+      WHERE north_star_internal.time_holds(t,e,p,company,k.permission,k.entity) IS NOT TRUE
+        OR (platform.is_ai_employee(t,e,p) AND NOT EXISTS (SELECT FROM platform.ai_employee_issuances i
+          WHERE (i.tenant_id,i.environment_id,i.issuance_id)=(t,e,nullif(current_setting('north_star.ai_issuance_id',true),'')::uuid)
+            AND platform.ai_employee_may_act(i.issuance_id,i.human_id,company)
+            AND north_star_internal.time_holds(t,e,i.human_id,company,k.permission,k.entity))))
+  THEN RAISE EXCEPTION 'timeClock.readRefused'; END IF;
+  RETURN QUERY WITH at_now AS MATERIALIZED (SELECT north_star_internal.time_now() AS moment)
   SELECT h.entry_id,h.principal_id,v.work_day,h.started_at,coalesce(h.ended_at,at_now.moment)
     FROM at_now CROSS JOIN platform.time_entry_heads h
     CROSS JOIN LATERAL (SELECT r.* FROM platform.time_entry_revisions r
       WHERE (r.tenant_id,r.environment_id,r.entry_id,r.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision) OFFSET 0) v
-    WHERE (h.tenant_id,h.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
-      AND h.principal_id=ANY(people) AND h.state<>'void' AND NOT h.is_day AND v.work_day >= since-3 $$;
+    WHERE (h.tenant_id,h.environment_id)=(t,e)
+      AND h.principal_id=ANY(people) AND h.state<>'void' AND NOT h.is_day AND v.work_day >= since-3; END $$;
 
 -- 0243's open_item_sends_of, where `records` may be left out for every paper of the companies.
 CREATE FUNCTION north_star_internal.open_item_sends_read(entity text,companies uuid[],records uuid[])
@@ -267,11 +279,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
       OR north_star_internal.move_approval_holds(me.id,b.requester_permission,b.requester_resource,p_company,b.requester_excluded)) $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.time_entries_read(uuid,text,text,uuid,uuid[],date) FROM PUBLIC;
-REVOKE ALL ON FUNCTION north_star_internal.time_spans_of(uuid[],date) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.time_spans_of(jsonb,uuid,uuid[],date) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_sends_read(text,uuid[],uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_rows(jsonb,uuid,uuid,bigint,text,date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.time_entries_read(uuid,text,text,uuid,uuid[],date) TO north_star_module_runtime;
-GRANT EXECUTE ON FUNCTION north_star_internal.time_spans_of(uuid[],date) TO north_star_module_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.time_spans_of(jsonb,uuid,uuid[],date) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.open_item_sends_read(text,uuid[],uuid[]) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.move_approval_rows(jsonb,uuid,uuid,bigint,text,date) TO north_star_module_runtime;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_told(jsonb,uuid) FROM PUBLIC;
