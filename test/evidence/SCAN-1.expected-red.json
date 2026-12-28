@@ -40,8 +40,8 @@
       "name": "scan-other-company",
       "claim": "Nobody puts a code on a record of another company by naming their own.",
       "file": "packages/postgres-provider/src/record-codes.ts",
-      "original": "if (!type || !(await mayOpen(view, company, record)))\n      throw new RecordCodeRefusal('notFound');\n    const owner",
-      "replacement": "if (!type) throw new RecordCodeRefusal('notFound');\n    const owner",
+      "original": "if (!type || !(await mayOpen(view, company, record)))\n      throw new RecordCodeRefusal('notFound');\n    if (!(await mayEdit",
+      "replacement": "if (!type) throw new RecordCodeRefusal('notFound');\n    if (!(await mayEdit",
       "test": {
         "files": ["test/postgres/record-codes.test.ts"]
       },
@@ -67,6 +67,74 @@
           "file": "test/postgres/record-codes.test.ts",
           "name": "each company has codes of its own",
           "expected": "already in use here"
+        }
+      ]
+    },
+    {
+      "name": "scan-move-right-there",
+      "claim": "The database asks for the right to change the record a code goes to, not only the one it comes from.",
+      "file": "db/migrations/0393_record_codes.sql",
+      "original": "    OR NOT north_star_internal.file_import_reader(to_permission,to_entity,to_company)\n",
+      "replacement": "    OR to_permission IS NULL\n",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "moved: off there and on here, or neither",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "scan-move-company",
+      "claim": "A code never goes from a record of one company to a record of another.",
+      "file": "db/migrations/0393_record_codes.sql",
+      "original": "    OR (company IS NOT NULL AND to_company IS NOT NULL AND company<>to_company) THEN",
+      "replacement": "    OR (company IS NOT NULL AND to_company IS NOT NULL AND company<>to_company AND to_permission IS NULL) THEN",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "moved: off there and on here, or neither",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "scan-form-of-another",
+      "claim": "What a form did is told only to the person who sent it.",
+      "file": "db/migrations/0393_record_codes.sql",
+      "original": "c.added_by=me.id AND c.added_key=form),(false,c.removed_by=me.id AND c.removed_key=form)) did(added,mine)",
+      "replacement": "c.added_key=form),(false,c.removed_key=form)) did(added,mine)",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "moved: off there and on here, or neither",
+          "expected": "deep"
+        }
+      ]
+    },
+    {
+      "name": "scan-was-elsewhere",
+      "claim": "Where a code was before is never told of another company's record.",
+      "file": "db/migrations/0393_record_codes.sql",
+      "original": "        AND (c.company_id IS NULL OR c.company_id=company) ORDER BY c.removed_at DESC",
+      "replacement": "        ORDER BY c.removed_at DESC",
+      "test": {
+        "files": ["test/postgres/record-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes.test.ts",
+          "name": "moved: off there and on here, or neither",
+          "expected": "strictly equal"
         }
       ]
     }

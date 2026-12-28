@@ -261,9 +261,17 @@ test(
               await press(/^Move to another record: kt-100$/u);
               await page.getByLabel('Search To').fill('shelf');
               await press(/^Search$/u);
-              await page
-                .getByRole('combobox', { name: 'To' })
-                .selectOption({ label: 'Shelves: Top shelf' });
+              const to = page.getByRole('combobox', { name: 'To' });
+              const offered = await to.locator('option').allInnerTexts();
+              const [found, ...others] = offered.filter((one) =>
+                one.includes('Top shelf'),
+              );
+              assert.deepEqual(others, []);
+              assert.match(
+                found ?? offered.join(' | '),
+                /^Shelves.*: Top shelf$/u,
+              );
+              await to.selectOption({ label: found! });
               await press(/^Review$/u);
               assert.match(await said(), /It is on Red kettle Top shelf/u);
               await press(/^Move to another record$/u);
@@ -417,33 +425,37 @@ test(
               await choose.selectOption(`${N}surface.${KETTLES}_detail/detail`);
               await page.getByRole('button', { name: 'Choose page' }).click();
               await loaded();
-              const codes = page
-                .locator('form')
-                .filter({ has: page.locator('input[name="label"]') })
-                .filter({ hasText: 'Where it is from' })
-                .first();
-              await codes.evaluate((element) => {
-                for (
-                  let up: Element | null = element;
-                  up;
-                  up = up.parentElement
-                )
-                  if (up instanceof HTMLDetailsElement) up.open = true;
+              const codes = page.locator('[data-layout-part]', {
+                has: page.locator('h2', { hasText: /^Codes$/u }),
               });
-              await codes.locator('input[name="label"]').fill('Labels');
+              await codes.locator('summary').first().click();
+              await codes.locator('input[name="label"]').first().fill('Labels');
               await publish(
-                codes.getByRole('button', { name: /^(?:Save|Draft|Change)/u }),
+                codes.getByRole('button', { name: 'Save this part' }),
               );
               await open(KETTLES, blue);
               assert.equal(await part('Codes').count(), 0);
               assert.match(await part('Labels').innerText(), /Made here/u);
+              await press(/^Stick a label on$/u);
+              assert.match(await said(), /Record Blue kettle/u);
+              // Taken off, it is gone; the engine and the codes stay.
+              await page.goto(`${app.baseUrl}/?customize`);
+              await page
+                .getByRole('link', { name: 'Edit Make a code on Kettles' })
+                .first()
+                .click();
+              await loaded();
+              await publish(
+                page.getByRole('button', { name: 'Draft retirement' }),
+              );
+              await open(KETTLES, blue);
               assert.equal(
                 await page
-                  .locator('main')
-                  .getByRole('button', { name: 'Stick a label on' })
+                  .locator('main button', { hasText: 'Make a code' })
                   .count(),
-                1,
+                0,
               );
+              assert.match(await part('Labels').innerText(), /Made here/u);
             },
           );
 

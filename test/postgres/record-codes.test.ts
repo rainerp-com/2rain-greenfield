@@ -103,6 +103,29 @@ test('a code names one record, for whoever may open it', async (t) => {
           (await codes.codesOf(view, scope, record))?.codes ?? null,
       );
 
+    /** A function of the database as this person, past the application. */
+    const asked = (actor: Actor, text: string, values: readonly unknown[]) =>
+      w.as(actor, async (view) => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          for (const [name, value] of [
+            ['north_star.tenant_id', app.runtime.identity.tenantId],
+            ['north_star.environment_id', app.runtime.identity.environmentId],
+            ['north_star.principal_id', view.principalId],
+          ])
+            await client.query('SELECT set_config($1,$2,true)', [name, value]);
+          return (
+            await client.query<Record<string, unknown>>(text, [...values])
+          ).rows;
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      });
+    const EDIT_KETTLE = `${NS}:permission.custom_kettle_update`;
+    const EDIT_SHELF = `${NS}:permission.custom_shelf_update`;
+
     let scan: (code: string) => Promise<Response>;
 
     await t.test('put on, found in any spelling, and on once', async () => {
@@ -227,6 +250,111 @@ test('a code names one record, for whoever may open it', async (t) => {
       );
     });
 
+    await t.test('moved: off there and on here, or neither', async () => {
+      const green = await make('kettle', 'Green kettle');
+      const low = await make('shelf', 'Low shelf');
+      const theirs = await make('kettle', 'Their second kettle', second);
+      const form = randomUUID();
+      await add(green, 'KT-400');
+      const live = async (record: CodedRecord) =>
+        (await listed(record))!.filter(({ removedAt }) => !removedAt);
+      const [one] = await live(green);
+      const move = (to: CodedRecord, actor: Actor = 'manager', key = form) =>
+        w.as(actor, (view) =>
+          codes.move(view, scope, green, one!.codeId, to, key),
+        );
+      // Who may edit kettles and no shelf does not put a code on a shelf.
+      const buyer = await w.rolesFor('buyer');
+      await buyer({ company: null, without: ['custom_shelf_update'] });
+      await assert.rejects(move(low, 'buyer'), refused('notAllowed'));
+      const byHand = (actor: Actor, company: string, to: CodedRecord) =>
+        asked(
+          actor,
+          'SELECT platform.record_code_move($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL)',
+          [
+            EDIT_KETTLE,
+            KETTLE,
+            scope,
+            green.recordId,
+            one!.codeId,
+            to.entityId === SHELF ? EDIT_SHELF : EDIT_KETTLE,
+            to.entityId,
+            to.entityId === SHELF ? null : company,
+            to.recordId,
+          ],
+        );
+      await assert.rejects(
+        byHand('buyer', scope, low),
+        /recordCode\.notAllowed/u,
+      );
+      // A code never goes from one company to another, whoever asks.
+      await assert.rejects(move(theirs), refused('notFound'));
+      await assert.rejects(
+        byHand('manager', second, theirs),
+        /recordCode\.notAllowed/u,
+      );
+      assert.equal(await find('KT-400'), green.recordId);
+      // On a shelf already, it stays where it is on the kettle too.
+      await add(theirs, 'KT-400', 'manager', second);
+      await move(low);
+      assert.deepEqual(await live(green), []);
+      assert.equal((await live(low))[0]!.code, 'KT-400');
+      await assert.rejects(
+        move(blue, 'manager', randomUUID()),
+        refused('gone'),
+      );
+      // Asked again, the form says what it did, to nobody else.
+      const did = (actor: Actor) =>
+        w.as(actor, (view) => codes.did(view, form));
+      assert.deepEqual(
+        (await did('manager')).map(({ recordId, added }) => [recordId, added]),
+        [
+          [green.recordId, false],
+          [low.recordId, true],
+        ],
+      );
+      assert.deepEqual(await did('buyer'), []);
+      // Where a code was before is told of this company and shared records only.
+      const [off] = (await w.as('manager', (view) =>
+        codes.codesOf(view, second, theirs),
+      ))!.codes;
+      await w.as('manager', (view) =>
+        codes.takeOff(view, second, theirs, off!.codeId),
+      );
+      const [now] = await live(low);
+      await w.as('manager', (view) =>
+        codes.takeOff(view, scope, low, now!.codeId),
+      );
+      const before = async (record: CodedRecord, company: string) =>
+        (
+          await w.as('manager', (view) =>
+            codes.standing(view, company, record, 'KT-400'),
+          )
+        ).was?.recordId;
+      assert.equal(await before(blue, scope), low.recordId);
+      const [last] = await asked(
+        'manager',
+        'SELECT * FROM platform.record_code_standing($1,$2,$3,$4,$5)',
+        [EDIT_KETTLE, KETTLE, scope, blue.recordId, 'KT-400'],
+      );
+      assert.equal(last!.was_record, low.recordId);
+      const other = await make('kettle', 'Their third kettle', second);
+      await add(other, 'KT-500', 'manager', second);
+      const [on] = (await w.as('manager', (view) =>
+        codes.codesOf(view, second, other),
+      ))!.codes;
+      await w.as('manager', (view) =>
+        codes.takeOff(view, second, other, on!.codeId),
+      );
+      const [unheard] = await asked(
+        'manager',
+        'SELECT * FROM platform.record_code_standing($1,$2,$3,$4,$5)',
+        [EDIT_KETTLE, KETTLE, scope, blue.recordId, 'KT-500'],
+      );
+      assert.equal(unheard!.standing, 'free');
+      assert.equal(unheard!.was_record, null);
+    });
+
     await t.test('a code gives nobody a right', async () => {
       const buyer = await w.rolesFor('buyer');
       await buyer({ company: scope, without: ['custom_kettle_update'] });
@@ -234,34 +362,11 @@ test('a code names one record, for whoever may open it', async (t) => {
       await assert.rejects(add(blue, 'KT-300', 'buyer'), refused('notAllowed'));
       // The database asks for itself, whatever the application says.
       await assert.rejects(
-        w.as('buyer', async (view) => {
-          const client = await pool.connect();
-          try {
-            await client.query('BEGIN');
-            for (const [name, value] of [
-              ['north_star.tenant_id', app.runtime.identity.tenantId],
-              ['north_star.environment_id', app.runtime.identity.environmentId],
-              ['north_star.principal_id', view.principalId],
-            ])
-              await client.query('SELECT set_config($1,$2,true)', [
-                name,
-                value,
-              ]);
-            await client.query(
-              'SELECT platform.record_code_add($1,$2,$3,$4,NULL,$5,NULL)',
-              [
-                `${NS}:permission.custom_kettle_update`,
-                KETTLE,
-                scope,
-                blue.recordId,
-                'KT-300',
-              ],
-            );
-          } finally {
-            await client.query('ROLLBACK');
-            client.release();
-          }
-        }),
+        asked(
+          'buyer',
+          'SELECT platform.record_code_add($1,$2,$3,$4,NULL,$5,NULL)',
+          [EDIT_KETTLE, KETTLE, scope, blue.recordId, 'KT-300'],
+        ),
         /recordCode\.notAllowed/u,
       );
       await buyer({
