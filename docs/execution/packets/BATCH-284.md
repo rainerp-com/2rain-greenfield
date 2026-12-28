@@ -1,6 +1,6 @@
 # BATCH-284 — a company's own code: queries, view-only screens, workflows
 
-Status: BUILDING (all pieces and batch 283 at `b3fdd18bc` are joined; the wide suites run on that tree)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/BATCH-284` from `packet/BATCH-283` d11d42a25. Integrator lane: no new feature. Critical: rights, sandbox walls, workflows. Into the queue only after the OWNER's yes; the owner is told of all the grants below.
 
