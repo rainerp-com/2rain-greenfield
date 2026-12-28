@@ -68,6 +68,15 @@ Filed by it: settlements read the change documents of every company of the tenan
 1. For the accountant: is a deposit already income when it comes in? It stands under its own name.
 2. For the owner: money entered and matched on one day but dated in a month that was closed between those two presses counts in that month. Rare; is that right?
 
+## Blocks near this one
+Beside it in `engine-sources.ts`: "Posted lines of the books" and "Balances of the accounts" (BOOKS-REPORT-1), what the books say; the ready report "Cash flow statement" over them says what the money accounts did, by kind of account, and knows no paper. "What is owed, beside the books" holds the open papers against the accounts. All ask the same gate; only the two here follow a payment to the lines of its paper.
+
+## Test it yourself
+1. Customize, a list, add a report: "A statement, or a report on something else", "Ready to start from": "Income and costs when paid". Leave "Goods count" empty: it is refused and says what to choose. Choose "when paid for" and save.
+2. Issue an invoice of 100.00 in one month and record its payment of 60.00 in the next. The first month shows nothing under "Income", the second 60.00. Undo the payment: it leaves on the day you undo it.
+3. Write a journal: wages 5,000.00 against another debt; pay it next month. The cost stands once, in the first month, under "Written without money".
+4. Make "Why it differs from the books" with the same choice. It starts at the profit in the books, ends at the profit of the first report, and has no line "Not explained".
+
 ## Gates so far, in this sandbox (4 cores, no real docker)
 After C1 to C4:
 - Own PostgreSQL files: when-paid-cases 27, -real 9, -ahead 2, -ways 1. Unit: source-report-choice 4, -form 7, company-rule 18 (one digest moved: the line "Costs moved into stock" went up into the profit and out of the proof, nothing else).
