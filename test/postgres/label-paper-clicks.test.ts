@@ -76,7 +76,7 @@ test(
           const kettle = async (
             name: string,
             code: string | null,
-            company = COMPANY,
+            company: string = COMPANY,
           ) => {
             const recordId = randomUUID();
             const done = await world.invoke(`${KETTLES}_create`, {

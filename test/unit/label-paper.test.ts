@@ -63,7 +63,8 @@ const label = (more: Json = {}) =>
   });
 const refusal = (...chain: unknown[]) => {
   const outcome = applyChain([...orderTypes(), ...(chain as Json[])]);
-  if (outcome.status === 'refused') return outcome.message;
+  if (outcome.status !== 'applied')
+    return 'message' in outcome ? outcome.message : '';
   return (
     compileDocumentTemplates(normalized(outcome.authored as never) as never)
       .message ?? ''
