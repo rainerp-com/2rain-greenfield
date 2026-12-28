@@ -167,8 +167,8 @@
       "name": "lr-asked-again-at-issue",
       "claim": "A drafted difference is not issued once the supplier’s side of it changed.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "      if (movedTime.has(row.line_id) || movedCosts.has(row.line_id))\n",
-      "replacement": "      if (movedTime.has(row.line_id) || movedCosts.has(''))\n",
+      "original": "      if (movedCosts.has(row.line_id)) changed(row, { kind: 'source' });\n",
+      "replacement": "      if (movedCosts.has('')) changed(row, { kind: 'source' });\n",
       "test": {
         "files": ["test/postgres/bought-cost-bill.test.ts"]
       },

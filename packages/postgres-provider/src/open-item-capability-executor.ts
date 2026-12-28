@@ -4662,6 +4662,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       company,
       rows.rows.filter((row) => live.has(row.line_id)),
     );
+    for (const row of rows.rows)
+      if (movedTime.has(row.line_id)) changed(row, { kind: 'source' });
     // LAST-RULES-1: nor may the supplier's bill have moved that a difference
     // was worked out from.
     const movedCosts = await withModuleRuntimeRole(client, () =>
@@ -4676,8 +4678,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       ),
     );
     for (const row of rows.rows)
-      if (movedTime.has(row.line_id) || movedCosts.has(row.line_id))
-        changed(row, { kind: 'source' });
+      if (movedCosts.has(row.line_id)) changed(row, { kind: 'source' });
     // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
     // issues only while each cell holds the value it was drafted with, and a
     // held row only while its source is in one of its hold states.
