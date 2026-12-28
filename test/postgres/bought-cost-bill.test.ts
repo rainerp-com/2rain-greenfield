@@ -10,7 +10,6 @@ import test from 'node:test';
 
 import { expeditions } from '../helpers/bought-cost-days.js';
 import {
-  BILL,
   BY_ERRAND,
   ERRAND,
   FIXED,

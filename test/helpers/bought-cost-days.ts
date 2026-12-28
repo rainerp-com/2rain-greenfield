@@ -4,10 +4,7 @@
  * read is confirmed.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 
-import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   BACK,
   BILL,
@@ -18,8 +15,9 @@ import {
   TRIP,
   WISH,
 } from './bought-cost-steps.js';
-import { field, N } from './proof-names.js';
+import { field } from './proof-names.js';
 import { day } from './proof2-repair-shop.js';
+import { billing } from './stage-bills-shop.js';
 import { said, type RepairWorld } from './proof2-repair-world.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -33,8 +31,8 @@ export interface Charged {
   readonly trip: string | null;
 }
 
-export async function expeditions(w: RepairWorld) {
-  const { runtime } = w.app;
+/** The books of a company are opened, so that a bill can be issued. */
+export async function openBooks(w: RepairWorld) {
   const company = (args: object) =>
     w.onRecord('legal_entity', w.company, args as never);
   await w.press(
@@ -45,6 +43,11 @@ export async function expeditions(w: RepairWorld) {
     'bookkeeping_chart_setup',
     await company({ starter: 'canada', version: '3', jurisdiction: 'CA' }),
   );
+}
+
+export async function expeditions(w: RepairWorld) {
+  const { runtime } = w.app;
+  await openBooks(w);
   const client = await w.party('Fern Society');
   const outfitter = await w.party('Outfitter');
   const today = day();
@@ -124,46 +127,9 @@ export async function expeditions(w: RepairWorld) {
     await w.post(`${type}_action_issue`, id);
     return { id, lines: of };
   };
-  const review = (id: string, action: string) =>
-    runtime.entry.run(MANAGER, (view) =>
-      runtime.operationGateway.prepareMoveReview(
-        view,
-        runtime.operationMediation.issueInvocation(view, 'UI'),
-        `${N}operation.${TRIP}_action_${action}`,
-        id,
-        w.company,
-      ),
-    );
-  const words = (reviewed: Awaited<ReturnType<typeof review>>): string =>
-    (reviewed.review.actionLines ?? [])
-      .flatMap((line) => [
-        ...(line.notes ?? []),
-        line.outcome === 'run'
-          ? ''
-          : `${line.outcome}: ${plainRefusalSentence(line.refusal) ?? String((line.refusal as Error | undefined)?.message)}`,
-      ])
-      .filter(Boolean)
-      .join('\n');
   /** The action that comes home and prepares the bill; what its review said. */
-  const home = async (id: string) => {
-    const reviewed = await review(id, 'come_home');
-    assert.ok(reviewed.grant, words(reviewed));
-    const done = await runtime.entry.run(MANAGER, (view) =>
-      runtime.operationGateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId: `${N}operation.${TRIP}_action_come_home`,
-          input: reviewed.input ?? null,
-          idempotencyKey: randomUUID(),
-          confirmationGrant: reviewed.grant ?? null,
-        },
-        runtime.operationMediation.issueInvocation(view, 'UI'),
-      ),
-    );
-    assert.equal(done.outcome, 'succeeded', JSON.stringify(done).slice(0, 600));
-    return words(reviewed);
-  };
+  const { press } = billing(w as never);
+  const home = (id: string) => press(TRIP, id, 'come_home');
   const buttonId = (
     w.authored.documentGenerations as { label: string; operationId: string }[]
   )
