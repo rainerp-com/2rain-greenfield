@@ -2069,7 +2069,7 @@ export class SemanticQueryGateway {
     );
   }
 
-  /** Whether the person may open a list over this source at all, for a menu. */
+  /** Whether any row of an engine can be theirs, for a menu. */
   async previewSourceOpens(
     view: IssuedRequestRuntimeView,
     sourceId: string,
@@ -2079,7 +2079,7 @@ export class SemanticQueryGateway {
     return (await this.#sources?.opens(view, sourceId, company)) ?? false;
   }
 
-  /** How many rows of a source there are for this person, without the rows. Each
+  /** How many rows of an engine there are for this person, without them. Each
    * part is counted by a read of its own, under current policy. */
   async countSource(
     view: IssuedRequestRuntimeView,
