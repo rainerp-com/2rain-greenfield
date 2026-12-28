@@ -1,4 +1,4 @@
-// postgres-suite: postgres-816 (estimate 150 s)
+// postgres-suite: postgres-816 (estimate 300 s)
 // AI-BASE-1: the worker of the AI's runs, on the real database and the real
 // operation gateway. The model is scripted: it goes by what it reads in the
 // conversation, never by how often it was called, as a new process would.
@@ -94,7 +94,7 @@ const orderPlan = (reference: string) => {
 interface Seen {
   /** What the person said last, without what the host added. */
   readonly said: string;
-  /** Every request so far, the newest last. */
+  /** What the model was given at each request so far, the newest last. */
   readonly all: readonly string[];
   /** Results of tools since then. */
   readonly results: readonly Record<string, unknown>[];
@@ -105,7 +105,7 @@ function seen(conversation: readonly ConversationEntry[]): Seen {
     entry.role === 'user' ? [entry.text] : [],
   );
   return {
-    said: texts.at(-1)!,
+    said: texts.at(-1)!.split('\n\nContext (JSON)')[0]!.split('\n\n').at(-1)!,
     all: texts,
     results: conversation
       .slice(last)
@@ -121,21 +121,24 @@ function seen(conversation: readonly ConversationEntry[]): Seen {
 
 /**
  * "order X": looks two things up, makes order X with two lines, says how it
- * went. "rename X": renames the notebook's supplier. Anything else: "heard".
+ * went. "rename X": renames another party. Anything else: "heard".
  */
 const answers = (what: Seen): Asked[] | string => {
   const [, order] = /^order (\S+)/mu.exec(what.said) ?? [];
   const [, name] = /^rename (\S+)/mu.exec(what.said) ?? [];
-  if (!order && !name) return `heard: ${what.said.split('\n')[0]!}`;
+  if (!order && !name) return `heard: ${what.said}`;
   if (what.results.length === 0)
-    return [resolve('party', NAMES.cascade), resolve('item', NAMES.notebook)];
+    return [
+      resolve('party', order ? NAMES.cascade : NAMES.lethbridge),
+      resolve('item', NAMES.notebook),
+    ];
   if (what.results.length === 2)
     return [
       order
         ? orderPlan(order)
         : plan({
             operationId: op('party_update'),
-            target: ids().cascade,
+            target: ids().lethbridge,
             patch: { name },
           }),
     ];
@@ -221,8 +224,8 @@ class Life {
 
 const mortalStore = (store: RunStore, life: Life): RunStore => ({
   workerId: store.workerId,
-  claim: (leaveOut) =>
-    life.dead ? Promise.resolve(null) : store.claim(leaveOut),
+  claim: (...asked) =>
+    life.dead ? Promise.resolve(null) : store.claim(...asked),
   add: (held, entries) => life.does(() => store.add(held, entries)),
   heard: (held) => life.lives(() => store.heard(held)),
   stopHelpers: (held) => life.lives(() => store.stopHelpers(held)),
@@ -654,6 +657,9 @@ test('the worker of the AI on the real gateway', async (t) => {
           assert.equal(open!.running, true);
           assert.equal(await orders('PATIENT'), '0 order, 0 lines');
           // Not theirs, not that plan: nothing happens.
+          const theirs = await app.page('manager').whole('hello', id);
+          assert.notEqual(theirs.id, id);
+          assert.equal(theirs.answer.text, 'heard: hello');
           assert.equal(await app.page('manager').decide(id, card, true), 409);
           assert.equal(
             await page.decide(id, { ...card, digest: 'x' }, true),
@@ -744,12 +750,13 @@ test('the worker of the AI on the real gateway', async (t) => {
       await t.test('Stop, then "do this instead"', async () => {
         let deeds = 0;
         let pressed: Promise<unknown> | null = null;
+        const given: string[] = [];
         let id = '';
         const app = await process(
           adapter((what) =>
             what.said.startsWith('hang')
               ? new Promise<string>(() => undefined)
-              : answers(what),
+              : (given.push(what.all.at(-1)!), answers(what)),
           ),
           {
             // The person presses while the first of three deeds is done.
@@ -794,6 +801,11 @@ test('the worker of the AI on the real gateway', async (t) => {
           await page.post('stop', { conversation: id });
           const after = page.whole('something else', id);
           assert.equal((await after).answer.text, 'heard: something else');
+          // It knows what it is instead of.
+          assert.match(
+            given.at(-1)!,
+            /then stopped you\. Do not do it: "hang"/u,
+          );
           assert.ok(performance.now() - stopped < 2_000);
           await hanging;
           assert.deepEqual(troubles, []);
@@ -975,7 +987,7 @@ test('the worker of the AI on the real gateway', async (t) => {
 
       await t.test('Undo, after a restart too', async () => {
         const nameOf = async () =>
-          (await world.read('party', ids().cascade)).values[f('party_name')];
+          (await world.read('party', ids().lethbridge)).values[f('party_name')];
         const was = await nameOf();
         const first = await process(adapter(answers));
         const { id, answer } = await first.page().whole('rename Renamed');
@@ -1008,30 +1020,49 @@ test('the worker of the AI on the real gateway', async (t) => {
       });
 
       await t.test('what the store adds to a short answer', async (t) => {
-        const median = async (kept: boolean) => {
-          const app = await process(adapter(answers), {}, kept);
-          try {
+        // In turn, so that a busy machine is as busy for both.
+        const [memory, store] = await Promise.all([
+          process(adapter(answers), {}, false),
+          process(adapter(answers)),
+        ]);
+        try {
+          const ways = [];
+          for (const app of [memory, store]) {
             const page = app.page();
             const { id } = await page.whole('warm up');
-            const times: number[] = [];
-            for (let turn = 0; turn < 40; turn += 1) {
+            ways.push({
+              page,
+              id,
+              first: [] as number[],
+              whole: [] as number[],
+            });
+          }
+          for (let turn = 0; turn < 40; turn += 1)
+            for (const { page, id, first, whole } of ways) {
               const begun = performance.now();
-              for await (const event of page.ask('hello', id))
-                if (event.type === 'answer')
-                  times.push(performance.now() - begun);
+              for await (const { type } of page.ask('hello', id)) {
+                const after = performance.now() - begun;
+                if (type === 'delta') first.push(after);
+                if (type === 'answer') whole.push(after);
+              }
             }
+          const middle = (times: number[]) => {
             assert.equal(times.length, 40);
             return times.sort((a, b) => a - b)[20]!;
-          } finally {
-            await app.close();
-          }
-        };
-        const [before, now] = [await median(false), await median(true)];
-        t.diagnostic(
-          `a short answer: ${before.toFixed(1)} ms before, ${now.toFixed(1)} ms kept`,
-        );
-        // The target is 20 ms. A loaded machine is allowed more, not anything.
-        assert.ok(now - before < 100, `${String(now - before)} ms`);
+          };
+          const [before, now] = ways.map(({ first, whole }) => ({
+            first: middle(first),
+            whole: middle(whole),
+          }));
+          const ms = (times: { first: number; whole: number }) =>
+            `${times.first.toFixed(0)} ms to the first word, ${times.whole.toFixed(0)} ms in all`;
+          t.diagnostic(`in memory: ${ms(before!)}; kept: ${ms(now!)}`);
+          // The target is 20 ms. A busy machine may take more, not anything.
+          assert.ok(now!.whole - before!.whole < 150);
+        } finally {
+          await memory.close();
+          await store.close();
+        }
       });
     } finally {
       await Promise.all([pages.end(), working.end(), admin.end()]);

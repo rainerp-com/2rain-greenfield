@@ -61,6 +61,11 @@ export interface StoredRun {
 export interface HeldRun extends StoredRun {
   readonly fence: number;
 }
+export interface ClaimedRun extends HeldRun {
+  readonly words?: readonly StoredWords[];
+}
+/** Parts of a run's words that come along when it is taken. */
+const MOST_ALONG = 200;
 
 type Omitted<E, K extends PropertyKey> = E extends unknown ? Omit<E, K> : never;
 type Of<K extends RunEvent['kind']> = Extract<RunEvent, { kind: K }>;
@@ -463,10 +468,15 @@ export class AgentRunsOfPerson {
     });
   }
 
-  /** The person speaks, answers, pauses, stops. */
+  /**
+   * The person speaks, answers, pauses, stops. What is written may depend on
+   * how the run stands at that moment; what `entries` throws, writes nothing.
+   */
   add(
     runId: string,
-    entries: readonly RunEntry<PersonRunEvent>[],
+    entries:
+      | readonly RunEntry<PersonRunEvent>[]
+      | ((run: RunState) => readonly RunEntry<PersonRunEvent>[]),
     known?: StoredRun,
   ): Promise<StoredRun> {
     return this.#in(async (journal) => {
@@ -476,10 +486,9 @@ export class AgentRunsOfPerson {
       });
       return journal.add(
         run,
-        entries.map(({ event, words }) => ({
-          event: { ...event, at: now },
-          words,
-        })),
+        (typeof entries === 'function' ? entries(run.run) : entries).map(
+          ({ event, words }) => ({ event: { ...event, at: now }, words }),
+        ),
       );
     });
   }
@@ -565,8 +574,15 @@ export class AgentRunWorker {
     );
   }
 
-  /** The next run that is due, now held; `null` when there is none. */
-  async claim(leaveOut: readonly string[] = []): Promise<HeldRun | null> {
+  /**
+   * The next run that is due, now held; `null` when there is none. `knownTo`:
+   * up to where the caller knows the words of a run. What came after that is
+   * given along, if it is no more than `MOST_ALONG` parts.
+   */
+  async claim(
+    leaveOut: readonly string[] = [],
+    knownTo?: (runId: string) => number | null,
+  ): Promise<ClaimedRun | null> {
     const seen = [...leaveOut];
     for (;;) {
       const found = await this.#in(async (journal) => {
@@ -589,7 +605,16 @@ export class AgentRunWorker {
         run = await journal.add(run, [
           { event: { kind: 'taken', workerId: this.workerId, at: now } },
         ]);
-        return { ...run, fence: run.run.fence };
+        const after = knownTo?.(runId) ?? null;
+        const words =
+          after === null
+            ? null
+            : await journal.words(runId, after, MOST_ALONG + 1);
+        return {
+          ...run,
+          fence: run.run.fence,
+          ...(words && words.length <= MOST_ALONG ? { words } : {}),
+        };
       });
       if (found !== 'next') return found;
     }

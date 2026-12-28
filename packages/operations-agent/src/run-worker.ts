@@ -78,7 +78,14 @@ export interface WorkEntry {
 /** What the worker needs of the store (`AgentRunWorker`). */
 export interface RunStore {
   readonly workerId: string;
-  claim(leaveOut?: readonly string[]): Promise<HeldRun | null>;
+  /**
+   * `knownTo`: up to where the words of a run are known here; `null` when they
+   * are not. It may give along the ones that came after, for speed.
+   */
+  claim(
+    leaveOut?: readonly string[],
+    knownTo?: (runId: string) => number | null,
+  ): Promise<(HeldRun & { readonly words?: readonly TalkWord[] }) | null>;
   add(held: HeldRun, entries: readonly WorkEntry[]): Promise<HeldRun>;
   heard(held: HeldRun): Promise<HeldRun>;
   stopHelpers(held: HeldRun): Promise<HeldRun>;
@@ -151,6 +158,8 @@ const MOST_CALLS = 500;
 /** What one part of a run's words may hold, below the store's own bound. */
 const MOST_WORDS = 900_000;
 const TRIES = 3;
+/** Talks that stay in memory after a worker let go, to go on quickly. */
+const KNOWN_TALKS = 50;
 
 const HOST_CARRIES_OUT =
   "The host decides about each plan and carries it out: at once where it may, else after the person's yes. The result of erp_plan then holds execution and verification; do not call erp_execute or erp_verify for it. Report the verified change in one line, or explain what stopped. If more of the person's request remains, continue from the observed result. New words of the person can arrive while you work: they count from then on.";
@@ -173,7 +182,7 @@ const card = (body: PanelEvent): TalkWordOf => ({ what: 'card', body });
 
 /** A held run, what is known of it, and what is not written down yet. */
 class RunHand {
-  talk = new RunTalk();
+  talk: RunTalk;
   readonly stop = new AbortController();
   readonly gone = new AbortController();
   #queue: WorkEntry[] = [];
@@ -187,8 +196,17 @@ class RunHand {
     private readonly store: RunStore,
     public held: HeldRun,
     private readonly tell: (event: LiveEvent) => void,
+    talk: RunTalk | null,
   ) {
     this.#run = held.run;
+    this.talk = talk ?? new RunTalk();
+  }
+
+  /** All of it, and nothing that is not written down. */
+  get settledTalk(): RunTalk | null {
+    return this.#queue.length === 0 && this.talk.seq === this.held.seq
+      ? this.talk
+      : null;
   }
 
   get run(): RunState {
@@ -1120,6 +1138,12 @@ export class RunWorker {
   >();
   /** Runs that went wrong here, and when to look at them again. */
   readonly #aside = new Map<string, { tries: number; until: number }>();
+  /**
+   * Talks that this worker just had. Only while they are open, because the
+   * words of one that ended may be erased; and only while nobody else had the
+   * run in between.
+   */
+  readonly #talks = new Map<string, { talk: RunTalk; fence: number }>();
   #timer: NodeJS.Timeout | undefined;
   #filling: Promise<void> | null = null;
   #again = false;
@@ -1189,12 +1213,12 @@ export class RunWorker {
     while (this.#running.size < most && !this.#closing.signal.aborted) {
       const now = Date.now();
       const aside = [...this.#aside].filter(([, { until }]) => until > now);
-      let held: HeldRun | null;
+      let claimed: Awaited<ReturnType<RunStore['claim']>>;
       try {
-        held = await store.claim([
-          ...this.#running.keys(),
-          ...aside.map(([runId]) => runId),
-        ]);
+        claimed = await store.claim(
+          [...this.#running.keys(), ...aside.map(([runId]) => runId)],
+          (runId) => this.#talks.get(runId)?.talk.seq ?? 0,
+        );
       } catch (error) {
         const runId =
           error instanceof Error &&
@@ -1208,7 +1232,8 @@ export class RunWorker {
         this.#aside.set(runId, { tries: TRIES, until: now + 3_600_000 });
         continue;
       }
-      if (!held) return;
+      if (!claimed) return;
+      const { words, ...held } = claimed;
       const { runId } = held.run;
       const tell = (event: LiveEvent) => {
         try {
@@ -1217,14 +1242,33 @@ export class RunWorker {
           this.#trouble(error, runId);
         }
       };
-      const hand = new RunHand(store, held, tell);
+      const hand = new RunHand(store, held, tell, this.#talk(held, words));
       const done = this.#drive(hand, tell).finally(() => {
+        const talk = hand.settledTalk;
+        if (talk && hand.held.run.status === 'open') {
+          this.#talks.set(runId, { talk, fence: held.fence });
+          if (this.#talks.size > KNOWN_TALKS)
+            this.#talks.delete(this.#talks.keys().next().value!);
+        }
         this.#running.delete(runId);
         tell({ kind: 'left', run: hand.held.run, seq: hand.held.seq });
         if (!this.#closing.signal.aborted) void this.#fill();
       });
       this.#running.set(runId, { hand, done });
     }
+  }
+
+  /** The talk as it is known here, with what came since. */
+  #talk(held: HeldRun, words?: readonly TalkWord[]): RunTalk | null {
+    const known = this.#talks.get(held.run.runId);
+    this.#talks.delete(held.run.runId);
+    if (known && known.fence !== held.fence - 1) return null;
+    const talk = known?.talk ?? new RunTalk();
+    if (words) {
+      talk.take(words);
+      talk.seq = held.seq;
+    }
+    return talk;
   }
 
   /** Until the run rests, or is somebody else's. Never throws. */

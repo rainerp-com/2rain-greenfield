@@ -95,6 +95,13 @@ export interface AssistantRuns {
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/** The chat has spent what it may. */
+class UsedUp extends Error {
+  override readonly name = 'UsedUp';
+  constructor(readonly spent: number) {
+    super('the chat has spent what it may');
+  }
+}
 /** Nothing is done in it, and nothing waits for the person. */
 const rests = (run: RunState) =>
   ['resting', 'paused', 'done', 'stopped', 'failed'].includes(
@@ -115,14 +122,18 @@ export function createAssistantRuns(
   const streams = new Set<() => void>();
   let closed = false;
 
+  /** Whose cookie is whose does not change; what they may do is asked live. */
+  const people = new Map<string, string>();
   const cookieOf = async (principalId: string): Promise<string> => {
-    for (const cookie of options.cookies)
-      if (
-        (await runtime.entry.run({ headers: { cookie } }, (view) =>
+    for (const cookie of people.has(principalId) ? [] : options.cookies)
+      people.set(
+        await runtime.entry.run({ headers: { cookie } }, (view) =>
           Promise.resolve(view.principalId),
-        )) === principalId
-      )
-        return cookie;
+        ),
+        cookie,
+      );
+    const cookie = people.get(principalId);
+    if (cookie !== undefined) return cookie;
     throw new Error('nobody in this demo is the person of this run');
   };
 
@@ -247,11 +258,20 @@ export function createAssistantRuns(
 
   /** What the page showed last, so that a poll reads only what is new. */
   const talks = new Map<string, { talk: RunTalk; stored: StoredRun }>();
+  const talkKey = ({ principalId, company }: RunRequest, runId: string) =>
+    `${principalId}|${company!.companyId}|${runId}`;
+  const remember = (key: string, talk: RunTalk, stored: StoredRun) => {
+    talks.delete(key);
+    // The words of a chat that ended may be erased.
+    if (stored.run.status !== 'open') return;
+    while (talks.size >= 50) talks.delete(talks.keys().next().value!);
+    talks.set(key, { talk, stored });
+  };
   const look = async (
     request: RunRequest,
     runId: string,
   ): Promise<{ talk: RunTalk; run: RunState } | null> => {
-    const key = `${request.principalId}|${request.company!.companyId}|${runId}`;
+    const key = talkKey(request, runId);
     const known = talks.get(key);
     const talk = known?.talk ?? new RunTalk();
     try {
@@ -263,9 +283,7 @@ export function createAssistantRuns(
         );
         return now;
       });
-      talks.delete(key);
-      while (talks.size >= 50) talks.delete(talks.keys().next().value!);
-      talks.set(key, { talk, stored });
+      remember(key, talk, stored);
       return { talk, run: stored.run };
     } catch (error) {
       if (error instanceof AgentRunNotThere) return null;
@@ -365,22 +383,8 @@ export function createAssistantRuns(
       return begun;
     };
     const asked = String(body.conversation ?? '');
-    const before = UUID.test(asked) ? await look(request, asked) : null;
-    if (before?.run.status === 'paused') {
-      write({
-        type: 'conversation',
-        id: asked,
-        capUsd,
-        company: company.label,
-      });
-      return over(
-        'spend-cap',
-        `This conversation has used its spending limit of USD ${capUsd.toFixed(2)}. Start a new conversation to keep going.`,
-        before.run.spent / 1_000_000,
-      );
-    }
     const wanted = String(body.startId ?? '');
-    let runId = before
+    let runId = UUID.test(asked)
       ? asked
       : UUID.test(wanted)
         ? wanted
@@ -389,12 +393,31 @@ export function createAssistantRuns(
     const early: LiveEvent[] = [];
     let hear = (event: LiveEvent) => void early.push(event);
     let leave = watch(runId, (event) => hear(event));
+    const again = async (): Promise<StoredRun | null> => {
+      const key = talkKey(request, runId);
+      const known = talks.get(key);
+      try {
+        const now = await inCompany(request, (runs) =>
+          runs.add(
+            runId,
+            (run) => {
+              if (run.status === 'paused') throw new UsedUp(run.spent);
+              return [...looked(run), said];
+            },
+            known?.stored,
+          ),
+        );
+        remember(key, known?.talk ?? new RunTalk(), now);
+        return now;
+      } catch (error) {
+        if (error instanceof AgentRunNotThere) return null;
+        throw error;
+      }
+    };
     let stored: StoredRun;
     try {
-      if (before)
-        stored = await inCompany(request, (runs) =>
-          runs.add(runId, [...looked(before.run), said]),
-        );
+      const goesOn = runId === asked ? await again() : null;
+      if (goesOn) stored = goesOn;
       else
         try {
           stored = await start(runId);
@@ -408,7 +431,18 @@ export function createAssistantRuns(
         }
     } catch (error) {
       leave();
-      throw error;
+      if (!(error instanceof UsedUp)) throw error;
+      write({
+        type: 'conversation',
+        id: runId,
+        capUsd,
+        company: company.label,
+      });
+      return over(
+        'spend-cap',
+        `This conversation has used its spending limit of USD ${capUsd.toFixed(2)}. Start a new conversation to keep going.`,
+        error.spent / 1_000_000,
+      );
     }
     write({ type: 'conversation', id: runId, capUsd, company: company.label });
     const { seq } = stored;
