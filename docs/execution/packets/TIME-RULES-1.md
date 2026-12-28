@@ -11,7 +11,7 @@ Branch `packet/TIME-RULES-1` from `packet/BATCH-283` 462244ce2. Critical: hours 
 A clock, its corrections (by name, with a reason), a day beside the job, hours in cost, bills and totals (`0133`, `0303`, `0359`). Every reader of hours takes `seconds` of an entry. Missing: a question at the end, a break, a reason, a closed period.
 **The approvals that exist** (`move-approval`) approve the move of ONE record; they hold no hours of a person over days. The right "Correct ... time" carries point 4 as the brief says it, so **no right, role or grant is new**.
 
-## What is built (`clock-asks.ts`, migration `0393_time_rules.sql`)
+## What is built (`clock-asks.ts`, migration `0394_time_rules.sql`)
 | Point | How |
 |---|---|
 | 1 What was done | Fields of the type (text, choice, files) are asked by Clock out in the words they have now: the compiler puts them on the Task, nothing is stored twice. The answer is kept with the time (`time_entry_words`, append-only), never on the record. A picture is one this person added in that field since the clock began. Left empty: refused, the clock runs on, the page and the top bar name what is missing with a way to the record. Ended by somebody else, or by who may no longer open the record: "To be filled in", a column of the list; the button "Fill in" answers it and changes no hour and no bill |
@@ -30,7 +30,7 @@ A clock, its corrections (by name, with a reason), a day beside the job, hours i
 - Kept closed for the real sign-in with its neighbours (`STAFF_KINDS_AFTER_OWN_REVIEW`) until its review.
 
 ## Controls (`test/evidence/TIME-RULES-1.expected-red.json`, 7, each red and restored here)
-`time-rules-break-costs-nothing`, `-one-break`, `-break-is-not-due`, `-approved-stays`, `-approved-as-read`, `-one-company`, `-own-records`. Same meaning, aimed at the bodies in 0393: 43 older ones in BATCH-263, CLOCK-FIX-1, CLOCKS-1, HAPPENED-1, SMALL-GAPS-271, TIME-CLOCK-1, TIME-NOTES-1. All name live text; only the two whose text changed were run (`clock-fix-same-press-twice`, `time-list-reads-heads`).
+`time-rules-break-costs-nothing`, `-one-break`, `-break-is-not-due`, `-approved-stays`, `-approved-as-read`, `-one-company`, `-own-records`. Same meaning, aimed at the bodies in 0394: 43 older ones in BATCH-263, CLOCK-FIX-1, CLOCKS-1, HAPPENED-1, SMALL-GAPS-271, TIME-CLOCK-1, TIME-NOTES-1. All name live text; only the two whose text changed were run (`clock-fix-same-press-twice`, `time-list-reads-heads`).
 
 ## Gates
 - PostgreSQL, sandbox: `time-rules` 7 of 7, `time-rules-approved` 5 of 5, both on the last code. Older, unchanged and green after the migration: `time-clock` 30, `clock-corrections` 16, `time-totals` 15, `merge-running-time` 13, `time-billing` 12, `labour-cost` 10, `clocks-repair` 8, `clock-stages` 7, `clock-over` 7, `workflow-happened-clock` 6, `clocks-fabrication` 5, `merge-clocked-time` 5, `clock-open-work` 3, `clock-fix-clicks`, `record-parts-clicks`, `task-journal-labour` 1 each.
@@ -41,7 +41,7 @@ A clock, its corrections (by name, with a reason), a day beside the job, hours i
 ## For the join
 - **SOURCES-MORE-1** lists time over all records (`time-source.ts`, `0381`): its rows want `time_told` (break, answers, to be filled in, approved), and its days must take `break_seconds` off. Until then "to be filled in" stands in the Time list of each record.
 - **BUTTON-ACTS-2** raises three buttons in a place to 16. Until then a type that asks everything has Correct, Remove and Fill in beside a time; "Count the break" waits under "Actions without a button".
-- Reader 290 (two families) and migration 0393 are provisional.
+- Reader 290 (two families) and migration 0394 are provisional.
 
 ## Filed
 - An action that also clocks its person out is refused as a whole where that clock asks something: clock out first.

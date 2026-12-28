@@ -207,7 +207,7 @@
     {
       "name": "small-gaps-271-running-rights",
       "claim": "The database tells no running clock to somebody without the right to the time.",
-      "file": "db/migrations/0393_time_rules.sql",
+      "file": "db/migrations/0394_time_rules.sql",
       "original": "FROM platform.time_seconds_for_records(r, permission, entity, records, companies, counted) shown",
       "replacement": "FROM unnest(records) AS shown(record)",
       "test": {
