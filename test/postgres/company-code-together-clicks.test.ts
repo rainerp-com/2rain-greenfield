@@ -9,7 +9,8 @@
  *
  * Ana sees every wherry, Ben only the one he keeps. Whose program gave the rows,
  * and that Ben's are his own alone, stands wherever the rows stand, and nothing
- * tells him that there are others. No day is set before a person says yes.
+ * tells him that there are others. Later he may read them all and change none:
+ * he hears nothing of what is asked. No day is set before a person says yes.
  *
  * By hand: dear is more than 500.00. Of 800.00, 900.00 (Ben's) and 100.00 two are
  * dear; the fourth, 700.00, makes it three and starts the workflow.
@@ -247,6 +248,8 @@ test(
       url.username = user;
       return url.toString();
     };
+    /** What the scripted model answers to the sentence that is asked next. */
+    let answers: unknown = drafted;
     const app = await startComposedApplication({
       databaseUrl: w.world.databaseUrl,
       port: 0,
@@ -256,7 +259,7 @@ test(
         Promise.resolve(
           scriptedDrafter([
             () => ({
-              toolCalls: [{ name: DRAFT_CUSTOMIZATION_TOOL, input: drafted }],
+              toolCalls: [{ name: DRAFT_CUSTOMIZATION_TOOL, input: answers }],
             }),
           ]),
         ),
@@ -339,6 +342,16 @@ test(
         );
         await page.goto(url.toString());
       };
+      let limited = () => w.roleKey(w.ben, TECHNICIAN) as Promise<unknown>;
+      /** A sentence to the assistant, read and made live like any change. */
+      const say = async (sentence: string, answer: unknown) => {
+        answers = answer;
+        await customize();
+        const ask = page.locator('[data-customize-form="ask"]');
+        await ask.locator('textarea').fill(sentence);
+        await ask.getByRole('button', { name: 'Draft it' }).click();
+        return live();
+      };
       /** The same address, as another person of the company opens it. */
       const readAs = async (
         who: Person,
@@ -346,7 +359,7 @@ test(
         headers: Record<string, string> = {},
       ) => {
         // Each change that goes live gives the demo roles their own names again.
-        if (who === w.ben) await w.roleKey(w.ben, TECHNICIAN);
+        if (who === w.ben) await limited();
         const answer = await fetch(new URL(url, app.baseUrl), {
           headers: {
             cookie: `northstar-demo-actor=${who.actor}`,
@@ -481,15 +494,24 @@ test(
               ],
               role,
             );
-          await customize();
-          const ask = page.locator('[data-customize-form="ask"]');
-          await ask
-            .locator('textarea')
-            .fill(
-              'When a wherry is added that is dear and not surveyed, ask me for a survey on 4 January 2030.',
-            );
-          await ask.getByRole('button', { name: 'Draft it' }).click();
-          const read = await live();
+          // A role kept to its own records and an automatic step over the same
+          // records do not go together: the company gives Ben's role all back,
+          // and it may change none.
+          await say('Technicians may see all wherries again.', {
+            kind: 'declareRoleReads',
+            roleKey: TECHNICIAN,
+            entity,
+            hiddenFields: [],
+          });
+          limited = () =>
+            w.holdsOnly(w.ben, {
+              key: TECHNICIAN,
+              may: (id) => !id.endsWith(`${WHERRY}_update`),
+            });
+          const read = await say(
+            'When a wherry is added that is dear and not surveyed, ask me for a survey on 4 January 2030.',
+            drafted,
+          );
           assert.match(
             read,
             /“Dear wherries nobody surveyed”, your own query, and through it “Wherries”/u,
@@ -592,7 +614,20 @@ test(
           ]);
           for (const url of [open, list, page.url()]) {
             const his = await readAs(w.ben, url);
-            assert.doesNotMatch(his, /New wherry|nobody has surveyed it/u, url);
+            // He may not do it, so nobody tells him that it is asked.
+            assert.doesNotMatch(
+              his,
+              /nobody has surveyed it|Set the day/u,
+              url,
+            );
+            if (url === open) assert.doesNotMatch(his, /New wherry/u);
+            // The rows are his to read now, with whose program gave them.
+            if (url === list) {
+              const frame = await readAs(w.ben, frameOf(his)!, FRAME);
+              assert.equal(frame.split(MARK).length, 3);
+              assert.match(frame, /New wherry/u);
+              assert.doesNotMatch(frame, /Only from the records/u);
+            }
           }
           await page.getByRole('button', { name: 'Set the day' }).click();
           await page.waitForLoadState('load');

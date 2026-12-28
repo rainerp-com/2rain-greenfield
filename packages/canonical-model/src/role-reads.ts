@@ -1,3 +1,4 @@
+import { engineCatalogue } from './engine-sources.js';
 import { standardCostFieldIds } from './item-costs.js';
 import { recordReadQuery } from './record-read-query.js';
 import type { RoleReadDeclaration } from './role-reads-schema.js';
@@ -970,7 +971,46 @@ function ownRecordsProblem(
       continue;
     return ownRefusal(definition, mention, type, role);
   }
-  return null;
+  const through = readsThrough(definition, ids);
+  return through ? ownRefusal(definition, through, type, role) : null;
+}
+
+/**
+ * BATCH-284: an automatic step that reads one of these lists THROUGH something
+ * else: a company's own query, or rows and figures an engine declares. It names
+ * that alone, and is told as much as if it named the list.
+ */
+function readsThrough(
+  definition: unknown,
+  lists: ReadonlySet<string>,
+): Mention | null {
+  const steps = rowsOf(definition, 'workflows').flatMap((row) => {
+    const reads = isObject(row.grants) ? row.grants.reads : undefined;
+    return Array.isArray(reads) && reads.length ? [{ row, reads }] : [];
+  });
+  if (!steps.length) return null;
+  const { sources, figures } = engineCatalogue(definition);
+  const under = (id: string) => {
+    const source = sources.get(id);
+    return [
+      ...(source?.parts ?? []),
+      ...(source?.columns ?? []),
+      ...[figures.get(id)],
+    ].flatMap((one) => [
+      ...(one?.rests?.queryIds ?? []),
+      ...(one?.rests?.readQueryIds ?? []),
+    ]);
+  };
+  const step = steps.find(({ reads }) =>
+    reads.some((id) => under(String(id)).some((list) => lists.has(list))),
+  );
+  return step
+    ? {
+        section: 'workflows',
+        row: step.row,
+        path: 'workflows[].grants.reads[]',
+      }
+    : null;
 }
 
 const ownRefusal = (
@@ -1069,9 +1109,10 @@ function hidingProblem(
       .filter((query) => active(query) && told.has(target(query.sourceEntity)))
       .map((query) => String(query.queryId)),
   );
-  const automatic = mentions(definition, shows).find(
-    ({ section }) => section === 'workflows',
-  );
+  const automatic =
+    mentions(definition, shows).find(
+      ({ section }) => section === 'workflows',
+    ) ?? readsThrough(definition, shows);
   if (automatic)
     return refused(
       `${partName(definition, automatic)} may read it and pass it on. Take that step off first, or leave “${label}” visible.`,

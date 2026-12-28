@@ -9,6 +9,7 @@ import test from 'node:test';
 import { drawnRows } from '../../apps/web/src/drawings.js';
 import { pagePartAnswers } from '../../apps/web/src/page-part-answers.js';
 import {
+  companyQuerySourceId,
   companyQuerySourceOffers,
   engineCatalogue,
   engineRestsOf,
@@ -16,13 +17,22 @@ import {
   workedOutWords,
   type WorkedOutMark,
 } from '../../packages/canonical-model/src/index.js';
+import { roleReadsProblem } from '../../packages/canonical-model/src/role-reads.js';
 import '../../packages/postgres-provider/src/serving-gateways.js';
 import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import {
   saidWith,
   type SourceReportPage,
 } from '../../packages/runtime/src/source-report.js';
-import { QUERIES, trades } from '../helpers/company-query-fixture.js';
+import {
+  hideWorth,
+  ownSkiffs,
+  ownWorth,
+  QUERIES,
+  REQUEST,
+  seesKeepers,
+  trades,
+} from '../helpers/company-query-fixture.js';
 
 const OWN: WorkedOutMark = {
   by: 'Cold kilns',
@@ -159,4 +169,49 @@ test('a hidden currency or unit hides its amount for a query, a drawing, a list 
     [{ amount: { hidden: true } }],
   );
   assert.match(JSON.stringify(drawn(false)), /120\.00/u);
+});
+
+test('an automatic step that reads a list through a query is refused beside a role that is kept from it', () => {
+  const save = { kind: 'saveLogicBlock', block: ownWorth() };
+  const step = {
+    workflowId: 'tell-somebody',
+    trigger: {
+      kind: 'recordCreated',
+      triggerVersion: 'v1',
+      recordTypeId: `northstar.app:entity.${REQUEST}`,
+    },
+    grants: {
+      operations: [],
+      queries: [],
+      reads: [companyQuerySourceId('my-worth')],
+    },
+  };
+  for (const [kept, words] of [
+    [
+      hideWorth,
+      /“Worth” cannot be hidden from “Technician”: an automatic step/u,
+    ],
+    [ownSkiffs, /“Technician” cannot be kept to its own records of Skiffs/u],
+  ] as const) {
+    const { authored } = trades(seesKeepers, save, kept);
+    assert.equal(roleReadsProblem(authored), null);
+    const problem = roleReadsProblem({ ...authored, workflows: [step] });
+    assert.match(String(problem?.rule), words);
+    // One that reads something else stands beside it.
+    assert.equal(
+      roleReadsProblem({
+        ...authored,
+        workflows: [
+          {
+            ...step,
+            grants: {
+              ...step.grants,
+              reads: ['northstar.stock:source.free_now'],
+            },
+          },
+        ],
+      }),
+      null,
+    );
+  }
 });

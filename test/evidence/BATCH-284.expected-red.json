@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BATCH-284",
+  "entries": [
+    {
+      "name": "company-code-hidden-read-through",
+      "claim": "A workflow that reads a hidden field through a company's own query is refused beside the role it is hidden from.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "readsThrough(definition, shows);",
+      "replacement": "null;",
+      "test": {
+        "files": ["test/unit/company-code-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-code-joined.test.ts",
+          "name": "an automatic step that reads a list through a query is refused beside a role that is kept from it",
+          "expected": "cannot be hidden from"
+        }
+      ]
+    },
+    {
+      "name": "company-code-own-read-through",
+      "claim": "A workflow that reads other people's records through a company's own query is refused beside a role kept to its own.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "const through = readsThrough(definition, ids);",
+      "replacement": "const through = null as Mention | null;",
+      "test": {
+        "files": ["test/unit/company-code-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-code-joined.test.ts",
+          "name": "an automatic step that reads a list through a query is refused beside a role that is kept from it",
+          "expected": "cannot be kept to its own records"
+        }
+      ]
+    },
+    {
+      "name": "company-code-currency-kept",
+      "claim": "A drawing never hands on an amount whose currency is kept from the person.",
+      "file": "apps/web/src/drawings.ts",
+      "original": "        currencyKept?.(record, column.field) === true ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-code-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-code-joined.test.ts",
+          "name": "a hidden currency or unit hides its amount for a query, a drawing, a list and a report alike",
+          "expected": "120.00"
+        }
+      ]
+    },
+    {
+      "name": "company-code-judged-not-whole",
+      "claim": "No query and no workflow is handed rows that depend on who looks as if they were all.",
+      "file": "packages/canonical-model/src/engine-sources.ts",
+      "original": "  !source.judged &&\n  !source.ofOneRecord &&\n  !source.ownStep;",
+      "replacement": "  !source.ofOneRecord;",
+      "test": {
+        "files": ["test/unit/company-code-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-code-joined.test.ts",
+          "name": "a query is offered no source whose engine works its rows out in a step of its own",
+          "expected": "northstar"
+        }
+      ]
+    }
+  ]
+}
