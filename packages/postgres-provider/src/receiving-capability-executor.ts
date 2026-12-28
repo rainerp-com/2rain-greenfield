@@ -177,6 +177,9 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         releaseId: context.releaseId,
         storageTarget: storage,
         storageTargetContentHash: storageContentHash,
+        surfaceManifest: context.projection(
+          PROJECTION_FAMILY_IDS.surfaceManifest,
+        ).payload,
       },
       { currentInstant: context.currentInstant },
     );

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BILL-FIRST-1",
+  "entries": [
+    {
+      "name": "bill-first-days-of-the-type",
+      "claim": "Goods are never dated further back than the limit their record type has of its own, however long the one for all is.",
+      "file": "packages/canonical-model/src/far-dates.ts",
+      "original": "    all.find((one) => one.entityId === entityId) ??\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-first-days-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-days-back.test.ts",
+          "name": "the limit of one type counts before it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

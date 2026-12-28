@@ -120,6 +120,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'stateMachines',
   // FIRST-PAGE-1: Late asks whose the record is, in its SQL.
   'stepDeadlines',
+  // BILL-FIRST-1: how many days back stock is dated; it reads no record.
+  'stockBack',
   'storageMappings',
   'surfaces',
 ]);

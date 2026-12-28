@@ -67,7 +67,10 @@ import {
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
-import { FAR_DATES_OPERATION_READER } from '../../packages/canonical-model/src/far-dates.js';
+import {
+  FAR_DATES_OPERATION_READER,
+  STOCK_BACK_OPERATION_READER,
+} from '../../packages/canonical-model/src/far-dates.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import {
   LAYOUT_PARTS_SURFACE_READER,
@@ -503,6 +506,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLS_PAID_OPERATION_READER,
     BOOKING_LATE_END_OPERATION_READER,
     FAR_DATES_OPERATION_READER,
+    // BILL-FIRST-1.
+    STOCK_BACK_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

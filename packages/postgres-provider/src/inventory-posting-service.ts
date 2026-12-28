@@ -126,6 +126,10 @@ import {
 } from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
 import { openingItem, stockDifferenceSentence } from './stock-difference.js';
+import {
+  bringsGoodsIn,
+  stockBackDays,
+} from '../../canonical-model/src/far-dates.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
 import {
   canonicalStockTrackingNumber,
@@ -493,7 +497,9 @@ export interface InventoryPostingRegistrationV1 {
   readonly storageTargetContentHash: string;
   /** WAITING-STOCK-1: what a count reads to know whose hold gives way. */
   readonly operationCatalog?: unknown;
-  /** And, with it, which lines wait for opening stock. */
+  /** And, with it, which lines wait for opening stock; BILL-FIRST-1: and how
+   * many days back this company lets stock be dated. Where a document of the
+   * design posts, its own view of the release says it. */
   readonly surfaceManifest?: unknown;
 }
 
@@ -1325,6 +1331,26 @@ export class PostgresInventoryPostingService {
       registration.documentStock,
     );
     validateRegistration(registration);
+  }
+
+  /** BILL-FIRST-1: how many days back a document may be dated that brings goods
+   * in or sends them back to where they came from. No other posting has a limit
+   * of the company's own: a count, a transfer, a slip and a unit handed over
+   * keep the provisioned one, whatever is said of all. */
+  #daysBack(posting: ParsedPosting): number | undefined {
+    if (isDocumentPosting(posting))
+      return bringsGoodsIn(posting.binding.block)
+        ? stockBackDays(
+            posting.binding.view.projections.surface.payload,
+            posting.binding.header.entityId,
+          )
+        : undefined;
+    return isReceiptPosting(posting)
+      ? stockBackDays(
+          this.registration.surfaceManifest,
+          this.#binding.receipt?.receipt.entityId,
+        )
+      : undefined;
   }
 
   async postDocumentIssue(
@@ -2540,11 +2566,18 @@ export class PostgresInventoryPostingService {
         context.tenantId,
         recordedAt,
       );
-      const configuration = await loadInventoryPostingConfiguration(client, {
+      const provisioned = await loadInventoryPostingConfiguration(client, {
         environmentId: context.environmentId,
         legalEntityId: parsed.legalEntityId,
         tenantId: context.tenantId,
       });
+      // BILL-FIRST-1: the company's own limit of days back, from the release
+      // this posting is pinned to; else the one it was provisioned with.
+      const configuration = {
+        ...provisioned,
+        maximumBackdateDays:
+          this.#daysBack(posting) ?? provisioned.maximumBackdateDays,
+      };
       if (
         configuration.contractReleaseRoot !==
         this.registration.releaseContentHash

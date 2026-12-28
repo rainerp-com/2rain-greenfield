@@ -10,11 +10,19 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import {
   farDateSentence,
+  stockBackDays,
   todayIn,
 } from '../../packages/canonical-model/src/far-dates.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { farDatesKind } from '../../packages/customization/src/change-kinds/index.js';
+import {
+  billFirstDesign,
+  D,
+  id,
+  looseArrivals,
+  R,
+} from '../helpers/bill-first-design.js';
 
 type Json = Record<string, unknown>;
 type Request = Parameters<customization.DraftingModel['next']>[0];
@@ -105,6 +113,79 @@ test('a date says how far away it is, and a near one nothing', () => {
   const late = Date.parse('2026-12-29T03:00:00Z');
   assert.equal(todayIn('America/Toronto', late), '2026-12-28');
   assert.equal(todayIn(null, late), '2026-12-29');
+});
+
+test('how many days back goods may be dated: of one record type, or of all', () => {
+  const design = looseArrivals(billFirstDesign());
+  const arrival = id('entity', R.arrival);
+  const company = 'northstar.app:entity.legal_entity';
+  const back = (entity: string, days?: string) => ({
+    kind: 'declareFarDates',
+    entity,
+    of: 'stockBack',
+    ...(days !== undefined && { days }),
+  });
+  const after = (...chain: unknown[]) =>
+    customization.applyCustomizationPatches(design, chain.map(parse));
+  const stands = (...chain: unknown[]) => {
+    const applied = after(...chain);
+    assert.equal(applied.status, 'applied', JSON.stringify(applied));
+    return (applied as { authored: Json }).authored;
+  };
+  const limited = stands(back(company, '30'), back(arrival, '0'));
+  assert.equal(stockBackDays(limited, arrival), 0, 'its own counts first');
+  assert.equal(stockBackDays(limited, id('entity', D.arrival)), 30);
+  assert.equal(stockBackDays(design, arrival), undefined, 'the engine keeps 7');
+  assert.equal(limited.farDates, undefined, 'no word about dates ahead');
+  assert.deepEqual(
+    (normalizeApplicationPackage(limited as never) as unknown as Json)
+      .stockBack,
+    [
+      { entityId: arrival, days: 0 },
+      { entityId: company, days: 30 },
+    ],
+  );
+  assert.deepEqual(
+    stands(back(arrival, '20'), back(arrival)),
+    design,
+    'taken off again, nothing is left',
+  );
+  assert.deepEqual(customization.farDatesSentences(design, limited), [
+    'Every document that brings goods in or sends them back, and has no limit of its own, may be dated up to 30 days back; before, it may be dated up to 7 days back. A closed month stays closed, and who may press the button does not change.',
+    '“Reed arrivals” may be dated on no earlier day; before, it may be dated up to 7 days back. A closed month stays closed, and who may press the button does not change.',
+  ]);
+  const refused = (change: unknown, words: RegExp) => {
+    const result = after(change) as { status: string; message?: string };
+    assert.equal(result.status, 'refused');
+    assert.match(String(result.message), words);
+  };
+  refused(
+    back(id('entity', R.paper), '9'),
+    /brings no goods in and sends none back/u,
+  );
+  refused(back(arrival, '3651'), /at most 3650 days back/u);
+  refused(back(company), /it may be dated 7 days back/u);
+  refused(
+    { kind: 'declareFarDates', entity: arrival, days: '0' },
+    /at least 1 day/u,
+  );
+  // The form and the assistant are offered the same: what moves stock, and all.
+  const offers = farDatesKind.targets!.offers(
+    normalizeApplicationPackage(design as never) as never,
+  ) as {
+    entityId: string;
+    label: string;
+    of?: string;
+  }[];
+  const limits = offers.filter(({ of }) => of);
+  assert.deepEqual(
+    limits.map(({ label }) => label),
+    ['All goods in and back', 'Loose arrivals', 'Reed arrivals'],
+  );
+  assert.deepEqual(
+    customization.changeKindFormInput(farDatesKind, limits[2], { days: '30' }),
+    back(arrival, '30'),
+  );
 });
 
 test('declareFarDates: the builder form and the AI drafter propose the same member', async () => {

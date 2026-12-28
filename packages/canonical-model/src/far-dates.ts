@@ -9,9 +9,16 @@ import { active, rows } from './record-fact.js';
  * one that named nothing has a year, and compiles to the bytes it had.
  */
 export const FAR_DATES_OPERATION_READER = 280;
+/** BILL-FIRST-1: a runtime below this rung would hold every company to a week.
+ * Provisional, renumbered at merge. */
+export const STOCK_BACK_OPERATION_READER = 283;
 export const FAR_DATE_DAYS = 365;
 export const MOST_FAR_DATE_DAYS = 36_500;
 const MAX_FAR_DATES = 512;
+/** BILL-FIRST-1: how far back stock is dated where a company chose nothing; the
+ * provisioned limit of the stock engine is the same (`composition-root.ts`). */
+export const STOCK_BACK_DAYS = 7;
+export const MOST_STOCK_BACK_DAYS = 3650;
 
 export const farDatesSchemas = (id: z.ZodType<string>) => ({
   farDates: z
@@ -26,6 +33,23 @@ export const farDatesSchemas = (id: z.ZodType<string>) => ({
     .refine(
       (all) => new Set(all.map((one) => one.entityId)).size === all.length,
       'farDates: one entry per record type',
+    )
+    .optional(),
+  /** BILL-FIRST-1: how many days back a document that brings goods in or sends
+   * them back may be dated: of one record type or, on the company's own record,
+   * of every such type that says nothing else. */
+  stockBack: z
+    .array(
+      z.strictObject({
+        entityId: id,
+        days: z.int().min(0).max(MOST_STOCK_BACK_DAYS),
+      }),
+    )
+    .min(1)
+    .max(MAX_FAR_DATES)
+    .refine(
+      (all) => new Set(all.map((one) => one.entityId)).size === all.length,
+      'stockBack: one entry per record type',
     )
     .optional(),
 });
@@ -43,6 +67,40 @@ export const farDatesIn = (def: unknown): readonly FarDates[] =>
 export const declaresFarDates = (def: unknown): boolean =>
   farDatesIn(def).length > 0;
 
+/** BILL-FIRST-1: the limits a company set, in the same two places. */
+export const stockBackIn = (def: unknown): readonly FarDates[] =>
+  rows(def, 'stockBack').map((row) => ({
+    entityId: String(row.entityId),
+    days: Number(row.days),
+  }));
+export const declaresStockBack = (def: unknown): boolean =>
+  stockBackIn(def).length > 0;
+/** Whether a posting brings goods in, or sends them back to where they came
+ * from: only such a document has a limit of the company's own. */
+export const bringsGoodsIn = (posting: unknown): boolean =>
+  typeof posting === 'object' &&
+  posting !== null &&
+  'effect' in posting &&
+  ['receive', 'sendBack', 'takeBack'].includes(String(posting.effect));
+/** The company's own record: a limit on it is the one of every record type. */
+export const isCompanyRecord = (entityId: string): boolean =>
+  entityId.endsWith(':entity.legal_entity');
+/**
+ * How many days back stock of this record type may be dated: its own limit,
+ * else the company's for all, else undefined, and the engine's stays. A closed
+ * month is another question, and asked after this one.
+ */
+export function stockBackDays(
+  def: unknown,
+  entityId: string | undefined,
+): number | undefined {
+  const all = stockBackIn(def);
+  return (
+    all.find((one) => one.entityId === entityId) ??
+    all.find((one) => isCompanyRecord(one.entityId))
+  )?.days;
+}
+
 /** What does not hold together, in words, or null. */
 export function farDatesProblem(
   def: unknown,
@@ -53,13 +111,20 @@ export function farDatesProblem(
       .map((entity) => String(entity.entityId)),
   );
   const lost = farDatesIn(def).find(({ entityId }) => !known.has(entityId));
+  const back = stockBackIn(def).find(({ entityId }) => !known.has(entityId));
   return lost
     ? {
         entityId: lost.entityId,
         message:
           'How far ahead a date may lie without a word can be said of a record type that is in use.',
       }
-    : null;
+    : back
+      ? {
+          entityId: back.entityId,
+          message:
+            'How many days back stock may be dated can be said of a record type that is in use.',
+        }
+      : null;
 }
 
 const DAY = 86_400_000;

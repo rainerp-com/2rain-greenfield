@@ -34,7 +34,12 @@ import {
   DOCUMENT_EMAIL_OPERATION_READER,
   declaresDocumentEmail,
 } from './document-email.js';
-import { declaresFarDates, FAR_DATES_OPERATION_READER } from './far-dates.js';
+import {
+  declaresFarDates,
+  declaresStockBack,
+  FAR_DATES_OPERATION_READER,
+  STOCK_BACK_OPERATION_READER,
+} from './far-dates.js';
 import {
   CHANGE_HISTORY_OPERATION_READER,
   declaresChangeHistory,
@@ -814,6 +819,7 @@ export function postingOperationReaderFloors(
     declared.push(CHANGE_HISTORY_OPERATION_READER);
   // GOING-OUT-1: a runtime below this rung would warn after a year only.
   if (declaresFarDates(revision)) declared.push(FAR_DATES_OPERATION_READER);
+  if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);
   if (declaresFileImportDesign(revision))

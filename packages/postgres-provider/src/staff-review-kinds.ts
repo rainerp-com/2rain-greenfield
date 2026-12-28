@@ -270,6 +270,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareLineStock: ['beforeApproval'],
     // BILL-PRICE-1: a bill at another price than its goods came in at.
     declareStockCosts: ['billPrice'],
+    // BILL-FIRST-1: how many days back stock may be dated.
+    declareFarDates: ['of=stockBack'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
     declareDocumentGeneration: [
       'perLinked',
