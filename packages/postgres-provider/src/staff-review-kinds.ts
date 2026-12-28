@@ -189,7 +189,7 @@ export const staffMakesLists = (
 export const READY_LIST_PARTS: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
     saveListView: ['listLabel', 'conditions', 'totals'],
-    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows'],
+    addPopupActionRevision: ['kind=tickedRows', 'kind=engineAction'],
   });
 
 /**

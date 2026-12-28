@@ -173,6 +173,26 @@ test(
       );
 
       await t.test(
+        'on a record’s own page: what was decided of it, and how far back',
+        async () => {
+          const part = (recordId: string) =>
+            lea((view) =>
+              c.app.runtime.rowsOfRecord(view, {
+                sourceId: APPROVAL_SOURCES.decided,
+                company: COMPANY,
+                entityId: `${NS}:entity.custom_note`,
+                recordId,
+                most: 10,
+              }),
+            );
+          const told = await part(note.recordId);
+          assert.equal(told?.rows.length, 1);
+          assert.equal(told.reaches?.days, 1_100);
+          assert.equal((await part(small.recordId))?.rows.length, 0);
+        },
+      );
+
+      await t.test(
         'beside a claim: whose yes it waits for, or nothing',
         async () => {
           const hers = await beside(c, lea);
