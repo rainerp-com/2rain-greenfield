@@ -543,35 +543,28 @@ test('a least time and a least amount that the rule says stay owed', () => {
   );
 });
 
-test('when it was cancelled is read from its stages, by their mark and their order', () => {
-  const change = (_revision: number, day: number, stage: string | null) => ({
-    at: at(day),
-    stage,
-  });
-  assert.deepEqual(calledOffTimes([change(1, 0, 'open')], ['off']), []);
-  assert.deepEqual(
-    calledOffTimes(
-      [
-        change(1, 0, 'open'),
-        change(2, 1, 'off'),
-        // From one cancelled stage to another it stays cancelled.
-        change(3, 2, 'refused'),
-        change(4, 3, 'open'),
-        change(5, 4, 'off'),
-      ],
-      ['off', 'refused'],
-    ),
-    [
-      { start: at(1), end: at(3) },
-      { start: at(4), end: null },
-    ],
-  );
-  // The bill that the cancelling itself prepares: its change is not stored yet.
-  assert.deepEqual(calledOffTimes([change(1, 0, 'open')], ['off'], at(6)), [
+test('when it was cancelled is read from its stages, in their order', () => {
+  const change = (day: number, off: boolean) => ({ at: at(day), off });
+  const standing = change(9, false);
+  assert.deepEqual(calledOffTimes([change(0, false)], standing), []);
+  const changes = [
+    change(0, false),
+    change(1, true),
+    // From one cancelled stage to another it stays cancelled.
+    change(2, true),
+    change(3, false),
+    change(4, true),
+  ];
+  assert.deepEqual(calledOffTimes(changes, change(9, true)), [
+    { start: at(1), end: at(3) },
+    { start: at(4), end: null },
+  ]);
+  // A bill that the move itself prepares: its change is not stored yet.
+  assert.deepEqual(calledOffTimes([change(0, false)], change(6, true)), [
     { start: at(6), end: null },
   ]);
-  assert.deepEqual(calledOffTimes([change(2, 1, 'off')], ['off'], at(6)), [
-    { start: at(1), end: null },
+  assert.deepEqual(calledOffTimes([change(1, true)], change(6, false)), [
+    { start: at(1), end: at(6) },
   ]);
   // A line and the record it stands on: either stops it.
   assert.deepEqual(

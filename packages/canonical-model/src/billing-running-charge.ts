@@ -247,6 +247,26 @@ export function chargeCalledOffOf(
   };
 }
 
+/** The same of a record and its lines: said once where it is one cancelling.
+ * What began of any of them began; undefined where one of them differs. */
+export function calledOffTogether(
+  parts: readonly (ChargeCalledOff | undefined)[],
+): ChargeCalledOff | undefined {
+  const [first] = parts;
+  const key = (one: ChargeCalledOff | undefined) =>
+    JSON.stringify([one?.since, one?.breaks]);
+  if (!first || parts.some((one) => key(one) !== key(first))) return undefined;
+  const until = parts
+    .flatMap((one) => one?.until ?? [])
+    .sort()
+    .at(-1);
+  return {
+    ...first,
+    began: parts.some((one) => one!.began),
+    ...(until !== undefined && { until }),
+  };
+}
+
 /** The one sentence about it: when its charges stopped, and what is still owed
  * for the time before. */
 export function calledOffWords(

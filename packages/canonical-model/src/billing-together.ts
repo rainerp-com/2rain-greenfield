@@ -1,4 +1,5 @@
 import {
+  calledOffTogether,
   calledOffWords,
   centsAmount,
   type ChargeSoFar,
@@ -64,13 +65,11 @@ export function chargeTogether(
   const unbilled = add(parts.map(({ charge }) => charge.unbilled));
   const running = parts.flatMap(({ charge }) => charge.running ?? []);
   const reasons = said((charge) => charge.reasons);
-  // CANCELLED-CHARGES-1: a cancelled record takes all its lines with it and is
-  // said once; a line that was cancelled by itself is said by its name.
-  const times = parts.map(({ charge }) => JSON.stringify(charge.calledOff));
-  const calledOff =
-    times.length && new Set(times).size === 1
-      ? parts[0]!.charge.calledOff
-      : undefined;
+  // CANCELLED-CHARGES-1: a cancelled record takes all its lines with it, which
+  // is said once; one line that stopped alone is said by its name.
+  const calledOff = calledOffTogether(
+    parts.map(({ charge }) => charge.calledOff),
+  );
   const waits = [
     ...(calledOff ? [] : said((c) => calledOffWords(c) || undefined)),
     ...said((charge) => charge.waits),

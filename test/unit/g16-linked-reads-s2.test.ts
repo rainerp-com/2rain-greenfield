@@ -1070,6 +1070,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/billing-corrected.ts',
     // BUY-FROM-LIST-1: when an order was made, beside its last price.
     'packages/postgres-provider/src/buying-orders.ts',
+    // CANCELLED-CHARGES-1: when a record was cancelled; see below.
+    'packages/postgres-provider/src/called-off-times.ts',
     'packages/postgres-provider/src/docgen-time.ts',
     // PAPER-NAMES-1: what a linked record said when a bill was issued; see below.
     'packages/postgres-provider/src/document-linked-names.ts',
@@ -1400,6 +1402,22 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     ready,
     /`SELECT r\.id, to_char\(coalesce\(came\.at, made\.at\) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS\.US"Z"'\) AS since\n\s+FROM unnest/u,
     'Ready to bill returns something of a change document but an instant',
+  );
+  // CANCELLED-CHARGES-1: of the one field that is the stage it answers with the
+  // moment of a change and whether it led to a cancelled one, never the value.
+  const calledOff = source('called-off-times');
+  assert.deepEqual(
+    [
+      calledOff.match(/\bd\.changes\b[^\n]*/gu),
+      calledOff.match(/c->>'fieldId'[^\n]*/gu),
+      calledOff.match(/\b(?:oldState|newState)\b[^\n]*/gu),
+    ],
+    [
+      ['d.changes) c'],
+      ["c->>'fieldId'=$5"],
+      ["newState,value}'=ANY($6::text[]),false) AS off,"],
+    ],
+    'when a record was cancelled says more of a change document',
   );
   // SMALL-GAPS-275: the next number of a series looks at one field, the number
   // itself, chosen by a parameter, in documents that made a move, and answers

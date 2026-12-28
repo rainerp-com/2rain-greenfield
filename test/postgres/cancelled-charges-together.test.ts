@@ -47,15 +47,31 @@ test(
           async () => {
             const on = await f.taken(KILNS, AGREED, 90);
             await on.elapsed(nine(30));
-            const read = await on.act('strike_off');
-            assert.match(read.join(' '), /1,?200\.00/u);
+            // Read on its page before the yes: up to now, not only full periods.
+            const asked = words(
+              (
+                await on.post({
+                  operationId: `northstar.app:operation.${KILNS.local}_action_strike_off`,
+                  recordId: on.recordId,
+                  expectedRevision: String(
+                    (await w.world.read(KILNS.local, on.recordId)).revision,
+                  ),
+                })
+              ).html,
+            );
+            for (const amount of [/1,?200\.00/u, /240\.00/u, /30\.00/u])
+              assert.match(asked, amount, asked.slice(-2500));
+            await on.act('strike_off');
             const bill = { first_firing: [3000], kiln_rate: [120000, 24000] };
             assert.deepEqual(await f.stands(on), bill);
             await on.elapsed(90 * DAY);
             assert.deepEqual(await f.press(on), bill);
             // Taken up again: that bill is undone, and all of it is owed anew.
             await on.act('take_up_again');
-            assert.deepEqual(await f.stands(on), {});
+            assert.match(
+              words(await on.get()),
+              /Already on an invoice, drafts included CAD 0\.00/u,
+            );
             await on.elapsed(120 * DAY);
             assert.deepEqual(await f.press(on), {
               first_firing: [3000],
@@ -84,9 +100,9 @@ test(
                 ['2026-06-01T10:00', '2026-07-01T10:00'],
               ] as const)
                 places.push(await f.place(id, from, to));
+              await f.placePrice(places[0]!.recordId, '100');
             });
             const [one, two, three] = places as [Place, Place, Place];
-            await f.placePrice(one.recordId, '100');
             await rack.elapsed(nine(12));
             await rack.act('strike_off');
             await rack.elapsed(80 * DAY);

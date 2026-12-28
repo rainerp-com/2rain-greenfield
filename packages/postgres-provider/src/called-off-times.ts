@@ -34,27 +34,24 @@ export interface CalledOffTime {
 /** One change of a record's stage, in the order they were made. */
 export interface StageChange {
   readonly at: string;
-  readonly stage: string | null;
+  /** It led to a cancelled stage. */
+  readonly off: boolean;
 }
 
-/** The time in which a record was in one of these stages. `now`: it stands in
- * one at this moment, whether its change is stored already or, for the bill
- * that the cancelling itself prepares, only with the rest of that press. */
+/** The time in which a record was in a cancelled stage. `now` is where it
+ * stands at the moment of the review: for the bill that a cancelling prepares
+ * itself, that change is stored only with the rest of the press. */
 export function calledOffTimes(
   changes: readonly StageChange[],
-  cancelled: readonly string[],
-  now?: string,
+  now: StageChange,
 ): readonly CalledOffTime[] {
   const times: { start: string; end: string | null }[] = [];
-  for (const { at, stage } of changes) {
-    const off = stage !== null && cancelled.includes(stage);
+  for (const { at, off } of [...changes, now]) {
     const last = times.at(-1);
     const open = last?.end === null ? last : undefined;
     if (off && !open) times.push({ start: at, end: null });
     else if (!off && open) open.end = at;
   }
-  if (now !== undefined && times.at(-1)?.end !== null)
-    times.push({ start: now, end: null });
   return together(times);
 }
 
@@ -133,15 +130,15 @@ async function changesOf(
   client: PoolClient,
   view: RequestRuntimeView,
   entityId: string,
-  fieldId: string,
+  { fieldId, stages }: Watched['own'],
   records: readonly string[],
 ): Promise<ReadonlyMap<string, readonly StageChange[]>> {
   const { rows } = await client.query<{
     id: string;
     at: string;
-    stage: string | null;
+    off: boolean;
   }>(
-    `SELECT d.record_id AS id, c#>>'{newState,value}' AS stage,
+    `SELECT d.record_id AS id, coalesce(c#>>'{newState,value}'=ANY($6::text[]),false) AS off,
             to_char(d.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
        FROM platform.trust_business_change_documents d
       CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
@@ -154,11 +151,12 @@ async function changesOf(
       entityId,
       [...records],
       auditFieldId(fieldId),
+      [...stages],
     ],
   );
   const found = new Map<string, StageChange[]>();
-  for (const { id, at, stage } of rows)
-    found.set(id, [...(found.get(id) ?? []), { at, stage }]);
+  for (const { id, at, off } of rows)
+    found.set(id, [...(found.get(id) ?? []), { at, off }]);
   return found;
 }
 
@@ -167,7 +165,6 @@ interface Moves {
   readonly changes: readonly StageChange[];
   /** It stands in a cancelled stage. */
   readonly off: boolean;
-  readonly stages: readonly string[];
 }
 type Entity = StorageTargetPayloadV1['entities'][number];
 const entityOf = (
@@ -184,14 +181,14 @@ async function stagesOf(
   client: PoolClient,
   view: RequestRuntimeView,
   entity: Entity,
-  { fieldId, stages }: Watched['own'],
+  own: Watched['own'],
   records: readonly string[],
   links: readonly string[] = [],
 ): Promise<
   ReadonlyMap<string, Moves & { readonly links: readonly (string | null)[] }>
 > {
-  const column = entity.columns.find((c) => c.canonicalFieldId === fieldId);
-  const stage = stages.length && column && identifier(column.physicalName);
+  const column = entity.columns.find((c) => c.canonicalFieldId === own.fieldId);
+  const stage = own.stages.length && column && identifier(column.physicalName);
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{
       id: string;
@@ -206,15 +203,14 @@ async function stagesOf(
     ),
   );
   const changes = stage
-    ? await changesOf(client, view, entity.entityId, fieldId, records)
+    ? await changesOf(client, view, entity.entityId, own, records)
     : new Map<string, readonly StageChange[]>();
   return new Map(
     rows.map((row) => [
       row.id,
       {
         changes: changes.get(row.id) ?? [],
-        off: row.stage !== null && stages.includes(row.stage),
-        stages,
+        off: row.stage !== null && own.stages.includes(row.stage),
         links: row.links,
       },
     ]),
@@ -300,8 +296,8 @@ export async function calledOffOf(
     ),
   );
   return together(
-    moves.flatMap(({ changes, off, stages }) =>
-      calledOffTimes(changes, stages, off ? asOf : undefined),
+    moves.flatMap(({ changes, off }) =>
+      calledOffTimes(changes, { at: asOf, off }),
     ),
   );
 }

@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "packet": "CANCELLED-CHARGES-1",
+  "entries": [
+    {
+      "name": "cc-goes-on",
+      "claim": "A cancelled record's time ends at the cancelling, so the days before are owed and no later period opens (silent harm: the last days are on no bill, or later ones are).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "    evidence.serviceEnd = iso(since);\n",
+      "replacement": "    void iso(since);\n",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "a price by day stops at 09:00 and at 23:30 of the company’s day; the days before stay owed",
+          "expected": "20000"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "an amount charged once: owed when its time had begun, never before",
+          "expected": "3000"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "opened again: charged on from then, never for the time between",
+          "expected": "50000"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "a least time and a least amount that the rule says stay owed",
+          "expected": "5000"
+        }
+      ]
+    },
+    {
+      "name": "cc-time-between",
+      "claim": "A record that is opened again is never charged for the time between (silent harm: those days are billed).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (off.length) evidence.bands = bandsWithoutCalledOff(evidence.bands, off);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "an amount that repeats: the period it was cancelled in, and no later one",
+          "expected": "10000"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "opened again: charged on from then, never for the time between",
+          "expected": "230000"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "a price that was reached: billed once, and its 28 days go on after the break",
+          "expected": "72000"
+        }
+      ]
+    },
+    {
+      "name": "cc-before-its-start",
+      "claim": "Cancelled before its time began, nothing is billed, also no fee and no least time (silent harm: a fee for work that never began).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  if (over === 'never') {",
+      "replacement": "  if (over === 'never' && !evidence.calledOff) {",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "an amount charged once: owed when its time had begun, never before",
+          "expected": "Invalid billing service period"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "cancelled before the first day: nothing, whatever the rule charges",
+          "expected": "Invalid billing service period"
+        },
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "a price by the use: the return ends it, and what the rule holds past an early end stays",
+          "expected": "none has use"
+        }
+      ]
+    },
+    {
+      "name": "cc-ahead-meanwhile",
+      "claim": "A period billed ahead that opened while the record was cancelled is billed from the moment it was opened again (silent harm: a whole period too much).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    off.some((s) => s.start <= o.start && o.start < s.end);",
+      "replacement": "    off.some((s) => s.start < o.start && o.start < s.start);",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "opened again, billed ahead: a period that opened meanwhile begins then",
+          "expected": "560000"
+        }
+      ]
+    },
+    {
+      "name": "cc-least-time-kept",
+      "claim": "What the rule itself charges after an early end stays owed (silent harm: a least time the company agreed is lost).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "      use?.earlyReturn?.minimumTerm !== undefined);",
+      "replacement": "      use?.earlyReturn?.minimumTerm === null);",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "a price by the use: the return ends it, and what the rule holds past an early end stays",
+          "expected": "a least time the company agreed is lost"
+        }
+      ]
+    },
+    {
+      "name": "cc-its-own-bill",
+      "claim": "The bill a cancelling prepares itself goes up to that moment (silent harm: the last days are on no bill).",
+      "file": "packages/postgres-provider/src/called-off-times.ts",
+      "original": "  for (const { at, off } of [...changes, now]) {",
+      "replacement": "  for (const { at, off } of now.at ? changes : []) {",
+      "test": {
+        "files": ["test/unit/cancelled-charges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancelled-charges.test.ts",
+          "name": "when it was cancelled is read from its stages, in their order",
+          "expected": "2026-05-10T16:00"
+        }
+      ]
+    },
+    {
+      "name": "cc-lines-too",
+      "claim": "The lines of a cancelled record stop with it (silent harm: every line goes on being billed).",
+      "file": "packages/postgres-provider/src/called-off-times.ts",
+      "original": "    return parent.stages.length\n",
+      "replacement": "    return parent.stages.length < 0\n",
+      "test": {
+        "files": ["test/postgres/cancelled-charges-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancelled-charges-together.test.ts",
+          "name": "a rack and its places: struck off, all of them stop, and it is said once",
+          "expected": "1 !== 2"
+        }
+      ]
+    }
+  ]
+}
