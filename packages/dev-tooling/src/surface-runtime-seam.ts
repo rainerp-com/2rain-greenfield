@@ -670,6 +670,9 @@ function scanForBypass(
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
+    // SCAN-1: the window that reads a code with the camera, sent by the app server
+    // alone. It shows no record and has no way to ask for one.
+    'apps/web/src/scan-camera.ts',
     'apps/web/src/link-change.ts',
     // IMPORT-FILE-1: the page that brings a file into a list and the line that
     // names the file on a record's page, imported only by surface-runtime.ts and

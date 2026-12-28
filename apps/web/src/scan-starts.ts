@@ -5,11 +5,12 @@
  * going there opens what the button opens, and whatever writes waits there for
  * the one press. Nothing here knows an act, a record type or an engine.
  */
-import type { CompiledSurfaceDefinition } from './surface-contract.js';
-import type { ScanChoice } from './surface-launcher.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import type { ScanStart } from '../../../packages/canonical-model/src/popup-actions.js';
+import type {
+  PopupRevision,
+  ScanStart,
+} from '../../../packages/canonical-model/src/popup-actions.js';
 import type { StepButtonGateway } from '../../../packages/postgres-provider/src/step-engines.js';
 
 /** The button an address starts, and what it answers beforehand. */
@@ -20,21 +21,33 @@ export const COUNT = 'count';
 /** What a tag or a QR code says after our own address. */
 export const CODE = 'code';
 
+/** A record that a scanned text names, with the way to its page. */
+export interface ScanChoice {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly href: string;
+  readonly label: string;
+}
 export interface ScanStarted {
   readonly label: string;
   readonly href: string;
 }
-export interface ScanStartReads {
+/** Of a page only its buttons are looked at here. */
+interface PageWithButtons {
+  readonly surfaceId: string;
+  readonly popupActions?: readonly { readonly revision: PopupRevision }[];
+}
+export interface ScanStartReads<Page extends PageWithButtons> {
   readonly stepButtons?: Pick<StepButtonGateway, 'scanned' | 'offered'>;
   /** The record as this person may read it. */
   readonly read: (one: ScanChoice) => Promise<SemanticRecordDto | null>;
   /** The buttons of a Task on a page that this person may press now. */
   readonly tasks: (
-    page: CompiledSurfaceDefinition,
+    page: Page,
     record: SemanticRecordDto,
   ) => Promise<ReadonlySet<string>>;
   readonly holds: (
-    page: CompiledSurfaceDefinition,
+    page: Page,
     record: SemanticRecordDto,
     when: NonNullable<Extract<ScanStart, { on: 'record' }>['when']>,
   ) => Promise<boolean>;
@@ -55,9 +68,9 @@ const withStart = (
 /** The buttons of the page somebody is on that take this record. */
 export async function startsHere(
   view: RequestRuntimeView,
-  { stepButtons }: Pick<ScanStartReads, 'stepButtons'>,
+  { stepButtons }: Pick<ScanStartReads<never>, 'stepButtons'>,
   page: {
-    readonly surface: CompiledSurfaceDefinition;
+    readonly surface: PageWithButtons;
     readonly company: string | null;
     readonly recordId: string;
     readonly href: string;
@@ -90,10 +103,10 @@ export async function startsHere(
 
 /** The buttons of the scanned record's own page that a scan starts: those with a
  * condition it meets, and only without any of them the one that has none. */
-export async function startsOfRecord(
+export async function startsOfRecord<Page extends PageWithButtons>(
   view: RequestRuntimeView,
-  reads: ScanStartReads,
-  page: CompiledSurfaceDefinition,
+  reads: ScanStartReads<Page>,
+  page: Page,
   company: string | null,
   one: ScanChoice,
   where: 'anyPage' | 'link',

@@ -40,6 +40,7 @@ import {
   type CompiledSurfaceDefinition,
   surfaceSourceEntityId,
 } from './surface-contract.js';
+import type { ScanChoice } from './scan-starts.js';
 
 /**
  * A launcher Task (canonical `surface.launcher`, WAREHOUSE-MODE): the tiles
@@ -802,14 +803,6 @@ async function countEligible(
   } catch {
     return false;
   }
-}
-
-/** A record that a scanned text names, with the way to its page. */
-export interface ScanChoice {
-  readonly entityId: string;
-  readonly recordId: string;
-  readonly href: string;
-  readonly label: string;
 }
 
 /**

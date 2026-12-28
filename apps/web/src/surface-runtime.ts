@@ -363,6 +363,7 @@ import {
   startOf,
   startsHere,
   startsOfRecord,
+  type ScanChoice,
   type ScanStarted,
 } from './scan-starts.js';
 import type { RecordCodesGateway } from '../../../packages/runtime/src/record-codes.js';
@@ -534,7 +535,6 @@ import {
   loadDeclaredListCounts,
   renderScanAnswer,
   scanChoices,
-  type ScanChoice,
   type LauncherRenderData,
 } from './surface-launcher.js';
 import {

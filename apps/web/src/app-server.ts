@@ -1475,7 +1475,7 @@ async function handleRequest(
     for (const [name, value] of Object.entries(CAMERA_HEADERS))
       response.setHeader(name, value);
     response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end(cameraPage());
+    response.end(cameraPage(SURFACE_STYLESHEET.href));
     return;
   }
   if (url.pathname !== '/') {

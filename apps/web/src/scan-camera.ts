@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
-import { SURFACE_STYLESHEET } from './surface-runtime.js';
 
 /**
  * SCAN-1: the reader of a phone's camera, in a small window of its own that a
@@ -74,5 +73,5 @@ export const CAMERA_HEADERS = Object.freeze({
 });
 export const NO_CAMERA = 'camera=()';
 
-export const cameraPage = (): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scan with the camera</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="scan-camera"><p role="status" data-camera-said>Starting the camera…</p><video playsinline muted></video><label><input type="checkbox" name="several"> Several, one after the other</label><p>The picture stays on this phone. Only the code goes on, to the page you came from.</p><button type="button" class="secondary-action" data-camera-close>Close</button><script>${CAMERA_SCRIPT}</script></body></html>`;
+export const cameraPage = (stylesheetHref: string): string =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scan with the camera</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${stylesheetHref}"></head><body class="scan-camera"><p role="status" data-camera-said>Starting the camera…</p><video playsinline muted></video><label><input type="checkbox" name="several"> Several, one after the other</label><p>The picture stays on this phone. Only the code goes on, to the page you came from.</p><button type="button" class="secondary-action" data-camera-close>Close</button><script>${CAMERA_SCRIPT}</script></body></html>`;
