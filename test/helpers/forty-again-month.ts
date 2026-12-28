@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 
+import { EARNED } from './forty-again-design.js';
 import { balances, companyPage, officeBill, pay } from './forty-again-ten.js';
 import {
   clickFirstLocation,
@@ -31,6 +32,9 @@ export const LAST = (() => {
   d.setUTCMonth(d.getUTCMonth() + 1, 0);
   return d.toISOString().slice(0, 10);
 })();
+
+/** The accounts on the last day of that month. */
+const books = (shop: Shop) => balances(shop, LAST);
 
 /** The books of the month: the owner's money, the loaders, rent, insurance. */
 export async function theMonth(shop: Shop) {
@@ -230,7 +234,7 @@ export async function againstBudget({ o }: Shop) {
 /** 38. The three groups and the result; a changed row moves only the budget. */
 export async function budgetCompared(shop: Shop) {
   const { o } = shop;
-  const books = await balances(shop);
+  const before = await books(shop);
   const SEEN = {
     Income: ['1770.00', '5500.00', '-3730.00, less income than budgeted'],
     'Cost of sales': ['0.00', '500.00', '500.00 under budget'],
@@ -258,26 +262,26 @@ export async function budgetCompared(shop: Shop) {
     ['1570.00', '1200.00'],
   );
   await change('1000');
-  assert.deepEqual(await balances(shop), books);
+  assert.deepEqual(await books(shop), before);
 }
 
 /** 8, day 31: the office books 120.00 of the insurance; taken back; again. */
 export async function monthOfInsurance(shop: Shop, priya: OwnerClicks) {
   const { o } = shop;
-  const before = await balances(shop);
+  const before = await books(shop);
   const BOOK = 'Book the months that are due';
   const booked = async () => {
     await companyPage(priya);
     await priya.press('Review ' + BOOK);
     assert.match((await priya.preview()).summary, /\(1 of 12\): 120\.00\./u);
     await priya.press('Confirm ' + BOOK);
-    assert.equal((await balances(shop))['1400'], '1320.00');
+    assert.equal((await books(shop))['1400'], '1320.00');
   };
   await booked();
   await companyPage(o);
   await o.press('Review Reverse last recognition');
   await o.press('Confirm Reverse last recognition');
-  assert.deepEqual(await balances(shop), before);
+  assert.deepEqual(await books(shop), before);
   await booked();
 }
 
@@ -308,7 +312,7 @@ export async function depreciated(shop: Shop) {
     );
   }
   await run(o);
-  assert.equal((await balances(shop))['1590'], '-600.00');
+  assert.equal((await books(shop))['1590'], '-600.00');
 }
 const run = async (o: OwnerClicks, asset?: string) => {
   await companyPage(o);
@@ -339,9 +343,14 @@ export async function monthClosed(shop: Shop) {
   assert.equal(line('Assets')?.[2], '60200.00');
   assert.equal(line('Liabilities and equity')?.[2], '60200.00');
   assert.equal(line('Difference')?.at(-1), 'Balanced');
-  const close = async () => {
+  const close = async (closedNow?: string) => {
     await companyPage(o);
-    const through = { 'Close books through (YYYY-MM-DD)': LAST };
+    const through = {
+      'Close books through (YYYY-MM-DD)': LAST,
+      ...(closedNow && {
+        'Books closed through now (empty if never closed)': closedNow,
+      }),
+    };
     await companyTask(o, 'Close books through', through, through);
   };
   await close();
@@ -365,7 +374,7 @@ export async function monthClosed(shop: Shop) {
     );
     await o.home();
   };
-  const end = await balances(shop);
+  const end = await books(shop);
   await refused();
   // Undo: opened again with a reason, 300.00 of one machine back, run again.
   await companyPage(o);
@@ -380,10 +389,10 @@ export async function monthClosed(shop: Shop) {
     {},
   );
   await run(o, '1');
-  assert.equal((await balances(shop))['1590'], '-300.00');
+  assert.equal((await books(shop))['1590'], '-300.00');
   await run(o);
-  assert.deepEqual(await balances(shop), end);
-  await close();
+  assert.deepEqual(await books(shop), end);
+  await close(dayBefore(on(1)));
   await refused();
   return end;
 }

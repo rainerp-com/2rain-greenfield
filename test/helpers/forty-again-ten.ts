@@ -42,9 +42,17 @@ import {
 export const day = (n: number) => dayOfCompany(n - 4);
 
 /** The accounts that stand on the trial balance, debit less credit. */
-export async function balances({ o }: Shop): Promise<Record<string, string>> {
+export async function balances(
+  { o }: Shop,
+  /** The day they are read at; today unless given. */
+  asOf?: string,
+): Promise<Record<string, string>> {
   await companyPage(o);
   await o.open('Trial balance');
+  if (asOf) {
+    await o.fill('As of', asOf);
+    await o.press('Run report');
+  }
   const [accounts, whole] = await o.tables();
   assert.equal(accounts?.caption, 'Account balances');
   // Before the first entry there is no account and no sum on it.
@@ -52,8 +60,12 @@ export async function balances({ o }: Shop): Promise<Record<string, string>> {
   return Object.fromEntries(
     accounts.rows
       .map(
-        ([, code, , , debit, credit]) =>
-          [code!, (Number(debit) - Number(credit)).toFixed(2)] as const,
+        ([, code, name, , debit, credit]) =>
+          [
+            // On the second of January the rent of day 2 is of the year before.
+            /^Prior years/u.test(name!) ? '6050' : code!,
+            (Number(debit) - Number(credit)).toFixed(2),
+          ] as const,
       )
       .filter(([, net]) => Number(net) !== 0),
   );
@@ -779,15 +791,23 @@ export async function trialJob(shop: Shop) {
   assert.deepEqual(await balances(shop), before);
 }
 
-/** 8, its end: the month's 120.00 waits until the month is over. */
+/** 8, its end: the 120.00 of a month can be booked from its last day on. Most
+ * days that has not come, and the page says so; nothing is booked here. */
 export async function monthNotOver(shop: Shop, priya: OwnerClicks) {
+  const REVIEW = 'Review Book the months that are due';
   const before = await balances(shop);
+  const last = new Date(`${day(1)}T00:00Z`);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
   await priya.home();
   await companyPage(priya);
-  await priya.press('Review Book the months that are due');
-  assert.ok(!(await priya.offers('Confirm Book the months that are due')));
-  const said = await priya.text();
+  if (last.toISOString().slice(0, 10) <= day(4)) {
+    await priya.press(REVIEW);
+    assert.match((await priya.preview()).summary, /\(1 of 12\): 120\.00\./u);
+  } else
+    assert.match(
+      await priya.pressRefused(REVIEW),
+      /No month is due to be booked now\. A month can be booked from its last day\./u,
+    );
   await priya.home();
   assert.deepEqual(await balances(shop), before);
-  return said;
 }

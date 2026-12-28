@@ -104,7 +104,7 @@ export const REPAIR_STEPS = (): readonly Step[] => [
  * a work order, an order and an arrival offer him no place and no supplier. */
 export const SHOP_FLOOR = {
   ...making.FLOOR,
-  ticks: ['items', 'locations', 'customers'],
+  ticks: ['items', 'locations', 'customers'] as const,
   permissions: [
     ...making.FLOOR.permissions,
     // The button "Send goods back" on an arrival.
