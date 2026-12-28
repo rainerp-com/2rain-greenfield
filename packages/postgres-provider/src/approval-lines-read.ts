@@ -194,7 +194,7 @@ export async function readLinesOver(
       [recordId, company, [...declared.notCounted]],
     );
     for (const row of rows) {
-      if (row.named === null && check.whenNone === 'allow') continue;
+      if (row.named === null && check.whenNone !== 'ask') continue;
       const comparable = check.currency
         ? row.own !== null && row.own === row.theirs
         : true;

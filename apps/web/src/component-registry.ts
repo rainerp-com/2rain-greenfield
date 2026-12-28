@@ -2919,8 +2919,20 @@ function approvalLines(screen: StaffApprovalScreen): string {
         '</select></label>' +
         `<label>By more than, in percent (${n})<input name="${names.percent}" inputmode="decimal" maxlength="30" value="${escapeHtml(check?.percent ?? '')}"></label>` +
         `<label>By more than, as an amount (${n})<input name="${names.amount}" inputmode="decimal" maxlength="30" value="${escapeHtml(check?.amount ?? '')}"></label>` +
-        `<label><input type="checkbox" name="${names.together}" value="yes"${check?.together ? ' checked' : ''}> Count all lines that name the same record together, also of other records (${n})</label>` +
-        `<label><input type="checkbox" name="${names.none}" value="yes"${check?.whenNone ? ' checked' : ''}> A line that names no such record goes through (${n})</label>`
+        `<label>Counted (${n})<select name="${names.together}">` +
+        option(
+          '',
+          'As usual: amounts line by line, quantities together',
+          !check,
+        ) +
+        option('each', 'Each line by itself', !!check && !check.together) +
+        option(
+          'together',
+          'All lines that name the same record together',
+          !!check?.together,
+        ) +
+        '</select></label>' +
+        `<label><input type="checkbox" name="${names.none}" value="yes"${check?.whenNone ? ' checked' : ''}> A line that names no such record needs the yes too (${n})</label>`
       );
     }).join('') +
     '<label>Who lets a line through that is above<select name="previewApprovalThrough">' +
@@ -2975,7 +2987,7 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
               ) +
               hidden(names.percent, check.percent ?? '') +
               hidden(names.amount, check.amount ?? '') +
-              (check.together ? hidden(names.together, 'yes') : '') +
+              hidden(names.together, check.together ? 'together' : 'each') +
               (check.whenNone ? hidden(names.none, 'yes') : '')
             );
           })

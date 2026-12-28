@@ -10,6 +10,7 @@ import {
   emptiedBy,
   emptiedNote,
 } from './credit-limit-zero.js';
+import { issuedBeforeSentence } from './issued-before.js';
 import {
   leadWithVerificationSentence,
   ownLeftoverRecordIds,
@@ -4584,10 +4585,11 @@ export class PostgresCustomizationService {
         candidate,
       ),
     );
+    const before = patch && (await this.#issuedBefore(context, active, patch));
     return {
       status: 'drafted' as const,
       patchId,
-      renderedDiff: binding.renderedText,
+      renderedDiff: [binding.renderedText, before].filter(Boolean).join('\n\n'),
       ...(changeSet && { changeSet }),
       ...(reuse && { reuse }),
     };
@@ -8059,6 +8061,28 @@ export class PostgresCustomizationService {
       )),
       pointer,
     };
+  }
+
+  /** BILL-CONTROL-1: told beside the change, never part of what is signed. */
+  async #issuedBefore(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    patch: CustomizationPatch,
+  ): Promise<string | null> {
+    if (
+      !(patch.kind === 'changeSet' ? patch.patches : [patch]).some(
+        ({ kind }) => kind === 'requireApproval',
+      )
+    )
+      return null;
+    const live = parseNormalizedApplicationPackageJson(
+      (await this.#live(context, active)).normalizedDefinitionBytes,
+    );
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => issuedBeforeSentence(client, context, live, patch),
+    );
   }
 
   async #countedAtZero(

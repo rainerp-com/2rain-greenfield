@@ -51,8 +51,10 @@ export interface StaffApprovalByLines {
     readonly percent?: string | undefined;
     readonly amount?: string | undefined;
     readonly together?: true | undefined;
-    readonly whenNone?: 'allow' | undefined;
+    readonly whenNone?: 'ask' | undefined;
   }[];
+  /** The checks whose counting nobody said; the provider says it. */
+  readonly asUsual?: readonly number[];
   readonly approver: StaffApprover;
 }
 
@@ -306,7 +308,7 @@ function lineAnswers(
     against: form[names.against] ?? '',
     percent: (form[names.percent] ?? '').trim(),
     amount: (form[names.amount] ?? '').trim(),
-    together: form[names.together],
+    together: form[names.together] ?? '',
     none: form[names.none],
   }));
   const by = form.previewApprovalThrough ?? '';
@@ -318,7 +320,7 @@ function lineAnswers(
         row.against.length > 800 ||
         row.percent.length > 30 ||
         row.amount.length > 30 ||
-        (row.together !== undefined && row.together !== 'yes') ||
+        !['', 'each', 'together'].includes(row.together) ||
         (row.none !== undefined && row.none !== 'yes'),
     )
   )
@@ -338,8 +340,8 @@ function lineAnswers(
         // `5.0` is `5`; anything that is no number is refused in words.
         ...(row.percent && { percent: plainNumber(row.percent) }),
         ...(row.amount && { amount: plainNumber(row.amount) }),
-        ...(row.together && { together: true as const }),
-        ...(row.none && { whenNone: 'allow' as const }),
+        ...(row.together === 'together' && { together: true as const }),
+        ...(row.none && { whenNone: 'ask' as const }),
       },
     };
   });
@@ -364,6 +366,9 @@ function lineAnswers(
     of,
     relationId,
     checks: parsed.map(({ check }) => check),
+    ...(used.some((row) => row.together === '') && {
+      asUsual: used.flatMap((row, at) => (row.together === '' ? [at] : [])),
+    }),
     approver: approverOf(by),
   };
 }
@@ -435,18 +440,19 @@ const amountKey = ({ byAmount }: StaffApprovalChoice) =>
     ],
   );
 
-const linesKey = ({ byLines }: StaffApprovalChoice) =>
+/** `open`: the checks whose counting one of the two left to the provider. */
+const linesKey = ({ byLines }: StaffApprovalChoice, open: readonly number[]) =>
   JSON.stringify(
     byLines && [
       byLines.of,
       byLines.relationId,
-      byLines.checks.map((check) => [
+      byLines.checks.map((check, at) => [
         check.fieldId,
         check.through,
         check.againstFieldId,
         check.percent ?? '',
         check.amount ?? '',
-        check.together === true,
+        open.includes(at) || check.together === true,
         check.whenNone ?? '',
       ]),
       byLines.approver.kind === 'owner'
@@ -459,6 +465,7 @@ export function sameApproval(
   a: StaffApprovalChoice,
   b: StaffApprovalChoice,
 ): boolean {
+  const open = [...(a.byLines?.asUsual ?? []), ...(b.byLines?.asUsual ?? [])];
   return (
     a.entity === b.entity &&
     a.action === b.action &&
@@ -466,7 +473,7 @@ export function sameApproval(
     a.roleKey === b.roleKey &&
     a.requesterMayDecide === b.requesterMayDecide &&
     amountKey(a) === amountKey(b) &&
-    linesKey(a) === linesKey(b) &&
+    linesKey(a, open) === linesKey(b, open) &&
     JSON.stringify([a.stock?.takeIn, a.stock?.early]) ===
       JSON.stringify([b.stock?.takeIn, b.stock?.early])
   );

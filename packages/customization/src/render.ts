@@ -4069,7 +4069,7 @@ export const APPROVAL_BY_AMOUNT_WORDS = `The amount is what the record adds up t
 
 /** BILL-CONTROL-1: what the author and the approver read of a limit of lines. */
 export const APPROVAL_BY_LINES_WORDS =
-  'Over either limit is over; exactly at it is not. While no line is over, nobody is asked for this. A line that cannot be compared, because a figure is missing, the currency is another or it names no such record, counts as over. The yes is for these lines at these figures: if one of them changes, it is asked for again. Whoever may not read what the lines are compared with cannot approve. What is posted does not change.';
+  'Over either limit is over; exactly at it is not. While no line is over, nobody is asked for this. A line that cannot be compared, because a figure is missing or the currency is another, counts as over; one that names no such record does not, unless this says so. The yes is for these lines at these figures: if one of them changes, it is asked for again. Whoever may not read what the lines are compared with cannot approve. What is posted does not change.';
 
 /**
  * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
@@ -4216,7 +4216,7 @@ export function approvalSentences(
           one.fieldId === check.againstFieldId &&
           one.through.join() === check.through.join(),
       )?.label;
-      return `"${figure ?? check.fieldId}"${check.together ? ' of all lines that name the same record together' : ''} may be at most ${limitWords(check)} above "${against ?? check.againstFieldId}"${check.whenNone ? '; a line that names no such record goes through' : ''}`;
+      return `"${figure ?? check.fieldId}"${check.together ? ' of all lines that name the same record together' : ''} may be at most ${limitWords(check)} above "${against ?? check.againstFieldId}"${check.whenNone ? '; a line that names no such record needs it too' : ''}`;
     });
     return `its lines (${offer?.label ?? lines.relationId}): ${said.join('; ')}; a line above that needs ${
       lines.approver.kind === 'owner'

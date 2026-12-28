@@ -54,8 +54,9 @@ export const LineLimitSchema = z
     /** All lines that name the same record count together, also those of other
      * records of this type, so two halves are never more than the whole. */
     together: z.literal(true).optional(),
-    /** A line that names no such record goes through; absent, it is asked. */
-    whenNone: z.literal('allow').optional(),
+    /** A line that names no such record asks for the yes too; absent, there is
+     * nothing to compare it with and it goes through. */
+    whenNone: z.literal('ask').optional(),
   })
   .refine(
     ({ percent, amount }) => percent !== undefined || amount !== undefined,
@@ -81,7 +82,7 @@ export const CompiledLineLimit = z.strictObject({
   againstLabel: z.string().min(1).max(260),
   ...limits,
   together: z.literal(true).optional(),
-  whenNone: z.literal('allow').optional(),
+  whenNone: z.literal('ask').optional(),
   /** Present on both sides, or on neither: then both are plain numbers. */
   currency: z.strictObject({ own: currency, theirs: currency }).optional(),
 });
@@ -114,7 +115,7 @@ export interface LineOver {
   /** Null: the line has none. */
   readonly value: string | null;
   readonly against: string;
-  /** Null: it names no such record, or that one has none, or another currency. */
+  /** Null: it names no such record, or that one has no such figure. */
   readonly limit: string | null;
   readonly currency: string | null;
   readonly theirCurrency: string | null;
@@ -196,6 +197,8 @@ export interface LineLimitOffer {
   readonly figures: readonly {
     readonly fieldId: string;
     readonly label: string;
+    /** An amount in a currency, so a price and no quantity. */
+    readonly money?: true;
   }[];
   readonly against: readonly {
     readonly through: readonly string[];
@@ -221,6 +224,7 @@ export function lineLimitOffers(
     const figures = numbersOf(revision, lines).map((field) => ({
       fieldId: String(field.fieldId),
       label: String(field.label),
+      ...(currencyOf(revision, lines, field) ? { money: true as const } : {}),
     }));
     const against = linksOf(revision, lines).flatMap((first) => {
       const near = target(first.targetEntity);
@@ -355,7 +359,7 @@ export function compiledApprovalLines(
       ...(check.percent !== undefined && { percent: check.percent }),
       ...(check.amount !== undefined && { amount: check.amount }),
       ...(check.together && { together: true as const }),
-      ...(check.whenNone && { whenNone: 'allow' as const }),
+      ...(check.whenNone && { whenNone: 'ask' as const }),
       ...(own && theirs && { currency: { own, theirs } }),
     });
   }

@@ -91,6 +91,9 @@ export interface MoveApprovalByLines {
   /** Its line table (the lines' link to the record). */
   readonly relationId: string;
   readonly checks: readonly LineLimit[];
+  /** The checks (by their place) for which nobody said how lines are counted:
+   * amounts one by one, quantities together. The stored change says it. */
+  readonly asUsual?: readonly number[];
   readonly approver: MoveApprovalByAmount['steps'][number]['approver'];
 }
 
@@ -461,6 +464,31 @@ export function moveApprovalStockQuestion(
   };
 }
 
+/** Ten ordered, six and six billed is over by two: a quantity counts together
+ * unless somebody says otherwise. Two prices are never added up. */
+function countedAsUsual(
+  definition: unknown,
+  choice: MoveApprovalChoice,
+): MoveApprovalChoice {
+  if (!choice.byLines?.asUsual) return choice;
+  const { asUsual, ...lines } = choice.byLines;
+  const offer = lineLimitOffers(definition, choice.entity).find(
+    ({ relationId }) => relationId === lines.relationId,
+  );
+  return {
+    ...choice,
+    byLines: {
+      ...lines,
+      checks: lines.checks.map((check, at) =>
+        asUsual.includes(at) &&
+        !offer?.figures.find(({ fieldId }) => fieldId === check.fieldId)?.money
+          ? { ...check, together: true as const }
+          : check,
+      ),
+    },
+  };
+}
+
 /** What a person can put right in the limits of the lines. */
 function byLinesProblem(
   definition: unknown,
@@ -551,7 +579,7 @@ function byAmountProblem(
 export function composeMoveApproval(
   definition: VersionedNormalizedApplicationPackage,
   authored: Readonly<Json>,
-  choice: MoveApprovalChoice,
+  asked: MoveApprovalChoice,
   /** READ-RIGHT-1: false for a change that is already recorded. */
   saving = true,
 ): MoveApprovalOutcome {
@@ -559,8 +587,9 @@ export function composeMoveApproval(
     field: 'move' | 'approver',
     message: string,
   ): MoveApprovalOutcome => ({ status: 'refused', field, message });
-  const problem = byAmountProblem(definition, choice);
+  const problem = byAmountProblem(definition, asked);
   if (problem) return refused('approver', problem);
+  const choice = countedAsUsual(definition, asked);
   let draft = draftMoveApproval(choice);
   if (choice.stock) {
     // The review of both together reads no named role (0287): one step more.

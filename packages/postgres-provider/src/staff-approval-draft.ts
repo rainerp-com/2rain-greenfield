@@ -32,6 +32,7 @@ import {
   staffReviewOffer,
   submitConfirmedStaffChange,
 } from './staff-refund-draft.js';
+import { issuedBeforeSentence } from './issued-before.js';
 import {
   ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
@@ -239,6 +240,10 @@ export function staffApprovalDraft(
         ...asked,
         refusal: { field: composed.field, message: composed.message },
       };
+    // BILL-CONTROL-1: what was issued before the approval is counted for the author.
+    const before = await withTrustedRequestRead(pool, context, (client) =>
+      issuedBeforeSentence(client, context, definition, composed.change),
+    );
     const generation = {
       policyEpoch: source.policyEpoch,
       pointerId: view.pointer.pointerId,
@@ -275,7 +280,7 @@ export function staffApprovalDraft(
       ...offer,
       ...asked,
       stored: composed.stored,
-      sentences: composed.sentences,
+      sentences: before ? [...composed.sentences, before] : composed.sentences,
       draft: {
         token: token.toString('hex'),
         async save(supplied: string) {
