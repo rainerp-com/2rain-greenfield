@@ -172,6 +172,8 @@ test('an accepted button compiles at its reader rung, with no wider grant than c
   const timeOnly = structuredClone(authored);
   for (const generation of rows(timeOnly, 'documentGenerations'))
     delete ((generation.target as Json).lines as Json).words;
+  // BUTTON-ACTS-2: the invoice brings Mark as sent, whose reader is later still.
+  for (const surface of rows(timeOnly, 'surfaces')) delete surface.popupActions;
   // The shipped Tasks ask for lots and serials, a later reader (154).
   const compiled = compileOpenItems(
     withoutNumberInputs(timeOnly) as never,

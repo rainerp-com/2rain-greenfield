@@ -1,4 +1,4 @@
-// postgres-suite: postgres-790 (estimate 200 s)
+// postgres-suite: postgres-655 (estimate 200 s)
 /**
  * BUTTON-ACTS-2: doors 2 to 4 and 6 by clicking, on record types that no line
  * of the program names, each behind a button the company renamed and moved to

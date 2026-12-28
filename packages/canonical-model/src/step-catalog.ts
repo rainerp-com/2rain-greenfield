@@ -2105,9 +2105,15 @@ export interface OfferedStep {
 export function buttonOffers(
   definition: unknown,
 ): ReadonlyMap<string, readonly OfferedStep[]> {
+  const parts = new Map<string, readonly Row[]>();
   const rows = (key: string): readonly Row[] => {
-    const found = (definition as Row | null | undefined)?.[key];
-    return Array.isArray(found) ? (found as readonly Row[]) : [];
+    let of = parts.get(key);
+    if (!of) {
+      const found = (definition as Row | null | undefined)?.[key];
+      of = Array.isArray(found) ? (found as readonly Row[]) : [];
+      parts.set(key, of);
+    }
+    return of;
   };
   const entries = Object.keys(STEP_CATALOG).flatMap(
     (kind) => buttonEntry(kind) ?? [],
