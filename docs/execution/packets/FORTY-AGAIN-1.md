@@ -1,74 +1,78 @@
 # FORTY-AGAIN-1 — the forty everyday tasks once more, on the code of batch 283
 
-Status: CODE FINAL (tests and records only; one independent review follows)
+Status: BUILDING (the review's points A to D; the days of January and February still run)
 CI tier: pull request
-Branch `packet/FORTY-AGAIN-1` from `packet/BATCH-283` d11d42a25. Tests and records only: no product file, migration, right or tax rule.
+Branch `packet/FORTY-AGAIN-1` from `packet/BATCH-283` d11d42a25. Tests and records only: no product file, migration, right or tax rule. Review: REVISE at 00f0dc779.
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Nothing is built. Every set-up is the draft of a form of Customize; what no form makes is a finding with its general block.
 
 ## Where this stands
-Done. **39 of 40 pass; on 26 December it was 30.** 32 as the text says, 7 with another set-up, 35 waits for the accountant. No figure is wrong. Open: `packet/BATCH-283` is not BUILT yet, so it is not merged again; its cures were not run here.
-K = clicked here in the real sign-in by the person named; S = the operations its pages send (`tasks-*`).
-| # | Result | | In a word |
-|---|---|---|---|
-| 1 | PASS | K | 60,000.00 even; undone by the opposite journal |
-| 2 | PASS | K | six steps, one approval each (`starter-install`, a company of its own) |
-| 3 | PASS | K | four people with roles at once |
-| 4 | OTHER SET-UP | K | ten made, row 7 refused, row 11 named; Nora brings the file, Priya cannot (A) |
-| 5 | PASS | K | one bill, two machines of 14,400.00, bank 31,200.00 |
-| 6 | PASS | K | 120 / 480 / 1,200 and 30.00 once |
-| 7 | PASS | K | Draft, Open, Closed |
-| 8 | OTHER SET-UP | K | 850.00; 120.00 and 1,320.00; Nora adds the suppliers (A) |
-| 9 | OTHER SET-UP | K | 270.00; L-1 refused to the second; Nora lets a first-time customer in (B) |
-| 10 | PASS | K | 400.00 held (account 2500, owner's ruling); L-1 out |
-| 11 | PASS | S | 1,240.00 by one press, once |
-| 12 | PASS | K | 20 and 5; 16 and 4; cancelled: nothing |
-| 13 | PASS | S | 468.00; Omar is offered no yes |
-| 14 | PASS | S | 270.00, 130.00 back, all 0.00 |
-| 15 | PASS | K | two photos by Ilse, one taken off with a reason and put back |
-| 16 | PASS | K | 356.00 and 8 to come; 468.00; Omar types it himself |
-| 17 | PASS | K | 2 / 104.00, bank -104.00; Priya does all of it |
-| 18 | PASS | S | one yes: delivered, out, 09:00 |
-| 19 | PASS | S | 3.00 hours |
-| 20 | PASS | S | 104.00, then 52.00 |
-| 21 | OTHER SET-UP | S | the limit is typed as 999.99, "above" |
-| 22 | PASS | S | 14.70 and 23.10, 491.40 paid |
-| 23 | PASS | S | 270.00; without the pause 390.00 |
-| 24 | PASS | S | 373.00 paid |
-| 25 | PASS | S | 409.50; 58.80 and 23.10 left |
-| 26 | OTHER SET-UP | S | 190.00, 142.50; the office enters the hours |
-| 27 | PASS | S | 12 over, 24 left, next at 1,512 |
-| 28 | PASS | S | 1,230.00 on day 17, once |
-| 29 | PASS | S | 328.00, bank -45.00 |
-| 30 | OTHER SET-UP | S | the 3.00 go to the goods (83.00), not to a price difference |
-| 31 | PASS | S | one draft of 160.00, issued and emailed once by Theo |
-| 32 | OTHER SET-UP | S | 1,500.00, 30 %, 3,500.00 to go; the project stands in two phases |
-| 33 | PASS | K | 5 at 96.90 by one press, by Omar |
-| 34 | PASS | K | 1 owed, then 0; 1,240.00, 387.60; one back 310.00; by Omar |
-| 35 | WAITS FOR THE ACCOUNTANT | S | by hand: 96.90, then 4.04 |
-| 36 | PASS | S | a kit, 23.10 |
-| 37 | PASS | K S | 540.00, 1,230.00, 1,770.00 with bars; by the machine that was booked, nobody types it (S) |
-| 38 | PASS | K S | a line for each group; the month's figures in S, smaller ones in K |
-| 39 | PASS | S | 30,398.10 on both sides |
-| 40 | PASS | K S | closed, a late bill refused by name, reopened, 300.00 again, closed |
+**39 of 40 pass; on 26 December it was 30.** 27 as the text says, 12 with another set-up; 35 is not done, it waits for the accountant. No figure is wrong.
+**Clicked in the real sign-in: 17** (1 2 3 4 5 8 9 10 12 15 16 17 33 34 37 38 40). **Clicked but for the design: 2** (6 7). **Not clicked, done by the operations its pages send: 20** (11 13 14 18 to 32 36 39). **Not done: 1** (35).
+Review: A see "New Year"; B, C and D are cured. Open: `packet/BATCH-283` is not BUILT, so it is not merged again; its cures were not run here.
+K clicked; K- clicked, the design not; S operations. "Closed" is what a signed-in owner cannot make live today, asked of the database with these very changes: **R** waits for its own review, the installer's command refuses it too, so nobody opens it; **I** the installer's command opens it by name; - nothing.
+| # | Result | | In a word | Closed parts used |
+|---|---|---|---|---|
+| 1 | OTHER SET-UP | K | 60,000.00 even; undone by the opposite journal, there is no Reverse | - |
+| 2 | PASS | K | six steps, one approval each, in a company of its own (`starter-install`) | - |
+| 3 | PASS | K | four people with roles at once | I the boxes of a role |
+| 4 | OTHER SET-UP | K | ten made, row 7 refused, row 11 named; Nora brings the file, Priya cannot (A) | R rows from a file |
+| 5 | PASS | K | one bill, two machines of 14,400.00, bank 31,200.00 | R bills with an account on each line |
+| 6 | OTHER SET-UP | K- | 120 / 480 / 1,200 and 30.00 once; the hire's design was there | R a machine that is down; a fee with the first bill |
+| 7 | OTHER SET-UP | K- | Draft, Open, Closed; the job's design was there | - |
+| 8 | OTHER SET-UP | K | 850.00; 120.00 and 1,320.00 (`forty-again-month`); Nora adds the suppliers (A) | R as 5; I the box for the month |
+| 9 | OTHER SET-UP | K | 270.00 typed; L-1 refused to the second; Nora lets a first-time customer in (B) | R as 6; I boxes |
+| 10 | PASS | K | 400.00 held (account 2500, owner's ruling); L-1 out | R as 6; I boxes |
+| 11 | PASS | S | 1,240.00 by one press, once | R a press that makes a record |
+| 12 | PASS | K | 20 and 5; 16 and 4; cancelled: nothing | R parts lists, lines from them, holding stock |
+| 13 | PASS | S | 468.00; Omar is offered no yes | I everyday kinds |
+| 14 | PASS | S | 270.00, 130.00 back, all 0.00 | R as 6 |
+| 15 | OTHER SET-UP | K | two photos by Ilse, one off with a reason and back, after the installer's command | I taking a file off; boxes; everyday kinds |
+| 16 | PASS | K | 356.00 and 8 to come; 468.00; Omar types it himself | I goods back; boxes |
+| 17 | PASS | K | 2 / 104.00, bank -104.00; Priya does all of it | I goods back; boxes |
+| 18 | PASS | S | one yes: delivered, out, 09:00 | R linked steps; as 6 |
+| 19 | PASS | S | 3.00 hours | - |
+| 20 | PASS | S | 104.00, then 52.00 | I boxes |
+| 21 | OTHER SET-UP | S | the limit is typed as 999.99, "above" | I approval by amount |
+| 22 | PASS | S | 14.70 and 23.10, 491.40 paid | R costs added to goods |
+| 23 | PASS | S | 270.00; without the pause 390.00 | R as 6 |
+| 24 | PASS | S | 373.00 paid | R billing the hours |
+| 25 | PASS | S | 409.50; 58.80 and 23.10 left | R as 12 |
+| 26 | OTHER SET-UP | S | 190.00, 142.50; the office enters the hours | R hours typed or put right; as 24 |
+| 27 | PASS | S | 12 over, 24 left, next at 1,512 | I everyday kinds |
+| 28 | PASS | S | 1,230.00 on day 17, once | R as 6 |
+| 29 | PASS | S | 328.00, bank -45.00 | I boxes |
+| 30 | OTHER SET-UP | S | the 3.00 go to the goods (83.00), not to a price difference | R as 22 |
+| 31 | PASS | S | the draft of 160.00 prepared on day 20 is the one Theo issues and emails, once | R prepared bills; email; the list's presses |
+| 32 | OTHER SET-UP | S | 1,500.00, 30 %, 3,500.00 to go; the project stands in two phases | R billing a share |
+| 33 | PASS | K | 5 at 96.90 by one press, by Omar | I finished goods; R as 12 |
+| 34 | PASS | K | 1 owed, then 0; 1,240.00, 387.60; one back 310.00; by Omar | as 33 |
+| 35 | WAITS FOR THE ACCOUNTANT | S | by hand: 96.90, then 4.04 read from the plan | - |
+| 36 | OTHER SET-UP | S | a kit, 23.10, after the installer's command | I stock differences; boxes |
+| 37 | PASS | K S | 540.00, 1,230.00, 1,770.00 with bars; by the booked machine in S | R reports with bars |
+| 38 | PASS | K S | a line for each group; the month's figures in S, smaller ones in K | R budgets |
+| 39 | PASS | S | Priya brings and matches the file, Nora presses; 30,398.10 on both sides | I the box for the month |
+| 40 | PASS | K S | closed, a late bill refused by name, reopened, 300.00 again, closed | R as 5 |
+
+## New Year (the clock of this machine, of PostgreSQL and of the browser moved)
+- **PRODUCT, not cured, N1.** From 1 January, "General ledger detail", "Income statement" and "Balance sheet" fill "From" ("Compare with the day before") with 1 January. Who then asks for 31 December and changes only "Through" ("As at") reads "Report unavailable", no reason, and the form is gone. Seen on 2 January 2027; with both days filled the report is there; "Trial balance" is not touched. No figure is wrong. Cure: a day before "From" moves "From" to the start of that day's year, or the page says which day to change and keeps the form.
+- **Tests, cured:** `forty-again-month` and `-ten` fill both days (three places). `-ten` also took last year's rent and its undo of this year for one row: the two are now added up.
+- The sweep is still running; its list comes here.
 
 ## Findings, each with the smallest general cure (nothing built)
 - **A. A role of one company adds no customer and no supplier** (4, 8): the right can be ticked, the list then shows neither "New" nor "Import from a file". Cure: ROLE-SHARED-2, under way.
-- **B. A role cannot let a customer in for the first time** (9): sending works by the tick, "Enroll contact" stays the owner's. The owner's open question in ROLE-SEND-1.
+- **B. A role cannot let a customer in for the first time** (9): "Enroll contact" stays the owner's. The owner's open question in ROLE-SEND-1.
 - **C. Undoing a finish offers five frames as "EA, EA, EA, EA, EA"** (33). Cure: a choice of a line shows its item and number, on every link to a line. Two orders for one job read alike too (17).
-- **D. A line with its account and no "Posting role" is refused** (5, 8) with "The application is not set up for this step yet ... openItemPost.lineRoleInvalid". Cure: the account says its kind.
+- **D. A line with its account and no "Posting role" is refused** (5, 8) with "... openItemPost.lineRoleInvalid". Cure: the account says its kind.
 - **E. Offered and then refused:** "Stock by item" in Omar's menu (16); "Void" on a payment to a role without it (10). Cure: menu and buttons ask the right first.
-- **F. Wrong words:** closing again with "Books closed through now" left empty says "somebody else was faster" (40; the page knows the day); archiving a Ready arrival says "changed meanwhile" (16).
-- **G. Codes instead of words:** the yes to a journal shows no account and no amount but a capability's name (1); the fill of a work order shows record IDs (12); a posted line shows `northstar.ledger:role.fixed_asset` (5).
+- **F. Wrong words:** closing again with "Books closed through now" empty says "somebody else was faster" (40); archiving a Ready arrival says "changed meanwhile" (16). **G. Codes for words:** the yes to a journal shows no account and no amount (1); the fill of a work order shows record IDs (12); a posted line shows `northstar.ledger:role.fixed_asset` (5).
 
-## The start of the proof month: tasks 1 to 10 in a row, one database
-609 clicks and 326 typed fields, undo and second round included; at the end bank 28,910.00, undeposited 400.00, prepaid 1,440.00, equipment 28,800.00, rent 850.00, held 400.00, owner 60,000.00: even. The design was there when the company opened: parts of it (rows from a file, spread costs, role boxes) are still closed to a signed-in owner, and the test deployment drafts nothing on such a company.
-Slow or clumsy for the person: the six ready-made steps take 76 to 104 s each; four invitations use up the 30 sign-in requests of a quarter of an hour, then the first customer reads "Wait 12 minutes"; a machine goes in service by an entry and a line number looked up in the ledger; the first price is typed on a hire, not in a price list; "Record approvals" names a request by its ID, and the hire's page has two buttons "Approve"; neither the hire nor the machine shows the booking.
-The clicked books hold small months; the full month's figures (3,140.80, 63,298.80) stand in `tasks-books`. The other shops' part of them is typed there.
+## The start of the proof month: tasks 1 to 10, one database, one company
+By clicking in a row: 1, 3, 4, 5, 9, 10, and 8 but for its 120.00 (in `forty-again-month`, another database); of 2 the place, the items and the accounts (its six steps in `starter-install`, another company); of 6 and 7 all but the design. Designs like those two are clicked in `owner-clicks-rental`, `-contract`, `-repair`. 609 clicks, 326 typed fields. At the end bank 28,910.00, undeposited 400.00, prepaid 1,440.00, equipment 28,800.00, rent 850.00, held 400.00, owner 60,000.00: even.
+Slow or clumsy: a ready-made step takes 76 to 104 s; four invitations use up the 30 sign-in requests of a quarter of an hour; a machine goes in service by an entry and line number looked up in the ledger; the first price is typed on a hire; "Record approvals" names a request by its ID; neither the hire nor the machine shows the booking.
+Fixtures: the sign-in counter set back by SQL, the booking clock replaced, the switch for numbered goods set by a function call.
 
-## Gates (Node 22.22.2, PostgreSQL 16 of the sandbox), 0 failed unless said
-- All ten `tasks-*` files; new `forty-again-ten` 485 s, `-making` 424, `-repair` 279, `-month` 259 (at most 168 MB); `starter-install` 705. Changed: the rental month places the list "Ready to check" itself, since batch 283 made that page a list.
-- eslint, prettier, `regen-shared --check`, shards (840 to 843, provisional). Four architecture files 59 of 60, red only the known `matrix lock ...` (Docker).
-- Types: 0 errors with 7,000 MB; with 5,120 MB out of memory, point 74 (a), not cured here. No control: no protection was added. **Not verified:** hosted CI, rows marked S by clicking.
+## Gates (Node 22.22.2, PostgreSQL 16 of the sandbox)
+- After the cures, today: `tasks-books` 1 of 1 (653 s), `tasks-rental` 1 of 1 (505 s). The other new and `tasks-*` files were green at 00f0dc779. eslint and prettier on the touched files. No control: no protection was added. **Not verified:** hosted CI, rows marked S by clicking.
 
 ## Test it yourself
-`PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/forty-again-ten.test.ts` (8 minutes; prints clicks, fields and seconds of each task).
+`PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/forty-again-ten.test.ts` (8 minutes).
