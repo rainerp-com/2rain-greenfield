@@ -43,7 +43,7 @@ Points 1 and 3 are done. Point 2 is done but for "marked read" and "what is new"
 - **Not verified:** full CI; the other PostgreSQL files; a run by a real model; the assistant's own first call against its limit beyond the tests above.
 
 ## Controls (`test/evidence/FIND-AND-NOTICE-1.expected-red.json`)
-`notice-tells-only-the-person`, `slip-reads-only-readable-segments`: __CONTROLS__
+`notice-tells-only-the-person`, `slip-reads-only-readable-segments`: both red as declared (5 tests and 1) and restored in the sandbox.
 
 ## Decisions
 - A number typed with a slip is found too, always marked "Nearly" and never opened by itself. A word of three letters or fewer has no slip; one or two letters find what begins with them.
