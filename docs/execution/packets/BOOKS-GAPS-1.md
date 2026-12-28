@@ -26,7 +26,7 @@ Branch `packet/BOOKS-GAPS-1` from `packet/BATCH-283` 462244ce2. Critical by cont
 - A customer credit still never goes against an expense: the tests that say so (`credit-note-draft`, `open-item-posting-customize`, the form in `surface-runtime-contract`) stand untouched. Writing off is a named choice of its own, as "line by line" is; behind it is an account of the kind Other expense that each credit names.
 - A company that places nothing keeps every page and figure. What it sees more: choices in Customize. Two digests in `company-rule-pins.json` (`targets`, `prompt`) moved for that alone; compared line by line with the base: only additions.
 - Comparisons speak of now, not of a chosen day: papers keep no balance of an earlier day.
-- Migration 0393 (number provisional): functions only. No table, role or right.
+- Migration 0394 (number provisional): functions only. No table, role or right.
 
 ## Blocks near this one
 "Post the reversal" (0278): the journal's own day. "Repeat a journal": writes new ones. "Settle ticked rows": pays, on lists. "Use a credit": an existing credit on an invoice. "Open accounts": the reading of what is owed. All share the catalogue, `ledger_write_entry` and `commitConfirmedSteps`.

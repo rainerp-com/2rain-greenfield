@@ -956,8 +956,11 @@ test('reuse only downgrades to quick with no files, and the record readers still
   );
   const architecture = running.find(({ id }) => id === 'architecture')!;
   assert.match(architecture.body, /run: corepack pnpm test:architecture$/mu);
+  const long = running.find(({ id }) => id === 'architecture-long')!;
+  assert.match(long.body, /run: corepack pnpm test:architecture:long$/mu);
   for (const { id, body } of [
     architecture,
+    long,
     running.find((job) => job.id === 'quality')!,
   ])
     assert.doesNotMatch(
@@ -1286,6 +1289,7 @@ const QUICK_JOBS = new Set([
   'unit-walkthroughs',
   'node-suites',
   'architecture',
+  'architecture-long',
   'security',
 ]);
 // test/integration/ and test/agent/ are NOT quick: node-suites runs them only

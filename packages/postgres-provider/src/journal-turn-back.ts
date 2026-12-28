@@ -1,7 +1,7 @@
 /**
  * BOOKS-GAPS-1: a posted journal turned back, behind the catalogue. The person
  * names the day; the exact opposite is read before the yes and posted once,
- * through the journal's own Post and its rights (0393). What a paper posted is no
+ * through the journal's own Post and its rights (0394). What a paper posted is no
  * journal of this kind: it is undone on the paper, and the posted lines say so
  * (`undone_at` in books-sources.ts).
  */

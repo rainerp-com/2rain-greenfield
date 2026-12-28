@@ -5,7 +5,7 @@
     {
       "name": "bg1-turned-back-without-the-right",
       "claim": "Who may not post journals in a company is neither shown the opposite of one nor offered to post it (rights; silent harm: amounts told to a role without them).",
-      "file": "db/migrations/0393_books_gaps.sql",
+      "file": "db/migrations/0394_books_gaps.sql",
       "original": "(t, e, released))\n    OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')\n    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,\n        'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId' = operation\n        AND north_star_internal.ledger_may(company, op->>'permissionId', b.header->>'entityId'))\n    THEN RAISE",
       "replacement": "(t, e, released))\n    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,\n        'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId' = operation\n        AND north_star_internal.ledger_may(company, op->>'permissionId', b.header->>'entityId'))\n    THEN RAISE",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "bg1-bank-lines-of-another-company",
       "claim": "The bank lines that wait are those of the company asked about (company separation; silent harm: the money of one company is told on the page of another).",
-      "file": "db/migrations/0393_books_gaps.sql",
+      "file": "db/migrations/0394_books_gaps.sql",
       "original": "(a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash')\n        AND x.accounting_date",
       "replacement": "(a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, 'northstar.ledger:role.cash')\n        AND x.accounting_date",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "bg1-write-off-without-the-right",
       "claim": "Who may not post journals writes nothing off, also with every right to credit notes (rights; silent harm: a debt is gone by somebody who may not decide it).",
-      "file": "db/migrations/0393_books_gaps.sql",
+      "file": "db/migrations/0394_books_gaps.sql",
       "original": "    WHEN NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN 'right'\n",
       "replacement": "",
       "test": {
@@ -122,7 +122,7 @@
     {
       "name": "bg1-matched-line-still-waits",
       "claim": "A line of a statement that was matched is not told as waiting (money; silent harm: it is booked a second time).",
-      "file": "db/migrations/0393_books_gaps.sql",
+      "file": "db/migrations/0394_books_gaps.sql",
       "original": "          = (t, e, r.reconciliation_id, s.line_number) AND m.live)",
       "replacement": "          = (t, e, r.reconciliation_id, s.line_number) AND NOT m.live)",
       "test": {

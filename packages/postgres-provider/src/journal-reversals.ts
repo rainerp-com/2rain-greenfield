@@ -29,7 +29,7 @@ import {
  */
 export const REVERSAL_DIGEST = 'reversalDigest';
 export const APPLY_REVERSAL = 'platform.ledger_apply_reversal_post';
-/** BOOKS-GAPS-1: a journal that named no day, on one the person names (0393). */
+/** BOOKS-GAPS-1: a journal that named no day, on one the person names (0394). */
 export const TURNED_BACK_ON = 'reverseOn';
 export const APPLY_TURN_BACK = 'platform.ledger_apply_turn_back';
 

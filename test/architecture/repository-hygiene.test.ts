@@ -656,6 +656,7 @@ const suiteDefinitions = [
       'test:unit:core:6',
       'test:unit:core:7',
       'test:unit:core:8',
+      'test:unit:core:9',
     ],
     script: 'test:unit:core',
   },
@@ -750,6 +751,11 @@ const suiteDefinitions = [
   },
   {
     discoveryPattern: 'test/architecture/**/*.test.ts',
+    excludedFiles: [
+      'test/architecture/preflight.test.ts',
+      'test/architecture/record-claim-fidelity.test.ts',
+      'test/architecture/test-lock-observability.test.ts',
+    ],
     expectedFiles: [
       'test/architecture/block-pairs.test.ts',
       'test/architecture/broken-build-stop.test.ts',
@@ -779,9 +785,7 @@ const suiteDefinitions = [
       'test/architecture/pilot-identity-boundary.test.ts',
       'test/architecture/pr-narrow-reuse.test.ts',
       'test/architecture/pr-records-reuse.test.ts',
-      'test/architecture/preflight.test.ts',
       'test/architecture/press-undo-tables.test.ts',
-      'test/architecture/record-claim-fidelity.test.ts',
       'test/architecture/record-creation-writers.test.ts',
       'test/architecture/record-state-writers.test.ts',
       'test/architecture/refusal-words.test.ts',
@@ -797,7 +801,6 @@ const suiteDefinitions = [
       'test/architecture/surface-grammar-conformance.test.ts',
       'test/architecture/surface-runtime-seam.test.ts',
       'test/architecture/tenant-completeness.test.ts',
-      'test/architecture/test-lock-observability.test.ts',
       'test/architecture/test-reachability.test.ts',
       'test/architecture/type-check-parts.test.ts',
       'test/architecture/ux-grammar-skill.test.ts',
@@ -805,6 +808,16 @@ const suiteDefinitions = [
       'test/architecture/x30-line-writer-header-lock.test.ts',
     ],
     script: 'test:architecture',
+  },
+  {
+    discoveryPattern:
+      'test/architecture/{preflight,record-claim-fidelity,test-lock-observability}.test.ts',
+    expectedFiles: [
+      'test/architecture/preflight.test.ts',
+      'test/architecture/record-claim-fidelity.test.ts',
+      'test/architecture/test-lock-observability.test.ts',
+    ],
+    script: 'test:architecture:long',
   },
   {
     discoveryPattern: 'test/agent/**/*.test.ts',
@@ -961,6 +974,16 @@ test('suite commands exactly cover all independently discovered test files', () 
       `${scriptNames.join(', ')} diverges from ${suite.discoveryPattern}`,
     );
   }
+});
+
+test('every architecture test file runs in exactly one of its two suites', () => {
+  const listed = suiteDefinitions
+    .filter(({ script }) => script.startsWith('test:architecture'))
+    .flatMap(({ expectedFiles }) => [...expectedFiles]);
+  assert.deepEqual(
+    listed.toSorted(),
+    globSync('test/architecture/**/*.test.ts').sort(),
+  );
 });
 
 test('every PostgreSQL test file runs in exactly one suite script, the one its tag names', () => {
@@ -1422,6 +1445,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:unit:core:6',
     'corepack pnpm test:unit:core:7',
     'corepack pnpm test:unit:core:8',
+    'corepack pnpm test:unit:core:9',
     'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
     'corepack pnpm test:compiler',
@@ -1429,6 +1453,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:integration',
     'corepack pnpm test:agent',
     'corepack pnpm test:architecture',
+    'corepack pnpm test:architecture:long',
     'corepack pnpm check:demo-release',
     'corepack pnpm test:contracts',
     'corepack pnpm check:schema',
@@ -1548,6 +1573,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}node-suites:$/mu);
   assert.match(workflow, /^ {2}language-coverage:$/mu);
   assert.match(workflow, /^ {2}architecture:$/mu);
+  assert.match(workflow, /^ {2}architecture-long:$/mu);
   assert.match(workflow, /^ {2}performance:$/mu);
   assert.match(workflow, /^ {2}postgres:$/mu);
   assert.match(workflow, /^ {2}postgres-b:$/mu);

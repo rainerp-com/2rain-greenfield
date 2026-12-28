@@ -1,7 +1,7 @@
 /**
  * The reading halves of `standing-open-sources.ts`, one for each engine. Each
  * answers with one statement in the block's own snapshot; the ledger's gate and
- * the bank's are asked again by the functions of 0393 and 0378. Nothing is
+ * the bank's are asked again by the functions of 0394 and 0378. Nothing is
  * worked out a second way: what stock is worth beside the books is the ledger's
  * own reconciliation of it, and what is owed is what stands on the papers.
  */
