@@ -82,13 +82,11 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       q: string,
       actor: DemoActor = w.ana.actor,
       company: string = COMPANY,
-      go = false,
     ) => {
       const parameters = new URLSearchParams({
         surface: LIST,
         [scope]: company,
         q,
-        ...(go && { go: '1' }),
       });
       const answer = await get(`/?${parameters.toString()}`, actor);
       const rows = [
@@ -126,7 +124,7 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
     });
     await t.test('with no company chosen the page asks for one', async () => {
       const { status, body } = await get(
-        `/?${new URLSearchParams({ surface: LIST, q: 'kestrel', go: '1' }).toString()}`,
+        `/?${new URLSearchParams({ surface: LIST, q: 'kestrel' }).toString()}`,
         w.ana.actor,
       );
       assert.ok(status < 500, String(status));
@@ -173,17 +171,11 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       },
     );
     await t.test('one record, exactly: it opens; else the list', async () => {
-      const one = await find('Zorblatt visit', w.ana.actor, COMPANY, true);
+      const one = await find('Zorblatt visit', w.ana.actor);
       assert.equal(one.status, 303);
       assert.match(one.location!, /surface=.*custom_visits.*record=/u);
-      assert.equal(
-        (await find('kestrel', w.ana.actor, COMPANY, true)).status,
-        200,
-      );
-      assert.equal(
-        (await find('zorplatt', w.ana.actor, COMPANY, true)).status,
-        200,
-      );
+      assert.equal((await find('kestrel')).status, 200);
+      assert.equal((await find('zorplatt')).status, 200);
     });
     await t.test('another company: not found, in the same words', async () => {
       const here = await find('Harrowgate');
@@ -195,16 +187,14 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
       assert.match(plain(here.body), /Nothing found that you may open/u);
       assert.match(plain(never.body), /Nothing found that you may open/u);
       assert.equal(
-        (await find('Harrowgate', w.ana.actor, w.companyB)).rows.length,
-        1,
+        (await find('Harrowgate', w.ana.actor, w.companyB)).status,
+        303,
+        'there it opens',
       );
     });
     await t.test('a field that is kept from a role finds nothing', async () => {
       assert.deepEqual(
-        (await find('quillfeather')).rows.map(([name, , where]) => [
-          name,
-          where,
-        ]),
+        (await find('quillfeath')).rows.map(([name, , where]) => [name, where]),
         [['Kestrel kiln', 'Remark: Quillfeather']],
       );
       for (const typed of ['quillfeather', 'quilfeather', 'Quillfeather']) {
@@ -213,7 +203,7 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
         assert.deepEqual(rows, []);
         assert.doesNotMatch(plain(body).replaceAll(typed, ''), /quill/iu);
       }
-      const seen = await find('kestrel kiln', w.ben.actor);
+      const seen = await find('kestrel kil', w.ben.actor);
       assert.deepEqual(
         seen.rows.map(([name]) => name),
         ['Kestrel kiln'],
@@ -232,7 +222,7 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
         (await find('repaint', w.ben.actor)).rows.map(([name]) => name),
         ['Repaint the shed'],
       );
-      assert.equal((await find('repaint the shed')).rows.length, 1);
+      assert.equal((await find('repaint the she')).rows.length, 1);
     });
     await t.test(
       'a type a role may not open is said of no search',

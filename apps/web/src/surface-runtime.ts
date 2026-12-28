@@ -3214,12 +3214,10 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
         gateways.documentSends,
       );
-      // FIND-AND-NOTICE-1: typed on any page, the one record that is exactly
-      // this opens at once.
+      // FIND-AND-NOTICE-1: the one record that is exactly what was typed opens
+      // at once.
       const [only] =
-        url.searchParams.get('go') === '1' &&
-        data.status === 'READY' &&
-        data.result?.listCoverage?.sure
+        data.status === 'READY' && data.result?.listCoverage?.sure
           ? data.records
           : [];
       const source = sourceOfList(view, declaredList.list);
@@ -19914,8 +19912,7 @@ function shellDocument(
       <div class="workspace">
         <header class="topbar"${timeClock ? ' data-time-clock' : ''}>
           <strong class="topbar__context">${escapeHtml(worklistTitle ?? activeDestination ?? selected?.label ?? 'Workspace')}</strong>
-          ${renderShellSearch(view, surfaces, launcher, workspaceContext)}
-          ${renderShellCalls(view, surfaces, workspaceContext)}
+          ${renderShellSearch(view, surfaces, launcher, workspaceContext)}${renderShellCalls(view, surfaces, workspaceContext)}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
           ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}
@@ -20010,7 +20007,7 @@ function renderShellSearch(
   const page = answers ?? launcher;
   if (!scan || !page) return '';
   const href = new URL(
-    scopedSurfaceHref(view, page, workspaceContext, answers ? { go: '1' } : {}),
+    scopedSurfaceHref(view, page, workspaceContext, {}),
     'http://shell.local',
   );
   const hidden = [...href.searchParams.entries()]

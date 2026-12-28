@@ -15,7 +15,9 @@ import {
   entity,
   field,
   JOB,
+  hide,
   MACHINE,
+  PRICE,
   relation,
   roleReadsRelease,
   TECHNICIAN,
@@ -28,6 +30,7 @@ const LIST = `${NS}:surface.custom_notices_list`;
 const SCOPE = `${NS}:parameter.`;
 const READY = 'A job of yours is done. Have a look.';
 const LATE = 'This machine is past its check.';
+const LATE_HIDDEN = 'A costly machine of yours.';
 const DEAR = 'A dear job of yours.';
 const TODAY = { kind: 'today', schemaVersion: 'v6', of: 'day', add: 0 };
 const mine = (type: string, link: string) => ({
@@ -85,6 +88,21 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
       },
       tells: LATE,
     }),
+    view(MACHINE, 'Costly', {
+      filters: [mine(MACHINE, 'keeper')],
+      conditions: {
+        kind: 'required',
+        schemaVersion: 'v6',
+        operand: {
+          kind: 'field',
+          schemaVersion: 'v6',
+          fieldId: PRICE,
+          select: 'value',
+        },
+      },
+      tells: LATE_HIDDEN,
+    }),
+    hide(MACHINE, PRICE),
     view(JOB, 'Dear', {
       filters: [mine(JOB, 'technician')],
       conditions: {
@@ -278,6 +296,20 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
         assert.equal(await counted(ben), '1');
         await w.holdsOnly(w.ben, { key: TECHNICIAN, may: () => true });
         assert.equal(await counted(ben), '3');
+      },
+    );
+    await t.test(
+      'by a field that is hidden from a role: not told',
+      async () => {
+        await w.made(
+          MACHINE,
+          { name: 'Gold lathe', purchase_price: '9' },
+          { keeper: w.ben.worker },
+        );
+        const { rows, body } = await told(ben);
+        assert.ok(!rows.some(([, words]) => words === LATE_HIDDEN));
+        assert.doesNotMatch(body, new RegExp(LATE_HIDDEN, 'u'));
+        assert.match(body, /data-list-partly/u);
       },
     );
     await t.test('a slip also where a type has no search key', async () => {

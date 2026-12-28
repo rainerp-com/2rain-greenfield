@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "FIND-AND-NOTICE-1",
+  "entries": [
+    {
+      "name": "notice-tells-only-the-person",
+      "claim": "A notice is told to the person its link names and to nobody else who may read the record.",
+      "file": "packages/postgres-provider/src/notice-read.ts",
+      "original": "              viewerFilters: mine.map(({ field, value }) => ({\n                fieldId: field,\n                operand: value,\n              })),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/notice-to-a-person.test.ts"],
+        "namePattern": "^a person is told$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "told in the stage, counted on another page",
+          "expected": "and nobody else"
+        }
+      ]
+    },
+    {
+      "name": "slip-reads-only-readable-segments",
+      "claim": "A word typed with a slip is looked for only in the fields this person may read.",
+      "file": "packages/postgres-provider/src/search-key-predicate.ts",
+      "original": "AND ${inSegment(near.pattern)})`",
+      "replacement": "AND ${keyColumn} ~ ${parameter(near.pattern)}::text)`",
+      "test": {
+        "files": ["test/postgres/find-anything.test.ts"],
+        "namePattern": "^one search over everything$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/find-anything.test.ts",
+          "name": "a field that is kept from a role finds nothing",
+          "expected": "deep-equal"
+        }
+      ]
+    }
+  ]
+}
