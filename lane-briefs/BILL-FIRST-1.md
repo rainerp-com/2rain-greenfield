@@ -35,3 +35,8 @@ THE READ OF THE DESIGN: REVISE at 91ca5daa0 (28 December, 21:12Z). The full text
 - "The same paper twice" sees all papers of that company and type, also those the person may not read, and then says only "Another one is Booked already". If this needs a function of its own, it is a new one: name it, its narrowest reach (yes or no) and its right for the owner, and build it only after the yes.
 - After a void of the bill the ready-made sets let the paper leave Booked.
 Go on with part 1 (days back) and part 2 (the arrival alone, with sending back). Write the design again (at most 150 lines) with the list of every function you state again, one plain sentence each. Push "DESIGN READY AGAIN BILL-FIRST-1". The same reader reads only the difference. No code of 3a to 3c before that.
+
+THE SECOND READ OF THE DESIGN: ACCEPT at 40e96d095 (28 December). `git show origin/claude/review-BILL-FIRST-1-design-2`. No third read of the design. Two musts go into the design and the code, each with its test, and the read of the code asks for them:
+1. "The same paper" counts several stages (Booked, Bill void, By hand), and after a void the arrival that stands makes the next bill, so nothing comes into stock a second time (10 filters, never 20). A paper of 6,000.00 done by hand cannot be entered twice either.
+2. A held arrival is refused in a list where it is truly held: `stock_book_document_v7` (0301), not `stock_books_receive_whole` (0261).
+The smaller ones under "take along" as the review says. Part 1 is right as code. Build 2, 3a, 3b, 3c and 4 now. No yes of the owner is needed for what the design lists; anything beyond it is.
