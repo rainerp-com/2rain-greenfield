@@ -7,28 +7,33 @@
  */
 import assert from 'node:assert/strict';
 
+import type { Page } from '@playwright/test';
+
+import {
+  confirmCustomerAccess,
+  customerSigner,
+  launchCustomerBrowser,
+} from './customer-signer.js';
 import {
   clickFirstLocation,
   companyTask,
   STARTER_CHART,
   stockAccounting,
 } from './owner-clicks-journey.js';
-import {
-  approveOnDecisions,
-  openDecisionsFromCustomize,
-  waitUntilLive,
-} from './owner-clicks-designs.js';
-import { installStarterStep, STARTER_STEPS } from './owner-clicks-starter.js';
 import { dayOfCompany } from './one-day.js';
-import { DESK, ILSE, OMAR, PRIYA } from './forty-again-design.js';
+import { DESK, ILSE, OFFICE, OMAR } from './forty-again-design.js';
 import type { OwnerClicks } from './owner-clicks.js';
 import {
+  bookingClockBack,
   invitePerson,
   issue,
+  issueFrom,
   newParty,
+  ownList,
+  stockOf,
+  task,
   move,
   newItem,
-  trialBalance,
   type Shop,
 } from './three-in-one.js';
 
@@ -36,16 +41,31 @@ import {
 export const day = (n: number) => dayOfCompany(n - 4);
 
 /** The accounts that stand on the trial balance, debit less credit. */
-export async function balances(shop: Shop) {
-  const rows = await trialBalance(shop.o);
+export async function balances({ o }: Shop): Promise<Record<string, string>> {
+  await companyPage(o);
+  await o.open('Trial balance');
+  const [accounts, whole] = await o.tables();
+  assert.equal(accounts?.caption, 'Account balances');
+  // Before the first entry there is no account and no sum on it.
+  if (accounts.rows.length) assert.equal(whole?.rows[0]?.at(-1), 'Balanced');
   return Object.fromEntries(
-    rows
+    accounts.rows
       .map(
-        ([code, , debit, credit]) =>
+        ([, code, , , debit, credit]) =>
           [code!, (Number(debit) - Number(credit)).toFixed(2)] as const,
       )
       .filter(([, net]) => Number(net) !== 0),
   );
+}
+export const companyPage = async (o: OwnerClicks) => {
+  await o.sidebar('Companies');
+  await o.open('DEFAULT');
+};
+
+/** Pieces of an item and their worth, as the owner reads them. */
+export async function shelf({ o }: Shop, item: string) {
+  const { onHand, value } = await stockOf(o, item);
+  return `${String(onHand)} / ${String(value).replace(/^CAD /u, '')}`;
 }
 
 const account = (code: string, kind: string, name: string) => ({
@@ -169,19 +189,33 @@ export async function goodsAndAccounts(shop: Shop) {
 }
 
 /** 3. Four people with a role each, all signed in at once. */
-export async function fourSignIn(shop: Shop, company: string) {
+export type People = Record<'ilse' | 'theo' | 'omar' | 'priya', OwnerClicks> & {
+  /** Theo's own browser page: the customer's access is confirmed on it. */
+  readonly desk: Page;
+};
+export async function fourSignIn(shop: Shop, company: string): Promise<People> {
   const people: Record<string, OwnerClicks> = {};
+  let desk: Page | undefined;
   for (const [name, role, computer] of [
     ['Ilse Crane', ILSE.name, '127.0.0.3'],
     ['Theo Marsh', DESK.name, '127.0.0.4'],
     ['Omar Pike', OMAR.name, '127.0.0.5'],
-    ['Priya Holt', PRIYA.name, '127.0.0.6'],
+    ['Priya Holt', OFFICE.name, '127.0.0.6'],
   ] as const) {
-    const person = await invitePerson(shop, { name, role, computer, company });
+    const person = await invitePerson(shop, {
+      name,
+      role,
+      computer,
+      company,
+      onPage: (page) => {
+        if (role === DESK.name) desk = page;
+      },
+    });
     await person.home();
     people[name.split(' ')[0]!.toLowerCase()] = person;
   }
-  return people as Record<'ilse' | 'theo' | 'omar' | 'priya', OwnerClicks>;
+  assert.ok(desk);
+  return { ...people, desk } as People;
 }
 
 /** 4. Twelve rows: row 7 has no name, row 11 is the number of row 3. */
@@ -240,8 +274,9 @@ export async function customersFromAFile(shop: Shop, priya: OwnerClicks) {
   const listed = async () => {
     await o.sidebar('Customers and suppliers');
     const { rows } = await o.table();
-    return CUSTOMERS.filter((name) => name && rows.some((r) => r.includes(name)))
-      .length;
+    return CUSTOMERS.filter(
+      (name) => name && rows.some((r) => r.includes(name)),
+    ).length;
   };
   const books = await balances(shop);
   await bring();
@@ -343,10 +378,6 @@ const EQUIPMENT = {
   role: 'Fixed asset',
   account: '1500 Equipment (Fixed asset)',
 } as const;
-const companyPage = async (o: OwnerClicks) => {
-  await o.sidebar('Companies');
-  await o.open('DEFAULT');
-};
 /** 5. One bill with both loaders, paid on day 2, both in service from day 1. */
 export async function twoLoaders(shop: Shop) {
   const { o } = shop;
@@ -486,14 +517,281 @@ export async function rentAndInsurance(shop: Shop, priya: OwnerClicks) {
   assert.deepEqual(await balances(shop), PAID);
 }
 
-void [
-  assert,
-  approveOnDecisions,
-  openDecisionsFromCustomize,
-  waitUntilLive,
-  installStarterStep,
-  STARTER_STEPS,
-  move,
-  newItem,
-  stockAccounting,
-];
+/** 6. The two machines, and the prices everyone pays from day 1. */
+export async function machinesAndPrices(shop: Shop, hire: string) {
+  const { o } = shop;
+  await o.visit(hire);
+  await o.press('Show prices');
+  const publish = async (rule: string, shown: string) => {
+    await o.press(`Review ${rule} price`);
+    assert.deepEqual((await o.preview()).rows, [[rule, shown, day(1)]]);
+    await o.press('Confirm price');
+  };
+  for (const [unit, price] of [
+    ['per day', '120'],
+    ['per week', '480'],
+    ['per 4 weeks (28 days)', '1200'],
+  ] as const)
+    await o.fill(`Hire price ${unit} (CAD)`, price);
+  await o.fill('Hire price applies from', day(1));
+  await publish(
+    'Hire price',
+    'CAD 120.00 per day, CAD 480.00 per week, CAD 1200.00 per 4 weeks (28 days)',
+  );
+  await o.fill('Hire fee once, at the start (CAD)', '30');
+  await o.fill('Hire fee applies from', day(1));
+  await publish('Hire fee', 'CAD 30.00 once, at the start');
+}
+export async function twoMachines({ o }: Shop) {
+  for (const name of ['L-1', 'L-2']) {
+    await o.sidebar('Machines');
+    await o.press('New');
+    await o.fill('Name', name);
+    await o.press('Save');
+  }
+}
+
+/** A quote of the desk; its address. */
+export async function quote(
+  theo: OwnerClicks,
+  name: string,
+  customer: string,
+  [from, until]: readonly [string, string],
+  price: string,
+) {
+  await theo.sidebar('Hires');
+  await theo.press('New');
+  await theo.fill('Name', name);
+  await theo.fill('Currency', 'CAD');
+  await theo.fill('Customer', customer);
+  await theo.fill('Starts at', from);
+  await theo.fill('Ends at', until);
+  await theo.fill('Agreed price', price);
+  await theo.press('Save');
+  await theo.sidebar('Hires');
+  await theo.open(name);
+  return theo.address();
+}
+
+/** Theo asks, Nora says yes on her list of approvals, Theo presses again. */
+export async function approved(
+  { o }: Shop,
+  theo: OwnerClicks,
+  address: string,
+) {
+  await theo.visit(address);
+  await theo.press('Approve');
+  await theo.press('Ask for approval');
+  await o.home();
+  await o.account('Record approvals');
+  await o.fill('Reason', 'Price and days are fine');
+  await o.press('Approve');
+  assert.match(await o.text(), /Decision recorded\./u);
+  await theo.visit(address);
+  await move(theo, 'Approve');
+}
+
+/** The sign-in takes 30 requests in 15 minutes from one address, and four
+ * invitations use them up: the page says how long to wait. Those minutes pass
+ * on the test's clock. */
+export const aQuarterLater = ({ f }: Shop) =>
+  f.pool.query(
+    "UPDATE platform.staff_attempts SET window_start=window_start-interval '16 minutes'",
+  );
+
+/** The desk makes the contract and sends it; the customer reads and signs it
+ * on a screen of their own; the desk makes it a contract. */
+export async function contracted(
+  { f, o, page }: Shop,
+  { theo, desk }: People,
+  address: string,
+  who: string,
+) {
+  assert.ok(f.signing);
+  await theo.visit(address);
+  await theo.reveal('Files');
+  await theo.generate();
+  // TODAY MISSING: a customer who never signed here is let in by the owner; no
+  // box of a role gives that (ROLE-SEND-1, question 1).
+  await theo.reload();
+  assert.ok(!(await theo.offers('Enroll contact')));
+  await o.visit(address);
+  await o.press('Enroll contact');
+  const access = await confirmCustomerAccess(page, 'Attended enrollment link');
+  await o.home();
+  const browser = await launchCustomerBrowser(f.signing);
+  f.review!.onClose(() => browser.close(), 'the customer’s browser');
+  const customer = await customerSigner(browser, f.signing);
+  await customer.enroll(access.link);
+  await theo.visit(address);
+  await theo.press('Send for signature · Hire contract.pdf');
+  const invited = await confirmCustomerAccess(desk, 'Customer invitation');
+  await customer.open(invited.link, 'Send for signature');
+  await customer.read();
+  assert.match((await customer.sign(who)).signed, /^Signed v1 on /u);
+  await browser.close();
+  await theo.visit(address);
+  await move(theo, 'Contract');
+  assert.match(
+    await theo.text(),
+    new RegExp(`Customer access sign · .* To ${who} `, 'u'),
+  );
+}
+
+/** What day 2 presses on the hire: a booking begins no earlier than now. */
+const onDayTwo = <T>(shop: Shop, run: () => Promise<T>) =>
+  bookingClockBack(shop, 48, run);
+const hold = (theo: OwnerClicks, from: string, until: string) =>
+  task(theo, 'Hold Machines', {
+    Start: from,
+    End: until,
+    'Which Machines': 'L-1',
+  });
+/** 9, the end of it: L-1 is booked for the one, refused to the other. */
+export async function bookedOnce(
+  shop: Shop,
+  { theo }: People,
+  first: string,
+  other: string,
+) {
+  const before = await balances(shop);
+  await onDayTwo(shop, async () => {
+    const book = async () => {
+      await theo.visit(first);
+      await hold(theo, `${day(3)}T09:00`, `${day(5)}T09:00`);
+      await task(theo, 'Confirm Machines');
+    };
+    /** The other hire asks for L-1 on day 4; what its page says. */
+    const alsoAsked = async () => {
+      await theo.visit(other);
+      await theo.press('Hold Machines');
+      await theo.fill('Start', `${day(4)}T09:00`);
+      await theo.fill('End', `${day(5)}T09:00`);
+      await theo.fill('Which Machines', 'L-1');
+      await theo.press('Review Hold Machines');
+      const read = await theo.text();
+      if (TAKEN.test(read)) return read;
+      await theo.press('Confirm Hold Machines');
+      return theo.text();
+    };
+    await book();
+    assert.match(await alsoAsked(), TAKEN);
+    // Undo: the booking is cancelled, and L-1 is free: the other gets it.
+    await theo.visit(first);
+    await task(theo, 'Cancel Machines');
+    assert.match(await alsoAsked(), /Hold Machines: done/u);
+    await theo.visit(other);
+    await task(theo, 'Cancel Machines');
+    await book();
+    assert.match(await alsoAsked(), TAKEN);
+  });
+  assert.deepEqual(await balances(shop), before, 'a booking is in the books');
+}
+const TAKEN =
+  /L-1 is not available: booked \S+ 09:00 to \S+ 09:00 by Hires H-1\./u;
+
+/** 10. 400.00 of Aldo, held against the hire; then L-1 goes out at nine. */
+export async function deposit(
+  shop: Shop,
+  { theo, desk }: People,
+  hire: string,
+) {
+  const before = await balances(shop);
+  /** Money in or held, on its form, with day 3 on it. */
+  const paper = async (list: string, name: string, heldFor?: string) => {
+    await ownList(theo, list);
+    await theo.press('New');
+    await theo.fill('Customer', 'Aldo Reyes');
+    if (heldFor) await theo.fill('Held for', heldFor);
+    await theo.fill('Name', name);
+    await theo.fill('Currency', 'CAD');
+    await theo.fill('Document date', day(3));
+    await theo.fill('Amount', '400');
+    await theo.press('Save');
+    await theo.open(name);
+    return theo.address();
+  };
+  const taken = async () => {
+    const money = await paper('Customer payments', 'Deposit of Aldo');
+    const { number } = await issue(theo);
+    const held = await paper('Deposits held', 'Deposit for H-1', 'H-1');
+    await issueFrom(theo, desk, `Deposit of Aldo · ${number}`);
+    return { money, held };
+  };
+  // Held money stands on 2500 (owner's ruling), the text says 2300.
+  const HELD = { ...before, '1050': '400.00', '2500': '-400.00' };
+  const first = await taken();
+  assert.deepEqual(await balances(shop), HELD);
+  // Undo: the hold released and voided, then the receipt.
+  await theo.visit(first.money);
+  await theo.press('Show held amounts');
+  await theo.press('Release');
+  await theo.press('Confirm release of an applied amount');
+  for (const paperOf of [first.held, first.money]) {
+    await theo.visit(paperOf);
+    await move(theo, 'Void');
+  }
+  assert.deepEqual(await balances(shop), before);
+  await taken();
+  assert.deepEqual(await balances(shop), HELD);
+
+  await bookingClockBack(shop, 0, async () => {
+    await theo.visit(hire);
+    await task(theo, 'Hand over Machines', {
+      'When it was handed over': `${day(3)}T09:00`,
+      Note: 'Handed over at nine',
+    });
+  });
+  await theo.visit(hire);
+  assert.match(await theo.text(), /400\.00/u);
+}
+
+/** 7. A job is Draft, then Open, then Closed. */
+export async function trialJob(shop: Shop) {
+  const { o } = shop;
+  const before = await balances(shop);
+  await o.sidebar('Jobs');
+  await o.press('New');
+  await o.fill('Name', 'Trial');
+  await o.fill('Currency', 'CAD');
+  await o.choose('Location', 'Main', 'Main store');
+  await o.choose('Customer', 'Casey', 'Casey Lund');
+  await o.fill('Line 1 description', 'New fuel pump');
+  await o.fill('Line 1 quantity', '1');
+  await o.fill('Line 1 charge', '88');
+  await o.choose('Line 1 product', 'Fuel', 'Fuel pump');
+  await o.press('Save draft');
+  const stands = async (stage: string) =>
+    assert.match(await o.text(), new RegExp(`Current ${stage}\\b`, 'u'));
+  await stands('Draft');
+  await move(o, 'Open');
+  await stands('Open');
+  await move(o, 'Close');
+  await stands('Closed');
+  assert.deepEqual(await balances(shop), before);
+}
+
+/** 8, its end: the month's 120.00 of the insurance, by the office. */
+export async function monthOfInsurance(shop: Shop, priya: OwnerClicks) {
+  const { o } = shop;
+  const before = await balances(shop);
+  await priya.home();
+  const BOOK = 'Book the months that are due';
+  const booked = async () => {
+    await companyPage(priya);
+    await priya.press('Review ' + BOOK);
+    assert.match((await priya.preview()).summary, /\(1 of 12\): 120\.00\./u);
+    await priya.press('Confirm ' + BOOK);
+    assert.deepEqual(await balances(shop), {
+      ...before,
+      '1400': '1320.00',
+      '6000': '120.00',
+    });
+  };
+  await booked();
+  await companyPage(o);
+  await o.press('Review Reverse last recognition');
+  await o.press('Confirm Reverse last recognition');
+  assert.deepEqual(await balances(shop), before);
+  await booked();
+}
