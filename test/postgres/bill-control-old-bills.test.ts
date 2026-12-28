@@ -86,6 +86,10 @@ test(
               ['Supplier A', 'OLD-2', old, '', '2000.00'],
             );
             assert.match(read.html, /confirmToken/u, read.text);
+            assert.match(
+              read.text,
+              /without the approval that Issue asks for, as long as \S+ is open/u,
+            );
             const done = await w.visit(file, formOf(read.html));
             assert.match(done.text, /Added 2 records/u, done.text);
             assert.deepEqual(
@@ -115,6 +119,7 @@ test(
               assert.match(
                 (await bring(['Supplier A', 'NEW-1', day, '', '2000.00'])).text,
                 /on or after the day the books start/u,
+                'BILL-CONTROL-1 old: a bill of today came in without a yes',
               );
             // Nor where the page is passed by and the act itself is asked.
             const draft = await w.draft({ name: 'Today', supplier, lines: [] });
@@ -169,7 +174,7 @@ test(
             assert.match(press.text, NEEDS);
             assert.match(
               press.text,
-              /CAD 1\.50 for each each .*Different units, so they are not compared\. CAD 12\.00 for each box/u,
+              /CAD 1\.50 each .*Different units, so they are not compared\. CAD 12\.00 box/u,
               'BILL-CONTROL-1 unit: another unit was compared or not told',
             );
             assert.match(
@@ -182,7 +187,7 @@ test(
               /A unit is missing on one side/u,
             );
             const same = await bill('Boxes', {
-              unit: ' box ',
+              unit: ' Box ',
               price: '12',
               quantity: '10',
               amount: '120',

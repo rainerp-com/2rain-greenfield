@@ -2367,7 +2367,7 @@ const overFigure = (
 ) =>
   value === null
     ? none
-    : `${currency ? `${currency} ` : ''}${overGrouped(value, currency !== null)}${unit ? `${currency ? ' for each' : ''} ${unit.replace(/^.*[.:](?=[a-z])/u, '')}` : ''}`;
+    : `${currency ? `${currency} ` : ''}${overGrouped(value, currency !== null)}${unit ? ` ${unit.replace(/^.*[.:](?=[a-z])/u, '')}` : ''}`;
 
 /** Exact, with thousands; an amount has its cents. */
 function overGrouped(value: string, money: boolean): string {
@@ -2388,7 +2388,7 @@ function overBecause(one: LineOver): string {
   if (one.unit === undefined) return '';
   if (one.unit === null || one.theirUnit === null)
     return 'A unit is missing on one side, so they are not compared.';
-  return one.unit !== one.theirUnit
+  return one.unit.toLowerCase() !== one.theirUnit.toLowerCase()
     ? 'Different units, so they are not compared.'
     : '';
 }

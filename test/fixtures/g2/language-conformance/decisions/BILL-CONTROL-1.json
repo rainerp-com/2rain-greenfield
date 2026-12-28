@@ -6,10 +6,12 @@
   "obligationKinds": [
     "authoredLanguage:$.stateMachines[].transitions[].approval.lines.$presence",
     "authoredLanguage:$.stateMachines[].transitions[].approval.lines.approver.kind",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].againstUnitFieldId.$presence",
     "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].amount.$presence",
     "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].percent.$presence",
     "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].together",
     "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].together.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].unitFieldId.$presence",
     "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].whenNone",
     "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].whenNone.$presence",
     "authoredLanguage:$.surfaces[].list.views[].file.$presence",

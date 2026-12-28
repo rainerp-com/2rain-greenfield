@@ -22,7 +22,7 @@ All four points are built and clicked. The code review of 28 December (REVISE at
 - Who asked does not decide, except a sole owner while nobody else can. Another company counts by itself.
 - Who may not read the figure is told that a line waits, not the figure. Who may not read an account number finds it on no page and in no file; it is written to no log.
 - A bill issued before the rule stays payable; the review of the rule says how many there are. An open bill brought in at the start day needs no yes, whatever its amount: its own date lies before that day, which the books check in the same transaction. One dated on or after it is refused.
-- A figure in another unit, or without one, is not compared and asks, with both units in the line. The unit is the one the design pairs with the figure, else a text the author names on each side; where there is none the form and the review say that units are not compared.
+- A figure in another unit, or without one, is not compared and asks, with both units in the line; capitals make no other unit. The unit is the one the design pairs with the figure, else a text the author names on each side; where there is none the form and the review say that units are not compared.
 - No account is chosen silently: the form asks and says that which is right is the accountant's. Nothing of what the books post for a bill changed.
 - A company that chose nothing keeps every figure, page and refusal.
 

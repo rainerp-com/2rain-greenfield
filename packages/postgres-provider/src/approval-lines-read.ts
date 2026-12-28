@@ -197,7 +197,7 @@ export async function readLinesOver(
     const value = added(`sum(o.${figure})`, `l.${figure}`);
     const every = inUnit(check.units?.own, 'o', lines);
     const units = added(
-      `CASE WHEN count(*) = count(${every}) THEN string_agg(DISTINCT ${every}, ' + ') END`,
+      `CASE WHEN count(*) = count(${every}) THEN CASE WHEN count(DISTINCT lower(${every})) = 1 THEN min(${every}) ELSE string_agg(DISTINCT ${every}, ' + ') END END`,
       unit,
     );
     const { rows } = await client.query<Found>(
@@ -221,7 +221,9 @@ export async function readLinesOver(
       if (row.named === null && check.whenNone !== 'ask') continue;
       const comparable =
         (!check.currency || (row.own !== null && row.own === row.theirs)) &&
-        (!check.units || (row.unit !== null && row.unit === row.their_unit));
+        (!check.units ||
+          (row.unit !== null &&
+            row.unit.toLowerCase() === row.their_unit?.toLowerCase()));
       // What cannot be compared is not let through in silence.
       if (
         row.value !== null &&

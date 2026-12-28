@@ -249,7 +249,7 @@ export function oldBillsNotAsked(
       (move) => move.transitionId === issue && move.approval !== undefined,
     ),
   )
-    ? `A “${labelOf(from, String(item.entityId))}” that was open when the books start is brought in without this approval: its date lies before the start day, so it was issued before.`
+    ? `A “${labelOf(from, String(item.entityId))}” that was open when the books start is brought in without this approval, going by its own date, which lies before the start day.`
     : null;
 }
 
