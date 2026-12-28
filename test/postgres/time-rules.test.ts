@@ -254,6 +254,14 @@ test('a break is started and ended, or taken off by the rule, over midnight too;
     [ruled.seconds, ruled.breakSeconds],
     [5.5 * HOUR, 0.5 * HOUR],
   );
+  // Billed and issued, nothing of it is still due: a merge asks this.
+  const issued = (await s.press(VISIT, other)).documentId!;
+  assert.equal((await s.issue(issued, '352')).outcome, 'succeeded');
+  assert.equal(
+    await s.stillDue(VISIT, other, issued),
+    false,
+    'the break was asked for as time that is still to bill',
+  );
   const denied = await s.button(
     w.ben,
     'putBreakBack',

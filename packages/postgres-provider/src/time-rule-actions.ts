@@ -413,6 +413,8 @@ interface Period {
     readonly reason?: string;
   }[];
 }
+/** The answer that names nobody by name. */
+const EVERYBODY = 'everybody';
 /** As many periods back as a person chooses from. */
 const PERIODS = 13;
 const periodWords = (from: string, to: string) => `${from} to ${to}`;
@@ -514,21 +516,28 @@ function approveHours(options: Options): StepEngine {
           .map((one) => one.principalId),
       );
       const open = told.people.filter(
-        (one) => !standing.has(one.principalId) && one.entries > 0,
+        (one) =>
+          !standing.has(one.principalId) &&
+          (one.entries > 0 || one.running > 0),
       );
       const picked = Object.entries(values).flatMap(([key, value]) =>
         /^people\.\d+\.person$/u.test(key) && value ? [value] : [],
       );
-      const asked = picked.length
+      const everybody = picked.includes(EVERYBODY);
+      const asked = !everybody
         ? open.filter((one) => picked.includes(one.principalId))
         : open;
       const running = asked.filter((one) => one.running > 0);
       const approving = asked.filter((one) => one.running === 0);
-      const unknown = picked.some(
-        (id) => !told.people.some((one) => one.principalId === id),
-      );
+      const unknown =
+        !picked.length ||
+        picked.some(
+          (id) =>
+            id !== EVERYBODY &&
+            !told.people.some((one) => one.principalId === id),
+        );
       const problem = unknown
-        ? 'Choose the people from the list of this period.'
+        ? 'Choose whose hours, from the list of this period.'
         : new Set(picked).size !== picked.length
           ? 'Choose each person once.'
           : !approving.length
@@ -568,10 +577,13 @@ function approveHours(options: Options): StepEngine {
               id: from,
               label: periodWords(from, to),
             })),
-            'people.person': open.map((one) => ({
-              id: one.principalId,
-              label: `${one.name}, ${hours(one.seconds)}`,
-            })),
+            'people.person': [
+              { id: EVERYBODY, label: 'Everybody who has hours then' },
+              ...open.map((one) => ({
+                id: one.principalId,
+                label: `${one.name}, ${hours(one.seconds)}`,
+              })),
+            ],
           },
           problem: filled ? problem : null,
         };

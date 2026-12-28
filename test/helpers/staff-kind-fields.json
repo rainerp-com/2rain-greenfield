@@ -43,6 +43,7 @@
   "declareFileImport": "across buttonText column columns entity ifSame ifSame=refuse ifSame=replace label labels months mustTotal mustTotal=yes page same take title totals",
   "declareMonthlyBooks": "entity part part=cashFlow part=paymentRun part=repeatingJournal show",
   "declareClockStages": "entity of states",
+  "declareClockAsks": "action actionId approveEvery approveEvery=month approveEvery=twoWeeks approveEvery=week approveFrom atEnd binding breakAfter breakName breakOff breakPressed breakPressed=yes buttons contractVersion entity inputs kind=engineAction kind=userEntry label lateAfter lateWords operationIds overField overWords part place place=line place=list place=part place=record place=row place=tickedRows predecessor revisionId slot source status status=active surface target text",
   "declareClockStart": "entity wordsField jobAtEnd jobAtEnd=asks jobAtEnd=ends",
   "declareDayClock": "entity",
   "declareDocumentEmail": "address customer entity finalAction remindDays remindSubject remindWords remove remove=yes stages subject template words",

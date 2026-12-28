@@ -497,7 +497,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM platform.time_approvals o
       JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id,a.principal_id)=(o.tenant_id,o.environment_id,o.principal_id)
       JOIN platform.staff_accounts w ON (w.tenant_id,w.environment_id,w.principal_id)=(o.tenant_id,o.environment_id,o.approved_by)
-      LEFT JOIN platform.time_approvals_back b USING (tenant_id,environment_id,approval_id)
+      LEFT JOIN platform.time_approvals_back b ON (b.tenant_id,b.environment_id,b.approval_id)=(o.tenant_id,o.environment_id,o.approval_id)
       LEFT JOIN platform.staff_accounts y ON (y.tenant_id,y.environment_id,y.principal_id)=(b.tenant_id,b.environment_id,b.taken_by)
       WHERE (o.tenant_id,o.environment_id,o.block_id,o.company_id)=(t,e,block,company)
         AND (begins IS NULL OR (o.from_day<=ends AND o.to_day>=begins)) ORDER BY o.approved_at DESC,o.approval_id LIMIT 200) z),'[]')); END $$;

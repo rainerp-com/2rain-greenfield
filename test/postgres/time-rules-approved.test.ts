@@ -21,7 +21,7 @@ import {
   RESULT_OF,
 } from '../helpers/time-rules-fixture.js';
 import { rulesWorld, type RulesWorld } from '../helpers/time-rules-world.js';
-import { memberships, outcome } from '../helpers/time-clock-world.js';
+import { outcome } from '../helpers/time-clock-world.js';
 
 let shared: Promise<RulesWorld> | undefined;
 const shop = () => (shared ??= rulesWorld('time-rules-approved'));
@@ -104,7 +104,7 @@ test('a week is approved: nothing of it is added, changed or taken off, the refu
   // Without the right there is no such button, whatever is sent.
   assert.equal(
     (await s.button(w.ana, 'approveHours', VISIT, 'list', typed)).asked.status,
-    404,
+    403,
   );
   const drop = await named(w, w.ana, [right(VISIT)]);
   // The week is not over on its Sunday.
@@ -223,7 +223,10 @@ test('a week is approved: nothing of it is added, changed or taken off, the refu
   });
   assert.equal((await back.yes()).status, 200);
   assert.equal(await writes({ act: 'breakBack', ...entry }), 'succeeded');
-  const again = await s.button(w.ana, 'approveHours', VISIT, 'list', typed);
+  const again = await s.button(w.ana, 'approveHours', VISIT, 'list', {
+    ...typed,
+    'people.0.person': 'everybody',
+  });
   assert.match(again.review.text, /Ben Okafor 2 8\.00 h/u);
   assert.match(
     again.review.text,
@@ -242,7 +245,7 @@ test('a clock that runs since that week is left out and named; hours that change
   await w.clock('2025-06-08T15:00:00Z'); // Sunday
   await w.clockIn(w.ben, VISIT, visit);
   await w.clock('2025-06-09T15:00:00Z');
-  const typed = { period: '2025-06-02' };
+  const typed = { period: '2025-06-02', 'people.0.person': 'everybody' };
   const seen = await s.button(w.ana, 'approveHours', VISIT, 'list', typed);
   assert.match(seen.review.text, /still running: Ben Okafor/u);
   // By hand, past the page: the writer looks at the clocks itself.
@@ -384,7 +387,7 @@ test('two companies: hours are approved in one and stay open in the other, and n
     assert.equal(ended.outcome, 'succeeded');
   }
   await w.clock('2025-07-08T15:00:00Z');
-  const typed = { period: '2025-06-30' };
+  const typed = { period: '2025-06-30', 'people.0.person': 'everybody' };
   const seen = await s.button(w.ana, 'approveHours', FIRING, 'list', typed);
   assert.match(seen.review.text, /Ben Okafor 1 2\.00 h/u);
   assert.equal((await seen.yes()).status, 200);
@@ -405,7 +408,7 @@ test('two companies: hours are approved in one and stay open in the other, and n
     typed,
     w.companyB,
   );
-  assert.equal(denied.asked.status, 404);
+  assert.equal(denied.asked.status, 403);
   assert.equal(
     (await outcome(
       w.invoke(w.ana.actor, CORRECT(FIRING), {
@@ -424,5 +427,4 @@ test('two companies: hours are approved in one and stay open in the other, and n
     'hours were approved in a company without the right to correct there',
   );
   await drop();
-  void memberships;
 });

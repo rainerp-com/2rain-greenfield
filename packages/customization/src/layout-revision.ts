@@ -846,9 +846,24 @@ export function shownPage(target: LayoutTarget): ShownPage {
   const { body, known, composed = false, predecessor } = target;
   if (body.mode !== 'detail' || !known || body.parts)
     return { order: body.order, defaults: new Map() };
-  const defaults = defaultPartsFor(
-    { composed },
-    new Set(known.sources.map(({ sourceId }) => sourceId)),
+  const declared = new Map(
+    known.sources.map(({ sourceId, columns }) => [
+      sourceId,
+      new Set(columns.map(({ columnId }) => columnId)),
+    ]),
+  );
+  // A default names a column that only some record types have (TIME-RULES-1):
+  // a page is written with the ones its own type has.
+  const defaults = defaultPartsFor({ composed }, new Set(declared.keys())).map(
+    (one) => ({
+      ...one,
+      entries: one.entries.map((entry) => ({
+        ...entry,
+        columns: entry.columns.filter(({ columnId }) =>
+          declared.get(entry.source)!.has(columnId),
+        ),
+      })),
+    }),
   );
   const tables = body.blocks.find(({ kind }) => kind === 'children')?.id;
   // Before its first layout the tables of a page stand below all the rest.

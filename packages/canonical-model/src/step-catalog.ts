@@ -994,7 +994,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'people',
-          label: 'Only of these people (none chosen: of everybody)',
+          label: 'Whose hours: everybody’s, or of these people',
           type: 'lines',
           most: 50,
           asks: [

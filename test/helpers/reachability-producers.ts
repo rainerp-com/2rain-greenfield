@@ -659,6 +659,7 @@ export const reachabilityProducers = [
     'test/unit/part-for-record.test.ts',
     'test/unit/starting-values.test.ts',
     'test/unit/line-fill-member.test.ts',
+    'test/unit/clock-asks.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

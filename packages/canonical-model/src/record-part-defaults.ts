@@ -289,7 +289,21 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     [
       'time/entries',
       'table',
-      ['who', 'day', 'from', 'to', 'hours', 'status', 'marks', 'note'],
+      [
+        'who',
+        'day',
+        'from',
+        'to',
+        'hours',
+        'status',
+        'marks',
+        'note',
+        // TIME-RULES-1: declared only where the clock of the type asks.
+        'break',
+        'answers',
+        'owed',
+        'approved',
+      ],
     ],
     [
       'time/corrected',

@@ -16,7 +16,7 @@ import { headers, SCOPE, type Person } from './time-clock-world.js';
 import { FIRING, PHOTO, rulesRelease } from './time-rules-fixture.js';
 
 export const plain = (html: string) =>
-  html
+  (/<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html)
     .replace(/<(script|style)[\s\S]*?<\/\1>/gu, ' ')
     .replace(/<[^>]+>/gu, ' ')
     .replaceAll('&quot;', '"')
@@ -240,6 +240,32 @@ export async function rulesWorld(name: string) {
           [`${NS}:entity.${type}`, recordId, COMPANY, w.tenant],
         );
         return rows[0]!.cost;
+      } finally {
+        await reader.query('ROLLBACK');
+        reader.release();
+      }
+    },
+    /** Whether a merge finds time of the record that is still to bill. */
+    async stillDue(type: string, recordId: string, invoice: string) {
+      const reader = await w.admin.connect();
+      try {
+        await reader.query('BEGIN');
+        for (const [key, value] of [
+          ['tenant_id', w.tenant],
+          ['environment_id', w.environment],
+        ])
+          await reader.query('SELECT set_config($1,$2,true)', [
+            `north_star.${key!}`,
+            value,
+          ]);
+        const { rows } = await reader.query<{ due: boolean }>(
+          `SELECT north_star_internal.time_still_due($1,$2,s.counterparty_id,s.currency,NULL) AS due
+             FROM platform.open_item_supplied_lines s
+            WHERE s.issued_at IS NOT NULL AND s.sources @> jsonb_build_array(jsonb_build_object('recordId',$2::text)) LIMIT 1`,
+          [`${NS}:entity.${type}`, recordId],
+        );
+        assert.equal(rows.length, 1, `no issued line of ${invoice}`);
+        return rows[0]!.due;
       } finally {
         await reader.query('ROLLBACK');
         reader.release();
