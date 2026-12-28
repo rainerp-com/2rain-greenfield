@@ -56,7 +56,7 @@
     {
       "name": "finish-share",
       "claim": "Two of five take two fifths of the cost, not all of it.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0402_tax_in_cost.sql",
       "original": "round(h.net*quantity/divisor) AS share",
       "replacement": "round(h.net) AS share",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "finish-used-for",
       "claim": "The person's own count of how many the cost was for is what divides it.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0402_tax_in_cost.sql",
       "original": "divisor:=coalesce(used,remaining);",
       "replacement": "divisor:=remaining;",
       "test": {
@@ -137,7 +137,7 @@
     {
       "name": "finish-parts-wait",
       "claim": "Parts whose cost is not in the journal yet are not left out in silence.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0402_tax_in_cost.sql",
       "original": "m.transaction_id))))) THEN RAISE EXCEPTION 'stockFinish.partsWait'; END IF;",
       "replacement": "m.transaction_id))))) THEN NULL; END IF;",
       "test": {
@@ -346,7 +346,7 @@
     {
       "name": "finish-day-before-cost",
       "claim": "A finish is not dated before a cost it takes.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0402_tax_in_cost.sql",
       "original": "IF day<latest THEN RAISE EXCEPTION 'stockFinish.beforeCost: %',latest; END IF;",
       "replacement": "",
       "test": {
@@ -430,23 +430,6 @@
           "file": "test/postgres/stock-finish-people.test.ts",
           "name": "both rights are asked, in this company",
           "expected": "Not counted: CAD 60"
-        }
-      ]
-    },
-    {
-      "name": "finish-taxed",
-      "claim": "A taxed bill does not enter the value of stock.",
-      "file": "db/migrations/0348_bill_price.sql",
-      "original": "THEN RAISE EXCEPTION 'stockFinish.taxed'; END IF;",
-      "replacement": "THEN NULL; END IF;",
-      "test": {
-        "files": ["test/postgres/stock-finish-again.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/stock-finish-again.test.ts",
-          "name": "a taxed bill is refused in words",
-          "expected": "Missing expected rejection"
         }
       ]
     }

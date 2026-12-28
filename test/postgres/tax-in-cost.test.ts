@@ -1,4 +1,4 @@
-// postgres-suite: postgres-680 (estimate 200 s)
+// postgres-suite: postgres-848 (estimate 240 s)
 /**
  * TAX-IN-COST-1: tax a company does not claim back is part of what the goods
  * cost. 10 parts came in at 12.00; the bill has tax A of 5 %, claimed back, and
@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { T } from '../helpers/supplier-credit-world.js';
 import { withTaxInCost } from '../helpers/tax-in-cost-world.js';
 
@@ -298,6 +299,48 @@ test('TAX-IN-COST-1: tax not claimed back follows the goods', async (t) => {
       assert.equal(await w.agree('all of it'), '0');
       assert.equal((await w.balances()).purchase_price_variance, undefined);
     });
+
+    await t.test(
+      'the goods are locked for tax alone, at Issue and at the void',
+      async () => {
+        const item = await w.item('LOCKED');
+        const lot = await w.lot(item, '10', '12');
+        const bill = await taxed(lot, '10', '12', '120', 'A-AND-B');
+        const seen = await w.review(bill, op.issueBill);
+        /** `act` runs while somebody holds the item, as every take does. */
+        const behind = async (what: string, act: () => Promise<unknown>) => {
+          const db = await w.pool.connect();
+          let done: Promise<unknown>;
+          try {
+            await db.query('BEGIN');
+            await db.query(
+              `SELECT FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.item')} WHERE record_id=$1 FOR UPDATE`,
+              [item],
+            );
+            let over = false;
+            done = act().finally(() => (over = true));
+            done.catch(() => undefined);
+            for (;;) {
+              assert.ok(!over, `the ${what} did not wait`);
+              const { rows } = await w.pool.query<{ n: number }>(
+                'SELECT count(*)::int AS n FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid))>0',
+              );
+              if (rows[0]!.n > 0) break;
+              await new Promise((next) => setTimeout(next, 25));
+            }
+          } finally {
+            await db.query('ROLLBACK');
+            db.release();
+          }
+          await done;
+        };
+        await behind('Issue', () => w.post(seen, op.issueBill));
+        assert.deepEqual(await told(item), ['10', 'CAD 128.40', 'CAD 12.84']);
+        await behind('void', () => w.voidIt(T.bill, bill));
+        assert.deepEqual(await told(item), ['10', 'CAD 120.00', 'CAD 12']);
+        assert.equal(await w.agree('locked'), '0');
+      },
+    );
 
     await t.test('G. the void is the exact mirror, once', async () => {
       const item = await w.item('TAXVOID');

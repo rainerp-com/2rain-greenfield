@@ -551,6 +551,7 @@ export const reachabilityProducers = [
     'test/unit/stock-tracking-screen.test.ts',
     'test/unit/tax-proofs.test.ts',
     'test/unit/visible-text.test.ts',
+    'test/unit/tax-in-cost.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
