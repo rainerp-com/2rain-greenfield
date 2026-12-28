@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { resolveTypedEntry } from './date-time-field.js';
 import { active, rows } from './record-fact.js';
 
 /**
@@ -63,13 +64,30 @@ export function farDatesProblem(
 }
 
 const DAY = 86_400_000;
+/** An hour that its zone does not have, or has twice, is no date yet: the save
+ * refuses it in its own words, so it is not asked about first (BATCH-285). */
+function noHour(value: object): boolean {
+  const { civil, zone, offsetSeconds } = value as Record<string, unknown>;
+  return (
+    typeof civil === 'string' &&
+    typeof zone === 'string' &&
+    resolveTypedEntry(
+      civil,
+      zone,
+      typeof offsetSeconds === 'number' ? offsetSeconds : undefined,
+    ).status === 'refused'
+  );
+}
 /** The day a typed or stored date names: `2026-05-01`, `2026-05-01T09:00`, or
  * the value of a date with a time, by its own civil time. */
 function dayOf(value: unknown): string | null {
   const text =
     typeof value === 'string'
       ? value
-      : typeof value === 'object' && value !== null && 'civil' in value
+      : typeof value === 'object' &&
+          value !== null &&
+          'civil' in value &&
+          !noHour(value)
         ? value.civil
         : null;
   const day =

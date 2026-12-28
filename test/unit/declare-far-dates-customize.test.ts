@@ -89,6 +89,10 @@ test('a date says how far away it is, and a near one nothing', () => {
   assert.match(said({ civil: '2207-01-04T09:00' })!, /2207-01-04, 65750 days/u);
   assert.equal(said('2016-01-04'), null, 'what is over is not far ahead');
   assert.equal(said('soon'), null);
+  // An hour the clocks skip is refused by the save, not asked about first.
+  const zone = 'America/New_York';
+  assert.equal(said({ civil: '2031-03-09T02:30', zone }), null);
+  assert.match(said({ civil: '2031-03-09T03:30', zone })!, /is 2031-03-09/u);
   assert.equal(said(null), null);
   const named = { farDates: [{ entityId: EXAMPLE, days: 90 }] };
   assert.equal(said('2027-03-28T09:00', named), null);
