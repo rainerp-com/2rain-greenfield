@@ -271,6 +271,13 @@ test(
     const { o, page, close } = await clicksOn(app.baseUrl);
     try {
       page.setDefaultTimeout(180_000);
+      // The yard has two companies; a person first opens one of them.
+      await page.goto(
+        `${app.baseUrl}/?${new URLSearchParams({
+          surface: `${NS}:surface.${WHERRY}_list`,
+          [`${NS}:parameter.${WHERRY}_list_legal_entity_scope`]: COMPANY,
+        }).toString()}`,
+      );
       const said = async () =>
         (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
       const customize = async () => {
@@ -334,13 +341,6 @@ test(
           .first()
           .click();
         await page.waitForLoadState('load');
-        // The yard has two companies: the page is opened in the first one.
-        const url = new URL(page.url());
-        url.searchParams.set(
-          `${NS}:parameter.${WHERRY}_list_legal_entity_scope`,
-          COMPANY,
-        );
-        await page.goto(url.toString());
       };
       let limited = () => w.roleKey(w.ben, TECHNICIAN) as Promise<unknown>;
       /** A sentence to the assistant, read and made live like any change. */
