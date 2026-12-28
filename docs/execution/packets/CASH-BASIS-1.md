@@ -1,6 +1,6 @@
 # CASH-BASIS-1 — Income and costs when paid, as a source of the report block
 
-Status: CODE FINAL
+Status: CODE FINAL AGAIN
 CI tier: pull request
 Branch `packet/CASH-BASIS-1` from `packet/BATCH-286` 83bd083259. Critical: money is read. Nothing posts and nothing is written.
 **RULE ZERO, the test.** Which blocks make this? The report block (`addReportRevision`) over two more entries of `engine-sources.ts`. Can a company build the same without us? Yes: both ready reports are data that fill in its form; `when-paid-real.test.ts` builds a third on types a test made, with its own lines.
@@ -69,13 +69,16 @@ Filed by it: settlements read the change documents of every company of the tenan
 2. For the owner: money entered and matched on one day but dated in a month that was closed between those two presses counts in that month. Rare; is that right?
 
 ## Gates so far, in this sandbox (4 cores, no real docker)
-- Own PostgreSQL files: when-paid-cases 22, -real 9, -ahead 2, -ways 1; source-rights-everywhere 2 (both sources, every column, every right to a list). Unit: source-report-choice 4, -form 7.
-- The three hundred drawn cases, ten periods each (five, for both answers about goods): same rows as a plain model, money rows = movement of the money accounts also by `ledger_source_balances`, nothing left over.
-- **The proof over books other tests left** (scratch copy, not committed): after eleven older tests of bills, bill prices, finished goods, returns, prepaid costs and their credits, carried papers, assets and companies, both functions were read for the whole time and each month. Nine tests left 29 sets of books: all closed at 0.00. One names a kind of bill its design does not know: nothing is told. The one of the bank was not read (its database is another one).
-- Older PostgreSQL files green: source-report-books, -sql, cash-flow, application-grants, engine-grants-explicit. `migrations`: 3 red here and the same 3 on the base (this sandbox sorts one pair of functions the other way).
-- Controls red and restored: the five of `CASH-BASIS-1.expected-red.json`, and `br1-paper-type-as-zero` of BOOKS-REPORT-1, whose line moved.
-- Types, eslint, prettier, `regen-shared --check`, boundaries, application release, language coverage, all manifests: clean. `company-rule-pins.json`: four digests moved; compared piece by piece with the base: additions only.
-- Red without this lane too: `ai-builder-parity`, `bill-rules-draft`, `combined-business-compose`, `learn-tour`; `test-lock-observability` needs docker.
+After C1 to C4:
+- Own PostgreSQL files: when-paid-cases 27, -real 9, -ahead 2, -ways 1. Unit: source-report-choice 4, -form 7, company-rule 18 (one digest moved: the line "Costs moved into stock" went up into the profit and out of the proof, nothing else).
+- The seven controls of `CASH-BASIS-1.expected-red.json` red and restored; new: `cb1-other-debt-never`, `cb1-finished-goods-twice`.
+- Older PostgreSQL files green: source-report-books, source-report-clicks, role-choices-source-report, company-moves, ledger-intercompany, stock-finish, stock-finish-share, prepaid-costs. `migrations`: 3 red here and the same 3 on the base.
+- **The proof over books other tests left**, again with the new rule (scratch copy): own companies, finished goods, posting rules, prepaid costs. Every set of books that was read closed at 0.00. `posting-rule-step` itself was cut off by my time limit after three of them.
+- Architecture files: `refusal-words` was red by this lane (two refusals had no sentence in the general list); cured. Red on the base too: `write-fence-placement`, and tests that need docker in `dependency-boundaries` and `repository-hygiene`.
+- Unit files: the first 336 of 614 before these cures, but for groups my time limit cut off; of the rest, the 109 that touch sources, reports, the assistant or a cut-off group. Every red one compared is red on the base too. The others were not run here; CI runs them.
+- Types (both projects), eslint, prettier, `regen-shared --check`, all manifests, declarations, reachability, records, language coverage, application release: clean. Preflight as a whole: `changed-contracts` (`learn-tour`, red on the base) and `lock-observability` (docker) stay red here; its type check was stopped for memory and passes by itself.
+
+Before, at 4353b7c76, and not run again: `source-rights-everywhere` 2, source-report-sql, cash-flow, application-grants, engine-grants-explicit; the books of eleven older tests (29 sets closed at 0.00; one names a kind of bill its design does not know: nothing is told; the one of the bank was not read); `br1-paper-type-as-zero`.
 
 ## Where this stands
-- The code review's C1 to C4 are written and green in the own files; the gates of what they touch are running. Then "CODE FINAL AGAIN" for the read of the difference.
+- CODE FINAL AGAIN: C1 to C4 are done; ready for the read of the difference since 4353b7c76. Then "BUILT", with "Blocks near this one" and "Test it yourself". `packet/BATCH-286` is merged again when its record says BUILT.
