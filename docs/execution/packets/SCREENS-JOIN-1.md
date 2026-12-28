@@ -7,7 +7,7 @@ Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packe
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
 
 ## Where this stands
-Merged, code written, types and lint green. Next: the wide unit, architecture, integration, browser and database runs, then `CODE FINAL`. `packet/BATCH-283` is to be merged once more when its record says BUILT.
+Merged, both reads answered, types and lint green; wide unit, compiler, integration and architecture runs done once (see Gates). Next: the browser and database runs, the wide run once more on the last code, then `CODE FINAL`. `packet/BATCH-283` is to be merged once more when its record says BUILT.
 
 ## The join
 - 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
@@ -27,21 +27,33 @@ Merged, code written, types and lint green. Next: the wide unit, architecture, i
 - **B.** An address goes only when all of it was emptied; with parts left its one line is made of them.
 - **C.** 2: an emptied required number, day or choice is named. 3: the typed row is posted for real, stale too. 4: if a day of the record is greyed out a bar proposes nothing and says so. 9: "which is archived".
 
+## The second read (REVISE at 67a2dd90d), answered
+- **A2.** An edit refused as agreed, or by a rule of a linked record, goes through `refusedForm` too (`refused-edit-agreed`, form and row). A step or a board move stays on the page where it was pressed.
+- **A3.** "Back" after a refused edit leads to the edit form of that record.
+- What an update gets at every way out: a blank required field, an unread address, date and time, a company's rule, `moveRefusalOf`: the same form again. A frozen value, a posting rule and every other worded refusal, a rule the press itself broke, a change made meanwhile: a page with the sentence and "Back" to the record's form. No right, or a code without words: the general page, with no form and no link. Approval, linked steps, issue, review and board are ways of an action, never of an update.
+- An address of spaces is refused at its field, with what was typed. A Gantt whose last row was archived starts again. Without the "waits for" link the bars stand and say no more: it is asked by itself.
+
 ## Small faults
-Reports name the company, not its code. Figures of charts and report tables have thousands separators. Gantt rows stand in the order of their own list, over pages too; without one by name. A field kept back from a person gives no order.
+Reports name the company, not its code. Figures of charts and report tables have thousands separators. Gantt rows stand in the order of their own list, over pages too; a list without one: by name. A field kept back from a person gives no order.
 
 ## Rights
 `screens-keep-back`: one person reads moorings and not berths. A chart says "Restricted", a grouped table says that berths are not shown, a Gantt says it is not available, a board card names none; no page holds a name or an ID of a berth.
 
 ## Point 74(d) of batch 283
-"Show prices" stood in one of twelve narrow columns, so its words lay over the buttons beside it. What stands between the slots of a page has a row of its own now, on every record page.
+"Show prices" stood in one of twelve narrow columns, so its words lay over the buttons beside it (`pause-rent-clicks` 5 of 5; nothing lies over anything in light, dark, 1366 and 390 wide). What stands between the slots of a page has a row of its own now, on every record page.
 
 ## Filed (one line each)
 - Review 5, 6, 7, 8, 10, 11, 12: as the review words them. Of 11, the Gantt's row order adds one window over the type of the rows.
 - A list grouped by a name that was later kept back from the person is refused until the grouping is taken off; the browser may remember it.
 - The approver's text words a colour rule by `describeCondition` still, not by `conditionWords`.
+- The general blocks' list (`general-blocks.baseline.json`) gained ten addresses of the list, timeline and look blocks and the kind `declareCompanyLook`, under `general`.
 - `new-document-names` compares with `origin/main`: it is clean against d11d42a25 and names batch 283's own words until 283 is on main.
 
 ## Test it yourself
 1. A list, "Edit rows": type only spaces in a required text and save: the same record comes back, naming the field. Correct it and save: you are back in the list, and nothing is there twice.
 2. Customize, "Looks and rules": say when in the rows you know from a saved view.
+
+## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
+- On `67a2dd90d`: all 665 unit, compiler and integration files. Red: `step-catalog` ("ledgerFile names its record", point 74(b) of batch 283, not of this lane). `performance-budget` and `reworded-kinds-2` were red under load and are green alone.
+- Architecture, 51 files. Red: `dependency-boundaries` (3 cases) and `repository-hygiene` (1): they need a real Docker, as in batch 282.
+- Production build, full eslint: green.

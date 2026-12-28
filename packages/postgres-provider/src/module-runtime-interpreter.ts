@@ -21490,9 +21490,10 @@ async function readRelatedTimeline(
   // SCREENS-UPGRADE-1: the records the shown bars wait for, read under the
   // same company scope and the same read of the type; one that is archived is
   // said to be, and one that is not readable stays unnamed.
-  const waits = source.afterRelationId
-    ? relationTargetPlans(storage, owner, [source.afterRelationId])[0]!
-    : null;
+  const waits =
+    source.afterRelationId && !req.awaitedWithheld
+      ? relationTargetPlans(storage, owner, [source.afterRelationId])[0]!
+      : null;
   const readAwaited = async (rows: readonly Record<string, unknown>[]) => {
     const ids = [
       ...new Set(

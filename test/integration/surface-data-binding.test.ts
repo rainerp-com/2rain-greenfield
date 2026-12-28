@@ -1181,6 +1181,82 @@ test('UX-FORM-QUIET: blank optional on create stores nothing; an emptied box cle
   assert.equal(cleared[EVERY_KIND_FIELD_IDS.due], null);
 });
 
+// SCREENS-JOIN-1: every way out of a refused edit leads to the edit of its
+// record, whoever refused it; the form's own address names no record.
+for (const [name, details, drawnAgain] of [
+  ['MODULE_RECORD_KEPT', {}, true],
+  ['MODULE_TRANSITION_GUARD_REFUSED', {}, true],
+  [
+    'MODULE_FIELD_VALUE_INVALID',
+    {
+      subjectId: EVERY_KIND_FIELD_IDS.due,
+      details: { reason: 'DATE_TIME_NONEXISTENT' },
+    },
+    true,
+  ],
+  ['MODULE_POSTED_VALUE_FROZEN', {}, false],
+] as const)
+  test(`SCREENS-JOIN-1: a refused edit is never a new record (${name})`, async () => {
+    const words = 'This one stays as it is.';
+    const executor = new InMemoryGenericExecutor(
+      Object.assign(new Error(words), {
+        name: 'ModuleRuntimeInterpreterError',
+        code: name,
+        ...details,
+      }),
+    );
+    const { gateways, url, view } = await everyKindForm(executor);
+    const recordId = executor.seedValues(tenantA, {
+      [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+    });
+    const page = await renderSurfaceRuntimeWithData(
+      view,
+      url(recordId),
+      gateways,
+    );
+    const action = /<form id="surface-record-form"[^>]* action="([^"]*)"/u
+      .exec(page.html)![1]!
+      .replaceAll('&amp;', '&');
+    assert.doesNotMatch(action, /record=/u);
+    const posted = {
+      ...submissionOf(page.html),
+      [`value:${FIXTURE_IDS.fieldIds.parentName}`]: 'Typed name',
+      rowList: 'surface=somewhere',
+    };
+    const refused = await submitSurfaceRuntimeIntent(
+      view,
+      action,
+      posted,
+      gateways,
+    );
+    assert.equal(refused.statusCode, 422);
+    assert.ok(refused.html.includes(words), refused.html.slice(0, 600));
+    const back = /<a class="secondary-action" href="([^"]*)">Back</u.exec(
+      refused.html,
+    )?.[1];
+    assert.equal(back === undefined, drawnAgain);
+    const again = submissionOf(
+      drawnAgain
+        ? refused.html
+        : (
+            await renderSurfaceRuntimeWithData(
+              view,
+              back!.replaceAll('&amp;', '&'),
+              gateways,
+            )
+          ).html,
+    );
+    for (const one of ['recordId', 'operationId', 'expectedRevision'] as const)
+      assert.equal(again[one], posted[one], one);
+    if (drawnAgain) {
+      assert.equal(
+        again[`value:${FIXTURE_IDS.fieldIds.parentName}`],
+        'Typed name',
+      );
+      assert.equal(again.rowList, posted.rowList);
+    }
+  });
+
 test('SCREENS-UPGRADE-1: a greyed-out field is sent as it is, and the page saves', async () => {
   const f = await orderEntryWitness(false, (source) => {
     const targets = presentationTargets(source as never);

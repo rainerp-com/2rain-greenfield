@@ -1,3 +1,4 @@
+import { isAddressTyped } from './address-field.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import type {
@@ -10488,7 +10489,30 @@ function renderAddressField(name: string, value: unknown, attributes: string) {
       : '';
   const address = SavedAddressSchema.safeParse(value);
   const draft = AddressInputSchema.safeParse(value);
-  const current = address.success ? address.data : draft.data;
+  const stored = address.success ? address.data : draft.data;
+  const typed = isAddressTyped(value) ? value.typed : undefined;
+  const current:
+    | {
+        readonly text?: string | undefined;
+        readonly lines?: readonly string[] | undefined;
+        readonly city?: string | undefined;
+        readonly region?: string | undefined;
+        readonly postalCode?: string | undefined;
+        readonly country?: string | undefined;
+        readonly pin?:
+          | {
+              readonly latitude?: string | undefined;
+              readonly longitude?: string | undefined;
+            }
+          | undefined;
+      }
+    | undefined = typed
+    ? {
+        ...typed,
+        lines: typed.lines?.split('\n'),
+        pin: { latitude: typed.latitude, longitude: typed.longitude },
+      }
+    : stored;
   const component = (
     key: string,
     label: string,

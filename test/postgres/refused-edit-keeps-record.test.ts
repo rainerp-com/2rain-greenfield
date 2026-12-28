@@ -8,6 +8,7 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { formOf, sender, stillThatEdit } from '../helpers/posted-form.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -22,58 +23,6 @@ const TYPE = 'custom_kiln_load';
 const field = (local: string) => `${ns}:field.${TYPE}_${local}`;
 const surface = (role: string) => `${ns}:surface.${TYPE}_${role}`;
 const V = 'v6';
-
-const unescaped = (text: string) =>
-  text
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&');
-const attribute = (tag: string, name: string) => {
-  const found = new RegExp(`\\s${name}="([^"]*)"`, 'u').exec(tag);
-  return found ? unescaped(found[1]!) : null;
-};
-/** What a browser would send for this form: its own controls and those that
- * stand elsewhere and name it, and the address it goes to. */
-function formOf(html: string, id: string) {
-  const at = html.search(new RegExp(`<form\\b[^>]*\\sid="${id}"`, 'u'));
-  assert.notEqual(at, -1, `the page has the form ${id}`);
-  const end = html.indexOf('</form>', at);
-  const values: Record<string, string> = {};
-  for (const found of html.matchAll(
-    /<(input|select|textarea)\b[^>]*>(?:([\s\S]*?)<\/\1>)?/gu,
-  )) {
-    const tag = /^<[^>]*>/u.exec(found[0])![0];
-    const name = attribute(tag, 'name');
-    const own = attribute(tag, 'form');
-    const inside = found.index > at && found.index < end;
-    if (!name || (own === null ? !inside : own !== id)) continue;
-    if (/\stype="(?:checkbox|radio)"/u.test(tag) && !/\schecked/u.test(tag))
-      continue;
-    if (tag.startsWith('<select')) {
-      const options = [
-        ...found[0].matchAll(/<option value="([^"]*)"([^>]*)>/gu),
-      ];
-      values[name] = unescaped(
-        (options.find((one) => one[2]!.includes('selected')) ??
-          options[0])?.[1] ?? '',
-      );
-    } else
-      values[name] = tag.startsWith('<textarea')
-        ? unescaped(
-            html.slice(
-              found.index + tag.length,
-              html.indexOf('</textarea>', found.index),
-            ),
-          )
-        : (attribute(tag, 'value') ?? '');
-  }
-  return {
-    action: attribute(/^<[^>]*>/u.exec(html.slice(at))![0], 'action')!,
-    values,
-  };
-}
 
 const STEPS = [
   {
@@ -94,6 +43,15 @@ const STEPS = [
     fieldId: field('stands_at'),
     label: 'Stands at',
     required: false,
+  },
+  {
+    kind: 'addDateTimeField',
+    schemaVersion: 'northstar.date-time-field/v1',
+    target: { kind: 'tenantRecordType', recordTypeId: `${ns}:entity.${TYPE}` },
+    fieldId: field('opened'),
+    label: 'Opened',
+    required: false,
+    zoneSource: { kind: 'perRecordIana', version: 'v1' },
   },
   {
     kind: 'addValidation',
@@ -174,31 +132,7 @@ test(
           const stored = () => world.list(`${ns}:query.${TYPE}_list`);
           const one = async (recordId: string) =>
             (await stored()).find((record) => record.recordId === recordId)!;
-          const origin = new URL(app.baseUrl).origin;
-          const open = async (address: string) => {
-            const answer = await fetch(new URL(address, app.baseUrl), {
-              redirect: 'manual',
-            });
-            const html = await answer.text();
-            assert.equal(answer.status, 200, html.slice(0, 500));
-            return html;
-          };
-          const send = async (
-            { action, values }: ReturnType<typeof formOf>,
-            typed: Record<string, string> = {},
-          ) => {
-            const answer = await fetch(new URL(action, app.baseUrl), {
-              method: 'POST',
-              redirect: 'manual',
-              headers: { origin },
-              body: new URLSearchParams({ ...values, ...typed }),
-            });
-            return {
-              status: answer.status,
-              location: answer.headers.get('location'),
-              html: await answer.text(),
-            };
-          };
+          const { open, send } = sender(app.baseUrl);
           const scope = (query: string) =>
             `${encodeURIComponent(`${ns}:parameter.${TYPE}_${query}_legal_entity_scope`)}=${COMPANY}`;
           const edit = async (recordId: string) =>
@@ -216,21 +150,6 @@ test(
               `type-${recordId}`,
             );
           const value = (local: string) => `value:${field(local)}`;
-          /** The refused page still holds the record, its update and the
-           * revision that was posted. */
-          const still = (
-            refused: Awaited<ReturnType<typeof send>>,
-            posted: ReturnType<typeof formOf>,
-            words: RegExp,
-          ) => {
-            assert.equal(refused.status, 422, refused.html.slice(0, 500));
-            assert.match(refused.html, words);
-            const again = formOf(refused.html, 'surface-record-form');
-            for (const name of ['recordId', 'operationId', 'expectedRevision'])
-              assert.equal(again.values[name], posted.values[name], name);
-            return again;
-          };
-
           const [first, second, third] = [
             await make('Blue bowls'),
             await make('Tall vases'),
@@ -239,7 +158,7 @@ test(
 
           // 1. Spaces in a required text, from the record's own form.
           let form = await edit(first);
-          let again = still(
+          let again = stillThatEdit(
             await send(form, { [value('name')]: '   ' }),
             form,
             /Enter a value for Name/u,
@@ -256,7 +175,7 @@ test(
 
           // 2. A rule of the company, from the same form.
           form = await edit(first);
-          again = still(
+          again = stillThatEdit(
             await send(form, { [value('pieces')]: '0' }),
             form,
             /A load has at least one piece/u,
@@ -275,7 +194,7 @@ test(
             [value('pieces')]: '',
             [value('fired_on')]: '',
           });
-          still(both, form, /Enter a value for Pieces/u);
+          stillThatEdit(both, form, /Enter a value for Pieces/u);
           assert.match(both.html, /Enter a value for Fired on/u);
 
           // 4. A typed row: what it sends stands outside its form, and it goes
@@ -302,7 +221,7 @@ test(
               );
             form = await row(second);
             const refused = await send(form, named(typed));
-            again = still(refused, form, words);
+            again = stillThatEdit(refused, form, words);
             assert.equal(again.values.rowList, form.values.rowList);
             assert.match(
               refused.html,
@@ -328,7 +247,7 @@ test(
             });
             assert.equal(other.outcome, 'succeeded', JSON.stringify(other));
             const refused = await send(form, { [value('name')]: ' ' });
-            again = still(refused, form, /Enter a value for Name/u);
+            again = stillThatEdit(refused, form, /Enter a value for Name/u);
             assert.match(refused.html, /data-form-changed/u);
             const late = await send(again, { [value('name')]: 'Mine' });
             assert.ok([409, 422].includes(late.status), String(late.status));
@@ -375,6 +294,41 @@ test(
           assert.equal(
             (await one(first)).values[field('stands_at')] ?? null,
             null,
+          );
+
+          // 8. Spaces are no address: said at the field, and nothing is saved.
+          form = await edit(first);
+          const blank = await send(form, { [address]: '   ' });
+          again = stillThatEdit(blank, form, /This is no address yet/u);
+          assert.match(blank.html, /data-field-error/u);
+          saved = await send(again, { [address]: '9 Clay Lane' });
+          assert.ok(
+            [200, 303].includes(saved.status),
+            saved.html.slice(0, 500),
+          );
+
+          // 9. An hour that the clocks skip, from the form of the record.
+          const hour = value('opened');
+          form = await edit(first);
+          again = stillThatEdit(
+            await send(form, {
+              [hour]: '2031-03-09T02:30',
+              [`${hour}:zone`]: 'America/New_York',
+            }),
+            form,
+            /data-field-error/u,
+          );
+          saved = await send(again, {
+            [hour]: '2031-03-09T03:30',
+            [`${hour}:zone`]: 'America/New_York',
+          });
+          assert.ok(
+            [200, 303].includes(saved.status),
+            saved.html.slice(0, 500),
+          );
+          assert.match(
+            JSON.stringify((await one(first)).values[field('opened')]),
+            /2031-03-09T03:30/u,
           );
 
           assert.equal((await stored()).length, 3, 'no second record was made');

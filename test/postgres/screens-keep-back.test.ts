@@ -24,6 +24,7 @@ import {
   reportTargets,
 } from '../../packages/customization/src/report-revision.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import type { CurrentPolicyGateway } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   authoredWith,
@@ -341,6 +342,54 @@ test(
             /Waits for Ketch, which is archived/u,
           );
         });
+        const ask = async (cursor?: string) =>
+          (
+            await f.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=buyer' } },
+              (view) =>
+                f.app.runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: GANTT.body.listQuery.queryId,
+                  arguments: {
+                    [scope]: f.scope,
+                    timelinePage: {
+                      company: f.scope,
+                      date: '2031-05-05',
+                      days: 7,
+                      filters: {},
+                      surfaceId: GANTT.surfaceId,
+                      revisionId: GANTT.revisionId,
+                      ...(cursor && { cursor }),
+                    },
+                  } as never,
+                }),
+            )
+          ).timelinePage!;
+        await t.test(
+          'without the link a bar waits by, the bars stand and say no more',
+          async () => {
+            // The one policy every gateway of the application asks.
+            const { currentPolicy } = f.app.runtime.queryGateway as unknown as {
+              currentPolicy: {
+                authorize: CurrentPolicyGateway['authorize'];
+              };
+            };
+            const authorize = currentPolicy.authorize.bind(currentPolicy);
+            currentPolicy.authorize = async (request) => {
+              const answer = await authorize(request);
+              return JSON.stringify(request.decisionInput).includes(WAITS)
+                ? { ...answer, decision: 'DENY' }
+                : answer;
+            };
+            try {
+              const bars = (await ask()).rows.flatMap((row) => row.entries);
+              assert.equal(bars.length, 2);
+              assert.ok(bars.every((bar) => !('after' in bar)));
+            } finally {
+              currentPolicy.authorize = authorize;
+            }
+          },
+        );
         await t.test(
           'every row once, by name, over several pages',
           async () => {
@@ -355,33 +404,21 @@ test(
             const rows: string[] = [];
             let cursor: string | undefined;
             do {
-              const answer = await f.app.runtime.entry.run(
-                { headers: { cookie: 'northstar-demo-actor=buyer' } },
-                (view) =>
-                  f.app.runtime.queryGateway.invoke(view, {
-                    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-                    queryId: GANTT.body.listQuery.queryId,
-                    arguments: {
-                      [scope]: f.scope,
-                      timelinePage: {
-                        company: f.scope,
-                        date: '2031-05-05',
-                        days: 7,
-                        filters: {},
-                        surfaceId: GANTT.surfaceId,
-                        revisionId: GANTT.revisionId,
-                        ...(cursor && { cursor }),
-                      },
-                    } as never,
-                  }),
-              );
-              const page = answer.timelinePage!;
+              const page = await ask(cursor);
               assert.equal(page.restart, false);
               rows.push(...page.rows.map((row) => row.label!));
               cursor = page.cursor ?? undefined;
             } while (cursor);
             assert.equal(rows.length, 27);
             assert.deepEqual(rows, [...rows].sort());
+            // The last row of a page is archived before the next is asked for:
+            // the plan starts again instead of ending there.
+            const first = await ask();
+            await f.pool.query(
+              `UPDATE north_star_module."${physicalNameFor('table', entity('custom_berth'))}" SET archived_at = now() WHERE record_id = $1`,
+              [first.rows.at(-1)!.recordId],
+            );
+            assert.equal((await ask(first.cursor!)).restart, true);
           },
         );
       },

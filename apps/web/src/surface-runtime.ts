@@ -451,7 +451,12 @@ import {
 import { dateTimeBindings, dateTimeFromForm } from './date-time-field.js';
 import { withAddressEditor } from './address-context.js';
 import type { AddressGateway } from '../../../packages/runtime/src/address-gateway.js';
-import { addressFromForm, addressHasParts } from './address-field.js';
+import {
+  addressFromForm,
+  addressHasParts,
+  addressTyped,
+  isAddressTyped,
+} from './address-field.js';
 import {
   boardContext,
   boardSlots,
@@ -10168,7 +10173,7 @@ async function submitSurfaceRuntimeIntentInContext(
           html: plainRefusalPage(
             `${operation.label}: ${since.same ? 'done already' : 'not done'}`,
             meanwhileWords(since, await movedNames(since)),
-            backHere(requestUrl),
+            editedHere(requestUrl, intent, submission),
             reference,
           ),
         }
@@ -11899,7 +11904,13 @@ async function submitSurfaceRuntimeIntentInContext(
     if (stopped)
       return {
         statusCode: 422,
-        html: plainRefusalPage(`${operation.label}: not done`, stopped),
+        html: plainRefusalPage(
+          `${operation.label}: not done`,
+          stopped,
+          intent === 'update'
+            ? editedHere(requestUrl, intent, submission)
+            : undefined,
+        ),
       };
     // LINKED-STEP S1: the move and its step rolled back together; the page
     // reviews again and says why (a stale review mints a fresh key).
@@ -12028,7 +12039,17 @@ async function submitSurfaceRuntimeIntentInContext(
     // CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused shows the
     // rule's own sentence on the page it was pressed on (record page, board,
     // form), escaped, with the code as its reference line.
+    // An edit it refused stays the edit of its record, with what was typed.
     const moveRefusal = moveRefusalOf(error);
+    if (
+      moveRefusal &&
+      selection.selected.surfaceRole === 'form' &&
+      intent === 'update'
+    )
+      return refusedForm(view, requestUrl, gateways, intent, submission, {
+        ...formFieldRefusal([], input),
+        message: moveRefusal.message,
+      });
     if (moveRefusal) {
       const url = new URL(requestUrl, 'http://surface-runtime.local');
       if (boardOperation) url.searchParams.delete('cards');
@@ -12097,13 +12118,12 @@ async function submitSurfaceRuntimeIntentInContext(
       const title = ledgerRefusalSentence(error)
         ? 'Not posted'
         : `${operation.label}: not done`;
-      const from = new URL(requestUrl, 'http://surface-runtime.local');
       return {
         statusCode: 422,
         html: plainRefusalPage(
           title,
           plainSentence,
-          from.pathname + from.search,
+          editedHere(requestUrl, intent, submission),
         ),
       };
     }
@@ -14112,12 +14132,16 @@ function fieldInput(
           addressFromForm(`value:${fieldId}`, submission),
         ]);
       } catch {
-        invalidFormSubmission();
+        entries.push([fieldId, addressTyped(`value:${fieldId}`, submission)]);
       }
       continue;
     }
     if (mutation.kind === 'nothing') continue;
     if (dateTime.has(fieldId) && mutation.kind === 'set') {
+      if (mutation.value === '') {
+        entries.push([fieldId, '']);
+        continue;
+      }
       const entered = dateTimeFromForm(`value:${fieldId}`, submission);
       const binding = dateTime.get(fieldId) as
         { zoneSource?: { kind?: string } } | undefined;
@@ -14130,7 +14154,7 @@ function fieldInput(
             ? { ...entered.value, companyId: company }
             : entered.value,
         ]);
-      } else if (mutation.value === '') entries.push([fieldId, '']);
+      }
       continue;
     }
     if (
@@ -14144,7 +14168,7 @@ function fieldInput(
           addressFromForm('value:' + fieldId, submission),
         ]);
       } catch {
-        invalidFormSubmission();
+        entries.push([fieldId, addressTyped(`value:${fieldId}`, submission)]);
       }
       continue;
     }
@@ -14421,6 +14445,18 @@ const leftEmptyShown = (
     ? { leftEmpty: input[LEFT_EMPTY_INPUT] as readonly string[] }
     : {};
 
+/** The address an edit was sent from, with its record: the form's own address
+ * names none, and leads to an empty form for a new one. */
+function editedHere(
+  requestUrl: string,
+  intent: SurfaceOperationIntent,
+  { recordId }: SurfaceRuntimeSubmission,
+): string {
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  if (intent === 'update' && recordId) url.searchParams.set('record', recordId);
+  return `${url.pathname}${url.search}`;
+}
+
 /**
  * SCREENS-JOIN-1: the one way a refused form is drawn again. A refused edit
  * comes back as the edit of that record: its address names the record, it
@@ -14436,13 +14472,11 @@ async function refusedForm(
   submission: SurfaceRuntimeSubmission,
   validation: FormFieldRefusal,
 ): Promise<SurfaceRuntimeResponse> {
-  const url = new URL(requestUrl, 'http://surface-runtime.local');
   const { recordId, expectedRevision } = submission;
   const edited = intent === 'update' && recordId && expectedRevision;
-  if (edited) url.searchParams.set('record', recordId);
   const page = await renderSurfaceRuntimeWithData(
     view,
-    `${url.pathname}${url.search}`,
+    editedHere(requestUrl, intent, submission),
     gateways,
     {
       validation: {
@@ -14474,7 +14508,17 @@ function blankRequiredTextRefusal(
         (values[field.fieldId] as string).trim() === '',
     )
     .map((field) => field.fieldId);
-  return blank.length ? formFieldRefusal(blank, input) : null;
+  if (blank.length) return formFieldRefusal(blank, input);
+  const unread = (operation.inputFields ?? [])
+    .filter((field) => isAddressTyped(values?.[field.fieldId]))
+    .map((field) => field.fieldId);
+  return unread.length
+    ? {
+        ...formFieldRefusal(unread, input),
+        message:
+          'This is no address yet. Write it on its line, check its details, or empty all of it.',
+      }
+    : null;
 }
 
 /**

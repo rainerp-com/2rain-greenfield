@@ -16,6 +16,24 @@ export const addressHasParts = (
   submission: Readonly<Record<string, string | undefined>>,
 ): boolean => PARTS.some((part) => submission[`${name}.${part}`]?.trim());
 
+/** What was typed where it is no address, so that the form can show it again
+ * beside its refusal; it is never saved. */
+export const addressTyped = (
+  name: string,
+  submission: Readonly<Record<string, string | undefined>>,
+) => ({
+  typed: Object.fromEntries(
+    ['text', ...PARTS].map((part) => [
+      part,
+      submission[part === 'text' ? name : `${name}.${part}`] ?? '',
+    ]),
+  ),
+});
+export const isAddressTyped = (
+  value: unknown,
+): value is { readonly typed: Readonly<Record<string, string>> } =>
+  typeof value === 'object' && value !== null && 'typed' in value;
+
 export function addressFromForm(
   name: string,
   submission: Readonly<Record<string, string | undefined>>,
