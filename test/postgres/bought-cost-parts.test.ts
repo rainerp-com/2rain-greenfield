@@ -213,31 +213,43 @@ test('what a bill leaves open', { timeout: 900_000 }, (t) =>
       assert.deepEqual(await x.drafts(), []);
     });
 
-    await t.test(
-      'what the client was credited counts as not billed',
-      async () => {
-        const { trip, wish } = await started('Credited');
-        const note = await x.note([{ trip, wish, amount: '135', count: '10' }]);
-        await x.home(trip);
-        await x.issue();
-        assert.equal(await x.voided(NOTE, note.id), 'done');
-        // 5.00 of the 18.00 is given back: 13.00 is still charged for nothing.
-        await x.give('5');
-        assert.match(await x.charge(trip), /which makes CAD 13\.00 less/u);
-        await x.give('13');
-        assert.doesNotMatch(await x.charge(trip), /less/u);
-        assert.equal(await x.readyRow(trip), null);
-        // Billed by the supplier once more: the client owes the 18.00 again.
-        await x.note([{ trip, wish, amount: '135', count: '10' }]);
-        assert.equal(await x.ready(trip), 'CAD 18.00');
+    await t.test('a part given back is not billed again', async () => {
+      const { trip, wish } = await started('Goodwill');
+      await x.note([{ trip, wish, amount: '135', count: '10' }]);
+      await x.home(trip);
+      await x.issue();
+      await x.give('5');
+      for (const press of ['first', 'second']) {
         const words = await x.charge(trip);
-        assert.match(words, /CAD 18\.00 more is billed/u);
-        assert.match(words, /CAD 18\.00 of what was billed more .* credited/u);
-        assert.deepEqual(await x.issue(), ['18.00']);
-        assert.match(await x.charge(trip), /Nothing new to bill/u);
-        assert.equal(await x.ready(trip), null);
-      },
-    );
+        assert.match(words, /Nothing new to bill/u, `${press}: ${words}`);
+        assert.doesNotMatch(words, /credited|less/u, press);
+        assert.deepEqual(await x.drafts(), [], press);
+        assert.equal(await x.readyRow(trip), null, press);
+      }
+    });
+
+    await t.test('what was credited in full counts as not billed', async () => {
+      const { trip, wish } = await started('Credited');
+      const note = await x.note([{ trip, wish, amount: '135', count: '10' }]);
+      await x.home(trip);
+      await x.issue();
+      assert.equal(await x.voided(NOTE, note.id), 'done');
+      // 5.00 of the 18.00 is given back: 13.00 is still charged for nothing.
+      await x.give('5');
+      assert.match(await x.charge(trip), /which makes CAD 13\.00 less/u);
+      await x.give('13');
+      assert.doesNotMatch(await x.charge(trip), /less/u);
+      assert.equal(await x.readyRow(trip), null);
+      // Billed by the supplier once more: the client owes the 18.00 again.
+      await x.note([{ trip, wish, amount: '135', count: '10' }]);
+      assert.equal(await x.ready(trip), 'CAD 18.00');
+      const words = await x.charge(trip);
+      assert.match(words, /CAD 18\.00 more is billed/u);
+      assert.match(words, /CAD 18\.00 of what was billed more .* credited/u);
+      assert.deepEqual(await x.issue(), ['18.00']);
+      assert.match(await x.charge(trip), /Nothing new to bill/u);
+      assert.equal(await x.ready(trip), null);
+    });
 
     await t.test('agreed as one total since: the true reason', async () => {
       const PLAIN = FIXED.replace('fixed_sum', 'plain');

@@ -617,12 +617,14 @@ export async function worthALook(
 
 /** What a customer was charged on for a line, over its issued bills. */
 export interface ChargedOn {
-  /** Less what was credited for it: the rest of what it owes comes on top. A
-   * line that is never to be billed again counts whole. */
+  /** What it owes beyond this comes on top. A difference counts whole while
+   * anything of it is left with the customer, as every billed line does: a part
+   * given back for goodwill is not billed again. It counts no more once all of
+   * it was credited, unless it is never to be billed again. */
   readonly counts: bigint;
   /** Of it, what the customer still pays. */
   readonly stands: bigint;
-  /** What was credited, and may so be billed again. */
+  /** What was credited in full, and may so be billed again. */
   readonly credited: bigint;
 }
 /** By line, from the issued bill lines that charge a difference. */
@@ -653,7 +655,7 @@ export async function chargedOn(
     const rest = left(id);
     const now = rest === undefined ? cents : rest / CENT;
     const stands = now < 0n ? 0n : now > cents ? cents : now;
-    const counts = letGo.has(id) ? cents : stands;
+    const counts = letGo.has(id) || stands > 0n ? cents : 0n;
     const before = charged.get(of);
     charged.set(of, {
       counts: (before?.counts ?? 0n) + counts,

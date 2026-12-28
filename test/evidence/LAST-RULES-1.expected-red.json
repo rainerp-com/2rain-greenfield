@@ -274,6 +274,23 @@
           "expected": "makes CAD 43"
         }
       ]
+    },
+    {
+      "name": "lr-goodwill-not-billed-again",
+      "claim": "A part of a difference that was given back to the customer is not billed again; the mutant bills 5.00.",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "    const counts = letGo.has(id) || stands > 0n ? cents : 0n;\n",
+      "replacement": "    const counts = letGo.has(id) ? cents : stands;\n",
+      "test": {
+        "files": ["test/postgres/bought-cost-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bought-cost-parts.test.ts",
+          "name": "a part given back is not billed again",
+          "expected": "first: [\\s\\S]*CAD 5\\.00 more is billed"
+        }
+      ]
     }
   ]
 }
