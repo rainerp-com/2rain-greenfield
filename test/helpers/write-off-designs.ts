@@ -45,10 +45,10 @@ export const mooringPayment = (chain: readonly Json[]) =>
     prefix: 'MP',
     goesTo: 'bank',
   });
-/** Against “Other expense”: every such credit says which account it is. */
+/** “Written off”: every such credit says which account it is. */
 export const neverPaid = (chain: readonly Json[]) =>
   settled(chain, 'Never paid', {
     applicationLabel: 'Never paid use',
     prefix: 'NP',
-    creditRole: 'northstar.ledger:role.other_expense',
+    creditRole: 'northstar.openitem:credit.written_off',
   });

@@ -1406,19 +1406,14 @@ export const CHANGE_SET_SELECTIONS = {
         }),
         creditRole: z
           .enum([
-            ...new Set(
-              [...STAFF_CREDIT_ROLES.payable, ...STAFF_CREDIT_ROLES.receivable]
-                .map((choice) => choice.role)
-                .sort(
-                  (a, b) =>
-                    Number(a === CREDIT_INVOICE_LINES) -
-                    Number(b === CREDIT_INVOICE_LINES),
-                ),
-            ),
+            ...STAFF_CREDIT_ROLES.payable
+              .filter((choice) => choice.role !== CREDIT_INVOICE_LINES)
+              .map((choice) => choice.role),
+            ...STAFF_CREDIT_ROLES.receivable.map((choice) => choice.role),
           ])
           .meta({
             description:
-              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one (other_expense there only to write off what a customer will never pay), or credit.invoice_lines to take back chosen lines of one invoice or bill, each on the account its line was billed to. purchase_price_variance only for a payable type listed with goods, when the credit is for goods that went back to the supplier',
+              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one, credit.written_off to write off what a customer will never pay, or credit.invoice_lines to take back chosen lines of one invoice or bill, each on the account its line was billed to. purchase_price_variance only for a payable type listed with goods, when the credit is for goods that went back to the supplier',
           }),
       }),
     guidance:

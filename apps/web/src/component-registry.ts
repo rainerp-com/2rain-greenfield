@@ -241,6 +241,7 @@ import {
   distinctStaffReferences,
   STAFF_CREDIT_ROLES,
   CREDIT_INVOICE_LINES,
+  CREDIT_WRITTEN_OFF,
   staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
@@ -4372,7 +4373,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
             (payingSupplier
               ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
-              : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
+              : `Issuing a credit debits <strong>${escapeHtml(receipt?.creditRole === CREDIT_WRITTEN_OFF ? 'Other expense' : creditAccount)}</strong> and credits receivables.</p>`) +
+            (receipt?.creditRole === CREDIT_WRITTEN_OFF
+              ? `<p>${escapeHtml(WRITE_OFF_WORDS)}</p>`
+              : '') +
             `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
             (invoiceTarget.choosesAccount
               ? `<p>${escapeHtml(invoiceTarget.lineCreditClosed ? ONE_ACCOUNT_LOWERED : ONE_ACCOUNT_FOR_ALL)}</p>`
@@ -5506,7 +5510,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                         invoiceTarget?.lineCreditClosed
                         ? `<p role="alert">${escapeHtml(invoiceTarget.lineCreditClosed)}</p>`
                         : receipt.creditRole !== undefined
-                          ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue or Discounts given for a customer) and choose two distinct, unused record names.</p>'
+                          ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue, Discounts given or Written off for a customer) and choose two distinct, unused record names.</p>'
                           : '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
                       : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +

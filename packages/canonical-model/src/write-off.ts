@@ -1,4 +1,5 @@
 import type { OpenItemTypeBinding } from './open-item.js';
+import { WRITTEN_OFF_ROLE } from './record-members.js';
 import type { DesignIndex, StepOffer } from './step-catalog.js';
 
 /**
@@ -7,11 +8,10 @@ import type { DesignIndex, StepOffer } from './step-catalog.js';
  * Customize and names the account of; nothing else marks it. A credit that takes
  * back income, and money received, are none.
  */
-const COST = 'northstar.ledger:role.other_expense';
 const costsOnly = (roles: unknown): boolean =>
   Array.isArray(roles) &&
   roles.length > 0 &&
-  roles.every((role) => role === COST);
+  roles.every((role) => role === WRITTEN_OFF_ROLE);
 
 /** Whether a credit role a company picks writes off what a customer owes. */
 export const writesOffRole = (
