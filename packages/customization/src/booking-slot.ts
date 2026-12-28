@@ -50,6 +50,14 @@ import {
   slotDatesRevision,
 } from './booking-slot-dates.js';
 import {
+  applySlotLate,
+  lateNeedsDates,
+  SLOT_LATE_SENTENCES,
+  slotLateChoices,
+  slotLateDraft,
+  slotLateRevision,
+} from './booking-slot-late.js';
+import {
   applySlotPause,
   slotPauseChoices,
   slotPauseDraft,
@@ -230,6 +238,7 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotPeriodChoices,
     slotExchangeChoices,
     slotDatesChoices,
+    slotLateChoices,
     slotCorrectionsChoices,
     slotLossesChoices,
     slotPauseChoices,
@@ -276,6 +285,7 @@ export const BookingSlotTasksDraft = z.strictObject({
     ...slotPeriodDraft,
     ...slotExchangeDraft,
     ...slotDatesDraft,
+    ...slotLateDraft,
     ...slotCorrectionsDraft,
     ...slotLossesDraft,
     ...slotPauseDraft,
@@ -728,6 +738,7 @@ export const BOOKING_SLOT_REFUSALS = {
   slotExchange: '{sentence}',
   slotDates: '{sentence}',
   slotCorrections: '{sentence}',
+  slotLate: '{sentence}',
   slotLosses: '{sentence}',
   slotPause: '{sentence}',
   slotStop: '{sentence}',
@@ -1577,10 +1588,28 @@ export function applyBookingSlotTasks(
   if ('dates' in patch.choices) {
     if (slotDatesRevision(patch.slotId, patch.choices) !== patch.revision)
       return { cause: 'slotTasksRevision', subject: patch.revision, words };
-    const problem = applySlotDates(authored, patch.slotId, patch.choices);
+    const problem =
+      !patch.choices.dates && lateNeedsDates(authored, patch.slotId)
+        ? {
+            sentence: SLOT_LATE_SENTENCES.needed(c.roleLabel),
+            subject: patch.slotId,
+          }
+        : applySlotDates(authored, patch.slotId, patch.choices);
     return problem
       ? {
           cause: 'slotDates',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('late' in patch.choices) {
+    if (slotLateRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotLate(authored, patch.slotId, patch.choices);
+    return problem
+      ? {
+          cause: 'slotLate',
           subject: problem.subject,
           words: { sentence: problem.sentence },
         }

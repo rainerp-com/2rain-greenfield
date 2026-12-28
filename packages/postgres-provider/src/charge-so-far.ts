@@ -57,6 +57,7 @@ import {
 import {
   billedLines,
   billsUse,
+  hasNotBegun,
   leftOutWhy,
   lineNames,
   MOST_LINES,
@@ -112,6 +113,7 @@ import {
   type TimeBilled,
 } from './billing-with-time.js';
 import {
+  askingTheRecordOnly,
   askingWhatItComesTo,
   billingPlannedPrice,
   billingPlansIn,
@@ -1346,14 +1348,19 @@ export function chargesSoFar(
           recordId,
           [scope.operand.parameterId]: company,
         };
+        const read = () =>
+          queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: quote.queryId,
+            arguments: args,
+          });
         const request = {
           view,
           definition: quote,
           arguments: args,
-          result: await queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: quote.queryId,
-            arguments: args,
+          result: await read().catch((error: unknown) => {
+            if (!byUse || !hasNotBegun(error)) throw error;
+            return askingTheRecordOnly(read);
           }),
           gateway: queryGateway,
         };

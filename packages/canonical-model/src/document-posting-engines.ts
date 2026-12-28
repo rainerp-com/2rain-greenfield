@@ -254,6 +254,8 @@ import {
   BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
   BOOKING_LOSS_OPERATION_READER,
+  BOOKING_LATE_END_OPERATION_READER,
+  hasLateEnd,
   BOOKING_MOMENTS_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
   BOOKING_KIND_OPERATION_READER,
@@ -690,6 +692,7 @@ export function postingOperationReaderFloors(
     declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   if (hasBookingLosses(revision)) declared.push(BOOKING_LOSS_OPERATION_READER);
+  if (hasLateEnd(revision)) declared.push(BOOKING_LATE_END_OPERATION_READER);
   if (hasBookingKindChoice(revision))
     declared.push(BOOKING_KIND_OPERATION_READER);
   // RENT-STOPS-1: also a record that follows the stop of a charge.

@@ -202,6 +202,7 @@ import {
   bookedEntry,
   datesReview,
   keptEnds,
+  withNewEnd,
   type DatesReview,
 } from './booking-dates-review.js';
 import { earlyHoursNotice } from './booking-early-charge.js';
@@ -247,6 +248,10 @@ import {
   type StockReview,
   usesBookingValues,
   WHEN_AT,
+  endPassed,
+  NEW_END,
+  NEW_END_OFFSET,
+  newEndAs,
   WHEN_OFFSET,
   momentWords,
   whenWords,
@@ -4924,6 +4929,8 @@ interface TaskSession {
   when?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: the same for until when it did not work. */
   until?: { readonly at: string; readonly offset: string };
+  /** GOING-OUT-1: the new end a late hand-over asks for, as it was typed. */
+  newEnd?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: whether an exchange leaves the down time open. */
   keepsPause?: boolean;
   receipt: string | null;
@@ -6761,6 +6768,7 @@ async function submitTaskStage(
   );
   let whenProblem = '';
   let untilProblem = '';
+  let newEndProblem = '';
   const pauseTask = pauseTaskOf(
     current.action,
     firstStepBooking(view, current.action),
@@ -7090,6 +7098,15 @@ async function submitTaskStage(
     }
     let statedAt: string | null = null;
     let statedUntil: string | null = null;
+    // GOING-OUT-1: its booked end has passed, so the hand-over asks for a new
+    // one; not where it left inside its hours and is only written down now.
+    let laterInterval: string | null = null;
+    const passed = endPassed(
+      view,
+      current.action,
+      current.data.bookings,
+      Date.now(),
+    );
     if (move) {
       const typed = (name: string) => (submission[name] ?? '').trim();
       current.when = { at: typed(WHEN_AT), offset: typed(WHEN_OFFSET) };
@@ -7294,6 +7311,32 @@ async function submitTaskStage(
       ...moveLinesProblems(current.action, collected),
     ])
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
+    const later =
+      passed && newEndAs(surface.composition?.actions ?? [], passed.slotId);
+    if (passed && later) {
+      const typed = (name: string) => (submission[name] ?? '').trim();
+      current.newEnd = { at: typed(NEW_END), offset: typed(NEW_END_OFFSET) };
+      const zone = bookingZone(current.data);
+      const end = resolveWhen(current.newEnd.at, current.newEnd.offset, zone);
+      const was = zone ? momentWords(passed.agreed.end, zone) : '';
+      if (end.kind === 'problem') newEndProblem = end.problem;
+      else if (end.kind === 'value')
+        if (Date.parse(end.instant) <= Date.now())
+          newEndProblem = 'The new end has to be still to come.';
+        else
+          laterInterval = withNewEnd(
+            later.action.inputs.find((i) => i.inputId === later.inputId)!,
+            current.data.bookings,
+            current.newEnd,
+            zone!,
+          );
+      else if (
+        !whenProblem &&
+        (statedAt === null ||
+          Date.parse(statedAt) >= Date.parse(passed.agreed.end))
+      )
+        newEndProblem = `Its booked end was ${was}. Enter until when it is out now.`;
+    }
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
     if (
@@ -7301,7 +7344,8 @@ async function submitTaskStage(
       rowErrors.size ||
       rowsError ||
       whenProblem ||
-      untilProblem
+      untilProblem ||
+      newEndProblem
     )
       error = 'Complete the required inputs.';
     try {
@@ -7543,13 +7587,15 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(exchange.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
-      const reviewedDates = await datesReview(
+      const datesAsked = await datesReview(
         view,
-        current.action,
+        laterInterval && later ? later.action : current.action,
         current.data.bookings,
         current.data.record,
         current.data.scope,
-        inputs,
+        laterInterval && later
+          ? { ...inputs, [later.inputId]: laterInterval }
+          : inputs,
         {
           invoke: (v, request) => gateways.queryGateway.invoke(v, request),
           mayRead: async (queryId) =>
@@ -7565,6 +7611,9 @@ async function submitTaskStage(
             recordApprovalFieldLabels(view).get(fieldId) ?? 'Its own date',
           owner: ownerLabel(surface),
           forDates: gateways.chargesSoFar?.forDates?.bind(null, view),
+          ...(laterInterval && {
+            outAt: statedAt ?? new Date().toISOString(),
+          }),
         },
       ).catch(() => ({
         refusal:
@@ -7574,6 +7623,17 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
+      // GOING-OUT-1: the hand-over carries the new end itself.
+      const reviewedDates =
+        datesAsked && !('refusal' in datesAsked) && laterInterval
+          ? {
+              ...datesAsked,
+              arguments: {
+                ...datesAsked.arguments,
+                interval: JSON.parse(laterInterval) as ImmutableJsonValue,
+              },
+            }
+          : datesAsked;
       const datesFollow =
         reviewedDates &&
         !('refusal' in reviewedDates) &&
@@ -7643,6 +7703,7 @@ async function submitTaskStage(
       const followStep = current.action.steps[0];
       const bookingFollow =
         followStep &&
+        !laterInterval &&
         pressed?.bindingVersion === 'booking.fulfilment/v1' &&
         !pressed.stock &&
         pressed.operation !== 'swap'
@@ -9232,6 +9293,22 @@ async function submitTaskStage(
               `<div class="composition-input"><label class="field">Marked as down<select name="${END_PAUSE}">${END_PAUSE_CHOICES.map(([value, label]) => `<option value="${value}"${(value === 'no') === Boolean(current.keepsPause) ? ' selected' : ''}>${h(label)}</option>`).join('')}</select></label></div>`,
             ]
           : []),
+        ...(endPassed(
+          view,
+          current.action,
+          (renderData ?? current.data).bookings,
+          Date.now(),
+        )
+          ? [
+              renderWhenInput(
+                'newEnd',
+                current.newEnd ?? { at: '', offset: '' },
+                bookingZone(current.data),
+                newEndProblem,
+                focus(newEndProblem),
+              ),
+            ]
+          : []),
         ...(move.operation === 'pause'
           ? [
               renderWhenInput(
@@ -9349,7 +9426,7 @@ export function keptWords(
 
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
 export function renderWhenInput(
-  operation: StatableMove['operation'] | 'until',
+  operation: StatableMove['operation'] | 'until' | 'newEnd',
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
   problem: string,
@@ -9364,6 +9441,7 @@ export function renderWhenInput(
     stop: 'When the charge stops',
     goOn: 'When the charge goes on',
     until: 'Until when it did not work',
+    newEnd: 'Until when it is out now',
     correctStart: 'When it was really handed over',
     correctEnd: 'When it really came back',
     collected: 'When it was collected',
@@ -9372,9 +9450,12 @@ export function renderWhenInput(
   }[operation];
   const corrects = operation.startsWith('correct');
   const until = operation === 'until';
+  const newEnd = operation === 'newEnd';
   const [atName, offsetName] = until
     ? [UNTIL_AT, UNTIL_OFFSET]
-    : [WHEN_AT, WHEN_OFFSET];
+    : newEnd
+      ? [NEW_END, NEW_END_OFFSET]
+      : [WHEN_AT, WHEN_OFFSET];
   const errorId = `${atName}-error`;
   const offsets = repeatedOffsets(typed.at, zone);
   const invalid = problem
@@ -9383,7 +9464,7 @@ export function renderWhenInput(
   const which = offsets.length
     ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${offsetName}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
     : '';
-  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : `${corrects ? 'What is recorded now is filled in; change it.' : operation === 'stop' ? 'Leave this empty if it stops now; it may be a day still to come.' : 'Leave this empty if it happens now.'}${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''}${corrects ? '' : ' An earlier time needs a note.'}`}</small></div>`;
+  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : newEnd ? 'Its booked end has passed. The booking moves to this end with the hand-over, or neither happens.' : `${corrects ? 'What is recorded now is filled in; change it.' : operation === 'stop' ? 'Leave this empty if it stops now; it may be a day still to come.' : 'Leave this empty if it happens now.'}${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''}${corrects ? '' : ' An earlier time needs a note.'}`}</small></div>`;
 }
 
 /** T1's control. */

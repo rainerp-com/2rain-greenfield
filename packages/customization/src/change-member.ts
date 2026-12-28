@@ -391,6 +391,16 @@ function slotLossesPhrase(member: { readonly kind: string }): string | null {
     : 'Lets a booked record be reported lost';
 }
 
+/** GOING-OUT-1: a hand-over after the booked end, with a new one; or null. */
+function slotLatePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('late' in choices)) return null;
+  return choices.late === null
+    ? 'Stops the hand-over after the booked end'
+    : 'Lets a booked record be handed over after its booked end, with a new end';
+}
+
 /** HIRE-CORRECT-1: a booking role's change of dates; or null. */
 function slotDatesPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addBookingSlotTasks') return null;
@@ -492,6 +502,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotPeriodPhrase(member) ??
     slotExchangePhrase(member) ??
     slotDatesPhrase(member) ??
+    slotLatePhrase(member) ??
     slotCorrectionsPhrase(member) ??
     slotLossesPhrase(member) ??
     slotPausePhrase(member) ??

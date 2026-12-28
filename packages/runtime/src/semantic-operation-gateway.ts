@@ -9097,7 +9097,8 @@ export class SemanticOperationGateway {
                   ) => this.#mayPressUnitMove(view, operationIds, company),
                 }
               : {}),
-            ...(definition.booking?.operation === 'changeInterval'
+            ...(definition.booking?.operation === 'changeInterval' ||
+            (definition.booking && 'lateEnd' in definition.booking)
               ? {
                   editOwnerDates: (
                     ...edit: Parameters<

@@ -322,6 +322,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'corrections',
       'dates',
       'losses',
+      // GOING-OUT-1: what goes out after its booked end.
+      'late',
       'asks',
       'placeChanges',
       'byKind',

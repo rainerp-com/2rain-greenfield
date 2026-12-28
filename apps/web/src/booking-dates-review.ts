@@ -112,6 +112,31 @@ export function keptEnds(
   return JSON.stringify(kept);
 }
 
+/** GOING-OUT-1: the booking's own start, to its last digit, and a new end. */
+export function withNewEnd(
+  input: Input,
+  bookings: LiveBookings | undefined,
+  end: { readonly at: string; readonly offset: string },
+  zone: string,
+): string | null {
+  const booked = bookedEntry(input, bookings);
+  if (!booked) return null;
+  const repeated = repeatedOffsets(end.at, zone).length > 0;
+  return keptEnds(
+    input,
+    JSON.stringify({
+      kind: 'time',
+      start: booked.start,
+      end: end.at,
+      ...(booked.startOffset && {
+        startOffsetSeconds: Number(booked.startOffset),
+      }),
+      ...(repeated && { endOffsetSeconds: Number(end.offset) }),
+    }),
+    bookings,
+  );
+}
+
 export interface DatesReview {
   readonly lines: readonly string[];
   /** Added to the step's arguments when it is confirmed. */
@@ -175,6 +200,8 @@ export async function datesReview(
     readonly owner: string;
     readonly forDates:
       ((request: DatesPriceRequest) => Promise<DatesPrice>) | undefined;
+    /** GOING-OUT-1: when it goes out with these dates, after its booked end. */
+    readonly outAt?: string | undefined;
   },
 ): Promise<DatesReview | { readonly refusal: string } | null> {
   const input = action.inputs.find((i) => i.periodOf);
@@ -254,7 +281,13 @@ export async function datesReview(
         slotId,
         dates: [
           { record: {}, booked: isoPeriod(now) },
-          { record: written, booked: isoPeriod(next) },
+          {
+            record: written,
+            booked: isoPeriod(next),
+            ...(ask.outAt && {
+              use: { start: ask.outAt, end: iso(next.end) },
+            }),
+          },
         ],
         billed: true,
         bookingId: live.bookingId,

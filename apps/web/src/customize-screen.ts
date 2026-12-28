@@ -218,6 +218,11 @@ import {
   type SlotCorrectionsTarget,
 } from '../../../packages/customization/src/booking-slot-corrections.js';
 import {
+  draftSlotLate,
+  slotLateSentence,
+  type SlotLateTarget,
+} from '../../../packages/customization/src/booking-slot-late.js';
+import {
   draftSlotDates,
   slotDatesWords,
   type SlotDatesTarget,
@@ -499,6 +504,7 @@ interface CustomizationTargets {
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
   readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
   readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
+  readonly bookingSlotLate?: ServiceTargets['bookingSlotLate'];
   readonly bookingSlotLosses?: ServiceTargets['bookingSlotLosses'];
   readonly lifecycleActions?: ServiceTargets['lifecycleActions'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
@@ -2104,6 +2110,21 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (submission.kind === 'addBookingSlotTasks' && submission.lateAction)
+          return drafted(
+            await service.draft(
+              draftSlotLate((await loadTargets()).bookingSlotLate ?? [], {
+                action:
+                  submission.lateAction === 'stopLate'
+                    ? 'stopLate'
+                    : 'allowLate',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (
           submission.kind === 'addBookingSlotTasks' &&
           submission.correctionsAction
@@ -3440,6 +3461,7 @@ function overviewGroups(
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
         bookingSlotDatesForms(targets.bookingSlotDates ?? []),
+        bookingSlotLateForms(targets.bookingSlotLate ?? []),
         bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
         bookingSlotLossesForms(targets.bookingSlotLosses ?? []),
         lifecycleActionForms(targets.lifecycleActions ?? []),
@@ -5798,6 +5820,10 @@ function describe(patch: PatchSummary): string {
         return choices.dates
           ? 'The dates of a booking can be changed on its page'
           : 'The dates of a booking can no longer be changed on its page';
+      if (choices && 'late' in choices)
+        return choices.late
+          ? 'The booked record can be handed over after its booked end, with a new end'
+          : 'The booked record can no longer be handed over after its booked end';
       if (choices && 'losses' in choices)
         return choices.losses
           ? 'What is booked can be reported lost'
@@ -10338,6 +10364,31 @@ function bookingSlotExchangeForms(
             'Review exchange',
             exchangeAsksFields(t),
           );
+    })
+    .join('');
+}
+
+/** GOING-OUT-1: whether what a role books can go out after its booked end. */
+function bookingSlotLateForms(targets: readonly SlotLateTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const [action, legend, words, button] = t.allowed
+        ? ([
+            'stopLate',
+            `No hand-over of ${name} after its booked end`,
+            `A ${t.resourceLabel} whose booked end has passed then has to be booked again before it is handed over. What is out stays out.`,
+            'Review removal',
+          ] as const)
+        : ([
+            'allowLate',
+            `Hand over ${name} after its booked end`,
+            slotLateSentence(t),
+            'Review late hand-over',
+          ] as const);
+      return t.problem && !t.allowed
+        ? `<fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
+        : `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="lateAction" value="${action}"><button>${button}</button></fieldset></form>`;
     })
     .join('');
 }

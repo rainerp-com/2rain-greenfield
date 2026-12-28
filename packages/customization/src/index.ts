@@ -159,6 +159,15 @@ export {
   type SlotLossesTarget,
 } from './booking-slot-losses.js';
 export {
+  SLOT_LATE_SENTENCES,
+  draftSlotLate,
+  slotLateMember,
+  slotLateRevision,
+  slotLateSentence,
+  slotLateTargets,
+  type SlotLateTarget,
+} from './booking-slot-late.js';
+export {
   SLOT_CORRECTIONS_SENTENCES,
   draftSlotCorrections,
   slotCorrectionsIds,

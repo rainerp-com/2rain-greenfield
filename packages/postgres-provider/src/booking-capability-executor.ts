@@ -720,6 +720,18 @@ function atMillisecond(value: ImmutableJsonValue): ImmutableJsonValue {
     : value;
 }
 
+/** Everything else one press has to do, in its one transaction. */
+const allOf = (
+  settles: readonly (((client: PoolClient) => Promise<void>) | undefined)[],
+) => {
+  const all = settles.filter((one) => one !== undefined);
+  return all.length
+    ? async (client: PoolClient) => {
+        for (const settle of all) await settle(client);
+      }
+    : undefined;
+};
+
 /** The dates of the record that differ once the booking has these hours. */
 function changedOwnerDates(
   declared: { readonly start: string; readonly end: string },
@@ -785,6 +797,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
                         : []),
                       ...(booking.operation === 'changeInterval'
                         ? [datesArg]
+                        : []),
+                      // GOING-OUT-1: the new end, once the booked one is over.
+                      ...(booking.operation === 'start' && booking.lateEnd
+                        ? ['interval', datesArg]
                         : []),
                     ]
               ).includes(key),
@@ -899,9 +915,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     // BOOKING-EDGES-1: the record that booked has the other one from now on.
     const settle =
       (await this.#settleExchange(request, command)) ??
-      (await this.#settleDates(request, command, given[datesArg])) ??
       (await this.#settleCorrection(request, command)) ??
-      (await this.#settleGoingOut(request));
+      allOf([
+        await this.#settleDates(request, command, given[datesArg]),
+        await this.#settleGoingOut(request),
+      ]);
     const unitStock = await this.#unitStock(request, command, reviewed);
     const { effectiveAt } = command;
     if (unitStock && effectiveAt)
@@ -2081,8 +2099,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     reviewed: ImmutableJsonValue | undefined,
   ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
     const { booking } = request.definition;
+    // GOING-OUT-1: a hand-over after the booked end changes them as well.
+    const late = booking?.operation === 'start' && command.interval;
     const declared =
-      booking?.operation === 'changeInterval'
+      booking && (booking.operation === 'changeInterval' || late)
         ? ownerDatesOf(request.view, booking.slotId)
         : null;
     if (!booking || !declared) return undefined;
@@ -2095,7 +2115,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     if (
       !live ||
       live.bookingId !== command.bookingId ||
-      live.revision !== command.bookingRevision
+      !(
+        live.revision === command.bookingRevision ||
+        // The clock said "over" since the page was read, and nothing else did.
+        (live.over && live.revision - 1 === command.bookingRevision)
+      )
     )
       return undefined;
     const read = await this.service.queryGateway.invoke(request.view, {
@@ -2161,10 +2185,17 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       recordId,
       request.authorization.legalEntityReadScopeIds,
     );
-    const live = answer.bookings.find((b) => b.slotId === booking.slotId);
+    const own = (b: { readonly slotId: string }) => b.slotId === booking.slotId;
+    // GOING-OUT-1: or the one whose end is over, for the hand-over alone.
+    const over =
+      booking.operation === 'start' && !answer.bookings.some(own)
+        ? answer.lapsed?.find(own)
+        : undefined;
+    const live = answer.bookings.find(own) ?? over;
     return (
       live && {
         ...live,
+        over: over !== undefined,
         zone: answer.zone,
         others: answer.bookings.filter((b) => b !== live),
       }
