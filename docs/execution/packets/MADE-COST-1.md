@@ -4,9 +4,9 @@ Status: DESIGN
 CI tier: pull request
 Branch `packet/MADE-COST-1` from `packet/BATCH-286` 3a11c645a. Critical: money, stock, rights. Migration 0402 here (the stream has to be without a gap), provisional.
 **RULE ZERO, the test.** Which blocks make this? The finish of any record type, the pay rates of any clock, and entries of the button catalogue. Can a company build the same without us? Yes: it says in Customize which cost lines its type gathers and puts the buttons where it wants them. Proof: "Kiln loads", a type no code names.
-Read once: REVISE at 68206342b (`claude/review-MADE-COST-1-design`), fourteen points, all taken with the orchestrator's rulings. "(R4)" below: the answer to point 4.
+Design ACCEPTED at 3ccebbb163 (`claude/review-MADE-COST-1-design-2`) after REVISE at 68206342b; "(R4)" and "(T1)" below: the answers to those points.
 
-## FOR THE OWNER'S YES: seven new database functions (none is built before it)
+## SEVEN NEW DATABASE FUNCTIONS: the owner said YES on 28 December 2026, 21:15Z (note a9b617891), to these names, rights and reach
 EXECUTE for `north_star_runtime`, PUBLIC nothing; each asks the person's rights again inside:
 1. `platform.cost_ways_read`: tells which cost lines a company uses, their accounts and from which day. For who may set it up or press that type's finish.
 2. `platform.cost_ways_apply`: writes a new dated version of that choice; nothing that is booked changes. Right: `stock_setup`.
@@ -24,7 +24,7 @@ No new role, person's right, ledger role or tax rule. New append-only tables wit
 - `stock_finish_review`, `stock_finish_standing`: they now tell hours, overhead and the like in what goods cost, to the same people.
 - `stock_finish_lines`, `_held`, `_plan`, `_book`, `_unbook`, `_held_guard`, `stock_books_reconcile`: count what waits and what each line gave; nobody is told more.
 - `stock_books_reconcile_movements`: knows a piece that became equipment and one that came back.
-- `booking_stock_paired`, `booking_stock_booked`, `unit_place_counts`: leave out a unit that is own equipment now.
+- `booking_stock_paired`, `booking_stock_booked`, `unit_place_counts`, `booking_kind_unstocked`, `stock_units_gone`: leave out a unit that is own equipment now (T3).
 - `fixed_asset_entry_stands`, `fixed_asset_register`: admit the one reason `stock.ownUse`; the register's list tells that an asset came from stock.
 - `ledger_apply_fixed_asset_register` (its withdrawal): refuses an asset made from stock and names the way back.
 - `ledger_cash_lines`, `ledger_cash_steps` (CASH-BASIS-1, once it is here): an answer for each new reason.
@@ -52,11 +52,11 @@ The finish (0288, 0348, 0376), pay rates (0220), the asset register (0191, 0206,
 - Reasons: `stock.costWaits` and `stock.costWaitsBack`; `stock.finished` as today.
 - The credit on Wages or Overhead carries the marks of the record (shop, department), never the job: the wage was booked without one (R9). `cost_waits` keeps company, record, line, account it left, its kind, marks, waiting account, currency, amount, day, entry.
 - **One figure for each line** (R4): what it comes to up to the day, less what waits, less what goods took of it. What goods took is kept for each line and account of origin, wherever they took it from; `stock_finish_sources` gets the line, and marks may be empty. So guard, plan, page and reconcile read the same rows.
-- The finish takes what waits first, then what does not wait yet, straight from its account. Waiting is never a condition of finishing.
+- The finish takes what waits first, then what does not wait yet, straight from its account. A line gives at most what it comes to less what goods took, never below 0.00. **If more waits than that, the finish is refused** (T1): give it back first. So only a correction asks for the press.
 
 ## 3. Waiting, day by day
 - "Put the cost so far on (the account)", on a record or ticked rows. **It asks a day** (R3), offered as the last day of the month before while that month is open, else today. Only entries and hours dated up to it count, by the finish too. A day before the newest waiting or finish of that record is refused.
-- A second press books only the difference; none, nothing.
+- A second press books only the difference; none, nothing. A cost after the day is named: "120.00 of 2 June is not in this figure" (T7); a type without cost lines keeps today's refusal.
 - **What waits may always go back** (R1), whole or in part, to the accounts it left, never more than waits. Each case:
 
 | | What happens |
@@ -64,7 +64,7 @@ The finish (0288, 0348, 0376), pay rates (0220), the asset register (0191, 0206,
 | a) 100.00 waits, 3 of 5 finished took 60.00, the plan is lowered to 3 | nothing is left to finish: the press offers to give 40.00 back to where it came from |
 | b) 100.00 of hours, all 5 finished, hours corrected to 80.00 | 0.00 given back; the page names 20.00 that the goods carry too much |
 | b2) the same, 3 of 5 finished (60.00), hours now 50.00 | 40.00 given back, 10.00 named; the last 2 are finished at 0.00 |
-| c) 200.00 right and 40.00 wrong wait, 3 of 5 took 144.00, the wrong bill is voided | 96.00 waits and covers it: void and 40.00 back, one press, two entries of one plan |
+| c) 200.00 right and 40.00 wrong wait, 3 of 5 took 144.00, the wrong bill is voided | two presses in either order (T2): the void stands alone, the next press gives 40.00 back; 56.00 waits, cost of sales 0.00. The guard compares the line with what goods TOOK, not with what waits |
 | d) a bill of 30.00 after the last piece | never added: it stays in cost and is named; "Add cost to stock" takes it |
 | the void of a bill of 653.00 that waited and went into goods | refused, as today: `stockFinish.costInStock` |
 - Changed accounts: what waits goes back to the account it left.
@@ -84,9 +84,12 @@ The finish (0288, 0348, 0376), pay rates (0220), the asset register (0191, 0206,
 ## 6. Own equipment, and back
 - `becomeEquipment` and `backToStock`, entries of the catalogue, on every type whose record stands for a unit in stock, found by its design.
 - **To equipment.** Asks: day ready, months, value at the end; description and number come from the unit. One issue of the kernel at what the books hold for a piece (the moving average, as every issue), reason `stock.ownUse`, with a claim and outcome of its own as 0384. In the same transaction the register takes line 1 of that entry. `fixed_asset_entry_stands` admits this reason only when `own_equipment_moves` names the entry (R7).
-- **Back, nothing posted since and same day or later:** the exact mirror, `stock.ownUseMirror`, linked as a return of that issue; the asset is withdrawn. The finish that made the piece can then still be undone (R11).
-- **Back after wear:** a receipt at cost less wear, `stock.fromOwnUse`, one entry of three lines. The asset's row closes: disposed on that day by that entry, proceeds 0.00, gain 0.00. Wear up to the month before must be posted. The review says "It comes back at 390.00; each of the 2 will then stand at 420.00".
+- Both ways back first ask for the wear up to the month before, as a disposal does (T4): ready 1 May, back 10 August without it is refused; with three months of 10.00 it is 420.00.
+- **Back, no wear due or none above 0.00:** the exact mirror, `stock.ownUseMirror`, linked as a return of that issue; the asset is withdrawn. The finish that made the piece can then still be undone (R11).
+- **Back after wear:** a receipt at cost less wear, `stock.fromOwnUse`, one entry of three lines. The asset's row closes: disposed on that day by that entry, proceeds 0.00, gain 0.00. The review says "It comes back at 390.00; each of the 2 will then stand at 420.00".
 - Withdrawing such an asset in the register is refused and names this way back (R12). Selling it as equipment stays possible and ends the standing.
+- A record may become equipment again: the register's "one asset for a record" becomes one that stands at a time, a partial index (T5).
+- Function 6 is called twice under its one name (T6): before the kernel's movement (locks, plan read again), and after it (the entry, the register's row).
 - Function 7 is the one answer (R6): the hand-over moves no stock, the shelf holds nothing for it, the lists do not count it. Refused while the piece is out or held for a sale. A coming booking stays and then needs no stock.
 - **Paid basis** (R10): waiting, its undo and a finish from the waiting account are left out "when paid", "Costs moved into stock" "when sold or used". A piece that becomes equipment leaves the goods that day as "equipment", outside the profit; back is the opposite.
 
@@ -108,6 +111,7 @@ The unit's booking resource (equipment only, as the hand-over takes it); the rec
 - "No account is named for Overhead in this company. Name it under How cost is gathered."
 - "2.00 hours have no cost rate of work. Add one, or leave hours out."
 - "Somebody is still clocked in on this record. Clock out first, or go on without those hours."
+- "40.00 more waits there than this record cost. Give it back first."
 - "Nothing new to put on Being built." / "Nothing waits there to give back." / "Only 96.00 waits there."
 - "This record was put there or finished on 2 June. Name that day or a later one."
 - "The books are closed through 2031-05-31. Name a later day." / "The money field Rent is below zero."
@@ -121,5 +125,12 @@ Said, not refused: "No overhead is in this figure." "Hours are not in this figur
 ## Sales tax: not here, listed where it would join
 Tax on goods made for own use, and tax claimed back on their parts (both at `becomeEquipment`); tax not claimed back on a bill that names the record (`stockFinish.taxed`, still refused); tax in a write-off.
 
-## Order of building
-Parts 3 (chapters 4 and 5) and 5 (chapter 7) now; the rest after the second read and the owner's yes. A test for each of a) to d) with its amounts; "wait, finish all, void" refused; "wait, two lines in one press, undo one" reconciles to 0.00.
+## Order of building, and where it stands
+- Part 3 (chapters 4 and 5, but what is booked) and part 5 (chapter 7): built, gates below. Now 1, 2 and 4.
+- Tests by name: 1a, 1b, 1b2, 1c and its two orders, 1d; "wait, finish all, void" refused; "wait, two lines in one press, undo one" reconciles; T1 c and b2 finished directly; T3 one own and one new cart by kind; T4 the same month, August without wear, 420.00; T5 twice there and back.
+
+## Built so far: gates (this sandbox, Node 22.22.2, PostgreSQL 16, no real docker)
+- PostgreSQL: `rate-asks` 7 (new), `write-off-any-cost` 1 (new), `labour-cost` 10, `time-rules-cures` 5, `task-journal-labour` 1, `books-gaps-write-off` 8: 0 failed.
+- Types (both projects), eslint, prettier, `regen-shared`, schema picture (only this packet's lines) clean.
+- Changed tests: `write-off` said a write-off on Expense, alone or beside Other expense, is refused; the brief allows both, so those two moved to a test of their own, and prepaid costs, a fixed asset and Expense beside income are refused in their place. `company-rule-pins`: two digests; the texts compared with the base, additions only. `staff-kind-fields`: `by` and `forWork` post, move and grant nothing.
+- LABOUR-COST-2's controls on restated functions now name 0402.
