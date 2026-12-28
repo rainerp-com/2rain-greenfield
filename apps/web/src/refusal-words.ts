@@ -22,6 +22,7 @@ import {
   companyMoveSentence,
   NO_NAMES,
 } from '../../../packages/postgres-provider/src/company-move-words.js';
+import { ownEquipmentSentence } from '../../../packages/postgres-provider/src/own-equipment-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
@@ -92,6 +93,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
     companyMove: 'changed',
+    ownEquipment: 'changed',
     intercompany: 'billDiffers changed',
     booking:
       'endpointChanged requestKeyConflict setRevisionChanged sourceConflict stalePolicy staleRelease',
@@ -213,6 +215,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   check: {
     ai_employee: 'historyImmutable',
     companyMove: 'half tried',
+    ownEquipment: 'half tried',
     intercompany: 'immutable unbound',
     address: 'configureNeedsDecisionProof requiresReadCommitted',
     analysis:
@@ -806,6 +809,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'fixedAsset.disposalDate':
     'Type a day from the day it went into service up to today.',
   'fixedAsset.disposed': 'This asset was sold or scrapped already.',
+  'fixedAsset.fromStock':
+    'This asset came out of stock. Press “Back into stock” on the unit.',
   'fixedAsset.fullyDepreciated': 'This asset is depreciated in full already.',
   'fixedAsset.futurePeriod':
     'That month has not begun yet. Choose an earlier one.',
@@ -1228,6 +1233,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A connected system keeps this record up to date. Disconnect it there first.',
   'merge.contactAccount':
     'This contact has a customer sign-in, and a sign-in cannot move to another contact.',
+  'merge.costWaits':
+    'Some of its cost waits on an account while it is being made. Take that back on its page first (“Take waiting cost back”).',
   'merge.fixedAsset':
     'A fixed asset stands for it. Take that asset out of service first.',
   'merge.held': 'It is held for another record. Let it go there first.',
@@ -1745,7 +1752,8 @@ function elsewhere(error: Error): string | null {
         billPriceSentence(message) ??
         stockCostSentence(message) ??
         stockFinishSentence(message) ??
-        openingBillSentence(message)
+        openingBillSentence(message) ??
+        ownEquipmentSentence(message)
       );
   }
 }

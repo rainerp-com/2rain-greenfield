@@ -115,6 +115,7 @@ export type MergeGuard =
   | 'taxProof'
   | 'ownCompany'
   | 'fixedAsset'
+  | 'costWaits'
   | 'held'
   | 'stockRight'
   | 'stockReviewed'
@@ -341,6 +342,7 @@ const GUARDS: Readonly<Record<string, MergeGuard>> = {
   'merge.connection': 'connection',
   'merge.agreedPrices': 'agreedPrices',
   'merge.fixedAsset': 'fixedAsset',
+  'merge.costWaits': 'costWaits',
   'merge.held': 'held',
 };
 
