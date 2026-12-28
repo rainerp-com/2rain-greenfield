@@ -35,8 +35,14 @@ import {
   type DocumentUpload,
   type FileChanges,
   type FileTurn,
+  type LabelRequest,
   type LinkSetDisclosure,
 } from '../../runtime/src/document-gateway.js';
+import { isLabel, MAX_LABELS } from '../../canonical-model/src/label-paper.js';
+import {
+  codeToPrint,
+  type RecordCodesGateway,
+} from '../../runtime/src/record-codes.js';
 import { linkSetOpenLinksSentence } from '../../canonical-model/src/link-set-dependents.js';
 import {
   authorizeCurrentPolicy,
@@ -84,7 +90,7 @@ import {
   DOCUMENT_BRAND_COMPANY_ENTITY,
   type CompanyDocumentBrandResolver,
 } from './document-company-brand.js';
-import { renderDocumentPdf } from './document-pdf.js';
+import { renderDocumentPdf, type DocumentPdfInput } from './document-pdf.js';
 import { lotDaysOfLines } from './lot-lines.js';
 import {
   printsTax,
@@ -213,6 +219,12 @@ export function documentSendBindings(
   }));
 }
 
+/** SCAN-1: a label prints no name of the company and no page number. */
+const labelSheets = (
+  input: DocumentPdfInput,
+  labels: ReadonlyArray<DocumentPdfInput['blocks']>,
+): DocumentPdfInput => ({ ...input, blocks: [], labels });
+
 const PARTS_LEFT_OUT = ' (parts left out)';
 /** Said to who makes papers by the tick; none of these tells a value. */
 export const PAPER_NOT_WHOLE =
@@ -238,6 +250,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     private readonly operations: SemanticOperationGateway,
     private readonly mediation: SemanticOperationMediationAuthority,
     private readonly companyBrand: CompanyDocumentBrandResolver,
+    /** SCAN-1: the codes of a record, read as the person who asks. */
+    private readonly codes: Pick<RecordCodesGateway, 'codesOf'>,
   ) {
     this.statements = new PostgresCustomerStatements(
       pool,
@@ -1075,6 +1089,11 @@ export class PostgresDocumentGateway implements DocumentGateway {
         'PDF generation requires an active document content scanner.',
       );
     const template = this.activeTemplate(view, target, templateId);
+    if (isLabel(template))
+      throw new DocumentRequestError(
+        422,
+        'A label is printed, and not kept with the record. Preview it, and print it from there.',
+      );
     const rendered = await this.renderTemplate(
       view,
       target,
@@ -1161,6 +1180,75 @@ export class PostgresDocumentGateway implements DocumentGateway {
     return rendered.bytes;
   }
 
+  /**
+   * SCAN-1: labels of several records in one PDF, in the order they are asked
+   * for. Nothing is kept. Whoever may preview papers may print them, and whoever
+   * makes papers by the tick of a role; each record is read as that person, and
+   * one that cannot be printed whole refuses all of them, by its place.
+   */
+  async labels(
+    view: RequestRuntimeView,
+    { surfaceId, companyId, recordIds, copies }: LabelRequest,
+    templateId: string,
+    signal: AbortSignal,
+    deadline = documentDeadline(signal),
+  ): Promise<Buffer> {
+    if (
+      !recordIds.length ||
+      !Number.isSafeInteger(copies) ||
+      copies < 1 ||
+      new Set(recordIds).size !== recordIds.length
+    )
+      throw notFound();
+    if (recordIds.length * copies > MAX_LABELS)
+      throw new DocumentRequestError(
+        422,
+        `At most ${String(MAX_LABELS)} labels are printed at a time.`,
+      );
+    const targetOf = (recordId: string) => ({ surfaceId, companyId, recordId });
+    const template = this.activeTemplate(
+      view,
+      targetOf(recordIds[0]!),
+      templateId,
+    );
+    if (!isLabel(template)) throw notFound();
+    const made: Awaited<ReturnType<typeof this.prepareTemplate>>[] = [];
+    // Four at a time: each reads its record in transactions of its own.
+    for (let from = 0; from < recordIds.length; from += 4)
+      made.push(
+        ...(await Promise.all(
+          recordIds.slice(from, from + 4).map((recordId, at) =>
+            this.prepareTemplate(
+              view,
+              targetOf(recordId),
+              template,
+              'label',
+              deadline,
+            ).catch((error: unknown) => {
+              if (recordIds.length > 1 && error instanceof DocumentRequestError)
+                throw new DocumentRequestError(
+                  error.status,
+                  `Label ${String(from + at + 1)} of ${String(recordIds.length)}: ${error.message} Nothing was printed.`,
+                );
+              throw error;
+            }),
+          ),
+        )),
+      );
+    const bytes = await renderDocumentPdf(
+      labelSheets(
+        made[0]!.input,
+        made.flatMap(({ input }) =>
+          Array.from({ length: copies }, () => input.blocks),
+        ),
+      ),
+      deadline.signal,
+    );
+    await validateDocumentContent(bytes, 'application/pdf', deadline.signal);
+    for (const { confirm } of made) await confirm();
+    return bytes;
+  }
+
   private activeTemplate(
     view: RequestRuntimeView,
     target: DocumentTarget,
@@ -1199,11 +1287,43 @@ export class PostgresDocumentGateway implements DocumentGateway {
     /** ROLE-PDF-1: by the tick of a role a paper is whole, or not made. */
     byTick = false,
   ) {
+    const { confirm, ...prepared } = await this.prepareTemplate(
+      view,
+      target,
+      template,
+      preview ? 'preview' : 'make',
+      deadline,
+      agreedWithout,
+      byTick,
+    );
+    const { input } = prepared;
+    const bytes = await renderDocumentPdf(
+      isLabel(template) ? labelSheets(input, [input.blocks]) : input,
+      deadline.signal,
+    );
+    await validateDocumentContent(bytes, 'application/pdf', deadline.signal);
+    return { ...prepared, bytes, queries: await confirm() };
+  }
+
+  /** All that a paper says; `confirm` asks once more, when it is drawn, whether
+   * the record and the rights are as they were read. */
+  private async prepareTemplate(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    template: DocumentTemplateRevision,
+    how: 'preview' | 'make' | 'label',
+    deadline: DocumentDeadline,
+    agreedWithout?: string | null,
+    makesByTick = false,
+  ) {
+    const preview = how !== 'make';
+    let byTick = makesByTick;
     const { storage, documentFields, openItems } = await this.release(
       view.release.releaseId,
     );
     if (!storage || !documentFields) throw unavailableBinding();
-    const permissions = preview
+    const seen = [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download];
+    let permissions = preview
       ? [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download]
       : byTick
         ? [documentPaperPermission(template.entityId)]
@@ -1215,7 +1335,16 @@ export class PostgresDocumentGateway implements DocumentGateway {
       deadline,
       async (client, record) => {
         if (!preview) await this.authorizeAttach(client, view, record, byTick);
-        else if (await this.onlyByTick(client, view, record, permissions))
+        // SCAN-1: a label is a paper of a record the person can see already, so
+        // the tick for papers makes it too; whole, or not at all.
+        else if (
+          how === 'label' &&
+          (await this.onlyByTick(client, view, record, seen))
+        ) {
+          byTick = true;
+          permissions = [documentPaperPermission(template.entityId)];
+          await this.authorizeAttach(client, view, record, true);
+        } else if (await this.onlyByTick(client, view, record, permissions))
           throw new DocumentRequestError(403, PAPER_NOT_PREVIEWED);
         else await this.authorizeFor(client, view, record.scope, permissions);
         return record;
@@ -1258,6 +1387,15 @@ export class PostgresDocumentGateway implements DocumentGateway {
               ...lines,
             ),
           () => asIssuedReader(this.pool, view, target, template.entityId),
+          async () =>
+            codeToPrint(
+              (
+                await this.codes.codesOf(view, target.companyId, {
+                  entityId: template.entityId,
+                  recordId: target.recordId,
+                })
+              )?.codes ?? [],
+            ),
         ),
         brand: await this.companyBrand.resolve(
           view,
@@ -1275,7 +1413,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
     // PAPERS-LINKED-1: said before the yes. Nothing is made until the person
     // presses again for exactly this list; the preview shows the words.
     const { leftOut } = inputs;
-    if (byTick && leftOut.length)
+    if ((byTick || how === 'label') && leftOut.length)
       throw new DocumentRequestError(403, PAPER_NOT_WHOLE);
     const leftOutDigest = leftOut.length
       ? documentDigest(Buffer.from(canonicalize(leftOut)))
@@ -1325,33 +1463,32 @@ export class PostgresDocumentGateway implements DocumentGateway {
       accent: brand.accent,
       logoDataUri: null,
     };
-    const bytes = await renderDocumentPdf(input, deadline.signal);
-    await validateDocumentContent(bytes, 'application/pdf', deadline.signal);
     const sources = {
       queries: inputs.queries,
       companyBrandSource: brand.companySource,
       logo: null,
     };
-    const queries = await this.withRecord(
-      view,
-      target,
-      permissions,
-      deadline,
-      async (client, record) => {
-        checkSameRecord(initial, record);
-        if (!preview) await this.authorizeAttach(client, view, record, byTick);
-        return this.authorizeGenerated(client, view, record, sources, byTick);
-      },
-      { lockSources: true },
-    );
+    const confirm = () =>
+      this.withRecord(
+        view,
+        target,
+        permissions,
+        deadline,
+        async (client, record) => {
+          checkSameRecord(initial, record);
+          if (!preview)
+            await this.authorizeAttach(client, view, record, byTick);
+          return this.authorizeGenerated(client, view, record, sources, byTick);
+        },
+        { lockSources: true },
+      );
     return {
       input,
-      bytes,
+      confirm,
       brandRevision: brand.revision,
       leftOut,
       linkedNames: inputs.linkedNames,
       ...sources,
-      queries,
     };
   }
 

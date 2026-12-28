@@ -1,3 +1,8 @@
+import {
+  isLabel,
+  isLabelSize,
+  labelSizeWords,
+} from '../../canonical-model/src/label-paper.js';
 import { engineSourceIndex } from '../../canonical-model/src/engine-sources.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { sourceReportWords } from '../../canonical-model/src/source-report-words.js';
@@ -1829,7 +1834,7 @@ export function renderReleaseDiff(input: {
     const { format } = revision;
     lines.push(
       `Selects revision ${revision.revisionId} of “${revision.label}” (${revision.documentKind}) on ${entityLabel(to, revision.entityId)}.`,
-      `Prints on ${format.pageSize} using ${format.locale}, ${format.timeZone}, ${format.dateStyle} dates, ${format.currency} and ${format.numberGrouping ? 'grouped' : 'ungrouped'} numbers. ${revision.pageNumbers ? 'Shows page numbers.' : 'Omits page numbers.'}`,
+      `Prints on ${isLabelSize(format.pageSize) ? `labels of ${labelSizeWords(format.pageSize)}` : format.pageSize} using ${format.locale}, ${format.timeZone}, ${format.dateStyle} dates, ${format.currency} and ${format.numberGrouping ? 'grouped' : 'ungrouped'} numbers. ${revision.pageNumbers ? 'Shows page numbers.' : 'Omits page numbers.'}`,
       (revision.identityFieldId === null
         ? `Prints no document number. Reads through ${revision.headerQueryId}.`
         : `Prints “${fieldLabel(to, revision.identityFieldId)}” at the top as the document’s number. Reads issued identity ${revision.identityFieldId} through ${revision.headerQueryId}.`) +
@@ -1837,6 +1842,10 @@ export function renderReleaseDiff(input: {
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
     );
+    if (isLabel(revision))
+      lines.push(
+        'A label is made each time somebody prints it, by whoever may make or preview papers and may open the record. It is not kept with the record, sent or signed.',
+      );
     if (printsLinkedRecords(revision))
       lines.push(
         'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
@@ -1935,6 +1944,10 @@ export function renderReleaseDiff(input: {
                 `Under each of them it shows ${typeOf(block.lines.queryId)} through ${block.lines.relationId}, with ${shown(block.lines)}.`,
               ]
             : []),
+        );
+      } else if (block.kind === 'code') {
+        lines.push(
+          `Shows the code of the record as ${block.draw === 'qr' ? 'a QR code' : 'bars'}: the newest one made here, else the newest one it came with. A record without a code gets no such paper.`,
         );
       } else {
         lines.push(`Shows ${block.kind} “${block.text}”.`);

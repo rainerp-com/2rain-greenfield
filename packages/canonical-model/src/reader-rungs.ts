@@ -92,6 +92,7 @@ import {
 } from './order-action.js';
 import { LINKED_PAPER_SURFACE_READER } from './linked-paper.js';
 import { LINKED_NAME_SURFACE_READER } from './linked-names.js';
+import { PAPER_CODE_SURFACE_READER } from './label-paper.js';
 import { STOCK_NUMBERS_SURFACE_READER } from './stock-numbers.js';
 import { DOCUMENT_EMAIL_OPERATION_READER } from './document-email.js';
 import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
@@ -560,6 +561,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   LINE_RELATION_READER,
   LINKED_PAPER_SURFACE_READER,
   LINKED_NAME_SURFACE_READER,
+  PAPER_CODE_SURFACE_READER,
   LINK_GROUP_SURFACE_READER,
   LOGICAL_FIELD_READER,
   LONG_LIFECYCLE_READER,

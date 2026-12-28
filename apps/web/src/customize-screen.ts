@@ -360,6 +360,11 @@ import {
   type CustomerUploadTarget,
 } from '../../../packages/customization/src/customer-link.js';
 import { placeToken } from '../../../packages/canonical-model/src/linked-names.js';
+import {
+  isLabel,
+  LABEL_SIZE_IDS,
+  labelSizeWords,
+} from '../../../packages/canonical-model/src/label-paper.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import {
   FILL_COST_WORDS,
@@ -1009,7 +1014,11 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Document templates',
-          documentTemplateForm(target, url.searchParams.get('revision')),
+          documentTemplateForm(
+            target,
+            url.searchParams.get('revision'),
+            url.searchParams.has('label'),
+          ),
         );
       }
       const layout = url.searchParams.get('layout');
@@ -6999,6 +7008,7 @@ function documentTemplateSelector(targets: readonly DocumentTemplateTarget[]) {
 function documentTemplateForm(
   target: DocumentTemplateTarget | undefined,
   revisionId: string | null,
+  label = false,
 ): string {
   if (!target)
     return (
@@ -7121,11 +7131,41 @@ function documentTemplateForm(
     : '';
   const linkedPart = linkedTemplateFields(target, current, headerPlaces);
   const heading = current?.layout.find((block) => block.kind === 'heading');
+  const code = (draw: 'qr' | 'bars', words: string, starts = false) =>
+    `<label><input type="checkbox" name="code_${draw}"${(current ? current.layout.some((block) => block.kind === 'code' && block.draw === draw) : starts) ? ' checked' : ''}> ${words}</label>`;
   const text = current?.layout.find((block) => block.kind === 'text');
   const value = (value: string | undefined) => escapeHtml(value ?? '');
 
+  // SCAN-1: a label asks only what a label has.
+  if (target.codes && (current ? isLabel(current) : label))
+    return `${pageHeading('Labels for ' + target.label)}
+    ${active ? `<ul>${active}</ul>` : ''}
+    <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
+    <legend>${current ? 'Revise label' : 'New label'}</legend>
+    <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
+    <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">
+    <input type="hidden" name="previousRevisionId" value="${value(current?.revisionId)}">
+    <input type="hidden" name="documentKind" value="label">
+    <input type="hidden" name="identity" value="${escapeHtml((current?.headerQueryId ?? target.queries[0]!.queryId) + '/')}">
+    ${(['currency', 'locale'] as const).map((name) => (current ? `<input type="hidden" name="${name}" value="${escapeHtml(current.format[name])}">` : `<input type="hidden" name="${name}" value="${name === 'currency' ? 'CAD' : 'en-CA'}">`)).join('')}
+    <input type="hidden" name="timeZone" value="${value(current?.format.timeZone ?? 'UTC')}">
+    <input type="hidden" name="dateStyle" value="${value(current?.format.dateStyle ?? DEFAULT_TEMPLATE_DATE_STYLE)}">
+    <label>Name of the label <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
+    <label>Size <select name="pageSize">${options(
+      LABEL_SIZE_IDS.map((size) => [size, labelSizeWords(size)] as const),
+      current?.format.pageSize,
+    )}</select></label>
+    ${code('qr', 'Its code as a QR code', true)}
+    ${code('bars', 'Its code as bars')}
+    <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
+    <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
+    ${fieldSlots}
+    <p>A record without a code gets no label: add or make its code first. What does not fit on the size is refused when it is printed, never left out.</p>
+    <button class="primary-action">Draft label</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
+
   return `${pageHeading('Document templates for ' + target.label)}
     ${active ? `<ul>${active}</ul>` : ''}
+    ${target.codes && !current ? `<p><a href="/?${escapeHtml(new URLSearchParams({ ...Object.fromEntries(baseUrl), label: '1' }).toString())}">New label with its code</a></p>` : ''}
     <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
     <legend>${current ? 'Revise template' : 'New template'}</legend>
     <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
@@ -7137,6 +7177,7 @@ function documentTemplateForm(
     <label>Issued number <select name="identity" required>${options(current?.identityFieldId === null ? [[current.headerQueryId + '/', 'No number'], ...identityOptions] : identityOptions, current ? current.headerQueryId + '/' + (current.identityFieldId ?? '') : undefined)}</select></label>
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
+    ${target.codes ? code('qr', 'Print its code as a QR code') + code('bars', 'Print its code as bars') : ''}
     ${fieldSlots}
     ${headerPlaces.length > headerOptions.length || tablePlaces.length > tableOptions.length ? NAMES_WORDS : ''}
     <label>Currency field <select name="currencyField"><option value="">None</option>${options(headerOptions, current?.currencyFieldId ? current.headerQueryId + '/' + current.currencyFieldId : undefined)}</select></label>

@@ -32,6 +32,7 @@ import { readCivilDate } from '../../runtime/src/civil-date.js';
 import { documentDigest } from './document-content.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import type { DocumentPdfInput } from './document-pdf.js';
+import { drawnCode, NO_CODE_TO_PRINT } from './paper-code.js';
 import {
   linkedPaperReader,
   type LinkedPaperBlock,
@@ -260,6 +261,8 @@ export async function readDocumentTemplateSources(
   lotDays: LotDaysOfLines = () => Promise.resolve(null),
   /** PAPER-NAMES-1: what linked records said when a bill was issued. */
   asIssued: () => Promise<AsIssued | null> = () => Promise.resolve(null),
+  /** SCAN-1: the code of the record, as this person may see it. */
+  codeOf: () => Promise<string | null> = () => Promise.resolve(null),
 ) {
   const used: DocumentQuerySource[] = [];
   const read = async (
@@ -409,6 +412,7 @@ export async function readDocumentTemplateSources(
       read,
       undefined,
       names,
+      codeOf,
     );
     return {
       ...output,
@@ -442,6 +446,7 @@ export async function readDocumentTemplateSources(
     },
     linked.block,
     names,
+    codeOf,
   );
   await linked.recordsBehindFigures();
   return {
@@ -503,6 +508,7 @@ export async function materializeDocumentTemplate<
     record: Row,
   ) => Promise<readonly DocumentPdfInput['blocks'][number][]>,
   names?: LinkedNames,
+  codeOf: () => Promise<string | null> = () => Promise.resolve(null),
 ) {
   const header = await read(template.headerQueryId, null, [
     ...(!preview && template.identityFieldId !== null
@@ -564,6 +570,15 @@ export async function materializeDocumentTemplate<
                 ),
           ),
         ),
+      });
+    } else if (block.kind === 'code') {
+      const code = await codeOf();
+      if (code === null) throw new DocumentRequestError(409, NO_CODE_TO_PRINT);
+      const drawn = drawnCode(block.draw, code);
+      blocks.push({
+        ...drawn,
+        // The QR code says every sign; the line under it only what the font has.
+        text: unprintableInPdf(code) === null ? code : '',
       });
     } else {
       blocks.push({ kind: block.kind, text: safeDocumentPdfText(block.text) });

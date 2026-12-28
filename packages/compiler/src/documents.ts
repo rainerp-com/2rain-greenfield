@@ -32,6 +32,7 @@ import {
 import type { DocumentSignatureFieldDefinition } from '../../canonical-model/src/schemas.js';
 import { anyOfTextEqualities } from '../../canonical-model/src/predicate-kernel.js';
 import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
+import { isLabel } from '../../canonical-model/src/label-paper.js';
 import { compileDocumentTemplates } from './document-templates.js';
 
 export function compileDocuments(
@@ -114,6 +115,7 @@ export function compileDocuments(
     if (
       recipientInvalid ||
       !template ||
+      isLabel(template) ||
       !templates.templates?.pointers.some(
         (p) =>
           p.templateId === template.templateId &&
@@ -746,7 +748,8 @@ function signatureSlotRefusal(
     entity?.lifecycle !== 'active' ||
     !revision ||
     revision.entityId !== slot.entityId ||
-    revision.documentKind === 'customerStatement'
+    revision.documentKind === 'customerStatement' ||
+    isLabel(revision)
   )
     return 'A signature slot signs an active document template of its own record type.';
   const relation = definition.relations.find(

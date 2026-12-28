@@ -71,6 +71,10 @@ import {
   LINKED_NAME_SURFACE_READER,
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
+import {
+  PAPER_CODE_SURFACE_READER,
+  printsCodes,
+} from '../../canonical-model/src/label-paper.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -1139,6 +1143,10 @@ export function lowerBaseProjectionPayloads(
               // PAPER-NAMES-1: nor whose field a printed one is.
               documents.templates?.revisions.some(printsLinkedNames)
                 ? LINKED_NAME_SURFACE_READER
+                : 0,
+              // SCAN-1: nor a code on a paper, nor a label.
+              documents.templates?.revisions.some(printsCodes)
+                ? PAPER_CODE_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates

@@ -16,6 +16,10 @@ import {
   placeToken,
   type PaperVia,
 } from '../../canonical-model/src/linked-names.js';
+import {
+  isLabel,
+  LABEL_SIZE_IDS,
+} from '../../canonical-model/src/label-paper.js';
 import { slug } from './apply/shared.js';
 import type {
   DocumentTemplateChoice,
@@ -86,10 +90,11 @@ export function canReviseTemplateInForm(
   const order = {
     heading: 0,
     text: 1,
-    field: 2,
-    table: 3,
-    linkedTable: 4,
-    worked: 5,
+    code: 2,
+    field: 3,
+    table: 4,
+    linkedTable: 5,
+    worked: 6,
   } as const;
   const rankOf = (index: number) =>
     revision.layout[index]!.kind === 'field' &&
@@ -138,9 +143,11 @@ export function canReviseTemplateInForm(
       (rankOf(index) < rankOf(index - 1) ||
         (block.kind !== 'field' &&
           block.kind !== 'worked' &&
+          block.kind !== 'code' &&
           block.kind === revision.layout[index - 1]!.kind))
     )
       return false;
+    if (block.kind === 'code') return target.codes === true;
     if (block.kind === 'field') return hasPlace(header, block);
     if (block.kind === 'worked') return hasField(header.worked, block.fieldId);
     if (block.kind === 'linkedTable') {
@@ -199,9 +206,10 @@ export function templatePatchFromForm(
   const label = (form.label ?? '').trim();
   const [headerQueryId, numberField] = (form.identity ?? '').split('/');
   // `query/` with nothing after it says a contract has no number.
+  const kind = previous?.documentKind ?? form.documentKind;
+
   const identityFieldId =
-    numberField === '' &&
-    (previous?.documentKind ?? form.documentKind) === 'contract'
+    kind === 'label' || (numberField === '' && kind === 'contract')
       ? null
       : numberField!;
   const header = target.queries.find(
@@ -258,6 +266,15 @@ export function templatePatchFromForm(
   const layout: DocumentTemplateRevision['layout'] = [
     { kind: 'heading', text: form.heading ?? '' },
     ...(form.body?.trim() ? [{ kind: 'text' as const, text: form.body }] : []),
+    // SCAN-1: the code of the record, above its fields.
+    ...(['qr', 'bars'] as const).flatMap((draw) => {
+      if (form[`code_${draw}`] !== 'on') return [];
+      if (!target.codes)
+        throw new Error(
+          'These records have no codes to scan. Turn those on first, then print them.',
+        );
+      return [{ kind: 'code' as const, draw }];
+    }),
     ...selected('field_').map((entry) => {
       const field = fromHeader(entry);
       return {
@@ -603,9 +620,12 @@ export const TemplateEditSchema = z.strictObject({
       'workOrder',
       'contract',
       'customerStatement',
+      'label',
     ])
     .optional()
-    .describe('Required when creating; a revision keeps its kind'),
+    .describe(
+      'Required when creating; a revision keeps its kind. label: a sticker of its own small size, with a heading, a text, a few fields and the code to scan',
+    ),
   query: id
     .optional()
     .describe(
@@ -623,6 +643,13 @@ export const TemplateEditSchema = z.strictObject({
     .max(500)
     .optional()
     .describe('Plain text under the heading; empty removes it'),
+  codes: z
+    .array(z.enum(['qr', 'bars']))
+    .max(2)
+    .optional()
+    .describe(
+      'Print the code of the record as a QR code, as bars, or both; only where codes to scan are on. An empty list takes it off',
+    ),
   fields: ids
     .optional()
     .describe('Every header field shown, in order (replaces the list)'),
@@ -687,7 +714,7 @@ export const TemplateEditSchema = z.strictObject({
       currency: z.enum(['CAD', 'USD', 'EUR', 'GBP']).optional(),
       dateStyle: z.enum(['short', 'medium', 'long']).optional(),
       numberGrouping: z.boolean().optional(),
-      pageSize: z.enum(['A4', 'LETTER']).optional(),
+      pageSize: z.enum(['A4', 'LETTER', ...LABEL_SIZE_IDS]).optional(),
     })
     .optional(),
   pageNumbers: z.boolean().optional(),
@@ -755,7 +782,7 @@ export function draftDocumentTemplate(
   } else if (
     !edit.label ||
     !edit.documentKind ||
-    edit.identityField === undefined
+    (edit.identityField === undefined && edit.documentKind !== 'label')
   )
     throw new Error(
       'A new template needs a label, a document kind and the issued number field.',
@@ -874,9 +901,11 @@ export function draftDocumentTemplate(
   if (headerFields.length > 24)
     throw new Error('A template shows at most 24 header fields.');
 
+  const label =
+    previous === undefined ? edit.documentKind === 'label' : isLabel(previous);
   const number =
     edit.identityField === undefined
-      ? previous!.identityFieldId
+      ? (previous?.identityFieldId ?? null)
       : edit.identityField;
   const form: Record<string, string> = {
     label: edit.label ?? previous!.label,
@@ -886,6 +915,11 @@ export function draftDocumentTemplate(
     heading: edit.heading ?? block('heading')?.text ?? edit.label!,
     body: edit.text ?? block('text')?.text ?? '',
   };
+  for (const draw of edit.codes ??
+    (previous?.layout ?? []).flatMap((b) =>
+      b.kind === 'code' ? [b.draw] : [],
+    ))
+    form[`code_${draw}`] = 'on';
   headerFields.forEach((fieldId, index) => {
     form[`field_${index}`] = at(fieldId);
   });
@@ -992,9 +1026,10 @@ export function draftDocumentTemplate(
   form.timeZone = set.timeZone ?? base.timeZone;
   form.currency = set.currency ?? base.currency;
   form.dateStyle = set.dateStyle ?? base.dateStyle;
-  form.pageSize = set.pageSize ?? base.pageSize;
+  form.pageSize =
+    set.pageSize ?? (label && !previous ? LABEL_SIZE_IDS[0] : base.pageSize);
   if (set.numberGrouping ?? base.numberGrouping) form.numberGrouping = 'on';
-  if (edit.pageNumbers ?? previous?.pageNumbers ?? true)
+  if (edit.pageNumbers ?? previous?.pageNumbers ?? !label)
     form.pageNumbers = 'on';
   return templatePatchFromForm(form, target);
 }

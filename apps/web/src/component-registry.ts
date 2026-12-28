@@ -1,3 +1,4 @@
+import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import type {
   LinePutBackAsk,
   LinePutBackChoice,
@@ -9872,6 +9873,12 @@ export function renderDocumentSection(
       const preview = new URLSearchParams(path.slice(path.indexOf('?') + 1));
       preview.set('mode', 'template-preview');
       preview.set('template', templateId);
+      if (isLabel(template)) {
+        preview.set('mode', 'labels');
+        return [
+          `<p data-document-label="${escapeHtml(templateId)}"><a href="/documents?${escapeHtml(preview.toString())}" target="_blank" rel="noopener">Print label: ${escapeHtml(template.label)}</a></p>`,
+        ];
+      }
       return [
         `<form data-document-generate="${escapeHtml(templateId)}"><span>${escapeHtml(template.label)}</span>
       <a href="/documents?${escapeHtml(preview.toString())}" target="_blank" rel="noopener">Preview template</a>

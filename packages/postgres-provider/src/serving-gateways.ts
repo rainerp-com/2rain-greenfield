@@ -852,6 +852,8 @@ export function composeServingGateways(
         operationGateway,
         operationMediation,
         new LedgerDocumentBrandResolver(queryGateway),
+        // Made further down: asked only when a paper is made.
+        { codesOf: (...asked) => recordCodes.codesOf(...asked) },
       )
     : null;
   const companyCivilDays = (

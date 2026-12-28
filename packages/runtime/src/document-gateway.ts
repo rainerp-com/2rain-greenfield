@@ -66,6 +66,15 @@ export function documentDeadline(
 
 export const DOCUMENT_PAGE_SIZE = 50;
 
+/** SCAN-1. */
+export interface LabelRequest {
+  readonly surfaceId: string;
+  readonly companyId: string | null;
+  readonly recordIds: readonly string[];
+  /** Of each record. */
+  readonly copies: number;
+}
+
 export interface StatementSelection {
   readonly surfaceId: string;
   readonly companyId: string;
@@ -305,6 +314,14 @@ export interface DocumentGateway {
     deadline?: DocumentDeadline,
     agreedWithout?: string | null,
   ): Promise<DocumentMetadata>;
+  /** SCAN-1: labels of several records, in one PDF that nobody keeps. */
+  labels?(
+    view: RequestRuntimeView,
+    asked: LabelRequest,
+    templateId: string,
+    signal: AbortSignal,
+    deadline?: DocumentDeadline,
+  ): Promise<Buffer>;
   previewTemplate?(
     view: RequestRuntimeView,
     target: DocumentTarget,

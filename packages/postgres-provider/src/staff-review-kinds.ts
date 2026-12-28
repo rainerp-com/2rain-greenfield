@@ -224,7 +224,14 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
-    addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
+    // SCAN-1: and the code of the record, or a label.
+    addDocumentTemplateRevision: [
+      'kind=linkedTable',
+      'kind=worked',
+      'via',
+      'kind=code',
+      'documentKind=label',
+    ],
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.

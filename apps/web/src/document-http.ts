@@ -49,6 +49,9 @@ export function mountDocumentHttp(
       request.method === 'GET' &&
       mode === 'template-preview' &&
       gateway.previewTemplate;
+    // SCAN-1: labels to print, of one record or of several.
+    const labels =
+      request.method === 'GET' && mode === 'labels' && gateway.labels;
     const statements = gateway.statements;
     const statementIssue =
       request.method === 'POST' && mode === 'statement-issue' && statements;
@@ -84,6 +87,7 @@ export function mountDocumentHttp(
       byteRead ||
       Boolean(
         templatePreview ||
+        labels ||
         statementPreview ||
         statementDownload ||
         signatureReceipt,
@@ -287,6 +291,29 @@ export function mountDocumentHttp(
             );
             if (!publicationCommitting) remainingMilliseconds();
             return json(response, 201, metadata);
+          }
+          if (labels) {
+            const bytes = await labels.call(
+              gateway,
+              view,
+              {
+                surfaceId: target.surfaceId,
+                companyId: target.companyId,
+                recordIds: url.searchParams.getAll('record'),
+                copies: Number(url.searchParams.get('copies') ?? '1'),
+              },
+              url.searchParams.get('template') ?? '',
+              controller.signal,
+              deadline,
+            );
+            remainingMilliseconds();
+            response.setHeader('content-type', 'application/pdf');
+            response.setHeader('content-length', bytes.length);
+            response.setHeader(
+              'content-disposition',
+              'inline; filename="labels.pdf"',
+            );
+            return response.end(bytes);
           }
           if (templatePreview) {
             const bytes = await templatePreview.call(

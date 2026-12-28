@@ -4,6 +4,7 @@ import {
   CUSTOMER_LINK_HOURS,
   CUSTOMER_LINK_READ_DAYS,
 } from './documents.js';
+import { LABEL_SIZE_IDS } from './label-paper.js';
 
 const id = z
   .string()
@@ -50,6 +51,8 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     'workOrder',
     'contract',
     'customerStatement',
+    // SCAN-1: on a label size, and never kept, sent or signed.
+    'label',
   ]),
   statementSource: z
     .strictObject({
@@ -67,7 +70,7 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     .optional(),
   headerQueryId: id,
   // CONTRACT-DRAFT-1: null is a contract without a number of its own. The
-  // compiler refuses it on every other kind of document.
+  // compiler refuses it on every other kind of document but a label.
   identityFieldId: id.nullable(),
   currencyFieldId: id.nullable(),
   format: z.strictObject({
@@ -90,7 +93,7 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     currency: z.enum(['CAD', 'USD', 'EUR', 'GBP']),
     dateStyle: z.enum(['short', 'medium', 'long']),
     numberGrouping: z.boolean(),
-    pageSize: z.enum(['A4', 'LETTER']),
+    pageSize: z.enum(['A4', 'LETTER', ...LABEL_SIZE_IDS]),
   }),
   layout: z
     .array(
@@ -108,6 +111,11 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           parentRelationId: id,
           currencyFieldId: id.nullable(),
           columns: z.array(place).min(1).max(6),
+        }),
+        // SCAN-1: the code of the record, as a QR code or as bars.
+        z.strictObject({
+          kind: z.literal('code'),
+          draw: z.enum(['qr', 'bars']),
         }),
         // PAPERS-LINKED-1: a figure the record's own read works out.
         field.extend({ kind: z.literal('worked') }),

@@ -187,6 +187,10 @@ import {
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
 import {
+  PAPER_CODE_SURFACE_READER,
+  printsCodes,
+} from '../../canonical-model/src/label-paper.js';
+import {
   DocumentsProjectionSchema,
   WorkflowProjectionSchema,
 } from '../../canonical-model/src/schemas.js';
@@ -1203,6 +1207,10 @@ function definitionFromSnapshotRows(
       (parsed.data.templates?.revisions.some(printsLinkedNames) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           LINKED_NAME_SURFACE_READER) ||
+      // SCAN-1: and a code on a paper, or a label.
+      (parsed.data.templates?.revisions.some(printsCodes) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          PAPER_CODE_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',

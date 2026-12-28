@@ -167,3 +167,17 @@ export interface RecordCodesGateway {
   /** What this person's own form did, whatever happened since. */
   did(view: RequestRuntimeView, form: string): Promise<readonly CodeDone[]>;
 }
+
+/** The code a paper prints of a record: the newest one made here, else the
+ * newest one it came with; never that of a batch or a unit. Null: it has none. */
+export function codeToPrint(codes: readonly RecordCode[]): string | null {
+  const own = codes
+    .filter(
+      ({ removedAt, trackingNumber }) =>
+        removedAt === null && trackingNumber === null,
+    )
+    .sort((a, b) =>
+      a.addedAt < b.addedAt ? 1 : a.addedAt > b.addedAt ? -1 : 0,
+    );
+  return (own.find(({ made }) => made) ?? own[0])?.code ?? null;
+}
