@@ -18,6 +18,7 @@ import {
   popupOptions,
 } from '../../canonical-model/src/popup-actions.js';
 import { compileLiteralFormulaRules } from '../../compiler/src/formula-validation-plan.js';
+import { GIVES_WAY_PARTS } from '../../canonical-model/src/company-code.js';
 import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
 import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
@@ -107,7 +108,14 @@ const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
 // SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
 // for that patch kind only; every other kind keeps the narrower list, so a
 // `description` or `examples` key elsewhere still counts for conflicts.
-const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+// CODE-READ-1: nor what a program that gives way reads (`company-code.ts`,
+// promise 8). One that an upgrade leaves without its field goes idle alone.
+const logicBlockProseKeys = [
+  ...proseKeys,
+  'description',
+  'examples',
+  ...GIVES_WAY_PARTS,
+];
 
 function referencedIds(
   value: unknown,
@@ -891,7 +899,7 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
-  // COMPANY-RULES-1: the rule it takes off is not there.
+  // COMPANY-RULES-1: the rule, or CODE-READ-1 the query, it takes off is not there.
   if (patch.kind === 'removeCompanyRule')
     return {
       code: 'RETIRED_TARGET',

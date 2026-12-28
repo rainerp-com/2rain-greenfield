@@ -268,6 +268,7 @@ registerEngineSourceProvider({
         speaksOf: 'now',
         companies: 'one',
         judged: true,
+        ownStep: true,
         order: [
           { columnId: READY.since, direction: 'ascending' },
           { columnId: READY.title, direction: 'ascending' },

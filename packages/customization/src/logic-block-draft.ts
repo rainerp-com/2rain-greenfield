@@ -1,5 +1,6 @@
 import {
   CalculationDefinitionSchema,
+  QueryDefinitionSchema,
   LOGIC_BLOCK_SCALAR_TYPES,
   type LogicBlockDefinition,
   type LogicBlockPort,
@@ -28,6 +29,11 @@ export interface LogicBlockForm {
    * guards.
    */
   readonly uses: string;
+  /**
+   * CODE-READ-1: what a query looks up, asks and gives, as JSON (empty: it is a
+   * calculation). The shape is `LooksUpSchema`.
+   */
+  readonly looksUp: string;
 }
 
 function portLines(ports: readonly LogicBlockPort[], indent = ''): string[] {
@@ -52,6 +58,7 @@ export function logicBlockForm(block: LogicBlockDefinition): LogicBlockForm {
       )
       .join('\n'),
     uses: block.uses ? JSON.stringify(block.uses, null, 2) : '',
+    looksUp: block.looksUp ? JSON.stringify(block.looksUp, null, 2) : '',
   };
 }
 
@@ -136,6 +143,15 @@ function parseUses(text: string): { uses?: unknown } {
   }
 }
 
+function parseLooksUp(text: string): { looksUp?: unknown } {
+  if (!text.trim()) return {};
+  try {
+    return { looksUp: JSON.parse(text) as unknown };
+  } catch {
+    throw new Error('What it looks up: write one JSON object.');
+  }
+}
+
 /** The member, or a sentence the form shows the owner. */
 export function logicBlockFromForm(
   form: Readonly<Partial<Record<keyof LogicBlockForm, string>>>,
@@ -143,7 +159,10 @@ export function logicBlockFromForm(
   | { readonly kind: 'saveLogicBlock'; readonly block: LogicBlockDefinition }
   | string {
   try {
-    const parsed = CalculationDefinitionSchema.safeParse({
+    const lookUp = parseLooksUp(form.looksUp ?? '');
+    const parsed = (
+      'looksUp' in lookUp ? QueryDefinitionSchema : CalculationDefinitionSchema
+    ).safeParse({
       logicBlockId: (form.id ?? '').trim(),
       label: form.label ?? '',
       description: form.description ?? '',
@@ -152,6 +171,7 @@ export function logicBlockFromForm(
       body: form.body ?? '',
       examples: parseExamples(form.examples ?? ''),
       ...parseUses(form.uses ?? ''),
+      ...lookUp,
     });
     if (!parsed.success)
       return parsed.error.issues

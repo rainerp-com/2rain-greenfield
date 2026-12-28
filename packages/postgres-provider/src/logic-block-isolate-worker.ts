@@ -4,7 +4,8 @@ import type * as QuickJS from 'quickjs-emscripten';
 
 /**
  * SANDBOXED-LOGIC-1: one evaluation of one logic block in a fresh QuickJS
- * context with a fixed WASM memory, a 4 MiB guest heap, a bounded stack and
+ * context with a fixed WASM memory, a guest heap of 4 MiB (12 MiB for a
+ * company's own query, CODE-READ-1), a bounded stack and
  * an instruction budget (SANDBOXED-LOGIC-2; it replaced a wall-clock CPU
  * deadline that a loaded host could hit with a trivial block). The guest keeps only the pure language globals (no clock, no
  * randomness, no host object of any kind); it receives a deep-frozen copy of
@@ -15,7 +16,9 @@ const data = workerData as {
   readonly engine: string;
   readonly executable: string;
   readonly input: string;
+  readonly heapBytes: number;
   readonly maximumOutputBytes: number;
+  readonly overSize: 'invalid-output' | 'too-large';
 };
 
 const { newQuickJSWASMModule, newVariant, RELEASE_SYNC }: typeof QuickJS =
@@ -147,7 +150,7 @@ function program(executable: string, input: string): string {
           return '{"kind":"invalid-output"}';
         }
         // UTF-16 units never exceed UTF-8 bytes; the host counts the bytes.
-        if (encoded.length > ${data.maximumOutputBytes}) return '{"kind":"invalid-output"}';
+        if (encoded.length > ${data.maximumOutputBytes}) return '{"kind":"${data.overSize}"}';
         return '{"kind":"done","output":' + stringify(encoded) + '}';
       };
     })();
@@ -156,7 +159,7 @@ function program(executable: string, input: string): string {
 
 function newGuestRuntime(): QuickJS.QuickJSRuntime {
   const created = isolate.newRuntime();
-  created.setMemoryLimit(4 * 1024 * 1024);
+  created.setMemoryLimit(data.heapBytes);
   created.setMaxStackSize(256 * 1024);
   return created;
 }

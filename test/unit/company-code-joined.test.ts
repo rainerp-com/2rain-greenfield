@@ -1,0 +1,91 @@
+/**
+ * BATCH-284: what the join of a company's own queries with parts of a page,
+ * reports and the engines' newer sources adds. The rows of a program keep their
+ * mark wherever they stand, and a query reads only what stands in one snapshot.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { pagePartAnswers } from '../../apps/web/src/page-part-answers.js';
+import {
+  companyQuerySourceOffers,
+  engineCatalogue,
+  workedOutWords,
+  type WorkedOutMark,
+} from '../../packages/canonical-model/src/index.js';
+import '../../packages/postgres-provider/src/serving-gateways.js';
+import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
+import {
+  saidWith,
+  type SourceReportPage,
+} from '../../packages/runtime/src/source-report.js';
+import { QUERIES, trades } from '../helpers/company-query-fixture.js';
+
+const OWN: WorkedOutMark = {
+  by: 'Cold kilns',
+  asAt: '2026-06-30T10:42:00.000Z',
+  onlyOwn: true,
+};
+const SOURCE = 'company.query:source.cold-kilns';
+
+test('a part of a record page says whose program gave its rows, also when the reader has none of their own', async () => {
+  const part = async (workedOut: WorkedOutMark | undefined, names: string[]) =>
+    pagePartAnswers(
+      {
+        view: {},
+        company: 'a',
+        record: { entityId: 'kiln', recordId: 'one' },
+        children: [],
+      } as never,
+      {
+        rowsOfRecord: () =>
+          Promise.resolve({
+            columns: [
+              { columnId: 'name', label: 'Name', value: { kind: 'text' } },
+            ],
+            withheld: [],
+            rows: names.map((name) => ({ rowId: name, values: { name } })),
+            more: false,
+            leftOut: false,
+            ...(workedOut && { workedOut }),
+          }),
+      },
+      [
+        {
+          entries: [{ source: SOURCE, columns: [{ columnId: 'name' }] }],
+        } as never,
+      ],
+    );
+  assert.deepEqual((await part(OWN, ['Tall']))[0]?.say, [workedOutWords(OWN)]);
+  assert.deepEqual((await part(OWN, []))[0]?.say, [workedOutWords(OWN)]);
+  // An engine's own rows say nothing of a program, and none is no part.
+  assert.deepEqual((await part(undefined, ['Tall']))[0]?.say, []);
+  assert.deepEqual(await part(undefined, []), []);
+});
+
+test('a report says whose program gave its rows, before what else it says', () => {
+  const page = { said: ['Two have no day.'], chosen: false, workedOut: OWN };
+  assert.deepEqual(saidWith(page as unknown as SourceReportPage), [
+    workedOutWords(OWN),
+    'Two have no day.',
+  ]);
+});
+
+test('a query is offered no source whose engine works its rows out in a step of its own', () => {
+  const { sources } = engineCatalogue(trades(...QUERIES()).authored);
+  const offered = new Set(
+    companyQuerySourceOffers({ sources, figures: new Map() } as never).map(
+      ({ source }) => source,
+    ),
+  );
+  assert.ok([...sources.values()].some(({ ownStep }) => ownStep));
+  for (const source of sources.values()) {
+    if (source.ofOneRecord) continue;
+    const { prepare, source: read } = engineSourceReader(source.provider);
+    // Whoever reads nothing on the snapshot of others has to say so.
+    if (prepare && !read) assert.equal(source.ownStep, true, source.sourceId);
+    if (source.ownStep) assert.ok(prepare, source.sourceId);
+    if (source.ownStep || source.judged)
+      assert.ok(!offered.has(source.sourceId), source.sourceId);
+  }
+});

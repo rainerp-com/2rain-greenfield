@@ -13,6 +13,7 @@ import {
   type ViewerOperandId,
 } from '@north-star/canonical-model';
 
+import type { WorkedOutMark } from '../../../canonical-model/src/company-code.js';
 import type { OwnRecordsPlan } from '../../../canonical-model/src/role-reads.js';
 import type { ImmutableJsonValue } from '../request-runtime-view.js';
 import {
@@ -402,6 +403,9 @@ export interface SharedListCoverage {
   readonly partly?: true;
   /** The company's own day the rows of a source were worked out for. */
   readonly on?: { readonly day: string; readonly zone: string };
+  /** CODE-READ-1: a company's program gave the rows, perhaps from the reader's
+   * own records alone. Whoever shows a row, a count or a sum says it. */
+  readonly workedOut?: WorkedOutMark;
   /** Rows a condition leaves out only because their amount is in another
    * currency than the one it names: said, never silently passed over. */
   readonly notCompared?: number;

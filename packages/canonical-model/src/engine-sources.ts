@@ -268,6 +268,10 @@ export interface EngineSourceDeclaration {
   /** RECORD-PARTS-1: it answers for one record and lists none, so it stands in a
    * part of that record's page and is offered for no list and no report. */
   readonly ofOneRecord?: true;
+  /** BATCH-284: its engine works the rows out in a step of its own (`prepare`),
+   * apart from the snapshot of the block that shows them. A company's query, all
+   * of whose reads stand in one snapshot, is not offered it. */
+  readonly ownStep?: true;
   /** The columns one read can be narrowed by: its record, party or account. */
   readonly narrowedBy?: readonly string[];
   /**

@@ -1,4 +1,16 @@
 import { knownForPages } from './known-for-page.js';
+import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import {
+  isCompanyRule,
+  type LogicBlockDefinition,
+} from '../../canonical-model/src/logic-block.js';
+import {
+  companyQueries,
+  companyQueryOffers,
+  companyQuerySourceOffers,
+  type CompanyQueryOffer,
+  type CompanyQuerySourceOffer,
+} from '../../canonical-model/src/company-query.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
@@ -401,6 +413,15 @@ export interface CustomizationTargets {
   readonly editStages?: readonly EditStageTarget[];
   /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
   readonly lineStockEdits?: readonly LineStockEditTarget[];
+  /** CODE-READ-1: the company's own calculations and queries, to open, change,
+   * copy or take off; without what they compiled to. */
+  readonly programs?: readonly LogicBlockDefinition[];
+  /** CODE-READ-1: the queries of them that no longer fit the design. */
+  readonly idlePrograms?: readonly string[];
+  /** CODE-READ-1: the lists a company's own query can read. */
+  readonly queryLists?: readonly CompanyQueryOffer[];
+  /** And the rows engines give. */
+  readonly querySources?: readonly CompanyQuerySourceOffer[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
@@ -2533,7 +2554,7 @@ export function customizationTargets(definition: {
     ...guardMoveOffers(definition),
     ...lineFillTargets(definition),
     ...structureOffers(definition),
-    ...formOffers(definition),
+    ...formOffers(definition, catalogue),
     ...uploadTargets(definition),
     ...(metricLists.length ? { metricLists } : {}),
   });
@@ -2675,13 +2696,20 @@ function structureOffers(definition: unknown): {
  * bindings, each omitted when it offers nothing so other targets keep their
  * bytes.
  */
-function formOffers(definition: unknown): {
+function formOffers(
+  definition: unknown,
+  catalogue: EngineCatalogue,
+): {
   linkedSteps?: readonly LinkedStepTarget[];
   linkedStepRemovals?: readonly LinkedStepRemoval[];
   openedRecords?: readonly OpenedRecordTarget[];
   openedRecordRemovals?: readonly OpenedRecordRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
+  queryLists?: readonly CompanyQueryOffer[];
+  querySources?: readonly CompanyQuerySourceOffer[];
+  programs?: readonly LogicBlockDefinition[];
+  idlePrograms?: readonly string[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
   shareBilling?: readonly LineBillingTarget[];
@@ -2771,6 +2799,38 @@ function formOffers(definition: unknown): {
       billedTypes: [],
       invoices: [],
     },
+  );
+  const queryLists = safe(
+    'query lists',
+    () => companyQueryOffers(definition, relationLabels(definition), catalogue),
+    [],
+  );
+  const querySources = safe(
+    'query sources',
+    () => companyQuerySourceOffers(catalogue),
+    [],
+  );
+  const programs = safe(
+    'programs',
+    () =>
+      (
+        (definition as { logicBlocks?: readonly LogicBlockDefinition[] })
+          .logicBlocks ?? []
+      )
+        .filter((block) => !isCompanyRule(block))
+        .map(({ compiled, ...block }) => {
+          void compiled;
+          return block;
+        }),
+    [],
+  );
+  const idlePrograms = safe(
+    'idle programs',
+    () => {
+      const queries = companyQueries(definition);
+      return queries.ids.filter((id) => typeof queries.of(id) === 'string');
+    },
+    [],
   );
   const lineBilling = safe(
     'line billing',
@@ -2935,6 +2995,10 @@ function formOffers(definition: unknown): {
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
       : {}),
+    ...(queryLists.length ? { queryLists } : {}),
+    ...(querySources.length ? { querySources } : {}),
+    ...(programs.length ? { programs } : {}),
+    ...(idlePrograms.length ? { idlePrograms } : {}),
   };
 }
 

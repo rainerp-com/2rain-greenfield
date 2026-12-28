@@ -158,6 +158,7 @@ registerEngineSourceProvider({
       speaksOf: 'now' as const,
       companies: 'one' as const,
       judged: true as const,
+      ownStep: true as const,
       limits: { rows: PREPARED_LIMIT },
     };
     const shown = [

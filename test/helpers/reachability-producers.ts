@@ -116,6 +116,7 @@ export const reachabilityProducers = [
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/company-code-joined.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -406,6 +407,7 @@ export const reachabilityProducers = [
     'test/unit/tax-report-page.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/company-query-screen.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -477,6 +479,7 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/work-plan.test.ts',
+    'test/unit/company-query-who.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-5.test.ts',
@@ -548,6 +551,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/company-query.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/stored-start-removals.test.ts',
@@ -659,6 +663,8 @@ export const reachabilityProducers = [
     'test/unit/part-for-record.test.ts',
     'test/unit/starting-values.test.ts',
     'test/unit/line-fill-member.test.ts',
+    'test/unit/company-code.test.ts',
+    'test/unit/company-query-design.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

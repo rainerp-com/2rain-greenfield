@@ -16,6 +16,7 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
+import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import type {
   EngineOnly,
   EngineSourceDeclaration,
@@ -121,6 +122,8 @@ export type EngineRelation =
         readonly version?: string;
         readonly values: EngineRow;
       }[];
+      /** CODE-READ-1: a company's program gave them. It stays beside them. */
+      readonly workedOut?: WorkedOutMark;
     })
   /** More than the declared limit. Nothing of it is told. */
   | { readonly kind: 'tooMany' }

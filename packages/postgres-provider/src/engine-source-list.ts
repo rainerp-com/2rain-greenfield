@@ -7,6 +7,7 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
+import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import {
   operandKey,
   type BoundCondition,
@@ -103,6 +104,8 @@ export type SourceRowsOfRecord = (
   readonly more: boolean;
   /** A part of the source is kept from this person: that is said, never what. */
   readonly leftOut: boolean;
+  /** CODE-READ-1: a company's program gave the rows. It stays beside them. */
+  readonly workedOut?: WorkedOutMark;
 } | null>;
 
 /** What this person may have of one source in one company. */
@@ -205,7 +208,7 @@ export function createSourceListReader(options: {
   const rowsOfRecord: SourceRowsOfRecord = (view, asked) =>
     withoutReadSnapshot(async () => {
       const { company, sourceId, most } = asked;
-      const end = now() + REPORT_READER_POLICY.deadlineMs;
+      let end = now() + REPORT_READER_POLICY.deadlineMs;
       const remaining = () => Math.max(1, Math.floor(end - now()));
       const may = await allowed(view, sourceId, company, remaining);
       if (!may) return null;
@@ -235,6 +238,8 @@ export function createSourceListReader(options: {
             only,
           })) ?? null,
       );
+      // What is prepared keeps a time limit of its own.
+      if (before) end = now() + REPORT_READER_POLICY.deadlineMs;
       const rows = await withReportReadSnapshot(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -329,6 +334,8 @@ export function createSourceListReader(options: {
         })),
         more: rows.length > most,
         leftOut: partIds.length < source.parts.length,
+        ...(before?.kind === 'rows' &&
+          before.workedOut && { workedOut: before.workedOut }),
       };
     });
 
@@ -377,7 +384,7 @@ export function createSourceListReader(options: {
       // back first, so that nobody waits for a second one while holding one.
       withoutReadSnapshot(async () => {
         const { company, query } = request;
-        const end = now() + REPORT_READER_POLICY.deadlineMs;
+        let end = now() + REPORT_READER_POLICY.deadlineMs;
         const remaining = () => Math.max(1, Math.floor(end - now()));
         const may = await allowed(view, query.source!, company, remaining);
         if (!may) return null;
@@ -400,6 +407,8 @@ export function createSourceListReader(options: {
                 remaining,
               })) ?? null,
           );
+          // What is prepared keeps a time limit of its own.
+          if (prepared) end = now() + REPORT_READER_POLICY.deadlineMs;
           const result = await withReportReadSnapshot(
             pool,
             context,
@@ -840,6 +849,9 @@ async function listRows(
       ? { notCompared: Number(count.elsewhere) }
       : {}),
     ...(partIds.length < source.parts.length ? { partly: true as const } : {}),
+    ...(relation.kind === 'rows' && relation.workedOut
+      ? { workedOut: relation.workedOut }
+      : {}),
     ...(query.viewCounts
       ? {
           viewCounts: query.viewCounts.map((one, index) => ({

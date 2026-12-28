@@ -159,6 +159,7 @@ registerEngineSourceProvider({
     const both = {
       speaksOf: 'now' as const,
       companies: 'one' as const,
+      ownStep: true as const,
       limits: { rows: BUYING_ROWS_LIMIT },
     };
     const listLabel = (entityId: string | null) =>

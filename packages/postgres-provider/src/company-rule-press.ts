@@ -27,6 +27,7 @@ import {
 } from './logic-block-binding.js';
 import {
   evaluateApprovedLogicBlock,
+  ISOLATE_CEILING,
   LogicBlockEvaluationSlots,
   type LogicBlockOptions,
 } from './logic-block-runtime.js';
@@ -44,6 +45,7 @@ export const COMPANY_RULE_LIMITS = Object.freeze({
 });
 export const COMPANY_RULE_SLOTS = new LogicBlockEvaluationSlots(
   COMPANY_RULE_LIMITS,
+  ISOLATE_CEILING,
 );
 
 /** One rule of an action, with the fields it may read. */

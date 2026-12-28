@@ -272,6 +272,7 @@ export function stockSources(
           : []),
       ],
       speaksOf: 'now',
+      ownStep: true,
       order: [{ columnId: C.until, direction: 'ascending' }],
     },
     ...(holds
@@ -354,6 +355,7 @@ export function stockSources(
         },
       ],
       speaksOf: 'period',
+      ownStep: true,
       asks: [{ askId: UNDATED_TOO, label: 'Also records without a day' }],
       order: [{ columnId: C.day, direction: 'ascending' }],
       limits: { rows: 2_000 },

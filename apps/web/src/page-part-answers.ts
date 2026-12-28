@@ -5,6 +5,7 @@
  * page and its lists write it, with the same words where it is kept from the
  * person; what the page has read already is not read again.
  */
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import type { EngineValue } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   isPageEntry,
@@ -284,7 +285,9 @@ async function engineRows(
     most: PAGE_ROWS,
   });
   if (!found) return notTold(source, 'withheld');
-  if (!found.rows.length && !found.leftOut) return null;
+  // CODE-READ-1: none of the reader's own records is not none at all.
+  if (!found.rows.length && !found.leftOut && !found.workedOut?.onlyOwn)
+    return null;
   const cell = (
     { columnId, value }: (typeof found.columns)[number],
     values: Readonly<Record<string, string | null>>,
@@ -315,6 +318,7 @@ async function engineRows(
     })),
     say: [
       ...(found.more ? [firstRows] : []),
+      ...(found.workedOut ? [workedOutWords(found.workedOut)] : []),
       // The same words whether something of this record is behind it or not.
       ...(found.leftOut ? [`${NOT_ALL_SHOWN}.`] : []),
     ],
