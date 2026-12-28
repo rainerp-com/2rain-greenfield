@@ -506,6 +506,19 @@ export function ownerClicks(
       await navigation(() => link.click());
     },
 
+    /** The yes to it, in the form of the request: the record can have an action
+     * of the same name. */
+    async approveWaiting(reason: string) {
+      const form = main.locator('form[data-record-approval-decide]');
+      await api.fill('Reason', reason, form);
+      note('approve what waits');
+      const yes = await one(
+        form.getByRole('button', { name: 'Approve', exact: true }),
+        'Approve in the form of the request',
+      );
+      await navigation(() => yes.click());
+    },
+
     /** OWNER-REPAIR-1: whether the main region has a button or link `name`. */
     async offers(name: string) {
       await settled();

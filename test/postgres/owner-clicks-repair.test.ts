@@ -308,8 +308,7 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           await o.text(),
           /Open Pending Requested by Terry Tech .*Reason/u,
         );
-        await o.fill('Reason', 'Customer agreed to the price');
-        await o.press('Approve');
+        await o.approveWaiting('Customer agreed to the price');
         assert.match(await o.text(), /Decision recorded\./u);
 
         // Opened by the technician, on that approval.

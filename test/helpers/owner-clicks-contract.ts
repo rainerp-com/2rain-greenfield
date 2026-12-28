@@ -238,8 +238,7 @@ export function visitClicks(o: OwnerClicks) {
     assert.equal(await o.heading(), 'Approval asked for');
     await o.press('Back to record');
     await o.openWaiting();
-    await o.fill('Reason', reason);
-    await o.press('Approve');
+    await o.approveWaiting(reason);
     assert.match(await o.text(), /Decision recorded\./u);
     await open();
     await o.press('Approve');

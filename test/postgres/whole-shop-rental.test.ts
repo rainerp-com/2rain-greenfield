@@ -159,8 +159,7 @@ test(
         await o.press('Ask for approval');
         await o.press('Back to record');
         await o.openWaiting();
-        await o.fill('Reason', 'Prices agreed by phone');
-        await o.press('Approve');
+        await o.approveWaiting('Prices agreed by phone');
         assert.match(await o.text(), /Decision recorded\./u);
         await o.visit(hire);
         await move(o, 'Approve');
