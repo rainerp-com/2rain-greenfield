@@ -281,6 +281,32 @@ test(
           assert.ok(
             !(await page()).rows.some((row) => row.includes('Harbour dues')),
           );
+          // The fee of the bank is booked, and matched on the page of the company.
+          await g.posted(day, 'Bank fee', [
+            ['6000', 'D', '7.5'],
+            ['1010', 'C', '7.5'],
+          ]);
+          const fee = (await g.entries()).at(-1)!;
+          assert.match(fee, /1010C750/u);
+          const about = async () =>
+            (await page()).rows.filter(
+              (row) => row.startsWith('1010 Bank') && row.includes('7.50'),
+            );
+          assert.equal(
+            (await about()).length,
+            2,
+            'both sides wait for a match',
+          );
+          await g.done('bookkeeping_bank_match', {
+            recordId: COMPANY,
+            expectedRevision: 1,
+            arguments: {
+              bankAccountId: '1010',
+              pairs: `1=${fee.split(' ')[0]!}:2`,
+              unmatch: '',
+            },
+          });
+          assert.deepEqual(await about(), [], 'a matched line still waits');
         });
 
         await t.test(
@@ -296,7 +322,6 @@ test(
                 .sort(),
               [
                 ['1000 Till', '-20.00 CAD'],
-                ['1010 Bank', '-7.50 CAD'],
                 ['1010 Bank', '1,000.00 CAD'],
               ].sort(),
             );

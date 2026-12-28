@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "BOOKS-GAPS-1",
+  "entries": [
+    {
+      "name": "bg1-turned-back-without-the-right",
+      "claim": "Who may not post journals in a company is neither shown the opposite of one nor offered to post it (rights; silent harm: amounts told to a role without them).",
+      "file": "db/migrations/0393_books_gaps.sql",
+      "original": "(t, e, released))\n    OR NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')\n    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,\n        'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId' = operation\n        AND north_star_internal.ledger_may(company, op->>'permissionId', b.header->>'entityId'))\n    THEN RAISE",
+      "replacement": "(t, e, released))\n    OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,\n        'northstar.compiler:projection-family.operation-catalog')->'operations') op WHERE op->>'operationId' = operation\n        AND north_star_internal.ledger_may(company, op->>'permissionId', b.header->>'entityId'))\n    THEN RAISE",
+      "test": {
+        "files": ["test/postgres/books-gaps-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-journals.test.ts",
+          "name": "who may not post, and another company",
+          "expected": "Take this journal back"
+        }
+      ]
+    },
+    {
+      "name": "bg1-money-booked-twice",
+      "claim": "One form books the money between two accounts once, however often its yes is sent (money; silent harm: the transfer is in the books twice).",
+      "file": "packages/postgres-provider/src/money-move-step.ts",
+      "original": "await book(view, journal, requestKey, {",
+      "replacement": "await book(view, journal, crypto.randomUUID(), {",
+      "test": {
+        "files": ["test/postgres/books-gaps-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-money.test.ts",
+          "name": "from, to, amount and day, read and booked",
+          "expected": "one form did not book the money exactly once"
+        }
+      ]
+    },
+    {
+      "name": "bg1-money-of-two-currencies",
+      "claim": "An amount is never booked on an account that holds another currency (money; silent harm: dollars counted as another money).",
+      "file": "packages/postgres-provider/src/money-move-step.ts",
+      "original": "    if (other.length)\n",
+      "replacement": "    if (other.length > 2)\n",
+      "test": {
+        "files": ["test/postgres/books-gaps-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-money.test.ts",
+          "name": "refused in words, and nothing is booked",
+          "expected": "422"
+        }
+      ]
+    },
+    {
+      "name": "bg1-money-in-another-company",
+      "claim": "A company in which a person may not post is answered as one that does not exist (company separation; silent harm: its accounts or that it is there are told).",
+      "file": "packages/postgres-provider/src/money-move-step.ts",
+      "original": "(company ? mayIn(view, company) :",
+      "replacement": "(company ? true :",
+      "test": {
+        "files": ["test/postgres/books-gaps-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-money.test.ts",
+          "name": "who holds a part of the rights, and another company",
+          "expected": "404"
+        }
+      ]
+    },
+    {
+      "name": "bg1-write-off-with-sales-tax",
+      "claim": "An invoice with sales tax on it is written off by no door, also not by using a credit note made by hand (money; silent harm: tax that is owed is lost without a decision).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (isWriteOff(binding.source))\n",
+      "replacement": "    if (isWriteOff(binding.source) && binding.source.scale < 0)\n",
+      "test": {
+        "files": ["test/postgres/books-gaps-write-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-write-off.test.ts",
+          "name": "sales tax on it: refused in words, by every door",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bg1-write-off-without-the-right",
+      "claim": "Who may not post journals writes nothing off, also with every right to credit notes (rights; silent harm: a debt is gone by somebody who may not decide it).",
+      "file": "db/migrations/0393_books_gaps.sql",
+      "original": "    WHEN NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN 'right'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-gaps-write-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-write-off.test.ts",
+          "name": "who holds a part of the rights, and another company",
+          "expected": "200|written off without"
+        }
+      ]
+    },
+    {
+      "name": "bg1-matched-line-still-waits",
+      "claim": "A line of a statement that was matched is not told as waiting (money; silent harm: it is booked a second time).",
+      "file": "db/migrations/0393_books_gaps.sql",
+      "original": "          = (t, e, r.reconciliation_id, s.line_number) AND m.live)",
+      "replacement": "          = (t, e, r.reconciliation_id, s.line_number) AND NOT m.live)",
+      "test": {
+        "files": ["test/postgres/books-gaps-month.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-month.test.ts",
+          "name": "it goes once it is cured",
+          "expected": "a matched line still waits"
+        }
+      ]
+    },
+    {
+      "name": "bg1-owed-to-suppliers-with-the-wrong-sign",
+      "claim": "What the books hold for suppliers is compared as what is owed to them (money; silent harm: a difference is named that is not there, or hidden).",
+      "file": "packages/postgres-provider/src/standing-open-read.ts",
+      "original": "direction === 'receivable' ? 'b.net' : '-b.net'",
+      "replacement": "direction === 'receivable' ? 'b.net' : 'b.net'",
+      "test": {
+        "files": ["test/postgres/books-gaps-month.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-gaps-month.test.ts",
+          "name": "each with its difference, each leading to where it is cured",
+          "expected": "CAD 175.00"
+        }
+      ]
+    }
+  ]
+}
