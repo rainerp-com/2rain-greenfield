@@ -1161,10 +1161,17 @@ export class OperationsAgentSession {
         outcome: 'refused',
         reason: 'The update has no revision-checked inverse.',
       };
-    // An Undo that a restart broke off is gone on with, never made twice.
-    let undoId = [...this.#plans.values()].find(
-      (plan) => plan.undoes === changeId && !plan.execution,
-    )?.planId;
+    // An Undo that a restart broke off is gone on with, never made twice. Only
+    // a kept plan outlives a restart; one left over here was refused before it
+    // ran (another release, a Stop), and "try again" must plan afresh.
+    let undoId = this.#options.keeper
+      ? [...this.#plans.values()].find(
+          (plan) =>
+            plan.undoes === changeId &&
+            !plan.execution &&
+            !plan.approvalSignal?.aborted,
+        )?.planId
+      : undefined;
     if (undoId === undefined) {
       const intents = [
         {
