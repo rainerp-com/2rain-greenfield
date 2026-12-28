@@ -11,7 +11,6 @@ import type { CompiledPopup } from '../../packages/canonical-model/src/popup-act
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { CONTEXT_OPERAND_IDS } from '../../packages/canonical-model/src/index.js';
 import { draftingSystemPrompt } from '../../packages/customization/src/ai-draft.js';
 import { DRAFTER_KINDS } from '../../packages/customization/src/ai-draft-kinds.js';
@@ -646,9 +645,7 @@ test('a worker that never comes up is stopped and started once more', async () =
     compileInSandbox(sandboxRequest([equipment]), {
       launch: (path, execArgv, environment) => {
         const child = fork(
-          launched.length < silent
-            ? fileURLToPath(new URL('../helpers/silent.mjs', import.meta.url))
-            : path,
+          launched.length < silent ? resolve('test/helpers/silent.mjs') : path,
           [],
           {
             env: environment,
