@@ -464,6 +464,7 @@ test(
                 assert.match(
                   await takeBack(id, 'Wrong address', wrong),
                   /openItem\.sendChanged/u,
+                  'a confirmation took back a send it never showed',
                 );
               assert.deepEqual(await now(), stands);
               assert.equal(await takeBack(id, 'It came back'), 'succeeded');

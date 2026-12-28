@@ -631,6 +631,11 @@ test(
                 await direct({ args: { earlier: 1 } }),
                 'openItem.emailEarlier',
               );
+              assert.equal(
+                await direct({ args: { earlierGone: 1 } }),
+                'openItem.emailEarlier',
+                'what became of the earlier emails was not compared',
+              );
               for (const table of ['document_emails', 'document_email_events'])
                 await assert.rejects(
                   pool.query(`DELETE FROM platform.${table}`),

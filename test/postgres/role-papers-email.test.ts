@@ -161,6 +161,11 @@ test(
           to: 'elsewhere@else.test',
         };
 
+        // Read by the manager: a yes that names the manager's file.
+        const read = await w.page(at, form);
+        const yes = w.formOf(read.html, 'confirm');
+        assert.ok(yes.stepProof, read.html.slice(0, 2000));
+
         // A role that sees the field: the same request is shown for the yes.
         await hold('desk');
         const seen = await w.page(at, form, BUYER);
@@ -173,12 +178,16 @@ test(
         assert.ok(!page.html.includes(SECRET), 'the field is not hidden');
         const press = { ...form, stepKey: randomUUID() };
         for (const [what, sent] of [
-          ['the file of somebody else', form],
+          ['what somebody else typed', form],
+          ['the file of somebody else', yes],
           ['a file of its own', press],
         ] as const) {
           const refused = await w.page(at, sent, BUYER);
+          assert.ok(!refused.sent, what);
           assert.ok(!refused.html.includes(' data-step-review'), what);
           assert.match(refused.html, / data-step-refused/u, what);
+          // Not even opened for them: the writer refuses such a file as well.
+          assert.match(refused.html, /cannot be made or read now/u, what);
           assert.ok(!refused.html.includes('451.25'), what);
         }
         assert.deepEqual(await w.outbox(recordId), []);

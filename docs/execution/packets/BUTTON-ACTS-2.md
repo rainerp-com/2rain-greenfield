@@ -7,7 +7,8 @@ Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: r
 **The test of RULE ZERO.** Blocks: the button block (`addPopupActionRevision`), the general form, the general review. A company makes, renames, moves and takes off each button in Customize, on its own record types, without us. The seven doors below fail the test today: their code goes.
 
 ## Where this stands
-All seven doors are behind the one button block; their pages, addresses and glued-on buttons are deleted. Base of the difference reads: ab3646f0b6 (BATCH-283, which holds TICK-ACT-1's accepted last head aafc649e1 joined with batch 282; merged here, so no conflict is solved twice). Design read: REVISE at 2b45e9b3e, direction right; all of its points are built. Next: the last gates, then the code read.
+All seven doors are behind the one button block; their pages, addresses and glued-on buttons are deleted. Design read: REVISE at 2b45e9b3e, direction right, all points built. Code read: ACCEPT at 1cc47ff92; its cures (F1, F3, F4, F6, F7) at b136a8a67 and 29ba1c83f read and accepted. Joined with BATCH-283 at b3fdd18bc (code closed), which holds TICK-ACT-1's accepted head and batch 282.
+By hand at the joins: `apps/web/src/withheld-names.ts` (each sentence keeps its one home), `company-rule-pins.json` (derived again: the three new acts offered to customer B and the batch's `ledgerFile`, nothing else), `expected-red-live-target.test.ts` (CLASSIFIED, derived), the migration of this lane 0393 is 0394, with its controls.
 
 ## The doors
 | Door | Entry: stands on, asks | Reads; what the yes compares; a repeat | What the block lacks | What goes |
@@ -41,16 +42,16 @@ All seven doors are behind the one button block; their pages, addresses and glue
 No right, role, account or tax is new. The whole right is asked when a button is drawn, read and pressed, and again by the engine under its locks. An answer of type record that could not have been offered is refused: one test over all entries (`step-buttons`: a new ask for a record without such a test fails) and its presses in `change-link-button` and `company-moves-step`: an ID that is not there, of another type, archived, or not for this person. Found by it and cured: a form named a record of another company if its ID was sent by hand. Migration 0394: a yes to an expired lot and the day of a lot keep the key of their form, so one form does its work once.
 
 ## Controls (`test/evidence/BUTTON-ACTS-2.expected-red.json`, 5)
-A right not asked of the answer; another company's record offered; a yes to an email sent again; an address that is not shown; one yes twice for an expired lot. Six older ones follow the text that moved, one the new name of its test. Another company's record changed: `merge-other-company` and `another-companys-document-marked` hold as they are.
+A right not asked of the answer; another company's record offered; a yes to an email sent again; an address that is not shown; one yes twice for an expired lot. Six older ones follow the text that moved, one the new name of its test. Another company's record changed: `merge-other-company` and `another-companys-document-marked` hold as they are. Every older control whose test now goes through a button was run once more with its fault put in: SWEEP
 
 ## Gates
 GATES
 
 ## Filed
-- In the real sign-in a company cannot add the button of an engine by itself yet (closed since BUTTON-ACTS-1). What brings its button works there; Merge duplicate, the date of a lot, the yes to an expired lot, and links and invoices that were set up before today need that opened, or the installer.
-- Debt, two hand-made ways left: a customer statement by email, and "Links to send again" of the links page.
-- The company's own rule about expired lots belongs in Customize; it is still set on the page of the lots.
-- `step-catalog` test 1 ("ledgerFile names its record") is red on ab3646f0b6 too; `lost-says` "a press that found nothing to bill" on 106e1f7c9 too.
+- For the owner (F2), nothing is opened without them: in the real sign-in `engineAction` stays closed in `addPopupActionRevision`, so nobody there can place Merge duplicate, Date of a lot or Take an expired lot, which no change brings; and a company whose customer links, invoices, papers by email, line fills or bookings were set up before today has no button for Customer access (an open invitation cannot be taken back from its record), Mark as sent, Email a paper, Fill lines, Clock in on named work. Three ways: the change or switch brings the button, an upgrade adds it, or these entries are opened. No company is live.
+- F5: the choice of an invitation is refused where the ID of its link definition has more than about 126 characters. F8: a company that fills in the address on its email button closes that button to people who send by the tick of a role; Customize does not say so yet. F9: the hint "Mark as sent" on an issued paper and two sentences of the lots use our name for a button the company may have renamed.
+- Debt, two hand-made ways left: a customer statement by email, and "Links to send again". The company's own rule about expired lots is still set on the page of the lots; it belongs in Customize.
+- `le1-rule-of-another-company` had gone blind before this lane (BOOKS-REPORT-1 took the days out of the rule): asked now while the two companies differ.
 
 ## Test it yourself
 1. In a test company, Customize: let the customer of an order change later, publish. On an order: More, "Change a link", choose another customer, Review: what follows from it stands there. Say yes.
