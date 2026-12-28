@@ -78,9 +78,16 @@ away, beside the fields or among those of the lines. It uses what papers already
 person's own rights, a hundred records at once). The approver reads the link and the field. A record that is
 not this person's to see is "Not shown to you", an empty link is empty, and a failed read is told as one.
 **Costs.** An item's standard cost is followed through formulas, starting values and copies: a fill of lines, a
-button that makes a record, a step that opens one, as often as it is passed on. Staff who read an invoice may
-see a copied cost there; that exception is not made for people outside. A price with a mark-up, and what a
-bill button charges, is what the customer pays, so it stays offered.
+button that makes a record, a step that opens one, an exchange that is written down, a bill to an own company, as
+often as it is passed on. Staff who read an invoice may see a copied cost there; that exception is not made for
+people outside. A price with a mark-up (a table, or one percentage for all) and what a bill button charges is
+what the customer pays, so it stays offered; the table and the words "comes from" do not. The shipped "Unit
+price" of a purchase line stays offered too, though its form fills it with the standard cost: it is what the
+company agrees with that supplier, who may see their own order. A company can make no such filling of a form for
+an amount: only the currency of its own priced documents starts that way.
+**No list of copies is ever complete**: a rule that was taken off leaves its costs stored, a company's own code
+writes them, somebody types them. So the approver and the form name every amount that goes out, by the type of
+the field (money, a number with decimals, a value worked out of such), and ask to check that none is a cost.
 A picture is offered only from a files field that keeps **one** file: files have no order a person gave them,
 so out of several the site could show a photo of damage that nobody chose. More pictures are more fields.
 
@@ -188,6 +195,10 @@ never proof of who they are: on the phone it sends a link.
 | Personal data piles up | A request nobody answered is emptied after a time the company sets |
 
 Each line about money, bookings, permissions or company separation gets a control in its slice.
+
+**Before slice 5 opens anything:** a field that held a cost under a rule that was taken off is offered again, and
+only the sentence about amounts guards it. The runtime remembers such rules (`formerStarts`); slice 5 must refuse
+a view that shows a field one of them filled with a cost.
 
 ## 7. Slices
 
