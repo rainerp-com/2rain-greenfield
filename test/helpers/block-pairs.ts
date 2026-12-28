@@ -423,7 +423,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Every type gets a list and a page.',
       CU + 'targets.ts',
-      'customizationTargets(definition: {',
+      'export function customizationTargets(',
     ],
     [
       'role',

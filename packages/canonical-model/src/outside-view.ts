@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { relationLinkLabel } from './link-label.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
 import {
   linkedChoices,
   linksFrom,
@@ -343,8 +344,7 @@ function pictureFields(def: unknown, entityId: string): OutsideChoice[] {
  * always true. */
 const unfiltered = (filter: unknown) =>
   filter === undefined ||
-  ((filter as Row | null)?.kind === 'booleanPredicate' &&
-    (filter as Row).value === true);
+  inspectPredicateForExecution(filter).outcome === 'accepted';
 
 /** The one list that gives every record of a type: it narrows nothing by
  * itself, and asks for a company at most. */
