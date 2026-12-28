@@ -90,6 +90,7 @@ import {
   unitTransferRequest,
 } from './unit-stock-transfer.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { goingOut, readableHere } from './going-out.js';
 import { reservedUnitRefusal } from './reserved-unit-refusal.js';
 import {
   ExchangeMoveRefused,
@@ -899,7 +900,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const settle =
       (await this.#settleExchange(request, command)) ??
       (await this.#settleDates(request, command, given[datesArg])) ??
-      (await this.#settleCorrection(request, command));
+      (await this.#settleCorrection(request, command)) ??
+      (await this.#settleGoingOut(request));
     const unitStock = await this.#unitStock(request, command, reviewed);
     const { effectiveAt } = command;
     if (unitStock && effectiveAt)
@@ -1725,7 +1727,12 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             half('back'),
             settle,
           )
-        : (await kernel.postUnitTransfer(context, actor, halves[0]!)).booking;
+        : (
+            await kernel.postUnitTransfer(context, actor, {
+              ...halves[0]!,
+              within: settle,
+            })
+          ).booking;
     };
     // The unit was edited, or this same request committed, between the read
     // and the locks: read once more and try once, only if the same item still
@@ -1909,6 +1916,65 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       request.replacementResourceId ?? '',
     );
     return planned?.stage ?? null;
+  }
+
+  /** GOING-OUT-1: what the company asks before a booking is handed over, once
+   * it is written and before it is kept. */
+  async #settleGoingOut(
+    request: Execution,
+  ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
+    const { booking } = request.definition;
+    if (booking?.operation !== 'start') return undefined;
+    const { recordId } = request.input as { readonly recordId: string };
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    const ask = await this.#asksBeforeOut(request, company);
+    if (!ask) return undefined;
+    return async (client) => {
+      const why = await ask(
+        client,
+        { entityId: booking.ownerEntity, recordId },
+        true,
+      );
+      if (!why) return;
+      try {
+        refused('booking.notPaid', { why });
+      } catch (error) {
+        throw new ExchangeMoveRefused(error);
+      }
+    };
+  }
+  #asksBeforeOut(
+    request: Pick<Execution, 'view' | 'definition'>,
+    company: string | undefined,
+  ) {
+    return goingOut(
+      readableHere(this.service.queryGateway, request.view, company ?? null),
+      request.view,
+      this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .payload as StorageTargetPayloadV1,
+      company ?? null,
+      request.definition.booking!.ownerEntity,
+    );
+  }
+  /** The same before the yes: why it may not go out now, or null. */
+  async previewGoingOut(
+    request: Pick<Execution, 'view' | 'context' | 'definition'> & {
+      readonly recordId: string;
+      readonly company: string;
+    },
+  ): Promise<string | null> {
+    const { booking } = request.definition;
+    if (booking?.operation !== 'start') return null;
+    const ask = await this.#asksBeforeOut(request, request.company);
+    return ask
+      ? withTrustedRequestRead(this.service.pool, request.context, (client) =>
+          ask(
+            client,
+            { entityId: booking.ownerEntity, recordId: request.recordId },
+            false,
+          ),
+        )
+      : null;
   }
 
   /**

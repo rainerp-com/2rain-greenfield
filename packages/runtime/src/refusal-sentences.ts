@@ -227,6 +227,13 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    // GOING-OUT-1: what the company asked before anything goes out; the refusal
+    // carries what this person may read of it.
+    'booking.notPaid': {
+      sentence: (w) =>
+        `${w.because ?? 'The bills of this record are not paid as far as they have to be.'} Nothing was handed over.`,
+      returnsToEntry: false,
+    },
     'booking.capacityTaken': {
       // HIRE-RIGHT-1: a hand-over typed late meets who had it since; the page
       // adds what this person may read of it.
@@ -763,6 +770,7 @@ export function personFacingRefusal(
         pinnedDeadline: null,
         verb: bookingVerb(operation),
         handedOverAt: bookingHandedOverAt(error),
+        because: details.why ?? null,
       },
       context.now ?? Date.now(),
     );

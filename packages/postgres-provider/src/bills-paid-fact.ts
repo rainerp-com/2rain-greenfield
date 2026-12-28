@@ -75,6 +75,7 @@ const shareOf = (value: bigint, percent: bigint): bigint => {
 interface Bill {
   readonly entityId: string;
   readonly id: string;
+  readonly number: string | null;
   readonly draft: boolean;
   readonly currency: string;
   readonly total: bigint;
@@ -84,8 +85,12 @@ interface Bill {
 }
 
 /** The bills of the record, and what is held for it, by currency. */
-async function readPaid(
-  { client, storage: stored, given }: Asked<CompiledBillsPaid>,
+export async function readPaid(
+  {
+    client,
+    storage: stored,
+    given,
+  }: Pick<Asked<CompiledBillsPaid>, 'client' | 'storage' | 'given'>,
   hold: boolean,
 ): Promise<{
   readonly bills: readonly Bill[];
@@ -134,11 +139,13 @@ async function readPaid(
       await client.query<{
         id: string;
         state: string | null;
+        number: string | null;
         currency: string | null;
         total: string | null;
         balance: string | null;
       }>(
         `SELECT record_id::text AS id, ${at(item.stateFieldId)}::text AS state,
+                ${at(item.numberFieldId)}::text AS number,
                 ${at(item.currencyFieldId)}::text AS currency,
                 ${at(item.totalFieldId)}::text AS total, ${at(item.balanceFieldId)}::text AS balance
            FROM ${fulfillmentTable(entity)}
@@ -182,6 +189,7 @@ async function readPaid(
       bills.push({
         entityId: item.entityId,
         id: row.id,
+        number: row.number,
         draft: row.state === item.states.draft,
         currency: row.currency ?? '',
         total: units(row.total),
@@ -248,7 +256,9 @@ export async function billsPaidAnswer(
           fact: tells(sentence, about[0]?.entityId ?? null, about.length),
         }
       : { over: true, fact: hidden(SAYS.hidden(subject)), unseen: true };
-  const name = (one: Bill) => names.title(one.entityId, one.id);
+  // By its number, as a customer reads it; a draft has none yet.
+  const name = async (one: Bill) =>
+    one.number?.trim() || (await names.title(one.entityId, one.id));
   const issued = bills.filter((one) => !one.draft);
   const drafts = bills.filter((one) => one.draft);
   if (drafts.length)
@@ -286,12 +296,10 @@ export async function billsPaidAnswer(
       needed: text(needed),
       missing: missing > 0n ? text(missing) : null,
       open: await Promise.all(
-        owing
-          .slice(0, 4)
-          .map(async (one) => ({
-            name: await name(one),
-            owes: text(one.owes),
-          })),
+        owing.slice(0, 4).map(async (one) => ({
+          name: await name(one),
+          owes: text(one.owes),
+        })),
       ),
     };
     said.push(SAYS.figures(subject, rule.share, figures));

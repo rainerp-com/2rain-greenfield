@@ -60,6 +60,7 @@ import type {
   DescribeStepDraft,
   LineCells,
   LinkedActionReviewLine,
+  UnpaidBill,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
 import {
@@ -169,8 +170,12 @@ import {
   timeTotalNote,
   withRunningClocks,
 } from '../../../packages/canonical-model/src/time-totals.js';
+import { asksAtOut } from '../../../packages/canonical-model/src/bills-paid.js';
 import { operationMessageRef } from './gateway-error-codes.js';
-import { lateStockSentence } from '../../../packages/runtime/src/refusal-sentences.js';
+import {
+  lateStockSentence,
+  refusalDetails,
+} from '../../../packages/runtime/src/refusal-sentences.js';
 import { plainRefusalSentence, refusalSentence } from './plain-refusals.js';
 import { refusalWords } from './refusal-words.js';
 import {
@@ -3518,6 +3523,24 @@ function linePageHref(
   )?.legalEntityScope;
   if (scope && company) parameters.set(scope.operand.parameterId, company);
   return `/?${parameters.toString()}`;
+}
+
+/** GOING-OUT-1: the way to each bill that has to be issued or paid first. */
+export function unpaidLinks(
+  view: RequestRuntimeView,
+  bills: readonly UnpaidBill[],
+  company: string | null,
+): string {
+  const items = bills.map(({ entityId, recordId, name, draft }) => {
+    const page = lineRecordPage(view, entityId);
+    const words = `${resourceLabel(view, entityId)} ${name ?? ''}`.trim();
+    return `<li>${
+      page
+        ? `<a href="${h(linePageHref(view, page, recordId, company))}">${h(words)}</a>`
+        : h(words)
+    }: ${draft ? 'issue it, or remove it' : 'it still has to be paid'}</li>`;
+  });
+  return items.length ? `<ul data-unpaid-bills>${items.join('')}</ul>` : '';
 }
 
 /** The field a record of this type is called by on its own page, if any. */
@@ -7574,6 +7597,46 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(dates.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      // GOING-OUT-1: what the company asks before it goes out: a hand-over that
+      // would be refused gets no yes.
+      const goes = firstStepBooking(view, current.action);
+      const notNow =
+        goes?.operation === 'start' &&
+        current.data.scope &&
+        asksAtOut(
+          view.projections.operation.payload,
+          current.data.record.entityId,
+        )
+          ? await gateways.operationGateway.previewGoingOut(
+              view as never,
+              current.action.steps[0]!.operation.targetId,
+              current.data.record.recordId,
+              current.data.scope,
+            )
+          : null;
+      const unpaid = notNow
+        ? unpaidLinks(
+            view,
+            await gateways.operationGateway
+              .previewUnpaid(
+                view as never,
+                current.action.steps[0]!.operation.targetId,
+                current.data.record.recordId,
+                current.data.scope!,
+              )
+              .catch(() => []),
+            current.data.scope,
+          )
+        : '';
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (notNow)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(notNow)}</p>${unpaid}</div>${back}`,
+        );
       // RENT-STOPS-1: a press on a booking that moves no stock may move, make or
       // call off a record that follows its stop. One that posts tells it after.
       const pressed = firstStepBooking(view, current.action);
@@ -8888,7 +8951,12 @@ async function submitTaskStage(
                 handedOverAt: bookingHandedOverAt(failure),
                 states: limit?.words ?? null,
                 stated: Boolean(current.prepared?.when?.instant),
-                because: because === 'not free then' ? null : because,
+                because:
+                  code === 'booking.notPaid'
+                    ? (refusalDetails(failure).why ?? null)
+                    : because === 'not free then'
+                      ? null
+                      : because,
               },
               Date.now(),
             )

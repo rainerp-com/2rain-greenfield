@@ -59,6 +59,7 @@ import {
   type TaxCustomers,
   type TaxSettingsScreens,
 } from './tax-settings.js';
+import { waitsForBills } from '../../../packages/canonical-model/src/bills-paid.js';
 import { FIGURES_SEEN } from '../../../packages/canonical-model/src/credit-limit.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
@@ -144,6 +145,7 @@ import {
   isTextField,
   keptWords,
   renderWhenInput,
+  unpaidLinks,
 } from './surface-composition.js';
 import {
   FOLLOWS_AGAIN,
@@ -9832,6 +9834,24 @@ async function submitSurfaceRuntimeIntentInContext(
     });
     return words.length ? words.join(' ') : undefined;
   };
+  // GOING-OUT-1: the bills to issue or to pay first, each with its page.
+  const unpaidBefore = async (operationId: string) => {
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    return company &&
+      submission.recordId &&
+      waitsForBills(view.projections.operation.payload, operationId)
+      ? unpaidLinks(
+          view,
+          await gateways.operationGateway
+            .previewUnpaid(view, operationId, submission.recordId, company)
+            .catch(() => []),
+          company,
+        )
+      : '';
+  };
   // TAKEN-LINE-1: what is still on order for a record this press ends.
   const ending = (operationId: string) => ({
     operationId,
@@ -11612,7 +11632,8 @@ async function submitSurfaceRuntimeIntentInContext(
             : await operationNotice(operation.operationId),
         voidReview?.due ?? '',
         (operation.transition
-          ? await stillToComeFields(operation.operationId)
+          ? (await unpaidBefore(operation.operationId)) +
+            (await stillToComeFields(operation.operationId))
           : await arrivalFields()) +
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
       );

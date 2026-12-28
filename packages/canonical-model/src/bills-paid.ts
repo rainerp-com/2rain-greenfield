@@ -203,6 +203,26 @@ export function compileBillsPaid(
   };
 }
 
+/** The compiled moves of a catalog that wait for bills. */
+const waiting = (catalog: unknown) =>
+  rows(catalog, 'operations').flatMap((op) =>
+    active(op)
+      ? rows(op.effect, 'conditions').flatMap((one) =>
+          one.kind === 'billsPaid' ? [{ op, one }] : [],
+        )
+      : [],
+  );
+/** Whether something is asked when a record of this type goes out. */
+export const asksAtOut = (catalog: unknown, entityId: string): boolean =>
+  waiting(catalog).some(
+    ({ op, one }) =>
+      one.atOut !== undefined &&
+      target((op.effect as Json).entity) === entityId,
+  );
+/** Whether this action looks at the bills of its record. */
+export const waitsForBills = (catalog: unknown, operationId: string): boolean =>
+  waiting(catalog).some(({ op }) => op.operationId === operationId);
+
 /** One bill as a sentence names it. */
 export interface BillSaid {
   readonly name: string | null;
@@ -225,7 +245,9 @@ const money = (currency: string, value: string) =>
 const listed = (names: readonly string[]) =>
   `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${String(names.length - 3)} more` : ''}`;
 const wanted = (share: string | undefined) =>
-  share === undefined ? 'has to be paid' : `${share} % of it has to be paid`;
+  share === undefined
+    ? 'all of it has to be paid'
+    : `${share} % of it has to be paid`;
 
 export const BILLS_PAID_SENTENCES = Object.freeze({
   figures: (subject: string, share: string | undefined, f: PaidFigures) =>
