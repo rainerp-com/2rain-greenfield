@@ -3469,10 +3469,23 @@ async function editorResponse(
             409,
             note('This field changed meanwhile. It shows its current value.'),
           );
-        reads.set(
-          `${declared.reference!.getQueryId}|${record.recordId}`,
-          Promise.resolve(record),
-        );
+        // A line is read again with the name of its item.
+        if (
+          !(
+            await lineNameJoins(
+              view,
+              surfaces,
+              gateways.queryGateway,
+              declared.reference!.queryId,
+              scope,
+              true,
+            )
+          ).length
+        )
+          reads.set(
+            `${declared.reference!.getQueryId}|${record.recordId}`,
+            Promise.resolve(record),
+          );
       }
       // A header choice whose defaults would move a value priced lines
       // read (the currency, the tax code) is answered by the page, which

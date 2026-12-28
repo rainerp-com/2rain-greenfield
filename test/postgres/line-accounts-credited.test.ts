@@ -64,7 +64,7 @@ test('a credit goes back to the account its line said, with tax and after a new 
         for (const [at, [amount, role, code, account]] of rows.entries())
           lines.push(
             await c.line(type, id, amount, {}, at + 1, {
-              posting_role: role,
+              ...(role && { posting_role: role }),
               ...(code && { tax_code: code }),
               ...(account && { account_number: account }),
             }),
@@ -146,6 +146,33 @@ test('a credit goes back to the account its line said, with tax and after a new 
         '4500 D 2000',
       ]);
       assert.equal((await b.header(BILL, bill.id)).balance, '0');
+      assert.deepEqual(await b.net(), {}, 'the books are not as before');
+
+      // ---- SMALL-CURES-1: lines that said only their account, no kind: booked
+      // as the kind of that account, and credited there.
+      const unkind = await draft(BILL, 'customer', [
+        ['30', '', 'ONLY-A', '4010'],
+        ['20', '', 'ONLY-A', '4500'],
+      ]);
+      await b.issue(BILL, unkind.id);
+      assert.deepEqual(await accounts(unkind.id), [
+        '1100 D 5500',
+        '2100 C 500',
+        '4010 C 3000',
+        '4500 C 2000',
+      ]);
+      const less = await credit(unkind, [[unkind.lines[0]!, '10']]);
+      await b.issue(CREDIT, less);
+      assert.deepEqual(
+        await accounts(less),
+        ['1100 C 1100', '2100 D 100', '4010 D 1000'],
+        'a line without a kind was credited elsewhere than it was booked',
+      );
+      const others = await credit(unkind, [
+        [unkind.lines[0]!, '20'],
+        [unkind.lines[1]!, '20'],
+      ]);
+      await b.issue(CREDIT, others);
       assert.deepEqual(await b.net(), {}, 'the books are not as before');
 
       // ---- a typed credit says its account too

@@ -213,6 +213,7 @@ test(
         async () => {
           const owner = await w.company();
           await w.account(owner, '6666', 'expense', 'Old costs', false);
+          await w.account(await w.company(), '6777', 'expense', 'Theirs');
           const says = async (account?: string) =>
             w.said(
               (
@@ -234,6 +235,11 @@ test(
           assert.match(
             await says('6999'),
             /^Line 2 says account 6999, and this company has no account with that number\./u,
+          );
+          assert.match(
+            await says('6777'),
+            /^Line 2 says account 6777, and this company has no account with that number\./u,
+            'a line took its kind from an account of another company',
           );
           assert.match(
             await says('6666'),
