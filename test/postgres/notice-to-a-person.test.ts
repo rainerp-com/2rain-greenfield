@@ -15,6 +15,10 @@ import {
 } from '../../packages/canonical-model/src/notice-source.js';
 import { ROWS_COLUMN } from '../../packages/canonical-model/src/source-report.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
+import {
+  engineSourceReader,
+  type EngineSourceReader,
+} from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import {
   entity,
@@ -635,27 +639,28 @@ test(
       await t.test(
         'a number that had too little time takes nothing from the list',
         async () => {
-          const { rows } = await w.admin.query<{ name: string }>(
-            `SELECT DISTINCT 'north_star_module.' || quote_ident(e->>'physicalTableName') AS name
-               FROM platform.document_storage($1,$2) s, jsonb_array_elements(s->'entities') e
-              WHERE e->>'entityId' = $3`,
-            [w.tenant, w.environment, entity(VISIT)],
-          );
-          const held = await w.admin.connect();
+          const reader = engineSourceReader('northstar.notices') as {
+            prepare: NonNullable<EngineSourceReader['prepare']>;
+          };
+          const { prepare } = reader;
+          let short = 0;
           try {
-            await held.query(
-              `BEGIN; LOCK TABLE ${rows[0]!.name} IN ACCESS EXCLUSIVE MODE`,
-            );
-            const page = get('custom_notices_list', scope);
-            // Longer than the number may take, shorter than the list may.
-            await new Promise((over) => setTimeout(over, 2_000));
-            await held.query('ROLLBACK');
-            const { status, body } = await page;
-            assert.equal(status, 200);
-            assert.match(body, /Harbour visit/u);
+            // Whoever has a second gives up: just before it ends, and so late
+            // that the page already waits for the same answer.
+            for (const after of [700, 1_600]) {
+              reader.prepare = async (at) => {
+                if (at.remaining() > 1_500) return prepare(at);
+                short += 1;
+                await new Promise((over) => setTimeout(over, after));
+                return { kind: 'tooMany' };
+              };
+              const { status, body } = await get('custom_notices_list', scope);
+              assert.equal(status, 200);
+              assert.match(body, /Harbour visit/u, `after ${String(after)} ms`);
+            }
+            assert.equal(short, 2, 'the number was asked first');
           } finally {
-            await held.query('ROLLBACK');
-            held.release();
+            reader.prepare = prepare;
           }
         },
       );
