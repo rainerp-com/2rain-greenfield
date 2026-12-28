@@ -26,6 +26,7 @@ import {
 import {
   displayFieldValue,
   isDateOnlyField,
+  presentedField,
   valueInFile,
 } from '../../apps/web/src/field-value-format.js';
 import {
@@ -14673,6 +14674,35 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
     assert.deepEqual(back.refused, []);
     assert.deepEqual(back.rows, [{ row: 2, cells: [kept] }]);
   }
+  // A field that is a choice itself, which a form shows as one too: its label,
+  // never the ID it is kept by, and the import finds the same choice by it.
+  const typeField = field('inventory_transaction_type');
+  const declared = presentedField(f.view, typeField);
+  assert.ok(declared?.kind === 'enumFieldType');
+  const adjustment = id('option', 'inventory_transaction_type_adjustment');
+  const written = valueInFile(f.view, document, typeField, adjustment);
+  // The form calls it "Adjustment"; the field's own label is what is read back.
+  assert.equal(
+    displayFieldValue(f.view, document, typeField, adjustment),
+    'Adjustment',
+  );
+  assert.equal(written, 'adjustment', 'a choice left the file as its ID');
+  const typed = readRows(
+    ['Type'],
+    [[written]],
+    profileCsv(['Type'], [[written]], 'CAD'),
+    [
+      {
+        fieldId: typeField,
+        label: 'Type',
+        kind: declared.kind,
+        required: true,
+        options: declared.options,
+      },
+    ],
+  );
+  assert.deepEqual(typed.refused, []);
+  assert.deepEqual(typed.rows, [{ row: 2, cells: [adjustment] }]);
 
   // The agent reads the same List through its published preset: the
   // figures argument the web sends, each view's band as `keep`.

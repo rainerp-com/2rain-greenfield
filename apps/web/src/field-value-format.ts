@@ -405,9 +405,10 @@ export function displayFieldValue(
   return result;
 }
 
-/** A value as a file of a list carries it. A choice of an enumeration leaves as
- * its label, which a file that comes in is read by; a text that is kept by the
- * value of a choice leaves as that value, for nothing reads its words back. */
+/** A value as a file of a list carries it, so that a file that comes in finds
+ * the same one. A field that is a choice leaves as its own label, whatever a
+ * form calls it; a text that is kept by the value of a choice leaves as that
+ * value, for nothing reads its words back. */
 export function valueInFile(
   view: RequestRuntimeView,
   record: SemanticRecordDto,
@@ -415,7 +416,11 @@ export function valueInFile(
   value: ImmutableJsonValue,
 ): string {
   if (typeof value !== 'string') return JSON.stringify(value);
-  if (choiceWords(view, fieldId, value) !== undefined) return value;
+  const field = presentedField(view, fieldId);
+  if (field?.kind === 'enumFieldType') {
+    const own = field.options.find(({ optionId }) => optionId === value);
+    if (own) return own.label;
+  } else if (choiceWords(view, fieldId, value) !== undefined) return value;
   const presented = displayFieldValue(view, record, fieldId, value);
   return presented !== value &&
     !Number.isFinite(Date.parse(value)) &&
