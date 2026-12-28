@@ -185,7 +185,11 @@ test('a week is approved: nothing of it is added, changed or taken off, the refu
     { act: 'remove', ...entry },
     { act: 'breakBack', ...entry },
   ])
-    assert.equal(await writes(args), 'timeClock.hoursApproved', args.act);
+    assert.equal(
+      await writes(args),
+      'timeClock.hoursApproved',
+      `an approved hour was changed: ${args.act}`,
+    );
   // Added on its own page, the refusal says who and when as well.
   const added = await s.task(w.ana, VISIT, visit, 'add_time', {
     person: w.ben.worker,
@@ -293,6 +297,7 @@ test('a clock that runs since that week is left out and named; hours that change
       { principalId: w.ana.principal, entries: 1, seconds: HOUR },
     ]),
     'timeClock.hoursChanged',
+    'other hours were approved than were read',
   );
   // Other days than the company's week are no period.
   assert.equal(
@@ -394,7 +399,11 @@ test('two companies: hours are approved in one and stay open in the other, and n
   await w.clock('2025-07-08T15:00:00Z');
   const typed = { period: '2025-06-30', 'people.0.person': 'everybody' };
   const seen = await s.button(w.ana, 'approveHours', FIRING, 'list', typed);
-  assert.match(seen.review.text, /Ben Okafor 1 2\.00 h/u);
+  assert.match(
+    seen.review.text,
+    /Ben Okafor 1 2\.00 h/u,
+    'hours of the other company were approved too',
+  );
   assert.equal((await seen.yes()).status, 200);
   const [mine] = await w.entries('manager', FIRING, here);
   const [other] = await w.entries('manager', FIRING, there, w.companyB);

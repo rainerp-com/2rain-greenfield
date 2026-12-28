@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/time-rules-approved.test.ts",
           "name": "a week is approved: nothing of it is added, changed or taken off, the refusal says who and when, and taking it back needs a reason",
-          "expected": "Expected values to be strictly equal"
+          "expected": "an approved hour was changed"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/time-rules-approved.test.ts",
           "name": "a clock that runs since that week is left out and named; hours that change before the yes are read again",
-          "expected": "Expected values to be strictly equal"
+          "expected": "other hours were approved than were read"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/time-rules-approved.test.ts",
           "name": "two companies: hours are approved in one and stay open in the other, and nobody approves where they may not correct",
-          "expected": "The input did not match the regular expression"
+          "expected": "hours of the other company were approved too"
         }
       ]
     }
