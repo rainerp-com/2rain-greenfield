@@ -2,8 +2,8 @@
 
 Status: BUILDING (the review's points A to D; the days of January and February still run)
 CI tier: pull request
-Branch `packet/FORTY-AGAIN-1` from `packet/BATCH-283` d11d42a25. Tests and records only: no product file, migration, right or tax rule. Review: REVISE at 00f0dc779.
-**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Nothing is built. Every set-up is the draft of a form of Customize; what no form makes is a finding with its general block.
+Branch `packet/FORTY-AGAIN-1` from `packet/BATCH-283` d11d42a25. Tests and records, and one product change that was ruled afterwards (N1, end of the brief). No migration, right or tax rule. Review: REVISE at 00f0dc779.
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Every set-up is the draft of a form of Customize; what no form makes is a finding with its general block. N1 is one rule for the report block: reports of the books, over an engine's rows and over records, so a company's own report has it too; proved on a record type the code never names. No report is named.
 
 ## Where this stands
 **39 of 40 pass; on 26 December it was 30.** 27 as the text says, 12 with another set-up; 35 is not done, it waits for the accountant. No figure is wrong.
@@ -54,7 +54,8 @@ K clicked; K- clicked, the design not; S operations. "Closed" is what a signed-i
 | 40 | PASS | K S | closed, a late bill refused by name, reopened, 300.00 again, closed | R as 5 |
 
 ## New Year (the clock of this machine, of PostgreSQL and of the browser moved)
-- **PRODUCT, not cured, N1.** From 1 January, "General ledger detail", "Income statement" and "Balance sheet" fill "From" ("Compare with the day before") with 1 January. Who then asks for 31 December and changes only "Through" ("As at") reads "Report unavailable", no reason, and the form is gone. Seen on 2 January 2027; with both days filled the report is there; "Trial balance" is not touched. No figure is wrong. Cure: a day before "From" moves "From" to the start of that day's year, or the page says which day to change and keeps the form.
+- **PRODUCT, N1, cured as ruled.** From 1 January "General ledger detail", "Income statement" and "Balance sheet" open with 1 January as first day. Who changed only the last day to 31 December read "Report unavailable" and lost the form. Now the first day moves to the start of that last day's own book year (31 December: 1 January 2026; with a book year from July, 30 June: 1 July 2025) and one sentence says so. A day that does not exist, or that no report can have, is refused in its box; all that was typed stays. What a person may not read stays hidden. No figure changes. `report-period.ts`; test `report-days`, 8 of 8, five reports and one over a made-up type.
+  Limits: a report over an engine's rows or over records takes the month the book year begins in as it is set today; the books take the one of that day. "Opens with this year" still opens on 1 January, not on the book year (unchanged). The tax report is a page of its own and says its own words.
 - **Tests, cured:** `forty-again-month` and `-ten` fill both days (three places). `-ten` also took last year's rent and its undo of this year for one row: the two are now added up.
 - **1 January 2027: 88 files that read reports, periods, years, months, ages and due days, and 49 click journeys that read a trial balance, so far:** no other red of the day. Red only what batch 283 already knows (note 74 e): `batch-271-opening`, `due-again-pages`. 2 and 31 January and 28 February still run.
 
