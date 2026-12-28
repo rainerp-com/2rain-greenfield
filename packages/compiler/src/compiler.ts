@@ -238,6 +238,7 @@ import {
 } from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { clockStagesProblem } from '../../canonical-model/src/clock-stages.js';
+import { clockAsksProblem } from '../../canonical-model/src/clock-asks.js';
 import { clockStartProblem } from '../../canonical-model/src/clock-starts.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
@@ -706,7 +707,8 @@ function compileApplicationInternal(
   const timeClockProblem =
     timeClockDeclarationProblem(packageRevision) ??
     clockStagesProblem(packageRevision) ??
-    clockStartProblem(packageRevision);
+    clockStartProblem(packageRevision) ??
+    clockAsksProblem(packageRevision);
   if (timeClockProblem)
     return failure(
       [

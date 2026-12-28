@@ -70,6 +70,50 @@ export type ClockOpenWork = NonNullable<TimeClockClockBinding['openWork']>;
  * operation of the block carries the mark, or none does.
  */
 const dayMark = z.literal(true).optional();
+/** TIME-RULES-1: what a company asks of clocked time (`clock-asks.ts`), only on
+ * Clock in. Each choice stands by itself. */
+const words = z.string().trim().min(1).max(80);
+const wholeSeconds = z.int().min(36).max(86_400);
+const clockAsks = z.strictObject({
+  atEnd: z
+    .array(
+      z.strictObject({
+        fieldId: id,
+        kind: z.enum(['text', 'choice', 'photo']),
+      }),
+    )
+    .min(1)
+    .max(6)
+    .optional(),
+  breaks: z
+    .strictObject({
+      /** What the company calls a break. */
+      name: z.string().trim().min(1).max(24),
+      /** People start and end one themselves. */
+      pressed: z.literal(true).optional(),
+      rule: z
+        .strictObject({ afterSeconds: wholeSeconds, offSeconds: wholeSeconds })
+        .optional(),
+    })
+    .optional(),
+  /** A first clock of a day that starts later than this wall-clock time. */
+  late: z
+    .strictObject({
+      after: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
+      words,
+    })
+    .optional(),
+  /** The hours of the record pass the hours planned in this field. */
+  over: z.strictObject({ fieldId: id, words }).optional(),
+  approve: z
+    .strictObject({
+      every: z.enum(['week', 'twoWeeks', 'month']),
+      /** A day on which such a period begins. */
+      from: z.iso.date(),
+    })
+    .optional(),
+});
+export type ClockAsks = z.infer<typeof clockAsks>;
 const clockBinding = z.strictObject({
   bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
   operation: z.enum(['clockIn', 'clockOut']),
@@ -106,6 +150,7 @@ const clockBinding = z.strictObject({
   /** CLOCKS-1, only on Clock out of that day: what it does with a clock that
    * still runs on a job: ends it at the same moment, or asks first. */
   jobAtEnd: z.enum(['ends', 'asks']).optional(),
+  asks: clockAsks.optional(),
   day: dayMark,
 });
 /**
