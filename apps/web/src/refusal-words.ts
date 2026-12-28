@@ -87,7 +87,7 @@ const KIND_WORDS: Readonly<
 const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
     analysis: 'imageMismatch',
-    bank: 'depositTotalChanged outstandingChanged reconciliationChanged reviewChanged',
+    bank: 'reconciliationChanged reviewChanged',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
@@ -101,7 +101,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     import: 'reviewChanged',
     inbox: 'occurrenceConflict recipientsChanged',
     ledger:
-      'closePriorChanged documentChanged previewChanged priorChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
+      'documentChanged previewChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
     lineFill: 'claimMismatch stalePreview',
     link: 'revisionConflict staleRevision',
     openItem:
@@ -199,7 +199,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
     openItemCarryIn: 'undeclared',
-    openItemPost: 'bindingUnavailable directStockCounter lineRoleInvalid',
+    openItemPost: 'bindingUnavailable directStockCounter',
     postingRule: 'bindingUnavailable linkedStep',
     recognition: 'bindingUnreadable undeclared unsupported',
     recordHold: 'notOpened',
@@ -297,7 +297,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.closeCoverageUnknown':
     'It cannot be told whether everything of that time is in the books, so nothing was closed. Look at what still waits for the books, then close again.',
   'ledger.closeExceptionsChanged':
-    'What is still open in that time changed after you looked. Read the list again and confirm it, then close.',
+    'Some documents of that time are not in the books, and the list of them was not confirmed as it stands now. Read the list and confirm it, then close.',
   'ledger.closeExceptionsTooMany':
     'Too much is still open in that time to show it all. Settle some of it first, or close an earlier month.',
   'ledger.closeDepreciationUnfinished':
@@ -306,6 +306,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A cost or revenue that is booked month by month is still due in that time. Book the due months on the company page first, then close.',
   'ledger.reopenNotBack':
     'The books can only be reopened to a day before the one they are closed through. Choose an earlier day.',
+  'ledger.closePriorChanged':
+    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at the company page, write what stands there, then do it again.',
+  'ledger.priorChanged':
+    'What was written as it stands now is missing, or is not how it stands. Look at it again and write what stands there, then do it again.',
   'ledger.reopenReasonRequired': 'Say why the books are reopened.',
   'ledger.booksNotStarted':
     'The books of this company have not started yet. Set the day they start on the company page first.',
@@ -678,6 +682,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is nothing booked month by month that could be taken back here.',
 
   // ---- The bank -------------------------------------------------------------
+  'bank.depositTotalChanged':
+    'The receipts that were chosen do not come to the total that was typed. Check the receipts and the total, then do it again.',
+  'bank.outstandingChanged':
+    'The number or the total of the outstanding items is not what stands there now. Leave both empty, read what the review shows, then confirm that.',
   'bank.accountNotBank': 'That account is no bank account. Choose one that is.',
   // ---- The account a line says (BILL-ACCOUNT-1), without the line at hand ----
   'openItemPost.lineAccountGoods': lineAccountSentence(
@@ -685,6 +693,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   )!,
   'openItemPost.lineAccountKind':
     'A line says an account of another kind than the line posts to. Choose another one on that line, then issue it again.',
+  'openItemPost.lineRoleInvalid':
+    'A line does not say what it is booked as, or says something this document may not be booked as. Choose it in “Posting role” on that line, or choose its account where the line has a field for one, then issue it again. Nothing was issued.',
+  'openItemPost.lineAccountRole':
+    'A line says an account of a kind this document does not post to. Choose another one on that line, then issue it again.',
   'openItemPost.lineAccountReserved':
     'A line says an account that is set aside for dealings with another company. Choose another one on that line, then issue it again.',
   'openItemPost.lineAccountRetired':

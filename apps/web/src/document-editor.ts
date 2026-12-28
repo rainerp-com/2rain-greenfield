@@ -1,5 +1,11 @@
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import {
+  choiceNames,
+  lineNameJoins,
+  withLineName,
+  withRecordsApart,
+} from './choice-names.js';
+import {
   accountsAsked,
   lineAccountAsked,
 } from '../../../packages/canonical-model/src/said-account.js';
@@ -2155,6 +2161,20 @@ async function editorResponse(
    * authority, so a withdrawn read discloses nothing from earlier responses.
    */
   const lookupReads = new Map<string, ReferenceLookup>();
+  const apart = (records: readonly SemanticRecordDto[]) =>
+    withRecordsApart(view, surfaces, records, (queryId, recordId) =>
+      workspaceGet(view, gateways.queryGateway, queryId, scope, recordId),
+    );
+  const namesOf = (
+    field: SurfaceDocumentEditor['headerFields'][number],
+    records: readonly SemanticRecordDto[],
+  ) =>
+    choiceNames(view, surfaces, records, (record) =>
+      field
+        .reference!.labelFieldIds.map((id) => record.values[id])
+        .filter((part) => typeof part === 'string' && part.trim())
+        .join(' · '),
+    );
   const readLookup = async (
     field: SurfaceDocumentEditor['headerFields'][number],
     key: string,
@@ -2180,6 +2200,13 @@ async function editorResponse(
     // A scoped picker searches within its sibling's selection, and offers
     // nothing until that sibling selects a record.
     const parent = withinParent(field, draft);
+    const joins = await lineNameJoins(
+      view,
+      surfaces,
+      gateways.queryGateway,
+      field.reference.queryId,
+      scope,
+    );
     for (let page = 0; page < state.pages; page++) {
       if (field.reference.within && !parent) break;
       const result = await workspaceSearch(
@@ -2192,6 +2219,8 @@ async function editorResponse(
         field.reference.eligibility,
         parent ?? undefined,
         field.reference.searchChildren,
+        undefined,
+        joins,
       );
       let shown = result.records;
       if (details && detailSurface?.list && detailsContinue) {
@@ -2245,6 +2274,7 @@ async function editorResponse(
       queryContinues,
       displayLimitReached: state.pages >= maximumLookupPages,
       nextCursor: cursor,
+      names: namesOf(field, await apart(records)),
     };
     state.offered = new Set(records.map((record) => record.recordId));
     lookupReads.set(key, lookup);
@@ -2977,14 +3007,36 @@ async function editorResponse(
     const key = `${getQueryId}|${value}`;
     let read = reads.get(key);
     if (!read) {
-      read = workspaceGet(
-        view,
-        gateways.queryGateway,
-        getQueryId,
-        scope,
-        value,
-        purposeOf(field),
-      ).catch(() => null);
+      read = (async () => {
+        const joins = await lineNameJoins(
+          view,
+          surfaces,
+          gateways.queryGateway,
+          getQueryId,
+          scope,
+          true,
+        );
+        const record = await workspaceGet(
+          view,
+          gateways.queryGateway,
+          getQueryId,
+          scope,
+          value,
+          purposeOf(field),
+          joins.map(({ relationId }) => relationId),
+        );
+        return record && joins.length
+          ? withLineName(view, record, joins, (queryId, recordId) =>
+              workspaceGet(
+                view,
+                gateways.queryGateway,
+                queryId,
+                scope,
+                recordId,
+              ),
+            )
+          : record;
+      })().catch(() => null);
       reads.set(key, read);
     }
     return read;
@@ -3057,9 +3109,11 @@ async function editorResponse(
     lookup: ReferenceLookup | null,
   ) => {
     const key = referenceKey(draft.id, field.fieldId);
+    const selected = await selectedFor(field, draft);
     return {
       ...base,
-      selected: await selectedFor(field, draft),
+      selected,
+      ...(selected && { selectedNames: namesOf(field, [selected]) }),
       lookup,
       createOffered:
         !!field.reference!.create &&
@@ -3415,10 +3469,23 @@ async function editorResponse(
             409,
             note('This field changed meanwhile. It shows its current value.'),
           );
-        reads.set(
-          `${declared.reference!.getQueryId}|${record.recordId}`,
-          Promise.resolve(record),
-        );
+        // A line is read again with the name of its item.
+        if (
+          !(
+            await lineNameJoins(
+              view,
+              surfaces,
+              gateways.queryGateway,
+              declared.reference!.queryId,
+              scope,
+              true,
+            )
+          ).length
+        )
+          reads.set(
+            `${declared.reference!.getQueryId}|${record.recordId}`,
+            Promise.resolve(record),
+          );
       }
       // A header choice whose defaults would move a value priced lines
       // read (the currency, the tax code) is answered by the page, which
@@ -4378,13 +4445,20 @@ async function editorResponse(
         gateways.queryGateway,
         field.reference!.queryId,
         scope,
+        undefined,
+        [],
+        await lineNameJoins(
+          view,
+          surfaces,
+          gateways.queryGateway,
+          field.reference!.queryId,
+          scope,
+        ),
       );
+      const names = namesOf(field, await apart(records));
       return `<select form="draft-editor-form" name="${h(inputName(draft, field.fieldId))}"${locked ? ' disabled' : ''}><option value="">Select ${h(field.label.toLowerCase())}</option>${records
         .map((record) => {
-          const label = field
-            .reference!.labelFieldIds.map((id) => record.values[id])
-            .filter((part) => typeof part === 'string' && part.trim())
-            .join(' · ');
+          const label = names.get(record.recordId);
           return label
             ? `<option value="${h(record.recordId)}"${value === record.recordId ? ' selected' : ''}>${h(label)}</option>`
             : '';

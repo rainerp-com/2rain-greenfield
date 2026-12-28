@@ -177,6 +177,79 @@ test(
       });
 
       await t.test(
+        'a line that says its account and no kind is of the kind of that account',
+        async () => {
+          const owner = await w.company();
+          // SMALL-CURES-1. '': the person left the kind of the line empty.
+          const bill = await w.bill(owner, '2025-01-10', [
+            { amount: '850', account: '6050', role: '' },
+            { amount: '7', account: '6900', role: '' },
+            { amount: '120', account: '6000' },
+          ]);
+          assert.deepEqual(
+            (await bill.review()).rows,
+            [
+              ['6000 Operating expenses', 'expense', '', '120.00', ''],
+              ['6050 Rent', 'expense', '', '850.00', ''],
+              ['6900 Other expenses', 'other expense', '', '7.00', ''],
+              ['2000 Payables', 'payable', '', '', '977.00'],
+            ],
+            'the account did not say the kind of its line',
+          );
+          await w.ok(bill.issue('977'));
+          assert.deepEqual(await w.byAccount(owner), {
+            '2000': -97_700,
+            '6000': 12_000,
+            '6050': 85_000,
+            '6900': 700,
+          });
+          await w.ok(bill.void());
+          assert.deepEqual(await w.byAccount(owner), {});
+        },
+      );
+
+      await t.test(
+        'where the account cannot say it, the line is named and what to choose',
+        async () => {
+          const owner = await w.company();
+          await w.account(owner, '6666', 'expense', 'Old costs', false);
+          await w.account(await w.company(), '6777', 'expense', 'Theirs');
+          const says = async (account?: string) =>
+            w.said(
+              (
+                await w.bill(owner, '2025-01-10', [
+                  { amount: '1', account: '6000' },
+                  { amount: '850', role: '', ...(account ? { account } : {}) },
+                ])
+              ).review(),
+            );
+          assert.equal(
+            await says(),
+            'Line 2 does not say what it is booked as. Choose “Expense” or “Other expense” in “Posting role” on that line, or its account in “Account number”; until then it is not issued.',
+          );
+          assert.equal(
+            await says('2000'),
+            'Line 2 says account 2000, and that account is of the kind “Payable”, which this document does not post to. Choose another one in “Account number” on that line, then issue it again. Nothing was issued.',
+            'a line was booked on a kind its paper may not post to',
+          );
+          assert.match(
+            await says('6999'),
+            /^Line 2 says account 6999, and this company has no account with that number\./u,
+          );
+          assert.match(
+            await says('6777'),
+            /^Line 2 says account 6777, and this company has no account with that number\./u,
+            'a line took its kind from an account of another company',
+          );
+          assert.match(
+            await says('6666'),
+            /^Line 2 says account 6666, and that account is switched off\./u,
+          );
+          assert.equal(await w.entries(owner), 0);
+        },
+      );
+
+      await t.test(
         'switched off after the review: refused at the yes, nothing posted',
         async () => {
           const owner = await w.company();

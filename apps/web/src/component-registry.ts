@@ -7715,7 +7715,7 @@ function renderLifecycleForm(
     operation && intent === 'archive'
       ? lineRemovalWords(context.view, record)
       : null;
-  return operation
+  return operation && operationNotRefused(operation, record)
     ? `${leaving ? `<p class="hint" data-line-hours-leaving>${escapeHtml(leaving)}</p>` : ''}<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
     : '';
 }
@@ -7738,6 +7738,8 @@ function mergeLink(
 ): string {
   // LINE-HOST-1: a line is not merged; its record is.
   return !record.archived &&
+    // SMALL-CURES-1: one of the two is archived by it.
+    operationForIntent(context, 'archive') !== undefined &&
     !isRecordLine(context.view, record.entityId) &&
     surfaceSupportsRuntimeIntent(
       context.view,
@@ -7963,6 +7965,18 @@ function operationAvailableForRecord(
     ).outcome === 'holds'
   );
 }
+
+/** SMALL-CURES-1: a page that does not carry what the rule compares keeps its
+ * offer; the press answers there. */
+const operationNotRefused = (
+  operation: CompiledSurfaceOperationBinding,
+  record: SemanticRecordDto,
+): boolean =>
+  evaluateRegisteredOperationPrecondition(
+    operation.precondition,
+    record.values,
+    { absentUnknown: true },
+  ).outcome !== 'refused';
 
 export function findRelatedSurface(
   view: RuntimeViewContract.RequestRuntimeView,

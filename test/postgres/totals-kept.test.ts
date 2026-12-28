@@ -14,7 +14,11 @@ import test from 'node:test';
 
 import { capabilityInserts } from '../../packages/canonical-model/src/capability-inserts.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
-import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
+import {
+  lineOf,
+  ownerClicks,
+  type OwnerClicks,
+} from '../helpers/owner-clicks.js';
 import {
   bookUnit,
   handOver,
@@ -251,7 +255,11 @@ test(
           await who.fill('Line 1 unit', 'EA');
           await who.chooseFast('Line 1 product', 'Compact', 'Compact loader');
           await who.chooseFast('Line 1 stock location', 'North', 'North depot');
-          await who.chooseFast('Line 1 origin', 'Goods', 'Goods of Lot 1');
+          await who.chooseFast(
+            'Line 1 origin',
+            'Goods',
+            lineOf('Goods of Lot 1'),
+          );
         };
         await ownList(o, 'Purchase orders');
         await o.press('New');

@@ -6,6 +6,7 @@
  * payment from the account the owner picks, and the books come out clean:
  * nothing accrued, nothing owed, stock at cost and the bank down by it.
  */
+import { lineOf } from '../helpers/owner-clicks.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -56,8 +57,8 @@ test('one configured company is billed for what it received, pays from the picke
       await o.fill('Line 1 unit', 'EA');
       await o.fill('Line 1 price', lot.cost);
       await o.fill('Line 1 amount', lot.amount);
-      await o.choose('Line 1 request', 'Goods', goods);
-      await o.choose('Line 1 delivery', 'Goods', goods);
+      await o.choose('Line 1 request', 'Goods', lineOf(goods));
+      await o.choose('Line 1 delivery', 'Goods', lineOf(goods));
       await o.choose('Line 1 product', 'Seal', ITEM);
       await o.press('Save draft');
       const { rows } = await issue(o);

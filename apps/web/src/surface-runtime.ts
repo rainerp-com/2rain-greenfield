@@ -76,6 +76,7 @@ import {
   readRowsOf,
   tickCompanyOf,
 } from './surface-composition.js';
+import { stageStopWords } from './stage-stop.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
@@ -454,9 +455,11 @@ import {
 import {
   compositionRelationTargets,
   loadSurfaceComposition,
+  renderLinesUnderYes,
   readTaskJournalsFirst,
   submitCompositionAction,
   displayFieldValue,
+  valueInFile,
   renderCompositionPrintDocument,
   renderMyTimeEntries,
   renderArrivingLots,
@@ -614,6 +617,11 @@ import {
   refusalSentence,
 } from './plain-refusals.js';
 import { refusalWords } from './refusal-words.js';
+import {
+  choiceNames,
+  lineNameJoins,
+  withRecordsApart,
+} from './choice-names.js';
 import { closedLists, linkedRecords, openCompanies } from './linked-records.js';
 import type {
   HousekeepingShown,
@@ -2333,6 +2341,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       selection.selected.surfaceRole === 'list' &&
         !selection.selected.report &&
         !selection.selected.openItemAccount,
+      rightsAsked(view, selection, binding, legalEntitySelection),
     ),
   );
   const queryParameterValues = queryParameterValuesForSurface(binding, url);
@@ -4985,6 +4994,38 @@ async function starterInvitation(
     : undefined;
 }
 
+/** What the page of a record asks before it offers; undefined on any other
+ * page, and where the company of the record is not known. */
+const rightsAsked = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  companies: readonly string[],
+) =>
+  selection.selected.surfaceRole === 'record' &&
+  (!binding.query.legalEntityScope || companies.length === 1)
+    ? { lines: lineWrites(view, selection) }
+    : undefined;
+
+/** The writes of lines that the form of this record's page makes. */
+function lineWrites(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { selected, surfaces }: SelectedSurface,
+): readonly string[] {
+  const form = surfaces.find(
+    ({ documentEditor, lifecycle }) =>
+      lifecycle === 'active' &&
+      documentEditor?.recordSurfaceId === selected.surfaceId,
+  )?.documentEditor?.lineFormSurfaceId;
+  const surface = surfaces.find(({ surfaceId }) => surfaceId === form);
+  return surface
+    ? readCompiledSurfaceDataBinding(view, surface).operations.flatMap(
+        ({ intent, operationId }) =>
+          intent === 'create' || intent === 'update' ? [operationId] : [],
+      )
+    : [];
+}
+
 export async function offeredSurfaceOperations(
   view: RuntimeViewContract.RequestRuntimeView,
   operations: CompiledSurfaceDataBinding['operations'],
@@ -4992,6 +5033,10 @@ export async function offeredSurfaceOperations(
   gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
   legalEntitySelection: readonly string[],
   previewListCreate = false,
+  /** SMALL-CURES-1: the page of a record offers nothing its reader has no
+   * right to; `lines`: what its form writes beside the record itself. Absent
+   * where the record's company is not known: the press answers there. */
+  asked?: { readonly lines: readonly string[] },
 ): Promise<CompiledSurfaceDataBinding['operations']> {
   // Payment applications require the balance picker and a signed review.
   operations = operations.filter((operation) => !operation.paymentApplication);
@@ -5004,6 +5049,7 @@ export async function offeredSurfaceOperations(
     operation: CompiledSurfaceDataBinding['operations'][number],
   ) =>
     operation.roleRestricted ||
+    (asked !== undefined && operation.intent !== 'create') ||
     (previewListCreate && operation.intent === 'create') ||
     Boolean(previewTransitions && operation.transition);
   if (!operations.some(needsPreview)) return operations;
@@ -5013,13 +5059,20 @@ export async function offeredSurfaceOperations(
     operations.map(async (operation) => {
       if (!needsPreview(operation)) return operation;
       try {
-        return (await gateway.previewTaskEligibility(
-          view,
-          [operation.operationId],
-          company,
-        )) === 'eligible'
-          ? operation
-          : null;
+        // A form that writes lines is there for who may write one of them.
+        for (const operationId of [
+          operation.operationId,
+          ...(operation.intent === 'update' ? (asked?.lines ?? []) : []),
+        ])
+          if (
+            (await gateway.previewTaskEligibility(
+              view,
+              [operationId],
+              company,
+            )) === 'eligible'
+          )
+            return operation;
+        return null;
       } catch {
         return null;
       }
@@ -5080,23 +5133,7 @@ async function loadFormReferences(
         if (!labelShown(shared.records, labelFieldId))
           return [reference.field, unavailable] as const;
         const options = shared.records
-          .map((record) => {
-            const label = labelOrName(
-              view.projections.query.payload,
-              record,
-              labelFieldId,
-              record.displayValues?.[labelFieldId] ??
-                record.values[labelFieldId] ??
-                null,
-            );
-            return Object.freeze({
-              label:
-                typeof label === 'string' && label.trim() !== ''
-                  ? label
-                  : shortIdentity(record.recordId),
-              recordId: record.recordId,
-            });
-          })
+          .map(namedChoice(view, shared.records, labelFieldId))
           .sort((left, right) => left.label.localeCompare(right.label));
         return [
           reference.field,
@@ -8829,16 +8866,7 @@ async function exportDeclaredList(
           // A band's value is a code; its declared label is what it means.
           const band = figureBandLabel(list, fieldId, value);
           if (band !== null) return band;
-          const presented = displayFieldValue(view, record, fieldId, value);
-          // Only an enumeration's label replaces its stored value in a file.
-          return typeof value === 'string' &&
-            presented !== value &&
-            !Number.isFinite(Date.parse(value)) &&
-            !/^-?\d+(\.\d+)?$/u.test(value)
-            ? presented
-            : typeof value === 'string'
-              ? value
-              : JSON.stringify(value);
+          return valueInFile(view, record, fieldId, value);
         },
         state.viewId,
         new Set(
@@ -9079,15 +9107,18 @@ async function submitSurfaceRuntimeIntentInContext(
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
     });
+  const pageCompanies = legalEntitySelectionForSurface(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
   const offeredOperations = await offeredSurfaceOperations(
     view,
     binding.operations,
     selection.selected,
     gateways.operationGateway,
-    legalEntitySelectionForSurface(
-      binding,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-    ),
+    pageCompanies,
+    false,
+    rightsAsked(view, selection, binding, pageCompanies),
   );
   if (Object.hasOwn(submission, 'paymentAction')) {
     if (!sameOrigin || fragment)
@@ -9575,13 +9606,56 @@ async function submitSurfaceRuntimeIntentInContext(
         fields.find((f) => f.fieldId === id)?.label ??
         id.split('.').at(-1)!.replaceAll('_', ' ');
       const filled = [...fill.map, ...(fill.amounts ?? [])];
+      // SMALL-CURES-1: a record is named, once for all lines; an amount reads
+      // as on every page.
+      const [company] = legalEntitySelectionForSurface(binding, url);
+      const names = new Map<string, Promise<string | null>>();
+      const nameOf = (relationId: string, linked: string) => {
+        const type = registeredSemanticQueryFromPinnedView(
+          view,
+          editor?.lineRelations?.find(({ fieldId }) => fieldId === relationId)
+            ?.reference.queryId ?? '',
+        )?.sourceEntityId;
+        if (!type) return null;
+        if (!names.has(linked))
+          names.set(
+            linked,
+            recordDisplayName(
+              view,
+              selection.surfaces,
+              gateways,
+              type,
+              linked,
+              company ?? '',
+            ),
+          );
+        return names.get(linked)!;
+      };
+      const cells = [];
+      for (const row of preview.rows) {
+        const record: SemanticRecordDto = {
+          archived: false,
+          entityId: fill.targetEntity,
+          recordId: '',
+          revision: 0,
+          values: row.values,
+        };
+        const said = [];
+        for (const { to } of filled) {
+          const linked = row.relations[to];
+          said.push(
+            linked
+              ? ((await nameOf(to, linked)) ?? NAME_NOT_SHOWN)
+              : row.values[to] === undefined || row.values[to] === null
+                ? ''
+                : displayFieldValue(view, record, to, row.values[to]),
+          );
+        }
+        cells.push(said);
+      }
       const table = reviewPairs(
         filled.map((p) => ('label' in p ? p.label : label(p.to))),
-        preview.rows.map((row) =>
-          filled.map((p) =>
-            String(row.values[p.to] ?? row.relations[p.to] ?? ''),
-          ),
-        ),
+        cells,
       );
       const hidden = Object.entries({
         lineFill: fill.id,
@@ -10066,6 +10140,33 @@ async function submitSurfaceRuntimeIntentInContext(
           ),
         }
       : null;
+  };
+  /** SMALL-CURES-1: the lines of the very revision that is confirmed. */
+  const linesUnderYes = async (): Promise<string> => {
+    const { composition } = selection.selected;
+    if (!operation.capabilityId || !composition || !submission.recordId)
+      return '';
+    const [company] = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    );
+    const record = await readShownRecord(
+      view,
+      selection.surfaces,
+      gateways,
+      binding.query.sourceEntityId,
+      submission.recordId,
+      company ?? '',
+    );
+    if (record?.revision !== Number(input.expectedRevision)) return '';
+    return loadSurfaceComposition(
+      view,
+      selection.selected,
+      record,
+      requestUrl,
+      company ?? null,
+      gateways,
+    ).then(renderLinesUnderYes, () => '');
   };
   /** LOST-SAYS-1: the records a press moved, by name, that this person may
    * open. */
@@ -11662,6 +11763,7 @@ async function submitSurfaceRuntimeIntentInContext(
           ? await stillToComeFields(operation.operationId)
           : await arrivalFields()) +
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
+        voidReview ? '' : await linesUnderYes(),
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
@@ -12064,6 +12166,32 @@ async function submitSurfaceRuntimeIntentInContext(
         )
       : null;
     if (meanwhile) return meanwhile;
+    // SMALL-CURES-1: nobody changed it: its stage does not allow this.
+    const stage =
+      ref.code === 'OPERATION_RECORD_CHANGED' &&
+      ref.subject === 'MODULE_OPERATION_PRECONDITION_REFUSED' &&
+      submission.recordId
+        ? await stageStop(
+            view,
+            gateways,
+            selection.surfaces,
+            operation,
+            binding.query.sourceEntityId,
+            submission.recordId,
+            company ?? null,
+            error,
+          )
+        : null;
+    if (stage)
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(
+          `${operation.label}: not done`,
+          stage,
+          backHere(requestUrl),
+          ref.subject,
+        ),
+      };
     return renderApplicationDiagnostic(
       ref.code === 'OPERATION_PERMISSION_DENIED' ? 403 : 422,
       ref,
@@ -13514,6 +13642,34 @@ function labelShown(
   );
 }
 
+/** SMALL-CURES-1: each record as a choice, by the name it is told apart by. */
+function namedChoice(
+  view: RuntimeViewContract.RequestRuntimeView,
+  records: readonly SemanticRecordDto[],
+  labelFieldId: string | null | undefined,
+) {
+  const names = choiceNames(
+    view,
+    readCompiledSurfaceManifest(view).surfaces,
+    records,
+    (record) => {
+      const label = labelFieldId
+        ? labelOrName(
+            view.projections.query.payload,
+            record,
+            labelFieldId,
+            record.displayValues?.[labelFieldId] ??
+              record.values[labelFieldId] ??
+              null,
+          )
+        : null;
+      return typeof label === 'string' ? label : null;
+    },
+  );
+  return ({ recordId }: SemanticRecordDto) =>
+    Object.freeze({ label: names.get(recordId)!, recordId });
+}
+
 async function recordPickerOptions(
   ...asked: Parameters<typeof recordNames>
 ): Promise<RecordPickerEnumeration | null> {
@@ -13553,7 +13709,17 @@ async function recordNames(
             cursor,
             matchMode: 'substring',
             pageSize: query.maximumResultCount,
-            relationLabels: [],
+            relationLabels: (
+              await lineNameJoins(
+                view,
+                readCompiledSurfaceManifest(view).surfaces,
+                queryGateway,
+                query.queryId,
+                legalEntitySelection.length === 1
+                  ? legalEntitySelection[0]!
+                  : null,
+              )
+            ).map((label) => ({ ...label })),
             schemaVersion: SHARED_LIST_QUERY_VERSION,
             search,
             sort: [],
@@ -13571,26 +13737,21 @@ async function recordNames(
     const shared = requireSharedListResult(result);
     const displayFieldId = target.binding.displayFieldId;
     if (!labelShown(shared.records, displayFieldId)) return 'withheld';
-    const options = shared.records
-      .map((record) => {
-        const displayValue = displayFieldId
-          ? labelOrName(
-              view.projections.query.payload,
-              record,
-              displayFieldId,
-              record.displayValues?.[displayFieldId] ??
-                record.values[displayFieldId] ??
-                null,
-            )
-          : null;
-        return Object.freeze({
-          label:
-            typeof displayValue === 'string' && displayValue.trim() !== ''
-              ? displayValue
-              : shortIdentity(record.recordId),
-          recordId: record.recordId,
-        });
-      })
+    const records = await withRecordsApart(
+      view,
+      readCompiledSurfaceManifest(view).surfaces,
+      shared.records,
+      (queryId, recordId) =>
+        workspaceGet(
+          view,
+          queryGateway,
+          queryId,
+          legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
+          recordId,
+        ),
+    );
+    const options = records
+      .map(namedChoice(view, records, displayFieldId))
       .sort((left, right) => left.label.localeCompare(right.label));
     return Object.freeze({
       hasMore: shared.listCoverage.hasMore,
@@ -17680,6 +17841,8 @@ function renderConfirmationTransition(
   drafts = '',
   /** DELIVER-UNIT-1: what is asked before the yes, sent along with it. */
   fields = '',
+  /** SMALL-CURES-1: the record's own lines, already rendered. */
+  lines = '',
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -17704,7 +17867,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -17902,6 +18065,71 @@ function printDocumentPage(
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone print-page"><main class="print-shell" data-release-id="${escapeHtml(view.release.releaseId)}" data-release-content-hash="${escapeHtml(view.release.contentHash)}" data-pointer-fence="${view.pointer.fence}">${body}</main></body></html>`,
     statusCode,
   });
+}
+
+/** SMALL-CURES-1: what stopped a press, read as this person: the record, or
+ * the one it belongs to where the engine says it was that one. */
+async function stageStop(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  operation: CompiledSurfaceDataBinding['operations'][number],
+  entityId: string,
+  recordId: string,
+  company: string | null,
+  refused: unknown,
+): Promise<string> {
+  const fields = new Map(
+    surfaces.flatMap((page) =>
+      (page.fields ?? []).map(
+        (field) =>
+          [
+            field.fieldId,
+            { options: 'options' in field ? field.options : undefined },
+          ] as const,
+      ),
+    ),
+  );
+  const { subjectId, details } = refused as {
+    readonly subjectId?: unknown;
+    readonly details?: Readonly<Record<string, string>>;
+  };
+  const link = details?.headerEntityId && String(subjectId);
+  const read = [view, surfaces, gateways] as const;
+  const at = company ?? '';
+  const record = await readShownRecord(
+    ...read,
+    entityId,
+    recordId,
+    at,
+    link ? [link] : [],
+  );
+  if (!details?.headerEntityId)
+    return stageStopWords(
+      operation.label,
+      { values: record?.values, precondition: operation.precondition },
+      fields,
+    );
+  const headerId = record?.relationLabels?.[link!]?.recordId;
+  const [header, name] = headerId
+    ? await Promise.all([
+        readShownRecord(...read, details.headerEntityId, headerId, at),
+        recordDisplayName(...read, details.headerEntityId, headerId, at),
+      ])
+    : [null, null];
+  return stageStopWords(
+    operation.label,
+    {
+      values: header?.values,
+      stageFieldId: details.headerStateFieldId,
+      precondition: parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find(({ operationId }) => operationId === details.headerOperationId)
+        ?.precondition,
+    },
+    fields,
+    { name, archived: details.headerArchived === 'yes' },
+  );
 }
 
 /** A refusal said in words, as a page of its own like every other refusal, with a way back when it has one. */

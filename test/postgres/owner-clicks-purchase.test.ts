@@ -17,7 +17,11 @@ import {
   stockAccounting,
   stockMovements,
 } from '../helpers/owner-clicks-journey.js';
-import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
+import {
+  lineOf,
+  ownerClicks,
+  type OwnerClicks,
+} from '../helpers/owner-clicks.js';
 import {
   approveOnDecisions,
   assertOwnApprovals,
@@ -210,8 +214,12 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
         await o.fill('Line 1 unit', 'EA');
         await o.fill('Line 1 price', '4');
         await o.fill('Line 1 amount', '20');
-        await o.choose('Line 1 request', 'First', 'First request line');
-        await o.choose('Line 1 delivery', 'First', 'First request line');
+        await o.choose('Line 1 request', 'First', lineOf('First request line'));
+        await o.choose(
+          'Line 1 delivery',
+          'First',
+          lineOf('First request line'),
+        );
         // As a fast person picks: typed and clicked without waiting for the
         // typed search to answer; the box and the saved bill hold Seal kit.
         await o.chooseFast('Line 1 product', 'Seal', 'Seal kit');

@@ -12,7 +12,11 @@ import {
   stockAccounting,
   stockMovements,
 } from '../helpers/owner-clicks-journey.js';
-import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
+import {
+  lineOf,
+  ownerClicks,
+  type OwnerClicks,
+} from '../helpers/owner-clicks.js';
 import {
   approveOnDecisions,
   assertOwnApprovals,
@@ -239,7 +243,7 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
           await o.choose(
             `Line ${line} origin`,
             'Seal kit for',
-            'Seal kit for ' + name,
+            lineOf('Seal kit for ' + name),
           );
         }
         await o.press('Save draft');

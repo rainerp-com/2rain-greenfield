@@ -7,6 +7,7 @@ import {
   accountsAsked,
   lineAccountSentence,
   lineAccountsMissing,
+  lineKindsMissing,
   lineOfAccountRefusal,
   type LineAccountOffer,
   creditsMonths,
@@ -2684,7 +2685,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     { item: type }: OpenItemIssueBinding,
   ) {
     const role = type.posting?.counterRole;
-    if (!role?.lineAccountFieldId || !type.lines) return null;
+    if (!(role?.lineAccountFieldId ?? role?.lineRoleFieldId) || !type.lines)
+      return null;
     const item = this.#storage.item(type);
     const entity = this.#storage.entity(type.lines.entityId);
     const column = (fieldId: string | undefined) =>
@@ -2720,7 +2722,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       .map(({ record_id, name, number, role: own, said }) => ({
         lineId: record_id,
         called: number ? `line ${number}` : name ? `“${name}”` : 'a line',
-        roleId: own ?? role.defaultRoleId,
+        // SMALL-CURES-1: a line that chooses its kind and has not; a credit's
+        // line takes the one it was billed as.
+        roleId:
+          own || (role.lineRoleFieldId && !type.credits)
+            ? (own ?? '')
+            : role.defaultRoleId,
         said: said?.trim() ?? '',
       }));
   }
@@ -2736,8 +2743,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<string | null> {
     const silent = lines.filter(({ said }) => !said);
     if (!silent.length) return null;
+    const { allowedRoleIds, lineAccountFieldId } = item.posting!.counterRole;
+    const unkind = silent.filter(({ roleId }) => roleId === '');
+    if (unkind.length)
+      return lineKindsMissing(
+        unkind.map(({ called }) => called),
+        allowedRoleIds,
+        lineAccountFieldId !== undefined,
+      );
     const offers = (await this.lineAccounts(request)) ?? [];
-    const missing = item.posting!.counterRole.allowedRoleIds.flatMap((kind) => {
+    const missing = allowedRoleIds.flatMap((kind) => {
       const asked = accountsAsked(offers, kind);
       const of = silent.filter(({ roleId }) => roleId === kind);
       return asked.length && of.length
@@ -2760,6 +2775,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<string | undefined> {
     const role = binding.item.posting?.counterRole;
     if (!(error instanceof Error)) return undefined;
+    if (error.message === 'openItemPost.lineRoleInvalid') {
+      const lines = (await this.#saidAccounts(request, binding)) ?? [];
+      return (
+        (lines.length
+          ? await this.#accountsMissing(request, binding, lines)
+          : null) ?? undefined
+      );
+    }
     // A credit note on months may have no such field of its own.
     if (!role?.lineAccountFieldId) return lineAccountSentence(error.message);
     const open = /^ledger\.ambiguousRole: (\S+)$/u.exec(error.message)?.[1];

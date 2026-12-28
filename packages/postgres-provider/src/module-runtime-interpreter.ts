@@ -17381,6 +17381,13 @@ async function requireParentStates(
       'MODULE_OPERATION_PRECONDITION_REFUSED',
       'the header is not in a state in which its lines move',
       guard.relationId,
+      // SMALL-CURES-1: whose stage it is, so that the page names that one.
+      {
+        headerEntityId: header.entityId,
+        ...(parent.archivedAt === null
+          ? { headerStateFieldId: guard.stateFieldId }
+          : { headerArchived: 'yes' }),
+      },
     );
 }
 
@@ -17443,7 +17450,20 @@ async function requireRelationTarget(
     for (const guard of parentGuards.filter(
       (candidate) => candidate.parentEntityId === target.entityId,
     )) {
-      requirePrecondition(guard.precondition, parent.values, 'parent');
+      try {
+        requirePrecondition(guard.precondition, parent.values, 'parent');
+      } catch (error) {
+        // SMALL-CURES-1: whose rule it is, so that the page names that stage.
+        if (
+          !(error instanceof ModuleRuntimeInterpreterError) ||
+          error.code !== 'MODULE_OPERATION_PRECONDITION_REFUSED'
+        )
+          throw error;
+        throw failure(error.code, error.message, relation.relationId, {
+          headerEntityId: target.entityId,
+          headerOperationId: guard.operationId,
+        });
+      }
     }
   }
   return parent;

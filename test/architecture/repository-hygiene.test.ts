@@ -526,6 +526,7 @@ const suiteDefinitions = [
       'test/unit/signature-slot-customize.test.ts',
       'test/unit/signature-slot-form.test.ts',
       'test/unit/signed-move.test.ts',
+      'test/unit/small-cures.test.ts',
       'test/unit/small-gaps-275.test.ts',
       'test/unit/sole-owner-sentences.test.ts',
       'test/unit/source-lists.test.ts',

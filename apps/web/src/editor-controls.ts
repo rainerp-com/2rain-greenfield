@@ -74,6 +74,8 @@ export interface ReferenceLookup {
   /** The pages read reached the editor's display limit. */
   readonly displayLimitReached: boolean;
   readonly nextCursor: string | null;
+  /** SMALL-CURES-1: what each is called in this choice, by its ID. */
+  readonly names?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -124,6 +126,8 @@ const text = (value: ImmutableJsonValue | undefined) =>
 export function referenceText(
   field: SurfaceEditorField,
   record: SemanticRecordDto,
+  /** What the choice calls it, where that is more than its label. */
+  names?: ReadonlyMap<string, string>,
 ): { label: string; detail: string } {
   const pick = (ids: readonly string[]) =>
     ids
@@ -131,7 +135,9 @@ export function referenceText(
       .filter((value) => typeof value === 'string' && value.trim())
       .join(' · ');
   return {
-    label: pick(field.reference!.labelFieldIds) || record.recordId,
+    label:
+      names?.get(record.recordId) ??
+      (pick(field.reference!.labelFieldIds) || 'Without a name'),
     detail: [
       pick(field.reference!.detailFieldIds ?? []),
       ...(field.reference!.details?.values ?? []).map(({ fieldId, label }) => {
@@ -295,6 +301,7 @@ export function renderValueControl(context: RenderContext): string {
 
 interface ReferenceRenderContext extends RenderContext {
   readonly selected: SemanticRecordDto | null;
+  readonly selectedNames?: ReadonlyMap<string, string>;
   readonly lookup: ReferenceLookup | null;
   readonly createOffered: boolean;
   readonly noun: string;
@@ -328,7 +335,10 @@ export function renderReferenceControl(
   const value = text(row.values[field.fieldId]);
   const hidden = `<input type="hidden" form="draft-editor-form" name="${h(name)}" value="${h(value)}" data-reference-value>`;
   const label = context.accessibleName ?? field.label;
-  const shown = value && selected ? referenceText(field, selected) : null;
+  const shown =
+    value && selected
+      ? referenceText(field, selected, context.selectedNames)
+      : null;
   if (frozen)
     return `<div class="reference-field" id="${h(id)}-field">${hidden}<div class="reference-selected" id="${h(id)}">${shown ? `<strong>${h(shown.label)}</strong>${shown.detail ? `<small>${h(shown.detail)}</small>` : ''}` : '<span>Not selected</span>'}</div></div>`;
   const action = referenceAction(row.id, field.fieldId);
@@ -395,7 +405,7 @@ export function renderReferenceLookup(
         : '';
   const options = (lookup?.records ?? [])
     .map((record, position) => {
-      const shown = referenceText(field, record);
+      const shown = referenceText(field, record, lookup?.names);
       const first = context.focusResults && position === 0 ? ' autofocus' : '';
       return `<li role="presentation"><button class="reference-option" role="option" id="${h(id)}-option-${position}" aria-selected="false" ${action('select', `:${record.recordId}`)}${first}><strong>${h(shown.label)}</strong>${shown.detail ? `<small>${h(shown.detail)}</small>` : ''}</button></li>`;
     })
