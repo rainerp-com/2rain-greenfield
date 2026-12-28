@@ -11,6 +11,7 @@
  */
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { PressStepAnswer } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   fulfillmentTable,
@@ -110,7 +111,9 @@ export async function copyDay(
       recordId: at.recordId,
       expectedRevision: revision,
       patch: {
-        [fieldId]: timed ? { ...dateTimeWriteAt(written, timed) } : written,
+        [fieldId]: timed
+          ? ({ ...dateTimeWriteAt(written, timed) } as ImmutableJsonValue)
+          : written,
       },
     },
     digest: digestOf({ fieldId, written, notes }),

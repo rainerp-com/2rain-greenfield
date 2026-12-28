@@ -1538,7 +1538,9 @@ export function stepWritesEntry(
         ({ openItemEntityId }) => openItemEntityId === issued.entityId,
       )
     : source?.operations?.find((one) => one.operationId === operationId)
-        ?.documentPosting?.costing === 'movingAverage';
+        ?.documentPosting?.costing !== 'quantityOnly' &&
+        source?.operations?.find((one) => one.operationId === operationId)
+          ?.documentPosting?.costing !== undefined;
 }
 
 /**
@@ -1547,19 +1549,42 @@ export function stepWritesEntry(
  * other type locks more rows than the plan of locks names (migration
  * `ledger_entry_plans`, which decides it again from what is stored).
  */
-export const issuePlanned = (item: {
-  readonly direction?: string | undefined;
-  readonly side?: string | undefined;
-  readonly credits?: unknown;
-}): boolean =>
-  item.direction === 'receivable' &&
+export const issuePlanned = (
+  item: {
+    readonly direction?: string | undefined;
+    readonly side?: string | undefined;
+    readonly credits?: unknown;
+  },
+  /** BILL-FIRST-1: a supplier's bill of goods this very list takes in. */
+  ofItsArrival = false,
+): boolean =>
+  (item.direction === 'receivable' ||
+    (item.direction === 'payable' && ofItsArrival)) &&
   item.side === 'debit' &&
   item.credits === undefined;
+
+/** BILL-FIRST-1: whether what this step issues was made from a record whose
+ * goods the same list moves: a supplier's bill beside its own arrival. */
+export function billsItsArrival(
+  steps: readonly {
+    readonly stepId?: string | undefined;
+    readonly madeBy?: string | undefined;
+    readonly acts?: string | null | undefined;
+  }[],
+  issuing: { readonly madeBy?: string | undefined },
+): boolean {
+  const arrival = steps.find(({ stepId }) => stepId === issuing.madeBy)?.madeBy;
+  return (
+    arrival !== undefined &&
+    steps.some(({ acts, madeBy }) => acts === 'moveGoods' && madeBy === arrival)
+  );
+}
 
 /** Whether the entry of this posting step may stand beside another one. */
 export function stepEntryPlanned(
   revision: unknown,
   operationId: string,
+  ofItsArrival = false,
 ): boolean {
   const issued = (
     revision as {
@@ -1568,7 +1593,7 @@ export function stepEntryPlanned(
       })[];
     } | null
   )?.openItems?.find(({ issue }) => issue?.operationId === operationId);
-  return issued === undefined || issuePlanned(issued);
+  return issued === undefined || issuePlanned(issued, ofItsArrival);
 }
 
 /** Whether the action itself posts its record, by the type's posting rule: an

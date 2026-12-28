@@ -268,6 +268,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'above',
       // BILL-FIRST-1: a step that posts a record which is there.
       'posts',
+      // ... and a day copied into what a step makes.
+      'kind=field',
     ],
     declareLineStock: ['beforeApproval'],
     // BILL-PRICE-1: a bill at another price than its goods came in at.

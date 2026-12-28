@@ -10,6 +10,12 @@
 --    may be compared with its arrival alone. The arrival's own supplier, item, unit, currency and price
 --    stand in for the order's. Only for arrivals that count on no order; one that an order counts all
 --    the same is refused, never billed as if there were none. With an order nothing changes.
+-- 3. platform.bill_clearing_claims.movements, a new column: which arrivals a bill clears, written before
+--    its entry. north_star_internal.open_item_post_claimed (0348) writes it; north_star_internal.
+--    ledger_entry_planned (0311) lets a supplier's bill stand beside an arrival of this very transaction,
+--    read from it, and beside no older one.
+-- 4. north_star_internal.stock_book_document_v7 (0301): an arrival of a list of steps whose entry would be
+--    held is refused with the month or the account. By hand it is held as before.
 -- No table, role, right or grant.
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
@@ -120,7 +126,10 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addLinkedStep','$.**.addLine'),
       ('addLinkedStep','$.**.whenNothing'),
       ('addLinkedStep','$.**.undoes'),
-      ('addLinkedStep','$.**.above'),('addLinkedStep','$.**.posts'),
+      ('addLinkedStep','$.**.above'),
+      -- BILL-FIRST-1: a step that posts a record which is there; a day copied into a new one.
+      ('addLinkedStep','$.**.posts'),
+      ('addLinkedStep','$.**.kind ? (@ == "field")'),
       -- RENT-STOPS-1: that it was collected, both moments put right, and a record that follows the stop.
       ('addBookingSlotTasks','$.**.moments'),
       ('declareFollower','$.**.stopOf'),
@@ -689,3 +698,280 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
   SELECT b.movement_id,b.source_line_id,b.delivered,b.base_unit_id,b.currency,
          b.units,b.minor,b.price,b.minor_scale FROM booked b WHERE b.candidates=1
 $$;
+
+-- A bill beside its own arrival, in one transaction (part 3b). `movements`: which arrivals a bill clears,
+-- written before its entry. IDs only; nobody reads them but the function below. Older rows have none.
+ALTER TABLE platform.bill_clearing_claims ADD COLUMN movements uuid[];
+
+-- 0348's text: the claim names its movements.
+CREATE OR REPLACE FUNCTION north_star_internal.open_item_post_claimed(grant_key uuid, released uuid, operation text, item_id uuid)
+RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  g platform.open_item_approval_grants; binding jsonb; item jsonb; storage jsonb; header jsonb; company uuid;
+  facts jsonb; plan jsonb; claim uuid; taxed jsonb; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  SELECT * INTO g FROM platform.open_item_approval_grants a WHERE (a.tenant_id,a.environment_id,a.grant_id)=(t,e,grant_key);
+  IF FOUND THEN binding := north_star_internal.open_item_post_binding(released,operation,g.capability_id); END IF;
+  -- BC-2: a claimed bill's void claims its exact mirror, then undoes every
+  -- settlement of the issue, in the same writer call.
+  IF binding->>'bindingVersion' = 'openItem.void/v1' AND EXISTS (SELECT FROM platform.bill_clearing_claims c
+      WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id,c.reason_code)=
+            (t,e,binding#>>'{item,entityId}',item_id,'openItem.issue')) THEN
+    PERFORM north_star_internal.bill_void_exact(grant_key,released,operation,item_id,binding);
+    RETURN; END IF;
+  IF binding->>'bindingVersion' IS DISTINCT FROM 'openItem.issue/v2'
+     OR g.capability_id IS DISTINCT FROM 'northstar.openitem:capability.open_item_issue'
+     OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id() THEN
+    -- The moved v2 body refuses any such grant itself; anything else is v1 or void.
+    IF binding->>'bindingVersion' = 'openItem.issue/v2' THEN
+      PERFORM north_star_internal.open_item_post(grant_key,released,operation,item_id);
+    ELSE PERFORM north_star_internal.open_item_post_v1(grant_key,released,operation,item_id); END IF;
+    RETURN; END IF;
+  item := binding->'item';
+  storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
+  SELECT h INTO STRICT header FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId'=item->>'entityId' AND h ? 'legalEntity';
+  EXECUTE format('SELECT legal_entity_id FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)
+    AND archived_at IS NULL FOR NO KEY UPDATE',header->>'physicalTableName') INTO company USING t,e,item_id;
+  IF company IS NOT NULL THEN facts := north_star_internal.open_item_post_facts(binding,storage,item_id,company); END IF;
+  IF facts ? 'billClaims' THEN
+    -- The compared records, then the receipts in movement order, then the
+    -- claims again from a fresh snapshot: a supplier, order, unit or bill that
+    -- changed after approval changes them, so the confirmed digest no longer
+    -- matches and nothing is claimed.
+    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid
+      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));
+    PERFORM north_star_internal.bill_issue_exact_lock(binding,storage,company,facts->'billClaims');
+    PERFORM FROM north_star_internal.bill_lock_receipts(company,facts->>'currency',
+      ARRAY(SELECT DISTINCT (c->>'movementId')::uuid FROM jsonb_array_elements(facts->'billClaims') c));
+    facts := north_star_internal.open_item_post_facts(binding,storage,item_id,company);
+    IF NOT facts ? 'billClaims' THEN RAISE EXCEPTION 'openItemPost.previewChanged'; END IF;
+    taxed := north_star_internal.open_item_assessed_tax(item->>'entityId',item_id,company,g.invocation_id);
+    plan := north_star_internal.open_item_post_plan(binding,company,item_id,facts || taxed-'components',taxed->'components');
+    IF plan->>'disposition'='posted' AND g.input#>>'{arguments,postingDigest}' = plan->>'postingDigest' THEN
+      -- The provenance is the confirmed body's own (0102), so the claim's
+      -- digest is the entry's digest or the writer refuses.
+      INSERT INTO platform.bill_clearing_claims
+        (tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id,release_id,taken_from,movements,inputs_digest)
+        VALUES (t,e,company,item->>'entityId',item_id,'openItem.issue',grant_key,released,
+          CASE WHEN plan ? 'priceDifference' THEN (SELECT jsonb_agg(DISTINCT l->'item') FROM jsonb_array_elements(plan#>'{priceDifference,lines}') l) END,
+          ARRAY(SELECT DISTINCT (c->>'movementId')::uuid FROM jsonb_array_elements(facts->'billClaims') c),
+          north_star_internal.ledger_entry_digest(company,'posting',facts->>'currency',
+            north_star_internal.ledger_civil_date(facts->>'day'),plan->'legs',
+            jsonb_build_object('sourceTypeId',item->>'entityId','recordId',item_id,'sourceHeaderRevision',facts->'revision','sourceLineSetVersion',0,
+              'ruleId',item#>>'{posting,id}','ruleVersion',item#>>'{posting,version}','reasonCode','openItem.issue','mapVersion',plan->'mapVersion',
+              'lineSetDigest',g.input#>>'{arguments,lineSetDigest}','postingDigest',plan->>'postingDigest','grantId',grant_key)))
+        RETURNING claim_id INTO claim; END IF; END IF;
+  PERFORM north_star_internal.open_item_post(grant_key,released,operation,item_id);
+  -- After the one writer call, so the confirmed body's own plan sees the
+  -- receipts as approved. The deferred check below ties both to the entry.
+  IF claim IS NOT NULL THEN
+    INSERT INTO platform.bill_clearing_settlements
+      (tenant_id,environment_id,company_id,claim_id,movement_id,bill_line_id,currency_code,
+       quantity,clearing_minor,line_cost_minor,price_variance_minor,tax_variance_minor)
+      SELECT t,e,company,claim,(c->>'movementId')::uuid,(c->>'lineId')::uuid,facts->>'currency',
+        (c->>'quantity')::numeric,(c->>'clearingMinor')::bigint,coalesce(c->>'lineCostMinor',c->>'clearingMinor')::bigint,
+        coalesce(c->>'lineCostMinor',c->>'clearingMinor')::bigint-(c->>'clearingMinor')::bigint,0
+      FROM jsonb_array_elements(facts->'billClaims') c ORDER BY c->>'lineId';
+    IF plan ? 'priceDifference' THEN
+      PERFORM north_star_internal.bill_price_book(released,operation,company,item->>'entityId',item_id,grant_key,plan->'priceDifference'); END IF; END IF; END $$;
+
+-- 0311's text and one more kind of entry.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_entry_planned(company uuid, kind text, lines jsonb, provenance jsonb, original uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN cardinality(s.mirrors) > 0
+    THEN s.company_id = company AND north_star_internal.ledger_mirror_planned(s, kind, provenance, original)
+    ELSE coalesce(kind = 'posting' AND (original IS NULL OR provenance->>'reasonCode' = 'stock.shipmentMirror')
+      AND s.company_id = company
+      AND CASE
+        -- DROP-SHIP-1: an arrival beside the slip that takes the same goods to the customer; and
+        -- the undo of both: the slip put back, the goods sent back. Each item its movements name.
+        WHEN provenance->>'reasonCode' IN ('stock.receipt', 'stock.shipmentPartReturn', 'stock.shipmentMirror', 'stock.supplierReturn')
+          THEN provenance->>'sourceTypeId' = 'northstar.stock:transaction'
+          AND (SELECT bool_and(m.item_id = ANY (s.items) AND (m.effect, m.quantity_delta > 0) IN (VALUES
+              ('receive', provenance->>'reasonCode' = 'stock.receipt'),
+              ('return', provenance->>'reasonCode' IN ('stock.shipmentPartReturn', 'stock.shipmentMirror')))
+              AND (m.effect = 'receive') = (provenance->>'reasonCode' IN ('stock.receipt', 'stock.supplierReturn')))
+            FROM platform.inventory_movement_facts m WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) =
+              (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid)) IS TRUE
+        ELSE CASE provenance->>'reasonCode'
+        -- A slip at cost: each item its stock movements name.
+        WHEN 'stock.shipment' THEN provenance->>'sourceTypeId' = 'northstar.stock:transaction'
+          AND EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) =
+            (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid))
+          AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) =
+            (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid)
+              AND (m.effect <> 'issue' OR m.item_id <> ALL (s.items)))
+        -- A customer's invoice, or a payment to a supplier: the series its number came from.
+        WHEN 'openItem.issue' THEN EXISTS (SELECT FROM platform.open_item_issued_numbers n
+            WHERE (n.tenant_id, n.environment_id, n.legal_entity_id, n.record_id) =
+              (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid) AND n.sequence_id = ANY (s.sequences))
+          AND ((EXISTS (SELECT FROM jsonb_array_elements(lines) l
+              WHERE l->>'roleId' = 'northstar.ledger:role.receivable' AND l->>'side' = 'D')
+            AND NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable'))
+          -- BOOKS-MONTH-1: payable against cash alone. A supplier's bill or credit has another line.
+          OR (jsonb_array_length(lines) = 2
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable' AND l->>'side' = 'D')
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.cash' AND l->>'side' = 'C'))
+          -- BILL-FIRST-1: a supplier's bill whose goods came in in this very transaction: its claim
+          -- names their movements, and every one was written here, of an item the plan holds. What it
+          -- clears then belongs to nobody else, so nothing is waited for behind the books.
+          OR EXISTS (SELECT FROM platform.bill_clearing_claims c
+            WHERE (c.tenant_id, c.environment_id, c.company_id, c.entity_id, c.record_id, c.reason_code, c.claimed_xact) =
+              (s.tenant_id, s.environment_id, s.company_id, provenance->>'sourceTypeId', (provenance->>'recordId')::uuid,
+                'openItem.issue', s.planned_xact)
+              AND cardinality(c.movements) > 0
+              AND NOT EXISTS (SELECT FROM unnest(c.movements) named(id) LEFT JOIN platform.inventory_movement_facts m
+                ON (m.tenant_id, m.environment_id, m.company_id, m.movement_id) = (s.tenant_id, s.environment_id, s.company_id, named.id)
+                WHERE (m.effect = 'receive' AND m.quantity_delta > 0 AND m.item_id = ANY (s.items)
+                  AND m.xmin = pg_current_xact_id()::xid) IS NOT TRUE)))
+          -- A line that bills what was taken holds the key of its order line (0262): no class of the plan.
+          AND NOT EXISTS (SELECT FROM platform.open_item_supplied_lines o WHERE (o.tenant_id, o.environment_id, o.item_id) =
+            (s.tenant_id, s.environment_id, (provenance->>'recordId')::uuid) AND o.origin_line_id IS NOT NULL AND o.released_at IS NULL)
+        ELSE false END END, false) END
+    FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) =
+      (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), pg_current_xact_id())
+      AND s.began_at = transaction_timestamp() $$;
+
+-- 0301's text: an arrival of a list is refused where its entry would be held.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_book_document_v7(a platform.inventory_document_grants) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx uuid:=a.transaction_id;
+  instant timestamptz:=(a.reviewed->>'effectiveAt')::timestamptz; revision bigint:=a.source_revision+1;
+  b platform.stock_accounting_companies; books platform.ledger_companies; cur text; total bigint;
+  original uuid; source platform.stock_accounting_outcomes; held text; entry uuid; ids uuid[];
+  asset_account uuid; counter_account uuid; part boolean:=a.reviewed ? 'partReturn'; incoming boolean:=coalesce(a.reviewed->>'effect'='receive',false); BEGIN
+  SELECT * INTO b FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
+  IF NOT FOUND THEN
+    IF a.reviewed ? 'stockJournal' THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
+    RETURN; END IF;
+  -- A unit's transfer moves no value: one neutral decision and no journal. Its pair
+  -- was compared with the review and the stored rows by inventory_reviewed_movements.
+  IF a.reviewed ? 'custody' THEN
+    IF a.book_plan IS NOT NULL OR a.reviewed ? 'stockJournal'
+      OR (SELECT count(*)=2 AND count(DISTINCT m.effect)=2 AND count(DISTINCT m.item_id)=1 AND sum(m.quantity_delta)=0
+          AND bool_and(m.effect IN ('transferIn','transferOut') AND m.disposition='quantityOnly' AND m.basis_digest IS NULL
+            AND m.operation_id=a.operation_id AND m.source_record_id=a.source_record_id)
+        FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) IS NOT TRUE
+      OR EXISTS (SELECT FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k
+        USING(tenant_id,environment_id,company_id,movement_id)
+        WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx))
+      THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+    -- As a legacy location transfer (0164): not before the company's books start.
+    IF (SELECT bool_and(north_star_internal.ledger_business_day(c,m.effective_at)>=l.books_start)
+        FROM platform.inventory_movement_facts m JOIN platform.ledger_companies l USING(tenant_id,environment_id,company_id)
+        WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) IS NOT TRUE
+      THEN RAISE EXCEPTION 'stockAccounting.beforeBooks'; END IF;
+    INSERT INTO platform.stock_accounting_obligations(tenant_id,environment_id,company_id,transaction_id,document_grant,document_xact)
+      VALUES(t,e,c,tx,a.grant_id,pg_current_xact_id());
+    INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition)
+      VALUES(t,e,c,tx,'neutralTransfer');
+    RETURN; END IF;
+  IF a.reviewed ? 'merge' THEN
+    PERFORM north_star_internal.stock_book_merge(a);
+    RETURN; END IF;
+  IF a.book_plan IS NULL OR NOT a.reviewed @> '{"stockJournal":true}'
+      OR north_star_internal.inventory_press_route(a.operation_id,c,a.release_id) IS NULL
+      OR NOT EXISTS (SELECT FROM platform.stock_document_routes WHERE
+        (tenant_id,environment_id,company_id,release_id,operation_id)=(t,e,c,a.release_id,a.operation_id))
+    THEN RAISE EXCEPTION 'stockAccounting.valuedRefused'; END IF;
+  IF incoming THEN
+    counter_account:=b.clearing_account;
+  ELSE
+    SELECT cost_account INTO STRICT counter_account FROM platform.stock_cost_of_sales_accounts
+      WHERE (tenant_id,environment_id,company_id)=(t,e,c); END IF;
+  IF EXISTS (SELECT FROM platform.inventory_movement_facts m
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+        AND (m.disposition<>'complete' OR m.operation_id<>a.operation_id OR m.source_record_id<>a.source_record_id
+          OR m.effect<>CASE WHEN incoming THEN 'receive' WHEN a.reviewed ? 'originalTransaction' THEN 'return' ELSE 'issue' END
+          OR north_star_internal.inventory_cost_matches(a,m) IS NOT TRUE
+          OR (SELECT count(*) FROM platform.inventory_cost_components k
+            WHERE (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=(t,e,c,m.movement_id))<>1))
+    THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+  IF a.reviewed ? 'originalTransaction' THEN
+    SELECT * INTO source FROM platform.stock_accounting_outcomes WHERE
+      (tenant_id,environment_id,company_id,transaction_id)=(t,e,c,(a.reviewed->>'originalTransaction')::uuid);
+    IF NOT FOUND OR source.disposition='neutralTransfer' THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF;
+    cur:=source.currency_code;
+    original:=coalesce(source.entry_id,(SELECT r.entry_id FROM platform.stock_accounting_releases r
+      WHERE (r.tenant_id,r.environment_id,r.company_id,r.transaction_id)=(t,e,c,source.transaction_id)));
+    IF source.disposition='held' AND original IS NULL THEN RAISE EXCEPTION 'stockAccounting.heldReversal'; END IF;
+    IF part THEN
+      -- Chosen lines at the cost they went out at: each part's exact share, and
+      -- its cents by the one formula, were compared with the original by
+      -- inventory_reviewed_movements. Here: one posted issue, in one currency.
+      IF source.mirror_of IS NOT NULL OR source.returns_of IS NOT NULL OR EXISTS (SELECT FROM platform.inventory_movement_facts m
+          JOIN platform.inventory_cost_components k USING(tenant_id,environment_id,company_id,movement_id)
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+            AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts issued
+              WHERE (issued.tenant_id,issued.environment_id,issued.company_id,issued.movement_id)=(t,e,c,m.reversal_of_movement_id)
+                AND issued.transaction_id=source.transaction_id AND issued.effect='issue' AND k.currency=cur
+                AND k.covered_quantity_delta=north_star_internal.stock_rational_of(m.quantity_delta)))
+        THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF; END IF;
+    -- The full movement bijection, original issue and opposite quantities
+    -- were checked by inventory_reviewed_movements. Mirror each frozen cent.
+    IF NOT part AND EXISTS (SELECT FROM platform.inventory_movement_facts m
+        JOIN platform.inventory_cost_components k USING(tenant_id,environment_id,company_id,movement_id)
+        WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+          AND NOT EXISTS (SELECT FROM platform.inventory_cost_components v JOIN platform.inventory_movement_facts issued
+              USING(tenant_id,environment_id,company_id,movement_id)
+            WHERE (v.tenant_id,v.environment_id,v.company_id,v.movement_id,v.currency)=(t,e,c,m.reversal_of_movement_id,cur)
+              AND issued.transaction_id=source.transaction_id AND issued.effect='issue'
+              AND k.currency=v.currency AND k.minor_scale=v.minor_scale AND k.minor_delta=-v.minor_delta
+              AND k.unit_cost=v.unit_cost AND k.covered_quantity_delta=north_star_internal.stock_rational_of(m.quantity_delta)
+              AND k.value_delta=jsonb_build_object('n',(-(v.value_delta->>'n')::numeric)::text,'d',v.value_delta->>'d')))
+      THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF;
+  ELSIF incoming THEN
+    -- inventory_actual_receipt_matches has already reconciled the grant to
+    -- the posted fields. Require the stored components in that one currency.
+    cur:=a.reviewed#>>'{lines,0,currency}';
+    IF cur IS NULL OR EXISTS (
+      SELECT FROM platform.inventory_movement_facts m
+        JOIN platform.inventory_cost_components k USING(tenant_id,environment_id,company_id,movement_id)
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+        AND (k.currency<>cur OR k.minor_delta<0 OR m.quantity_delta<=0))
+      THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+  ELSE
+    cur:=north_star_internal.stock_ship_relief(t,e,c,tx); END IF;
+  -- Check after all reads which can accept a hold release. At READ COMMITTED
+  -- a release can become visible during relief; once read, it is immutable.
+  -- Validate its day before any decision, including a zero-value decision.
+  PERFORM north_star_internal.stock_require_append(t,e,c,tx);
+  SELECT coalesce(sum(k.minor_delta),0),array_agg(m.movement_id ORDER BY m.source_line_id) INTO total,ids
+    FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+    WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx);
+  INSERT INTO platform.stock_accounting_obligations(tenant_id,environment_id,company_id,transaction_id,document_grant,document_xact)
+    VALUES(t,e,c,tx,a.grant_id,pg_current_xact_id());
+  IF total=0 THEN
+    INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition,currency_code,known_minor,mirror_of,returns_of,movement_ids)
+      VALUES(t,e,c,tx,'zeroValue',cur,0,CASE WHEN NOT part THEN source.transaction_id END,CASE WHEN part THEN source.transaction_id END,ids);
+    RETURN; END IF;
+  -- A part goes back to the accounts its issue used, not to today's settings.
+  asset_account:=b.asset_account;
+  IF part THEN
+    SELECT min(l.account_id::text) FILTER (WHERE l.role_id='northstar.ledger:role.inventory_asset')::uuid,
+        min(l.account_id::text) FILTER (WHERE l.role_id='northstar.ledger:role.cost_of_sales')::uuid INTO asset_account,counter_account
+      FROM platform.ledger_lines l WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,c,original,cur);
+    IF asset_account IS NULL OR counter_account IS NULL THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF; END IF;
+  -- The writer's closed-through row, FOR SHARE, decides open or held under the lock the writer itself takes.
+  SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR SHARE;
+  -- A mirror can legally use a retired account in the general writer.
+  -- Freeze both mappings in writer order before deciding whether to hold.
+  PERFORM FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c)
+    AND account_id IN (asset_account,counter_account) ORDER BY account_id FOR SHARE;
+  IF books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';
+  ELSIF (SELECT count(*) FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c) AND active
+      AND account_id IN (asset_account,counter_account))<>2 THEN held:='missingMap'; END IF;
+  -- BILL-FIRST-1: by hand the arrival waits for the books. In a list all of it stands or nothing; the mark
+  -- only ever refuses.
+  IF held IS NOT NULL AND incoming AND current_setting('north_star.goods_in_list',true)='yes' THEN
+    RAISE EXCEPTION 'stockAccounting.heldInList: %',held||CASE WHEN held='ledgerClosed'
+      THEN ' '||books.closed_through||' '||north_star_internal.ledger_business_day(c,instant) ELSE '' END; END IF;
+  IF held IS NULL AND part THEN
+    entry:=north_star_internal.stock_books_return_part(a.release_id,c,tx,cur,instant,original,'stock.shipmentPartReturn',revision);
+  ELSIF held IS NULL THEN
+    entry:=north_star_internal.stock_books_write(a.release_id,c,tx,cur,instant,original,
+      CASE WHEN incoming THEN 'stock.receipt' WHEN original IS NULL THEN 'stock.shipment' ELSE 'stock.shipmentMirror' END,revision); END IF;
+  INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition,currency_code,
+      known_minor,entry_id,hold_reason,mirror_of,returns_of,movement_ids)
+    VALUES(t,e,c,tx,CASE WHEN held IS NULL THEN 'posted' ELSE 'held' END,cur,total,entry,held,
+      CASE WHEN NOT part THEN source.transaction_id END,CASE WHEN part THEN source.transaction_id END,ids); END $$;

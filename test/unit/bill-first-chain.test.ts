@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { linkedStepTargets } from '../../packages/customization/src/index.js';
+import type { step } from '../helpers/bill-first-design.js';
 import {
   application,
   BOOK_IT,
@@ -14,7 +15,6 @@ import {
   bookIt,
   id,
   R,
-  step,
 } from '../helpers/bill-first-design.js';
 
 type Row = Record<string, unknown>;

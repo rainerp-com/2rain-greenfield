@@ -77,6 +77,7 @@ const suiteDefinitions = [
       'test/unit/bill-at-cap-over.test.ts',
       'test/unit/bill-at-cap.test.ts',
       'test/unit/bill-differences.test.ts',
+      'test/unit/bill-first-chain.test.ts',
       'test/unit/bill-line-words.test.ts',
       'test/unit/bill-price-customize.test.ts',
       'test/unit/bill-price-live-bodies.test.ts',

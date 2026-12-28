@@ -14019,6 +14019,16 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted. Restore the record or ask for access to it, then try again; the cost is never posted without its record.',
 };
 
+const heldInList = (named: string): string | undefined => {
+  const [, why, through, day] =
+    /^stockAccounting\.heldInList: (\S+)(?: (\S+) (\S+))?$/u.exec(named) ?? [];
+  return why === 'ledgerClosed'
+    ? `The books are closed through ${through!}, so these goods cannot come in on ${day!}. Nothing was done. Ask your bookkeeper to open the period.`
+    : why
+      ? 'The account for stock, or the one for goods received and not billed, is not in use. Nothing was done. Ask your bookkeeper to make it active.'
+      : undefined;
+};
+
 export function translateInventoryPostingError(error: unknown): unknown {
   if (error instanceof InventoryPostingError) return error;
   const code = postgresCode(error);
@@ -14048,8 +14058,10 @@ export function translateInventoryPostingError(error: unknown): unknown {
   if (code === 'P0001' && named.startsWith('companyMove.')) return error;
   const booksRefusal =
     code === 'P0001'
-      ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
-        named.startsWith('stockCost.beforeCost: ')
+      ? // BILL-FIRST-1: an arrival of a list whose entry could not stand.
+        (heldInList(named) ??
+        // FREIGHT-COST-1: names the bill and the day its cost counts from.
+        named.startsWith('stockCost.beforeCost: '))
         ? stockCostSentence(named)
         : /^billPrice\.before(?:Bill|Void): /u.test(named)
           ? billPriceSentence(named)

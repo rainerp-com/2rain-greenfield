@@ -1,13 +1,14 @@
 // postgres-suite: postgres-851 (estimate 300 s)
 /**
  * BILL-FIRST-1 on PostgreSQL: the supplier's paper is booked in one press. The
- * order, the arrival on the day the goods came, and the supplier's bill all
- * stand, with both entries, or nothing does.
+ * order, the arrival on the day the goods came with its entry, and the drafted
+ * bill all stand, or nothing does. The bill's own button then issues it.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  BOOK_IT,
   billFirstDesign,
   bookIt,
   id,
@@ -20,7 +21,7 @@ const press = id('operation', `${R.paper}_action_book_it`);
 test('BILL-FIRST-1: the paper that came first, in one press', async (t) => {
   await withBillFirst(
     'bill-first-chain',
-    bookIt(billFirstDesign()),
+    bookIt(billFirstDesign(), BOOK_IT.slice(0, -1)),
     async (w) => {
       await w.books.enable(w.operation.receive);
       const checked = async (sku: string, more = {}) => {
@@ -29,8 +30,9 @@ test('BILL-FIRST-1: the paper that came first, in one press', async (t) => {
         return paper;
       };
 
-      await t.test('order, arrival, bill and both entries', async () => {
+      await t.test('order, arrival and the drafted bill', async () => {
         const paper = await checked('REED');
+        const drafts = await w.all(R.bill);
         const looked = await w.look(paper, press);
         console.log(
           JSON.stringify(looked, null, 1).slice(0, 9000),
@@ -42,6 +44,14 @@ test('BILL-FIRST-1: the paper that came first, in one press', async (t) => {
         assert.ok(looked.grant);
         const done = await w.say(looked, press);
         assert.equal(done.outcome, 'succeeded');
+        assert.deepEqual(await w.journal(), [
+          `${dayOf(ago(5))}: inventory_asset 12000, accrued_liability -12000`,
+        ]);
+        const [bill, ...more] = (await w.all(R.bill)).filter(
+          (one) => !drafts.includes(one),
+        );
+        assert.deepEqual(more, []);
+        await w.confirm(bill!, w.operation.issue);
         assert.deepEqual(await w.journal(), [
           `${dayOf(ago(5))}: inventory_asset 12000, accrued_liability -12000`,
           `${dayOf(ago(1))}: accrued_liability 12000, payable -12000`,

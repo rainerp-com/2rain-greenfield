@@ -172,6 +172,7 @@ import {
   applyLineStockHold,
   holdsArrivalsFor,
   type LetGoStock,
+  holdsForLines,
   itemsTaken,
   lineStockHoldIdentities,
   helpOwnLines,
@@ -898,6 +899,13 @@ import {
   takeBackPlan,
   type PressStepRead,
 } from './press-steps.js';
+import {
+  goodsHosts,
+  goodsIdentities,
+  goodsMoved,
+  type GoodsAt,
+  type MovedGoods,
+} from './goods-moved.js';
 import { companyDayOf, readStepDraft, stepRevision } from './step-draft.js';
 import {
   listEntries,
@@ -919,6 +927,7 @@ import {
   lockStepRecords,
   slipsTaken,
   stepLockRecords,
+  type ListedStep,
   type StepLockRecord,
 } from './step-locks.js';
 import { undoneStepNotes, undoneStepValue } from './step-notes.js';
@@ -6363,6 +6372,18 @@ export class PostgresModuleRuntimeInterpreter
       recordId,
       booked.company,
     );
+    // BILL-FIRST-1: and what a document of the list brings in or sends back.
+    const goods = await this.#goodsOfList(
+      client,
+      request,
+      storage,
+      recordId,
+      steps,
+    );
+    if (goods)
+      lost.push(
+        ...goodsIdentities(request.context, goods.at.company, goods.moved),
+      );
     lost.push(
       ...undone.stock.map((one) => ({
         tenantId: request.context.tenantId,
@@ -6516,6 +6537,49 @@ export class PostgresModuleRuntimeInterpreter
       : { of: [] };
   }
 
+  /** BILL-FIRST-1: the goods a list moves on its documents; null when none. */
+  async #goodsOfList(
+    client: PoolClient,
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'definition'
+    >,
+    storage: StorageTargetPayloadV1,
+    recordId: string,
+    steps: readonly ListedStep[],
+  ): Promise<{
+    readonly at: GoodsAt;
+    readonly moved: readonly MovedGoods[];
+  } | null> {
+    if (!steps.some(({ compiled }) => compiled.acts === 'moveGoods'))
+      return null;
+    const under = <T>(run: () => Promise<T>) =>
+      withModuleRuntimeRole(client, run);
+    const company = (
+      await under(() =>
+        readActionTarget(
+          client,
+          storage,
+          {
+            stepId: steps[0]!.compiled.stepId,
+            targetEntityId: request.definition.effect.entity.targetId,
+          },
+          recordId,
+        ),
+      )
+    )?.company;
+    if (!company) return null;
+    const at = {
+      client,
+      storage,
+      view: request.view,
+      context: request.context,
+      company,
+      under,
+    };
+    return { at, moved: await goodsMoved(at, steps) };
+  }
+
   /**
    * STEPS-1 (b): every record a list touches, in one order: the engines' keys
    * first, as each engine's own button takes them, then the rows. `compare`:
@@ -6563,6 +6627,31 @@ export class PostgresModuleRuntimeInterpreter
       company,
     );
     chargedDrafts.push(...undone.drafts);
+    // BILL-FIRST-1: a draft that stands and is issued here, with its sources.
+    chargedDrafts.push(
+      ...steps.flatMap(({ compiled, reviewed }) =>
+        compiled.acts === 'issueBill'
+          ? [
+              {
+                entityId: compiled.targetEntityId,
+                recordId: reviewed.targetRecordId,
+              },
+            ]
+          : [],
+      ),
+    );
+    const goods = await this.#goodsOfList(
+      client,
+      request,
+      storage,
+      recordId,
+      all,
+    );
+    // An arrival in a list stands in the books or not at all (0402).
+    if (goods)
+      await client.query(
+        "SELECT set_config('north_star.goods_in_list','yes',true)",
+      );
     if (company)
       await lockStepKeys(
         client,
@@ -6616,6 +6705,7 @@ export class PostgresModuleRuntimeInterpreter
           );
           return [...booked.map(({ unit }) => unit), ...undone.units];
         },
+        all.filter(({ compiled }) => compiled.madeBy),
       );
     const records = await stepLockRecords(
       client,
@@ -6674,12 +6764,24 @@ export class PostgresModuleRuntimeInterpreter
           : [],
       ),
     ];
+    // BILL-FIRST-1: who waits for these goods, or holds what goes back; and a
+    // line that they are bought for, with its record, as the posting takes it.
+    const hosts = goods
+      ? await under(() => goodsHosts(goods.at, goods.moved))
+      : [];
+    const bought = goods
+      ? others.filter(({ entityId }) =>
+          holdsForLines(request.view.projections.operation.payload, entityId),
+        )
+      : [];
     const revision = await under(async () => {
       await lockStepRecords(
         client,
         storage,
         request.context,
         [
+          ...hosts,
+          ...bought,
           ...records,
           ...charged,
           ...undone.records,
@@ -6706,6 +6808,14 @@ export class PostgresModuleRuntimeInterpreter
         null
       );
     });
+    // One that began to wait before its record was locked here would be waited
+    // for behind the books.
+    if (goods && hosts.length) {
+      const locked = new Set(hosts.map(({ recordId: id }) => id));
+      const now = await under(() => goodsHosts(goods.at, goods.moved));
+      if (now.some(({ recordId: id }) => !locked.has(id)))
+        throw new LinkedStepRefusalError('tryAgain', first);
+    }
     // STEPS-2: after the rows and before anything is posted, as Issue does. A
     // plan takes them itself.
     if (company && !entries)
@@ -6744,6 +6854,7 @@ export class PostgresModuleRuntimeInterpreter
             .filter(isItem)
             .map(({ recordId: id }) => id),
           ...plannedUnitStock(storage, all).items,
+          ...(goods?.moved.map(({ item }) => item) ?? []),
           ...booked.flatMap(({ itemId }) => (itemId ? [itemId] : [])),
         ],
       });
