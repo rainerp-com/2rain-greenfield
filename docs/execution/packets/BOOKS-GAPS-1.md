@@ -2,7 +2,52 @@
 
 Status: IN BUILD
 CI tier: pull request
-Branch `packet/BOOKS-GAPS-1` from `packet/BATCH-283` 462244ce2.
+Branch `packet/BOOKS-GAPS-1` from `packet/BATCH-283` 462244ce2. Critical by content: the ledger, rights.
+**RULE ZERO, the test:** every piece is an entry of the step catalogue or a source of the source catalogue. A company places each one itself in Customize ("Add a button", "Add a list", "Add a part"), also on a record type we never saw.
+
+## What there was, what was missing
+1. **Turn back.** There: a journal that names "Reverse on" is posted back by its own press (0278, `journal-reversals.ts`). Any other posted journal: a second one typed by hand, tied to nothing. Smallest slice: one act on the one writer and the same table of reversals.
+2. **Own money.** There: a journal by hand with two lines. Missing: a form that knows which accounts hold money and refuses a second currency. Slice: one act that writes, readies and posts that ordinary journal.
+3. **Never paid.** There: a credit note type, its Issue, its use on an invoice, Release, Void (OWNER-PURCHASE-2, `open-item-capability-executor.ts`), but a customer credit could only lower income. Slice: "Other expense" as a choice of that form, and one act that makes, issues and uses it in one yes.
+4. **The month's list.** There: parts of a page from sources, "Journals still to be reversed", the customer and supplier accounts beside the books on the company page. Missing: drafts, unmatched bank lines and the kept-twice figures as sources. Slice: four sources; the page is the company's.
 
 ## Where this stands
-- Started 28 December. The sandbox is set up; the blocks that exist are being read. Nothing is built.
+- All four points are built and their own tests are green. The wide gates are running.
+
+## How each works
+1. **"Turn back this journal"** (act `turnBack`, any page of a journal). The person names a day; the exact opposite is read; one yes posts it once and each page names the other entry. Refused in words: a closed month, a day before the journal or after today, a second time, a journal that names its own day. A paper's entry is not turned back there: the posted lines have a column "Where it is taken back" that says the paper, the journal or a new journal.
+2. **"Move money between own accounts"** (act `moveMoney`, any page). Company, from, to, amount, currency, day, words. One journal: both sides wait in their own reconciliation, the cash flow says 0.00. Another currency on either account is refused with its name.
+3. **"Write off what is left"** (act `writeOff`, on an invoice whose company made a credit note type that goes to "Other expense"). Reason, day, account. Nothing is owed any more, the statement says it. Paid later: release and void that credit note, use the payment, write off the rest again.
+4. **Four sources:** papers not in the books yet, bank lines not matched, what is owed beside the books, what stock is worth beside the books. Each row says or opens where it is cured. A right that is missing is said as such, never as "nothing".
+
+## Decisions
+- No new right. Points 1 and 2 ask the journal's own Post and the ledger's `journal_post`. Point 3 asks `journal_post` beside the rights to the credit note: it is a cost nobody billed. By every door: the act, the credit note's Issue and its use.
+- Sales tax on the invoice, or an invoice carried in from another system by a type that has tax: STOP, refused in words, by every door.
+- "Expense" stays refused for a customer credit (`credit-note-draft.test.ts`); only "Other expense" is added, and only on the credit form, not among the offers of `postingTargets`.
+- A company that places nothing keeps every page and figure. What it sees more: choices in Customize. Two digests in `company-rule-pins.json` (`targets`, `prompt`) moved for that alone; compared line by line with the base: only additions.
+- Comparisons speak of now, not of a chosen day: papers keep no balance of an earlier day.
+- Migration 0393 (number provisional): functions only. No table, role or right.
+
+## Blocks near this one
+"Post the reversal" (0278): the journal's own day. "Repeat a journal": writes new ones. "Settle ticked rows": pays, on lists. "Use a credit": an existing credit on an invoice. "Open accounts": the reading of what is owed. All share the catalogue, `ledger_write_entry` and `commitConfirmedSteps`.
+
+## Figures by hand
+Rent 350.00 taken back: bank 0.00, rent 0.00. Bank 1,000.00, moved 400.00: 600.00 and 400.00, cash flow 0.00. Invoice 100.00, paid 40.00: 60.00 written off; 25.00 paid after all: 35.00 stays written off, bank 65.00. Papers of suppliers 150.00, books 175.00: difference −25.00. Stock 0.00, books 300.00: −300.00.
+
+## Test it yourself
+1. Customize, "Add a button", page "Journal draft", "Turn back this journal". Post a journal, press it, name today: two entries that name each other.
+2. "Add a button" on the company page, "Move money between own accounts": move 400.00 from the bank to the till; look at both on "Reconcile".
+3. Customize, "Add a credit note" for your invoice type, "Goes to": Other expense. "Add a button" on the invoice, "Write off what is left".
+4. Customize, the company page, "Add a part", and pick the four sources. Leave a draft open: it is there, and gone once it is posted.
+
+## Gates
+GATES_HERE
+
+## Not verified
+NOT_HERE
+
+## Filed
+- A transfer that was turned back stands as two lines not matched on each of its accounts (one out, one in).
+- Two write-off types in one company: the act uses the first by its ID.
+- The posted lines say where an entry is taken back, but have no button there.
+- No ready-made "month's list" is shipped: only the four sources.
