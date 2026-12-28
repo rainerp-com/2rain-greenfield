@@ -6,6 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readsWhole } from '../../packages/canonical-model/src/engine-sources.js';
+
 import { drawnRows } from '../../apps/web/src/drawings.js';
 import { pagePartAnswers } from '../../apps/web/src/page-part-answers.js';
 import {
@@ -120,9 +122,27 @@ test('a query is offered no source whose engine works its rows out in a step of 
     // Whoever reads nothing on the snapshot of others has to say so.
     if (prepare && !read) assert.equal(source.ownStep, true, source.sourceId);
     if (source.ownStep) assert.ok(prepare, source.sourceId);
-    if (source.ownStep || source.judged)
+    if (source.ownStep || source.judged || source.reaches)
       assert.ok(!offered.has(source.sourceId), source.sourceId);
   }
+});
+
+test('rows that go back only so far are no whole answer for a company’s program', () => {
+  const whole = {
+    sourceId: 'a:source.hours',
+    speaksOf: 'now',
+    companies: 'one',
+    parts: [],
+    columns: [],
+  } as never as Parameters<typeof readsWhole>[0];
+  assert.equal(readsWhole(whole), true);
+  assert.equal(
+    readsWhole({
+      ...whole,
+      reaches: { column: { columnId: 'a:column.day' }, days: 60, most: 400 },
+    }),
+    false,
+  );
 });
 
 test('a hidden currency or unit hides its amount for a query, a drawing, a list and a report alike', () => {
