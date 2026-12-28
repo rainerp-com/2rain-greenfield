@@ -120,6 +120,12 @@ export function createOutsideRecordsGateway(options: {
 }): OutsideRecordsGateway {
   const { pool, queryGateway } = options;
 
+  /** The companies a read is about, as the read itself is asked: a type of all
+   * companies names none, so a role in one company alone opens nothing of it
+   * and lifts nothing that another role hides. */
+  const about = (scoped: unknown, company: string): readonly string[] =>
+    scoped ? [company] : [];
+
   /** What keeps the person to their own records; null: not theirs to open. */
   const ownOf = async (
     view: RequestRuntimeView,
@@ -132,7 +138,7 @@ export function createOutsideRecordsGateway(options: {
       (await queryGateway.previewEligibility(
         view as never,
         listQueryId ?? queryId,
-        company,
+        listQueryId ? company : null,
       )) !== 'eligible'
     )
       return null;
@@ -145,9 +151,11 @@ export function createOutsideRecordsGateway(options: {
         null
       )
         return null;
-      const own = await ownRecordsFor(await options.policy(view), view, [
-        company,
-      ]);
+      const own = await ownRecordsFor(
+        await options.policy(view),
+        view,
+        about(listQueryId, company),
+      );
       return own.get(entityId) ?? [];
     }
     const allowed = await queryGateway.authorizeOwnOrWholeType(
@@ -173,7 +181,11 @@ export function createOutsideRecordsGateway(options: {
     return (
       lines !== undefined &&
       readsOthersRecords(
-        await ownRecordsFor(await options.policy(view), view, [company]),
+        await ownRecordsFor(
+          await options.policy(view),
+          view,
+          about(lines.legalEntityScope, company),
+        ),
         one.entityId,
         lines.sourceEntityId,
       )
@@ -271,7 +283,7 @@ export function createOutsideRecordsGateway(options: {
           view,
           [one.only.fieldId],
           undefined,
-          [company],
+          about(one.listQueryId, company),
         )
       : new Set<string>();
     if (one.only && hidden.has(one.only.fieldId))

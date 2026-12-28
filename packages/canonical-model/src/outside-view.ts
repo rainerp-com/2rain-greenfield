@@ -12,8 +12,8 @@ import { recordReadQuery } from './record-read-query.js';
 import {
   fieldLabels,
   hiddenWith,
-  markedUpPrices,
   markUpFields,
+  startsOf,
 } from './role-reads.js';
 
 /**
@@ -29,7 +29,8 @@ import {
  *
  * Nothing here knows whether a field a company made is a cost or a note. Only
  * what tells an item's standard cost is never offered; the approver reads the
- * name of every other field.
+ * name of every other field, and once more those that are amounts
+ * (`amountsShown`): a cost can come into a field in ways no list knows.
  */
 export const OUTSIDE_VIEW_SURFACE_READER = 273;
 export const MAX_OUTSIDE_PARTS = 16;
@@ -201,6 +202,8 @@ export const declaresOutsideViews = (def: unknown): boolean =>
 export interface OutsideChoice {
   readonly id: string;
   readonly label: string;
+  /** Money or a number with decimals, so it could be a cost. */
+  readonly amount?: true;
 }
 /** A field of a linked record: `id` is its place (`placeOf`). */
 export interface OutsideLinkedChoice extends OutsideChoice {
@@ -253,9 +256,10 @@ const WORKED_OUT = [
 ] as const;
 
 /**
- * What a button that makes a record, a step that opens one, or a fill of lines
- * writes from one field into another: every pair of `from` and `to` in them,
- * of the record, its lines and its own line. The runtime leaves out copies on
+ * What a button that makes a record, a step that opens one, an exchange that is
+ * written down, a fill of lines or a bill to an own company writes from one
+ * field into another: every pair of `from` and `to` in them, of the record, its
+ * lines and its own line. The runtime leaves out copies on
  * invoices and on built-in records, for whoever reads those reads their
  * prices. That holds for staff and not for people outside, so none is left out
  * here. What a bill button charges is no copy: it is what the customer pays.
@@ -276,10 +280,17 @@ function copiesOf(
     rows(def, 'documentGenerations')
       .filter(active)
       .map((g) => g.target),
-    rows(def, 'operations').filter(active).map(opensOf),
+    rows(def, 'operations')
+      .filter(active)
+      .map((operation) => [
+        opensOf(operation),
+        ((operation.booking as Row | undefined)?.asks as Row | undefined)
+          ?.record,
+      ]),
     rows(def, 'lineFills')
       .filter(active)
       .map((fill) => [fill.map, fill.amounts]),
+    rows(def, 'ownCompanyBills').map((bill) => bill.copies),
   ]);
   return found;
 }
@@ -287,12 +298,15 @@ function copiesOf(
 /**
  * What an item costs to buy, and every value that tells it: worked out from it,
  * started from it or copied from it, as often as it is passed on. A price made
- * of a cost and a mark-up is what a customer pays, so it may be shown; the
- * mark-up beside it may not, for the two together tell the cost.
+ * of a cost and a mark-up, from a table or one percentage for all, is what a
+ * customer pays, so it may be shown; the mark-up beside it may not, for the two
+ * together tell the cost, and neither may what says where the price came from.
  */
 function costsAndWhatTellsThem(def: unknown): ReadonlySet<string> {
   const types = rows(def, 'entities').map(({ entityId }) => String(entityId));
-  const made = types.flatMap((entityId) => markedUpPrices(def, entityId));
+  const made = startsOf(def).filter(
+    ({ bands, percent }) => bands !== undefined || percent !== undefined,
+  );
   const prices = made.map(({ fieldId }) => String(fieldId));
   const copies = copiesOf(def);
   let told: ReadonlySet<string> = new Set([
@@ -323,6 +337,42 @@ const evidenceOf = (def: unknown): readonly string[] =>
       (rule.selectionPolicy as Row | undefined)?.sourceRevisionFieldId,
     ].filter((id) => typeof id === 'string'),
   );
+
+/** Whether a value is money or a number with decimals, by its type; one that is
+ * worked out by what it is worked out of. A count, hours and days are none. */
+function amounts(def: unknown): (fieldId: string) => boolean {
+  const known = new Map<string, boolean | string>([
+    ...rows(def, 'rollups').map(
+      (r) =>
+        [
+          String(r.fieldId),
+          r.operator !== 'count' && String(r.aggregandFieldId ?? ''),
+        ] as const,
+    ),
+    ...rows(def, 'derivedTotals').map(
+      (t) => [String(t.fieldId), true] as const,
+    ),
+    ...rows(def, 'calculatedDisplayFields').map(
+      (f) => [String(f.fieldId), !(f.resultType as Row).unit] as const,
+    ),
+    ...rows(def, 'fields').map(
+      (f) =>
+        [
+          String(f.fieldId),
+          ['moneyFieldType', 'exactDecimalFieldType'].includes(
+            String((f.fieldType as Row | undefined)?.kind),
+          ),
+        ] as const,
+    ),
+  ]);
+  const is = (fieldId: string, steps = known.size): boolean => {
+    const found = known.get(fieldId);
+    return typeof found === 'string'
+      ? steps > 0 && is(found, steps - 1)
+      : !!found;
+  };
+  return (fieldId) => is(fieldId);
+}
 
 /** The files fields of a type for one picture. Of a field that keeps several
  * nobody has said which is meant for outsiders, so it is not offered. */
@@ -403,6 +453,8 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
     ...rows(def, 'documentFields').map((f) => String(f.fieldId)),
   ]);
   const names = fieldLabels(def);
+  const isAmount = amounts(def);
+  const amount = (id: string) => isAmount(id) && { amount: true as const };
   const relations = rows(def, 'relations').filter(active);
   const lines = new Set(
     relations
@@ -442,7 +494,7 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
         (id, at, all) =>
           read.has(id) && !kept.has(id) && all.indexOf(id) === at,
       )
-      .map((id) => ({ id, label: names.get(id) ?? id }));
+      .map((id) => ({ id, label: names.get(id) ?? id, ...amount(id) }));
   /** The same rules as for a paper: no amount, no record's number, and lists
    * that show a linked record whole. */
   const linkedOf = (entityId: string, list: Row | undefined) => {
@@ -469,6 +521,7 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
               link: relationLinkLabel(def as Row, relationId),
               field: names.get(fieldId) ?? fieldId,
               queryId,
+              ...amount(fieldId),
             },
           ];
     });
@@ -564,6 +617,30 @@ export function outsideTypes(def: unknown): readonly OutsideType[] {
       },
     ];
   });
+}
+
+/** The amounts of a record, its lines and the records they name that go out by
+ * a view, in its order. Nobody but a person can say that none is a cost. */
+export function amountsShown(
+  type: OutsideType | undefined,
+  one: Parts,
+): readonly OutsideChoice[] {
+  const lines = outsideLinesPart(one);
+  const table = type?.lines.find((l) => l.relationId === lines?.relationId);
+  const of = (
+    parts: readonly OutsideRecordPart[],
+    from: Pick<OutsideType, 'fields' | 'linked'> | undefined,
+    before = '',
+  ) =>
+    parts.flatMap((part) =>
+      [...(from?.fields ?? []), ...(from?.linked ?? [])]
+        .filter((c) => c.amount && c.id === placeOf(part))
+        .map((c) => ({ ...c, label: `${before}${c.label}` })),
+    );
+  return [
+    ...of(outsideRecordParts(one), type),
+    ...of(lines?.parts ?? [], table, `${table?.label ?? ''}: `),
+  ];
 }
 
 export interface OutsideViewProblem {

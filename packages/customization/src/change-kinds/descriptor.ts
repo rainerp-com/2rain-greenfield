@@ -186,6 +186,8 @@ export interface ChangeKindDescriptor<
     readonly offerLabel?: (offer: unknown) => string;
     /** With `fields`: where what stands now can be looked at, if it stands. */
     readonly seeHref?: (offer: unknown) => string | undefined;
+    /** With `fields`: what to read before the choices, in one paragraph. */
+    readonly note?: (offer: unknown) => string | undefined;
     /** With `fields`: the Customize page links to the form of each offer. */
     readonly listed?: true;
   };

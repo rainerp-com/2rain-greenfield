@@ -22008,9 +22008,13 @@ async function outsideLines(
     return null;
   const unordered =
     numberFieldId !== undefined &&
-    (await queryGateway.previewWithheldFields(view, queryId, [company])).has(
-      numberFieldId,
-    );
+    (
+      await queryGateway.previewWithheldFields(
+        view,
+        queryId,
+        scope ? [company] : [],
+      )
+    ).has(numberFieldId);
   const parentScope = { relationId, recordId };
   try {
     const { records, listCoverage } = requireSharedListResult(
@@ -22261,6 +22265,7 @@ export async function renderOutsidePreview(
       one.links,
       read.map(({ record }) => record),
     );
+    if (late()) return unread;
     // As the drawing calls it: the first that is no picture (`outsideName`).
     const name = fields.find(({ kind }) => kind !== 'picture');
     const rows = read.map(({ record, pictures }) =>
@@ -22334,12 +22339,9 @@ export async function renderOutsidePreview(
             queryGateway,
           );
           if (read && late()) return undefined;
-          return (
-            read && {
-              ...read,
-              linked: await linkedOf(lines.links, read.records),
-            }
-          );
+          if (!read) return null;
+          const linked = await linkedOf(lines.links, read.records);
+          return late() ? undefined : { ...read, linked };
         };
         const read = late()
           ? undefined

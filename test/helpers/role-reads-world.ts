@@ -70,12 +70,13 @@ export async function roleReadsWorldOf(name: string, release: unknown) {
   };
 
   /** The person holds these roles and no other, each with some of what Ana
-   * may do, in every company. */
+   * may do, in every company or in one alone (`in`). */
   const holdsOnly = async (
     who: Person,
     ...roles: readonly {
       readonly key: string;
       readonly may: (permissionId: string) => boolean;
+      readonly in?: string;
     }[]
   ) => {
     const { rows } = await w.admin.query<{
@@ -94,7 +95,7 @@ export async function roleReadsWorldOf(name: string, release: unknown) {
         WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
       [...at, who.principal],
     );
-    for (const { key, may } of roles) {
+    for (const { key, may, in: company = null } of roles) {
       const held = rows.filter((row) => may(row.permission_id));
       assert.ok(held.length > 0, key);
       const role = randomUUID();
@@ -116,8 +117,8 @@ export async function roleReadsWorldOf(name: string, release: unknown) {
       await w.admin.query(
         `INSERT INTO platform.current_policy_memberships
            (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
-         VALUES ($1, $2, gen_random_uuid(), $3, $4, NULL)`,
-        [...at, who.principal, role],
+         VALUES ($1, $2, gen_random_uuid(), $3, $4, $5)`,
+        [...at, who.principal, role, company],
       );
     }
   };

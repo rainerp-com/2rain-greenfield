@@ -1,4 +1,5 @@
 import {
+  amountsShown,
   outsideLinesPart,
   outsideRecordParts,
   outsideTypes,
@@ -18,6 +19,10 @@ const linkedWords = (
   const one = linked?.find(({ id }) => id === placeOf(part));
   return `“${one?.field ?? part.fieldId}” of the record its link “${one?.link ?? placeOf(part)}” names`;
 };
+
+/** Labels in the words of a sentence. */
+export const quoted = (all: readonly { readonly label: string }[]): string =>
+  all.map(({ label }) => `“${label}”`).join(', ');
 
 /** OUTSIDE-1: what the approver reads about it. Every field is named. */
 export function outsideViewSentences(from: unknown, to: unknown): string[] {
@@ -65,7 +70,17 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
   for (const [id, one] of after) {
     const old = before.get(id);
     const [is, was] = [words(to, one), old && words(from, old)];
-    if (is !== was) out.push(was ? `${is} Before: ${was}` : is);
+    if (is === was) continue;
+    out.push(was ? `${is} Before: ${was}` : is);
+    // By their type, for no list of what tells a cost is ever complete.
+    const amounts = amountsShown(
+      outsideTypes(to).find((t) => t.entityId === one.entityId),
+      one,
+    );
+    if (amounts.length)
+      out.push(
+        `Amounts that go out by “${one.title}”: ${quoted(amounts)}. Check that none of them is a cost.`,
+      );
   }
   if (out.length)
     out.push(

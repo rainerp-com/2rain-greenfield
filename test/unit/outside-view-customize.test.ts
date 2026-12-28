@@ -757,6 +757,182 @@ const withLinks = (now: Json) => ({
 const jobsOf = (design: Json) =>
   outsideTypes(design).find((t) => t.entityId === entity(JOB))!;
 
+/** A money field of a line, with the item it can start from. */
+const WORTH = field(`${TASK}_worth`);
+const worthOfItem = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addLink',
+      entity: entity(TASK),
+      label: 'Item',
+      target: ITEM,
+      required: false,
+    },
+    {
+      kind: 'addField',
+      entity: entity(TASK),
+      field: {
+        label: 'Worth',
+        type: 'money',
+        currency: { kind: 'fixed', code: 'CAD' },
+      },
+    },
+  ],
+};
+const worthStarts = {
+  kind: 'declareStartingValue',
+  entity: entity(TASK),
+  fieldId: WORTH,
+  from: `${relation(`${TASK}_item`)} ${field('item_standard_cost_cad')}`,
+};
+/** Whoever reads the lines has to read the item the value starts from. */
+const withItems = (...changes: readonly unknown[]) =>
+  shopOf(
+    SHOP,
+    (now: Json) => technicianRole(now, [permission('item_read')]),
+    worthOfItem,
+    ...changes,
+  );
+const offeredIn = (design: Json) =>
+  outsideTypes(design).flatMap((t) =>
+    [...t.fields, ...t.lines.flatMap((l) => l.fields)].map(({ id }) => id),
+  );
+
+test('a cost that an exchange writes down, or a bill to an own company takes over, is not offered', () => {
+  const { authored, said } = withItems(worthStarts);
+  assert.equal(said, null);
+  const copy = [{ from: WORTH, to: ESTIMATE }];
+  assert.ok(offeredIn(authored as Json).includes(ESTIMATE));
+  const exchange = (more: Json) => ({
+    ...authored,
+    operations: [
+      ...(authored.operations as Json[]),
+      { booking: { asks: { record: { header: copy } } }, ...more },
+    ],
+  });
+  assert.ok(!offeredIn(exchange({})).includes(ESTIMATE));
+  assert.ok(offeredIn(exchange({ lifecycle: 'retired' })).includes(ESTIMATE));
+  assert.ok(
+    !offeredIn({ ...authored, ownCompanyBills: [{ copies: copy }] }).includes(
+      ESTIMATE,
+    ),
+  );
+});
+
+test('a price of a cost and one percentage for all may be shown, and what says of what it was made may not', () => {
+  const { authored, said } = withItems({ ...worthStarts, percent: '25' });
+  assert.equal(said, null);
+  const offered = offeredIn(authored as Json);
+  assert.ok(offered.includes(WORTH));
+  const rule = (authored.resolvedValues as Json[]).find(
+    (one) => one.fieldId === WORTH,
+  )!;
+  for (const id of [rule.basisFieldId, rule.referenceValueFieldId]) {
+    assert.equal(typeof id, 'string');
+    assert.ok(!offered.includes(id as string), String(id));
+  }
+  // Without anything on top it is the cost.
+  assert.ok(!offeredIn(withItems(worthStarts).authored).includes(WORTH));
+});
+
+test('the approver and the form name every amount that goes out, by its type', () => {
+  const plain = made(onTheSite);
+  const total = (plain.rollups as Json[]).find(
+    (one) => one.label === 'Worth of jobs',
+  )!;
+  const chosen = made(onTheSite, {
+    ...machines,
+    fields: [NAME, SELL, field(`${MACHINE}_margin`)],
+  });
+  // A total that the read of the record gives, as one that is stored is.
+  const shown = structuredClone(chosen);
+  const fieldId = String(total.fieldId);
+  (
+    (shown.queries as Json[]).find(
+      (one) => one.queryId === `northstar.app:query.${MACHINE}_get`,
+    )!.selections as Json[]
+  ).push({ field: { targetId: fieldId } });
+  ((shown.outsideViews as Json[])[0]!.parts as Json[]).push({
+    kind: 'field',
+    fieldId,
+  });
+  const said = (from: Json, to: Json) => outsideViewSentences(from, to);
+  const sentence =
+    'Amounts that go out by “What we rent”: “Sell price”, “Margin”, “Worth of jobs”. Check that none of them is a cost.';
+  assert.ok(said(plain, shown).includes(sentence), said(plain, shown).join());
+  // How many jobs there are is no amount.
+  const counted = {
+    ...shown,
+    rollups: (shown.rollups as Json[]).map((one) => {
+      const { aggregandFieldId: _, ...rest } = one;
+      void _;
+      return one.fieldId === total.fieldId
+        ? { ...rest, operator: 'count' }
+        : one;
+    }),
+  };
+  assert.ok(
+    said(plain, counted).includes(sentence.replace(', “Worth of jobs”', '')),
+  );
+  // For a customer too, and of the lines; without any there is no such word.
+  assert.ok(
+    said(made(jobs), made(withLines)).includes(
+      'Amounts that go out by “Your jobs”: “Value”, “Tasks: Hours”. Check that none of them is a cost.',
+    ),
+  );
+  const none = made(onTheSite, { ...machines, fields: [NAME] });
+  assert.doesNotMatch(said(plain, none).join(' '), /Amounts/u);
+  // The form says it of what stands, and of what can be chosen.
+  const page = (design: Json, title: string | undefined) => {
+    const targets = targetsOf(design);
+    const at = (
+      customization.changeKindOffers(
+        outsideViewKind,
+        targets,
+      ) as readonly OutsideViewOffer[]
+    ).findIndex(
+      (one) =>
+        one.now?.title === title &&
+        one.entity === entity(MACHINE) &&
+        one.audience === 'everyone',
+    );
+    return renderChangeKindForm(outsideViewKind, targets as never, at);
+  };
+  assert.match(
+    page(chosen, 'What we rent'),
+    /<p>Amounts that go out: “Sell price”, “Margin”\. Check that none of them is a cost\. Amounts you can choose: “Purchase price”\./u,
+  );
+  assert.match(
+    page(plain, undefined),
+    /<p>Amounts you can choose: [^<]*“Sell price”[^<]*choose none that is a cost/u,
+  );
+  // And the assistant is told to say it.
+  assert.match(
+    outsideViewKind.drafter.guidance,
+    /is an amount, name each and ask the owner to check/u,
+  );
+});
+
+test('a field that held a cost is offered again without its rule, and then named as an amount', () => {
+  const worth = (now: Json) => ({ ...jobs(now), lines: [WHAT, WORTH] });
+  assert.match(withItems(worthStarts, worth).said!, /Choose a listed line/u);
+  const off = {
+    kind: 'declareStartingValue',
+    entity: entity(TASK),
+    fieldId: WORTH,
+    remove: 'yes',
+  };
+  const before = withItems(worthStarts, off).authored;
+  const { authored, said } = withItems(worthStarts, off, worth);
+  assert.equal(said, null);
+  assert.ok(
+    outsideViewSentences(before, authored).includes(
+      'Amounts that go out by “Your jobs”: “Value”, “Tasks: Worth”. Check that none of them is a cost.',
+    ),
+  );
+});
+
 test('a cost that is copied on is offered nowhere, however often it is passed on', () => {
   // A cost starts a value of a line; a step copies that onto a record, a button
   // from there into a line, and a fill once more. They stand in the order that

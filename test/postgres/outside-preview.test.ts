@@ -75,14 +75,41 @@ const permits = {
       target: entity('party'),
       required: false,
     },
+    {
+      kind: 'addField',
+      entity: entity(PERMIT),
+      field: { label: 'For all to see', type: 'yesNo' },
+    },
+    {
+      kind: 'addLineTable',
+      entity: entity(PERMIT),
+      label: 'Rules',
+      fields: [{ label: 'What', type: 'text', required: true }],
+    },
   ],
 };
+const RULE = `${PERMIT}_rules`;
+const FOR_ALL = field(`${PERMIT}_for_all_to_see`);
 const permitsView = {
   kind: 'declareOutsideView',
   entity: entity(PERMIT),
   audience: 'customer',
   title: 'Your permits',
   ownBy: relation(`${PERMIT}_holder`),
+  fields: [field(`${PERMIT}_name`)],
+};
+const RULES = 'Your permits and their rules';
+const rulesView = {
+  ...permitsView,
+  title: RULES,
+  lines: [field(`${RULE}_what`)],
+};
+const openPermits = {
+  kind: 'declareOutsideView',
+  entity: entity(PERMIT),
+  audience: 'everyone',
+  title: 'Permits we have',
+  onlyWhen: FOR_ALL,
   fields: [field(`${PERMIT}_name`)],
 };
 /** One picture of a machine for the site, beside photos of the workshop. */
@@ -189,6 +216,8 @@ const CHANGES = [
   jobsView,
   permits,
   permitsView,
+  rulesView,
+  openPermits,
   pictures,
   catalogue,
   workView,
@@ -202,7 +231,7 @@ const CHANGES = [
   ownJobs,
   hide(MACHINE, SITE),
   hide(TASK, field(`${TASK}_rate`)),
-  { ...hide(PERMIT), ownBy: relation(`${PERMIT}_holder`) },
+  { ...hide(PERMIT, FOR_ALL), ownBy: relation(`${PERMIT}_holder`) },
 ];
 const { authored } = shop(...CHANGES);
 const release = roleReadsRelease(...CHANGES);
@@ -281,10 +310,19 @@ before(async () => {
     permit.set(name, randomUUID());
     const made = await w.invokeAs(w.ana, `${PERMIT}_create`, {
       recordId: permit.get(name),
-      values: { [field(`${PERMIT}_name`)]: name },
+      values: { [field(`${PERMIT}_name`)]: name, [FOR_ALL]: true },
       relations: { [relation(`${PERMIT}_holder`)]: holder },
     });
     assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+    const rule = await w.invokeAs(w.ana, `${RULE}_create`, {
+      recordId: randomUUID(),
+      values: {
+        [field(`${RULE}_line_number`)]: '1',
+        [field(`${RULE}_what`)]: `Carry the ${name}`,
+      },
+      relations: { [relation(`${RULE}_parent`)]: permit.get(name) },
+    });
+    assert.equal(rule.outcome, 'succeeded', JSON.stringify(rule));
   }
   await w.admin.query(
     `ALTER DATABASE "${w.world.databaseName}" SET north_star.isolated_document_demo='on'`,
@@ -810,6 +848,56 @@ test('lines that are not all a person’s to see are not shown as if they were',
   assert.equal(own.rows.length, 3);
 });
 
+test('a role in one company lifts nothing in a type of all companies', async () => {
+  // The lists of such a type name no company, so a role in one alone does not
+  // count there, whatever it may read.
+  const inOne = { ...all, in: COMPANY };
+  const technician = { key: TECHNICIAN, may: () => true };
+  await w.holdsOnly(w.ben, technician, inOne);
+  const whose = await look(viewId('Your permits'));
+  assert.ok(whose.html.includes(`customer=${w.ben.worker}`));
+  assert.ok(!whose.html.includes(w.ana.worker), 'whose the others are is told');
+  // The yes is kept from the technician; which have it would tell it.
+  const open = await look(viewId('Permits we have'));
+  assert.deepEqual(open.names, []);
+  assert.doesNotMatch(open.html, /permit<|nothing here at the moment/u);
+  assert.match(open.html, /cannot be shown just now/u);
+  // Three roles: own records; every permit without its rules; the rules, in
+  // one company. The list of the rules is cut, and was told as none.
+  await w.holdsOnly(
+    w.ben,
+    technician,
+    { key: OFFICE, may: (id) => !id.endsWith(`${RULE}_read`) },
+    inOne,
+  );
+  const road = permit.get('Road permit')!;
+  const cut = await alone(RULES, road, { customer: w.ana.worker });
+  assert.equal(cut.status, 200, cut.html.slice(0, 600));
+  assert.match(cut.html, /<h1>Road permit<\/h1>/u);
+  assert.match(cut.lines!, /cannot be shown just now/u);
+  assert.doesNotMatch(cut.html, /no lines|Carry the/u);
+  assert.match(cut.html, /so not everything is shown/u);
+  // Who opens the type in one company alone does not open it, nor learns whose
+  // its records are.
+  await w.holdsOnly(
+    w.ben,
+    { key: OFFICE, may: (id) => !id.includes(PERMIT) },
+    inOne,
+  );
+  const closed = await look(viewId('Your permits'));
+  assert.match(closed.html, /cannot be shown just now/u);
+  assert.ok(!closed.html.includes(w.ana.worker));
+  assert.ok(!closed.html.includes(w.ben.worker));
+  // By a role in every company all of it is shown.
+  await w.holdsOnly(w.ben, all);
+  assert.deepEqual((await look(viewId('Permits we have'))).names, [
+    'Crane permit',
+    'Road permit',
+  ]);
+  const whole = await alone(RULES, road, { customer: w.ana.worker });
+  assert.deepEqual(whole.rows, [['Carry the Road permit']]);
+});
+
 /** The preview as Ben sees it, with a gateway that is watched or changed. */
 const withGateway = (
   change: (real: SemanticQueryGateway) => Partial<SemanticQueryGateway>,
@@ -870,6 +958,32 @@ test('a line number that is hidden from the person orders nothing and takes no l
   );
   for (const what of ['Dig', 'Posts', 'Paint &lt;b&gt;'])
     assert.ok(html.includes(`<td>${what}</td>`), what);
+  assert.match(html, /so not everything is shown/u);
+});
+
+test('the number of a line of all companies is asked for as its list is read', async () => {
+  await w.holdsOnly(w.ben, all);
+  const NUMBER = field(`${RULE}_line_number`);
+  const html = await withGateway(
+    (real) => ({
+      // Hidden where no company is named; a role in one would show it there.
+      previewWithheldFields: async (view, queryId, companies = []) =>
+        new Set([
+          ...(await real.previewWithheldFields(view, queryId, companies)),
+          ...(companies.length === 0 ? [NUMBER] : []),
+        ]),
+      invoke: ((...asked: Parameters<SemanticQueryGateway['invoke']>) => {
+        assert.ok(
+          !JSON.stringify(asked[1]).includes(NUMBER),
+          'the lines were ordered by a hidden field',
+        );
+        return real.invoke(...asked);
+      }) as SemanticQueryGateway['invoke'],
+    }),
+    RULES,
+    permit.get('Crane permit')!,
+  );
+  assert.ok(html.includes('<td>Carry the Crane permit</td>'));
   assert.match(html, /so not everything is shown/u);
 });
 
@@ -989,21 +1103,53 @@ test('linked records are read together, however many lines name them', async () 
   const machines = `northstar.app:query.${MACHINE}_list`;
   assert.equal(forMany.filter((id) => id === machines).length, 2);
   // They keep to the time that is left for the page.
-  await w.run(w.ben.actor, (view) =>
-    assert.rejects(
+  const link = relation(`${JOB}_machine`);
+  const within = (withinMs: number) =>
+    w.run(w.ben.actor, (view) =>
       w.world.runtime.outsideRecords.linked(view, {
         company: COMPANY,
         links: {
           queryId: `northstar.app:query.${JOB}_list`,
-          lists: {
-            [relation(`${JOB}_machine`)]: `northstar.app:query.${MACHINE}_list`,
-          },
+          lists: { [link]: machines },
         },
         recordIds: [many],
-        withinMs: 0,
+        withinMs,
       }),
-    ),
-  );
+    );
+  await assert.rejects(within(0), { name: 'TimeoutError' });
+  const inTime = (await within(10_000)).get(link)?.get(many);
+  assert.ok(inTime && inTime !== 'kept');
+  assert.equal(inTime.values[field(`${MACHINE}_name`)], 'Loader');
+});
+
+test('what the last read brought too late is not shown', async (t) => {
+  await w.holdsOnly(w.ben, all);
+  let later = 0;
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, 'now', () => now() + later);
+  const seen = (title: string, slow: boolean) => {
+    later = 0;
+    return withGateway(
+      (real) => ({
+        invoke: (async (...one: Parameters<SemanticQueryGateway['invoke']>) => {
+          const answer = await real.invoke(...one);
+          const { queryId } = one[1] as { readonly queryId: string };
+          if (slow && queryId === `northstar.app:query.${MACHINE}_list`)
+            later = 11_000;
+          return answer;
+        }) as SemanticQueryGateway['invoke'],
+      }),
+      title,
+      bridge,
+    );
+  };
+  // Beside the record, and on its lines: each is the last read there.
+  for (const title of [LINKS, TOOLS]) {
+    const slow = await seen(title, true);
+    assert.match(slow, /cannot be shown just now/u, title);
+    assert.doesNotMatch(slow, /Loader|Digger/u, title);
+    assert.match(await seen(title, false), /Loader/u, title);
+  }
 });
 
 test('a linked record keeps to the rights of the person', async () => {
