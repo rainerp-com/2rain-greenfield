@@ -202,7 +202,7 @@ test('the customer of an order, by clicking', { timeout: 900_000 }, (t) =>
           await page.getByRole('button', { name: 'Search' }).click();
           const offered = page.locator('select[name="ask:to"]');
           assert.doesNotMatch(await offered.innerText(), /Maple/u);
-          await offered.selectOption({ label: 'Oak Hill · C-2' });
+          await offered.selectOption({ label: 'Oak Hill (C-2)' });
           await page.getByRole('button', { name: 'Review' }).click();
           const words = await said();
           assert.match(words, /What changes/u);
