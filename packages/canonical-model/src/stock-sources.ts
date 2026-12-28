@@ -247,6 +247,8 @@ export function stockSources(
             typeIds: [String(movement.entityId)],
             title: { columnId: C.arrived },
           },
+          // It is called by its item.
+          rests: wholeLists(items),
         },
         {
           columnId: C.arrived,

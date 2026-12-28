@@ -154,7 +154,7 @@ export const recordCodesKind = defineChangeKind({
   drafter: {
     input: RecordCodesPatch.omit({ buttons: true }),
     guidance:
-      'Use declareRecordCodes when records must be found by scanning: a barcode, a QR code, or a tag on a part, a machine, a person, a place or any other record. codes add: only codes the things already carry. codes addAndMake: also codes made here, for things without one. codes none takes them off. camera on, only when the person asks for it, lets the camera of a phone read codes. It puts no code on any record: people do that on the record. Publishing adds no permissions and changes no record.',
+      'Use declareRecordCodes when records must be found by a scan. A barcode, a QR code, or a tag on a part, a machine, a person, a place or any other record. codes add: only codes the things already carry. codes addAndMake: also codes made here, for things without one. codes none takes them off. camera on, only when the person asks for it, lets the camera of a phone read codes. It puts no code on any record: people do that on the record. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareRecordCodes',
