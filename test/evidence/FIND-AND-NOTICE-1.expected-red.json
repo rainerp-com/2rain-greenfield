@@ -65,6 +65,11 @@
           "file": "test/postgres/find-anything.test.ts",
           "name": "a field that is kept from a role finds nothing",
           "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/find-anything.test.ts",
+          "name": "the title of one type is kept from a role: every search answers",
+          "expected": "ZQ-771"
         }
       ]
     },

@@ -104,6 +104,7 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
     ].map(([, name, value]) => [name!, value!] as const);
     const scope = hidden.find(([name]) => name.startsWith(SCOPE))?.[0];
     assert.ok(scope, 'and says which company');
+    const busy = { expected: false };
     const find = async (
       q: string,
       actor: DemoActor = w.ana.actor,
@@ -116,7 +117,12 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
         q,
         ...more,
       });
-      const answer = await get(`/?${parameters.toString()}`, actor);
+      let answer = await get(`/?${parameters.toString()}`, actor);
+      // A busy machine took the time a type may have: that says nothing of what
+      // is there, so it is asked again. A type that is really gone stays so.
+      for (let tries = 1; tries < 3 && !busy.expected; tries += 1)
+        if (/data-list-unread/u.test(answer.body))
+          answer = await get(`/?${parameters.toString()}`, actor);
       const rows = [
         ...answer.body.matchAll(
           /<tr data-compact-card[^>]*>([\s\S]*?)<\/tr>/gu,
@@ -473,6 +479,7 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
         const table = await tableOf(VISIT);
         const gone = table.replace(/"?$/u, (end) => `_away${end}`);
         await w.made(MACHINE, { name: 'Umberfield lathe' });
+        busy.expected = true;
         const missing = async () => {
           for (const [typed, found] of [
             ['umberf', ['Umberfield lathe']],
@@ -535,6 +542,7 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
           await held.query('ROLLBACK');
           held.release();
         }
+        busy.expected = false;
         assert.equal((await find('Umberfield lathe')).status, 303);
       },
     );

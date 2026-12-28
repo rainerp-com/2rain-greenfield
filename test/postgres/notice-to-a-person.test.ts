@@ -1,4 +1,4 @@
-// postgres-suite: postgres-842 (estimate 300 s)
+// postgres-suite: postgres-842 (estimate 400 s)
 /**
  * FIND-AND-NOTICE-1: a person is told what the company's own views say, on record
  * types nobody named: in a stage, given to them, past a day. It tells only what
@@ -54,6 +54,12 @@ const view = (type: string, label: string, more: object) => ({
   sort: [],
   ...more,
 });
+
+const plain = (html: string) =>
+  html
+    .replaceAll(/<[^>]+>/gu, ' ')
+    .replaceAll(/\s+/gu, ' ')
+    .trim();
 
 test('a person is told', { timeout: 900_000 }, async (t) => {
   let report: Record<string, unknown> = {};
@@ -186,11 +192,6 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
     });
     return { status: response.status, body: await response.text() };
   };
-  const plain = (html: string) =>
-    html
-      .replaceAll(/<[^>]+>/gu, ' ')
-      .replaceAll(/\s+/gu, ' ')
-      .trim();
   /** What one person is told, and what every page says of it. */
   const told = async (
     actor: DemoActor,
@@ -540,3 +541,127 @@ test('a person is told', { timeout: 900_000 }, async (t) => {
     await w.close();
   }
 });
+
+test(
+  'a list of notices that opens on some of them: its number, and its page',
+  { timeout: 600_000 },
+  async (t) => {
+    const LIST = `${NS}:surface.custom_notices_list`;
+    const compiledApplication = roleReadsRelease(
+      {
+        kind: 'addLink',
+        entity: entity(VISIT),
+        label: 'Guest',
+        target: entity('party'),
+        required: false,
+      },
+      view(JOB, 'Yours', {
+        filters: [mine(JOB, 'technician')],
+        tells: READY,
+      }),
+      view(VISIT, 'You are met', {
+        filters: [mine(VISIT, 'guest')],
+        tells: DEAR,
+      }),
+      readyList(NOTICE_SOURCE) as never,
+      {
+        kind: 'saveListView',
+        surface: LIST,
+        view: `${NS}:list_view.custom_custom_notices_list_for_you`,
+        label: 'For you',
+        columns: [NOTICE.title, NOTICE.words],
+        sort: [],
+        filters: [],
+        conditions: {
+          kind: 'comparison',
+          schemaVersion: 'v6',
+          operator: 'equal',
+          left: { kind: 'engine', schemaVersion: 'v6', valueId: NOTICE.type },
+          right: {
+            kind: 'literal',
+            schemaVersion: 'v6',
+            scalar: { kind: 'text', value: entity(VISIT) },
+          },
+        },
+      },
+    );
+    const w = await roleReadsWorldOf('notice-narrowed', compiledApplication);
+    const app = await startComposedApplication({
+      databaseUrl: w.world.databaseUrl,
+      port: 0,
+      tenantSlug: w.world.tenantSlug,
+      compiledApplication: compiledApplication as never,
+    });
+    const get = async (surface: string, scope: string) => {
+      const response = await fetch(
+        `${app.baseUrl}/?${new URLSearchParams({
+          surface: `${NS}:surface.${surface}`,
+          [`${SCOPE}${scope}_list_legal_entity_scope`]: COMPANY,
+        }).toString()}`,
+        { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } },
+      );
+      const body = await response.text();
+      return {
+        status: response.status,
+        body,
+        number: /data-shell-calls="([\d+]*)"/u.exec(body)?.[1],
+      };
+    };
+    try {
+      await w.made(
+        JOB,
+        { name: 'Reline the kiln', value: '1' },
+        { technician: w.ana.worker },
+      );
+      await w.made(VISIT, { name: 'Harbour visit' }, { guest: w.ana.worker });
+      const { body: start } = await get(`${MACHINE}_list`, MACHINE);
+      const href = /data-shell-calls="[^"]*"[^>]* href="([^"]+)"/u.exec(
+        start,
+      )?.[1];
+      assert.ok(href, plain(start).slice(0, 300));
+      const scope = [
+        ...new URL(href.replaceAll('&amp;', '&'), app.baseUrl).searchParams,
+      ]
+        .find(([, value]) => value === COMPANY)?.[0]
+        .slice(SCOPE.length)
+        .replace(/_list_legal_entity_scope$/u, '');
+      assert.ok(scope, 'every page leads to the list, in the company');
+      await t.test('the number is of what the list opens on', async () => {
+        assert.equal((await get(`${MACHINE}_list`, MACHINE)).number, '1');
+        const { body } = await get('custom_notices_list', scope);
+        assert.match(body, /Harbour visit/u);
+        assert.doesNotMatch(body, /Reline the kiln/u);
+      });
+      await t.test(
+        'a number that had too little time takes nothing from the list',
+        async () => {
+          const { rows } = await w.admin.query<{ name: string }>(
+            `SELECT DISTINCT 'north_star_module.' || quote_ident(e->>'physicalTableName') AS name
+               FROM platform.document_storage($1,$2) s, jsonb_array_elements(s->'entities') e
+              WHERE e->>'entityId' = $3`,
+            [w.tenant, w.environment, entity(VISIT)],
+          );
+          const held = await w.admin.connect();
+          try {
+            await held.query(
+              `BEGIN; LOCK TABLE ${rows[0]!.name} IN ACCESS EXCLUSIVE MODE`,
+            );
+            const page = get('custom_notices_list', scope);
+            // Longer than the number may take, shorter than the list may.
+            await new Promise((over) => setTimeout(over, 2_000));
+            await held.query('ROLLBACK');
+            const { status, body } = await page;
+            assert.equal(status, 200);
+            assert.match(body, /Harbour visit/u);
+          } finally {
+            await held.query('ROLLBACK');
+            held.release();
+          }
+        },
+      );
+    } finally {
+      await app.close();
+      await w.close();
+    }
+  },
+);

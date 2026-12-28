@@ -224,6 +224,8 @@ export function createSourceListReader(options: {
       if (!may) return null;
       const { source, columns, partIds, own, hidden } = may;
       const by = narrowsTo(source, asked.entityId);
+      /** The engine itself could not tell a part of it. */
+      let untold = false;
       const storage = await options.storage(view.release.releaseId);
       if (!by || !storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
       const only = {
@@ -282,6 +284,9 @@ export function createSourceListReader(options: {
               throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
             // The engine's own gate says no, or it keeps nothing here yet.
             if (relation.kind === 'refused') return null;
+            untold =
+              relation.kind === 'rows' &&
+              (relation.partly === true || !!relation.unread?.length);
             const values: unknown[] = [];
             const bind = (value: unknown) => `$${String(values.push(value))}`;
             const { text, columnName } = engineRelationSql(
@@ -342,6 +347,7 @@ export function createSourceListReader(options: {
         })),
         more: rows.length > most,
         leftOut: partIds.length < source.parts.length,
+        ...(untold && { leftOut: true }),
       };
     });
 
@@ -551,7 +557,17 @@ function once(
   const asked = prepared.get(view) ?? new Map<string, never>();
   prepared.set(view, asked);
   const known = asked.get(question);
-  if (known) return known;
+  // It may have had less time than this one has: a number on the page is given a
+  // second, its list five. What it could not do is no answer for anybody else.
+  const again = () => {
+    if (asked.get(question) === known) asked.delete(question);
+    return once(view, question, work);
+  };
+  if (known)
+    return known.then(
+      (answer) => (answer?.kind === 'tooMany' ? again() : answer),
+      again,
+    );
   const answer = work();
   asked.set(question, answer);
   // A failed step may be asked again.

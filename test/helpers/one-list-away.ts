@@ -172,6 +172,10 @@ export async function oneListAway({
           if (error.name === 'SemanticQueryPolicyDeniedError') return null;
           throw error;
         });
+      if (result?.listCoverage?.unread)
+        throw Object.assign(new Error('a part took too long'), {
+          code: 'SOURCE_LIST_TOO_MANY',
+        });
       return (
         result && {
           rows: rowsOf(result),
