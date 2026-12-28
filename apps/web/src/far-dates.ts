@@ -21,7 +21,7 @@ export function farDatesSaid(
   dates: readonly AskedDate[],
   zone: string | null,
 ): readonly string[] {
-  const today = todayIn(zone);
+  const today = todayIn(zone, Date.now());
   return [
     ...new Set(
       dates.flatMap(

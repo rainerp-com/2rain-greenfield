@@ -42,6 +42,7 @@ import {
   SemanticOperationPolicyDeniedError,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { farDatesSaid } from './far-dates.js';
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { moneyText } from './list-declaration.js';
@@ -810,8 +811,22 @@ export async function tickPages(
     const figures = figureTotals(host, action, rows, counted);
     const total = totalWords(amounts.length ? amounts : figures.amounts);
     const warned = results.filter(({ first }) => first?.length).length;
+    // GOING-OUT-1: a date that is far away, asked once or on a row.
+    const dates = action.asks.flatMap((one) =>
+      one.fieldKind === 'dateFieldType' || one.fieldKind === 'dateTimeFieldType'
+        ? [
+            answersOnce[one.fieldId],
+            ...pressed
+              .filter(({ recordId }) => counted.includes(recordId))
+              .map((row) => row.answers[one.fieldId]),
+          ].map((value) => ({ label: one.label, value }))
+        : [],
+    );
+    const far = farDatesSaid(view, rows[0]?.entityId ?? '', dates, null)
+      .map((one) => `<p role="alert" data-far-date>${h(one)}</p>`)
+      .join('');
     return host.shell(
-      `${heading(action.button)}${really(action)}${outPanel}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
+      `${heading(action.button)}${really(action)}${outPanel}${far}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
         amounts.length
           ? totalsTable(draw, amounts)
           : totalsTable(draw, figures.amounts) +

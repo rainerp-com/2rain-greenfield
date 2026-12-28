@@ -79,7 +79,7 @@ function dayOf(value: unknown): string | null {
   return day && Number.isFinite(Date.parse(day.padStart(10, '0'))) ? day : null;
 }
 /** Today where the business is; without a zone, in UTC. */
-export const todayIn = (zone: string | null, now = Date.now()): string =>
+export const todayIn = (zone: string | null, now: number): string =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: zone ?? 'UTC',
     year: 'numeric',
