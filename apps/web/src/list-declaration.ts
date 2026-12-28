@@ -1118,8 +1118,8 @@ export function declaredListCsv(
 ): string {
   // BILL-CONTROL-1: a view that is a file says how it writes a day.
   const file = list.views.find((view) => view.viewId === viewId)?.file;
-  const written = (value: string) =>
-    file ? fileDay(value, file.dates) : value;
+  const written = (value: string | null) =>
+    file && value !== null ? fileDay(value, file.dates) : value;
   const parts = [
     'text',
     'lines',

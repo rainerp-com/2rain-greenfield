@@ -596,7 +596,7 @@ export function postingOperationReaderFloors(
     declared.push(LINKED_STEP_MOVE_OPERATION_READER);
   // ONE-DOOR-1: a runtime below rung 173 knows no approval that covers a step.
   // BILL-CONTROL-1: a lower runtime would issue a bill without its approval.
-  if (declaresApprovedIssue(revision))
+  if (declaresApprovedIssue(design))
     declared.push(APPROVED_ISSUE_OPERATION_READER);
   if (declaresApprovedLinkedStep(design))
     declared.push(LINKED_STEP_APPROVAL_OPERATION_READER);

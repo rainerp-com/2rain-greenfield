@@ -2365,7 +2365,7 @@ export async function loadSurfaceComposition(
  */
 async function linesOverNow(
   view: RequestRuntimeView,
-  gateways: SurfaceRuntimeGateways,
+  gateways: CompositionGateways,
   record: SemanticRecordDto,
   company: string | null,
 ): Promise<NonNullable<CompositionData['linesOver']>> {
