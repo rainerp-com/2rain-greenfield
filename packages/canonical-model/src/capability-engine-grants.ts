@@ -1,7 +1,3 @@
-/** What came in: the type the return of goods stands on, and the one the first
- * workflow trigger spoke of before a trigger named its type. */
-export const ARRIVALS = 'northstar.app:entity.goods_receipt';
-
 /**
  * OWNER-SEAT-1: the engine grants a registered capability needs, keyed by
  * capability (and, for a read model, its binding) only. The executor
@@ -128,7 +124,7 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
       capabilityId: 'northstar.returns:capability.supplier_return',
       binding: '',
       permissionId: 'northstar.app:permission.goods_receipt_return',
-      resourceId: ARRIVALS,
+      resourceId: 'northstar.app:entity.goods_receipt',
       explicitOnly: true,
     }),
     row(
