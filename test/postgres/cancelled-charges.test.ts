@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import {
   cancelledWorld,
+  CRYPTS,
   design,
   LOANS,
   MOORINGS,
@@ -23,7 +24,7 @@ import {
   words,
 } from '../helpers/rate-hires.js';
 
-const TYPES = [MOORINGS, VAULTS];
+const TYPES = [MOORINGS, VAULTS, CRYPTS];
 /** 10:00 of the company's day. */
 const AGREED = '2026-05-04T10:00';
 /** 09:00 and 23:30 on the day so many days later. */
@@ -92,26 +93,98 @@ test(
         );
 
         await t.test(
-          'billed 28 days ahead, then struck off: that bill stands, no other comes',
+          'in advance, struck off on day 5 with nothing issued: 500.00, the whole period only where the plan says so',
+          async () => {
+            for (const [type, rate, owed, said] of [
+              [
+                VAULTS,
+                'vault_rate',
+                50000,
+                'Cancelled on 9 May 2026, 10:00, and its charges stopped then: CAD 500.00 for the time before is still to bill.',
+              ],
+              [
+                CRYPTS,
+                'crypt_rate',
+                100000,
+                'Cancelled on 9 May 2026, 10:00; it is charged until 1 June 2026, 10:00, by its price rule or by a bill that stands: CAD 1,000.00 is still to bill.',
+              ],
+            ] as const) {
+              const on = await f.taken(type, AGREED, 90);
+              await on.elapsed(5 * DAY);
+              await on.act('strike_off');
+              await on.elapsed(60 * DAY);
+              const page = words(await on.get());
+              assert.ok(page.includes(said), page.slice(-2500));
+              assert.deepEqual(await f.press(on), { [rate]: [owed] });
+              await on.issue();
+              await on.elapsed(80 * DAY);
+              assert.deepEqual(await f.press(on), { [rate]: [owed] });
+            }
+          },
+        );
+
+        await t.test(
+          'a draft made before the striking off is not issued, and made anew for five days',
           async () => {
             const on = await f.taken(VAULTS, AGREED, 90);
             await on.elapsed(HOUR);
-            const first = { vault_rate: [100000] };
-            assert.deepEqual(await f.press(on), first);
+            assert.deepEqual(await f.press(on), { vault_rate: [100000] });
             await on.elapsed(5 * DAY);
             await on.act('strike_off');
-            await on.elapsed(60 * DAY);
-            // Its draft is made anew for the record as it is now: the same.
-            assert.deepEqual(await f.press(on), first);
-            const page = words(await on.get());
-            assert.match(
-              page,
-              /nothing for the time before is left to bill\./u,
-            );
-            assert.doesNotMatch(page, /billed too much|credit/iu);
+            await assert.rejects(on.issue(), /openItem\.lineSourceChanged/u);
+            assert.deepEqual(await f.press(on), { vault_rate: [50000] });
             await on.issue();
-            await on.elapsed(90 * DAY);
-            assert.deepEqual(await f.press(on), first);
+          },
+        );
+
+        await t.test(
+          'struck off and then filed: it stays so; fetched back it counts from then, and is told before',
+          async () => {
+            const on = await f.taken(MOORINGS, AGREED, 90);
+            await on.elapsed(5 * DAY);
+            await on.act('strike_off');
+            await on.elapsed(8 * DAY);
+            await on.act('file');
+            await on.elapsed(40 * DAY);
+            assert.deepEqual(await f.press(on), {
+              mooring_rate: [50000],
+              upkeep: [5000],
+            });
+            assert.match(
+              await f.asked(MOORINGS, on, 'fetch_back'),
+              /Its price rules charge again from this moment, never for the time since 9 May 2026, 10:00, when it was cancelled\./u,
+            );
+            await on.act('fetch_back');
+            await on.elapsed(56 * DAY);
+            const all = await f.press(on);
+            // Five days, and sixteen since day 40.
+            assert.equal(
+              all.mooring_rate!.reduce((sum, cents) => sum + cents, 0),
+              210000,
+            );
+          },
+        );
+
+        await t.test(
+          'a draft of days after the striking off, from before this rule: made anew, and issued as it stands where nobody presses',
+          async () => {
+            const drafted = async () => {
+              const on = await f.taken(MOORINGS, AGREED, 90);
+              await on.elapsed(28 * DAY);
+              await on.act('strike_off');
+              assert.deepEqual((await f.press(on)).mooring_rate, [280000]);
+              // As the program before made it: it was struck off on day 5.
+              await f.changedEarlier(on.recordId, 23 * DAY);
+              return on;
+            };
+            const on = await drafted();
+            assert.deepEqual(await f.press(on), {
+              mooring_rate: [50000],
+              upkeep: [5000],
+            });
+            const other = await drafted();
+            await other.issue();
+            assert.deepEqual((await f.stands(other)).mooring_rate, [280000]);
           },
         );
 

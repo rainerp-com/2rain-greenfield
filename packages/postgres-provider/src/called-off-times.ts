@@ -365,6 +365,23 @@ async function movesOf(
   );
 }
 
+/** Since when a record is cancelled that an action into this stage takes up
+ * again; null where it takes up nothing. */
+export async function takenUpSince(
+  pool: Pool,
+  view: RequestRuntimeView,
+  record: { readonly entityId: string; readonly recordId: string },
+  stage: string,
+): Promise<string | null> {
+  const storage = await storageOf(pool, view);
+  const own = watchedOf(view, storage, record.entityId)?.own;
+  if (!own || [...own.off, ...own.closed].includes(stage)) return null;
+  const last = (
+    await calledOffOf(pool, view, record, new Date().toISOString())
+  ).at(-1);
+  return last?.end === null ? last.start : null;
+}
+
 /**
  * When this record, or one it is a line of, was cancelled, as a review at the
  * moment `asOf` finds it. What the review reads of the record is of one

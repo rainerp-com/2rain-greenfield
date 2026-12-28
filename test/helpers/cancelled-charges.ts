@@ -33,7 +33,8 @@ export interface MadeUp {
   readonly rules: readonly {
     readonly plan: Plan;
     readonly prices: readonly string[];
-    readonly ahead?: true;
+    /** `keeps`: the plan states that a period billed ahead is kept. */
+    readonly ahead?: 'keeps' | 'silent';
   }[];
   /** The price of each of its lines. */
   readonly places?: Plan;
@@ -101,7 +102,8 @@ export const LOFTS: MadeUp = {
     },
   ],
 };
-/** 28 days billed ahead at 1,000.00 or by the day; what is paid is kept. */
+/** 28 days billed ahead at 1,000.00 or by the day, and a plan that says
+ * nothing of an early end. */
 export const VAULTS: MadeUp = {
   local: 'custom_vaults',
   label: 'Vaults',
@@ -109,7 +111,19 @@ export const VAULTS: MadeUp = {
     {
       plan: plan({ name: 'Vault rate', also: ['fourWeek'] }),
       prices: ['100', '1000'],
-      ahead: true,
+      ahead: 'silent',
+    },
+  ],
+};
+/** The same, and the plan says that such a period is kept. */
+export const CRYPTS: MadeUp = {
+  local: 'custom_crypts',
+  label: 'Crypts',
+  rules: [
+    {
+      plan: plan({ name: 'Crypt rate', also: ['fourWeek'] }),
+      prices: ['100', '1000'],
+      ahead: 'keeps',
     },
   ],
 };
@@ -169,6 +183,8 @@ export const design = (types: readonly MadeUp[]): DesignChange[] =>
             { label: 'Pencilled' },
             { label: 'Taken' },
             { label: 'Struck off' },
+            // Nothing marks it: it only puts away what was struck off.
+            { label: 'Filed' },
           ],
           transitions: [
             { label: 'Take', from: 'Pencilled', to: 'Taken' },
@@ -179,6 +195,9 @@ export const design = (types: readonly MadeUp[]): DesignChange[] =>
               cancels: true,
             },
             { label: 'Take up again', from: 'Struck off', to: 'Taken' },
+            { label: 'Start over', from: 'Struck off', to: 'Pencilled' },
+            { label: 'File', from: 'Struck off', to: 'Filed' },
+            { label: 'Fetch back', from: 'Filed', to: 'Taken' },
           ],
         },
         ...rules.flatMap(({ plan, ahead }) => [
@@ -201,7 +220,7 @@ export const design = (types: readonly MadeUp[]): DesignChange[] =>
               timing: {
                 [plan.components[0]!.id]: {
                   when: 'advance',
-                  earlyEnd: 'keepPaidPeriod',
+                  ...(ahead === 'keeps' && { earlyEnd: 'keepPaidPeriod' }),
                 },
               },
             }),
@@ -251,6 +270,17 @@ export const design = (types: readonly MadeUp[]): DesignChange[] =>
                 },
               ],
             } as unknown as CustomizationPatch,
+            {
+              kind: 'declareDocumentGeneration',
+              schemaVersion: 'v6',
+              label: 'Move chosen places',
+              source: entity,
+              gate: { states: [`${NS}state.${local}_pencilled`] },
+              target: {
+                kind: 'moveLines',
+                lines: `${NS}relation.${local}_lines_parent`,
+              },
+            } as unknown as CustomizationPatch,
           ]
         : []),
       ...(bills
@@ -276,6 +306,14 @@ async function changesOnTestClock({ pool }: Pick<Hires, 'pool'>) {
       END IF; RETURN NEW; END $$`);
   await pool.query(`CREATE TRIGGER changed_on_test_clock BEFORE INSERT ON platform.trust_business_change_documents
     FOR EACH ROW EXECUTE FUNCTION public.changed_on_test_clock()`);
+  // And so is every line that is put on a bill.
+  await pool.query(`CREATE FUNCTION public.supplied_on_test_clock() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+      IF to_regclass('public.booking_test_clock') IS NOT NULL THEN
+        EXECUTE 'SELECT instant FROM public.booking_test_clock' INTO NEW.supplied_at;
+      END IF; RETURN NEW; END $$`);
+  await pool.query(`CREATE TRIGGER supplied_on_test_clock BEFORE INSERT ON platform.open_item_supplied_lines
+    FOR EACH ROW EXECUTE FUNCTION public.supplied_on_test_clock()`);
 }
 
 type Hire = Awaited<ReturnType<Hires['hire']>>;
@@ -298,16 +336,26 @@ export async function cancelledWorld(w: Hires, types: readonly MadeUp[]) {
     /** Its lines are added before it is taken. */
     before: (recordId: string) => Promise<void> = async () => undefined,
   ) => {
-    const on = await w.hire(as(type), starts, days);
+    const on = await made(type, starts, days);
     await before(on.recordId);
+    await on.act('take');
+    return on;
+  };
+  const made = async (type: MadeUp, starts: string, days: number) => {
+    const on = await w.hire(as(type), starts, days);
     const act = (action: string) =>
       (type.bills && action !== 'take' ? reviewed : move)(
         type.local,
         on.recordId,
         action,
       );
-    await act('take');
     return Object.assign(on, { act });
+  };
+  /** A rack that is only pencilled in, with its places. */
+  const rack = async (places: (recordId: string) => Promise<void>) => {
+    const on = await made(RACKS, '2026-05-04T10:00', 120);
+    await places(on.recordId);
+    return on;
   };
   /** An action as its page does it: what follows is read before the yes. */
   const move = async (local: string, recordId: string, action: string) =>
@@ -347,6 +395,48 @@ export async function cancelledWorld(w: Hires, types: readonly MadeUp[]) {
           line.figures?.summary ?? '',
           ...(line.figures?.rows.map((row) => row.join(' | ')) ?? []),
         ]);
+      },
+    );
+  /** Lines of one rack moved to another, read first, then that yes. */
+  const movePlaces = (from: string, lines: readonly string[], into: string) =>
+    w.app.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      async (view) => {
+        const { operationGateway, operationMediation } = w.app.runtime;
+        const operationId = `${NS}operation.${RACKS.local}_move_racks_lines_generate`;
+        const expectedRevision = (await w.world.read(RACKS.local, from))
+          .revision;
+        const answers = { lines: lines.join(','), into };
+        const shown = await operationGateway.previewTaskStep(
+          view,
+          operationId,
+          { recordId: from, expectedRevision, company: COMPANY, answers },
+        );
+        assert.equal(shown?.kind, 'preview', JSON.stringify(shown));
+        const input = {
+          recordId: from,
+          expectedRevision,
+          arguments: answers,
+          read: String(
+            (shown as { carries?: { read?: string } }).carries?.read,
+          ),
+        };
+        const done = await operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input,
+            idempotencyKey: randomUUID(),
+            confirmationGrant: operationMediation.issueOrdinaryGrant(
+              view,
+              operationId,
+              input,
+            ),
+          },
+          operationMediation.issueInvocation(view, 'UI', COMPANY),
+        );
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       },
     );
   let places = 0;
@@ -415,7 +505,52 @@ export async function cancelledWorld(w: Hires, types: readonly MadeUp[]) {
     await f.press(on);
     return stands(on);
   };
-  return { ...f, taken, stands, press, place, placePrice };
+  /** What its page asks before the yes to an action. */
+  const asked = async (type: MadeUp, on: Hire, action: string) =>
+    words(
+      (
+        await on.post({
+          operationId: `${NS}operation.${type.local}_action_${action}`,
+          recordId: on.recordId,
+          expectedRevision: String(
+            (await w.world.read(type.local, on.recordId)).revision,
+          ),
+        })
+      ).html,
+    );
+  /** Its last change of stage as if it had been made that much earlier. */
+  const changedEarlier = async (recordId: string, by: number) => {
+    const client = await w.pool.connect();
+    try {
+      await client.query('SET session_replication_role = replica');
+      await client.query(
+        'ALTER TABLE platform.trust_business_change_documents DISABLE RULE trust_business_change_documents_reject_update',
+      );
+      await client.query(
+        `UPDATE platform.trust_business_change_documents SET recorded_at = recorded_at - $2 * interval '1 millisecond'
+          WHERE record_id=$1 AND action_id LIKE '%strike_off'`,
+        [recordId, by],
+      );
+      await client.query(
+        'ALTER TABLE platform.trust_business_change_documents ENABLE RULE trust_business_change_documents_reject_update',
+      );
+      await client.query('RESET session_replication_role');
+    } finally {
+      client.release();
+    }
+  };
+  return {
+    ...f,
+    taken,
+    rack,
+    stands,
+    press,
+    place,
+    placePrice,
+    movePlaces,
+    asked,
+    changedEarlier,
+  };
 }
 /** It brings the type of invoice, and nothing else is asked of it. */
 export const LOANS = {

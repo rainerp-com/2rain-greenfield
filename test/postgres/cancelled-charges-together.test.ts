@@ -119,6 +119,47 @@ test(
             assert.deepEqual(await f.stands(three), {});
           },
         );
+        await t.test(
+          'a place moved to another rack brings its own days, and takes none of that rack',
+          async () => {
+            const open: string[] = [];
+            const other: string[] = [];
+            const two = '2026-08-01T10:00';
+            const from = await f.rack(async (id) => {
+              open.push((await f.place(id, AGREED, two)).recordId);
+              open.push((await f.place(id, AGREED, two)).recordId);
+            });
+            const into = await f.rack(async (id) => {
+              other.push((await f.place(id, AGREED, two)).recordId);
+              other.push((await f.place(id, AGREED, two)).recordId);
+            });
+            await into.elapsed(0);
+            await into.act('take');
+            await into.elapsed(5 * DAY);
+            await into.act('strike_off');
+            await into.elapsed(15 * DAY);
+            await into.act('start_over');
+            await into.elapsed(20 * DAY);
+            await f.movePlaces(from.recordId, [open[0]!], into.recordId);
+            await into.elapsed(21 * DAY);
+            await f.movePlaces(into.recordId, [other[0]!], from.recordId);
+            // Both racks are struck off for good on day 30.
+            await into.elapsed(30 * DAY);
+            for (const rack of [from, into]) {
+              await rack.act('take');
+              await rack.act('strike_off');
+            }
+            await into.elapsed(100 * DAY);
+            for (const rack of [from, into]) await f.press(rack);
+            const of = async (recordId: string) =>
+              (await f.stands({ recordId })).place_rate;
+            // Thirty days, and twenty where ten were cancelled.
+            assert.deepEqual(await of(open[0]!), [300000]);
+            assert.deepEqual(await of(open[1]!), [300000]);
+            assert.deepEqual(await of(other[0]!), [200000]);
+            assert.deepEqual(await of(other[1]!), [200000]);
+          },
+        );
         t.diagnostic(await databaseSize(w.pool));
       },
       { onTestClock: true, more: design(TYPES) },

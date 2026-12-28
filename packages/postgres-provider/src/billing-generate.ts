@@ -105,6 +105,7 @@ import {
   type RegisteredQueryDefinition,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { calledOffSince } from '../../canonical-model/src/called-off.js';
 import { byLineName } from '../../canonical-model/src/billing-together.js';
 import { declaredPlan } from '../../canonical-model/src/billing-normalization.js';
 import { readsOnce } from './charge-page.js';
@@ -1274,6 +1275,21 @@ export async function reviewChargeBinding(
         )
       : new Map();
   const ahead = givesBack ? credits : undefined;
+  // CANCELLED-CHARGES-1: a draft that was made after the record was cancelled,
+  // and still asks for days after it, is from before that was asked: it is
+  // worked out anew. What the plan itself charges past the end is not such.
+  const since = calledOffSince(first.evidence);
+  const ended = first.evidence.serviceEnd;
+  const past =
+    since !== null &&
+    (ended === null || Date.parse(ended) <= since) &&
+    !plan.components.some(
+      (c) => 'timing' in c && c.timing?.earlyEnd === 'keepPaidPeriod',
+    )
+      ? since
+      : Infinity;
+  const draftedPast = (line: StoredCoverage['lines'][number]) =>
+    Date.parse(line.suppliedAt) >= past && Date.parse(line.periodEnd) > past;
   const kept: BillingCoverage = {
     revision: Number(held.revision),
     termPins: held.term_pins,
@@ -1311,6 +1327,7 @@ export async function reviewChargeBinding(
         edited:
           !line.issued &&
           (redraft.has(line.lineId) ||
+            draftedPast(line) ||
             !now ||
             now.archived ||
             now.documentArchived ||

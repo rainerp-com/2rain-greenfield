@@ -1275,6 +1275,15 @@ export interface ChargeSoFarGateway {
       readonly company: string;
     },
   ) => Promise<string | null>;
+  /** CANCELLED-CHARGES-1: what taking a cancelled record up again charges. */
+  readonly takenUpWords?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    move: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly toStateId: string;
+    },
+  ) => Promise<string | null>;
   /** BILL-AT-CAP-1: the Generate that bills these records, and one record's
    * press of it from a list of several. */
   generateFor(
@@ -15259,7 +15268,20 @@ async function wordsBeforeMove(
           company,
         })
       : null;
+  // CANCELLED-CHARGES-1: from when a record that is taken up again is charged.
+  const pressed = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((o) => o.operationId === operationId)?.effect;
+  const again =
+    recordId && pressed?.kind === 'transitionStateEffect'
+      ? await gateways.chargesSoFar?.takenUpWords?.(view, {
+          entityId,
+          recordId,
+          toStateId: pressed.toStateId,
+        })
+      : null;
   return [
+    ...(again ? [again] : []),
     ...(removed ? [removed] : []),
     ...(unposted ? [unposted] : []),
     ...(opens ? [opens] : []),

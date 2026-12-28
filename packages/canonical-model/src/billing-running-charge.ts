@@ -280,6 +280,18 @@ export function calledOffTogether(
   };
 }
 
+const momentIn = (timeZone: string) => (instant: string) => {
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-GB', { timeZone, ...options }).format(
+      new Date(instant),
+    );
+  return `${part({ day: 'numeric', month: 'long', year: 'numeric' })}, ${part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
+};
+
+/** Before the yes to an action that takes a cancelled record up again. */
+export const takenUpAgainWords = (zone: string, since: string): string =>
+  `Its price rules charge again from this moment, never for the time since ${momentIn(zone)(since)}, when it was cancelled.`;
+
 /** The one sentence about it: when its charges stopped, and what is still owed
  * for the time before. */
 export function calledOffWords(
@@ -290,14 +302,7 @@ export function calledOffWords(
 ): string {
   const { calledOff } = charge;
   if (!calledOff) return '';
-  const moment = (instant: string) => {
-    const part = (options: Intl.DateTimeFormatOptions) =>
-      new Intl.DateTimeFormat('en-GB', {
-        timeZone: calledOff.zone,
-        ...options,
-      }).format(new Date(instant));
-    return `${part({ day: 'numeric', month: 'long', year: 'numeric' })}, ${part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
-  };
+  const moment = momentIn(calledOff.zone);
   const { since, began, until, breaks } = calledOff;
   const left = (time: string) =>
     /[1-9]/u.test(charge.unbilled)
