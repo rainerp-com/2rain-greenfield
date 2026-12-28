@@ -27,3 +27,13 @@ RIGHTS: no new role, right or grant. If a database function needs a grant, stop 
 WAY OF WORKING: a design of at most 100 lines first (docs/execution/packets/TAX-IN-COST-1.md, Status: DESIGN): the entries of A to G line by line, rounding, locks and their order, undo, who may, every sentence people read. Push it with a first line "DESIGN READY TAX-IN-COST-1" and write the red tests of A to G while it is read. Then build, with controls only for money, stock, rights and company separation. "CODE FINAL TAX-IN-COST-1" when the gates of what you touched are green.
 
 FROM THE READ OF CASH-BASIS-1 (accepted at 7e301c0d0; it lands before you): your entries fit it as designed (goods 128.40, claimed tax 6.00 outside the profit). When it is under you, one bill with unclaimed tax joins its drawn cases.
+
+THE READ OF THE DESIGN: REVISE at 24166b6de (28 December, 21:55Z). The full text: `git show origin/claude/review-TAX-IN-COST-1-design`. The rule and the entries A to G are right. All five points and all "take along" are taken with the cures the review names. Rulings:
+- 1. `goodsBack` is asked only when the price differs. For tax alone the trace stays as it is (2.02 in the case with 3 taken before 2 went back); the design says so. No second way of weighing.
+- 2. `beforeGoods` is asked only when the price differs. The paper keeps its own day, always.
+- 3. The split is taken out in the database after the digest, for both callers; tested on the raw answer.
+- 4. "the rest on another return", tested through to both credits.
+- 5. The weight of `tax_allocate_printed`, for each returned line, never above what the bill left unclaimed; both cases tested.
+- Archived job: the tax share goes to it, because the take names it already.
+- Every early check that a bill with unclaimed tax now meets and that does not concern its tax is asked only when the price differs: no bill that passes today without the tax may be refused because of it, unless the design names the case and its way out.
+Because each cure is given, there is NO second read of the design: put them into it and build. The read of the code asks for each by its test. Push CODE FINAL TAX-IN-COST-1 when the gates of what you touched are green.
