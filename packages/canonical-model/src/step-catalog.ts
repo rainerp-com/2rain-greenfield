@@ -40,6 +40,11 @@ import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import { writeOffOffers } from './write-off.js';
+import {
+  flowTypes,
+  WORKFLOW_OPEN_SOURCE,
+  WORKFLOW_RUNS_SOURCE,
+} from './workflow-sources.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -88,12 +93,14 @@ export type StepEngineKind =
   | 'settle'
   | 'approveRequest'
   | 'sendBackRequest'
-  | 'approvePlan'
-  | 'sendBackPlan'
   | 'ledgerFile'
   | 'turnBack'
   | 'moveMoney'
-  | 'writeOff';
+  | 'writeOff'
+  | 'sayYes'
+  | 'sayNo'
+  | 'stopRun'
+  | 'tryAgain';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -207,6 +214,13 @@ export interface StepCatalogEntry {
   readonly onlyByYes?: 'pays' | 'posts' | 'sends';
   /** What else it does that a person has to know before the yes. */
   readonly also?: readonly StepEffect[];
+  /**
+   * CODE-FLOW-1: a company's own workflow may PREPARE a press of it for a
+   * person, who reads the act's own review and does it by their own yes.
+   * Absent means never. Only an act that is done whole, in one transaction with
+   * the mark that it was done, has it.
+   */
+  readonly workflowMayPrepare?: true;
 }
 
 const EFFECTS = {
@@ -346,6 +360,12 @@ export interface StepButton {
      * the design. */
     readonly byDesign?: (index: DesignIndex) => readonly StepOffer[];
   };
+  /**
+   * CODE-FLOW-1: a row of its source names another act, whose right it takes.
+   * The button then rests on no operation of its own, and its engine asks for
+   * every row, at every look and press.
+   */
+  readonly rightsByRow?: true;
   /** The company whose rights are asked is the answer to this ask. Until it is
    * answered, the button shows to who holds them in any company of theirs. */
   readonly company?: { readonly ask: string };
@@ -465,13 +485,11 @@ export const TIME_ENTRIES_SOURCE = 'northstar.time:source.entries';
 
 /** SOURCES-MORE-1: the sources whose rows wait for a person's yes. */
 export const APPROVALS_WAITING_SOURCE = 'northstar.approvals:source.waiting';
-export const PLANS_WAITING_SOURCE = 'northstar.automations:source.waiting';
 
 /** The engine of approvals keeps a reason with every answer. */
 const ANSWER_REASON: StepAsk = { ...REASON, maximumLength: 1_000 };
 const APPROVER =
   'whoever the company named to approve the request, and who did not ask for it,';
-const PLAN_APPROVER = 'whoever holds the right to what the automation wants';
 const ANSWER_REFUSALS = {
   ...BUTTON_REFUSALS,
   notAllowed: 'This request is no longer available to you.',
@@ -488,15 +506,6 @@ const ANSWER_REFUSALS = {
     'An earlier step of this approval no longer counts. It is replaced first, on the record.',
   replaced:
     'This was approved before, so it is replaced or asked for again, not sent back.',
-} as const;
-const PLAN_REFUSALS = {
-  ...BUTTON_REFUSALS,
-  notAllowed: 'This plan is not here for you to answer.',
-  notFound: 'This plan is not here for you to answer.',
-  changed:
-    'The plan is another one now, or somebody answered it. Nothing was done. Look at the list again.',
-  notReadable:
-    'You cannot approve this plan, because you may not see all of it.',
 } as const;
 const ANSWERED_BEFORE =
   'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
@@ -885,6 +894,42 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
       (documentPosting as Row | undefined)?.engine === JOURNAL_ENGINE,
   );
 
+const ONLY_A_PERSON =
+  'a workflow asks a person, and only that person answers, one row at a time';
+/** On the pages of the types a row can stand for, and on a list of the rows
+ * themselves; the right is of what each row names. */
+const answersWorkflows =
+  (sourceId: string, of: 'acted' | 'started') =>
+  ({ part }: DesignIndex): readonly StepOffer[] => {
+    const workflows = part('workflows');
+    if (!workflows.length) return [];
+    const types = flowTypes({
+      workflows,
+      operations: part('operations'),
+      queries: part('queries'),
+    })[of];
+    return types.length
+      ? [
+          { sourceId, operationIds: [], needs: 'any' },
+          ...types.map((entityId) => ({
+            entityId,
+            operationIds: [],
+            needs: 'any' as const,
+          })),
+        ]
+      : [];
+  };
+const WORKFLOW_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notFound: 'This is not here for you to answer.',
+  notAllowed: 'This is not here for you to answer.',
+  withheld:
+    'It rests on something that is not shown to you, so you cannot answer it. Ask somebody who may see all of it.',
+  gone: 'A record it rests on is archived or gone. Nothing was done.',
+  refused: 'The act cannot be done now. Nothing was done.',
+  closed: 'Answering a workflow is not open in this company yet.',
+} as const;
+
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   handOver: {
     kind: 'handOver',
@@ -934,6 +979,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       together: ['all', 'each'],
       says: 'Each ticked row takes this step, as by the button on its own page.',
     },
+    workflowMayPrepare: true,
     mayPass: ['wrongState', 'rule', 'needsApproval'],
     refusals: [
       ...CHANGED,
@@ -954,6 +1000,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       together: ['all', 'each'],
       says: 'It writes what you type into each ticked row.',
     },
+    workflowMayPrepare: true,
   },
   // Its button: Take. The slip is Ready, never taken: a person confirms it.
   makeSlip: action('makeSlip', ['record', 'draft']),
@@ -961,8 +1008,10 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   makeRecord: {
     ...action('makeRecord', ['record', 'draft']),
     takesRevision: true,
-    // Only a button that makes its record once (`companyRuleProblem`).
+    // Only a button that makes its record once (`companyRuleProblem`), and so
+    // for a workflow (`proposalProblem`).
     proposable: true,
+    workflowMayPrepare: true,
   },
   // Its button: Bill lines. The invoice stays a draft unless the list
   // also issues it (`issueBill`).
@@ -1789,6 +1838,99 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     }),
     also: ['movesStock', 'posts'],
   },
+  // CODE-FLOW-1: the answers to a company's own workflow. None of them is ever
+  // a step, a company rule's or a workflow's own: only a person's yes says yes.
+  sayYes: engine('sayYes', ['record', 'state', 'draft', 'figures'], {
+    notAStep: ONLY_A_PERSON,
+    // Whatever the act itself pays, posts or sends, its own review says it.
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_OPEN_SOURCE },
+      label: 'Say yes',
+      does: 'It does what a workflow of yours has prepared: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
+      asks: [],
+      rightsByRow: true,
+      offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
+      keys: 'derived',
+      reads: [
+        'which workflow has prepared it, and what it says',
+        'what changed since then, where the person may read it',
+        'what the act does, worked out now',
+      ],
+      refusals: WORKFLOW_REFUSALS,
+      again:
+        'A second press, also of another person, finds it done and changes nothing.',
+      undo: 'It is undone as the act itself is, on its record.',
+      compared: 'underLocks',
+    },
+  }),
+  sayNo: engine('sayNo', ['record', 'state'], {
+    notAStep: ONLY_A_PERSON,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_OPEN_SOURCE },
+      label: 'Say no',
+      does: 'It tells the workflow no. Nothing is done, and the workflow goes on with that answer.',
+      asks: [
+        {
+          id: 'reason',
+          label: 'Reason',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 500,
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
+      keys: 'derived',
+      reads: ['which workflow has prepared it, and what it says'],
+      refusals: WORKFLOW_REFUSALS,
+      again: 'A second press finds it answered and changes nothing.',
+      undo: 'Do the act by hand on its record.',
+      compared: 'underLocks',
+    },
+  }),
+  stopRun: engine('stopRun', ['record', 'state'], {
+    notAStep: ONLY_A_PERSON,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_RUNS_SOURCE },
+      label: 'Stop this run',
+      does: 'The run takes no further step, and nothing it still proposes can be answered. What was done stays.',
+      asks: [],
+      rightsByRow: true,
+      offered: { byDesign: answersWorkflows(WORKFLOW_RUNS_SOURCE, 'started') },
+      keys: 'derived',
+      reads: ['which run it is, what it did and what it waits for'],
+      refusals: WORKFLOW_REFUSALS,
+      again: 'A second press finds it stopped and changes nothing.',
+      undo: 'A stopped run does not go on. What it did is undone on its records.',
+      compared: 'underLocks',
+    },
+  }),
+  tryAgain: engine('tryAgain', ['record', 'state'], {
+    notAStep: ONLY_A_PERSON,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_RUNS_SOURCE },
+      label: 'Let it go on',
+      does: 'A run that stopped because the design changed goes on where it stood, once that design is live again. Nothing it did is done a second time.',
+      asks: [],
+      rightsByRow: true,
+      offered: { byDesign: answersWorkflows(WORKFLOW_RUNS_SOURCE, 'started') },
+      keys: 'derived',
+      reads: ['which run it is, what it did and what it waits for'],
+      refusals: WORKFLOW_REFUSALS,
+      again: 'A second press finds it going on and changes nothing.',
+      undo: { entry: 'stopRun' },
+      compared: 'underLocks',
+    },
+  }),
   giveNumbers: engine('giveNumbers', ['record', 'value'], {
     notAStep: 'it goes over all records of the list, a part at a time',
     button: {
@@ -2223,45 +2365,6 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'Each ticked request is sent back by itself, with the reason you give. Nothing on the records changes.',
     },
   },
-  // A plan may be to make a record that is not there yet, so it is answered
-  // beside its row and never ticked. The workflow engine keeps who answered and
-  // when, and no reason, so none is asked.
-  approvePlan: engine('approvePlan', ['record', 'value'], {
-    notAStep: 'a person reads the plan and answers for it by name',
-    button: {
-      version: 1,
-      on: { row: PLANS_WAITING_SOURCE },
-      label: 'Approve',
-      does: 'It lets an automation do exactly what its plan says, and go on.',
-      asks: [],
-      offered: { byDesign: () => [answers(PLANS_WAITING_SOURCE)] },
-      whoMay: PLAN_APPROVER,
-      reads: ['what the automation wants to do', 'every value it would write'],
-      refusals: PLAN_REFUSALS,
-      again: 'A plan that has its answer is not answered again.',
-      undo: 'What the automation did is changed back as any other change.',
-      compared: 'underLocks',
-      keys: 'derived',
-    },
-  }),
-  sendBackPlan: engine('sendBackPlan', ['record', 'value'], {
-    notAStep: 'a person reads the plan and answers for it by name',
-    button: {
-      version: 1,
-      on: { row: PLANS_WAITING_SOURCE },
-      label: 'Send back',
-      does: 'It says no to the plan of an automation. Nothing of the plan is done.',
-      asks: [],
-      offered: { byDesign: () => [answers(PLANS_WAITING_SOURCE)] },
-      whoMay: PLAN_APPROVER,
-      reads: ['what the automation wants to do', 'every value it would write'],
-      refusals: PLAN_REFUSALS,
-      again: 'A plan that has its answer is not answered again.',
-      undo: 'The automation asks again only when it starts again.',
-      compared: 'underLocks',
-      keys: 'derived',
-    },
-  }),
   // LEDGER-FILE-1: an act that answers with a file.
   ledgerFile: engine('ledgerFile', ['record', 'figures'], {
     notAStep: 'its answer is a file, for the person who asks for it',

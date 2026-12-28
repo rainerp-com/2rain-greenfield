@@ -460,16 +460,22 @@ test(
                   a.review(RETURNED_OP, id),
                   a.review(RETURNED_OP, id),
                 ];
-                await new Promise((resolve) => setTimeout(resolve, 700));
-                const { rows } = await pool.query<{ open: number }>(
-                  `SELECT count(*)::int AS open FROM pg_stat_activity
-                  WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL`,
-                );
-                assert.equal(
-                  rows[0]!.open,
-                  0,
-                  'a waiting rule holds a transaction',
-                );
+                // A press waits 5 s for its turn. One that holds a transaction
+                // holds it all that time; one still on its way there, on a
+                // busy machine, is done with it long before.
+                let open = 1;
+                for (let ms = 700; open && ms <= 2_500; ms += 200) {
+                  await new Promise((resolve) =>
+                    setTimeout(resolve, ms === 700 ? 700 : 200),
+                  );
+                  const { rows } = await pool.query<{ open: number }>(
+                    `SELECT count(*)::int AS open FROM pg_stat_activity
+                    WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL
+                      AND backend_type='client backend'`,
+                  );
+                  open = rows[0]!.open;
+                }
+                assert.equal(open, 0, 'a waiting rule holds a transaction');
                 const third = await a.review(RETURNED_OP, id);
                 assert.match(
                   String((third.review.stopped as Error).message),

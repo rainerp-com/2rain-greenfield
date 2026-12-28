@@ -639,7 +639,7 @@ const PANEL_MARKUP = `<aside id="assistant-panel" class="assistant-panel" data-a
  */
 export function withAssistantPanel<
   T extends { statusCode: number; html: string; download?: unknown },
->(result: T, workflowApprovalsHref?: string, notice?: string): T {
+>(result: T, notice?: string): T {
   if (
     (result.statusCode !== 200 &&
       !(
@@ -667,18 +667,12 @@ export function withAssistantPanel<
         .replace(SHELL_ACCOUNT, `${TOGGLE('inline')}${SHELL_ACCOUNT}`)
     : result.html;
   const index = html.lastIndexOf('</body>');
-  const approvals = workflowApprovalsHref
-    ? PANEL_MARKUP.replace(
-        '<h2>Assistant</h2>',
-        `<h2>Assistant</h2><a href="${escapeHtml(workflowApprovalsHref)}">Workflow approvals</a>`,
-      )
-    : PANEL_MARKUP;
   const panel = notice
-    ? approvals.replace(
+    ? PANEL_MARKUP.replace(
         '<form data-assistant-form>',
         `<p class="assistant-muted assistant-notice" data-assistant-notice>${escapeHtml(notice)}</p><form data-assistant-form>`,
       )
-    : approvals;
+    : PANEL_MARKUP;
   return {
     ...result,
     html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating')}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,

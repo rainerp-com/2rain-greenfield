@@ -1,4 +1,4 @@
-// postgres-suite: postgres-670 (estimate 130 s)
+// postgres-suite: postgres-692 (estimate 130 s)
 /**
  * ROLE-SHARED-2, slice 2: the ordinary form and the Tasks of a record every
  * company shares, pressed by a role's tick for the company they name: on

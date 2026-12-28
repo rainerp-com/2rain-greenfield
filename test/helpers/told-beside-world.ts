@@ -5,7 +5,6 @@
 import type { AddressInfo } from 'node:net';
 
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
-import type { ApprovalPlan } from '../../packages/runtime/src/workflow-plans.js';
 import { releaseWithGiving } from './role-reads-fixture.js';
 import { COMPANY, roleReadsWorldOf } from './role-reads-world.js';
 import { readSourceView } from './source-lists.js';
@@ -16,7 +15,6 @@ export { COMPANY };
 export async function openShop(name: string, ...changes: readonly unknown[]) {
   const w = await roleReadsWorldOf(name, releaseWithGiving(...changes));
   const { runtime } = w.world;
-  let plans: readonly ApprovalPlan[] = [];
   let listsAreMade = false;
   let offered: readonly string[] | null = null;
   const server = createSurfaceRuntimeServer(
@@ -40,13 +38,6 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
             }),
         },
       ) as never,
-    {
-      workflowApprovals: {
-        worklist: () => Promise.resolve({ approvals: plans, suspended: [] }),
-        decide: () => Promise.resolve(false),
-        remedy: () => Promise.resolve(null),
-      },
-    },
   );
   await new Promise<void>((resolve) =>
     server.listen(0, '127.0.0.1', () => resolve()),
@@ -62,9 +53,6 @@ export async function openShop(name: string, ...changes: readonly unknown[]) {
     makesLists: (can: boolean, sources: readonly string[] | null = null) => {
       listsAreMade = can;
       offered = sources;
-    },
-    waiting: (these: readonly ApprovalPlan[]) => {
-      plans = these;
     },
     /** A page, or with `form` what it says once that was sent to it. */
     open: async (who: Person, path: string, form?: Record<string, string>) => {

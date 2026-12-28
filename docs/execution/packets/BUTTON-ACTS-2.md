@@ -8,7 +8,7 @@ Branch `packet/BUTTON-ACTS-2` from `packet/BUTTON-ACTS-1` 106e1f7c9. Critical: r
 
 ## Where this stands
 All seven doors are behind the one button block; their pages, addresses and glued-on buttons are deleted. Design read: REVISE at 2b45e9b3e, direction right, all points built. Code read: ACCEPT at 1cc47ff92; its cures (F1, F3, F4, F6, F7) at b136a8a67 and 29ba1c83f read and accepted. Joined with BATCH-283 at b3fdd18bc (code closed), which holds TICK-ACT-1's accepted head and batch 282.
-By hand at the joins: `apps/web/src/withheld-names.ts` (each sentence keeps its one home), `company-rule-pins.json` (derived again: the three new acts offered to customer B and the batch's `ledgerFile`, nothing else), `expected-red-live-target.test.ts` (CLASSIFIED, derived), the migration of this lane 0393 is 0399, with its controls.
+By hand at the joins: `apps/web/src/withheld-names.ts` (each sentence keeps its one home), `company-rule-pins.json` (derived again: the three new acts offered to customer B and the batch's `ledgerFile`, nothing else), `expected-red-live-target.test.ts` (CLASSIFIED, derived), the migration of this lane 0393 is 0400, with its controls.
 
 ## The doors
 | Door | Entry: stands on, asks | Reads; what the yes compares; a repeat | What the block lacks | What goes |
@@ -30,7 +30,7 @@ By hand at the joins: `apps/web/src/withheld-names.ts` (each sentence keeps its 
 | One engine half for paper by email (TICK-ACT-1's `sendReminder`) | used: `emailPaper` is the same half (`send-paper.ts`) |
 | `brings` at the descriptor of a change | used: links that may change, invoices (Mark as sent, taken back), papers by email, customer links, clocks and line fills bring their buttons from the draft on; a change recorded earlier writes none, to the byte |
 | Ticked rows (TICK-ACT-1), rows of a source (SMART-LIST-1) | left: `fillLines` shows rows and ticks none; lots are no source of rows |
-| `OWN_RIGHT_ACTION_SURFACE_READER` of SOURCES-MORE-1 (276) | they meet: here it is 280, because layout parts have 276 already; the join (BATCH-286) keeps ONE, 288 |
+| `OWN_RIGHT_ACTION_SURFACE_READER` of SOURCES-MORE-1 (276) | they meet: here it is 280, because layout parts have 276 already; the join (BATCH-286) keeps ONE, 289 |
 
 ## What changes for a person
 - A button stands where the company put it (More, Custom actions at first), in its own words. Where nobody placed one there is none: "Actions without a button" in Customize lists them. The date of a lot, the yes to an expired lot and Merge duplicate come with no change, so they are placed by hand.
@@ -39,7 +39,7 @@ By hand at the joins: `apps/web/src/withheld-names.ts` (each sentence keeps its 
 - An old address (`?changeLink=`, `?merge=`, `?timeClock=named`) opens the record and nothing more.
 
 ## Rights and separation
-No right, role, account or tax is new. The whole right is asked when a button is drawn, read and pressed, and again by the engine under its locks. An answer of type record that could not have been offered is refused: one test over all entries (`step-buttons`: a new ask for a record without such a test fails) and its presses in `change-link-button` and `company-moves-step`: an ID that is not there, of another type, archived, or not for this person. Found by it and cured: a form named a record of another company if its ID was sent by hand. Migration 0399: a yes to an expired lot and the day of a lot keep the key of their form, so one form does its work once.
+No right, role, account or tax is new. The whole right is asked when a button is drawn, read and pressed, and again by the engine under its locks. An answer of type record that could not have been offered is refused: one test over all entries (`step-buttons`: a new ask for a record without such a test fails) and its presses in `change-link-button` and `company-moves-step`: an ID that is not there, of another type, archived, or not for this person. Found by it and cured: a form named a record of another company if its ID was sent by hand. Migration 0400: a yes to an expired lot and the day of a lot keep the key of their form, so one form does its work once.
 
 ## Controls (`test/evidence/BUTTON-ACTS-2.expected-red.json`, 5)
 A right not asked of the answer; another company's record offered; a yes to an email sent again; an address that is not shown; one yes twice for an expired lot. Six older ones follow the text that moved, one the new name of its test. Another company's record changed: `merge-other-company` and `another-companys-document-marked` hold as they are. Each older control whose test now goes through a button (109, and 9 of batch 270) was run again with its fault put in. Seven no longer went red as they said, because the form refuses before the writer does: their tests now ask the writer itself, or read the state instead of taking it from the step before. No claim is dropped.

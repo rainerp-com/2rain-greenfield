@@ -14,7 +14,13 @@ import {
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import { planAsRead } from '../../../packages/runtime/src/workflow-plans.js';
+import { companyCodeRefused } from '../../../packages/canonical-model/src/company-code.js';
+import {
+  answerFrame,
+  asksFromOurFrame,
+  DRAWING,
+  DRAWING_DRAFT,
+} from './drawings.js';
 import {
   isStaffFieldType,
   isStaffLineValueType,
@@ -72,6 +78,7 @@ import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request
 import {
   returnShown,
   withLandingNotice,
+  openAccountsCompanies,
   withMergedNotice,
   withTaskCookieToken,
   withTimeClockIndicator,
@@ -130,13 +137,8 @@ import {
   renderStaffNames,
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
+  type QueryTrial,
 } from './customize-screen.js';
-import {
-  loadWorkflowApprovals,
-  workflowStepReadState,
-  WORKFLOW_APPROVALS_HREF,
-  type WorkflowApprovalsService,
-} from './workflow-approvals.js';
 
 import {
   FRAGMENT_REQUEST_HEADER,
@@ -152,13 +154,12 @@ import {
   renderMyResult,
   renderOpenAccounts,
   renderStockNumberPage,
-  plansOnList,
   renderListAddress,
   renderGuideTourBanner,
   renderRoleGuidePage,
-  renderWorkflowApprovals,
   withLocalDemoIdentity,
   withStaffSession,
+  drawingDraftAddress,
   renderSurfaceRuntimeWithData,
   mapFragment,
   isRecordImportSurface,
@@ -223,7 +224,6 @@ export interface SurfaceRuntimeServerOptions {
   /** FILL-FROM-FILE-2: absent, no form draws the button. */
   readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
-  readonly workflowApprovals?: WorkflowApprovalsService;
   /** LEARN-1 S1: the role guide's inputs; absent, `/?guide` is not served. */
   readonly roleGuide?: RoleGuideSource;
 }
@@ -322,6 +322,29 @@ async function withTourOnPage<T extends SurfaceRuntimeResponse>(
 
 /** Each measured response's `Server-Timing` value, read as it is written. */
 const serverTimings = new WeakMap<ServerResponse, () => string>();
+
+/**
+ * CODE-READ-1: a query that is still being written, answered for the person at
+ * the form in their main company, by the ordinary run. Nothing keeps the rows.
+ */
+const queryTrial =
+  (
+    view: RequestRuntimeView,
+    gateways: SurfaceRuntimeGateways,
+    queries: NonNullable<SurfaceRuntimeGateways['companyQueries']>,
+  ): QueryTrial =>
+  async (block) => {
+    const asked = await queries(view);
+    const plan = asked.planned(block);
+    const companies = await openAccountsCompanies(view, gateways.queryGateway);
+    const at = companies.find(({ main }) => main) ?? companies[0];
+    return {
+      company: at?.label ?? '',
+      answer: at
+        ? await asked.ask({ plan, company: at.recordId })
+        : companyCodeRefused('notShown'),
+    };
+  };
 
 /** HTTP composition owns transport only; the issued view owns definition. */
 export function createSurfaceRuntimeServer(
@@ -477,7 +500,6 @@ export function createSurfaceRuntimeServer(
           options.readSnapshot,
           gateways ? options.assistant : undefined,
           documents,
-          options.workflowApprovals,
           options.selectedDemoActor,
           origins,
           frames,
@@ -512,7 +534,6 @@ async function handleRequest(
   readSnapshot?: SurfaceRuntimeServerOptions['readSnapshot'],
   assistant?: AssistantMount,
   documents?: ReturnType<typeof mountDocumentHttp>,
-  workflowApprovals?: WorkflowApprovalsService,
   selectedDemoActor?: (cookie: string | undefined) => 'buyer' | 'manager',
   origins?: ReturnType<typeof mapDisplayOrigins>,
   frames: Readonly<Record<string, MapFrameDocument>> = {},
@@ -1879,7 +1900,6 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
       );
       return;
@@ -1912,50 +1932,7 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
-      );
-      return;
-    }
-    if (
-      workflowApprovals &&
-      url.searchParams.has('approvals') &&
-      !(submission && Object.hasOwn(submission, 'localDemoActAs'))
-    ) {
-      if (submission && !sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      const result = await entry.run(
-        { headers: request.headers },
-        async (view) => {
-          if (gateways) await loadShellMenu(view, gateways);
-          const waiting = await loadWorkflowApprovals(
-            trustedContextForRequestRuntimeView(view),
-            workflowApprovals,
-            submission,
-            gateways?.queryGateway &&
-              ((plan) =>
-                workflowStepReadState(view, gateways.queryGateway, plan)),
-            (plan) => planAsRead(view, gateways?.recordApprovals, plan),
-          );
-          return renderWorkflowApprovals(
-            view,
-            waiting,
-            gateways?.queryGateway &&
-              (await plansOnList(view, gateways.queryGateway, waiting)),
-          );
-        },
-      );
-      const page = withLocalDemoIdentity(
-        result,
-        demoActors,
-        (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
-        WORKFLOW_APPROVALS_HREF,
-      );
-      writeHtml(
-        response,
-        assistant ? withAssistantPanel(page, WORKFLOW_APPROVALS_HREF) : page,
       );
       return;
     }
@@ -2063,7 +2040,6 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
       );
       return;
@@ -2097,6 +2073,8 @@ async function handleRequest(
                   submission,
                   SURFACE_STYLESHEET.href,
                   trustedContextForRequestRuntimeView(view),
+                  gateways?.companyQueries &&
+                    queryTrial(view, gateways, gateways.companyQueries),
                 ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
@@ -2111,12 +2089,7 @@ async function handleRequest(
       // panel comes along (end review X15).
       writeHtml(
         response,
-        assistant
-          ? withAssistantPanel(
-              customizePage,
-              workflowApprovals && WORKFLOW_APPROVALS_HREF,
-            )
-          : customizePage,
+        assistant ? withAssistantPanel(customizePage) : customizePage,
       );
       return;
     }
@@ -2190,6 +2163,35 @@ async function handleRequest(
       });
       return;
     }
+    // CODE-SCREEN-1: a draft's drawing is looked at by whoever may open
+    // Customize, on the list it is of, with the rows they may see.
+    const draftId = url.searchParams.get(DRAWING_DRAFT);
+    const draftGateway = gateways?.drawings;
+    if (draftId !== null && request.method === 'GET') {
+      // Its address, or null where it is none, or not theirs to look at.
+      const address =
+        gateways && draftGateway && customize
+          ? await entry.run({ headers: request.headers }, async (view) => {
+              const draft = (await customize(view))
+                ? await draftGateway.ofDraft(view, draftId)
+                : null;
+              return (
+                draft && drawingDraftAddress(view, gateways, draft, draftId)
+              );
+            })
+          : null;
+      if (address === null) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' }),
+        );
+        return;
+      }
+      if (!url.searchParams.has('surface')) {
+        writeHtml(response, { statusCode: 303, html: '', location: address });
+        return;
+      }
+    }
     // Only a user-activated document navigation or the owned same-origin Map
     // form can issue a handle. Programmatic reads still get the linked stops.
     const pageGateways = gateways && {
@@ -2202,6 +2204,46 @@ async function handleRequest(
     };
     // LEARN-1 S2 review item 8: the page's own view, for its tour banner.
     let pageView: RequestRuntimeView | undefined;
+    // CODE-SCREEN-1: the drawing of a view, asked by our own page for its
+    // frame. Whoever else asks at this address gets the list, and no program
+    // runs. A place is taken before a connection, and the reading is closed
+    // before the program runs.
+    const drawings = pageGateways?.drawings;
+    if (
+      drawings &&
+      readSnapshot &&
+      url.pathname === '/' &&
+      url.searchParams.get(DRAWING) === 'frame' &&
+      asksFromOurFrame(request.method, request.headers)
+    ) {
+      const answer = await answerFrame(drawings, {
+        place: () =>
+          entry.run({ headers: request.headers }, (view) =>
+            drawings.place(view),
+          ),
+        read: async () =>
+          (
+            await readSnapshot((finishReads) =>
+              entry.run({ headers: request.headers }, (view) =>
+                renderSurfaceRuntimeWithData(
+                  view,
+                  url.href,
+                  pageGateways,
+                  null,
+                  { finishReads, drawing: true },
+                ),
+              ),
+            )
+          ).drawing,
+        url,
+      });
+      response.setHeader('content-security-policy', answer.policy);
+      response.setHeader('referrer-policy', 'no-referrer');
+      response.setHeader('content-type', 'text/html; charset=utf-8');
+      response.statusCode = answer.statusCode;
+      response.end(answer.html);
+      return;
+    }
     const rendered = pageGateways
       ? submission
         ? taskStep(submission)
@@ -2274,7 +2316,6 @@ async function handleRequest(
         : result,
       demoActors,
       (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
-      workflowApprovals && WORKFLOW_APPROVALS_HREF,
     );
     if (origins && request.headers.host === origins.app.host && page.mapPage) {
       response.setHeader(
@@ -2284,6 +2325,11 @@ async function handleRequest(
           origins.maps.origin,
       );
     }
+    if (page.holdsDrawing)
+      response.setHeader(
+        'content-security-policy',
+        `${String(response.getHeader('content-security-policy'))}; frame-src 'self'`,
+      );
     const toured =
       roleGuide && request.method === 'GET' && page.statusCode === 200
         ? await withTourOnPage(
@@ -2300,11 +2346,7 @@ async function handleRequest(
       assistant &&
         (!assistant.offered ||
           (await assistant.offered(request.headers.cookie)))
-        ? withAssistantPanel(
-            toured,
-            workflowApprovals && WORKFLOW_APPROVALS_HREF,
-            assistant.notice,
-          )
+        ? withAssistantPanel(toured, assistant.notice)
         : toured,
     );
   } catch (error) {

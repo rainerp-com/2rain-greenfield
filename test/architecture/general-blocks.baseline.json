@@ -68,7 +68,6 @@
       "'Journals that repeat'": 1,
       "'Repeat this journal'": 1,
       "Account setup needed": 1,
-      "Approvals": 1,
       "Bill remains a draft": 1,
       "Confirm ${escapeHtml(label)}": 1,
       "Confirm ${escapeHtml(operation.label)}": 1,
@@ -100,6 +99,14 @@
     "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
     "apps/web/src/surface-runtime.ts | ${escapeHtml(words.title)} | 1": "test/postgres/told-beside-lists.test.ts",
     "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",
+    "apps/web/src/customize-screen.ts | Draw a view | 1": "test/postgres/drawing-clicks.test.ts",
+    "DRAWING": "the list block: how a view that is drawn stands: in its frame, as a table, or over the whole window",
+    "DRAWING_DRAFT": "the list block: a drawing not agreed to yet, seen on the view it is of with the reader's own records",
+    "DRAWING_PROGRAM": "the list block: which text of the drawing's program a frame was opened for",
+    "'drawView'": "Customize: the view of any list a drawing starts from",
+    "'changeDrawing'": "Customize: the drawing whose form is opened again",
+    "'queryRows'": "Customize: a query tried with the first rows of the person who writes it",
+    "'copy'": "Customize: a calculation or query opened again as a new one",
     "'looks'": "Customize itself: which page or list the form for looks and rules is about",
     "'group'": "the list block: the column a person groups any list by",
     "'column'": "the list block: the columns a person keeps in sight on any list",
@@ -151,10 +158,6 @@
     "STOCK_NUMBER_ITEM_PARAMETER": {
       "page": "Where did this number go",
       "replacedBy": "after BOOKS-REPORT-1"
-    },
-    "'approvals'": {
-      "page": "Approvals",
-      "replacedBy": "after SMART-LIST-1"
     },
     "MY_RESULT_PARAMETER": {
       "page": "My result",

@@ -28,7 +28,7 @@ Branch `packet/BOOKS-GAPS-1` from `packet/BATCH-283` 462244ce2. Critical by cont
 - A company that places nothing keeps every page and figure. What it sees more: choices in Customize. Two digests in `company-rule-pins.json` (`targets`, `prompt`) moved for that alone; compared line by line with the base: only additions.
 - Comparisons speak of now, not of a chosen day: papers keep no balance of an earlier day.
 - The list of bank lines answers, as the review of a match does since 0378, to the bank's own right and to the tick "prepares the month", in the company of that tick.
-- Migration 0401 (provisional): functions only; no table, role or right. EXECUTE, for the owner's yes: `north_star_runtime` on `platform.ledger_turn_back_review`, `ledger_turned_back`, `ledger_apply_turn_back` (point 1), `ledger_own_money` (2), `open_item_write_off_refusal` (3); `north_star_module_runtime` on `north_star_internal.bank_source_not_matched`, `stock_source_beside_books` (4).
+- Migration 0402 (provisional): functions only; no table, role or right. EXECUTE, for the owner's yes: `north_star_runtime` on `platform.ledger_turn_back_review`, `ledger_turned_back`, `ledger_apply_turn_back` (point 1), `ledger_own_money` (2), `open_item_write_off_refusal` (3); `north_star_module_runtime` on `north_star_internal.bank_source_not_matched`, `stock_source_beside_books` (4).
 
 ## Blocks near this one
 "Post the reversal" (0278): the journal's own day. "Repeat a journal": writes new ones. "Settle ticked rows": pays, on lists. "Use a credit": an existing credit on an invoice. "Open accounts": the reading of what is owed. All share the catalogue, `ledger_write_entry` and `commitConfirmedSteps`.

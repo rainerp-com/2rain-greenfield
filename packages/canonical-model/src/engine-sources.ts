@@ -147,6 +147,60 @@ export const wholeLists = (queryIds: readonly string[]): EngineRests => ({
   fieldIds: [],
 });
 
+/** BATCH-284: every member of what several things rest on, as one. A member that
+ * is added to `EngineRests` and not here does not compile: one left out would
+ * tell somebody what they may not read. */
+export function restsTogether(all: readonly EngineRests[]): EngineRests {
+  const every = <T>(of: (rests: EngineRests) => readonly T[] | undefined) =>
+    [
+      ...new Map(
+        all
+          .flatMap((rests) => of(rests) ?? [])
+          .map((one) => [JSON.stringify(one), one] as const),
+      ),
+    ]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([, one]) => one);
+  const { queryIds, fieldIds, ...rest } = {
+    queryIds: every((one) => one.queryIds),
+    fieldIds: every((one) => one.fieldIds),
+    wholeQueryIds: every((one) => one.wholeQueryIds),
+    readQueryIds: every((one) => one.readQueryIds),
+    links: every((one) => one.links),
+    nameFieldIds: every((one) => one.nameFieldIds),
+    names: every((one) => one.names),
+    operationIds: every((one) => one.operationIds),
+    permissionIds: every((one) => one.permissionIds),
+  } satisfies { readonly [K in keyof Required<EngineRests>]: EngineRests[K] };
+  return {
+    queryIds,
+    fieldIds,
+    ...Object.fromEntries(
+      Object.entries(rest).filter(([, ids]) => ids.length > 0),
+    ),
+  };
+}
+/** By every member, the lists it names; held to all of them as above. */
+const LISTS_OF = {
+  queryIds: (rests) => rests.queryIds,
+  wholeQueryIds: (rests) => rests.wholeQueryIds ?? [],
+  readQueryIds: (rests) => rests.readQueryIds ?? [],
+  names: (rests) => (rests.names ?? []).map(({ queryId }) => queryId),
+  links: (rests) => (rests.links ?? []).map(({ queryId }) => queryId),
+  fieldIds: () => [],
+  nameFieldIds: () => [],
+  operationIds: () => [],
+  permissionIds: () => [],
+} satisfies {
+  readonly [K in keyof Required<EngineRests>]: (
+    rests: EngineRests,
+  ) => readonly string[];
+};
+/** Every list of which something is told: opened, read through or named. */
+export const listsTold = (rests: EngineRests): readonly string[] => [
+  ...new Set(Object.values(LISTS_OF).flatMap((of) => of(rests))),
+];
+
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
   readonly figureId: string;
@@ -308,6 +362,10 @@ export interface EngineSourceDeclaration {
   /** FIND-AND-NOTICE-1: its rows call for the person looking, so every page says
    * how many there are and leads to the first list over it. */
   readonly calls?: true;
+  /** BATCH-284: its engine works the rows out in a step of its own (`prepare`),
+   * apart from the snapshot of the block that shows them. A company's query, all
+   * of whose reads stand in one snapshot, is not offered it. */
+  readonly ownStep?: true;
   /** The columns one read can be narrowed by: its record, party or account. */
   readonly narrowedBy?: readonly string[];
   /**
@@ -694,6 +752,19 @@ export function sourcesByRecordType({
   }
   return byType;
 }
+/** Whether a company's own code can be handed ALL rows of a source: known now,
+ * the same for whoever may read them all, as far back as they go, and read on
+ * the snapshot of the other reads. A program would take a part for the whole. */
+export const readsWhole = (source: EngineSourceDeclaration): boolean =>
+  source.speaksOf === 'now' &&
+  source.rows !== 'mine' &&
+  !source.judged &&
+  !source.reaches &&
+  !source.ofOneRecord &&
+  !source.ownStep;
+/** The same of a figure: worked out for every record, not for one page. */
+export const figureReadsWhole = (figure: EngineFigureDeclaration): boolean =>
+  figure.speaksOf === 'now' && figure.known === 'every' && !figure.judged;
 /** What a report adds up is there without anybody typing. */
 const reports = ({ ofOneRecord, answersText }: ProvidedSource) =>
   !ofOneRecord && !answersText;

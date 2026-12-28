@@ -634,6 +634,11 @@ function scanForBypass(
     // ADR-0036 permits this static provider document on the dedicated map host.
     // Its frame receives a public camera and has no SurfaceRuntime authority.
     'apps/web/src/google-basemap.ts',
+    // CODE-SCREEN-1: a saved view drawn by a company's own program: the frame
+    // on the list page, called by surface-runtime.ts, and the sandboxed page in
+    // it, which app-server.ts answers with rows surface-runtime.ts has read. It
+    // is handed values; it has no view, no gateway and no surface authority.
+    'apps/web/src/drawings.ts',
     paths.mapView,
     paths.board,
     paths.calendar,

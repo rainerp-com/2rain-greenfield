@@ -376,7 +376,7 @@ registerEngineFactProvider({
 });
 
 /** TIME-RULES-1: surface family; an older renderer does not know the break. */
-export const CLOCK_BREAK_SURFACE_READER = 286;
+export const CLOCK_BREAK_SURFACE_READER = 287;
 /** Whether a Task asks whether the viewer is on a break. */
 export const readsClockBreak = (composition: unknown): boolean =>
   rows(composition, 'actions').some((action) =>

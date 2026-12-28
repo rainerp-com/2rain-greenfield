@@ -31,7 +31,7 @@ export const LAYOUT_SHOW_WHEN_SURFACE_READER = 281;
 export const LAYOUT_PARTS_SURFACE_READER = 276;
 /** ROLE-SHARED-2: a form that asks whether the name is there already. An older
  * runtime refuses the key. Provisional; renumbered at integration. */
-export const LAYOUT_SAME_NAME_SURFACE_READER = 289;
+export const LAYOUT_SAME_NAME_SURFACE_READER = 290;
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',

@@ -70,7 +70,7 @@ Blocks near this one: List over a source and figures in a List, widened (contrac
 - `engine-source-list.ts`: the rights keep `beside`; `rowsOfRecord` gives a source that grows for good its period (`reaches`, said by `page-part-answers.ts`); `serving-gateways.ts`: `beside` and `mayDo` in one reader.
 - `time-source.ts`, `time-entries-source.ts`: the time of ONE record (its page, `source.entries`) and the list of all times met under one name: one provider declares both, the list is `source.clocked`.
 - `step-engines.ts`: an act that only reads and one that rests on no operation are both its engine's alone to allow; `step-catalog.ts`, `source-list-targets.ts`: both sides.
-- Migration 0381 is 0398, readers 265 and 276 are 287 and 288 (as joined in BATCH-286); the pins, golden pages (the stylesheet's name alone) and `db/schema.snapshot.json` are made again.
+- Migration 0381 is 0399, readers 265 and 276 are 288 and 289 (as joined in BATCH-286); the pins, golden pages (the stylesheet's name alone) and `db/schema.snapshot.json` are made again.
 
 ## Where this stands
 BUILT on b3fdd18bcb. To be read once more: the resolutions above, and what followed ad114c781: point P; the answer to a request is said at the list's address, so the page made for it by hand is gone and

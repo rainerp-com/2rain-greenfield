@@ -1,9 +1,11 @@
-import { AUTOMATIONS_SOURCE } from '../../../packages/canonical-model/src/automation-source.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
-import { WORKFLOW_READ_REFUSALS } from '../../../packages/runtime/src/workflow-plans.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { linesOverHtml } from './surface-composition.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
+import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
+import type { CompanyQueryPlan } from '../../../packages/canonical-model/src/company-query.js';
+import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
 import {
   compiledTickActions,
   type CompiledTickAction,
@@ -511,6 +513,7 @@ import {
 } from './surface-launcher.js';
 import {
   declaredListArguments,
+  declaredListParameters,
   needsWithheldName,
   declaredLinkedFilters,
   declaredViewerFilters,
@@ -533,6 +536,7 @@ import {
 import {
   BEST_FOUND,
   NAME_NOT_SHOWN,
+  NOT_ALL_SHOWN,
   unreadWords,
   withheldListNames,
 } from './withheld-names.js';
@@ -567,11 +571,7 @@ import {
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import type { RecordApprovalGateway } from '../../../packages/runtime/src/record-approvals.js';
-import {
-  APPROVAL_READ_CHANGE_SENTENCE,
-  openApproval,
-  APPROVAL_VALUE_HIDDEN_SENTENCE,
-} from '../../../packages/runtime/src/record-approvals.js';
+import { openApproval } from '../../../packages/runtime/src/record-approvals.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
 import {
   issueAccountGuidance,
@@ -711,6 +711,28 @@ import {
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
+import { utcCivilDays } from '../../../packages/runtime/src/civil-date.js';
+import {
+  DRAWING,
+  DRAWING_DRAFT,
+  DRAWING_PROGRAM,
+  DRAWING_STYLES,
+  drawingAddresses,
+  drawingLine,
+  drawingOfView,
+  drawingStand,
+  drawingTableNote,
+  drawingWall,
+  recordOfSourceRow,
+  drawnRows,
+  type FrameRequest,
+} from './drawings.js';
+import {
+  MOST_DRAWN_ROWS,
+  type Drawing,
+  type DrawingDraft,
+  type DrawingGateway,
+} from '../../../packages/runtime/src/drawings.js';
 import {
   LEDGER_STYLES,
   RESOURCE_TIMELINE_STYLES,
@@ -831,11 +853,6 @@ import {
   type SurfaceOperationIntent,
 } from './surface-contract.js';
 import { NAVIGATION_ICONS, declaredIcon, svgIcon } from './navigation-icons.js';
-import {
-  WORKFLOW_APPROVALS_HREF,
-  type ApprovalPlan,
-  type WorkflowApprovalsData,
-} from './workflow-approvals.js';
 import type {
   StaffRefundChoice,
   StaffRefundResult,
@@ -972,6 +989,11 @@ export function withLocalDemoIdentity(
 }
 
 export interface SurfaceRuntimeResponse {
+  /** CODE-SCREEN-1: the page holds a frame of our own with a drawing in it. */
+  readonly holdsDrawing?: true;
+  /** CODE-SCREEN-1: what the frame draws; its program runs after the reading
+   * is closed, so this is no page yet. */
+  readonly drawing?: FrameRequest;
   readonly mapPage?: true;
   readonly html: string;
   readonly statusCode: number;
@@ -1311,6 +1333,19 @@ export interface StockTrackingScreens {
   ) => Promise<string | null>;
 }
 export interface SurfaceRuntimeGateways {
+  /** CODE-READ-1: a company's own queries, for one request of one person. The
+   * local demo only; closed in the real sign-in (ADR-0096, condition 10). */
+  readonly companyQueries?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+  ) => Promise<{
+    readonly planned: (
+      block: LogicBlockDefinition,
+    ) => CompanyQueryPlan | string;
+    readonly ask: (question: {
+      readonly plan: CompanyQueryPlan | string;
+      readonly company: string;
+    }) => Promise<CompanyAnswer>;
+  }>;
   /** SIGNIN-CARE-1: a journal's reversal still to post, and who waits for it. */
   readonly journalReversals?: JournalReversalsGateway;
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
@@ -1704,6 +1739,9 @@ export interface SurfaceRuntimeGateways {
    * Injectable so a test fixes the day; the wall clock when absent.
    */
   readonly clock?: () => Date;
+  /** CODE-SCREEN-1: saved views drawn by the company's own program. Absent
+   * where such programs do not run: the table stands there. */
+  readonly drawings?: DrawingGateway;
   readonly companyCivilDays?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -2115,6 +2153,8 @@ export async function renderSurfaceRuntimeWithData(
     readonly finishReads: () => Promise<void>;
     readonly preview?: FieldPreviewRequest;
     readonly ask?: AssistantRequest;
+    /** CODE-SCREEN-1: a page of ours asks for the drawing in its frame. */
+    readonly drawing?: true;
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
@@ -2140,6 +2180,8 @@ async function renderSurfaceRuntimeWithDataInContext(
     readonly finishReads: () => Promise<void>;
     readonly preview?: FieldPreviewRequest;
     readonly ask?: AssistantRequest;
+    /** CODE-SCREEN-1: a page of ours asks for the drawing in its frame. */
+    readonly drawing?: true;
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
@@ -3178,6 +3220,84 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  const draftId = url.searchParams.get(DRAWING_DRAFT);
+  const drawing = declaredList
+    ? draftId
+      ? await drawingOfDraft(
+          view,
+          gateways,
+          draftId,
+          selection.selected.surfaceId,
+          declaredList.state.viewId,
+        )
+      : await drawingOfView(
+          gateways.drawings,
+          view,
+          selection.selected.surfaceId,
+          declaredList.state.viewId,
+        )
+    : null;
+  if (declaredList && reads?.drawing)
+    return drawingRows(
+      view,
+      gateways,
+      selection,
+      binding,
+      declaredList,
+      drawing,
+      url,
+    );
+  // Something it needs is kept from this person: the table, and a sentence.
+  const drawingHidden =
+    drawing?.columns.some(
+      ({ columnId, canBeHidden }) =>
+        !canBeHidden &&
+        !declaredList!.list.columns.some((one) => one.columnId === columnId),
+    ) ?? false;
+  const drawingMode = url.searchParams.get(DRAWING);
+  const stand =
+    drawing &&
+    !drawingHidden &&
+    drawingMode !== 'table' &&
+    drawingMode !== 'frame'
+      ? {
+          drawing,
+          addresses: drawingAddresses(
+            drawnListParameters(
+              view,
+              selection.selected,
+              declaredList!.state,
+              legalEntitySelection,
+            ),
+            drawing,
+          ),
+          onlyOwn: await drawnFromOwnAlone(
+            view,
+            gateways.queryGateway,
+            declaredList!.list,
+            binding.query.queryId,
+            legalEntitySelection,
+          ),
+        }
+      : null;
+  if (stand && drawingMode === 'wall') {
+    await reads?.finishReads();
+    const { list, state } = declaredList!;
+    const saved = list.views.find((one) => one.viewId === state.viewId);
+    return {
+      statusCode: 200,
+      html: drawingWall(
+        stand.drawing,
+        stand.addresses,
+        stand.onlyOwn,
+        saved
+          ? `${selection.selected.label}, ${saved.label}`
+          : selection.selected.label,
+        [SURFACE_STYLESHEET.href, drawingStylesheetHref],
+      ),
+      holdsDrawing: true,
+    };
+  }
   if (url.searchParams.has(BOOKS))
     return booksPage(
       view,
@@ -3254,6 +3374,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.queryGateway,
         declaredList.now,
         selection.selected.surfaceId,
+        stand !== null,
       );
       // FIND-AND-NOTICE-1: the one record that is exactly what was typed opens
       // at once.
@@ -3278,9 +3399,10 @@ async function renderSurfaceRuntimeWithDataInContext(
             record: opens.recordId,
           }),
         };
-      if (data.status === 'READY' && data.declaredList) {
+      if (data.status === 'READY' && data.declaredList && !stand) {
         // SCREENS-UPGRADE-1: rows are typed into through the Edit form's own
-        // update, so only where this person may use it.
+        // update, so only where this person may use it. A drawing has no rows
+        // to type into and no buttons beside them.
         const edit = await recordEdit(
           view,
           selection.surfaces,
@@ -3331,6 +3453,33 @@ async function renderSurfaceRuntimeWithDataInContext(
       // What stands on a list of records is asked by its type; rows an engine
       // gives are no records of one.
       const ofRecords = !declaredList.list.source;
+      if (drawing && data.status === 'READY')
+        data = {
+          ...data,
+          drawing: stand
+            ? {
+                html: drawingStand(
+                  stand.drawing,
+                  stand.addresses,
+                  stand.onlyOwn,
+                ),
+              }
+            : {
+                note: drawingTableNote(
+                  drawing,
+                  drawingAddresses(
+                    drawnListParameters(
+                      view,
+                      selection.selected,
+                      declaredList.state,
+                      legalEntitySelection,
+                    ),
+                    drawing,
+                  ),
+                  drawingHidden,
+                ),
+              },
+        };
       if (data.status === 'READY') {
         const stepButtons = await pageStepButtons(
           view,
@@ -5407,6 +5556,8 @@ async function declaredListData(
   queryGateway: SemanticQueryGateway,
   now: Date,
   surfaceId: string,
+  /** CODE-SCREEN-1: the view is drawn, so its table is not read as well. */
+  drawn = false,
 ): Promise<SurfaceDataRenderState> {
   if (sourceOfList(view, list) === null)
     return { code: 'LIST_SOURCE_GONE', status: 'DIAGNOSTIC' };
@@ -5453,7 +5604,7 @@ async function declaredListData(
   const readPage = (listState: DeclaredListState, withheld: WithheldFigures) =>
     queryGateway.invoke(view, {
       arguments: argumentsFor(
-        'page',
+        drawn ? 'count' : 'page',
         listState,
         withheld,
         undefined,
@@ -8441,6 +8592,7 @@ async function exportDeclaredList(
           ],
           untold: coverage.untold,
           reaches: coverage.reaches,
+          workedOut: coverage.workedOut,
         },
       ),
       contentType: 'text/csv; charset=utf-8' as const,
@@ -8448,6 +8600,297 @@ async function exportDeclaredList(
     }),
     html: '',
     statusCode: 200,
+  });
+}
+
+/**
+ * CODE-SCREEN-1: every row a view holds, as this person reads it, in the one
+ * snapshot of the request; or why there is no whole. It reads a list the way
+ * its pages do, so any list can be drawn, one a company made among them.
+ */
+async function drawnRecords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  binding: CompiledSurfaceDataBinding,
+  shown: SurfaceList,
+  state: DeclaredListState,
+  url: URL,
+  queryGateway: SemanticQueryGateway,
+  now: Date,
+): Promise<
+  | {
+      readonly records: readonly SemanticRecordDto[];
+      readonly withoutLabels: ReadonlySet<string>;
+      /** What an engine's rows, or a program's, do not say by themselves. */
+      readonly says: readonly string[];
+    }
+  | { readonly refused: 'tooManyRows' | 'unreadable' }
+> {
+  const list = {
+    ...shown,
+    pageSize: Math.min(100, binding.query.maximumResultCount),
+  };
+  if (sourceOfList(view, list) === null) return { refused: 'unreadable' };
+  let withheld: WithheldFigures = {
+    labels: await withheldListNames(
+      view,
+      queryGateway,
+      list,
+      legalEntitySelectionForSurface(binding, url),
+    ),
+    progress: null,
+    supply: null,
+  };
+  const page = (pageOffset: number) =>
+    queryGateway.invoke(view, {
+      arguments: declaredListArguments(list, state, {
+        mode: 'page',
+        now,
+        pageOffset,
+        queryId: binding.query.queryId,
+        scopeArguments: legalEntityScopeArguments(binding, url),
+        ...withoutWithheld(withheld),
+      }),
+      queryId: binding.query.queryId,
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    });
+  const records: SemanticRecordDto[] = [];
+  for (;;) {
+    if (!viewServes(list, withheld, state, state.viewId, true))
+      return { refused: 'unreadable' };
+    let result: SemanticQueryResultEnvelope;
+    try {
+      result = await page(records.length);
+    } catch (error) {
+      const next = withholding(list, withheld, error, binding.query.queryId);
+      if (next === null) return { refused: 'unreadable' };
+      withheld = next;
+      records.length = 0;
+      continue;
+    }
+    const total = result.listCoverage?.totalCount;
+    if (total === undefined) return { refused: 'unreadable' };
+    if (total > MOST_DRAWN_ROWS) return { refused: 'tooManyRows' };
+    records.push(...result.records);
+    if (records.length === total) {
+      const { on, partly, workedOut } = result.listCoverage!;
+      return {
+        records: engineRowsWritten(engineColumnsOf(view, list), records, on),
+        withoutLabels: withheld.labels,
+        // The same sentences as on the list's own page.
+        says: [
+          ...(workedOut ? [workedOutWords(workedOut)] : []),
+          ...(partly ? [`${NOT_ALL_SHOWN}.`] : []),
+        ],
+      };
+    }
+    // A page that brings nothing more would never end; a part is no whole.
+    if (!result.records.length || records.length > total)
+      return { refused: 'unreadable' };
+  }
+}
+
+/** CODE-SCREEN-1: whether the rows are the person's own records alone. Rows an
+ * engine gives say so themselves, in their mark. */
+const drawnFromOwnAlone = async (
+  view: RuntimeViewContract.RequestRuntimeView,
+  queryGateway: SemanticQueryGateway,
+  list: SurfaceList,
+  queryId: string,
+  companies: readonly string[],
+): Promise<boolean> =>
+  !hasSource(list) &&
+  (await queryGateway.previewOwnRecordsOnly(view, queryId, companies));
+
+/** CODE-SCREEN-1: the list a draft draws, in the company this person was in
+ * last, or their first; the page lets them choose another. */
+export async function drawingDraftAddress(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { surfaceId, viewId }: DrawingDraft,
+  draftId: string,
+): Promise<string> {
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  const surface = surfaces.find((one) => one.surfaceId === surfaceId);
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    companies.find(({ recordId }) => recordId === rememberedCompany(view)) ??
+    companies.find(({ main }) => main) ??
+    companies[0];
+  const address = new URL(
+    surface
+      ? surfaceHref(surface, undefined, false, {
+          view,
+          legalEntitySelection: company ? [company.recordId] : [],
+        })
+      : `/?${new URLSearchParams({ surface: surfaceId }).toString()}`,
+    'http://surface-runtime.local',
+  );
+  if (viewId) address.searchParams.set('view', viewId);
+  address.searchParams.set(DRAWING_DRAFT, draftId);
+  return address.pathname + address.search;
+}
+
+/** CODE-SCREEN-1: a draft's drawing on the very view it is of, or nothing. */
+async function drawingOfDraft(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  draftId: string,
+  surfaceId: string,
+  viewId: string | null,
+): Promise<Drawing | null> {
+  const draft = await gateways.drawings?.ofDraft(view, draftId);
+  return draft?.surfaceId === surfaceId && draft.viewId === viewId
+    ? draft.drawing
+    : null;
+}
+
+/** CODE-SCREEN-1: what stands in the address of a list, whoever draws it. */
+function drawnListParameters(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  state: DeclaredListState,
+  legalEntitySelection: readonly string[],
+): URLSearchParams {
+  const base = new URL(
+    surfaceHref(surface, undefined, false, { view, legalEntitySelection }),
+    'http://surface-runtime.local',
+  ).searchParams;
+  return declaredListParameters(state, base, { page: 1 });
+}
+
+/**
+ * CODE-SCREEN-1: the rows a frame draws, read as the person looking: the very
+ * view the page names, with its company, filters and order. No program runs
+ * here; the server runs it when this reading is closed.
+ */
+async function drawingRows(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  {
+    list,
+    state,
+    now,
+  }: {
+    readonly list: SurfaceList;
+    readonly state: DeclaredListState;
+    readonly now: Date;
+  },
+  drawing: Drawing | null,
+  url: URL,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces } = selection;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  if (!drawing)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = { view, legalEntitySelection: companies };
+  const detailOf = (typeId: string) =>
+    surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, surface) === typeId,
+    );
+  const detail = detailOf(binding.query.sourceEntityId);
+  const frame: Omit<FrameRequest, 'handed'> = {
+    line: drawingLine(
+      drawing,
+      await drawnFromOwnAlone(
+        view,
+        gateways.queryGateway,
+        list,
+        binding.query.queryId,
+        companies,
+      ),
+    ),
+    title: drawing.label,
+    addresses: drawingAddresses(
+      drawnListParameters(view, selected, state, companies),
+      drawing,
+    ),
+    // The list's own link to the record: its page asks the rights again.
+    href: (recordId: string) =>
+      surfaceHref(detail ?? selected, detail && recordId, false, context),
+  };
+  const answer = (
+    more: Pick<FrameRequest, 'handed'> & Partial<FrameRequest>,
+  ): SurfaceRuntimeResponse => ({
+    statusCode: 200,
+    html: '',
+    drawing: { ...frame, ...more },
+  });
+  // The page was opened before a change went live: say so, draw nothing.
+  if (url.searchParams.get(DRAWING_PROGRAM) !== drawing.digest)
+    return answer({ handed: null, refused: 'changed' });
+  const whole = await drawnRecords(
+    view,
+    binding,
+    list,
+    state,
+    url,
+    gateways.queryGateway,
+    now,
+  );
+  if ('refused' in whole)
+    return answer({ handed: null, refused: whole.refused });
+  const declared = readCompiledSurfaceManifest(view).surfaces.find(
+    ({ surfaceId }) => surfaceId === selected.surfaceId,
+  );
+  // An amount without its currency tells half of what is kept; the list that
+  // is drawn may show it so, a program would add two currencies up.
+  const withheld = await hiddenInList(
+    view,
+    gateways.queryGateway,
+    declared!,
+    binding.query.queryId,
+    companies,
+  );
+  const rows = drawnRows({
+    drawing,
+    whole: declared!.list!,
+    shown: list,
+    records: whole.records,
+    withoutLabels: whole.withoutLabels,
+    present: (record, fieldId, value) =>
+      figureBandLabel(list, fieldId, value) ??
+      displayFieldValue(view, record, fieldId, value),
+    currencyKept: (record, fieldId) => {
+      const currency = presentedField(view, fieldId)?.logical?.currency;
+      return (
+        currency?.kind === 'stored' &&
+        (withheld.has(currency.fieldId) ||
+          record.withheldFieldIds?.includes(currency.fieldId) === true)
+      );
+    },
+  });
+  if (typeof rows === 'string') return answer({ handed: null, refused: rows });
+  const [company] = companies;
+  const days =
+    company === undefined
+      ? utcCivilDays(now, [0])
+      : ((await gateways.companyCivilDays?.(view, company, now, [0])) ??
+        utcCivilDays(now, [0]));
+  const handed = { drawing, today: days.get(0)!.day, rows };
+  if (!hasSource(list)) return answer({ handed });
+  // Rows an engine gives: each opens the record it stands for, and says no
+  // link where that is not among its columns.
+  const source = sourceOfList(view, list);
+  const opens = new Map(
+    whole.records.map((row) => {
+      const record = source ? recordOfSourceRow(source, row.values) : null;
+      const page = record && detailOf(record.typeId);
+      return [
+        row.recordId,
+        page ? surfaceHref(page, record.recordId, false, context) : null,
+      ];
+    }),
+  );
+  return answer({
+    handed,
+    href: (rowId) => opens.get(rowId) ?? null,
+    // Whose program gave the rows, and that a part is missing.
+    line: [frame.line, ...whole.says].join(' '),
   });
 }
 
@@ -12379,6 +12822,9 @@ function renderSelectedSurface(
   return Object.freeze({
     ...(selected.archetype === 'map' &&
       data.status === 'READY' && { mapPage: true as const }),
+    ...(data.status === 'READY' &&
+      data.drawing &&
+      'html' in data.drawing && { holdsDrawing: true as const }),
     html: shellDocument(
       view,
       surfaces,
@@ -18191,101 +18637,6 @@ export function renderAppBeingUpdated(retry: string): SurfaceRuntimeResponse {
   });
 }
 
-/** The plans that the company's own list tells this person, asked of its own
- * read in the company of each plan. */
-export async function plansOnList(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateway: Pick<SemanticQueryGateway, 'invoke'>,
-  { worklist }: Pick<WorkflowApprovalsData, 'worklist'>,
-): Promise<ReadonlySet<string>> {
-  const selection = selectSurface(view, '/');
-  const list =
-    'statusCode' in selection
-      ? undefined
-      : listOver(selection.surfaces, AUTOMATIONS_SOURCE);
-  return list
-    ? rowsTold(
-        view,
-        gateway,
-        list,
-        worklist.approvals.flatMap(({ companyId }) => companyId ?? []),
-      )
-    : new Set();
-}
-
-export function renderWorkflowApprovals(
-  view: RuntimeViewContract.RequestRuntimeView,
-  { worklist, message, results }: WorkflowApprovalsData,
-  /** The plans the list tells this person: they are answered there. */
-  told: ReadonlySet<string> = new Set(),
-): SurfaceRuntimeResponse {
-  assertRequestRuntimeView(view);
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  // SOURCES-MORE-1: what the company's own list tells this person is answered
-  // there. Here stays every other plan, and the runs that need a hand.
-  const list = listOver(selection.surfaces, AUTOMATIONS_SOURCE);
-  const plans = worklist.approvals
-    .filter(({ runId }) => !told.has(runId))
-    .map(renderApprovalPlan)
-    .join('');
-  const waiting = (worklist.waitingStarts ?? [])
-    .map(
-      ({ instanceId, workflowId, disposition, notBefore }) =>
-        `<li>${escapeHtml(workflowId)} · <code>${escapeHtml(instanceId)}</code> · ${disposition === 'rate-limit-overflow' ? 'Queue full. A platform operator must release or dismiss this start.' : `Waiting for capacity. Eligible from ${escapeHtml(notBefore.toISOString())}.`}</li>`,
-    )
-    .join('');
-  const runs = worklist.suspended
-    .map(
-      ({ runId, workflowId, reason }) =>
-        `<li><label><input name="run-${escapeHtml(runId)}" type="checkbox"> ${escapeHtml(workflowId)} · <code>${escapeHtml(runId)}</code></label> <span>${escapeHtml(reason)}</span></li>`,
-    )
-    .join('');
-  const notice = message
-    ? `<section class="panel" role="status" ${messageAttributes(message)}>${messageBody(message, '', 'h2')}</section>`
-    : '';
-  const outcome = results
-    ? `<section class="panel" role="status"><h2>Run results</h2><ul>${results
-        .map(
-          ({ runId, outcome }) =>
-            `<li><code>${escapeHtml(runId)}</code> · ${escapeHtml(outcome)}</li>`,
-        )
-        .join('')}</ul></section>`
-    : '';
-  const content = `<h1>Approvals</h1><div data-workflow-approvals>${notice}${outcome}
-    ${list ? `<p><a href="/?${escapeHtml(new URLSearchParams({ surface: list.surfaceId }).toString())}">Open “${escapeHtml(list.label)}”</a>, where plans on records of one company are answered.</p>` : ''}
-    <section class="panel"><h2>Pending plans</h2>
-      ${plans || workflowWorklistEmpty('WORKFLOW_APPROVALS_EMPTY')}
-    </section>
-    ${waiting ? `<section class="panel"><h2>Waiting workflow starts</h2><ul>${waiting}</ul></section>` : ''}
-    <section class="panel"><h2>Suspended runs</h2>
-      ${
-        runs
-          ? `<form action="${WORKFLOW_APPROVALS_HREF}" method="post">
-        <ul>${runs}</ul>
-        <button name="action" value="retry">Retry selected</button>
-        <button name="action" value="cancel">Cancel selected</button>
-      </form>`
-          : workflowWorklistEmpty('WORKFLOW_SUSPENDED_EMPTY')
-      }
-    </section></div>
-  `;
-  return {
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      content,
-      null,
-      false,
-      null,
-      'Approvals',
-    ),
-    statusCode: 200,
-  };
-}
-
 /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
 export async function renderMyResult(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -18775,12 +19126,16 @@ export async function renderTaxSettings(
  * unit. A note on the page of the record that books it; nothing is refused.
  */
 
+/** A program runs for each: a third says where it is. */
+const MOST_DRAWINGS_ON_A_PAGE = 2;
+
 interface FirstPageGateways {
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
     'previewTaskEligibility'
   >;
+  readonly drawings?: DrawingGateway;
 }
 
 /** One part as this person meets it, null when it is not theirs to see, or
@@ -18792,6 +19147,8 @@ async function shownPart(
   company: string | null,
   gateways: FirstPageGateways,
   now: Date,
+  /** CODE-SCREEN-1: how many drawings stand on the page already. */
+  drawingsBefore: number,
 ): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(stored);
   const part = stored.kind === 'late' ? lateCard(surfaces) : stored;
@@ -18907,7 +19264,25 @@ async function shownPart(
         }
       : null;
   }
-  const page = findRelatedSurface(view, surface, surfaces, 'record');
+  // CODE-SCREEN-1: a drawn view is drawn wherever it stands. Its rows are not
+  // read as well; who may not see what it needs reads them as before.
+  const drawing = await drawingOfView(
+    gateways.drawings,
+    view,
+    surface.surfaceId,
+    part.view ?? null,
+  );
+  const drawn =
+    drawing &&
+    drawing.columns.every(
+      ({ columnId, canBeHidden }) =>
+        canBeHidden || list.columns.some((one) => one.columnId === columnId),
+    )
+      ? drawing
+      : null;
+  const page = drawn
+    ? undefined
+    : findRelatedSurface(view, surface, surfaces, 'record');
   const [tile] = await launcherTiles(
     view,
     {
@@ -18939,7 +19314,30 @@ async function shownPart(
   if (!tile) return null;
   if ((page ?? surface.list?.source) && !tile.preview)
     throw new Error('First page list unavailable');
-  return { kind: 'list', key, tile };
+  if (!drawn) return { kind: 'list', key, tile };
+  const addresses = drawingAddresses(
+    new URL(tile.href, 'http://surface.local').searchParams,
+    drawn,
+  );
+  return {
+    kind: 'list',
+    key,
+    tile,
+    drawing:
+      drawingsBefore < MOST_DRAWINGS_ON_A_PAGE
+        ? drawingStand(
+            drawn,
+            addresses,
+            await drawnFromOwnAlone(
+              view,
+              queryGateway,
+              list,
+              binding.query.queryId,
+              company ? [company] : [],
+            ),
+          )
+        : `<p><a class="secondary-action" href="${escapeHtml(addresses.page)}">Open the drawing</a></p>`,
+  };
 }
 
 /** The parts of a page, in the company's order, without those that are not
@@ -18970,6 +19368,8 @@ async function firstPageParts(
         company,
         gateways,
         now,
+        parts.filter((one) => one.kind === 'list' && one.drawing !== undefined)
+          .length,
       );
       if (shown === 'noCompany') noCompany = true;
       else if (shown) parts.push(shown);
@@ -19105,6 +19505,9 @@ async function renderFirstPage(
     }).toString();
   const landing = landingSurface(selection.navigation, selection.surfaces);
   return Object.freeze({
+    ...(parts.some(
+      (one) => one.kind === 'list' && one.drawing !== undefined,
+    ) && { holdsDrawing: true as const }),
     html: shellDocument(
       view,
       selection.surfaces,
@@ -19253,7 +19656,7 @@ export async function withMergedNotice(
 }
 
 /** The companies this person may open; none when they may not list them. */
-async function openAccountsCompanies(
+export async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: SemanticQueryGateway,
 ): Promise<
@@ -19634,41 +20037,6 @@ export async function renderStockNumberPage(
   };
 }
 
-function renderApprovalPlan(plan: ApprovalPlan): string {
-  const [title, hidden, refusal] =
-    WORKFLOW_READ_REFUSALS[plan.readRefused ?? 'policy'];
-  const identity = {
-    runId: plan.runId,
-    cursor: String(plan.cursor),
-    fence: plan.fence,
-    digest: plan.digest,
-  };
-  return `<article class="panel" data-workflow-approval>
-    <h3>${plan.valuesHidden ? title : escapeHtml(plan.summary || 'A step of a workflow')}</h3>
-    <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
-        <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
-    <h4>Exact inputs</h4>
-    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: ${hidden}.</p><p data-approval-read-required>${escapeHtml(refusal)}</p>${(plan.readRefused ?? 'policy') === 'policy' ? `<p data-approval-read-change>${escapeHtml(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>${plan.withheldFieldIds ? `<p data-approval-value-hidden>${escapeHtml(APPROVAL_VALUE_HIDDEN_SENTENCE)}</p>` : ''}`}
-    <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
-      ${Object.entries(identity)
-        .map(
-          ([key, value]) =>
-            `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
-        )
-        .join('')}
-      ${plan.valuesHidden || plan.withheldFieldIds ? '' : '<button name="action" value="approve">Approve</button>'}
-      <button name="action" value="decline">Decline</button>
-    </form>
-  </article>`;
-}
-
-function workflowWorklistEmpty(
-  code: 'WORKFLOW_APPROVALS_EMPTY' | 'WORKFLOW_SUSPENDED_EMPTY',
-): string {
-  const ref = { code };
-  return `<div ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</div>`;
-}
-
 /**
  * SPEED-1 (fix read 3): a task's Confirm or retry stopped by a policy change
  * after some of its steps may have committed. Nothing of the record is shown
@@ -19815,7 +20183,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -20310,6 +20678,13 @@ const timelineStylesheetHref = registerStaticAsset(
   'css',
   'text/css; charset=utf-8',
   Buffer.from(RESOURCE_TIMELINE_STYLES, 'utf8'),
+  true,
+);
+const drawingStylesheetHref = registerStaticAsset(
+  'drawing',
+  'css',
+  'text/css; charset=utf-8',
+  Buffer.from(DRAWING_STYLES, 'utf8'),
   true,
 );
 const workPlanStylesheetHref = registerStaticAsset(

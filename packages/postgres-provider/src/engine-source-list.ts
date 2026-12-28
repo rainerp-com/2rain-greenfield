@@ -8,6 +8,7 @@
 import { untoldWords } from '../../canonical-model/src/engine-sources.js';
 import type { Pool, PoolClient } from 'pg';
 
+import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import {
   operandKey,
   type BoundCondition,
@@ -93,8 +94,9 @@ export type SourceRowsOfRecord = (
   asked: {
     readonly sourceId: string;
     readonly company: string;
-    readonly entityId: string;
-    readonly recordId: string;
+    /** Which record; without it all the source's rows (CODE-FLOW-1). */
+    readonly entityId?: string;
+    readonly recordId?: string;
     readonly most: number;
   },
 ) => Promise<{
@@ -111,6 +113,8 @@ export type SourceRowsOfRecord = (
   /** SOURCES-MORE-1: how far back the rows go, where the source grows for good:
    * as far as it can, because they are of one record alone. */
   readonly reaches?: { readonly days: number; readonly since: string };
+  /** CODE-READ-1: a company's program gave the rows. It stays beside them. */
+  readonly workedOut?: WorkedOutMark;
 } | null>;
 
 /** The first of so many days, today with them. */
@@ -253,19 +257,23 @@ export function createSourceListReader(options: {
   const rowsOfRecord: SourceRowsOfRecord = (view, asked) =>
     withoutReadSnapshot(async () => {
       const { company, sourceId, most } = asked;
-      const remaining = clock();
+      let remaining = clock();
       const may = await allowed(view, sourceId, company, remaining);
       if (!may) return null;
       const { source, columns, partIds, own, hidden } = may;
-      const by = narrowsTo(source, asked.entityId);
+      const by =
+        asked.entityId === undefined
+          ? undefined
+          : narrowsTo(source, asked.entityId);
       /** The engine itself could not tell a part of it. */
       let untold = false as boolean;
       const storage = await options.storage(view.release.releaseId);
-      if (!by || !storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
-      const only = {
+      if ((!by && asked.entityId !== undefined) || !storage)
+        throw new SourceListRefusal('SOURCE_LIST_CHANGED');
+      const only = by && {
         by: {
           columnId: by,
-          values: [`${asked.entityId} ${asked.recordId}`],
+          values: [`${asked.entityId!} ${asked.recordId!}`],
         },
       };
       const at = { view, company, pool, queryGateway };
@@ -281,10 +289,12 @@ export function createSourceListReader(options: {
             own,
             hidden,
             remaining,
-            only,
+            ...(only && { only }),
           })) ?? null,
       );
       let reaches: { days: number; since: string } | undefined;
+      // A company's own program has a time limit of its own (`company-code.ts`).
+      if (before?.kind === 'rows' && before.workedOut) remaining = clock();
       const rows = await withReportReadSnapshot(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -322,7 +332,7 @@ export function createSourceListReader(options: {
                 },
                 sourceId,
                 partIds,
-                only,
+                only || undefined,
               ));
             if (relation.kind === 'tooMany')
               throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
@@ -356,7 +366,7 @@ export function createSourceListReader(options: {
                     `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
                 )
                 .join('')}
-                 FROM (${text}) r WHERE r.${columnName(by)} = ${bind(only.by.values[0])}
+                 FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}
                 ORDER BY ${order}r.row_id LIMIT ${bind(most + 1)}::int`,
               values,
             );
@@ -393,6 +403,8 @@ export function createSourceListReader(options: {
         leftOut: partIds.length < source.parts.length,
         ...(untold && { leftOut: true }),
         ...(reaches && { reaches }),
+        ...(before?.kind === 'rows' &&
+          before.workedOut && { workedOut: before.workedOut }),
       };
     });
 
@@ -491,7 +503,7 @@ export function createSourceListReader(options: {
       // back first, so that nobody waits for a second one while holding one.
       withoutReadSnapshot(async () => {
         const { company, query } = request;
-        const remaining = clock();
+        let remaining = clock();
         const may = await allowed(view, query.source!, company, remaining);
         if (!may) return null;
         const storage = await options.storage(view.release.releaseId);
@@ -519,6 +531,9 @@ export function createSourceListReader(options: {
                 ...(text !== undefined && { text }),
               })) ?? null,
           );
+          // A company's own program has a time limit of its own.
+          if (prepared?.kind === 'rows' && prepared.workedOut)
+            remaining = clock();
           const result = await withReportReadSnapshot(
             pool,
             context,
@@ -1030,6 +1045,9 @@ async function listRows(
         }
       : {}),
     ...(back && since ? { reaches: { days: back, since } } : {}),
+    ...(relation.kind === 'rows' && relation.workedOut
+      ? { workedOut: relation.workedOut }
+      : {}),
     ...(query.viewCounts
       ? {
           viewCounts: query.viewCounts.map((one, index) => ({

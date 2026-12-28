@@ -297,31 +297,3 @@ GRANT EXECUTE ON FUNCTION north_star_internal.open_item_sends_read(text,uuid[],u
 GRANT EXECUTE ON FUNCTION north_star_internal.move_approval_rows(jsonb,uuid,uuid,bigint,text,date) TO north_star_module_runtime;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_told(jsonb,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.move_approval_told(jsonb,uuid) TO north_star_module_runtime;
-
--- 0070's worklist of the automations, for a list: the same function decides who is told of a waiting plan and
--- may answer it; here it only gets its automation, its action, its record and its moment, and no typed value.
-CREATE FUNCTION north_star_internal.workflow_approval_rows(p_company uuid)
-RETURNS TABLE (run_id uuid,cursor integer,workflow_id text,operation_id text,record_id uuid,since timestamptz,version text)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
-  SELECT w.run_id,w.cursor,r.workflow_id,plan.value#>>'{request,operationId}',
-      CASE WHEN plan.value#>>'{request,input,recordId}' ~ '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
-        THEN (plan.value#>>'{request,input,recordId}')::uuid END,
-      r.created_at,w.cursor || ':' || w.fence || ':' || w.plan_digest
-    FROM platform.workflow_approval_worklist() w
-    JOIN platform.workflow_runs r ON (r.tenant_id,r.environment_id,r.run_id)
-      = (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),w.run_id)
-    CROSS JOIN LATERAL (SELECT convert_from(w.plan,'UTF8')::jsonb AS value) plan
-    WHERE w.company_id = p_company $$;
-REVOKE ALL ON FUNCTION north_star_internal.workflow_approval_rows(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.workflow_approval_rows(uuid) TO north_star_module_runtime;
-
--- What this person answered to a plan themselves: said when an answer was lost, so that nobody answers twice.
-CREATE FUNCTION north_star_internal.workflow_plan_answered(p_run uuid) RETURNS text
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
-  SELECT a.status FROM platform.workflow_pending_approvals a
-    WHERE (a.tenant_id,a.environment_id,a.run_id)
-        =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),p_run)
-      AND a.decided_by = nullif(current_setting('north_star.principal_id',true),'')::uuid AND a.status IN ('APPROVED','DECLINED')
-    ORDER BY a.decided_at DESC NULLS LAST LIMIT 1 $$;
-REVOKE ALL ON FUNCTION north_star_internal.workflow_plan_answered(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.workflow_plan_answered(uuid) TO north_star_module_runtime;

@@ -315,6 +315,8 @@ registerEngineSourceProvider({
         speaksOf: 'now',
         companies: 'one',
         narrowedBy: [BANK_LEFT.company],
+        // The gate of the books asks the person who is signed in.
+        judged: true,
         order: [
           { columnId: BANK_LEFT.account, direction: 'ascending' },
           { columnId: BANK_LEFT.day, direction: 'ascending' },
@@ -461,6 +463,8 @@ registerEngineSourceProvider({
         speaksOf: 'now',
         companies: 'one',
         narrowedBy: [STOCK_BESIDE.company],
+        // The gate of the books asks the person who is signed in.
+        judged: true,
         order: [{ columnId: STOCK_BESIDE.currency, direction: 'ascending' }],
         limits: { rows: 1_000 },
         ready: [

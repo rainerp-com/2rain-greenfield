@@ -73,6 +73,8 @@ import { remindersAuthored } from '../helpers/reminders-design.js';
 import { SECTION_STEPS } from '../helpers/parts-by-section-steps.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { fillFixture } from '../helpers/line-fill-fixture.js';
+import { levyOver250 } from '../helpers/workflow-flow-text.js';
+import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
@@ -108,8 +110,7 @@ const design = (steps: readonly unknown[]) =>
     })),
   ).authored as Row;
 const kilns = design(firings);
-/** Lists over what waits for a yes: of requests on a firing, and of the plans
- * of an automation that makes one. */
+/** A list over what waits for a yes: of requests on a firing. */
 const answering = (): Row => {
   const type = `${N}entity.${KILN}`;
   const list = (source: string, listLabel: string) => ({
@@ -131,22 +132,7 @@ const answering = (): Row => {
       transitions: [{ label: 'Light', from: 'Cold', to: 'Hot' }],
     },
     { kind: 'requireApproval', entity: type, action: 'Light' },
-    {
-      kind: 'saveWorkflow',
-      workflow: {
-        schemaVersion: 'v6',
-        workflowId: 'fire-again',
-        trigger: {
-          kind: 'recordCreated',
-          triggerVersion: 'v1',
-          recordTypeId: type,
-        },
-        bodyDigest: 'a'.repeat(64),
-        grants: { queries: [], operations: [`${N}operation.${KILN}_create`] },
-      },
-    },
     list('approvals', 'To answer'),
-    list('automations', 'Plans'),
   ]);
 };
 /** Moulds that belong to a firing, and may go to another one. */
@@ -200,6 +186,22 @@ const writtenOff = () => {
   chain.push(neverPaid(chain));
   return booksAuthored(chain) as Row;
 };
+/** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */
+const flows = () => {
+  const { workflowId, trigger, grants } = levyOver250();
+  return flowRelease([
+    {
+      kind: 'saveWorkflow',
+      workflow: {
+        schemaVersion: 'v6',
+        workflowId,
+        trigger,
+        bodyDigest: 'a'.repeat(64),
+        grants,
+      },
+    },
+  ]).authored as Row;
+};
 const DESIGNS = [
   kilns,
   answering(),
@@ -216,12 +218,16 @@ const DESIGNS = [
   preparedAuthored(),
   remindersAuthored(),
   writtenOff(),
+  flows(),
 ];
 test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {
-  const authored = answering();
-  for (const [source, wanted] of [
-    ['northstar.approvals:source.waiting', ['row', 'row', 'each', 'each']],
-    ['northstar.automations:source.waiting', ['row', 'row']],
+  for (const [authored, source, wanted] of [
+    [
+      answering(),
+      'northstar.approvals:source.waiting',
+      ['row', 'row', 'each', 'each'],
+    ],
+    [flows(), 'northstar.workflow:source.open', ['row', 'row']],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -499,6 +505,33 @@ test('every entry says all a button needs, or in words why it stands behind none
   }
 });
 
+test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer to a workflow is ever a step, a rule or prepared', () => {
+  const all = Object.values(STEP_CATALOG) as StepCatalogEntry[];
+  assert.deepEqual(
+    all.filter((one) => one.workflowMayPrepare).map(({ kind }) => kind),
+    ['move', 'setField', 'makeRecord'],
+  );
+  for (const one of all) {
+    const answers =
+      typeof one.button !== 'string' && one.button.rightsByRow === true;
+    assert.equal(
+      answers,
+      ['sayYes', 'sayNo', 'stopRun', 'tryAgain'].includes(one.kind),
+      one.kind,
+    );
+    if (answers)
+      assert.ok(
+        one.onlyByYes &&
+          one.notAStep &&
+          !one.proposable &&
+          !one.workflowMayPrepare,
+        one.kind,
+      );
+    // Paying, posting and sending wait for a person at the act itself.
+    if (one.onlyByYes) assert.ok(!one.workflowMayPrepare, one.kind);
+  }
+});
+
 for (const entry of entries)
   test(`${entry.kind}: behind a button in Customize, drawn by the one form and review, refused without its right`, async () => {
     const { authored, option } = placeOf(entry);
@@ -522,7 +555,12 @@ for (const entry of entries)
     const own =
       option.target.kind === 'engineAction' &&
       option.target.operationIds.length === 0;
-    if (own && entry.button.whoMay)
+    if (entry.button.rightsByRow)
+      assert.match(
+        said,
+        /The button gives nobody a right\. For each row it asks the right of what that row names/u,
+      );
+    else if (own && entry.button.whoMay)
       assert.ok(
         said.includes(
           `The button gives nobody a right. Only ${entry.button.whoMay}`,
@@ -554,10 +592,11 @@ for (const entry of entries)
     });
     // Where the offer says `any`, the engine's own answer is the whole right.
     const { needs } = option.target as { readonly needs?: 'any' };
-    if (needs)
+    if (needs && !entry.button.rightsByRow)
       assert.match(said, /the exact right of what was chosen is asked again/u);
-    // No operation carries the right of an act that only reads: its engine alone
-    // says no (`ledger-file-button` takes that right away in the database).
+    // No operation carries the right of an act that only reads, nor of one whose
+    // right each row names: its engine alone says no (`may`; `ledger-file-button`
+    // takes that right away in the database).
     for (const gateway of own || needs || entry.button.readsOnly
       ? [elsewhere]
       : [denied, elsewhere]) {
@@ -2024,6 +2063,13 @@ test('every entry says truly what it does, compared with what its operations and
     // to say itself what a form did already, or a lost answer is done twice.
     if (!rests.length && !button.button.onward)
       assert.match(engines[0]!, /\bdid\b/u, `${entry.kind} says what it did`);
+    if (button.button.rightsByRow) {
+      // Each row names the act and with it the right: the button rests on no
+      // operation, and says the most that any of those acts may do.
+      assert.deepEqual(rests, [], entry.kind);
+      assert.ok(says('posts'), entry.kind);
+      continue;
+    }
     // One without any says so: its own right is asked, and `any` or `whoMay`
     // marks it.
     assert.ok(

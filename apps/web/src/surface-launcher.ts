@@ -7,6 +7,7 @@ import type {
   SurfaceLauncher,
   SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -62,6 +63,8 @@ export interface LauncherTile {
   readonly count: number | null;
   /** The opened view's own label, read beside its count. */
   readonly viewLabel: string | null;
+  /** What the count and the first rows do not say by themselves. */
+  readonly note?: string;
   readonly preview?: {
     readonly list: SurfaceList;
     readonly viewId: string | null;
@@ -86,7 +89,8 @@ export interface LauncherRenderData {
     readonly label: string;
     readonly href: string;
     readonly value: string | null;
-    /** What is not in the number, or why there is none. */
+    /** What the number does not say by itself: what is not in it, who worked it
+     * out, or why there is none. */
     readonly note?: string;
   }[];
   /** The company the page was entered in, carried by the scan form as the page carries it. */
@@ -114,10 +118,16 @@ export type FirstPageShown =
       readonly href: string;
       /** Null: it could not be read just now. */
       readonly value: string | null;
-      /** What is not in the number, or why there is none. */
+      /** What is not in the number, who worked it out, or why there is none. */
       readonly note?: string;
     }
-  | { readonly kind: 'list'; readonly key: string; readonly tile: LauncherTile }
+  | {
+      readonly kind: 'list';
+      readonly key: string;
+      readonly tile: LauncherTile;
+      /** CODE-SCREEN-1: the view's drawing, in the place of its first rows. */
+      readonly drawing?: string;
+    }
   | {
       readonly kind: 'report' | 'create';
       readonly key: string;
@@ -126,6 +136,22 @@ export type FirstPageShown =
       /** A report's own chart, where it has one that could be read. */
       readonly chart?: ReportChart;
     };
+
+/** One family of sentences for what a number or its rows do not say. */
+const notWhole = (
+  coverage: SharedListCoverage | null | undefined,
+): string | undefined =>
+  [
+    ...(coverage?.workedOut ? [workedOutWords(coverage.workedOut)] : []),
+    // Never a number that is not whole without saying so.
+    [
+      ...(coverage?.partly ? [NOT_ALL_SHOWN] : []),
+      ...(coverage?.untold ? [coverage.untold.replace(/\.$/u, '')] : []),
+      ...(coverage?.reaches ? [reachWords(coverage.reaches)] : []),
+    ].join('. '),
+  ]
+    .filter(Boolean)
+    .join(' ') || undefined;
 
 export async function launcherMetrics(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -193,14 +219,7 @@ export async function launcherMetrics(
         value = metric.sumField
           ? (coverage.sum?.value ?? null)
           : String(coverage.totalCount);
-      // Never a number that is not whole without saying so.
-      if (coverage?.partly) note = NOT_ALL_SHOWN;
-      if (coverage?.untold)
-        note = [note, coverage.untold.replace(/\.$/u, '')]
-          .filter(Boolean)
-          .join('. ');
-      if (coverage?.reaches)
-        note = [note, reachWords(coverage.reaches)].filter(Boolean).join('. ');
+      note = notWhole(coverage);
     } catch (error) {
       // Preserve the drill-through and surface the unavailable value.
       if (target.list.source)
@@ -408,6 +427,7 @@ export async function launcherTiles(
     let count: number | null = null;
     const source = sourceOfList(view, list);
     let preview: LauncherTile['preview'];
+    let note: string | undefined;
     if (surface && list) {
       try {
         const binding = readCompiledSurfaceDataBinding(view, surface);
@@ -456,6 +476,7 @@ export async function launcherTiles(
               listArguments,
             );
             count = coverage?.totalCount ?? null;
+            note = notWhole(coverage);
           }
           if (eligible && includePreviews && tile.preview) {
             const pageOf = (record: SemanticRecordDto) => {
@@ -490,6 +511,9 @@ export async function launcherTiles(
                 schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
               }),
             );
+            // The first rows say by themselves that a part is missing.
+            const { workedOut } = result.listCoverage!;
+            note = workedOut && workedOutWords(workedOut);
             preview = {
               list,
               viewId: state.viewId,
@@ -530,6 +554,7 @@ export async function launcherTiles(
         href: `/?${parameters.toString()}`,
         count,
         ...(preview ? { preview } : {}),
+        ...(note && { note }),
         viewLabel:
           list?.views.find((candidate) => candidate.viewId === tile.view)
             ?.label ?? null,
@@ -699,7 +724,7 @@ export function renderQueuePreview(
                   .join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`;
-  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${preview.partly ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}.</p>` : ''}${preview.untold ? `<p role="status" data-list-untold>${h(preview.untold)}</p>` : ''}${body}</section>`;
+  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${preview.partly ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}.</p>` : ''}${preview.untold ? `<p role="status" data-list-untold>${h(preview.untold)}</p>` : ''}${tile.note ? `<p class="muted" role="status">${h(tile.note)}</p>` : ''}${body}</section>`;
 }
 
 /** The decision: one large tile per declared destination, with its count. */
@@ -726,7 +751,7 @@ export function renderLauncherTiles(
   return `${starter}<nav class="launcher-tiles" aria-label="${h(surface.label)}"><ul>${data.tiles
     .map(
       (tile) =>
-        `<li><a class="launcher-tile" href="${h(tile.href)}" data-launcher-tile="${h(tile.tileId)}"><strong class="launcher-tile__label">${declaredIcon(icons.get(tile.tileId)) ? `<span class="nav-icon" aria-hidden="true">${declaredIcon(icons.get(tile.tileId))}</span>` : ''}${h(tile.label)}</strong>${tile.count === null ? '' : `<span class="launcher-tile__count" data-launcher-count>${String(tile.count)}</span>`}${tile.viewLabel ? `<span class="launcher-tile__view">${h(tile.viewLabel)}</span>` : ''}<span class="launcher-tile__description">${h(tile.description)}</span></a></li>`,
+        `<li><a class="launcher-tile" href="${h(tile.href)}" data-launcher-tile="${h(tile.tileId)}"><strong class="launcher-tile__label">${declaredIcon(icons.get(tile.tileId)) ? `<span class="nav-icon" aria-hidden="true">${declaredIcon(icons.get(tile.tileId))}</span>` : ''}${h(tile.label)}</strong>${tile.count === null ? '' : `<span class="launcher-tile__count" data-launcher-count>${String(tile.count)}</span>`}${tile.viewLabel ? `<span class="launcher-tile__view">${h(tile.viewLabel)}</span>` : ''}<span class="launcher-tile__description">${h(tile.description)}</span>${tile.note ? `<span class="launcher-tile__description">${h(tile.note)}</span>` : ''}</a></li>`,
     )
     .join('')}</ul></nav>${
     data.metrics?.length
