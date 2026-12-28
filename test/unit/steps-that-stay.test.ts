@@ -220,6 +220,8 @@ test('two records that wait for each other for good are refused wherever the ste
 
 /** Codes a linked move cannot be refused with, and why. */
 const NEVER_A_STEP = {
+  // BILL-CONTROL-1: only whoever answers a request is asked why.
+  MODULE_MOVE_APPROVAL_REASON_REQUIRED: 'an answer to a request',
   MODULE_POSTING_RULE_REFUSED: 'a step past a posting rule is no design',
   MODULE_POSTED_VALUE_FROZEN: 'a step changes no field',
   MODULE_NAMED_RECORD_MERGED: 'a step names no record',
