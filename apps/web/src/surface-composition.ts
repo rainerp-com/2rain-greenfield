@@ -151,6 +151,12 @@ import {
 import { compactCardFacts } from './compact-card.js';
 import type { TickDraw } from './tick-actions.js';
 import { escapeHtml as h } from './html.js';
+import {
+  lineTableLook,
+  pageLook,
+  rowButtonsHtml,
+  type RowButton,
+} from './page-look.js';
 import { moneyText } from './list-declaration.js';
 import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
 import {
@@ -491,6 +497,8 @@ type Row = {
   cells: Readonly<Record<string, string>>;
 };
 export interface CompositionData {
+  /** SCREENS-UPGRADE-1: buttons this person may use on every row of a line table. */
+  rowButtons?: Readonly<Record<string, readonly RowButton[]>>;
   /** BUTTON-ACTS-1: the buttons beside each line, by the type of the line. */
   lineButtons?: ReadonlyMap<string, readonly StepButtonShown[]>;
   record: SemanticRecordDto;
@@ -2989,7 +2997,13 @@ function renderCompositionFacts(
       surface.composition!.fields.find((column) => column.columnId === id)!
         .label,
     );
-  const facts = header.facts.map((id) => {
+  const look = pageLook(surface, data.record);
+  const fieldOf = (id: string) =>
+    surface.composition!.fields.find((column) => column.columnId === id)!.field;
+  const shownFacts = header.facts.filter(
+    (id) => !look?.hides('field', fieldOf(id)),
+  );
+  const facts = shownFacts.map((id) => {
     const value = data.fields.cells[id] ?? '—';
     // A fact declared showWhenEmpty stays shown even when empty.
     const column = surface.composition!.fields.find(
@@ -3000,7 +3014,7 @@ function renderCompositionFacts(
       quiet: !column?.showWhenEmpty && isQuietFigure(value),
     };
   });
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${header.facts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}><dt>${label(id)}</dt><dd>${h(facts[index]!.value)}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), h(facts[index]!.value)) ?? h(facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
 /**
@@ -3225,11 +3239,19 @@ export function renderCompositionProgression(
     })
     .join('');
   let next = '';
+  const nextLink = (action: Action) =>
+    actionLink(
+      action,
+      data,
+      view,
+      `Next action: ${action.label}`,
+      nextButtonText(surface, action, data),
+    );
   if (nextStep && 'action' in nextStep) {
     const { action } = nextStep;
-    next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${actionLink(action, data, view, `Next action: ${action.label}`, nextButtonText(surface, action, data))}</div>`;
+    next = `<div class="composition-progression-next" data-next-action="${h(action.actionId)}"><div><p class="eyebrow">Next step</p><strong>${h(nextSentence(surface, action, data))}</strong></div>${pageLook(surface, data.record)?.dress(action.actionId, nextLink(action)) ?? nextLink(action)}</div>`;
   } else if (nextStep) {
-    next = `<div class="composition-progression-next" data-next-operation="${h(nextStep.operationId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${nextStep.control()}</div>`;
+    next = `<div class="composition-progression-next" data-next-operation="${h(nextStep.operationId)}"><div><p class="eyebrow">Next step</p><strong>${h(recordSentence(surface, data))}</strong></div>${pageLook(surface, data.record)?.dress(nextStep.operationId, nextStep.control()) ?? nextStep.control()}</div>`;
   }
   // At phone width the stepper's labels give way to this one line.
   const currentIndex = states.findIndex(
@@ -3580,6 +3602,46 @@ function lineLinks(
   });
 }
 
+/** The buttons a line's own page shows on every row that lists it, and the
+ * company's buttons that start an engine's act on that line. */
+function lineRowButtons(
+  view: RequestRuntimeView,
+  child: LineChild,
+  data: CompositionData,
+): ((line: SemanticRecordDto) => string) | null {
+  const own = data.rowButtons?.[child.datasetId] ?? [];
+  const open = lineLinks(view, child, data.scope, data.lineButtons);
+  const list =
+    open && registeredSemanticQueryFromPinnedView(view, child.query.targetId);
+  const page = list && linePageOf(view, child);
+  if (!page || (!own.length && !data.lineButtons?.get(list.sourceEntityId)))
+    return null;
+  return (line) => {
+    const { href, name, buttons } = open(line);
+    return rowButtonsHtml(
+      page,
+      line,
+      own,
+      href,
+      null,
+      name ?? 'line',
+      buttons.map((button) => ({
+        ...button,
+        html: stepButton(href, button, { described: name && `line ${name}` }),
+      })),
+    );
+  };
+}
+export function linePageOf(
+  view: RequestRuntimeView,
+  child: LineChild,
+): CompiledSurfaceDefinition | undefined {
+  const list =
+    isLineTable(child) &&
+    registeredSemanticQueryFromPinnedView(view, child.query.targetId);
+  return list ? lineRecordPage(view, list.sourceEntityId) : undefined;
+}
+
 /** Whether rows of this type are lines of a record, whoever is reading. */
 export const isRecordLine = (
   view: RequestRuntimeView,
@@ -3717,14 +3779,8 @@ async function loadLineRecord(
 
 /** LINE-HOST-1: the way to one line, named by it. Not a bare "Open": a record
  * may have an action of that name beside its lines. */
-const lineLink = ({ href, name, buttons }: LineLink) =>
-  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>` +
-  buttons
-    .map(
-      (button) =>
-        ` ${stepButton(href, button, { described: name && `line ${name}` })}`,
-    )
-    .join('');
+const lineLink = ({ href, name }: LineLink) =>
+  `<a class="line-open" href="${h(href)}"${name ? ` aria-label="${h(`Open line ${name}`)}"` : ''}>Open line</a>`;
 
 function renderPresentedChild(
   child: CompositionData['children'][number],
@@ -3733,9 +3789,12 @@ function renderPresentedChild(
   view: RequestRuntimeView,
 ): string {
   const definition = child.definition;
-  const columns = [...definition.columns].sort(
+  const arranged = lineTableLook(surface, definition.datasetId);
+  const byPriority = [...definition.columns].sort(
     (a, b) => columnPriority(a) - columnPriority(b),
   );
+  const columns =
+    arranged?.arrange(byPriority, (column) => column.field) ?? byPriority;
   const primary = columns.find(
     (column) => column.presentation?.role === 'primary',
   );
@@ -3805,8 +3864,10 @@ function renderPresentedChild(
       .join('');
   // LINE-HOST-1: a record's own line opens its page, where its clock, its
   // work log and its bookings are.
-  const openLine = lineLinks(view, definition, data.scope, data.lineButtons);
+  const openLine = lineLinks(view, definition, data.scope);
+  const ownButtons = lineRowButtons(view, definition, data);
   const hasActions =
+    ownButtons !== null ||
     definition.presentation?.selection !== 'none' ||
     rowActions.length > 0 ||
     openLine !== null;
@@ -3824,7 +3885,7 @@ function renderPresentedChild(
       ? childFailure(child.error)
       : child.status === 'empty'
         ? compositionMessage('COMPOSITION_CHILD_EMPTY')
-        : `<div class="data-table-wrap"${definition.presentation?.compact ? ` data-compact="${h(definition.presentation.compact)}" tabindex="0" role="region" aria-label="${h(definition.label)} table; scroll for all columns"` : ''}><table><thead><tr>${displayed.map((column) => `<th scope="col" class="${column.presentation?.role === 'quantity' ? 'composition-quantity' : ''}">${h(column.label)}</th>${column === actionsAfter && hasActions ? '<th scope="col">Actions</th>' : ''}${column === primary ? progressHeading : ''}`).join('')}</tr></thead><tbody>${child.rows
+        : `<div class="data-table-wrap"${definition.presentation?.compact ? ` data-compact="${h(definition.presentation.compact)}" tabindex="0" role="region" aria-label="${h(definition.label)} table; scroll for all columns"` : ''}><table><thead><tr>${displayed.map((column) => `<th scope="col"${arranged?.marks(column.field) ?? ''} class="${column.presentation?.role === 'quantity' ? 'composition-quantity' : ''}">${h(column.label)}</th>${column === actionsAfter && hasActions ? '<th scope="col">Actions</th>' : ''}${column === primary ? progressHeading : ''}`).join('')}</tr></thead><tbody>${child.rows
             .map((row) => {
               const selected =
                 data.selections[definition.datasetId]?.recordId ===
@@ -3857,15 +3918,23 @@ function renderPresentedChild(
                     )
                   : [];
               const actionCell = hasActions
-                ? `<td data-cell-role="actions" data-column-label="Actions">${selectedActions.map((action) => actionLink(action, rowData, view)).join('')}${definition.presentation?.selection !== 'none' ? `<a href="${h(url.pathname + url.search + url.hash)}" ${active ? 'aria-current="true"' : ''}>${active ? 'Selected' : 'Select'}</a>` : ''}${rowActions
+                ? `<td data-cell-role="actions" data-column-label="Actions"${ownButtons ? ' data-row-buttons' : ''}>${selectedActions.map((action) => actionLink(action, rowData, view)).join('')}${definition.presentation?.selection !== 'none' ? `<a href="${h(url.pathname + url.search + url.hash)}" ${active ? 'aria-current="true"' : ''}>${active ? 'Selected' : 'Select'}</a>` : ''}${rowActions
                     .filter((action) => applicable(action, rowData))
                     .map((action) => actionLink(action, rowData, view))
                     // After the row's own controls: "Select" stays the first.
                     .join(
                       '',
-                    )}${openLine ? lineLink(openLine(row.record)) : ''}</td>`
+                    )}${ownButtons?.(row.record) ?? ''}${openLine ? lineLink(openLine(row.record)) : ''}</td>`
                 : '';
-              return `<tr data-compact-card="true" data-presented-row="true" data-record-id="${h(row.record.recordId)}" ${selected ? 'data-selected="true"' : ''}>${displayed.map((column) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? column.orderKey}" data-cell-role="${column.presentation?.role ?? (column === titleColumn && !definition.presentation?.compact ? 'title' : 'value')}"${column === titleColumn ? '' : cardFact(column.columnId)}>${column === primary ? `<strong>${h(row.cells[column.columnId] ?? '—')}</strong><div class="composition-cell-secondary">${cells(row, secondary, true)}</div>${detail.length ? `<details class="composition-cell-details" data-cell-role="detail"><summary>Supporting details</summary><div class="composition-cell-secondary">${cells(row, detail)}</div></details>` : ''}` : h(row.cells[column.columnId] ?? '—')}</td>${column === actionsAfter ? actionCell : ''}${column === primary ? progressCell(row) : ''}`).join('')}</tr>`;
+              const judged = arranged?.judge(row.record.values);
+              const after = (column: Column) =>
+                `${judged?.cell(column.field) ?? ''}${column === titleColumn ? (judged?.rowWord ?? '') : ''}`;
+              const text = (column: Column) =>
+                arranged?.clip(
+                  column.field,
+                  h(row.cells[column.columnId] ?? '—'),
+                ) ?? h(row.cells[column.columnId] ?? '—');
+              return `<tr data-compact-card="true"${judged?.row ?? ''} data-presented-row="true" data-record-id="${h(row.record.recordId)}" ${selected ? 'data-selected="true"' : ''}>${displayed.map((column) => `<td data-column-label="${h(column.label)}"${arranged?.marks(column.field) ?? ''} data-column-priority="${column.presentation?.priority ?? column.orderKey}" data-cell-role="${column.presentation?.role ?? (column === titleColumn && !definition.presentation?.compact ? 'title' : 'value')}"${column === titleColumn ? '' : cardFact(column.columnId)}>${column === primary ? `<strong>${text(column)}</strong>${after(column)}<div class="composition-cell-secondary">${cells(row, secondary, true)}</div>${detail.length ? `<details class="composition-cell-details" data-cell-role="detail"><summary>Supporting details</summary><div class="composition-cell-secondary">${cells(row, detail)}</div></details>` : ''}` : text(column) + after(column)}</td>${column === actionsAfter ? actionCell : ''}${column === primary ? progressCell(row) : ''}`).join('')}</tr>`;
             })
             .join('')}</tbody></table></div>`;
   return `<section id="${h(definition.datasetId)}" class="panel data-panel composition-collection" data-composition-dataset="${h(definition.datasetId)}" data-resolution="${child.status}"${definition.presentation?.rail ? ' data-composition-rail' : ''}><div class="composition-collection-heading"><h2>${h(definition.label)}</h2>${definition.presentation?.description ? `<details><summary>About these quantities</summary><p class="composition-description">${h(definition.presentation.description)}</p></details>` : ''}</div>${body}</section>`;
@@ -4012,8 +4081,10 @@ export function renderCompositionPrintDocument(
 
 export function renderCompositionFields(
   surface: CompiledSurfaceDefinition,
-  data: Pick<CompositionData, 'fields' | 'fieldsFailed'>,
+  data: Pick<CompositionData, 'fields' | 'fieldsFailed'> &
+    Partial<Pick<CompositionData, 'record'>>,
 ): string {
+  const look = pageLook(surface, data.record);
   if (data.fieldsFailed)
     return compositionMessage('COMPOSITION_CHILD_FAILED', 'alert');
   const header = surface.composition!.presentation?.header;
@@ -4035,7 +4106,9 @@ export function renderCompositionFields(
   ]);
   const fields = surface.composition!.fields.filter(
     (column) =>
-      !assigned.includes(column.columnId) && !blocked.has(column.columnId),
+      !assigned.includes(column.columnId) &&
+      !blocked.has(column.columnId) &&
+      !look?.hides('field', column.field),
   );
   if (!fields.length && !blocks.length) return '';
   // A block reads as one card of its present lines, such as a ship-to
@@ -4064,7 +4137,7 @@ export function renderCompositionFields(
         return {
           orderKey: column.orderKey,
           quiet,
-          html: `<div${quiet ? ' data-field-quiet' : ''}><dt>${h(column.label)}</dt><dd>${h(value)}</dd></div>`,
+          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${look?.fieldValue(column.field, h(value)) ?? h(value)}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
         };
       }),
     ...blocks.map((block) => {
@@ -4151,6 +4224,16 @@ export function renderCompositionChildren(
         region === 'all' ||
         (region === 'rail') === !!child.definition.presentation?.rail,
     )
+    .filter(
+      (child) =>
+        !(
+          surface &&
+          pageLook(surface, data.record)?.hides(
+            'lineTable',
+            child.definition.datasetId,
+          )
+        ),
+    )
     .map((child) => {
       if (child.definition.presentation && surface && view) {
         // The declared rail's datasets stack in one column beside the sheet
@@ -4167,7 +4250,10 @@ export function renderCompositionChildren(
           ? `${presented.slice(0, -'</section>'.length)}${totals}</section>`
           : presented;
       }
-      const columns = ordered(child.definition.columns);
+      const arranged = lineTableLook(surface, child.definition.datasetId);
+      const inOrder = ordered(child.definition.columns);
+      const columns =
+        arranged?.arrange(inOrder, (column) => column.field) ?? inOrder;
       const primary =
         columns.find((column) => column.presentation?.role === 'primary') ??
         columns[0];
@@ -4176,14 +4262,15 @@ export function renderCompositionChildren(
         columnPriority,
       );
       const openLine = view
-        ? lineLinks(view, child.definition, data.scope, data.lineButtons)
+        ? lineLinks(view, child.definition, data.scope)
         : null;
+      const rowOwn = view ? lineRowButtons(view, child.definition, data) : null;
       return `<section class="panel data-panel" data-composition-dataset="${h(child.definition.datasetId)}" data-resolution="${child.status}"><h2>${h(child.definition.label)}</h2>${
         child.status === 'failed'
           ? childFailure(child.error)
           : child.status === 'empty'
             ? compositionMessage('COMPOSITION_CHILD_EMPTY')
-            : `<div class="data-table-wrap"><table><thead><tr><th>Select</th>${columns.map((column) => `<th scope="col">${h(column.label)}</th>`).join('')}</tr></thead><tbody>${child.rows
+            : `<div class="data-table-wrap"><table><thead><tr><th>Select</th>${columns.map((column) => `<th scope="col"${arranged?.marks(column.field) ?? ''}>${h(column.label)}</th>`).join('')}</tr></thead><tbody>${child.rows
                 .map((row) => {
                   const url = new URL(data.url, 'http://surface-runtime.local');
                   url.searchParams.set('dataset', child.definition.datasetId);
@@ -4192,7 +4279,10 @@ export function renderCompositionChildren(
                     `select:${child.definition.datasetId}`,
                     row.record.recordId,
                   );
-                  return `<tr data-compact-card="true" data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a>${openLine ? ` ${lineLink(openLine(row.record))}` : ''}</td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}" data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${h(row.cells[column.columnId] ?? '—')}</td>`).join('')}</tr>`;
+                  const judged = arranged?.judge(row.record.values);
+                  const text = (column: Column) =>
+                    `${arranged?.clip(column.field, h(row.cells[column.columnId] ?? '—')) ?? h(row.cells[column.columnId] ?? '—')}${judged?.cell(column.field) ?? ''}${column === primary ? (judged?.rowWord ?? '') : ''}`;
+                  return `<tr data-compact-card="true"${judged?.row ?? ''} data-record-id="${h(row.record.recordId)}"><td data-column-label="Select" data-column-priority="0" data-cell-role="select"${rowOwn ? ' data-row-buttons' : ''}><a href="${h(url.pathname + url.search)}" ${data.selected?.recordId === row.record.recordId ? 'aria-current="true"' : ''}>${data.selected?.recordId === row.record.recordId ? 'Selected' : 'Select'}</a>${rowOwn?.(row.record) ?? ''}${openLine ? ` ${lineLink(openLine(row.record))}` : ''}</td>${columns.map((column, index) => `<td data-column-label="${h(column.label)}"${arranged?.marks(column.field) ?? ''} data-column-priority="${column.presentation?.priority ?? index + 1}"${column === primary ? ' data-cell-role="title"' : cardFact(column)}>${text(column)}</td>`).join('')}</tr>`;
                 })
                 .join('')}</tbody></table></div>`
       }${renderTotalsUnderRows(surface, data, child)}</section>`;
@@ -4231,6 +4321,13 @@ function recordTasksOf(
   );
 }
 
+/** A task's button as its page's look has it, or drawn somewhere else. */
+const offered = (
+  look: ReturnType<typeof pageLook>,
+  action: Action,
+  html: string,
+) => look?.offer(action.actionId, html) ?? html;
+
 /** The document's other tasks, record links without their own context, and print. */
 export function renderCompositionMenu(
   surface: CompiledSurfaceDefinition,
@@ -4250,7 +4347,8 @@ export function renderCompositionMenu(
   const printLink = presentation.print
     ? `<a class="secondary-action composition-print" href="${h(compositionPrintHref(data))}">Print ${h(presentation.print.label.toLowerCase())}</a>`
     : '';
-  return `${tasks.map((action) => actionLink(action, data, view)).join('')}${printLink}`;
+  const look = pageLook(surface, data.record);
+  return `${tasks.map((action) => offered(look, action, actionLink(action, data, view))).join('')}${printLink}`;
 }
 
 /** What a press does to the records that follow, before its yes. */
@@ -4368,6 +4466,11 @@ export function renderCompositionActions(
               .join('')}</details>`
           : '')
       : '';
+    const look = pageLook(surface, data.record);
+    const taskLinks = (of: readonly Action[]) =>
+      of
+        .map((action) => offered(look, action, actionLink(action, data, view)))
+        .join('');
     // BOOKING-SLOT-UI: a page with neither a progression nor a context (a
     // Customize-built record page) shows its record Tasks as buttons of
     // their own; before, such a Task was offered nowhere but a placed popup.
@@ -4375,12 +4478,16 @@ export function renderCompositionActions(
       !context && !presentation.progression
         ? recordTasks.filter((action) => !action.navigate)
         : [];
-    const loose = looseTasks.length
-      ? `<div class="composition-local-actions composition-record-tasks" aria-label="Record tasks">${looseTasks.map((action) => actionLink(action, data, view)).join('')}</div>`
-      : '';
-    const tasks = recordTasks.length
-      ? `<div class="composition-local-actions" aria-label="Record tasks">${recordTasks.map((action) => actionLink(action, data, view)).join('')}</div>`
-      : '';
+    // One of the two is drawn: the tasks beside a context, or on their own.
+    const drawn = context ? taskLinks(recordTasks) : taskLinks(looseTasks);
+    const loose =
+      !context && drawn
+        ? `<div class="composition-local-actions composition-record-tasks" aria-label="Record tasks">${drawn}</div>`
+        : '';
+    const tasks =
+      context && drawn
+        ? `<div class="composition-local-actions" aria-label="Record tasks">${drawn}</div>`
+        : '';
     // GREEN-TAG-1: a page without a context (a Customize-built record page)
     // still offers the moves of its selected line, under the table's name.
     const chosen =

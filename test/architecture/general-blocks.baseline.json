@@ -113,7 +113,17 @@
     "'drawView'": "Customize: the view of any list a drawing starts from",
     "'changeDrawing'": "Customize: the drawing whose form is opened again",
     "'queryRows'": "Customize: a query tried with the first rows of the person who writes it",
-    "'copy'": "Customize: a calculation or query opened again as a new one"
+    "'copy'": "Customize: a calculation or query opened again as a new one",
+    "'looks'": "Customize itself: which page or list the form for looks and rules is about",
+    "'group'": "the list block: the column a person groups any list by",
+    "'column'": "the list block: the columns a person keeps in sight on any list",
+    "'typing'": "the list block: the row of any list a person types into",
+    "'cell'": "the list block: the value of that row the page starts at",
+    "'saved'": "the list block: the row that was just saved from the list",
+    "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days"
   },
   "handMadePages": {
     "BOOKS": {
@@ -405,11 +415,8 @@
     "index.ts": "stood on 27 December 2026",
     "opening-bills.ts": "stood on 27 December 2026",
     "resource-rows-view.ts": "stood on 27 December 2026",
-    "timeline-view.ts": "stood on 27 December 2026"
+    "timeline-view.ts": "stood on 27 December 2026",
+    "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)"
   },
-  "monthlyBookParts": [
-    "repeatingJournal",
-    "paymentRun",
-    "cashFlow"
-  ]
+  "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
 }

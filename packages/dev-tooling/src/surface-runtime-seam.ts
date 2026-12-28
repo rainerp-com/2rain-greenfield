@@ -692,6 +692,15 @@ function scanForBypass(
     // INVOICE-WORDS-1: the one words control those forms and Customize share.
     'apps/web/src/customize-line-words.ts',
     'apps/web/src/customize-collect-form.ts',
+    // SCREENS-UPGRADE-1: the marks, buttons and drop-downs of a record page's
+    // own look, called by the registry and the composition alone.
+    'apps/web/src/page-look.ts',
+    // SCREENS-UPGRADE-1's “Looks and rules” form, imported only by
+    // customize-screen.ts; same exception.
+    'apps/web/src/customize-page-look.ts',
+    // SMART-LIST-1's rows of a condition, moved out of customize-screen.ts so
+    // that this form asks in the same ones; imported by those two alone.
+    'apps/web/src/customize-condition.ts',
     // START-UNDO-1's form, imported only by customize-screen.ts; the same.
     'apps/web/src/customize-press-undo-form.ts',
     // STARTER-2's panel of the starter app, imported only by
@@ -727,6 +736,9 @@ function scanForBypass(
     paths.controlSemantics,
     // Shared field formatting reads compiled metadata without rendering a slot.
     'apps/web/src/field-value-format.ts',
+    // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
+    // the composition and the entry form that draw them; no surface of its own.
+    'apps/web/src/page-look.ts',
     paths.surfaceComposition,
     paths.surfaceLauncher,
     paths.mapView,

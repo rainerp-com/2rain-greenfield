@@ -394,6 +394,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'canonicalizationProfileVersion',
       'capabilityRequirements',
       'catalogPricing',
+      'companyLook',
       'changeHistories',
       'fileImports',
       'createOnlyFields',

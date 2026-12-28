@@ -42,16 +42,16 @@
       "name": "merge-queue-always",
       "claim": "CI gate evaluates its dependencies even after cancellation or a skip.",
       "file": ".github/workflows/ci.yml",
-      "original": "needs: [select, promote, reachability]\n    if: always()",
-      "replacement": "needs: [select, promote, reachability]\n    if: success()",
+      "original": "needs: [select, promote, reachability, security]\n    if: always()",
+      "replacement": "needs: [select, promote, reachability, security]\n    if: success()",
       "test": {
         "files": ["test/architecture/ci-tiers.test.ts"],
-        "namePattern": "the required CI gate always reports the conclusions of its three dependencies"
+        "namePattern": "the required CI gate always reports the conclusions of its four dependencies"
       },
       "kills": [
         {
           "file": "test/architecture/ci-tiers.test.ts",
-          "name": "the required CI gate always reports the conclusions of its three dependencies",
+          "name": "the required CI gate always reports the conclusions of its four dependencies",
           "expected": "CI gate must use always\\(\\)"
         }
       ]

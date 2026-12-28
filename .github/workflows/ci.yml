@@ -10,6 +10,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
+  # CI-ONCE-2: main runs full once a night (4:17 in Edmonton in winter), unless
+  # this commit had its green night run. It is the net under the small runs.
+  schedule:
+    - cron: '17 10 * * *'
   push:
     branches:
       - main
@@ -99,12 +103,13 @@ jobs:
       dispatch_ref: ${{ steps.select.outputs.ref }}
       dispatch_head: ${{ steps.select.outputs.head }}
       tier: ${{ steps.reuse.outputs.tier || steps.proven.outputs.tier || steps.records_reuse.outputs.tier || steps.narrow_reuse.outputs.tier || steps.select.outputs.tier }}
-      promote: ${{ steps.proven.outputs.promote || steps.records_reuse.outputs.promote || steps.narrow_reuse.outputs.promote || steps.select.outputs.promote }}
+      promote: ${{ steps.reuse.outputs.promote || steps.proven.outputs.promote || steps.records_reuse.outputs.promote || steps.narrow_reuse.outputs.promote || steps.select.outputs.promote }}
       withheld: ${{ steps.select.outputs.withheld }}
       files: ${{ steps.reuse.outputs.files || steps.proven.outputs.files || steps.records_reuse.outputs.files || steps.narrow_reuse.outputs.files || steps.select.outputs.files }}
       browser: ${{ steps.reuse.outputs.browser || steps.proven.outputs.browser || steps.records_reuse.outputs.browser || steps.narrow_reuse.outputs.browser || steps.select.outputs.browser }}
       reused_run: ${{ steps.reuse.outputs.reused_run || steps.proven.outputs.reused_run || steps.records_reuse.outputs.reused_run || steps.narrow_reuse.outputs.reused_run }}
-      proven: ${{ steps.proven.outputs.proven }}
+      proven: ${{ steps.reuse.outputs.proven || steps.proven.outputs.proven }}
+      landed: ${{ steps.reuse.outputs.landed || steps.proven.outputs.landed }}
     steps:
       - name: Download the commit under test
         env:
@@ -120,8 +125,8 @@ jobs:
       - id: select
         run: node .github/scripts/ci-selection.mjs
       # MAIN-PUSH-1: a push to main whose exact SHA already passed a full
-      # dispatch or merge-group run skips the full-only jobs. Security scans, quality and
-      # architecture still run. Any mismatch or lookup failure runs normally.
+      # dispatch or merge-group run runs the security scans only (CI-ONCE-2).
+      # Any mismatch or lookup failure runs normally.
       - id: reuse
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -132,7 +137,7 @@ jobs:
       # that the pull request passed on, on the same main: not run again. A main
       # that moved, a red of the same files or any doubt runs normally.
       - id: proven
-        if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused_run == '')
+        if: github.event_name == 'merge_group' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused_run == '')
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_TIER: ${{ steps.select.outputs.tier }}
@@ -152,7 +157,8 @@ jobs:
       # CI-SMALL-CHANGES-1: when only tests, test helpers, controls and records
       # changed since a full run on the same base, run the quick jobs with the
       # changed tests and the database shards that were not green, not all of
-      # full again. A red queue run on this base counts as such a full run. Any
+      # full again. A red queue run on this base counts as such a full run, and one
+      # that is well under way is waited for (CI-ONCE-2). Any
       # doubt runs full. Queue and main never take this step.
       - id: narrow_reuse
         if: github.event_name == 'pull_request' && steps.records_reuse.outputs.reused_run == ''
@@ -1087,35 +1093,36 @@ jobs:
             802,
             716,
             776,
-            758,
-            672,
-            698,
-            786,
-            827,
-            724,
-            671,
-            725,
-            799,
-            690,
-            742,
-            805,
-            704,
-            756,
-            767,
-            688,
-            739,
-            751,
-            769,
-            784,
-            830,
-            737,
-            749,
-            822,
-            746,
-            760,
-            818,
-            806,
-            794,
+            788,
+            670,
+            695,
+            723,
+            815,
+            667,
+            663,
+            718,
+            785,
+            689,
+            721,
+            804,
+            702,
+            753,
+            692,
+            683,
+            738,
+            747,
+            768,
+            774,
+            814,
+            797,
+            684,
+            775,
+            668,
+            748,
+            761,
+            820,
+            807,
+            817,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1291,7 +1298,7 @@ jobs:
             632,
             678,
             808,
-            842,
+            846,
             175,
             191,
             226,
@@ -1361,36 +1368,37 @@ jobs:
             655,
             711,
             685,
-            657,
-            800,
-            673,
-            710,
-            793,
-            819,
-            765,
-            693,
-            741,
-            809,
-            691,
-            766,
-            813,
-            708,
-            666,
-            771,
-            722,
-            743,
-            752,
-            770,
-            796,
-            750,
-            681,
-            759,
-            668,
-            748,
-            761,
-            820,
-            807,
-            817,
+            842,
+            758,
+            672,
+            698,
+            786,
+            827,
+            724,
+            671,
+            725,
+            799,
+            690,
+            742,
+            805,
+            704,
+            756,
+            767,
+            688,
+            739,
+            751,
+            769,
+            784,
+            830,
+            824,
+            713,
+            803,
+            699,
+            754,
+            763,
+            831,
+            740,
+            826,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1473,12 +1481,12 @@ jobs:
             68,
             72,
             76,
-            840,
+            844,
             82,
             86,
             90,
             94,
-            841,
+            845,
             101,
             105,
             109,
@@ -1633,36 +1641,36 @@ jobs:
             787,
             821,
             707,
-            781,
-            669,
-            686,
-            717,
-            811,
-            835,
-            801,
-            701,
-            764,
-            810,
-            700,
-            773,
-            696,
-            709,
-            682,
-            660,
-            736,
-            744,
-            755,
-            772,
-            812,
-            797,
-            684,
-            775,
-            699,
-            754,
-            763,
-            831,
-            740,
-            826,
+            657,
+            800,
+            673,
+            710,
+            793,
+            819,
+            765,
+            693,
+            741,
+            809,
+            691,
+            766,
+            813,
+            708,
+            666,
+            771,
+            722,
+            743,
+            752,
+            770,
+            796,
+            750,
+            737,
+            749,
+            822,
+            703,
+            757,
+            798,
+            832,
+            745,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1905,35 +1913,36 @@ jobs:
             726,
             661,
             720,
-            788,
-            670,
-            695,
-            723,
-            815,
-            667,
-            663,
-            718,
-            785,
-            689,
-            721,
-            804,
-            702,
-            753,
-            692,
-            683,
-            738,
-            747,
-            768,
-            774,
-            814,
-            824,
-            713,
-            803,
-            703,
-            757,
-            798,
-            832,
-            745,
+            781,
+            669,
+            686,
+            717,
+            811,
+            835,
+            801,
+            701,
+            764,
+            810,
+            700,
+            773,
+            696,
+            709,
+            682,
+            660,
+            736,
+            744,
+            755,
+            772,
+            812,
+            840,
+            681,
+            759,
+            841,
+            746,
+            760,
+            818,
+            806,
+            794,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2697,7 +2706,7 @@ jobs:
 
   security:
     needs: select
-    if: needs.select.outputs.promote == 'false'
+    if: needs.select.outputs.promote == 'false' || needs.select.outputs.landed == 'true'
     name: Dependency and secret scans (${{ matrix.history }})
     strategy:
       fail-fast: false
@@ -3117,7 +3126,7 @@ jobs:
 
   ci-gate:
     name: CI gate
-    needs: [select, promote, reachability]
+    needs: [select, promote, reachability, security]
     if: always()
     runs-on: ubuntu-24.04
     steps:

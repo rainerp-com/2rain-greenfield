@@ -1,4 +1,7 @@
-import { SANDBOX_PROTOCOL_VERSION } from '../../customization/src/sandbox.js';
+import {
+  SANDBOX_PROTOCOL_VERSION,
+  sayStarted,
+} from '../../customization/src/sandbox.js';
 import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
 
 import { checkLogicBlock } from './logic-block.js';
@@ -33,3 +36,4 @@ process.once(
     process.send?.({ protocol: SANDBOX_PROTOCOL_VERSION, response });
   },
 );
+sayStarted();

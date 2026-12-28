@@ -298,6 +298,43 @@ test(
 
           const alphaTwo = await deal(COMPANY, 'Alpha two');
           await t.test(
+            'a card dropped on a stage opens its review and saves nothing',
+            async () => {
+              const page = await get(COMPANY);
+              const stage = (label: string) =>
+                target.stages.find((s) => s.label === label)!.stateId;
+              // The server names where each card may go, and counts the stage.
+              const offered =
+                /data-board-card data-board-title="Alpha two" data-board-targets="([^"]*)"/u
+                  .exec(page.html)?.[1]
+                  ?.replaceAll('&quot;', '"');
+              assert.deepEqual(
+                (JSON.parse(offered ?? '[]') as string[]).sort(),
+                [stage('Lost'), stage('Won')].sort(),
+              );
+              assert.match(page.html, /data-board-stage="[^"]+"/u);
+              const before = await revision(alphaTwo);
+              const drop = (targetState: string) =>
+                post(COMPANY, {
+                  boardAction: 'open',
+                  recordId: alphaTwo,
+                  expectedRevision: String(before),
+                  sourceState: openState.stateId,
+                  targetState,
+                });
+              const reviewed = await drop(stage('Won'));
+              assert.equal(reviewed.status, 200);
+              assert.match(reviewed.html, /from Open to Won/u);
+              assert.match(reviewed.html, /Confirm Mark won/u);
+              assert.doesNotMatch(reviewed.html, /Destination and action/u);
+              // Its own stage is no way there: the card stays.
+              const own = await drop(openState.stateId);
+              assert.equal(own.status, 409);
+              assert.match(own.html, /cannot move to that stage/u);
+              assert.equal(await revision(alphaTwo), before);
+            },
+          );
+          await t.test(
             'a move granted only to an automation principal is never offered to a person',
             async () => {
               // The buyer's own role keeps every grant except the two
