@@ -209,7 +209,7 @@ A short answer, without the time of the AI service, on the laptop while other wo
 
 - `test/postgres/agent-run-worker.test.ts`: real PostgreSQL, the real gateway, the demo's real endpoint, a made-up model. The process is killed before and after each write and each deed of a job that makes an order with two lines: 18 moments when it is done at once, 20 with a yes in between. Each time another worker goes on, and there is one order with two lines, and one answer. Also: an open yes over a restart, answered by nobody else and only once; a closed page; a second word while it works; one slow chat next to a quick one; Stop in the middle of a plan and in the middle of a thought, then something else; a right taken away in the middle; a limit that forbids, one that asks, one that comes in the middle; who cannot change limits; Undo after a restart; the time.
 - `test/unit/agent-run-talk.test.ts`: the talk read back; what one AI service noted for itself is never given to another.
-- **Changed on purpose:** the browser test of the panel (`assistant-panel.composed-application.spec.ts`). It expected a question before every archive. Nothing asks by itself now, so it first sets a limit that asks, and expects the sentence of the limit.
+- **Changed on purpose:** the browser test of the panel (`assistant-panel.composed-application.spec.ts`). It expected a question before every archive. Nothing asks by itself now, so it first sets a limit that asks, and expects the sentence of the limit. The same test found an old fault of the panel: an answer to an earlier card that failed late threw away the words that waited for the newer one. Mended in `assistant-panel.ts`.
 
 ## Not yet
 
