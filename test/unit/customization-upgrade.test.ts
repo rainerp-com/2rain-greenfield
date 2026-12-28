@@ -2143,6 +2143,21 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_work_day'),
   },
+  // TIME-RULES-1: a retired record type identifies it.
+  declareClockAsks: {
+    source: applied(withWorkDays, [
+      { kind: 'declareDayClock', entity: id('entity.custom_work_day') },
+    ]) as Base,
+    conflict: retiredWorkDays,
+    change: {
+      kind: 'declareClockAsks',
+      entity: id('entity.custom_work_day'),
+      breakAfter: '5.00',
+      breakOff: '0.50',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_work_day'),
+  },
   // INTERCO-BILL-1: the invoice type that becomes a bill identifies it.
   declareOwnCompanyBills: {
     source: ownBillPapers,

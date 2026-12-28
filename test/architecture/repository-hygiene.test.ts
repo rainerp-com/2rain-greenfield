@@ -132,6 +132,7 @@ const suiteDefinitions = [
       'test/unit/charge-so-far.test.ts',
       'test/unit/ci-times.test.ts',
       'test/unit/clearing-relief.test.ts',
+      'test/unit/clock-asks.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/close-in-order.test.ts',
       'test/unit/closed-parts-kept.test.ts',

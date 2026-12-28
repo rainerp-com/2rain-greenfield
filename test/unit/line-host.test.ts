@@ -28,7 +28,9 @@ import {
   MOVE_NUMBERING_OPERATION_READER,
   OWN_NUMBERING_OPERATION_READER,
 } from '../../packages/canonical-model/src/field-numbering.js';
+import { CLOCK_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/clock-asks.js';
 import { CLOCK_START_OPERATION_READER } from '../../packages/canonical-model/src/clock-starts.js';
+import { CLOCK_BREAK_SURFACE_READER } from '../../packages/canonical-model/src/time-clock.js';
 import {
   CLOCK_OPEN_WORK_OPERATION_READER,
   CLOCK_STAGE_OPERATION_READER,
@@ -440,6 +442,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     NOTICE_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
+    // TIME-RULES-1: what a clock asks, and whether somebody is on a break.
+    CLOCK_ASKS_OPERATION_READER,
+    CLOCK_BREAK_SURFACE_READER,
     // RECORD-PARTS-1, in the family of pages.
     LAYOUT_PARTS_SURFACE_READER,
     // LINES-FOLLOW-1.

@@ -37,7 +37,7 @@ export const dayClockKind = defineChangeKind({
   drafter: {
     input: DayClockPatch,
     guidance:
-      'Use declareDayClock when an owner wants people to clock their whole day beside their time on jobs ("when did they arrive and leave", "how much of the day is on no job"). It puts Start the day, End the day and a Time list on a record type for that, for example “Work day” (add it first with addRecordType when there is none, then draft this change once it is live). A person can have one day and one job running at the same time. The day is never the hours of a job: it cannot be billed, costed or totalled. My time then shows each day, its time on jobs and its time on no job. For time on jobs use addTimeEntries.',
+      'Use declareDayClock when people clock their whole day beside their time on jobs. An owner says "when did they arrive and leave" or "how much of the day is on no job". It puts Start the day, End the day and a Time list on a record type for that, for example “Work day” (add it first with addRecordType when there is none, then draft this change once it is live). A person can have one day and one job running at the same time. The day is never the hours of a job: it cannot be billed, costed or totalled. My time then shows each day, its time on jobs and its time on no job. For time on jobs use addTimeEntries.',
     examples: [
       {
         kind: 'declareDayClock',

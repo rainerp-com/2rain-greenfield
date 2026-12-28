@@ -35,12 +35,16 @@ import {
   clockOperations,
   NAMED_WORK_CHARGE,
 } from '../../../packages/canonical-model/src/clock-starts.js';
+import { clockAsksOf } from '../../../packages/canonical-model/src/clock-asks.js';
 import type { ClockStageRule } from '../../../packages/canonical-model/src/time-clock.js';
 import {
   correctedRecordWords,
   correctionNotes,
   timeEntriesQuery,
   correctTimeOperation,
+  answerWords,
+  askedWords,
+  designOf,
   type CorrectedEntryView,
 } from '../../../packages/runtime/src/time-words.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
@@ -369,6 +373,7 @@ import {
   type MyTimeRowView,
   type MyTimeView,
   type TimeClockMineView,
+  type TimeClockOpenEntryView,
   type PayRateRowView,
   type TimeClockPageGateway,
   type TimeEntryRowView,
@@ -602,6 +607,11 @@ export interface CompositionData {
     /** What the same read answered of the record itself. */
     readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
     readonly corrected?: readonly CorrectedEntryView[];
+    /** TIME-RULES-1: what its clock asks, in the company's words. */
+    readonly words?: {
+      readonly asked: (about: string) => string;
+      readonly answer: (about: string, value: string) => string;
+    };
     /** The zone in which added time is read now. */
     readonly zone?: string;
   };
@@ -2500,6 +2510,8 @@ function timeClockValue(
       return here?.revision ?? null;
     case 'myOpenSince':
       return here?.startedAt ?? null;
+    case 'myBreakSince':
+      return here?.onBreakSince ?? null;
     case 'myOpenElsewhere':
       return elsewhere
         ? (elsewhere.title ?? `a ${entityWords(elsewhere.entityId)}`)
@@ -2546,6 +2558,7 @@ export async function loadTimeEntries(
   const query = timeEntriesQuery(view, record.entityId);
   if (!query) return undefined;
   const label = 'Time';
+  const design = designOf(view);
   const metric = query.readModel?.resultFields.entries;
   try {
     const companyScope = query.legalEntityScope;
@@ -2570,6 +2583,13 @@ export async function loadTimeEntries(
         ? (rows as unknown as TimeEntryRowView[])
         : null,
       values: read.records[0]?.values ?? {},
+      ...(clockAsksOf(design, record.entityId) && {
+        words: {
+          asked: (about: string) => askedWords(design, record.entityId, about),
+          answer: (about: string, value: string) =>
+            answerWords(design, record.entityId, about, value),
+        },
+      }),
     };
   } catch (error) {
     // A viewer without the Time read sees no list (§6.3); a part its company
@@ -8766,6 +8786,20 @@ async function submitTaskStage(
           here: mine?.entries.find((e) => e.recordId === recordId) ?? null,
           elsewhere: mine?.entries.find((e) => e.recordId !== recordId) ?? null,
           stageStop: current.data.clockStop ?? null,
+          asked: (
+            clockAsksOf(designOf(view), current.data.record.entityId)?.atEnd ??
+            []
+          )
+            .filter(
+              ({ kind }) =>
+                clockCode !== 'timeClock.photoMissing' || kind === 'photo',
+            )
+            .filter(({ fieldId }) => {
+              const { missing } = failure as { missing?: readonly string[] };
+              return !missing || missing.includes(fieldId);
+            })
+            .map(({ label }) => `“${label ?? ''}”`),
+          approved: (failure as { said?: { by: string; at: string } }).said,
           payRate:
             payRateOperation(view, current.data.record.entityId)
               ?.operationId === current.action.steps[0]?.operation.targetId,
@@ -9970,6 +10004,14 @@ export function renderTimeClockIndicator(
   returnTo?: string,
   /** CLOCKS-1: the day was not ended yet, because a job's clock runs. */
   askJobToo = false,
+  /** TIME-RULES-1: what its clock asks of this person, in the company's words,
+   * and the page of the record, where it is answered. */
+  asked: (entry: TimeClockOpenEntryView) => {
+    readonly words: readonly string[];
+    readonly href: string | null;
+    /** Breaks are not asked for here any more: a running one ends here. */
+    readonly endBreak?: boolean;
+  } = () => ({ words: [], href: null }),
 ): string {
   if (!mine || mine.entries.length === 0) return '';
   const onJob = mine.entries.find((entry) => !entry.day);
@@ -9984,8 +10026,12 @@ export function renderTimeClockIndicator(
         ? entry.day
           ? `Your day runs for ${duration(open)}. Forgot to end it?`
           : `Clocked in for ${duration(open)}. Forgot to clock out?`
-        : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}`;
-      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span><form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}</form></li>`;
+        : `${entry.day ? 'Your day' : 'Clocked in'} · ${where} · since ${wallTime(entry.startedAt, entry.zone)}${entry.onBreakSince ? ` · on a break since ${wallTime(entry.onBreakSince, entry.zone)}` : ''}`;
+      const { words: owed, href, endBreak } = asked(entry);
+      const answer = owed.length
+        ? ` <span data-time-clock-asks>To be filled in: ${h(owed.join(', '))}${href ? ` <a href="${h(href)}">Open it</a>` : ''}</span>`
+        : '';
+      return `<li data-time-clock-entry="${h(entry.entryId)}"><span>${h(words)}</span>${answer}<form method="post" action="/?timeClock=clockOut"><input type="hidden" name="entryId" value="${h(entry.entryId)}"><input type="hidden" name="entryRevision" value="${String(entry.revision)}">${returnTo ? `<input type="hidden" name="returnTo" value="${h(returnTo)}">` : ''}${entry.day && askJobToo && onJob ? `<input type="hidden" name="jobToo" value="yes"><button type="submit">${h(`End the day and the clock on ${onJob.title ?? `a ${typeLabel(onJob.entityId)}`}`)}</button>` : `<button type="submit">${entry.day ? 'End the day' : 'Clock out'}</button>`}${entry.onBreakSince && endBreak ? ' <button type="submit" name="breakOnly" value="yes">End the break</button>' : ''}</form></li>`;
     })
     .join('');
   const jobs = mine.entries.filter((entry) => !entry.day).length;
@@ -10436,7 +10482,9 @@ export async function withTimeClockIndicator<
         : `<p class="time-clock-notice" role="status">${h(
             outcome === 'clockedOut'
               ? `${mine.name ?? 'You'} clocked out.`
-              : timeClockSentence(outcome, { name: mine.name }),
+              : outcome === 'breakEnded'
+                ? `The break of ${mine.name ?? 'you'} ended.`
+                : timeClockSentence(outcome, { name: mine.name }),
           )}</p>`;
       return (
         notice +
@@ -10446,6 +10494,33 @@ export async function withTimeClockIndicator<
           new Date(),
           `${url.pathname}${url.search}`,
           outcome === 'timeClock.jobRunning',
+          (entry) => {
+            const design = designOf(view);
+            const ends =
+              outcome !== null &&
+              /^timeClock\.(?:toFillIn|photoMissing|jobToFillIn)$/u.test(
+                outcome,
+              )
+                ? (clockAsksOf(design, entry.entityId)?.atEnd ?? []).map(
+                    ({ fieldId }) => fieldId,
+                  )
+                : [];
+            const page = lineRecordPage(view, entry.entityId);
+            return {
+              endBreak: !clockAsksOf(design, entry.entityId)?.breaks?.pressed,
+              words: [...ends, ...(entry.owed ?? [])].map((about) =>
+                askedWords(design, entry.entityId, about),
+              ),
+              href: page
+                ? linePageHref(
+                    view,
+                    page,
+                    entry.recordId,
+                    entry.companyId ?? null,
+                  )
+                : null,
+            };
+          },
         )
       );
     });

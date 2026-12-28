@@ -119,6 +119,12 @@ import {
   DOCGEN_PRICED_SURFACE_READER,
 } from '../../canonical-model/src/priced-supply.js';
 import {
+  compiledClockAsks,
+  withClockAsks,
+} from '../../canonical-model/src/clock-asks.js';
+import {
+  CLOCK_BREAK_SURFACE_READER,
+  readsClockBreak,
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
 } from '../../canonical-model/src/time-clock.js';
@@ -2181,7 +2187,7 @@ function operationCatalogPayload(
           : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
-          ? { timeClock: operation.timeClock }
+          ? { timeClock: compiledClockAsks(original, operation.timeClock) }
           : {}),
         // WORK-LOG: the block's Add log entry binding.
         ...('workLog' in operation && operation.workLog
@@ -2442,7 +2448,9 @@ function surfaceManifestPayload(
   const compositions = new Map(
     original.surfaces.map((surface) => [
       surface.surfaceId,
-      'composition' in surface ? surface.composition : undefined,
+      'composition' in surface
+        ? withClockAsks(original, surface.composition)
+        : undefined,
     ]),
   );
   const relationIds = new Set<string>(
@@ -2667,6 +2675,10 @@ function surfaceManifestPayload(
     // TIME-CLOCK T7: the viewer's clock, read on the server for the viewer.
     [...compositions.values()].some((value) => readsTimeClock(value))
       ? TIME_CLOCK_SURFACE_READER
+      : 0,
+    // TIME-RULES-1: a Task that asks whether the viewer is on a break.
+    [...compositions.values()].some((value) => readsClockBreak(value))
+      ? CLOCK_BREAK_SURFACE_READER
       : 0,
     // WORK-LOG: the generic viewer value, read on the server for the viewer.
     [...compositions.values()].some((value) => readsViewer(value))

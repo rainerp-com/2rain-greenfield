@@ -1,0 +1,23 @@
+{
+  "packet": "TIME-RULES-1",
+  "rationale": {
+    "unobserved": "The timeClock binding of Clock in gained asks: what a person answers before the clock ends (atEnd; label and options are written by the compiler alone and refused from an author), a break by hand or by a rule, a reason for a late start or hours over the plan, and the period hours are approved for (wasApproved: it was chosen before). clock-asks (unit) compiles, refuses and takes each off; time-rules and time-rules-approved (PostgreSQL) run every one on a made-up record type. The shipped application declares none."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].timeClock.asks.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.approve.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.approve.every",
+    "authoredLanguage:$.operations[].timeClock.asks.atEnd.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.atEnd[].kind",
+    "authoredLanguage:$.operations[].timeClock.asks.atEnd[].label.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.atEnd[].options.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.breaks.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.breaks.pressed",
+    "authoredLanguage:$.operations[].timeClock.asks.breaks.pressed.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.breaks.rule.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.late.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.over.$presence",
+    "authoredLanguage:$.operations[].timeClock.asks.wasApproved",
+    "authoredLanguage:$.operations[].timeClock.asks.wasApproved.$presence"
+  ]
+}

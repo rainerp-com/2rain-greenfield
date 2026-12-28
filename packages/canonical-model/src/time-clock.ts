@@ -70,6 +70,59 @@ export type ClockOpenWork = NonNullable<TimeClockClockBinding['openWork']>;
  * operation of the block carries the mark, or none does.
  */
 const dayMark = z.literal(true).optional();
+/** TIME-RULES-1: what a company asks of clocked time (`clock-asks.ts`), only on
+ * Clock in. Each choice stands by itself. */
+const words = z.string().trim().min(1).max(80);
+const wholeSeconds = z.int().min(36).max(86_400);
+const clockAsks = z.strictObject({
+  atEnd: z
+    .array(
+      z.strictObject({
+        fieldId: id,
+        kind: z.enum(['text', 'choice', 'photo']),
+        /** Written by the compiler, never by an author: how the field is
+         * called in this release, and its choices. */
+        label: z.string().min(1).max(200).optional(),
+        options: z
+          .array(z.strictObject({ id, label: z.string().min(1).max(200) }))
+          .max(500)
+          .optional(),
+      }),
+    )
+    .min(1)
+    .max(6)
+    .optional(),
+  breaks: z
+    .strictObject({
+      /** What the company calls a break. */
+      name: z.string().trim().min(1).max(24),
+      /** People start and end one themselves. */
+      pressed: z.literal(true).optional(),
+      rule: z
+        .strictObject({ afterSeconds: wholeSeconds, offSeconds: wholeSeconds })
+        .optional(),
+    })
+    .optional(),
+  /** A first clock of a day that starts later than this wall-clock time. */
+  late: z
+    .strictObject({
+      after: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
+      words,
+    })
+    .optional(),
+  /** The hours of the record pass the hours planned in this field. */
+  over: z.strictObject({ fieldId: id, words }).optional(),
+  approve: z
+    .strictObject({
+      every: z.enum(['week', 'twoWeeks', 'month']),
+      /** A day on which such a period begins. */
+      from: z.iso.date(),
+    })
+    .optional(),
+  /** Hours were approved here before; an approval can still be taken back. */
+  wasApproved: z.literal(true).optional(),
+});
+export type ClockAsks = z.infer<typeof clockAsks>;
 const clockBinding = z.strictObject({
   bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
   operation: z.enum(['clockIn', 'clockOut']),
@@ -106,6 +159,7 @@ const clockBinding = z.strictObject({
   /** CLOCKS-1, only on Clock out of that day: what it does with a clock that
    * still runs on a job: ends it at the same moment, or asks first. */
   jobAtEnd: z.enum(['ends', 'asks']).optional(),
+  asks: clockAsks.optional(),
   day: dayMark,
 });
 /**
@@ -186,6 +240,8 @@ export const TIME_CLOCK_VALUE_FIELDS = [
   'myOpenSince',
   'myOpenElsewhere',
   'myOpenElsewhereStale',
+  /** TIME-RULES-1: since when the viewer is on a break here. */
+  'myBreakSince',
 ] as const;
 export type TimeClockValueField = (typeof TIME_CLOCK_VALUE_FIELDS)[number];
 /** The one label token a Task may carry: the viewer's own name. */
@@ -318,6 +374,16 @@ registerEngineFactProvider({
   provider: 'northstar.time',
   declarations: timeClockEngineFacts,
 });
+
+/** TIME-RULES-1: surface family; an older renderer does not know the break. */
+export const CLOCK_BREAK_SURFACE_READER = 279;
+/** Whether a Task asks whether the viewer is on a break. */
+export const readsClockBreak = (composition: unknown): boolean =>
+  rows(composition, 'actions').some((action) =>
+    rows(action, 'conditions').some(
+      ({ value }) => record(value) && value.field === 'myBreakSince',
+    ),
+  );
 
 /** Whether a composition value or Task label reads the viewer's clock. */
 export function readsTimeClock(composition: unknown): boolean {

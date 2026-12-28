@@ -262,6 +262,7 @@ import {
   timeCorrectionSentences,
 } from './time-correction-words.js';
 import { clockStageChangeSentences } from './clock-stage-words.js';
+import { clockAsksChangeSentences } from './clock-ask-words.js';
 import { clockStartChangeSentences } from './clock-start-words.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -1070,6 +1071,8 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // CLOCKS-1: what goes with a clock that starts.
   lines.push(...clockStartChangeSentences(from, to));
+  // TIME-RULES-1: what a clock asks, its breaks and approved hours.
+  lines.push(...clockAsksChangeSentences(from, to));
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.

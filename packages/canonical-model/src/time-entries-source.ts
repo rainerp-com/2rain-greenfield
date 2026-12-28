@@ -1,5 +1,6 @@
 import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
 import { registerEngineSourceProvider } from './engine-sources.js';
+import { clockAsksOf } from './clock-asks.js';
 import { active, rows, type Json } from './record-fact.js';
 
 /** TIME-CLOCK as others may list it: the time recorded on one record, and
@@ -15,6 +16,13 @@ export const TIME_COLUMNS = toldColumns('northstar.time', [
   ['status', 'Status'],
   ['marks', 'Marks'],
   ['note', 'Note'],
+]);
+/** TIME-RULES-1: told only of time that has one of them. */
+export const TIME_RULE_COLUMNS = toldColumns('northstar.time', [
+  ['break', 'Break'],
+  ['answers', 'What was answered'],
+  ['owed', 'To be filled in'],
+  ['approved', 'Approved'],
 ]);
 export const CORRECTED_COLUMNS = toldColumns('northstar.time', [
   ['who', 'Who'],
@@ -34,13 +42,24 @@ registerEngineSourceProvider({
         ? [String(clock.entityId)]
         : [];
     });
+    const asking = new Set(
+      typeIds.filter((id) => clockAsksOf(revision, id) !== null),
+    );
     return [
       ...sourceOfOneRecord(revision, {
         sourceId: TIME_SOURCE,
         label: 'Time',
         row: 'One time entry on this record.',
         columns: TIME_COLUMNS,
-        typeIds,
+        typeIds: typeIds.filter((id) => !asking.has(id)),
+      }),
+      // A type whose clock asks nothing keeps the columns it had.
+      ...sourceOfOneRecord(revision, {
+        sourceId: TIME_SOURCE,
+        label: 'Time',
+        row: 'One time entry on this record.',
+        columns: [...TIME_COLUMNS, ...TIME_RULE_COLUMNS],
+        typeIds: typeIds.filter((id) => asking.has(id)),
       }),
       ...sourceOfOneRecord(revision, {
         sourceId: CORRECTED_SOURCE,

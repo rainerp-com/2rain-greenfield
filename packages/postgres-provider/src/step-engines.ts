@@ -153,6 +153,13 @@ export interface StepAsking {
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
   readonly hints?: readonly string[];
+  /** Another act of the catalogue that has to come first, filled in as far as
+   * it is known: offered where the page has a button of it for this person. */
+  readonly instead?: {
+    readonly action: StepEngineKind;
+    readonly answers: StepAnswers;
+    readonly says: string;
+  };
   /** What is wrong with what was filled in. */
   readonly problem: string | null;
 }
@@ -392,6 +399,10 @@ export type StepAnswer =
       readonly parts: readonly StepPart[];
       readonly asks: readonly (StepAskShown | StepAskLinesShown)[];
       readonly hints: readonly string[];
+      readonly instead?: Named & {
+        readonly answers: StepAnswers;
+        readonly says: string;
+      };
       readonly problem: string | null;
     })
   | (Named & {
@@ -1331,8 +1342,27 @@ export function createStepButtonGateway(options: {
     );
     if (seen?.kind === 'refused') return refused(button, settled(seen));
     if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
-    if (seen?.kind === 'ask')
-      return asked(button, seen, answers, typed !== null, problem);
+    if (seen?.kind === 'ask') {
+      const form = asked(button, seen, answers, typed !== null, problem);
+      const { instead } = seen;
+      const other =
+        instead &&
+        buttonsOf(view, press.surfaceId).find(
+          ({ entry, revision }) =>
+            entry.kind === instead.action &&
+            buttonPlace(revision) === buttonPlace(button.revision),
+        );
+      return other && (await mayPress(view, other, thing, instead.answers))
+        ? ({
+            ...form,
+            instead: {
+              button: shown(other),
+              answers: instead.answers,
+              says: instead.says,
+            },
+          } as StepAnswer)
+        : form;
+    }
     if (seen && !(await mayPress(view, button, thing, answers)))
       return refused(button, { reason: 'notAllowed' });
     if (!seen)

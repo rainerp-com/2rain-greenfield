@@ -2155,13 +2155,14 @@ async function handleRequest(
           entryId: submission.entryId ?? '',
           entryRevision: Number(submission.entryRevision),
           ...(submission.jobToo === 'yes' && { jobToo: true }),
+          ...(submission.breakOnly === 'yes' && { breakOnly: true }),
         }),
       );
       // The outcome travels in a short-lived cookie this post sets, never in
       // the link, so a crafted URL cannot make the page say a clock stopped.
       response.appendHeader(
         'set-cookie',
-        `${TIME_CLOCK_OUTCOME_COOKIE}=${'refused' in outcome ? outcome.refused : 'clockedOut'}; Path=/; Max-Age=30; HttpOnly; SameSite=Strict`,
+        `${TIME_CLOCK_OUTCOME_COOKIE}=${'refused' in outcome ? outcome.refused : submission.breakOnly === 'yes' ? 'breakEnded' : 'clockedOut'}; Path=/; Max-Age=30; HttpOnly; SameSite=Strict`,
       );
       writeHtml(response, {
         statusCode: 303,

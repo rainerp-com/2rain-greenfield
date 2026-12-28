@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "TIME-RULES-1",
+  "entries": [
+    {
+      "name": "time-rules-break-costs-nothing",
+      "claim": "Time that is a break is in no cost and on no bill.",
+      "file": "db/migrations/0395_time_rules.sql",
+      "original": "    NEW.seconds := f-s-NEW.break_seconds; END IF;",
+      "replacement": "    NEW.break_seconds := 0; NEW.seconds := f-s; END IF;",
+      "test": {
+        "files": ["test/postgres/time-rules.test.ts"],
+        "namePattern": "^the break is in no cost, and who sees hours and no money sees the break and no money$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules.test.ts",
+          "name": "the break is in no cost, and who sees hours and no money sees the break and no money",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "time-rules-one-break",
+      "claim": "One stretch of work has one break: the longer one, never the pressed one and the one of the rule.",
+      "file": "db/migrations/0395_time_rules.sql",
+      "original": "SELECT least(elapsed,greatest(pressed,CASE WHEN elapsed>(rule->>'afterSeconds')::bigint\n    THEN (rule->>'offSeconds')::bigint ELSE 0 END))",
+      "replacement": "SELECT least(elapsed,pressed+CASE WHEN elapsed>(rule->>'afterSeconds')::bigint\n    THEN (rule->>'offSeconds')::bigint ELSE 0 END)",
+      "test": {
+        "files": ["test/postgres/time-rules.test.ts"],
+        "namePattern": "^a break is started and ended, or taken off by the rule, over midnight too; the longer one counts and never both$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules.test.ts",
+          "name": "a break is started and ended, or taken off by the rule, over midnight too; the longer one counts and never both",
+          "expected": "two breaks were taken off one stretch, or none"
+        }
+      ]
+    },
+    {
+      "name": "time-rules-break-is-not-due",
+      "claim": "A break that was taken off is not asked for again as time that is still to bill.",
+      "file": "db/migrations/0395_time_rules.sql",
+      "original": "coalesce((SELECT v.seconds FROM platform.time_entry_revisions v\n          WHERE (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)),0)::numeric AS seconds) t",
+      "replacement": "coalesce(extract(epoch FROM h.ended_at-h.started_at),0) AS seconds) t",
+      "test": {
+        "files": ["test/postgres/time-rules.test.ts"],
+        "namePattern": "^a break is started and ended, or taken off by the rule, over midnight too; the longer one counts and never both$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules.test.ts",
+          "name": "a break is started and ended, or taken off by the rule, over midnight too; the longer one counts and never both",
+          "expected": "the break was asked for as time that is still to bill"
+        }
+      ]
+    },
+    {
+      "name": "time-rules-approved-stays",
+      "claim": "No hour of an approved period is added, changed or taken off, whoever writes it.",
+      "file": "db/migrations/0395_time_rules.sql",
+      "original": "  IF FOUND THEN RAISE EXCEPTION 'timeClock.hoursApproved'",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'timeClock.hoursApproved'",
+      "test": {
+        "files": ["test/postgres/time-rules-approved.test.ts"],
+        "namePattern": "^a week is approved: nothing of it is added, changed or taken off, the refusal says who and when, and taking it back needs a reason$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules-approved.test.ts",
+          "name": "a week is approved: nothing of it is added, changed or taken off, the refusal says who and when, and taking it back needs a reason",
+          "expected": "an approved hour was changed"
+        }
+      ]
+    },
+    {
+      "name": "time-rules-approved-as-read",
+      "claim": "What is approved is what was read: hours that changed since are read again.",
+      "file": "db/migrations/0395_time_rules.sql",
+      "original": "      IF (found_hours.entries,found_hours.seconds) IS DISTINCT FROM (asked.entries,asked.seconds) THEN",
+      "replacement": "      IF false THEN",
+      "test": {
+        "files": ["test/postgres/time-rules-approved.test.ts"],
+        "namePattern": "^a clock that runs since that week is left out and named; hours that change before the yes are read again$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules-approved.test.ts",
+          "name": "a clock that runs since that week is left out and named; hours that change before the yes are read again",
+          "expected": "other hours were approved than were read"
+        }
+      ]
+    },
+    {
+      "name": "time-rules-one-company",
+      "claim": "The hours of one company are approved without those of another.",
+      "file": "db/migrations/0395_time_rules.sql",
+      "original": "WHERE (h.tenant_id,h.environment_id,h.block_id,h.company_id)=(t,e,block,company) AND h.state<>'void' AND v.work_day BETWEEN begins AND ends\n    GROUP BY",
+      "replacement": "WHERE (h.tenant_id,h.environment_id,h.block_id)=(t,e,block) AND h.state<>'void' AND v.work_day BETWEEN begins AND ends\n    GROUP BY",
+      "test": {
+        "files": ["test/postgres/time-rules-approved.test.ts"],
+        "namePattern": "^two companies: hours are approved in one and stay open in the other, and nobody approves where they may not correct$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules-approved.test.ts",
+          "name": "two companies: hours are approved in one and stay open in the other, and nobody approves where they may not correct",
+          "expected": "hours of the other company were approved too"
+        }
+      ]
+    },
+    {
+      "name": "time-rules-own-records",
+      "claim": "Whoever is kept to their own records reads and approves the hours of nobody else.",
+      "file": "db/migrations/0395_time_rules.sql",
+      "original": "  IF act IN ('approve','takeBack') AND north_star_internal.time_only_own(t,e,binding->>'entityId',company)",
+      "replacement": "  IF false",
+      "test": {
+        "files": ["test/postgres/time-rules-cures.test.ts"],
+        "namePattern": "^who sees only their own records approves and takes back no hours past the page either$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules-cures.test.ts",
+          "name": "who sees only their own records approves and takes back no hours past the page either",
+          "expected": "hours of others were approved by who sees only their own records"
+        }
+      ]
+    },
+    {
+      "name": "time-rules-break-kept",
+      "claim": "A time that has ended keeps the break rule it was first ended under: a rule taken off or changed later adds and takes nothing.",
+      "file": "db/migrations/0395_time_rules.sql",
+      "original": "CASE WHEN was.state='closed' THEN was.break_rule WHEN",
+      "replacement": "CASE WHEN",
+      "test": {
+        "files": ["test/postgres/time-rules-cures.test.ts"],
+        "namePattern": "^a rule taken off, made stricter or a longer period later: an ended time keeps its break, a break that runs can end, and the week in the way is named and offered$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-rules-cures.test.ts",
+          "name": "a rule taken off, made stricter or a longer period later: an ended time keeps its break, a break that runs can end, and the week in the way is named and offered",
+          "expected": "a rule taken off gave its break back"
+        }
+      ]
+    }
+  ]
+}

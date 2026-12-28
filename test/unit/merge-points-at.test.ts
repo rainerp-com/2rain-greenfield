@@ -268,7 +268,8 @@ const NO_RECORD = [
     tax_starter_components tax_starter_rates tenant_fixture_records
     tenant_release_admissions tenant_release_artifact_links
     tenant_release_chunk_links tenant_release_projection_links
-    tenant_releases tenants time_clock_people time_receipts
+    tenant_releases tenants time_approvals time_approvals_back
+    time_clock_people time_entry_words time_receipts
     transition_preparation_receipts trust_domain_events
     trust_immutable_write_guard trust_outbox webhook_event_sources
     webhook_subscriptions work_log_receipts workflow_activation_watermarks

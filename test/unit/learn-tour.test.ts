@@ -253,7 +253,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="primary-action" name="stepStage" value="review">': 1,
     // Review, yes, and to go on with an act done in parts.
     '<button class="primary-action">': 3,
-    '<button class="secondary-action">': 3,
+    // TIME-RULES-1: another act that has to come first, offered filled in.
+    '<button class="secondary-action">': 4,
     '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
   },
   'apps/web/src/surface-composition.ts': {
@@ -301,6 +302,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
     '<button type="submit" class="primary-action">': 1,
     '<button type="submit" class="secondary-action">': 2,
+    // TIME-RULES-1: ends a running break in the top bar where the company took
+    // breaks off meanwhile.
+    '<button type="submit" name="breakOnly" value="yes">': 1,
   },
   'apps/web/src/surface-runtime.ts': {
     '<button>': 3,

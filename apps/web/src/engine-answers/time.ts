@@ -13,6 +13,7 @@ import {
   CORRECTED_COLUMNS,
   CORRECTED_SOURCE,
   TIME_COLUMNS,
+  TIME_RULE_COLUMNS,
   TIME_SOURCE,
 } from '../../../../packages/canonical-model/src/time-entries-source.js';
 import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
@@ -28,22 +29,55 @@ export function timeAnswers(
   /** CLOCK-FIX-1: what was put right. */
   put: {
     readonly corrected?: readonly CorrectedEntryView[];
+    /** TIME-RULES-1: what was asked, and an answer, in the company's words;
+     * absent where the clock asks nothing. */
+    readonly words?: {
+      readonly asked: (about: string) => string;
+      readonly answer: (about: string, value: string) => string;
+    };
   } = {},
 ): readonly RecordPartAnswer[] {
   const base = { source: TIME_SOURCE, columns: named(TIME_COLUMNS) };
   if (entries === null)
     return [{ ...base, rows: [], say: ['Time could not be read. Try again.'] }];
   const corrected = put.corrected ?? [];
+  const told =
+    put.words !== undefined ||
+    entries.some(
+      (one) => one.breakSeconds || one.owed || one.said || one.approved,
+    );
+  const columns = [...TIME_COLUMNS, ...(told ? TIME_RULE_COLUMNS : [])];
+  const asked = (about: string) => put.words?.asked(about) ?? about;
+  const rules = (one: TimeEntryRowView) => [
+    [
+      one.breakSeconds ? hours(one.breakSeconds) : '',
+      one.onBreakSince
+        ? `on a break since ${wallTime(one.onBreakSince, one.zone)}`
+        : '',
+      one.breakBack ? 'counted as worked' : '',
+    ]
+      .filter(Boolean)
+      .join(', '),
+    Object.entries(one.said ?? {})
+      .map(
+        ([about, value]) =>
+          `${asked(about)}: ${put.words?.answer(about, value) ?? value}`,
+      )
+      .join(' · '),
+    (one.owed ?? []).map(asked).join(' · '),
+    one.approved ? `${one.approved.by}, ${at(one.approved.at, one.zone)}` : '',
+  ];
   return [
     {
       ...base,
+      columns: named(columns),
       rows: entries.map((one) => {
         const from = wallTime(one.startedAt, one.zone);
         const nextDay =
           one.endedAt &&
           wallDay(one.endedAt, one.zone) !== wallDay(one.startedAt, one.zone);
         return {
-          ...row(TIME_COLUMNS, one.entryId, [
+          ...row(columns, one.entryId, [
             one.personName,
             one.workDay,
             { text: from, value: one.startedAt },
@@ -57,6 +91,7 @@ export function timeAnswers(
             one.state === 'open' ? `Open since ${from}` : 'Closed',
             one.marks.join(' · '),
             one.note ?? '',
+            ...(told ? rules(one) : []),
           ]),
           called: `${one.personName}, ${one.workDay}`,
         };
@@ -82,12 +117,12 @@ export function timeAnswers(
                     TIME_VERSION_WORDS[one.cause],
                     one.cause === 'void'
                       ? 'Removed; it counts nowhere any more'
-                      : timeSpanWords(
+                      : `${timeSpanWords(
                           one.startedAt,
                           one.endedAt,
                           one.zone,
                           one.seconds,
-                        ),
+                        )}${one.breakSeconds ? `, without a break of ${hours(one.breakSeconds)}` : one.breakBack ? ', its break counted' : ''}`,
                     one.by,
                     { text: at(one.at, one.zone), value: one.at },
                     one.reason ?? '',
