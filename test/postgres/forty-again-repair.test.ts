@@ -1,4 +1,4 @@
-// postgres-suite: postgres-841 (estimate 200 s)
+// postgres-suite: postgres-841 (estimate 310 s)
 /**
  * FORTY-AGAIN-1: tasks 15 and 17 of the forty everyday tasks, by clicking in
  * the real sign-in, by the people the text names: the technician takes a

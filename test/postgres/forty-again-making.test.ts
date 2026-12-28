@@ -1,4 +1,4 @@
-// postgres-suite: postgres-842 (estimate 300 s)
+// postgres-suite: postgres-842 (estimate 480 s)
 /**
  * FORTY-AGAIN-1: tasks 12, 16, 33 and 34 of the forty everyday tasks, by
  * clicking in the real sign-in, by Omar with the role of the shop floor: what

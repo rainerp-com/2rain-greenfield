@@ -1,17 +1,17 @@
 # FORTY-AGAIN-1 — the forty everyday tasks once more, on the code of batch 283
 
-Status: BUILDING (all runs but the last ones are in; numbers below are of finished runs only)
+Status: BUILDING (making and repair run once more on the last tree)
 CI tier: pull request
 Branch `packet/FORTY-AGAIN-1` from `packet/BATCH-283` d11d42a25. Tests and records only: no product file, migration, right or tax rule.
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Nothing is built. Every set-up is the draft of a form of Customize; what no form makes is a finding with its general block.
 
 ## Where this stands
-**39 of 40 pass; on 26 December it was 30.** 31 as the text says, 8 with another set-up, none wrong, none missing, 35 waits for the accountant.
+Done. **39 of 40 pass; on 26 December it was 30.** 32 as the text says, 7 with another set-up, 35 waits for the accountant. No figure is wrong. Open: `packet/BATCH-283` is not BUILT yet, so it is not merged again; its cures were not run here.
 K = clicked here in the real sign-in by the person named; S = the operations its pages send (`tasks-*`).
 | # | Result | | In a word |
 |---|---|---|---|
 | 1 | PASS | K | 60,000.00 even; undone by the opposite journal |
-| 2 | OTHER SET-UP | S | live with one approval instead of six |
+| 2 | PASS | K | six steps, one approval each (`starter-install`, a company of its own) |
 | 3 | PASS | K | four people with roles at once |
 | 4 | OTHER SET-UP | K | ten made, row 7 refused, row 11 named; Nora brings the file, Priya cannot (A) |
 | 5 | PASS | K | one bill, two machines of 14,400.00, bank 31,200.00 |
@@ -50,3 +50,25 @@ K = clicked here in the real sign-in by the person named; S = the operations its
 | 38 | PASS | K S | a line for each group; the month's figures in S, smaller ones in K |
 | 39 | PASS | S | 30,398.10 on both sides |
 | 40 | PASS | K S | closed, a late bill refused by name, reopened, 300.00 again, closed |
+
+## Findings, each with the smallest general cure (nothing built)
+- **A. A role of one company adds no customer and no supplier** (4, 8): the right can be ticked, the list then shows neither "New" nor "Import from a file". Cure: ROLE-SHARED-2, under way.
+- **B. A role cannot let a customer in for the first time** (9): sending works by the tick, "Enroll contact" stays the owner's. The owner's open question in ROLE-SEND-1.
+- **C. Undoing a finish offers five frames as "EA, EA, EA, EA, EA"** (33). Cure: a choice of a line shows its item and number, on every link to a line. Two orders for one job read alike too (17).
+- **D. A line with its account and no "Posting role" is refused** (5, 8) with "The application is not set up for this step yet ... openItemPost.lineRoleInvalid". Cure: the account says its kind.
+- **E. Offered and then refused:** "Stock by item" in Omar's menu (16); "Void" on a payment to a role without it (10). Cure: menu and buttons ask the right first.
+- **F. Wrong words:** closing again with "Books closed through now" left empty says "somebody else was faster" (40; the page knows the day); archiving a Ready arrival says "changed meanwhile" (16).
+- **G. Codes instead of words:** the yes to a journal shows no account and no amount but a capability's name (1); the fill of a work order shows record IDs (12); a posted line shows `northstar.ledger:role.fixed_asset` (5).
+
+## The start of the proof month: tasks 1 to 10 in a row, one database
+609 clicks and 326 typed fields, undo and second round included; at the end bank 28,910.00, undeposited 400.00, prepaid 1,440.00, equipment 28,800.00, rent 850.00, held 400.00, owner 60,000.00: even. The design was there when the company opened: parts of it (rows from a file, spread costs, role boxes) are still closed to a signed-in owner, and the test deployment drafts nothing on such a company.
+Slow or clumsy for the person: the six ready-made steps take 76 to 104 s each; four invitations use up the 30 sign-in requests of a quarter of an hour, then the first customer reads "Wait 12 minutes"; a machine goes in service by an entry and a line number looked up in the ledger; the first price is typed on a hire, not in a price list; "Record approvals" names a request by its ID, and the hire's page has two buttons "Approve"; neither the hire nor the machine shows the booking.
+The clicked books hold small months; the full month's figures (3,140.80, 63,298.80) stand in `tasks-books`. The other shops' part of them is typed there.
+
+## Gates (Node 22.22.2, PostgreSQL 16 of the sandbox), 0 failed unless said
+- All ten `tasks-*` files; new `forty-again-ten` 485 s, `-making` 481, `-repair` 303, `-month` 259 (at most 168 MB); `starter-install` 705. Changed: the rental month places the list "Ready to check" itself, since batch 283 made that page a list.
+- eslint, prettier, `regen-shared --check`, shards (840 to 843, provisional). Four architecture files 59 of 60, red only the known `matrix lock ...` (Docker).
+- Types: 0 errors with 7,000 MB; with 5,120 MB out of memory, point 74 (a), not cured here. No control: no protection was added. **Not verified:** hosted CI, rows marked S by clicking.
+
+## Test it yourself
+`PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/forty-again-ten.test.ts` (8 minutes; prints clicks, fields and seconds of each task).
