@@ -361,19 +361,19 @@ export async function framesIntoStock(
     if (n) await omar.press('Add line');
     await omar.fill(at + 'quantity', '1');
     await omar.fill(at + 'unit', 'EA');
-    // SMALL-CURES-1: the five are told apart by their numbers.
+    // SMALL-CURES-1: the five are told apart by their lines.
     await page
       .getByRole('combobox', { name: at + 'finished line', exact: true })
       .click();
     const offered = page.getByRole('option');
     await offered.nth(4).waitFor();
-    const names = await offered.allInnerTexts();
     assert.deepEqual(
-      names.map((name) => /\bF-00\d\b/u.exec(name)?.[0]).sort(),
-      ['F-001', 'F-002', 'F-003', 'F-004', 'F-005'],
-      names.join(' | '),
+      (await offered.allInnerTexts()).sort(),
+      [1, 2, 3, 4, 5].map((one) => `Line ${String(one)} · Frame`),
     );
-    await offered.nth(n).click();
+    await page
+      .getByRole('option', { name: at + '· Frame', exact: true })
+      .click();
     await omar.text();
   }
   await omar.press('Save draft');

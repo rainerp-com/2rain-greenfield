@@ -27,7 +27,7 @@ The join review began at `1fcb3b7e7`. After it: 283's `309b48101` (CI-ONCE-1, no
 - **One saved view, two pieces** (FIND-AND-NOTICE-1's `tells`, BILL-CONTROL-1's `file`): each has both keys beside each other in `schemas.ts`, `patch.ts`, `apply/list-view.ts`, `targets.ts`, `source-list-targets.ts`, `render.ts`, `ai-draft-kinds.ts`, `list-declaration.ts` and the form in `customize-screen.ts`. A file for another program ends with what is missing in words too, as it did for rows a person may not see.
 - **Money ahead is no money received:** GOING-OUT-1 counts as paid only what is “held for” the record; BILL-CONTROL-1's supplier side of the same block refuses that link, so money paid to a supplier never lets a unit go.
 - `golden-renders.json`: SMALL-CURES-1's pages with FIND-AND-NOTICE-1's address of the stylesheet; `surface-data-binding` holds them byte for byte.
-- `forty-again-making.ts`, `forty-again-repair.ts`: the journeys read the names SMALL-CURES-1 gives a line; the two “TODAY WRONG” turned round: “Stock by item” is not in Omar's menu, and five frames are offered by their numbers.
+- `forty-again-making.ts`, `forty-again-repair.ts`: the journeys read the names SMALL-CURES-1 gives a line; the two “TODAY WRONG” turned round: “Stock by item” is not in Omar's menu, and five frames are offered as “Line 1 · Frame” to “Line 5 · Frame”.
 
 ## Migrations
 0394 `line_kind_from_account` (SMALL-CURES-1: `open_item_line_accounts`, `open_item_credited_roles`), 0395 `approval_by_lines` (BILL-CONTROL-1: `staff_reviewable_without_storage`, `staff_part_waits`, `staff_approvals_kept`, and one line more in `ledger_write_entry` and `open_item_post_account_plan`). 0396 `going_out` (GOING-OUT-1: `booking_may_go_out_late`, `booking_apply`, `staff_member_closed_part`). No function is stated by two pieces, so each last text holds its one piece's change. `staff_member_closed_part` in 0396 is 0392's text and two rows more (`billsPaid`; `late`), nothing less.
@@ -36,3 +36,6 @@ The join review began at `1fcb3b7e7`. After it: 283's `309b48101` (CI-ONCE-1, no
 - **5, what is billed of a stopped record:** compared by meaning, nothing to change. `reviewArrearsCharges` cuts time at the moment of the cancelling; the supplier's difference is a line of the bill button (`docgen-bill.ts`, `unbilled-lines-read.ts`), and that button bills nothing on a cancelled record. Both ask the one rule `isCalledOff`, and they write different lines (`billing_charge_lines`, the lines of a relation), so nothing is billed by both.
 - **6, 7:** 283's later heads are merged, with the job `unit-upgrade` and CI-ONCE-1 (12); main follows when 283 is on it.
 - **4:** FORTY-AGAIN-1's journeys run on the joined tree.
+
+## Filed
+- The choice of a finished frame says its line, not its serial number: the number does not stand on that line (SMALL-CURES-1, C).
