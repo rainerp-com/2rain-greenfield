@@ -8,28 +8,31 @@
 
 -- What the links of a page share. [1] whose page it is, [2] the live design, [3] the stored tables,
 -- [4] what roles read, [5] what this person has of the papers of the type, by action, [6] the design
--- the paper in hand was made from, [7] the rights this person has in the company, as `document_granted`
--- finds them. Whatever is asked for anything else is read as before.
+-- the paper in hand was made from, [7] the rights this person has in the company and [8] over what all
+-- companies share, as `document_granted` finds them. Whatever is asked for anything else is read as
+-- before. The first three set no search path, so that PostgreSQL folds them into the question of the
+-- judge that calls them, which sets its own; a call of its own for each took a third of the time.
 CREATE FUNCTION platform.document_app_on_page(page jsonb[],t uuid,e uuid,release_key uuid DEFAULT NULL) RETURNS jsonb
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+LANGUAGE sql STABLE AS $$
   SELECT CASE WHEN (t::text,e::text) IS DISTINCT FROM (page[1]->>'tenant',page[1]->>'environment') THEN platform.document_app(t,e,release_key)
     WHEN release_key IS NULL OR release_key::text=page[1]->>'release' THEN page[2]
     WHEN release_key::text=page[1]->>'issued' THEN page[6] ELSE platform.document_app(t,e,release_key) END
 $$;
 CREATE FUNCTION platform.document_storage_on_page(page jsonb[],t uuid,e uuid) RETURNS jsonb
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+LANGUAGE sql STABLE AS $$
   SELECT CASE WHEN (t::text,e::text)=(page[1]->>'tenant',page[1]->>'environment') THEN page[3] ELSE platform.document_storage(t,e) END
 $$;
 CREATE FUNCTION platform.document_fields_on_page(page jsonb[],scope text,entity text,action text,active_release uuid DEFAULT NULL) RETURNS jsonb
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+LANGUAGE sql STABLE AS $$
   SELECT CASE WHEN (scope,entity)=(page[1]->>'company',page[1]->>'entity') AND page[5] ? action
       AND (active_release IS NULL OR active_release::text=page[1]->>'release')
     THEN nullif(page[5]->action,'null'::jsonb) ELSE platform.document_fields(scope,entity,action,active_release) END
 $$;
 CREATE FUNCTION platform.document_granted_on_page(page jsonb[],scope text,permission text,resource text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT CASE WHEN scope=page[1]->>'company' AND permission IS NOT NULL AND resource IS NOT NULL
-    THEN page[7] ? (permission || ' ' || resource) ELSE platform.document_granted(scope,permission,resource) END
+  SELECT CASE WHEN permission IS NULL OR resource IS NULL THEN platform.document_granted(scope,permission,resource)
+    WHEN scope=page[1]->>'company' THEN page[7] ? (permission || ' ' || resource)
+    WHEN scope='shared' THEN page[8] ? (permission || ' ' || resource) ELSE platform.document_granted(scope,permission,resource) END
 $$;
 -- 0048's question, asked for every right at once. No ID of a right or of what it is for has a space.
 CREATE FUNCTION platform.document_grants_of_page(scope text) RETURNS jsonb
@@ -48,8 +51,9 @@ REVOKE ALL ON FUNCTION platform.document_app_on_page(jsonb[],uuid,uuid,uuid),pla
 -- The functions that judge one link, word for word, over a page that was read before. Each comes
 -- after the ones it calls.
 DO $$ DECLARE judges text[]:=ARRAY['document_record_query_granted','document_source_allowed',
-    'document_names_right','document_names_allowed','document_module_paper_allowed','document_module_generated_allowed','document_generated_allowed','document_paper_whole','document_paper_by_tick','paper_sender','contact_by_role','record_kept_from_roles','paper_kept_from_roles',
-    'contact_sent_as_before','contact_version_allowed','contact_version_stands','contact_record_caption','contact_command_authority'];
+    'document_names_right','document_names_allowed','document_module_paper_allowed','document_module_generated_allowed',
+    'document_generated_allowed','document_paper_whole','document_paper_by_tick','paper_sender','contact_by_role','record_kept_from_roles',
+    'paper_kept_from_roles','contact_sent_as_before','contact_version_allowed','contact_version_stands','contact_record_caption','contact_command_authority'];
   judge text; one text; said text; made regprocedure; BEGIN
   FOREACH judge IN ARRAY judges LOOP
     -- One of this name, or the subquery fails: then nothing here is known to be the same.
@@ -68,13 +72,14 @@ CREATE OR REPLACE FUNCTION platform.contact_links_ended(co uuid,entity text,afte
 RETURNS TABLE(grant_id uuid,record_id uuid,record_label text,recipient text,definition_id text,label text,version_id uuid,lapsed text,again text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE p platform.active_release_pointers; g platform.contact_grants; a platform.contact_accounts; link jsonb; zone text; page jsonb[];
-  issued uuid; stands text; observed timestamptz:=platform.staff_observed_time(); BEGIN
+  issued uuid; stands text; called jsonb:='{}'; whose text; observed timestamptz:=platform.staff_observed_time(); BEGIN
   SELECT x.* INTO p FROM platform.document_identity() i JOIN platform.active_release_pointers x USING(tenant_id,environment_id);
   IF NOT EXISTS(SELECT FROM platform.contact_grants_ended(co,entity,observed)) THEN RETURN; END IF;
   page:=ARRAY[jsonb_build_object('tenant',p.tenant_id,'environment',p.environment_id,'company',co,'entity',entity,'release',p.release_id),
     platform.document_app(p.tenant_id,p.environment_id,p.release_id),platform.document_storage(p.tenant_id,p.environment_id),
     platform.live_role_reads(),jsonb_build_object('view',platform.document_fields(co::text,entity,'view'),
-      'download',platform.document_fields(co::text,entity,'download'),'paper',platform.document_fields(co::text,entity,'paper')),NULL,platform.document_grants_of_page(co::text)];
+      'download',platform.document_fields(co::text,entity,'download'),'paper',platform.document_fields(co::text,entity,'paper')),NULL,platform.document_grants_of_page(co::text),
+    platform.document_grants_of_page('shared')];
   FOR g IN SELECT x.* FROM platform.contact_grants_ended(co,entity,observed) x
     WHERE (after IS NULL OR (x.issued_at,x.grant_id)<(SELECT y.issued_at,y.grant_id FROM platform.contact_grants y
       WHERE (y.tenant_id,y.environment_id,y.company_id,y.entity_id,y.grant_id)=(p.tenant_id,p.environment_id,co,entity,after)))
@@ -104,7 +109,11 @@ DECLARE p platform.active_release_pointers; g platform.contact_grants; a platfor
         (g.tenant_id,g.environment_id,g.company_id,g.account_id);
       record_id:=g.record_id; definition_id:=g.definition_id; label:=link->>'label';
       record_label:=coalesce(platform.contact_record_caption_on_page(page,g.tenant_id,g.environment_id,co,entity,g.record_id,p.release_id),g.record_id::text);
-      recipient:=coalesce(platform.contact_record_caption_on_page(page,g.tenant_id,g.environment_id,co,a.contact_type,a.contact_id,p.release_id),a.contact_id::text);
+      -- Who gets several of them is called by one name, read once.
+      whose:=a.contact_type || ' ' || a.contact_id;
+      IF NOT called ? whose THEN called:=called || jsonb_build_object(whose,
+        coalesce(platform.contact_record_caption_on_page(page,g.tenant_id,g.environment_id,co,a.contact_type,a.contact_id,p.release_id),a.contact_id::text)); END IF;
+      recipient:=called->>whose;
       version_id:=CASE stands WHEN 'waiting' THEN g.version_id END;
     ELSE lapsed:=NULL; again:=NULL; END IF;
     RETURN NEXT; END LOOP; END $$;

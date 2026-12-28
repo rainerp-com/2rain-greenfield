@@ -1298,15 +1298,20 @@ test('LINK-DAYS-1', { timeout: 1_500_000 }, async (t) => {
                 'the rights read at once are not those asked one by one',
               );
               assert.ok(rights.has.all! > 0);
+              const [every, but] = [rights.has.all, rights.has.all! - 1];
               assert.deepEqual(rights.has, {
-                all: rights.has.all,
-                'all, elsewhere': rights.has.all,
-                'one company': rights.has.all,
+                all: every,
+                'all, elsewhere': every,
+                'all, shared': every,
+                'one company': every,
                 'one company, elsewhere': 0,
+                'one company, shared': 0,
                 'role ended': 0,
                 'role ended, elsewhere': 0,
-                'one right ended': rights.has.all! - 1,
-                'one right ended, elsewhere': rights.has.all! - 1,
+                'role ended, shared': 0,
+                'one right ended': but,
+                'one right ended, elsewhere': but,
+                'one right ended, shared': but,
               });
               // The live design, the stored tables and the design of the papers.
               assert.ok(

@@ -254,21 +254,22 @@ export async function rightsAsOne(
           `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
             WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue')`,
         );
-      for (const at of [company, elsewhere]) {
+      for (const at of [company, elsewhere, 'shared']) {
         const { rows } = await client.query<{ has: number; off: number }>(
           `SELECT count(*) FILTER (WHERE one)::int AS has,
                   count(*) FILTER (WHERE one IS DISTINCT FROM (page.rights ? (permission_id || ' ' || resource_id))
                     OR one IS DISTINCT FROM platform.document_granted_on_page(
-                      ARRAY[jsonb_build_object('company',$1::text),NULL,NULL,NULL,NULL,NULL,page.rights],$1,permission_id,resource_id))::int AS off
+                      ARRAY[jsonb_build_object('company',$2::text),NULL,NULL,NULL,NULL,NULL,
+                        platform.document_grants_of_page($2),platform.document_grants_of_page('shared')],$1,permission_id,resource_id))::int AS off
              FROM platform.document_grants_of_page($1) page(rights),
                (SELECT permission_id,resource_id,platform.document_granted($1,permission_id,resource_id) AS one
                   FROM (SELECT DISTINCT permission_id,resource_id FROM platform.current_policy_permission_grants) g) asked`,
-          [at],
+          [at, company],
         );
         const { has: own, off } = rows[0]!;
         if (off) differ.push(`${who}: ${at}`);
         if (at === company) has[who] = own;
-        else has[`${who}, elsewhere`] = own;
+        else has[`${who}, ${at === elsewhere ? 'elsewhere' : at}`] = own;
       }
     });
   return { differ, has };
