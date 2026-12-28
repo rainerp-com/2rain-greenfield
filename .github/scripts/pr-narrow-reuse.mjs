@@ -406,6 +406,8 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
       if (run.run_attempt !== 1) return no(`run ${run.id} was run again`);
       if (++runs > RUN_LIMIT) return no('too many earlier runs to read');
       const jobs = await readJobs(run, get);
+      // CI-ONCE-2: replaced before its first job began, it says nothing.
+      if (run.conclusion === 'cancelled' && !jobs.length) continue;
       source ??= run.id;
       const rollUp = jobs.find(({ name }) => name.startsWith(ROLL_UP));
       const others = jobs.some(

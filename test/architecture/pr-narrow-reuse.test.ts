@@ -232,6 +232,7 @@ function world(t: TestContext) {
     decide,
     queue,
     runs,
+    jobs,
     base,
     previous,
     tagged,
@@ -321,6 +322,20 @@ test('a change of words repeats the tests that name the file or quote its old wo
   assert.equal((await w.decide(other)).narrow, false, 'any other program file');
   const { WORDS } = await load<{ WORDS: Set<string> }>('pr-narrow-reuse.mjs');
   for (const path of WORDS) assert.ok(existsSync(path), `${path} is gone`);
+});
+
+test('a run replaced before its first job says nothing, one stopped later does', async (t) => {
+  const w = world(t);
+  const run = w.ran(w.previous, { [shard(2)]: 'failure' });
+  const empty = w.ran(w.previous, {}, { conclusion: 'cancelled' });
+  w.jobs[empty] = [];
+  const head = w.commit({ [pg('second')]: w.tagged(2, 100, '// cured\n') });
+  const decision = await w.decide(head);
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.equal(decision.runId, run);
+  assert.deepEqual(decision.notGreen, [shard(2)]);
+  w.jobs[empty] = [{ name: 'Browser', conclusion: 'cancelled' }];
+  assert.equal((await w.decide(head)).narrow, false);
 });
 
 test('a small push waits for a full run that is well under way, and only for that', async (t) => {

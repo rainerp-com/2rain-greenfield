@@ -17,6 +17,7 @@ Of 24 cures after a red full run 11 were tests or documents, 5 touched the datab
 | Every ready pull request got a full run at each push | A packet gets one only when its record says `Status: BUILT` |
 | A wrong sentence in the program: full | 13 listed files of words and looks: the tests that name them or quote the old words, and the quick jobs |
 | A red by chance in the queue made that queue entry run full for good | One later green repeat of its red parts settles it; a second red of the same files runs full |
+| A full run replaced before its first job began blocked the small run after it (283 today) | It says nothing and is passed over |
 | After a landing main ran types, build, unit and architecture tests again (22 minutes) | The security scans only; the changed controls run as before |
 | No regular full run of main | One each night, not repeated on a commit that had its green one |
 

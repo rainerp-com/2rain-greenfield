@@ -78,7 +78,7 @@
       "name": "ci4-quick-masks-red",
       "claim": "A completed quick green cannot stand in for full main health.",
       "file": "scripts/check-merge-window.mjs",
-      "original": "if (reached(run, jobs, 'full')) return run;",
+      "original": "if (reached(run, jobs, 'full') || landed(jobs)) return run;",
       "replacement": "return run;",
       "test": {
         "files": ["test/architecture/ci-tiers.test.ts"],
