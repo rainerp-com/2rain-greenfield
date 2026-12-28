@@ -1176,6 +1176,44 @@ test('a wait that ran out or a broken connection is “not known yet”, with th
   );
 });
 
+test('a right that went away between the comparison and the write is told as that', async () => {
+  const entry = buttonEntry('removeTime')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, { ...made } as unknown as PopupRevision);
+  const answers = { reason: 'Because' };
+  const gateway = gatewayOf(
+    engineOf(entry, [], {
+      read: () =>
+        Promise.resolve({
+          kind: 'review' as const,
+          parts: [],
+          agreed: {},
+          locks: [],
+          run: () =>
+            Promise.reject(
+              Object.assign(new Error('current policy denied operation x'), {
+                code: 'SEMANTIC_OPERATION_POLICY_DENIED',
+              }),
+            ),
+        }),
+    }),
+  );
+  const seen = await gateway.read(view, press, { answers, search: {} });
+  assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+  const late = await gateway.confirm(view, press, answers, {
+    digest: seen.digest,
+    proof: null,
+    requestKey: randomUUID(),
+    carry: null,
+  });
+  assert.ok(late?.kind === 'refused', JSON.stringify(late));
+  // This entry says the same of what is not theirs and of what is not there.
+  assert.equal(late.reason, 'notFound');
+  assert.equal(late.sentence, entry.button.refusals.notAllowed);
+});
+
 test('a fault while asking whether it was done is never a “no”', async () => {
   const { company: _company, ...rest } = invented;
   void _company;

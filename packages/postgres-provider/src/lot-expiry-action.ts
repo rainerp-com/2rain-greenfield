@@ -218,7 +218,13 @@ export function lotEngine(
         run: ({ requestKey }) =>
           done(
             `Lot ${lot!.lot} is good to ${expires ?? 'no day'} now.`,
-            lots.setDate(view, { ...at, expires, reason, form: requestKey }),
+            lots.setDate(view, {
+              ...at,
+              expires,
+              reason,
+              form: requestKey,
+              shown: lot!.expires,
+            }),
           ),
       };
     }

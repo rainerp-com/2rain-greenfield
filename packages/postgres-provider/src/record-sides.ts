@@ -12,7 +12,11 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { typeReadQuery } from './record-labels.js';
+import {
+  readRecordLabels,
+  typeReadQuery,
+  UNOPENABLE_RECORD,
+} from './record-labels.js';
 
 const NOT_SHOWN = { text: 'not shown to you' } as const;
 
@@ -23,8 +27,9 @@ export async function recordSides(
     readonly entityId: string;
     readonly records: readonly [string, string];
     readonly company: string | null;
-    /** The links of the type, and what a field or a link is called. */
-    readonly links: readonly string[];
+    /** The links of the type with the type each leads to, and what a field or a
+     * link is called. */
+    readonly links: ReadonlyMap<string, string>;
     readonly label: (id: string) => string;
   },
 ): Promise<readonly RecordChange[] | null> {
@@ -33,23 +38,19 @@ export async function recordSides(
   if (!query || (scope && !ask.company)) return null;
   type Side = {
     readonly record: SemanticRecordDto;
-    readonly names: ReadonlyMap<
-      string,
-      NonNullable<SemanticRecordDto['relationLabels']>[string]
-    >;
+    /** What a link names, as this person reads it; null: not theirs to open. */
+    readonly names: ReadonlyMap<string, string | null>;
   };
   const read = async (recordId: string): Promise<Side | null> => {
     let record: SemanticRecordDto | undefined;
-    const names = new Map<
-      string,
-      NonNullable<SemanticRecordDto['relationLabels']>[string]
-    >();
+    const names = new Map<string, string | null>();
+    const links = [...ask.links.keys()];
     for (
       let at = 0;
-      at === 0 || at < ask.links.length;
+      at === 0 || at < links.length;
       at += MAXIMUM_RELATION_TARGETS
     ) {
-      const targets = ask.links.slice(at, at + MAXIMUM_RELATION_TARGETS);
+      const targets = links.slice(at, at + MAXIMUM_RELATION_TARGETS);
       record = (
         await gateway.invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -68,7 +69,23 @@ export async function recordSides(
       ).records.find((one) => one.recordId === recordId);
       if (!record) return null;
       for (const [id, one] of Object.entries(record.relationLabels ?? {}))
-        names.set(id, one);
+        if (one?.recordId) {
+          // The read of the record says which one, never what it is called.
+          const name = (
+            await readRecordLabels(
+              gateway,
+              view,
+              ask.links.get(id)!,
+              [one.recordId],
+              ask.company ?? '',
+              true,
+            )
+          ).get(one.recordId);
+          names.set(
+            id,
+            name === undefined || name === UNOPENABLE_RECORD ? null : name,
+          );
+        }
     }
     return record ? { record, names } : null;
   };
@@ -124,14 +141,11 @@ export async function recordSides(
         false,
       ),
     ),
-    ...ask.links.flatMap((link) =>
+    ...[...ask.links.keys()].flatMap((link) =>
       row(
         link,
-        ({ names }) => names.get(link)?.label ?? null,
-        ({ names }) => {
-          const named = names.get(link);
-          return !!named?.recordId && !named.label;
-        },
+        ({ names }) => names.get(link) ?? null,
+        ({ names }) => names.get(link) === null,
         true,
       ),
     ),

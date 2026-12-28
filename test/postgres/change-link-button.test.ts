@@ -19,7 +19,11 @@ import type { LayoutDefinition } from '../../packages/canonical-model/src/layout
 import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
-import { engineGateway, placedButton } from '../helpers/engine-press.js';
+import {
+  engineGateway,
+  partOf,
+  placedButton,
+} from '../helpers/engine-press.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -93,15 +97,15 @@ const STEPS: readonly Step[] = [
       });
     },
   },
-  {
-    name: 'one of two firings goes away',
-    draft: (authored) => {
+  ...[FIRINGS, MOULDS].map((of) => ({
+    name: `one of two goes away: ${of}`,
+    draft: (authored: Record<string, unknown>) => {
       const option = allPopupOptions(
         authored as unknown as LayoutDefinition,
       ).find(
         ({ engine, surface }) =>
           engine?.kind === 'mergeDuplicate' &&
-          surface === `${N}surface.${FIRINGS}_detail`,
+          surface === `${N}surface.${of}_detail`,
       )!;
       return popupCommand([option], {
         option: popupOptionId(option),
@@ -112,7 +116,7 @@ const STEPS: readonly Step[] = [
         })),
       });
     },
-  },
+  })),
 ];
 
 /** A role that may change the firing and not the spare one. */
@@ -368,6 +372,62 @@ test(
                 await give({ company: null });
               }
               assert.equal(await firing(), null);
+            },
+          );
+
+          await t.test(
+            'two records side by side: a link by the name of what it leads to, or not shown',
+            async () => {
+              const [kept, other] = [
+                await make(MOULDS, 'Plate mold', { firing: south }),
+                await make(MOULDS, 'Bowl mold', { firing: north }),
+              ];
+              const surfaceId = `${N}surface.${MOULDS}_detail`;
+              const at = { surfaceId, company: COMPANY, recordId: other };
+              const { actionId } = (
+                await run('manager', (view) =>
+                  runtime.stepButtons.offered(view, at),
+                )
+              ).find(({ label }) => label === 'Noted twice')!;
+              const firingOf = async (actor: DemoActor) => {
+                const seen = await run(actor, (view) =>
+                  gateway.read(
+                    view,
+                    { ...at, actionId, rowId: null },
+                    { other: kept, stays: 'other' },
+                  ),
+                );
+                assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+                const row = partOf(seen, 'sides').fields.find(
+                  ({ what }) =>
+                    what.kind === 'value' && what.fieldId === link('firing'),
+                );
+                assert.ok(row?.what.kind === 'value', JSON.stringify(seen));
+                return {
+                  told: [row.what.from, row.what.to],
+                  all: JSON.stringify(seen.parts),
+                };
+              };
+              assert.deepEqual((await firingOf('manager')).told, [
+                { text: 'North kiln' },
+                { text: 'South kiln' },
+              ]);
+              const who = await run('buyer', (view) =>
+                Promise.resolve(view as RequestRuntimeView),
+              );
+              const give = await rolesOf(
+                pool,
+                { tenantId: who.tenantId, environmentId: who.environmentId },
+                who.principalId,
+              );
+              await give({ company: null, without: [`${FIRINGS}_read`] });
+              const told = await firingOf('buyer');
+              assert.deepEqual(told.told, [
+                { text: 'not shown to you' },
+                { text: 'not shown to you' },
+              ]);
+              assert.doesNotMatch(told.all, /kiln/u);
+              await give({ company: null });
             },
           );
 

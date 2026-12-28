@@ -242,7 +242,8 @@ export interface RecordMergeGateway {
     view: RequestRuntimeView,
     entityId: string,
   ): Promise<{
-    readonly links: readonly string[];
+    /** Each link of the type, and the type it leads to. */
+    readonly links: ReadonlyMap<string, string>;
     readonly label: (id: string) => string;
   }>;
   preview(
@@ -1344,7 +1345,7 @@ export function createRecordMergeGateway(options: {
         links.map((one) => [one.relationId, one.targetEntity.targetId]),
       );
       return {
-        links: [...target.keys()],
+        links: target,
         label: (id: string) =>
           fields.find(({ fieldId }) => fieldId === id)?.label ??
           entities.find((one) => one.entityId === target.get(id))?.label ??

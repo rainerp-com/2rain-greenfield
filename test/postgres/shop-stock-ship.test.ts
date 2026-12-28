@@ -373,6 +373,34 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
             ),
             /stockLot\.denied/u,
           );
+          // The day the form showed is compared under the lock, and one form
+          // does one thing: for another lot or amount it does nothing.
+          const dating = `ARRAY['${ns}:operation.inventory_transaction_post','${ns}:operation.goods_receipt_post']`;
+          const form = randomUUID();
+          assert.match(
+            await asked(
+              manager,
+              `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',${dating},'Read wrong','${form}','2098-01-01')`,
+            ),
+            /stockLot\.changed/u,
+            'a day nobody was shown was replaced',
+          );
+          const before = await day(-2);
+          for (const [first, second] of [
+            [
+              `platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01',${dating},'Read wrong','${form}','${before}')`,
+              `platform.stock_lot_date_set('${f.scope}','${paint}','Z','2099-01-01',${dating},'Read wrong','${form}')`,
+            ],
+            [
+              `platform.stock_expired_allow('${f.scope}','${paint}','X','${before}',1,'because','${form}')`,
+              `platform.stock_expired_allow('${f.scope}','${paint}','X','${before}',2,'because','${form}')`,
+            ],
+          ])
+            assert.match(
+              await asked(manager, `SELECT ${first!}; SELECT ${second!}`),
+              /stockLot\.changed/u,
+              'one form did a second thing',
+            );
           // An AI employee in the owner's role gives neither a yes nor a date.
           const robot = randomUUID();
           await f.pool.query(

@@ -234,7 +234,8 @@ export function emailEngine(
       companyId: thing.company,
     };
     const { linkId, versionId } =
-      fileShown(shown) ??
+      // A reminder shows its file by its own key; a name sent for it is forged.
+      (act === 'emailPaper' ? fileShown(shown) : null) ??
       (await documents.generate(
         view,
         target,

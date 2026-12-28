@@ -1530,8 +1530,12 @@ export function createStepButtonGateway(options: {
       })
       .catch((error: unknown): StepRefused => {
         // The yes ran out while the page stood open: nothing was started.
-        if (YES_RAN_OUT.has(String((error as { code?: unknown } | null)?.code)))
+        const code = String((error as { code?: unknown } | null)?.code);
+        if (YES_RAN_OUT.has(code))
           return { kind: 'refused', reason: 'changed' };
+        // A right that went away after the comparison: its write was refused.
+        if (code === 'SEMANTIC_OPERATION_POLICY_DENIED')
+          return { kind: 'refused', reason: 'notAllowed' };
         throw error;
       });
     if (done.kind === 'refused') return stopped(done);

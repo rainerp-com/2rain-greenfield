@@ -214,7 +214,7 @@ const namespaceOf = (storage: StorageTargetPayloadV1) =>
     .find((e) => e.entityId.endsWith(':entity.inventory_movement'))!
     .entityId.split(':')[0]!;
 
-const SET_DAY = 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5,$6,$7)';
+const SET_DAY = 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5,$6,$7,$8)';
 
 export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
   const numbers = stockNumbersRead(pool, queries);
@@ -375,8 +375,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         readonly expires: string | null;
         /** Why, when the lot has another day already. */
         readonly reason?: string;
-        /** The key of the form it was typed on. */
+        /** The key of the form it was typed on, and the day it showed. */
         readonly form?: string;
+        readonly shown?: string | null;
       },
     ): Promise<string | null> {
       return write(view, SET_DAY, [
@@ -387,6 +388,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         bringStockIn(view),
         change.reason ?? null,
         change.form ?? null,
+        change.shown ?? null,
       ]);
     },
     /**
@@ -414,6 +416,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
             canonicalStockTrackingNumber(lot),
             expires,
             operations,
+            null,
             null,
             null,
           ])
