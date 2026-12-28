@@ -11098,12 +11098,12 @@ export const resolveFormFillTarget = async (
       if (offered.length === 0) return refuse();
     }
   }
-  const eligible = await options.operationGateway
+  const own = await options.operationGateway
     .previewTaskEligibility(view, [operationId], scope)
     .catch(() => 'ineligible');
   // ROLE-SHARED-2: whom a tick lets save it fills what the tick may write.
   const ticked =
-    eligible === 'eligible' || popup
+    own === 'eligible' || popup
       ? null
       : await options.operationGateway
           .previewTickPress(
@@ -11112,7 +11112,8 @@ export const resolveFormFillTarget = async (
             mode === 'edit' ? str('record') : null,
           )
           .catch(() => null);
-  if (eligible !== 'eligible' && !ticked?.companyIds.length)
+  const eligible = ticked?.companyIds.length ? 'eligible' : own;
+  if (eligible !== 'eligible')
     throw new FileReadRefusal(
       403,
       'You cannot save this form, so it cannot be filled.',
@@ -11128,10 +11129,8 @@ export const resolveFormFillTarget = async (
     labelOf,
     popup
       ? popupFillableFieldIds(view, popup)
-      : fillableFieldIds(view, surface, operation!, formMode, labelOf).filter(
-          (fieldId) => !ticked || ticked.fields.has(fieldId),
-        ),
-  );
+      : fillableFieldIds(view, surface, operation!, formMode, labelOf),
+  ).filter(({ fieldId }) => !ticked || ticked.fields.has(fieldId));
   const filled = new Set(fields.map((field) => field.fieldId));
   const drawn = popup
     ? (popup.task?.inputs ?? []).map((input) => input.inputId)
@@ -11140,12 +11139,13 @@ export const resolveFormFillTarget = async (
     formName: popup?.revision.label.text ?? surface.label,
     fields,
     others: drawn
+      .filter((fieldId) => !filled.has(fieldId))
+      // Nor is a name told that the form does not draw for them.
       .filter(
         (fieldId) =>
-          !filled.has(fieldId) &&
-          (!ticked ||
-            ticked.fields.has(fieldId) ||
-            fieldId === ticked.relationId),
+          !ticked ||
+          ticked.fields.has(fieldId) ||
+          fieldId === ticked.relationId,
       )
       .map((fieldId) => ({
         label: labelOf(fieldId),
