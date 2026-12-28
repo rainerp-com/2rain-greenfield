@@ -138,7 +138,7 @@ export function popupCommand(
               on: c.scan.on,
               at: c.scan.at,
               ...(c.scan.when && {
-                when: bindCondition(c.scan.when, o.compared?.() ?? []),
+                when: bindCondition(c.scan.when, o.compared?.values() ?? []),
               }),
             },
     }),

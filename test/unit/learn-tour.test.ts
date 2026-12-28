@@ -307,6 +307,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="everywhere" value="true">': 1,
     // SCAN-1: a choice when a scan names several; the script copies it.
     '<button type="button" class="secondary-action" data-scan-choice>': 1,
+    // SCAN-1: the camera, where a company turned it on.
+    '<button type="button" class="secondary-action scan-camera-open" data-sca': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
     // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.

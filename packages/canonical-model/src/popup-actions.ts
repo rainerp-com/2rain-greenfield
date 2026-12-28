@@ -235,6 +235,20 @@ type Field = {
   /** SCAN-1: a scanned record may answer it. */
   scanned?: true;
 };
+/** SCAN-1: what a condition can go by, worked out when somebody asks. Options of
+ * two designs that are alike stay alike, and it is no part of what is sent. */
+export class ComparedValues {
+  readonly #read: () => readonly ConditionValue[];
+  constructor(read: () => readonly ConditionValue[]) {
+    this.#read = read;
+  }
+  values(): readonly ConditionValue[] {
+    return this.#read();
+  }
+  toJSON(): undefined {
+    return undefined;
+  }
+}
 export interface PopupOption {
   surface: string;
   page: string;
@@ -256,7 +270,7 @@ export interface PopupOption {
   parts?: readonly { readonly id: string; readonly label: string }[];
   /** SCAN-1: what a condition on a scanned record of this page can go by; worked
    * out when somebody looks. Absent: a scanned record does not start it. */
-  compared?: () => readonly ConditionValue[];
+  compared?: ComparedValues;
   /** Why its buttons do nothing now; they can only be taken off. */
   idle?: string;
   /** Its place on the page has the most buttons it can have. */
@@ -507,10 +521,10 @@ export function popupOptions(
 }
 
 /** The stored values of a record, as a condition asks of them. */
-const comparedOf =
-  (def: LayoutDefinition, entity: string | undefined) =>
-  (): readonly ConditionValue[] =>
-    entity ? listConditionValues(def as never, entity, []) : [];
+const comparedOf = (def: LayoutDefinition, entity: string | undefined) =>
+  new ComparedValues(() =>
+    entity ? listConditionValues(def as never, entity, []) : [],
+  );
 
 const fieldOf = (field: Row, entity: string | undefined): Field => {
   const type = field.fieldType as Row;
@@ -885,7 +899,7 @@ function scanProblem(
   if (!option.compared)
     return 'A scanned record does not start a button that stands beside a line, a row or a list.';
   return scan.when
-    ? conditionProblem(scan.when.where, option.compared(), {
+    ? conditionProblem(scan.when.where, option.compared.values(), {
         rowLabel: option.page,
         ofCompany: true,
       })

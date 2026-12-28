@@ -6932,7 +6932,7 @@ function scanFields(o: PopupOption, now: ScanStart | undefined): string {
       : `record:${[...now.at].sort().join()}`;
   const option = (value: string, words: string) =>
     `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
-  const values = o.compared?.() ?? [];
+  const values = o.compared?.values() ?? [];
   return `<fieldset class="panel"><legend>When something is scanned</legend><label>A scan starts this button <select name="scan">${option('', 'Never')}${asks
     .map((f) =>
       option(
