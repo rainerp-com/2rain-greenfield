@@ -360,6 +360,8 @@ import {
 } from './shared-names.js';
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_PARTIES_OPERATION_READER,
+  declaresPartiesAdd,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   declaresPressTicks,
@@ -749,6 +751,8 @@ export function postingOperationReaderFloors(
     declared.push(ROLE_PAPERS_OPERATION_READER);
   // ROLE-SHARED-1: nor the ticks that open a press of its own.
   if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
+  if (declaresPartiesAdd(revision))
+    declared.push(ROLE_PARTIES_OPERATION_READER);
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);

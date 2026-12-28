@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_PARTIES_OPERATION_READER,
   PRESS_TICK_NAMES,
   RoleChoicesSchema,
   normalizeApplicationPackage,
@@ -228,9 +229,39 @@ test('the words say what each tick does, and what it never does', () => {
     storage: [],
   } as never);
   assert.ok(text.includes(month));
-  // Adding contacts is offered nowhere yet, and no release can carry it.
-  assert.ok(!ROLE_CHOICE_ORDER.includes('addParties'));
-  assert.ok(!RoleChoicesSchema.safeParse(['addParties', 'customers']).success);
+  // Adding contacts is offered last, and is known to a later reader only.
+  assert.equal(ROLE_CHOICE_ORDER.at(-1), 'addParties');
+  assert.ok(RoleChoicesSchema.safeParse(['addParties', 'customers']).success);
+  assert.ok(
+    !postingOperationReaderFloors(after).includes(
+      ROLE_PARTIES_OPERATION_READER,
+    ),
+  );
+  const adding = applyCustomizationPatches(authored, [
+    CustomizationPatchSchema.parse(compose(['addParties', 'customers']).change),
+  ]);
+  assert.ok(adding.status === 'applied', JSON.stringify(adding));
+  assert.ok(
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(adding.authored),
+    ).includes(ROLE_PARTIES_OPERATION_READER),
+  );
+  // A field the company made required on its form is said beside the tick.
+  const needs = structuredClone(definition) as unknown as {
+    fields: { fieldId: string; presence: string }[];
+  };
+  needs.fields.find(
+    ({ fieldId }) => fieldId === f('party_payment_terms'),
+  )!.presence = 'required';
+  assert.match(
+    roleChoiceOpens(
+      needs as never,
+      'addParties',
+      [],
+      ['addParties', 'customers'],
+    ),
+    /needs “Payment terms”, which this role does not fill in, so this box gives it nothing/u,
+  );
   assert.ok(
     postingOperationReaderFloors(after).includes(PRESS_TICKS_OPERATION_READER),
   );
@@ -280,16 +311,16 @@ test('the form names every right that does nothing for a role of one company', (
   assert.deepEqual(idle([], ['sales_order_read']), []);
 });
 
-test('the month waits for a name of its own where people sign in', () => {
+test('each of the two waits for a name of its own where people sign in', () => {
   const waits = (ticks: readonly RoleChoice[], names: readonly string[]) =>
     partWaits(
       CustomizationPatchSchema.parse(compose(ticks).change),
       openedKinds(names),
     );
-  // Adding contacts has no name, so nothing opens it.
-  assert.ok(
-    !(STAFF_PARTS_OPENABLE as readonly string[]).includes('rolePartiesAdd'),
-  );
+  const adding = ['addParties', 'customers'] as const;
+  for (const names of [['roleChoices'], ['roleChoices', 'roleMonthPrepare']])
+    assert.equal(waits(adding, names), true, 'adding waits');
+  assert.equal(waits(adding, ['roleChoices', 'rolePartiesAdd']), false);
   assert.equal(waits(['prepareMonth'], ['roleChoices']), true);
   assert.equal(
     waits(['prepareMonth'], ['roleChoices', 'roleMonthPrepare']),

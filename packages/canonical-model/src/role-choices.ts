@@ -26,6 +26,7 @@ type Json = unknown;
 /** What a company may tick. */
 export const ROLE_CHOICES = [
   'addFiles',
+  'addParties',
   'customers',
   'items',
   'locations',
@@ -37,14 +38,7 @@ export const ROLE_CHOICES = [
   'sendPapers',
   'takeStock',
 ] as const;
-/**
- * ROLE-SHARED-1: a tick whose wall stands and which no company can choose yet:
- * the ordinary form of a contact cannot be pressed by it. No role of a release
- * can carry it, so nobody holds it.
- */
-export const NOT_OFFERED_CHOICE = 'addParties';
-export type RoleChoice =
-  (typeof ROLE_CHOICES)[number] | typeof NOT_OFFERED_CHOICE;
+export type RoleChoice = (typeof ROLE_CHOICES)[number];
 
 /** An older runtime would drop the ticks from the roles it shows and reviews. */
 export const ROLE_CHOICES_OPERATION_READER = 226;
@@ -77,6 +71,9 @@ export const isCompanyEntity = (entityId: string): boolean =>
 
 /** An older runtime would drop these ticks from a role it reviews. */
 export const PRESS_TICKS_OPERATION_READER = 272;
+/** ROLE-SHARED-2: nor would one below this rung know the tick that adds
+ * contacts. Provisional; renumbered at integration. */
+export const ROLE_PARTIES_OPERATION_READER = 278;
 
 const COST_SOURCES: ReadonlySet<string> = new Set(
   Object.values(costInputs.sources).map((source) => source.family),
@@ -475,6 +472,13 @@ export function declaresPressTicks(definition: Json): boolean {
     ({ choices }) =>
       Array.isArray(choices) &&
       PRESS_TICK_NAMES.some((tick) => choices.includes(tick)),
+  );
+}
+
+/** ROLE-SHARED-2: true when any staff role may add contacts by a tick. */
+export function declaresPartiesAdd(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) => Array.isArray(choices) && choices.includes('addParties'),
   );
 }
 

@@ -3,6 +3,7 @@ import {
   standardCostFieldIds,
   sharedRecordFieldIds,
   sharedRecordRelationIds,
+  tickedFieldsOf,
   type RoleChoice,
 } from '@north-star/canonical-model';
 import { relationLabels } from './relation-labels.js';
@@ -41,6 +42,7 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'reportFigures',
   'ownResult',
   'prepareMonth',
+  'addParties',
 ]);
 
 /** ONE-SHOP-ROLE-1: the kinds whose records name their person. */
@@ -112,6 +114,47 @@ function keptHidden(definition: unknown, choice: string): readonly string[] {
   ];
 }
 
+/** ROLE-SHARED-2: what a new contact, its kind or its address needs and this
+ * tick does not write. What the system fills in itself is not asked of anybody. */
+function neededNotWritten(definition: unknown): readonly string[] {
+  const filled = new Set(
+    ['resolvedValues', 'derivedValues'].flatMap((key) =>
+      rows(definition, key).map((rule) => String(rule.fieldId)),
+    ),
+  );
+  const listed = (entity: unknown) =>
+    tickedFieldsOf({
+      operationId: '',
+      entityId: String(
+        (entity as { targetId?: unknown } | undefined)?.targetId,
+      ),
+      verb: 'create',
+    });
+  const linkLabel = relationLabels(definition);
+  return [
+    ...rows(definition, 'fields').flatMap((field) => {
+      const may = field.lifecycle !== 'retired' ? listed(field.entity) : null;
+      return may &&
+        field.presence === 'required' &&
+        field.numbering === undefined &&
+        !may.fields.has(String(field.fieldId)) &&
+        !filled.has(String(field.fieldId))
+        ? [String(field.label)]
+        : [];
+    }),
+    ...rows(definition, 'relations').flatMap((link) => {
+      const may =
+        link.lifecycle !== 'retired' ? listed(link.sourceEntity) : null;
+      return may &&
+        link.required === true &&
+        link.relationId !== may.relationId &&
+        !filled.has(String(link.relationId))
+        ? [linkLabel(String(link.relationId))]
+        : [];
+    }),
+  ];
+}
+
 const TAKE_NEEDS_ITS_BUTTON =
   'This role names no permission to take stock or put it back, so this box gives it nothing. Tick the permission of the button too.';
 
@@ -162,6 +205,9 @@ export function roleChoiceOpens(
   if (choice === 'ownResult') return ownResultOpens(definition);
   if (choice === 'addParties' && !choices.includes('customers'))
     return 'Whoever adds a customer or supplier has to see them. This role does not see customers and suppliers (contacts), so this box gives it nothing. Tick that box too.';
+  const needed = choice === 'addParties' ? neededNotWritten(definition) : [];
+  if (needed.length)
+    return `Your company’s own form for a customer or supplier (contact) needs ${needed.map((label) => `“${label}”`).join(' and ')}, which this role does not fill in, so this box gives it nothing: the form opens and says so. Make it optional, or let the owner add contacts.`;
   if (isListChoice(choice)) {
     const hidden = keptHidden(definition, choice);
     const own = hidden.length

@@ -392,12 +392,12 @@
       "replacement": "",
       "test": {
         "files": ["test/unit/role-shared.test.ts"],
-        "namePattern": "the month waits for a name of its own where people sign in"
+        "namePattern": "each of the two waits for a name of its own where people sign in"
       },
       "kills": [
         {
           "file": "test/unit/role-shared.test.ts",
-          "name": "the month waits for a name of its own where people sign in",
+          "name": "each of the two waits for a name of its own where people sign in",
           "expected": "false !== true"
         }
       ]
@@ -426,20 +426,20 @@
       ]
     },
     {
-      "name": "role-shared-adding-not-offered",
-      "file": "packages/canonical-model/src/role-choices.ts",
-      "claim": "No role of a release can carry the tick for adding contacts while its form is not built: no form, assistant or import of a design gives it.",
-      "original": "  'addFiles',\n  'customers',\n",
-      "replacement": "  'addFiles',\n  'addParties' as never,\n  'customers',\n",
+      "name": "role-shared-adding-by-its-own-name",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "claim": "Where people sign in, the tick for adding contacts waits for a yes of its own, also where the other ticks are open.",
+      "original": "    addParties: 'rolePartiesAdd',\n",
+      "replacement": "",
       "test": {
         "files": ["test/unit/role-shared.test.ts"],
-        "namePattern": "the words say what each tick does, and what it never does"
+        "namePattern": "each of the two waits for a name of its own where people sign in"
       },
       "kills": [
         {
           "file": "test/unit/role-shared.test.ts",
-          "name": "the words say what each tick does, and what it never does",
-          "expected": "RoleChoicesSchema"
+          "name": "each of the two waits for a name of its own where people sign in",
+          "expected": "adding waits"
         }
       ]
     }
