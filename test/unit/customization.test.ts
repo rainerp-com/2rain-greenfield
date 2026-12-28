@@ -102,6 +102,7 @@ import {
 } from '../../packages/runtime/src/list-behavior/index.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 
+import { runSandboxRequest } from '../../packages/customization/src/sandbox.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { pricedVisitPatch } from '../helpers/price-source-fixture.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
@@ -635,6 +636,85 @@ test('the runner kills the worker at its wall clock', async () => {
     (error: unknown) =>
       error instanceof SandboxFailure && error.code === 'SANDBOX_TIMED_OUT',
   );
+});
+
+test('a worker that never comes up is stopped and started once more', async () => {
+  const launched: ReturnType<typeof fork>[] = [];
+  const starts: number[] = [];
+  const run = (silent: number) =>
+    compileInSandbox(sandboxRequest([equipment]), {
+      launch: (path, execArgv, environment) => {
+        const child = fork(
+          launched.length < silent ? resolve('test/helpers/silent.mjs') : path,
+          [],
+          {
+            env: environment,
+            execArgv: launched.length < silent ? [] : [...execArgv],
+            serialization: 'advanced',
+            stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+          },
+        );
+        launched.push(child);
+        return child;
+      },
+      startTimer: (milliseconds, onExpiry) => {
+        starts.push(milliseconds);
+        // The time to come up runs out at once for the silent one, and so does
+        // the whole limit of a second silent one.
+        const now =
+          launched.length <= silent &&
+          milliseconds === (launched.length === 1 ? 30_000 : 90_000);
+        const handle = setTimeout(onExpiry, now ? 50 : milliseconds);
+        return () => {
+          clearTimeout(handle);
+        };
+      },
+    });
+  assert.equal((await run(1)).status, 'compiled');
+  assert.equal(launched.length, 2);
+  assert.equal(launched[0]!.killed, true, 'the silent one is stopped');
+  assert.deepEqual(starts, [90_000, 30_000, 90_000], 'started again only once');
+  launched.length = 0;
+  await assert.rejects(
+    run(2),
+    (error: unknown) =>
+      error instanceof SandboxFailure && error.code === 'SANDBOX_TIMED_OUT',
+  );
+  assert.equal(launched.length, 2);
+});
+
+test('each of the three workers says first that it came up', async () => {
+  for (const kind of [
+    'compile',
+    'verifyWorkflowDraft',
+    'verifyLogicBlock',
+  ] as const) {
+    const messages: unknown[] = [];
+    // What is asked is no request: only the first word counts here.
+    await runSandboxRequest(
+      kind,
+      {},
+      {
+        launch: (path, execArgv, environment) => {
+          const child = fork(path, [], {
+            env: environment,
+            execArgv: [...execArgv],
+            serialization: 'advanced',
+            stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+          });
+          child.on('message', (message) => messages.push(message));
+          return child;
+        },
+      },
+      { heapLimitMegabytes: 512, wallClockLimitMilliseconds: 60_000 },
+      (value) => value,
+    ).catch(() => undefined);
+    assert.equal(
+      (messages[0] as { started?: unknown } | undefined)?.started,
+      true,
+      kind,
+    );
+  }
 });
 
 test('Equipment drafts deterministically into a new table and a plain diff naming only its own constructs', async () => {

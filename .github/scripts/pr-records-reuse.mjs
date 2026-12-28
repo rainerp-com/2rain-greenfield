@@ -229,6 +229,19 @@ export async function lookupPrReuse({ git, get, head, baseSha, number }) {
         reason: `queue run ${run?.id} of this pull request on this base did not succeed`,
       };
   const fromBase = await dispatched(baseSha);
+  // CI-ONCE-2: a full run of the head itself that was not green is not passed
+  // over (a reopened pull request); pr-narrow-reuse.mjs then repeats its reds.
+  for (const run of await dispatched(head)) {
+    const tested = fullTitle(run)?.[1];
+    if (!tested || (run.conclusion === 'success' && run.run_attempt === 1))
+      continue;
+    const { parents } = await mergeCommit(tested);
+    if (parents[0] === baseSha && parents[1] === head)
+      return {
+        reuse: false,
+        reason: `full run ${run.id} of this head did not succeed`,
+      };
+  }
   // Every head on the walk holds the same code, so every full run of any of
   // them counts: a red, cancelled or partial one is not outvoted.
   let source = null;

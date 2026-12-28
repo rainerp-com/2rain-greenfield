@@ -4815,5 +4815,20 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareCompanyLook": {
+    "change": {
+      "kind": "declareCompanyLook",
+      "accent": "blue",
+      "ground": "grey",
+      "corners": "round",
+      "rows": "compact",
+      "mode": "dark"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

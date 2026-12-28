@@ -37,7 +37,16 @@ import {
   LINES_FOLLOW_OPERATION_READER,
   LINE_COST_OPERATION_READER,
 } from '../../packages/canonical-model/src/line-stock.js';
-import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
+import {
+  TIMELINE_DETAIL_SURFACE_READER,
+  WORK_PLAN_TOGETHER_READER,
+} from '../../packages/canonical-model/src/resource-timeline.js';
+import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
+import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
+import {
+  PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_PAGE_SURFACE_READER,
+} from '../../packages/canonical-model/src/surface-presentation-schema.js';
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/linked-names.js';
@@ -85,7 +94,10 @@ import {
   FILE_IMPORT_OPERATION_READER,
 } from '../../packages/canonical-model/src/file-import.js';
 import { PRESS_TICKS_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
-import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/report-chart.js';
+import {
+  REPORT_CHART_GRID_SURFACE_READER,
+  REPORT_CHART_SURFACE_READER,
+} from '../../packages/canonical-model/src/report-chart.js';
 import { REPORT_PAPERS_SURFACE_READER } from '../../packages/canonical-model/src/report-papers.js';
 import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/src/monthly-books.js';
@@ -411,7 +423,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BOOKED_TIME_QUERY_READER,
     // PAPER-NAMES-1.
     LINKED_NAME_SURFACE_READER,
-    // PRICE-LIST-ANY-1, in the family of operations.
+    // PRICE-LIST-ANY-1, in the family of operations; SCREENS-UPGRADE-1, in the
+    // family of pages, shares four numbers with these and has two of its own.
     PRICED_START_OPERATION_READER,
     // LINES-MOVE-1, in the family of pages.
     LINE_MOVE_SURFACE_READER,
@@ -462,6 +475,13 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     TICK_ACTIONS_OPERATION_READER,
     // BOOKS-REPORT-1, in the family of pages.
     SOURCE_REPORT_SURFACE_READER,
+    // SCREENS-UPGRADE-1, six in the family of pages.
+    TIMELINE_DETAIL_SURFACE_READER,
+    PRESENTATION_BAR_SURFACE_READER,
+    REPORT_CHART_GRID_SURFACE_READER,
+    COMPANY_LOOK_SURFACE_READER,
+    LAYOUT_SHOW_WHEN_SURFACE_READER,
+    PRESENTATION_PAGE_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

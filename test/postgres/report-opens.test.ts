@@ -169,9 +169,9 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
       async () => {
         const page = await pages.report(REPORTS.machine);
         assert.deepEqual(byName(page.cells), [
-          ['All groups', 'CAD', '1770.00', '3'],
+          ['All groups', 'CAD', '1,770.00', '3'],
           ['L-1', 'CAD', '540.00', '2'],
-          ['L-2', 'CAD', '1230.00', '1'],
+          ['L-2', 'CAD', '1,230.00', '1'],
         ]);
         assert.match(page.note, /^Void papers are left out\. Count them too$/u);
       },
@@ -229,8 +229,8 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
     await t.test('the invoices by order, and by State', async () => {
       const page = await pages.report(REPORTS.order);
       assert.deepEqual(byName(page.cells), [
-        ['All groups', 'CAD', '1770.00'],
-        ['First', 'CAD', '1500.00'],
+        ['All groups', 'CAD', '1,770.00'],
+        ['First', 'CAD', '1,500.00'],
         ['Second', 'CAD', '270.00'],
       ]);
       const voids = await pages.report(REPORTS.order, {
@@ -256,12 +256,12 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
       async () => {
         const page = await pages.report(REPORTS.mixed);
         assert.deepEqual(byName(page.cells), [
-          ['All groups', 'CAD', '1770.00'],
+          ['All groups', 'CAD', '1,770.00'],
           ['L-1', 'CAD', '270.00'],
-          ['Several records', 'CAD', '1500.00'],
+          ['Several records', 'CAD', '1,500.00'],
         ]);
         const opened = await pages.open(page, 'Several records');
-        assert.deepEqual(opened.cells.at(-1), ['1 record', '1500.00']);
+        assert.deepEqual(opened.cells.at(-1), ['1 record', '1,500.00']);
         assert.ok(opened.rows[0]![0]!.href!.includes(both));
       },
     );
@@ -274,7 +274,8 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
           const behind = await pages.read(href);
           assert.equal(behind.status, 200);
           assert.equal(behind.cells.at(-1)!.at(-1), text);
-          const cents = (amount: string) => Math.round(Number(amount) * 100);
+          const cents = (amount: string) =>
+            Math.round(Number(amount.replaceAll(',', '')) * 100);
           assert.equal(
             behind.cells
               .slice(0, -1)
@@ -329,12 +330,12 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
         await without(`${ORDER}_read`, async () => {
           const page = await pages.report(REPORTS.order);
           assert.deepEqual(page.cells, [
-            ['Restricted', 'CAD', '1770.00'],
-            ['All groups', 'CAD', '1770.00'],
+            ['Restricted', 'CAD', '1,770.00'],
+            ['All groups', 'CAD', '1,770.00'],
           ]);
           const opened = await pages.open(page, 'Restricted');
           assert.doesNotMatch(opened.text, /First|Second/u);
-          assert.deepEqual(opened.cells.at(-1), ['2 records', '1770.00']);
+          assert.deepEqual(opened.cells.at(-1), ['2 records', '1,770.00']);
         });
       },
     );
@@ -398,12 +399,12 @@ test('reports of papers', { timeout: 1_500_000 }, async (t) => {
     });
     await t.test('a report that counts void papers says so', async () => {
       const page = await pages.report(REPORTS.before);
-      assert.deepEqual(page.cells.at(-1), ['All groups', 'CAD', '1860.00']);
+      assert.deepEqual(page.cells.at(-1), ['All groups', 'CAD', '1,860.00']);
       assert.match(page.note, /^Void papers are counted in these figures\./u);
       // A report of before opens its figures too.
       for (const [first] of page.cells) {
         const opened = await pages.open(page, first!);
-        assert.deepEqual(opened.cells.at(-1), ['3 records', '1860.00']);
+        assert.deepEqual(opened.cells.at(-1), ['3 records', '1,860.00']);
       }
     });
   });

@@ -89,7 +89,9 @@ test('a dispatcher follows every typed assignment to one record with scripts off
       ordinary.searchParams.set('surface', data.ordinary);
       await page.goto(ordinary.href);
       await expect(
-        page.locator('.timeline-row').getByRole('link', { name: 'R-204' }),
+        page
+          .locator('.timeline-row')
+          .getByRole('link', { name: 'R-204', exact: true }),
       ).toHaveCount(1);
     } finally {
       await context.close();

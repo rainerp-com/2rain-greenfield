@@ -190,7 +190,10 @@ for (const [name, { base, changes, authored }, kinds] of CASES) {
     );
     const stored = chain.flatMap((change) =>
       (change.kind === 'changeSet' ? change.patches : [change]).flatMap(
-        (member) => ('buttons' in member ? (member.buttons ?? []) : []),
+        (member) =>
+          member.kind !== 'addPresentationRevision' && 'buttons' in member
+            ? (member.buttons ?? [])
+            : [],
       ),
     );
     assert.deepEqual(stored, buttonsOf(authored));

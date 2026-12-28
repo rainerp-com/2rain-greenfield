@@ -319,6 +319,7 @@ export const reachabilityProducers = [
     'test/unit/supplier-tax-design.test.ts',
     'test/unit/time-clock-web.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
+    'test/unit/declare-company-look-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -387,6 +388,7 @@ export const reachabilityProducers = [
     'test/unit/surface-assets.test.ts',
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
+    'test/unit/layout-show-when.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -455,6 +457,7 @@ export const reachabilityProducers = [
     'test/unit/take-quantity.test.ts',
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/withheld-list-names.test.ts',
+    'test/unit/list-display-state.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -523,6 +526,7 @@ export const reachabilityProducers = [
     'test/unit/task-journal-refused-missing.test.ts',
     'test/unit/unit-parts.test.ts',
     'test/unit/work-log-web.test.ts',
+    'test/unit/page-look.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -592,6 +596,7 @@ export const reachabilityProducers = [
     'test/unit/task-refusal-certainty.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/timeline-chart.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',

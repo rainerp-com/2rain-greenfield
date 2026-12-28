@@ -3,7 +3,10 @@ import {
   RemovedWorkflowAction,
 } from './workflow-sdk-version.js';
 import { canonicalize } from '@north-star/canonical-model';
-import { SANDBOX_PROTOCOL_VERSION } from '../../customization/src/sandbox.js';
+import {
+  SANDBOX_PROTOCOL_VERSION,
+  sayStarted,
+} from '../../customization/src/sandbox.js';
 import { compileWorkflowBody } from './workflow-compile.js';
 import {
   verifyWorkflowReplay,
@@ -82,3 +85,4 @@ process.once(
     process.send?.({ protocol: SANDBOX_PROTOCOL_VERSION, response });
   },
 );
+sayStarted();

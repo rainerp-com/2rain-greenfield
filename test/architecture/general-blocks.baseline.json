@@ -106,7 +106,17 @@
     "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
     "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source",
     "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",
-    "'importPage'": "the file import block: which of the pages a company made for the rows of a type"
+    "'importPage'": "the file import block: which of the pages a company made for the rows of a type",
+    "'looks'": "Customize itself: which page or list the form for looks and rules is about",
+    "'group'": "the list block: the column a person groups any list by",
+    "'column'": "the list block: the columns a person keeps in sight on any list",
+    "'typing'": "the list block: the row of any list a person types into",
+    "'cell'": "the list block: the value of that row the page starts at",
+    "'saved'": "the list block: the row that was just saved from the list",
+    "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days"
   },
   "handMadePages": {
     "BOOKS": {
@@ -402,7 +412,8 @@
     "index.ts": "stood on 27 December 2026",
     "opening-bills.ts": "stood on 27 December 2026",
     "resource-rows-view.ts": "stood on 27 December 2026",
-    "timeline-view.ts": "stood on 27 December 2026"
+    "timeline-view.ts": "stood on 27 December 2026",
+    "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)"
   },
   "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
 }
