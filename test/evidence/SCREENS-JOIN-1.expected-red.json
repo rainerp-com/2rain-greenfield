@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "packet": "SCREENS-JOIN-1",
+  "entries": [
+    {
+      "name": "sj1-waits-for-asked-by-itself",
+      "claim": "What a bar waits for is told only to who may read that link.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "        if (waits.decision !== 'ALLOW') awaitedWithheld = true;",
+      "replacement": "        void waits;",
+      "test": {
+        "files": ["test/postgres/screens-keep-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/screens-keep-back.test.ts",
+          "name": "without the link a bar waits by, the bars stand and say no more",
+          "expected": "falsy value"
+        },
+        {
+          "file": "test/postgres/screens-keep-back.test.ts",
+          "name": "a chart, a grouped table, a Gantt bar and a board card name nothing of a list the person does not have",
+          "expected": "1 subtest failed"
+        }
+      ]
+    },
+    {
+      "name": "sj1-withheld-is-not-empty",
+      "claim": "A rule that asks whether a value is empty decides nothing for a person from whom the value is kept back.",
+      "file": "packages/canonical-model/src/surface-presentation.ts",
+      "original": "    if (found.status === 'refused') return 'unreadable';",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/page-look.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/page-look.test.ts",
+          "name": "a rule is said in the rows every condition is said in, and never tells a value that is kept back",
+          "expected": "strictly equal"
+        }
+      ]
+    }
+  ]
+}
