@@ -1,0 +1,66 @@
+/**
+ * SCAN-1: a design with buttons a company put on its pages, each written through
+ * the same command as the form of Customize. The page is found by its record
+ * type and the act by its name in the catalogue.
+ */
+import {
+  allPopupOptions,
+  type PopupOption,
+} from '../../packages/canonical-model/src/popup-actions.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
+import {
+  applyCustomizationPatches,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import { base } from './combined-business.js';
+
+export interface OwnButton {
+  /** The page it stands on, by its ID. */
+  readonly page: string;
+  readonly act: string;
+  readonly label: string;
+  /** The question a scan on this page answers. */
+  readonly scanned?: string;
+}
+
+export function withButtons(
+  design: readonly CustomizationPatch[],
+  buttons: readonly OwnButton[],
+): CustomizationPatch[] {
+  const chain = [...design];
+  for (const { page, act, label, scanned } of buttons) {
+    const applied = applyCustomizationPatches(base, chain);
+    if (applied.status !== 'applied') throw new Error(JSON.stringify(applied));
+    const options = allPopupOptions(
+      normalizeApplicationPackage(
+        applied.authored,
+      ) as unknown as LayoutDefinition,
+    );
+    const option = options.find(
+      (one: PopupOption) => one.surface === page && one.engine?.kind === act,
+    );
+    if (!option) throw new Error(`${page} has no act ${act}`);
+    chain.push(
+      popupCommand(options, {
+        option: popupOptionId(option),
+        label,
+        inputs: option.fields.map(({ id }) => ({
+          binding: id,
+          source: 'entry',
+        })),
+        ...(scanned && {
+          scan: {
+            on: 'page',
+            fills: option.fields.find(({ id }) => id.endsWith(scanned))!.id,
+          },
+        }),
+      }) as unknown as CustomizationPatch,
+    );
+  }
+  return chain;
+}

@@ -18,12 +18,41 @@ const CAMERA_SCRIPT = String.raw`(() => {
   const said = document.querySelector('[data-camera-said]');
   const video = document.querySelector('video');
   const several = document.querySelector('[name="several"]');
+  const missed = document.querySelector('[data-camera-missed]');
   const say = (words) => { said.textContent = words; };
+  const lost = new Set();
+  const tell = () => { missed.textContent = lost.size ? 'Not taken, scan again: ' + [...lost].join(', ') : ''; };
   const channel = /^#[0-9a-f-]{36}$/.test(location.hash) ? new BroadcastChannel('northstar-scan-' + location.hash.slice(1)) : null;
   let stream = null;
   let over = false;
+  // A code is read only when a page said that it took it. Between two pages of
+  // the tab there may be none for a moment: the next one gets what is open.
+  const WAIT = 10_000;
+  const open = new Map();
+  let page = null;
+  let count = 0;
+  const send = (n) => { if (page) channel.postMessage({ to: page, n, code: open.get(n).code, until: open.get(n).until }); };
+  const hand = (code) => new Promise((done) => {
+    count += 1;
+    const n = count;
+    const answered = (taken) => { if (open.delete(n)) done(taken); };
+    open.set(n, { code, until: Date.now() + WAIT, answered });
+    setTimeout(() => answered(false), WAIT);
+    send(n);
+  });
+  if (channel) {
+    channel.onmessage = ({ data }) => {
+      if (typeof data?.here === 'string') {
+        page = data.here;
+        for (const n of open.keys()) send(n);
+      } else open.get(data?.answer)?.answered(data.taken === true);
+    };
+    channel.postMessage({ opened: true });
+  }
   const end = () => {
+    if (over) return;
     over = true;
+    if (channel) channel.postMessage({ over: true });
     if (stream) for (const track of stream.getTracks()) track.stop();
     stream = null;
     if (channel) channel.close();
@@ -54,9 +83,15 @@ const CAMERA_SCRIPT = String.raw`(() => {
         const last = seen.get(code);
         seen.set(code, now);
         if (last !== undefined && now - last < GONE) continue;
-        channel.postMessage({ code });
-        say('Read: ' + code);
-        if (!several.checked) { end(); window.close(); say('Read: ' + code + '. You can close this page.'); return; }
+        say('Handing on ' + code + '…');
+        const taken = hand(code).then((yes) => {
+          say(yes ? 'Read: ' + code : 'No page took ' + code + '.');
+          if (yes) lost.delete(code);
+          else lost.add(code);
+          tell();
+          return yes;
+        });
+        if (!several.checked && (await taken)) { end(); window.close(); say('Read: ' + code + '. You can close this page.'); return; }
       }
       await new Promise((next) => setTimeout(next, 120));
     }
@@ -74,4 +109,4 @@ export const CAMERA_HEADERS = Object.freeze({
 export const NO_CAMERA = 'camera=()';
 
 export const cameraPage = (stylesheetHref: string): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scan with the camera</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${stylesheetHref}"></head><body class="scan-camera"><p role="status" data-camera-said>Starting the camera…</p><video playsinline muted></video><label><input type="checkbox" name="several"> Several, one after the other</label><p>The picture stays on this phone. Only the code goes on, to the page you came from.</p><button type="button" class="secondary-action" data-camera-close>Close</button><script>${CAMERA_SCRIPT}</script></body></html>`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scan with the camera</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${stylesheetHref}"></head><body class="scan-camera"><p role="status" data-camera-said>Starting the camera…</p><p role="alert" data-camera-missed></p><video playsinline muted></video><label><input type="checkbox" name="several"> Several, one after the other</label><p>The picture stays on this phone. Only the code goes on, to the page you came from.</p><button type="button" class="secondary-action" data-camera-close>Close</button><script>${CAMERA_SCRIPT}</script></body></html>`;

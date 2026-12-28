@@ -617,6 +617,7 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .scan-said{position:fixed;z-index:30;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:min(640px,calc(100vw - 32px));padding:10px 14px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink)}
 .scan-said[hidden]{display:none}
 .scan-said p{margin:0}
+.scan-said p~p{flex-basis:100%}
 .scan-camera-open{position:fixed;z-index:29;right:16px;bottom:16px}
 .scan-camera-open[hidden]{display:none}
 .scan-camera{margin:0;padding:16px;display:grid;gap:12px;justify-items:start}
