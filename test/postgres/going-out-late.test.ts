@@ -183,7 +183,10 @@ async function story(t: TestContext, w: ProofWorld): Promise<void> {
       /The booking of P-1 changes from .* to /u,
       /“Ends at” of this Hires changes with it/u,
       new RegExp(`CAD ${said.replace('.', '\\.')} before tax`, 'u'),
-      /For the dates now: CAD 180\.00\./u,
+      // Two days were booked; after nine in the morning two are left as well.
+      days === 2
+        ? /That is the same as for the dates now\./u
+        : /For the dates now: CAD 180\.00\./u,
     ])
       assert.match(read.review, words);
     assert.equal(await y.pieces(), '3/0', 'before the yes');
