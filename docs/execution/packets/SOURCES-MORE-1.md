@@ -1,6 +1,6 @@
 # SOURCES-MORE-1 — approvals, working time and issued papers as rows of any list
 
-Status: CODE FINAL again: the read of e8068e42c said REVISE, its points are cured, the same reader reads the difference
+Status: BUILDING: read twice, ACCEPT at 7be4529c2 (28 Dec); its points E to H are done, the wide gates run on batch 283
 CI tier: pull request
 
 RULE ZERO: the blocks are the List and its saved views, on more entries of `engine-sources.ts`; yes, a company makes,
@@ -44,14 +44,17 @@ lead to the list; without one they say where to add it and name what waits for t
 The shipped start has three more steps: What waits for an approval, Which papers you sent, What came in and went out this week. "Due this week" is a condition a company sets on its own date.
 Time comes by the press, because no step of the start turns the clock on. The older tests of each page ask the lists and keep their figures and refusals; four controls of deleted code point at what took its place.
 
-## The code read's points, cured
-- **A.** `?recordApprovals` leads on only where the list tells all of it. Else it opens "Open “Approvals”" and names the rest: requests on a type every company shares, and in the
-  person's other companies (the list opens where it tells the most). The list counts the same by a second sentence (`elsewhere`, **contract(ENGINE-SOURCES) 5**, small and optional).
-- **B.** The page of plans leaves out only the runs that the list's own read gives this person (`list-told.ts`); every other plan stays. Tests: a type whose list is not theirs, a plan
-  the list does not give, both at once. Review case 2a (kept to own records) cannot be built today: Customize and the compiler refuse an automation beside such a role; a test holds that.
-- **C.** `time_spans_of` asks for the right to the time on each type of its sum, a person's and their assistant's, or refuses. Clocked time on a shared record cannot exist: Customize,
-  the compiler and the writer in the database each refuse a clock there; a test holds that. 500 waiting: page 260 ms, figure 309, the address 899 (13,485 before: it read every record).
-- **D.** "My time" stands in the menu only where the list is there or can be made (`listsAreMade`, off in the real sign-in as long as `listLabel` is in `STAFF_PARTS_CLOSED`).
+## The two code reads' points, cured
+- **A, E, G.** `?recordApprovals` leads on only where the list tells all of it; else it names the rest: requests on a type every company shares, and in the person's other companies. The lists of
+  approvals and of plans count the same by a second sentence (`elsewhere`, **contract(ENGINE-SOURCES) 5**), never what is hidden. The companies are asked together, what waits once for a request.
+- **B.** The page of plans leaves out only the runs that the list's own read gives this person (`list-told.ts`). Tests: a type whose list is not theirs, a plan the list does not give, both at once.
+  Somebody kept to their own records beside an automation cannot be built today: Customize and the compiler refuse it; a test holds that.
+- **C.** `time_spans_of` asks for the right to the time on each type of its sum, a person's and their assistant's. No clock can stand on a shared record (Customize, compiler and database refuse; tested).
+- **D, F.** "My time" stands in the menu only where the list is there or can be made (`staffMakesLists`: every part a ready list needs is open). "Add it in Customize" is said only to whom Customize offers it.
+- **Batch 283.** Its source `northstar.time:source.entries` (the time of ONE record, on its page) and the list of all times met under one name: one engine declares both now, the list is `source.clocked`.
+  A part of a record's page over a source that grows for good gets its period and says it.
+
+500 requests waiting, three test files at a time: a page MSPAGE, the other company's MSOTHER, the figure MSFIG, the address MSADDR (13,485 before), with three companies MSTHREE.
 
 ## What is missing in the real sign-in
 Nobody there can make a list over an engine or its buttons yet (`listLabel`, `conditions`, `totals`, `engineAction`, `tickedRows` are closed). So people have **no page of their own hours** and
@@ -72,11 +75,13 @@ List over a source and figures in a List: widened (contracts 4, 5). Hand-made Ap
 - Hours are rounded once to two decimals for each row, so a list's total adds up what is shown; the sum of a day once from its seconds.
 - A type every company shares is in no company's list; a request on one is named at `?recordApprovals` and decided on its record.
 - Your own time in another company is in that company's list; `?myTime` opens one company. A company that had the column "Sent" adds it again. "How many times sent" counts sends taken back.
-- With hundreds waiting in each of two companies the address still reads those of one of them, one by one.
+- With hundreds waiting in each of two companies the address still reads those of one of them, one by one; and for a person kept to their own records each request they could answer outside the list is asked for by itself.
+- Without a test: the second sentence on page 2, a card, the file and the assistant (the path of the first one, which is tested); that the real sign-in's server is given `staffMakesLists()`.
+- `plans-beside-lists` gives both sides the same plans in place of the workflow engine; `workflow-record-created-approval` has the real one.
 - The approval engine compares each waiting request with every request ever made (`move_approval_other_step`): slower with a long history. Filed.
 - Red on the base too: `owner-clicks-distribution`, `learn-tour`, `standing-authority` 13, `block-pairs` 2, `refusal-words` 2, `test-lock-observability`, `semantic-gateways` 15, `pause-rent-amounts`,
   `customization-two-stage-draft` (16,596 B), `surface-runtime-contract` 5, the first test of the browser spec `customize-inspection`. Here only: what needs Docker or Node 22.22.2.
 - Measured here, four files at a time: 10,000 clocked times and 3,200 days, a page 133 to 165 ms, days 182, whole days 272; the same 36 transactions as with three rows.
 
 ## Where this stands
-A to D are cured and pushed; the reds of A, B and C were seen on e8068e42c. Running: every PostgreSQL file the difference touches, two new controls, the unit suite. Then CODE FINAL, the read of the difference, BUILT.
+E to H are done, b3fdd18bcb is merged. Running on that tree: the PostgreSQL files it touches, unit, architecture, compiler and integration tests. Then BUILT.
