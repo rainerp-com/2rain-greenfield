@@ -594,8 +594,9 @@ details[data-documents]>summary>h2{display:inline;margin:0}
 .command-bar .action-overflow{margin-left:auto}
 .command-bar [data-save-boundary]{flex-basis:100%;margin:0;color:var(--muted);font-size:12px}
 /* The editor's save bar (LOOK-1): sticky under the form, one primary action. */
-/* What scrolls into view lands above the sticky save bar (round 3). */
-html:has([data-save-boundary]){scroll-padding-bottom:120px}
+/* What scrolls into view lands above the sticky bar: the save bar (round 3), and
+ * a task's own bar where the task stands in the page instead of a window. */
+html:has([data-save-boundary],.composition-task-dialog:not(:modal)){scroll-padding-bottom:120px}
 /* Both save actions stay reachable when a line's More fields overlap the bar. */
 .panel:has(>.command-bar [data-save-boundary]){position:sticky;bottom:0;z-index:7;padding:10px var(--pad-x);box-shadow:var(--shadow-bar)}
 .command-bar:has([data-save-boundary]){flex-wrap:wrap;justify-content:flex-end}
@@ -1172,6 +1173,7 @@ table.draft-lines.form-fields{border-top:0}
 .composition-task-footer{margin-left:-16px;margin-right:-16px;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));border-radius:0}
 .composition-task-footer button{flex:1;min-height:44px}
 .composition-task-dialog:not(:modal) .composition-task-footer{bottom:80px}
+html:has(.composition-task-dialog:not(:modal)){scroll-padding-bottom:160px}
 .data-table-wrap[data-compact=scrollTable]{position:relative;overflow-x:auto;max-width:100%}
 [data-declared-list]:has(>.data-table-wrap[data-compact=scrollTable]){overflow-x:clip}
 .data-table-wrap[data-compact=scrollTable] table{display:table;width:100%}
@@ -1657,4 +1659,6 @@ export const WORK_PLAN_STYLES = `
 .work-plan tr{border-top:1px solid var(--rule);padding:.5rem 0}
 .work-plan td{border:0;padding:.1rem 0;overflow-wrap:anywhere}
 .work-plan td::before{content:attr(data-label) ": ";font-weight:600}}
+/* SCREENS-JOIN-1: what is small beside a mouse is finger-sized on a touch screen. */
+@media(pointer:coarse){.theme-choice button,.list-display fieldset label,.list-display__group select,td[data-cell-typing] :is(input,select),.row-typing :is(button,a),.field-opens :is(button,a),.show-all-fields>summary{height:auto;min-height:44px}}
 `;
