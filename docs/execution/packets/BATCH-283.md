@@ -7,7 +7,16 @@ Branch `packet/BATCH-283` from `packet/BATCH-282` 2ac41a5e7; main 8cbfe2c74 (bat
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The list, the report, the button, the part of a record page and the file import, each over the shared catalogues; yes, on any record type. `general-blocks-together-clicks` does it by clicking alone.
 
 ## Where this stands
-All seven pieces are in, each accepted; the join reviews accept up to `67c97ae1b`. Running: the wide unit and PostgreSQL suites of the joined tree. No code is open.
+All seven pieces are in, each accepted; the join reviews accept up to `67c97ae1b`. The full run 52211352259 on `d11d42a25` was red (note 74). Its cures are on `claude/cure-BATCH-283`:
+- **(a) type check, cured:** plain growth. Main: 1,970,341 types, 5,153 MB; here 2,034,942 types (+3.3 %), 5,404 MB. No type explodes. The limit stays 5,120 MB: `typecheck` runs in two parts (4,150 and 4,257 MB), `type-check-parts` proves they hold every file.
+- **(b) cured:** `ledgerFile` says what it shows. **(c) cured:** both list refusals have their reason declared.
+- **(d) cured, a fault of the page:** "Show prices" is a line of its own and covers no button, at 1,200 and at 390 pixels. `pause-rent-clicks` 5/5.
+- **(e) a ruled block took the place of each, nothing was lost:** put-back-part, take-quantity (`northstar.outstanding`), due-again-pages (`northstar.service`), batch-273-direct (the plan is a list), batch-271-opening (a tick box), step-buttons-clicks (a part of the page). The refusal "Take or discard it first" is still said.
+- **(f) cured, a fault of WRITTEN-AT-APPLY-1:** a stored design is written out again with its defaults (`stored-design.ts`), so a set-up that was right is not refused.
+- **(g) cured, a fault:** no kind was closed. The key the server gives a line table no longer makes an approved change look like another one (`linked-document-draft.ts`).
+- **(h) cured:** the rewording helper and the order 0390, 0391. **(i) cured:** the type stands beside a stage only when two stages share a name.
+- **(j) cured, a fault of the join:** each link is judged for about 0.2 s, on main as here, but the list took that time from its own five seconds and then said "too much". The step before a list now has a time of its own (`engine-source-list.ts`); no limit changed. `customer-link-days` 10/10, control `b283-links-step-takes-the-lists-time`. Left open: with more than 50 ended links in one company a slow machine can still say "too much", where main read them 50 at a time.
+Then the files of the shards not seen run here.
 
 ## Pieces, and what each means for the owner
 | Piece | Joined at | Migration, reader | In plain words |
