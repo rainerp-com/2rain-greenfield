@@ -3652,6 +3652,9 @@ const lineRecordPage = (view: RequestRuntimeView, entityId: string) =>
     (surface) =>
       surface.lifecycle === 'active' &&
       surface.surfaceRole === 'record' &&
+      // What it reads is asked first: only the page found is bound whole.
+      registeredSemanticQueryFromPinnedView(view, surface.dataSourceQueryId)
+        ?.sourceEntityId === entityId &&
       surfaceSourceEntityId(view, surface) === entityId,
   );
 

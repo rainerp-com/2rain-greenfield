@@ -183,16 +183,16 @@ export async function whatEachEarned({ o, page }: Shop) {
     table!.rows.map((row) => row.map((cell) => cell.replace(/ .*$/u, ''))),
     [
       ['l-1', 'CAD', '540.00'],
-      ['l-2', 'CAD', '1230.00'],
+      ['l-2', 'CAD', '1,230.00'],
     ],
   );
-  assert.match(await o.text(), /All groups CAD 1770\.00/u);
+  assert.match(await o.text(), /All groups CAD 1,770\.00/u);
   assert.match(
     (await page.locator('[data-report-chart]').first().innerText()).replace(
       /\s+/gu,
       ' ',
     ),
-    /l-2 1230\.00 l-1 540\.00/u,
+    /l-2 1,230\.00 l-1 540\.00/u,
   );
   await o.press('540.00');
   const opened = await o.text();
