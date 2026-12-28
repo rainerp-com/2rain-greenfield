@@ -232,6 +232,24 @@
           "expected": "falsy"
         }
       ]
+    },
+    {
+      "name": "bc-old-bill-date",
+      "claim": "A bill comes in without a yes only where its own date lies before the books start (one of today comes in that way).",
+      "file": "db/migrations/0155_open_item_carry_in.sql",
+      "original": "  IF day >= period.books_start THEN RAISE EXCEPTION 'openItemCarryIn.dateNotBeforeStart'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-control-old-bills.test.ts"],
+        "namePattern": "old bills, other units and merged bills"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control-old-bills.test.ts",
+          "name": "a bill dated on or after the start day does not come in this way",
+          "expected": "BILL-CONTROL-1 old: a bill of today came in without a yes"
+        }
+      ]
     }
   ]
 }

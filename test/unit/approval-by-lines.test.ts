@@ -7,9 +7,11 @@ import {
   STAFF_APPROVAL_LINES,
 } from '../../apps/web/src/staff-approval-screen.js';
 import {
+  compiledApprovalLines,
   lineLimitOffers,
   normalizeApplicationPackage,
   overLimit,
+  unitWords,
 } from '../../packages/canonical-model/src/index.js';
 import { moveApprovalProblem } from '../../packages/compiler/src/move-approvals.js';
 import {
@@ -31,6 +33,7 @@ import {
   BILL_LINES,
   changed,
   checks,
+  COUNTED_IN,
   field,
   limits,
   LOOM,
@@ -38,6 +41,7 @@ import {
   plainApproval,
   relation,
   roles,
+  units,
 } from '../helpers/bill-control-designs.js';
 import {
   booksAuthored,
@@ -109,6 +113,109 @@ test('any number of a line is compared with any of its kind on the record it nam
         : result.status;
     assert.ok(problem, why);
   }
+});
+
+const counted = booksAuthored([
+  supplierTypes(),
+  ...agreements(),
+  ...units(),
+  plainApproval(),
+  ...roles(),
+]);
+const unitsOf = (design: Json, check: Json) => {
+  const model = normalizeApplicationPackage(design as never);
+  const compiled = compiledApprovalLines(
+    model,
+    BILL,
+    { relationId: PARENT, checks: [check as never] },
+    'x',
+  );
+  assert.ok('checks' in compiled, JSON.stringify(compiled));
+  return {
+    units: compiled.checks[0]!.units,
+    said: unitWords(model, check as never),
+  };
+};
+
+test('a unit is found in the design or named by the author; one side alone asks; none is said', () => {
+  const [price, came] = checks();
+  assert.equal(unitsOf(counted, price!).units, undefined);
+  assert.match(unitsOf(counted, price!).said, /units are not compared/u);
+  const both = unitsOf(counted, { ...price, ...COUNTED_IN });
+  assert.deepEqual(both.units, {
+    own: { fieldId: COUNTED_IN.unitFieldId },
+    theirs: { fieldId: COUNTED_IN.againstUnitFieldId },
+  });
+  assert.match(both.said, /in another unit, or without one, needs it too/u);
+  const one = unitsOf(counted, {
+    ...price,
+    unitFieldId: COUNTED_IN.unitFieldId,
+  });
+  assert.deepEqual(Object.keys(one.units!), ['own']);
+  assert.match(one.said, /only one of the two figures names a unit/u);
+  // The design says it where another block pairs a figure with its unit.
+  const paired = {
+    ...counted,
+    orderedCosts: [
+      {
+        quantity: {
+          fieldId: came!.fieldId,
+          unitFieldId: COUNTED_IN.unitFieldId,
+          billed: [
+            {
+              fieldId: came!.againstFieldId,
+              unitFieldId: COUNTED_IN.againstUnitFieldId,
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const words = lineLimitOffers(paired, BILL)[0]!;
+  assert.deepEqual(
+    words.figures.filter(({ unit }) => unit).map(({ fieldId }) => fieldId),
+    [came!.fieldId],
+  );
+  assert.deepEqual(
+    words.against.filter(({ unit }) => unit).map(({ fieldId }) => fieldId),
+    [came!.againstFieldId],
+  );
+  // A unit of another record, or a number, is none.
+  for (const bad of [
+    { unitFieldId: COUNTED_IN.againstUnitFieldId },
+    { unitFieldId: line('quantity') },
+    { againstUnitFieldId: COUNTED_IN.unitFieldId },
+  ])
+    assert.match(
+      JSON.stringify(
+        compiledApprovalLines(
+          normalizeApplicationPackage(counted as never),
+          BILL,
+          { relationId: PARENT, checks: [{ ...price, ...bad } as never] },
+          'x',
+        ),
+      ),
+      /A unit is a text/u,
+    );
+});
+
+test('the form keeps the units it was given', () => {
+  const choice = previewApproval({
+    ...posted,
+    [names(0).unit]: COUNTED_IN.unitFieldId,
+    [names(0).unitThere]: `${NAMES_AGREED}|${COUNTED_IN.againstUnitFieldId}`,
+  });
+  assert.ok(choice);
+  const composed = composeMoveApproval(
+    normalizeApplicationPackage(counted as never) as never,
+    counted,
+    choice as never,
+  );
+  assert.ok(composed.status === 'proposed', JSON.stringify(composed));
+  const [first] = savedMoveApproval(composed.change)!.byLines!.checks;
+  assert.equal(first!.unitFieldId, COUNTED_IN.unitFieldId);
+  assert.equal(first!.againstUnitFieldId, COUNTED_IN.againstUnitFieldId);
+  assert.match(composed.sentences.join(' '), /typed apart from its price/u);
 });
 
 const names = (at: number) => STAFF_APPROVAL_LINES[at]!;

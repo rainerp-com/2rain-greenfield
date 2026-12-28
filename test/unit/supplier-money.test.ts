@@ -6,6 +6,7 @@ import {
   normalizeApplicationPackage,
   paidAheadTypes,
 } from '../../packages/canonical-model/src/index.js';
+import { SUPPLIER_PREPAYMENTS_ROLE } from '../../packages/canonical-model/src/recognition.js';
 import { paidAheadAt } from '../../packages/canonical-model/src/open-item-history.js';
 import {
   checkCustomerCreditRefund,
@@ -113,6 +114,29 @@ test('money paid ahead posts to the one account that was named, and is issued on
     [...paidAheadTypes(normalizeApplicationPackage(base) as never)],
     [],
   );
+});
+
+test('the ledger’s own account for it may be named, and by nothing else', () => {
+  const change = aheadOn(base, SUPPLIER_PREPAYMENTS_ROLE);
+  const done = applied(base, change);
+  assert.ok(done.status === 'applied', JSON.stringify(done));
+  assert.deepEqual(
+    [...paidAheadTypes(normalizeApplicationPackage(done.authored) as never)],
+    [AHEAD],
+  );
+  // A bill, or a design that lost the payment used on it, may not.
+  const design = JSON.parse(JSON.stringify(done.authored)) as Json;
+  for (const rule of design.openItemPostings as Json[])
+    if (rule.openItemEntityId === `${NS}:entity.custom_office_bill`)
+      rule.counterRole = {
+        ...(rule.counterRole as Json),
+        defaultRoleId: SUPPLIER_PREPAYMENTS_ROLE,
+        allowedRoleIds: [SUPPLIER_PREPAYMENTS_ROLE],
+      };
+  assert.throws(() => {
+    const bound = bindOpenItems(normalizeApplicationPackage(design) as never);
+    if (bound.status !== 'bound') throw new Error(JSON.stringify(bound));
+  }, /Counter roles must be/u);
 });
 
 test('money that comes back posts to cash, with the payment it comes from', () => {

@@ -249,7 +249,7 @@ test('prices that differ wait for a name of their own in a price rule set, and w
 test('every field of the posting of a ready form has an answer: only months wait', () => {
   // The kind is never opened alone; the ready forms' sets hold it by its kind.
   const OPEN =
-    'allowedRoleIds costObjectLink creditsInvoiceRelationId defaultRoleId direction entity itemFieldId lineChoosesAccount lineEntityId lineRoleFieldId orderAccountRelationId orderUnitPriceFieldId quantityFieldId receiptComparison receiptLink ruleId shape side stockLines';
+    'allowedRoleIds costObjectLink creditsInvoiceRelationId defaultRoleId direction entity itemFieldId lineChoosesAccount lineEntityId lineRoleFieldId orderAccountRelationId orderUnitPriceFieldId quantityFieldId receiptComparison receiptLink ruleId shape side stockLines supplierMoney';
   const names = new Set(
     patchFieldNames()
       .get('declareOpenItemPosting')!
@@ -273,6 +273,16 @@ test('every field of the posting of a ready form has an answer: only months wait
     [...names].filter((name) => !waits(name)).sort(),
     OPEN.split(' '),
     'the posting has a field nobody ruled on',
+  );
+  // BILL-CONTROL-1: a supplier's money opens by its own name, not with the kind.
+  assert.ok(
+    partWaits(
+      {
+        kind: 'changeSet',
+        patches: [{ kind: 'declareOpenItemPosting', supplierMoney: 'ahead' }],
+      },
+      openedKinds(['declareOpenItemPosting']),
+    ),
   );
 });
 
