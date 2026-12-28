@@ -14,6 +14,10 @@ import { recordReadQuery } from './record-read-query.js';
 /** A lower runtime does not know the key and would find nothing by a code. */
 export const RECORD_CODE_OPERATION_READER = 277;
 export const MAX_RECORD_CODE_TYPES = 128;
+/** The codes a record has now, one a row: what an act on a code stands on. It
+ * stands here, not beside its declaration, so that the catalogue of acts names
+ * it without a cycle. */
+export const LIVE_CODES_SOURCE = 'northstar.codes:source.live';
 
 export const recordCodeSchemas = (id: z.ZodType<string>) => ({
   recordCodes: z

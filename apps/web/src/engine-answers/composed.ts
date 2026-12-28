@@ -4,6 +4,7 @@ import type { HasNowPanel } from '../../../../packages/canonical-model/src/has-n
 import type { KindShortPanel } from '../../../../packages/canonical-model/src/kind-short-words.js';
 import type { TaxReasons } from '../../../../packages/canonical-model/src/tax-answer-words.js';
 import type { EngineRecordAt } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+import type { RecordCodesGateway } from '../../../../packages/runtime/src/record-codes.js';
 import type { RecordFileImportGateway } from '../../../../packages/runtime/src/record-file-import.js';
 import type { RequestRuntimeView } from '../../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticOperationGateway } from '../../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -49,6 +50,7 @@ interface EngineReads {
   readonly itemVoids: ItemVoidsGateway;
   readonly dueAgain: DuePageGateway;
   readonly recordChanges: RecordChangesGateway;
+  readonly recordCodes: Pick<RecordCodesGateway, 'codesOf'>;
   readonly fileImport: RecordFileImportGateway;
   readonly linkedFigures: LinkedFiguresGateway;
   readonly bookedStock: BookedStockGateway;

@@ -10,7 +10,10 @@
 --    company; record_codes_of for its read right. The caller has just read the record as the asking person.
 --    record_code_find says only which record a code names: the caller reads that record as the asking person, and
 --    says "unknown" when they may not.
--- No role, permission or table grant. Five EXECUTE grants, for the serving login.
+-- 4. record_code_move takes a code off one record and puts it on another, both or nothing. record_code_standing says
+--    before a yes what adding would answer, and where the code was before. Every change keeps the key of the form
+--    that made it, so record_code_did can say what a person's own form did when an answer was lost.
+-- No role, permission or table grant. Eight EXECUTE grants, for the serving login.
 
 -- The one rule by which two codes are the same: letters without their case, no spaces or signs nobody sees, and
 -- a 12-digit UPC as the 13-digit number other scanners read from the very same bars.
@@ -34,17 +37,21 @@ CREATE TABLE platform.record_codes (
   company_id uuid,
   added_by uuid NOT NULL, added_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   removed_by uuid, removed_at timestamptz,
-  CHECK ((removed_by IS NULL)=(removed_at IS NULL)),
+  -- The form that put it on, and the one that took it off: each does its work once.
+  added_key uuid, removed_key uuid,
+  CHECK ((removed_by IS NULL)=(removed_at IS NULL)), CHECK (removed_key IS NULL OR removed_at IS NOT NULL),
   PRIMARY KEY (tenant_id,environment_id,code_id),
   FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.environments(tenant_id,id)
 );
 CREATE UNIQUE INDEX record_codes_live ON platform.record_codes
   (tenant_id,environment_id,code_key,(coalesce(company_id,'00000000-0000-0000-0000-000000000000'::uuid))) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX record_codes_added_key ON platform.record_codes(tenant_id,environment_id,added_by,added_key) WHERE added_key IS NOT NULL;
+CREATE UNIQUE INDEX record_codes_removed_key ON platform.record_codes(tenant_id,environment_id,removed_by,removed_key) WHERE removed_key IS NOT NULL;
 CREATE INDEX record_codes_of_record ON platform.record_codes(tenant_id,environment_id,entity_id,record_id,added_at);
 CREATE FUNCTION north_star_internal.record_code_kept() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF TG_OP='UPDATE' AND OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL
-    AND to_jsonb(NEW)-'removed_at'-'removed_by'=to_jsonb(OLD)-'removed_at'-'removed_by' THEN RETURN NEW; END IF;
+    AND to_jsonb(NEW)-ARRAY['removed_at','removed_by','removed_key']=to_jsonb(OLD)-ARRAY['removed_at','removed_by','removed_key'] THEN RETURN NEW; END IF;
   RAISE EXCEPTION 'recordCode.kept' USING ERRCODE='55000'; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.record_code_kept() FROM PUBLIC;
 CREATE TRIGGER row_kept BEFORE UPDATE OR DELETE ON platform.record_codes
@@ -56,7 +63,7 @@ ALTER TABLE platform.record_codes FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.record_codes FROM PUBLIC,north_star_runtime;
 
 -- Puts a code on a record. The same code on the same record again is the row that is there.
-CREATE FUNCTION platform.record_code_add(permission text,entity text,company uuid,record uuid,tracking text,code text) RETURNS uuid
+CREATE FUNCTION platform.record_code_add(permission text,entity text,company uuid,record uuid,tracking text,code text,form uuid) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
   k text:=north_star_internal.record_code_key(code); live platform.record_codes; made_id uuid:=gen_random_uuid(); BEGIN
@@ -73,36 +80,94 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
     IF (live.entity_id,live.record_id)=(entity,record) AND live.tracking_number IS NOT DISTINCT FROM tracking THEN
       RETURN live.code_id; END IF;
     RAISE EXCEPTION 'recordCode.taken'; END IF;
-  INSERT INTO platform.record_codes(tenant_id,environment_id,code_id,code_key,code_text,made,entity_id,record_id,tracking_number,company_id,added_by)
-    VALUES(tn,en,made_id,k,btrim(code),false,entity,record,tracking,company,nullif(current_setting('north_star.principal_id',true),'')::uuid);
+  INSERT INTO platform.record_codes(tenant_id,environment_id,code_id,code_key,code_text,made,entity_id,record_id,tracking_number,company_id,added_by,added_key)
+    VALUES(tn,en,made_id,k,btrim(code),false,entity,record,tracking,company,nullif(current_setting('north_star.principal_id',true),'')::uuid,form);
   RETURN made_id; END $$;
 
 -- Makes a code for a record: ten letters and digits nobody confuses (no I, L, O or U), 50 random bits.
-CREATE FUNCTION platform.record_code_make(permission text,entity text,company uuid,record uuid,tracking text) RETURNS text
+CREATE FUNCTION platform.record_code_make(permission text,entity text,company uuid,record uuid,tracking text,form uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id(); k text; BEGIN
+DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id(); k text;
+  me uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; BEGIN
   IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;
+  -- The same form at the same moment twice makes one code.
+  IF form IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('record_code_form:'||tn::text||en::text||me::text||form::text,0));
+    SELECT c.code_text INTO k FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.added_by,c.added_key)=(tn,en,me,form);
+    IF FOUND THEN RETURN k; END IF; END IF;
   LOOP
     -- Bytes 6 and 8 of a random UUID also say its version.
     SELECT string_agg(substr('0123456789ABCDEFGHJKMNPQRSTVWXYZ',(get_byte(b.v,i)&31)+1,1),'' ORDER BY i) INTO k
       FROM (SELECT uuid_send(gen_random_uuid()) AS v OFFSET 0) b, unnest(ARRAY[0,1,2,3,4,5,9,10,11,12]) i;
     PERFORM pg_advisory_xact_lock(hashtextextended('record_code:'||tn::text||en::text||k,0));
     EXIT WHEN NOT EXISTS (SELECT FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,k)); END LOOP;
-  INSERT INTO platform.record_codes(tenant_id,environment_id,code_id,code_key,code_text,made,entity_id,record_id,tracking_number,company_id,added_by)
-    VALUES(tn,en,gen_random_uuid(),k,k,true,entity,record,tracking,company,nullif(current_setting('north_star.principal_id',true),'')::uuid);
+  INSERT INTO platform.record_codes(tenant_id,environment_id,code_id,code_key,code_text,made,entity_id,record_id,tracking_number,company_id,added_by,added_key)
+    VALUES(tn,en,gen_random_uuid(),k,k,true,entity,record,tracking,company,me,form);
   RETURN k; END $$;
 
 -- Takes a code off its record; false when it was off already. It is free again at once.
-CREATE FUNCTION platform.record_code_remove(permission text,entity text,company uuid,record uuid,code uuid) RETURNS boolean
+CREATE FUNCTION platform.record_code_remove(permission text,entity text,company uuid,record uuid,code uuid,form uuid) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;
-  UPDATE platform.record_codes c SET removed_at=clock_timestamp(),removed_by=nullif(current_setting('north_star.principal_id',true),'')::uuid
+  UPDATE platform.record_codes c SET removed_at=clock_timestamp(),removed_by=nullif(current_setting('north_star.principal_id',true),'')::uuid,removed_key=form
     WHERE (c.tenant_id,c.environment_id,c.code_id,c.entity_id,c.record_id)=(north_star_internal.trusted_tenant_id(),
         north_star_internal.trusted_environment_id(),code,entity,record)
       AND c.company_id IS NOT DISTINCT FROM company AND c.removed_at IS NULL;
   RETURN FOUND; END $$;
 
--- The codes of one record, those taken off after the live ones.
+-- Moves a code to another record: off there and on here, or neither. It names a whole record, before and after, and
+-- never goes from one company to another. The right to change both records is asked.
+CREATE FUNCTION platform.record_code_move(permission text,entity text,company uuid,record uuid,code uuid,
+  to_permission text,to_entity text,to_company uuid,to_record uuid,form uuid) RETURNS uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
+  me uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; old platform.record_codes; made_id uuid:=gen_random_uuid(); BEGIN
+  IF NOT north_star_internal.file_import_reader(permission,entity,company)
+    OR NOT north_star_internal.file_import_reader(to_permission,to_entity,to_company)
+    OR (company IS NOT NULL AND to_company IS NOT NULL AND company<>to_company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;
+  SELECT * INTO old FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_id,c.entity_id,c.record_id)=(tn,en,code,entity,record)
+    AND c.company_id IS NOT DISTINCT FROM company AND c.tracking_number IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'recordCode.gone'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('record_code:'||tn::text||en::text||old.code_key,0));
+  UPDATE platform.record_codes c SET removed_at=clock_timestamp(),removed_by=me,removed_key=form
+    WHERE (c.tenant_id,c.environment_id,c.code_id)=(tn,en,code) AND c.removed_at IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'recordCode.gone'; END IF;
+  IF EXISTS (SELECT FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,old.code_key)
+    AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=to_company)) THEN RAISE EXCEPTION 'recordCode.taken'; END IF;
+  INSERT INTO platform.record_codes(tenant_id,environment_id,code_id,code_key,code_text,made,entity_id,record_id,company_id,added_by,added_key)
+    VALUES(tn,en,made_id,old.code_key,old.code_text,old.made,to_entity,to_record,to_company,me,form);
+  RETURN made_id; END $$;
+
+-- What adding this code to this record would answer now (free, here, taken, tooShort, tooLong), and the record it was
+-- taken off last, for this company or a shared one: the caller reads that record as the asking person.
+CREATE FUNCTION platform.record_code_standing(permission text,entity text,company uuid,record uuid,code text)
+RETURNS TABLE(standing text,was_entity text,was_record uuid,was_until timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
+  k text:=north_star_internal.record_code_key(code); BEGIN
+  IF NOT north_star_internal.file_import_reader(permission,entity,company) THEN RAISE EXCEPTION 'recordCode.notAllowed'; END IF;
+  SELECT CASE WHEN k IS NULL OR length(k)<3 THEN 'tooShort' WHEN length(k)>120 OR length(btrim(code))>120 THEN 'tooLong'
+    ELSE coalesce((SELECT CASE WHEN (c.entity_id,c.record_id)=(entity,record) AND c.tracking_number IS NULL THEN 'here' ELSE 'taken' END
+      FROM platform.record_codes c WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,k)
+        AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company) LIMIT 1),'free') END INTO standing;
+  IF standing='free' THEN
+    SELECT c.entity_id,c.record_id,c.removed_at INTO was_entity,was_record,was_until FROM platform.record_codes c
+      WHERE (c.tenant_id,c.environment_id,c.code_key)=(tn,en,k) AND c.removed_at IS NOT NULL
+        AND (c.company_id IS NULL OR c.company_id=company) ORDER BY c.removed_at DESC,c.code_id LIMIT 1; END IF;
+  RETURN NEXT; END $$;
+
+-- What this person's own form did, whatever happened since: nothing of anybody else.
+CREATE FUNCTION platform.record_code_did(form uuid)
+RETURNS TABLE(code text,entity_id text,record_id uuid,added boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT c.code_text,c.entity_id,c.record_id,did.added FROM platform.record_codes c
+    CROSS JOIN LATERAL (SELECT nullif(current_setting('north_star.principal_id',true),'')::uuid AS id) me
+    CROSS JOIN LATERAL (VALUES (true,c.added_by=me.id AND c.added_key=form),(false,c.removed_by=me.id AND c.removed_key=form)) did(added,mine)
+    WHERE (c.tenant_id,c.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+      AND ((c.added_by=me.id AND c.added_key=form) OR (c.removed_by=me.id AND c.removed_key=form)) AND did.mine
+$$;
+
+-- The codes of one record, those taken off after the live ones; one more than a page shows, so that it can say so.
 CREATE FUNCTION platform.record_codes_of(permission text,entity text,company uuid,record uuid)
 RETURNS TABLE(code_id uuid,code text,made boolean,tracking_number text,added_at timestamptz,removed_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -110,7 +175,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=(north_star_internal.trusted_tenant_id(),
         north_star_internal.trusted_environment_id(),entity,record)
       AND c.company_id IS NOT DISTINCT FROM company AND north_star_internal.file_import_reader(permission,entity,company)
-    ORDER BY c.removed_at DESC NULLS FIRST,c.added_at,c.code_id LIMIT 200
+    ORDER BY c.removed_at DESC NULLS FIRST,c.added_at,c.code_id LIMIT 201
 $$;
 
 -- What a code names for a person who works in this company.
@@ -122,7 +187,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
         north_star_internal.trusted_environment_id(),north_star_internal.record_code_key(code))
       AND c.removed_at IS NULL AND (c.company_id IS NULL OR c.company_id=company)
 $$;
-REVOKE ALL ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text),platform.record_code_make(text,text,uuid,uuid,text),
-  platform.record_code_remove(text,text,uuid,uuid,uuid),platform.record_codes_of(text,text,uuid,uuid),platform.record_code_find(text,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text),platform.record_code_make(text,text,uuid,uuid,text),
-  platform.record_code_remove(text,text,uuid,uuid,uuid),platform.record_codes_of(text,text,uuid,uuid),platform.record_code_find(text,uuid) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text,uuid),platform.record_code_make(text,text,uuid,uuid,text,uuid),
+  platform.record_code_remove(text,text,uuid,uuid,uuid,uuid),platform.record_code_move(text,text,uuid,uuid,uuid,text,text,uuid,uuid,uuid),
+  platform.record_code_standing(text,text,uuid,uuid,text),platform.record_code_did(uuid),
+  platform.record_codes_of(text,text,uuid,uuid),platform.record_code_find(text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.record_code_add(text,text,uuid,uuid,text,text,uuid),platform.record_code_make(text,text,uuid,uuid,text,uuid),
+  platform.record_code_remove(text,text,uuid,uuid,uuid,uuid),platform.record_code_move(text,text,uuid,uuid,uuid,text,text,uuid,uuid,uuid),
+  platform.record_code_standing(text,text,uuid,uuid,text),platform.record_code_did(uuid),
+  platform.record_codes_of(text,text,uuid,uuid),platform.record_code_find(text,uuid) TO north_star_runtime;

@@ -1651,7 +1651,7 @@ export interface SurfaceRuntimeGateways {
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
   /** SCAN-1: which record a scanned code belongs to. */
-  readonly recordCodes?: Pick<RecordCodesGateway, 'find'>;
+  readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */

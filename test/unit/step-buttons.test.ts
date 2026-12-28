@@ -106,6 +106,14 @@ const DESIGNS = [
   ]).authored as Row,
   preparedAuthored(),
   remindersAuthored(),
+  design([
+    ...firings,
+    {
+      kind: 'declareRecordCodes',
+      entity: `${N}entity.${KILN}`,
+      codes: 'addAndMake',
+    },
+  ]),
 ];
 const defOf = (authored: Row) => authored as unknown as LayoutDefinition;
 const surfaceOf = (authored: Row, surfaceId: string) =>

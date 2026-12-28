@@ -3,9 +3,11 @@ import {
   recordCodesOf,
 } from '../../../canonical-model/src/record-codes.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { copyEngineButtons } from './engine-buttons.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
-/** SCAN-1: one entry in `recordCodes`, written, changed or taken off. No
+/** SCAN-1: one entry in `recordCodes`, written, changed or taken off,
+ * and the buttons that were written into the change when it was drafted. No
  * permission, action, field or stored value is written. */
 export function applyRecordCodes(
   authored: Json,
@@ -38,5 +40,6 @@ export function applyRecordCodes(
   ];
   if (next.length) authored.recordCodes = next as unknown as Json[];
   else delete authored.recordCodes;
+  copyEngineButtons(authored, patch.buttons);
   return null;
 }

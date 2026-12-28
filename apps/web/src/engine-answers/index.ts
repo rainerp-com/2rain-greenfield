@@ -5,6 +5,7 @@
  */
 import './billing.js';
 import './bookings.js';
+import './codes.js';
 import './costing.js';
 import './custody.js';
 import './due.js';

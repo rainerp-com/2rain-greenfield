@@ -1,0 +1,440 @@
+/**
+ * SCAN-1: the acts on the codes of a record, behind the catalogue. A code is
+ * put on, made, taken off or moved under the edit of the record's own type;
+ * the database asks that right again, and one lock for each code decides who
+ * was first. Every record is named as the person who asks may read it, and a
+ * record they may not open is never told of.
+ */
+import type {
+  CodedRecord,
+  CodeDone,
+  RecordCodesGateway,
+} from '../../runtime/src/record-codes.js';
+import { RecordCodeRefusal } from '../../runtime/src/record-codes.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { wallDay } from '../../runtime/src/time-words.js';
+import { recordChoices } from './record-choices.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import type {
+  StepAnswers,
+  StepChoice,
+  StepDone,
+  StepEngine,
+  StepRecord,
+  StepRefused,
+  StepThing,
+} from './step-engines.js';
+
+const refused = (reason: string, wayOut?: StepRecord): StepRefused => ({
+  kind: 'refused',
+  reason,
+  ...(wayOut && { wayOut }),
+});
+const FOUND_BY =
+  'Whoever may open the record finds it by this code. A code gives nobody a right, and a scan changes nothing.';
+
+export function recordCodeEngines({
+  codes,
+  queryGateway,
+}: {
+  readonly codes: RecordCodesGateway;
+  readonly queryGateway: SemanticQueryGateway;
+}): readonly StepEngine[] {
+  const recordOf = (thing: StepThing): CodedRecord => ({
+    entityId: thing.entityId!,
+    recordId: thing.recordId!,
+  });
+  /** Null for a record this person may not open; an archived one is no place
+   * for a code. */
+  const called = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    { entityId, recordId }: CodedRecord,
+    includeArchived = false,
+  ): Promise<StepRecord | null> => {
+    const label = (
+      await readRecordLabels(
+        queryGateway,
+        view,
+        entityId,
+        [recordId],
+        company ?? '',
+        includeArchived,
+      )
+    ).get(recordId)!;
+    return label === UNOPENABLE_RECORD ? null : { entityId, recordId, label };
+  };
+  const may = async (view: RequestRuntimeView, thing: StepThing) =>
+    (await codes.mayChange(view, thing.company)).some(
+      ({ entityId }) => entityId === thing.entityId,
+    );
+  /** What a refusal of the engine is as one of the catalogue. */
+  const running = async (
+    run: () => Promise<StepDone | StepRefused>,
+  ): Promise<StepDone | StepRefused> => {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof RecordCodeRefusal) return refused(error.reason);
+      throw error;
+    }
+  };
+  /** What a form did, in words; a record that cannot be opened now is left
+   * out of them. */
+  const told = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    all: readonly CodeDone[],
+  ): Promise<StepDone | null> => {
+    if (!all.length) return null;
+    const says: string[] = [];
+    for (const added of [false, true])
+      for (const one of all.filter((done) => done.added === added)) {
+        const label = (await called(view, company, one, true))?.label;
+        says.push(
+          `${one.code} was ${added ? 'put on' : 'taken off'}${label ? ` ${label}` : ' a record'}.`,
+        );
+      }
+    return { kind: 'done', says };
+  };
+  const did = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+    requestKey: string,
+  ) => told(view, thing.company, await codes.did(view, requestKey));
+  const common = { may, did };
+
+  /** The live code a row stands for. */
+  const codeOf = async (view: RequestRuntimeView, thing: StepThing) =>
+    (await codes.codesOf(view, thing.company, recordOf(thing)))?.codes.find(
+      ({ codeId, removedAt }) => codeId === thing.rowId && removedAt === null,
+    );
+  /** Every type whose codes this person may change. */
+  const targets = (view: RequestRuntimeView, company: string | null) =>
+    codes.mayChange(view, company);
+  const typeLabel = (view: RequestRuntimeView, entityId: string) =>
+    (
+      view.projections.surface.payload as {
+        readonly surfaces?: readonly {
+          readonly surfaceRole?: string;
+          readonly label?: string;
+          readonly dataSourceQueryId?: string;
+        }[];
+      }
+    ).surfaces?.find(
+      ({ surfaceRole, dataSourceQueryId }) =>
+        surfaceRole === 'record' &&
+        (
+          view.projections.query.payload as {
+            readonly queries?: readonly {
+              readonly queryId: string;
+              readonly sourceEntityId: string;
+            }[];
+          }
+        ).queries?.some(
+          (query) =>
+            query.queryId === dataSourceQueryId &&
+            query.sourceEntityId === entityId,
+        ),
+    )?.label ?? '';
+
+  return [
+    Object.freeze({
+      kind: 'addCode',
+      ...common,
+      async read(
+        view: RequestRuntimeView,
+        thing: StepThing,
+        { code = '' }: StepAnswers,
+        { filled }: { readonly filled: boolean },
+      ): ReturnType<StepEngine['read']> {
+        const { company } = thing;
+        const record = recordOf(thing);
+        const own = await called(view, company, record);
+        if (!own) return refused('notFound');
+        if (!filled)
+          return {
+            kind: 'ask',
+            parts: [{ kind: 'facts', rows: [{ label: 'Record', value: own }] }],
+            starts: {},
+            hints: ['Put the cursor in the box and scan, or type the code.'],
+            problem: null,
+          };
+        const stands = await codes.standing(view, company, record, code);
+        if (stands.standing === 'here')
+          return {
+            kind: 'nothing',
+            says: 'This code is on this record already. Nothing was changed.',
+          };
+        if (stands.standing !== 'free') {
+          const [on] =
+            stands.standing === 'taken'
+              ? await codes.find(view, company, code)
+              : [];
+          return refused(
+            stands.standing,
+            (on && (await called(view, company, on, true))) ?? undefined,
+          );
+        }
+        const other = await codes.numberOf(view, company, record, code);
+        if (other)
+          return refused(
+            'numberOf',
+            (await called(view, company, other, true)) ?? undefined,
+          );
+        const was =
+          stands.was && stands.was.recordId !== record.recordId
+            ? await called(view, company, stands.was, true)
+            : null;
+        const until = was && wallDay(stands.was!.until, stands.zone);
+        return {
+          kind: 'review',
+          parts: [
+            {
+              kind: 'facts',
+              rows: [
+                { label: 'Code', value: code },
+                { label: 'Record', value: own },
+                ...(was
+                  ? [{ label: `Was, until ${until!}, on`, value: was }]
+                  : []),
+              ],
+            },
+            { kind: 'follows', sentences: [FOUND_BY] },
+          ],
+          locks: null,
+          agreed: {
+            record: own.label,
+            code,
+            was: was ? [was.recordId, until] : null,
+          },
+          run: ({ requestKey }) =>
+            running(async () => {
+              await codes.add(view, company, record, code, requestKey);
+              return {
+                kind: 'done',
+                says: [`${code} is on ${own.label} now.`],
+              };
+            }),
+        };
+      },
+    }),
+    Object.freeze({
+      kind: 'makeCode',
+      ...common,
+      may: async (view: RequestRuntimeView, thing: StepThing) =>
+        (await codes.mayChange(view, thing.company)).some(
+          ({ entityId, makes }) => makes && entityId === thing.entityId,
+        ),
+      async read(
+        view: RequestRuntimeView,
+        thing: StepThing,
+      ): ReturnType<StepEngine['read']> {
+        const { company } = thing;
+        const record = recordOf(thing);
+        const own = await called(view, company, record);
+        const has = own && (await codes.codesOf(view, company, record));
+        if (!own || !has) return refused('notFound');
+        const live = has.codes.filter(({ removedAt }) => !removedAt).length;
+        return {
+          kind: 'review',
+          parts: [
+            {
+              kind: 'facts',
+              rows: [
+                { label: 'Record', value: own },
+                {
+                  label: 'Codes it has now',
+                  value: `${String(live)}${has.more ? ' or more' : ''}`,
+                },
+              ],
+            },
+            {
+              kind: 'follows',
+              sentences: [
+                'A new code of ten letters and digits is made and put on this record.',
+                FOUND_BY,
+              ],
+            },
+          ],
+          locks: null,
+          agreed: { record: own.label },
+          run: ({ requestKey }) =>
+            running(async () => ({
+              kind: 'done',
+              says: [
+                `${await codes.make(view, company, record, requestKey)} was made and is on ${own.label} now.`,
+              ],
+            })),
+        };
+      },
+    }),
+    Object.freeze({
+      kind: 'takeOffCode',
+      ...common,
+      async read(
+        view: RequestRuntimeView,
+        thing: StepThing,
+      ): ReturnType<StepEngine['read']> {
+        const { company } = thing;
+        const record = recordOf(thing);
+        const own = await called(view, company, record);
+        if (!own) return refused('notFound');
+        const one = await codeOf(view, thing);
+        if (!one) return refused('gone');
+        return {
+          kind: 'review',
+          parts: [
+            {
+              kind: 'facts',
+              rows: [
+                { label: 'Code', value: one.code },
+                { label: 'Record', value: own },
+              ],
+            },
+            {
+              kind: 'follows',
+              sentences: [
+                'Scanning or typing this code finds nothing from then on, and it can go on another record.',
+                'A label that is still stuck on the thing stays there: take it off too.',
+              ],
+            },
+          ],
+          locks: null,
+          agreed: { record: own.label, code: one.codeId },
+          run: ({ requestKey }) =>
+            running(async () =>
+              (await codes.takeOff(
+                view,
+                company,
+                record,
+                one.codeId,
+                requestKey,
+              ))
+                ? {
+                    kind: 'done',
+                    says: [`${one.code} is off ${own.label} now.`],
+                  }
+                : refused('gone'),
+            ),
+        };
+      },
+    }),
+    Object.freeze({
+      kind: 'moveCode',
+      ...common,
+      async read(
+        view: RequestRuntimeView,
+        thing: StepThing,
+        { to = '' }: StepAnswers,
+        {
+          filled,
+          search,
+        }: { readonly filled: boolean; readonly search: StepAnswers },
+      ): ReturnType<StepEngine['read']> {
+        const { company } = thing;
+        const record = recordOf(thing);
+        const own = await called(view, company, record);
+        if (!own) return refused('notFound');
+        const one = await codeOf(view, thing);
+        if (!one) return refused('gone');
+        if (one.trackingNumber !== null) return refused('ofPart');
+        const types = await targets(view, company);
+        if (!filled) {
+          const choices: StepChoice[] = [];
+          for (const { entityId } of types)
+            for (const found of await recordChoices(
+              queryGateway,
+              view,
+              entityId,
+              search.to?.trim() ? [search.to.trim()] : [],
+              [],
+              company,
+            ))
+              if (found.id !== record.recordId)
+                choices.push({
+                  id: found.id,
+                  label: `${typeLabel(view, entityId)}: ${found.label}`,
+                });
+          if (to && !choices.some(({ id }) => id === to))
+            for (const { entityId } of types) {
+              const chosen = await called(view, company, {
+                entityId,
+                recordId: to,
+              });
+              if (!chosen) continue;
+              choices.push({
+                id: to,
+                label: `${typeLabel(view, entityId)}: ${chosen.label}`,
+              });
+              break;
+            }
+          return {
+            kind: 'ask',
+            parts: [
+              {
+                kind: 'facts',
+                rows: [
+                  { label: 'Code', value: one.code },
+                  { label: 'Is on', value: own },
+                ],
+              },
+            ],
+            starts: {},
+            choices: { to: choices },
+            hints: ['Not in the list? Type a part of its name and search.'],
+            problem: null,
+          };
+        }
+        if (to === record.recordId) return refused('same');
+        let other: StepRecord | null = null;
+        for (const { entityId } of types) {
+          other = await called(view, company, { entityId, recordId: to });
+          if (other) break;
+        }
+        if (!other) return refused('notTo');
+        const target = other;
+        return {
+          kind: 'review',
+          parts: [
+            { kind: 'facts', rows: [{ label: 'Code', value: one.code }] },
+            {
+              kind: 'changes',
+              rows: [{ label: 'It is on', now: own, becomes: target }],
+            },
+            {
+              kind: 'follows',
+              sentences: [
+                'Scanning or typing this code finds the other record from then on.',
+              ],
+            },
+          ],
+          locks: null,
+          agreed: {
+            code: one.codeId,
+            from: own.label,
+            to: [target.entityId, target.recordId, target.label],
+          },
+          run: ({ requestKey }) =>
+            running(async () => {
+              await codes.move(
+                view,
+                company,
+                record,
+                one.codeId,
+                target,
+                requestKey,
+              );
+              return {
+                kind: 'done',
+                says: [
+                  `${one.code} went from ${own.label} to ${target.label}.`,
+                ],
+              };
+            }),
+        };
+      },
+    }),
+  ];
+}

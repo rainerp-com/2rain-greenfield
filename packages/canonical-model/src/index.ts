@@ -226,6 +226,7 @@ export * from './record-parts.js';
 export * from './record-part-defaults.js';
 export * from './service-due-source.js';
 export * from './change-history-source.js';
+export * from './record-code-source.js';
 export * from './has-now-source.js';
 export * from './ordered-for-source.js';
 export * from './cost-object-source.js';

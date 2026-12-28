@@ -85,6 +85,7 @@ import {
   moveEngine,
 } from './open-item-step-engines.js';
 import { createRecordCodesGateway } from './record-codes.js';
+import { recordCodeEngines } from './record-code-actions.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
@@ -1029,6 +1030,7 @@ export function composeServingGateways(
     }),
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+    ...recordCodeEngines({ codes: recordCodes, queryGateway }),
     prepareDueEngine(
       runtimePool,
       queryGateway,

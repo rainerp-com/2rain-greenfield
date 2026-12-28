@@ -41,7 +41,7 @@
   "declareBudget": "account across amountField button column columns entity label month must operationId remove remove=yes same then then=refuse then=replace title totals writes",
   "declareChangeHistory": "entity show",
   "declareFileImport": "across buttonText column columns entity ifSame ifSame=refuse ifSame=replace label labels months mustTotal mustTotal=yes page same take title totals",
-  "declareRecordCodes": "codes codes=add codes=addAndMake codes=none entity",
+  "declareRecordCodes": "action actionId binding buttons codes codes=add codes=addAndMake codes=none contractVersion entity inputs kind=engineAction kind=userEntry label operationIds part place place=line place=list place=part place=record place=row place=tickedRows predecessor revisionId slot source status status=active surface target text",
   "declareMonthlyBooks": "entity part part=cashFlow part=paymentRun part=repeatingJournal show",
   "declareClockStages": "entity of states",
   "declareClockStart": "entity wordsField jobAtEnd jobAtEnd=asks jobAtEnd=ends",

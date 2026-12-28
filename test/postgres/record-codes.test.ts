@@ -97,7 +97,11 @@ test('a code names one record, for whoever may open it', async (t) => {
         return one?.recordId ?? null;
       });
     const listed = (record: CodedRecord, actor: Actor = 'manager') =>
-      w.as(actor, (view) => codes.codesOf(view, scope, record));
+      w.as(
+        actor,
+        async (view) =>
+          (await codes.codesOf(view, scope, record))?.codes ?? null,
+      );
 
     let scan: (code: string) => Promise<Response>;
 
@@ -244,7 +248,7 @@ test('a code names one record, for whoever may open it', async (t) => {
                 value,
               ]);
             await client.query(
-              'SELECT platform.record_code_add($1,$2,$3,$4,NULL,$5)',
+              'SELECT platform.record_code_add($1,$2,$3,$4,NULL,$5,NULL)',
               [
                 `${NS}:permission.custom_kettle_update`,
                 KETTLE,

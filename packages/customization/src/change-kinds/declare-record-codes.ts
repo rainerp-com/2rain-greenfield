@@ -3,6 +3,7 @@ import {
   recordCodeRefusal,
   recordCodesOf,
 } from '../../../canonical-model/src/record-codes.js';
+import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
 import { applyRecordCodes } from '../apply/declare-record-codes.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
@@ -22,6 +23,9 @@ export const RecordCodesPatch = z.strictObject({
   kind: z.literal('declareRecordCodes'),
   entity: draftId,
   codes: z.enum(CODES),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
 
 type Row = Record<string, unknown>;
@@ -95,9 +99,23 @@ export const recordCodesKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'recordCodesOffers', offers: recordCodesOffers },
+  brings: ({ entity, codes }) =>
+    codes === 'none'
+      ? []
+      : {
+          entityId: entity,
+          acts: [
+            { action: 'addCode' },
+            ...(codes === 'addAndMake'
+              ? [{ action: 'makeCode' } as const]
+              : []),
+            { action: 'takeOffCode' },
+            { action: 'moveCode' },
+          ],
+        },
   apply: (authored, patch) => applyRecordCodes(authored, patch),
   drafter: {
-    input: RecordCodesPatch,
+    input: RecordCodesPatch.omit({ buttons: true }),
     guidance:
       'Use declareRecordCodes when records must be found by scanning: a barcode, a QR code, or a tag on a part, a machine, a person, a place or any other record. codes add: only codes the things already carry. codes addAndMake: also codes made here, for things without one. codes none takes them off. It puts no code on any record: people do that on the record. Publishing adds no permissions and changes no record.',
     examples: [

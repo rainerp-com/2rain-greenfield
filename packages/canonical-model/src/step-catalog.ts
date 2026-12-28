@@ -32,6 +32,7 @@ import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
+import { LIVE_CODES_SOURCE } from './record-codes.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -64,7 +65,11 @@ export type StepEngineKind =
   | 'orderItems'
   | 'draftNeeds'
   | 'settle'
-  | 'ledgerFile';
+  | 'ledgerFile'
+  | 'addCode'
+  | 'makeCode'
+  | 'takeOffCode'
+  | 'moveCode';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -455,6 +460,38 @@ const makesMoves = ({ part, operation }: DesignIndex) => {
     }
   );
 };
+/** SCAN-1: the types whose records have codes, with the edit whose right it
+ * takes to change them. */
+const codedTypes =
+  (makes = false) =>
+  ({ part, operationsOf }: DesignIndex): readonly StepOffer[] =>
+    part('recordCodes').flatMap((one) => {
+      const entityId = String(one.entityId);
+      const [edit] = operationsOf(entityId, 'updateRecordEffect')
+        .map(({ operationId }) => String(operationId))
+        .sort();
+      return edit && (!makes || one.makes === true)
+        ? [{ entityId, operationIds: [edit] }]
+        : [];
+    });
+const CODE_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notFound: 'That record is not here, or you cannot open it.',
+  notAllowed: 'You do not have the right to change the codes of this record.',
+  gone: 'This code is not on this record any more. Nothing was changed.',
+} as const;
+const CODE_IN_USE = {
+  taken:
+    'This code is already in use here, on another record. Take it off there first. Nothing was changed.',
+  numberOf:
+    'This is already the number of another record here, so a scan would have to ask which. Nothing was changed.',
+} as const;
+const CODE_COMPARED = {
+  before:
+    'The code, its record and the right are asked again under the lock of the code. Whether it is the number of another record is looked for just before that.',
+} as const;
+const A_PERSON_READS_IT =
+  'a person reads the code from the thing in front of them';
 const MOVE_REFUSALS = {
   ...BUTTON_REFUSALS,
   notAllowed:
@@ -1225,6 +1262,115 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   },
   // LEDGER-FILE-1: an act that answers with a file.
+  addCode: engine('addCode', ['record', 'value'], {
+    notAStep: A_PERSON_READS_IT,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Add a code',
+      does: 'It puts a barcode, a QR code or a tag that a thing came with on this record. Scanning or typing the code then finds the record. Nothing else on the record changes.',
+      asks: [
+        {
+          id: 'code',
+          label: 'Code (scan it, or type it)',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+      ],
+      offered: { byDesign: codedTypes() },
+      reads: [
+        'which code goes on which record',
+        'the record it was on before, where the person may open that one',
+      ],
+      refusals: {
+        ...CODE_REFUSALS,
+        ...CODE_IN_USE,
+        tooShort: 'A code has at least 3 letters or digits.',
+        tooLong: 'A code has at most 120 letters or digits.',
+      },
+      again: 'A second press finds the code there already and changes nothing.',
+      undo: { entry: 'takeOffCode' },
+      compared: CODE_COMPARED,
+      keys: 'derived',
+    },
+  }),
+  makeCode: engine('makeCode', ['record', 'value'], {
+    notAStep: 'its code is for a label a person puts on the thing',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Make a code',
+      does: 'It makes a new code for this record, for a thing that came without one. Scanning or typing the code then finds the record. Nothing else on the record changes.',
+      asks: [],
+      offered: { byDesign: codedTypes(true) },
+      reads: ['which record gets a code, and how many it has'],
+      refusals: {
+        ...CODE_REFUSALS,
+        notMadeHere: 'Codes are not made here for these records.',
+      },
+      again:
+        'The same form makes one code, however often it is sent. Another press of the button makes another code.',
+      undo: { entry: 'takeOffCode' },
+      compared: {
+        before:
+          'The record and the right are asked again when the code is made. How many codes it has is only told.',
+      },
+      keys: 'derived',
+    },
+  }),
+  takeOffCode: engine('takeOffCode', ['record', 'value'], {
+    notAStep: A_PERSON_READS_IT,
+    button: {
+      version: 1,
+      on: { row: LIVE_CODES_SOURCE },
+      label: 'Take off',
+      does: 'It takes one code off its record. Scanning the code then finds nothing, and it can go on another record. That it was here stays readable.',
+      asks: [],
+      offered: { byDesign: codedTypes() },
+      reads: ['which code goes off which record'],
+      refusals: CODE_REFUSALS,
+      again: 'A second press finds the code off already and changes nothing.',
+      undo: { entry: 'addCode' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  moveCode: engine('moveCode', ['record', 'value'], {
+    notAStep: A_PERSON_READS_IT,
+    button: {
+      version: 1,
+      on: { row: LIVE_CODES_SOURCE },
+      label: 'Move to another record',
+      does: 'It takes one code off this record and puts it on another one, both at once or neither. Scanning the code then finds the other record.',
+      asks: [
+        {
+          id: 'to',
+          label: 'To',
+          type: 'record',
+          required: true,
+          starts: 'empty',
+        },
+      ],
+      offered: { byDesign: codedTypes() },
+      reads: ['which code goes from which record to which one'],
+      refusals: {
+        ...CODE_REFUSALS,
+        ...CODE_IN_USE,
+        notTo:
+          'That record cannot have codes, or you may not open it or change its codes. Nothing was changed.',
+        same: 'The code is on that record already. Nothing was changed.',
+        ofPart:
+          'This code names a batch or a unit of its record, so it cannot go to another one. Take it off and put it on again there.',
+      },
+      again:
+        'A second press finds the code on the other record and changes nothing.',
+      undo: { entry: 'moveCode' },
+      compared: CODE_COMPARED,
+      keys: 'derived',
+    },
+  }),
   ledgerFile: engine('ledgerFile', ['figures'], {
     notAStep: 'its answer is a file, for the person who asks for it',
     button: {

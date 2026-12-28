@@ -1,3 +1,4 @@
+import type { RecordCodeType } from '../../canonical-model/src/record-codes.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
 /**
@@ -30,7 +31,9 @@ export type RecordCodeRefusalReason =
   | 'tooLong'
   | 'taken'
   /** Another record this person may open has it as its own number. */
-  | 'numberOf';
+  | 'numberOf'
+  /** It is not on that record any more. */
+  | 'gone';
 
 export const RECORD_CODE_REFUSALS: Readonly<
   Record<RecordCodeRefusalReason, string>
@@ -42,6 +45,7 @@ export const RECORD_CODE_REFUSALS: Readonly<
   tooLong: 'A code has at most 120 letters or digits.',
   taken: 'This code is already in use here, on another record.',
   numberOf: 'This is already the number of another record here.',
+  gone: 'This code is not on this record any more.',
 });
 
 export class RecordCodeRefusal extends Error {
@@ -53,6 +57,29 @@ export class RecordCodeRefusal extends Error {
   }
 }
 
+/** The most codes of one record a page tells of; it says when there are more. */
+export const RECORD_CODES_SHOWN = 200;
+export interface CodesOfRecord {
+  readonly codes: readonly RecordCode[];
+  /** There are more than these. */
+  readonly more: boolean;
+  /** The zone of the company whose days the moments are told in. */
+  readonly zone: string;
+}
+/** What putting a code on a record would answer now. */
+export interface CodeStanding {
+  readonly standing: 'free' | 'here' | 'taken' | 'tooShort' | 'tooLong';
+  /** Where it was taken off last, if this person may open that record. */
+  readonly was: (CodedRecord & { readonly until: string }) | null;
+  readonly zone: string;
+}
+/** What a form of this person did: a code it put on or took off. */
+export interface CodeDone extends CodedRecord {
+  readonly code: string;
+  readonly added: boolean;
+}
+
+/** `form`: the key of the form that asks, which does its work once. */
 export interface RecordCodesGateway {
   /** The records a code belongs to: none, one, or two when a shared record and
    * one of this company have it. None also when no record this person may open
@@ -69,19 +96,39 @@ export interface RecordCodesGateway {
     view: RequestRuntimeView,
     company: string | null,
     record: CodedRecord,
-  ): Promise<readonly RecordCode[] | null>;
+  ): Promise<CodesOfRecord | null>;
+  /** The types whose codes this person may change, for a record of `company`. */
+  mayChange(
+    view: RequestRuntimeView,
+    company: string | null,
+  ): Promise<readonly RecordCodeType[]>;
+  standing(
+    view: RequestRuntimeView,
+    company: string | null,
+    record: CodedRecord,
+    code: string,
+  ): Promise<CodeStanding>;
+  /** Another record, not this one, that has the text as its own number. */
+  numberOf(
+    view: RequestRuntimeView,
+    company: string | null,
+    record: CodedRecord,
+    code: string,
+  ): Promise<CodedRecord | null>;
   /** The same code on the same record again changes nothing. */
   add(
     view: RequestRuntimeView,
     company: string | null,
     record: CodedRecord,
     code: string,
+    form?: string,
   ): Promise<void>;
   /** Answers with the code that was made. */
   make(
     view: RequestRuntimeView,
     company: string | null,
     record: CodedRecord,
+    form?: string,
   ): Promise<string>;
   /** False when it was off already. */
   takeOff(
@@ -89,5 +136,17 @@ export interface RecordCodesGateway {
     company: string | null,
     record: CodedRecord,
     codeId: string,
+    form?: string,
   ): Promise<boolean>;
+  /** Off this record and on that one, or neither. */
+  move(
+    view: RequestRuntimeView,
+    company: string | null,
+    record: CodedRecord,
+    codeId: string,
+    to: CodedRecord,
+    form?: string,
+  ): Promise<void>;
+  /** What this person's own form did, whatever happened since. */
+  did(view: RequestRuntimeView, form: string): Promise<readonly CodeDone[]>;
 }
