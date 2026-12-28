@@ -417,7 +417,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -497,22 +497,14 @@ jobs:
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Fetch the older commits these tests read
-        run: node --import tsx test/helpers/older-commits.ts unit-compile-perf unit-walkthroughs
-      # COMPILE-PERF-3 times one cold isolated compile of the combined
-      # application against the worker's unchanged 90 s wall clock. Run beside
-      # the walkthrough files (node runs three at a time here) it took 84.4 s
-      # and 88.2 s, and timed out in job 155505385058. It runs first, alone.
-      - name: Run the combined-application compile timing alone
-        run: corepack pnpm test:unit:compile-perf
+        run: node --import tsx test/helpers/older-commits.ts unit-walkthroughs
       - name: Run unit walkthroughs
         run: corepack pnpm test:unit:walkthroughs
       - name: Retain walkthrough executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: reachability-unit-walkthroughs-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: |
-            test-results/reachability/unit-compile-perf.json
-            test-results/reachability/unit-walkthroughs.json
+          path: test-results/reachability/unit-walkthroughs.json
           if-no-files-found: error
           retention-days: 7
       - name: Retain language coverage receipts (unit-walkthroughs)
@@ -521,6 +513,56 @@ jobs:
           name: language-coverage-receipts-unit-walkthroughs-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/language-coverage/
           if-no-files-found: ignore
+          retention-days: 7
+      - name: Check repository cleanliness after the tests
+        run: |
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+  # BATCH-283: this took up to 290 of the walkthroughs' 1,500 seconds.
+  unit-compile-perf:
+    needs: select
+    if: needs.select.outputs.promote == 'false'
+    name: Compile timing of the combined application
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash -c "$DOWNLOAD" download one
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 1
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Build
+        run: corepack pnpm build
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Fetch the older commits these tests read
+        run: node --import tsx test/helpers/older-commits.ts unit-compile-perf
+      # COMPILE-PERF-3 times one cold isolated compile of the combined
+      # application against the worker's unchanged 90 s wall clock. Run beside
+      # the walkthrough files (node runs three at a time here) it took 84.4 s
+      # and 88.2 s, and timed out in job 155505385058. So it runs alone,
+      # in a job of its own.
+      - name: Run the combined-application compile timing alone
+        run: corepack pnpm test:unit:compile-perf
+      - name: Retain compile timing executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-unit-compile-perf-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/unit-compile-perf.json
+          if-no-files-found: error
           retention-days: 7
       - name: Check repository cleanliness after the tests
         run: |
@@ -2720,6 +2762,7 @@ jobs:
       - quality
       - unit
       - unit-walkthroughs
+      - unit-compile-perf
       - node-suites
       - language-coverage
       - architecture

@@ -1287,6 +1287,7 @@ const QUICK_JOBS = new Set([
   'quality',
   'unit',
   'unit-walkthroughs',
+  'unit-compile-perf',
   'node-suites',
   'architecture',
   'architecture-long',

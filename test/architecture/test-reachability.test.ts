@@ -1325,6 +1325,7 @@ test('a cancelled, skipped or failed unit part makes the gate red', () => {
         quality: { result: 'success' },
         unit: { result },
         'unit-walkthroughs': { result: 'success' },
+        'unit-compile-perf': { result: 'success' },
         'node-suites': { result: 'success' },
         'language-coverage': {
           result: tier === 'quick' ? 'skipped' : 'success',
@@ -1368,7 +1369,7 @@ test('a cancelled, skipped or failed unit part makes the gate red', () => {
 
 test('quick CI requires both unit suites and their combined inventory covers every unit file once', () => {
   // The two unit jobs run the unit parts (the `unit` matrix, CI-SPEED-4) and
-  // the walkthroughs; unit-compile-perf is the walkthroughs job's own step.
+  // the walkthroughs; unit-compile-perf has a job of its own.
   const unitProducers = [
     ...unitPartIds,
     'unit-walkthroughs',
@@ -1376,7 +1377,9 @@ test('quick CI requires both unit suites and their combined inventory covers eve
   ];
   for (const id of unitProducers)
     assert.ok(
-      ['unit', 'unit-walkthroughs'].includes(getReachabilityProducer(id).ciJob),
+      ['unit', 'unit-walkthroughs', 'unit-compile-perf'].includes(
+        getReachabilityProducer(id).ciJob,
+      ),
       id,
     );
   assert.deepEqual(
@@ -1397,6 +1400,7 @@ test('quick CI requires both unit suites and their combined inventory covers eve
       quality: { result: 'success' },
       unit: { result: 'success' },
       'unit-walkthroughs': { result },
+      'unit-compile-perf': { result: 'success' },
       'node-suites': { result: 'success' },
       'language-coverage': { result: 'skipped' },
       architecture: { result: 'success' },
@@ -1471,6 +1475,8 @@ test('root test aggregate includes every CI-invoked test command and reachabilit
   assert.deepEqual(parseAggregateScripts(aggregate), requiredAggregateScripts);
   const unitCommands = requiredAggregateScripts
     .filter((script) => script.startsWith('test:unit:'))
+    // Part 10 comes after part 9.
+    .toSorted(new Intl.Collator('en', { numeric: true }).compare)
     .map((script) => `corepack pnpm ${script}`);
   assert.equal(
     scripts['test:unit'],

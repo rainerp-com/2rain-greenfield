@@ -42,7 +42,6 @@ const suiteDefinitions = [
       'test/unit/compile-perf-combined.test.ts',
       'test/unit/resource-allocation.test.ts',
       'test/unit/language-coverage-recursion.test.ts',
-      'test/unit/customization-upgrade.test.ts',
     ],
     expectedFiles: [
       'test/unit/acct-doc-baseline.test.ts',
@@ -175,6 +174,7 @@ const suiteDefinitions = [
       'test/unit/customization-sandbox-step-cache.test.ts',
       'test/unit/customization-timeline-view.test.ts',
       'test/unit/customization-two-stage-draft.test.ts',
+      'test/unit/customization-upgrade.test.ts',
       'test/unit/customization-work-plan.test.ts',
       'test/unit/customization.test.ts',
       'test/unit/customize-forms.test.ts',
@@ -657,15 +657,15 @@ const suiteDefinitions = [
       'test:unit:core:7',
       'test:unit:core:8',
       'test:unit:core:9',
+      'test:unit:core:10',
     ],
     script: 'test:unit:core',
   },
   {
     discoveryPattern:
-      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,resource-allocation,language-coverage-recursion,customization-upgrade}.test.ts',
+      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,resource-allocation,language-coverage-recursion}.test.ts',
     expectedFiles: [
       'test/unit/combined-business-compose.test.ts',
-      'test/unit/customization-upgrade.test.ts',
       'test/unit/dist-discovery.test.ts',
       'test/unit/fab-project-discovery.test.ts',
       'test/unit/handyman-discovery.test.ts',
@@ -1446,6 +1446,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:unit:core:7',
     'corepack pnpm test:unit:core:8',
     'corepack pnpm test:unit:core:9',
+    'corepack pnpm test:unit:core:10',
     'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
     'corepack pnpm test:compiler',
@@ -1570,6 +1571,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}quality:$/mu);
   assert.match(workflow, /^ {2}unit:$/mu);
   assert.match(workflow, /^ {2}unit-walkthroughs:$/mu);
+  assert.match(workflow, /^ {2}unit-compile-perf:$/mu);
   assert.match(workflow, /^ {2}node-suites:$/mu);
   assert.match(workflow, /^ {2}language-coverage:$/mu);
   assert.match(workflow, /^ {2}architecture:$/mu);
