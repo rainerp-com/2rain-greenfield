@@ -210,8 +210,8 @@
       "name": "first-page-late-not-all",
       "claim": "The card says that something is not shown wherever the Late page would.",
       "file": "apps/web/src/surface-launcher.ts",
-      "original": "if (coverage?.partly) note = NOT_ALL_SHOWN;",
-      "replacement": "if (coverage?.partly) note = '';",
+      "original": "...(coverage?.partly ? [NOT_ALL_SHOWN] : []),",
+      "replacement": "...(coverage?.partly ? [''] : []),",
       "test": {
         "files": ["test/postgres/first-page.test.ts"],
         "namePattern": "Late never says 0 without saying that something is not shown"

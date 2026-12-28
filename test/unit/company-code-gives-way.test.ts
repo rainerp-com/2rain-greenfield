@@ -70,7 +70,10 @@ const asked = patch({
   filters: [],
 });
 // As it is recorded: with what it takes over of the source written into it.
-const settled = settleEngineParts(applied(ours, [query]) as never, asked);
+const settled = settleEngineParts(
+  applied(ours, [query]) as never,
+  asked as never,
+);
 assert.ok('patch' in settled);
 const listed = settled.patch as CustomizationPatch;
 const workflow = patch({

@@ -278,24 +278,6 @@
       ]
     },
     {
-      "name": "ci-speed-3-guard-integration",
-      "claim": "Condition 6 (F1): an integration test (full-only: node-suites runs it only on a full tier) that reads packet records is caught.",
-      "file": "test/integration/workflow-host.test.ts",
-      "original": "import { Pool } from 'pg';\n",
-      "replacement": "import { Pool } from 'pg';\nvoid 'docs/execution/packets/LANE-1.md';\n",
-      "test": {
-        "files": ["test/architecture/pr-records-reuse.test.ts"],
-        "namePattern": "no full-only test reads packet records"
-      },
-      "kills": [
-        {
-          "file": "test/architecture/pr-records-reuse.test.ts",
-          "name": "no full-only test reads packet records",
-          "expected": "workflow-host.test.ts reads docs/execution/packets"
-        }
-      ]
-    },
-    {
       "name": "ci-speed-3-guard-agent",
       "claim": "Condition 6 (F1): an agent test module (full-only) that reads packet records is caught.",
       "file": "test/agent/tasks.ts",

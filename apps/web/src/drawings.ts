@@ -174,8 +174,14 @@ export function drawnRows(input: {
   readonly records: readonly SemanticRecordDto[];
   readonly withoutLabels: ReadonlySet<string>;
   readonly present: FieldPresenter;
+  /** BATCH-284: whether the currency of an amount of this record is kept from the
+   * person: the amount then goes with it. */
+  readonly currencyKept?: (
+    record: SemanticRecordDto,
+    fieldId: string,
+  ) => boolean;
 }): readonly DrawnRow[] | 'notShown' | 'misfit' {
-  const { drawing, whole, shown, withoutLabels } = input;
+  const { drawing, whole, shown, withoutLabels, currencyKept } = input;
   const columns = drawing.columns.flatMap((one) => {
     const column = whole.columns.find((has) => has.columnId === one.columnId);
     const kept = !shown.columns.some((has) => has.columnId === one.columnId);
@@ -197,6 +203,7 @@ export function drawnRows(input: {
         kept ||
         columnNameWithheld(column, withoutLabels) ||
         record.withheldFieldIds?.includes(column.field) === true ||
+        currencyKept?.(record, column.field) === true ||
         // A linked record the person may not see is not "no record", and what
         // the reader writes in its place is no name of one.
         linked?.label === NOT_VISIBLE_TO_YOU ||

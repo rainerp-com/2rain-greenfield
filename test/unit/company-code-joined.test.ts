@@ -6,10 +6,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { drawnRows } from '../../apps/web/src/drawings.js';
 import { pagePartAnswers } from '../../apps/web/src/page-part-answers.js';
 import {
   companyQuerySourceOffers,
   engineCatalogue,
+  engineRestsOf,
+  keptWithTheirUnits,
   workedOutWords,
   type WorkedOutMark,
 } from '../../packages/canonical-model/src/index.js';
@@ -88,4 +91,72 @@ test('a query is offered no source whose engine works its rows out in a step of 
     if (source.ownStep || source.judged)
       assert.ok(!offered.has(source.sourceId), source.sourceId);
   }
+});
+
+test('a hidden currency or unit hides its amount for a query, a drawing, a list and a report alike', () => {
+  const kept = { queryIds: ['q'], fieldIds: ['f:kept'] };
+  const columns = [
+    {
+      columnId: 'amount',
+      label: 'Amount',
+      value: { kind: 'money', currency: { columnId: 'currency' } },
+    },
+    {
+      columnId: 'currency',
+      label: 'Currency',
+      value: { kind: 'text' },
+      rests: kept,
+    },
+    {
+      columnId: 'much',
+      label: 'How much',
+      value: { kind: 'quantity', unit: { columnId: 'unit' } },
+    },
+    { columnId: 'unit', label: 'Unit', value: { kind: 'text' }, rests: kept },
+    { columnId: 'name', label: 'Name', value: { kind: 'text' } },
+  ] as const;
+  // A list, a drawing over that list and a report ask this one function.
+  const hidden = keptWithTheirUnits(columns, new Set(['currency', 'unit']));
+  assert.deepEqual([...hidden].sort(), ['amount', 'currency', 'much', 'unit']);
+  // A query rests on the currency of an amount it reads, and is not run.
+  const restsOf = (valueId: string) =>
+    engineRestsOf({
+      source: { parts: [], columns },
+      figures: [],
+      columns: [{ said: 'value', of: { kind: 'engine', valueId } }],
+    } as never);
+  assert.deepEqual(restsOf('amount'), [kept]);
+  assert.deepEqual(restsOf('much'), [kept]);
+  assert.deepEqual(restsOf('name'), []);
+  // A drawing over the company's own records, whose list names the currency
+  // field apart from the amount.
+  const list = {
+    columns: ['name', 'amount'].map((field) => ({
+      columnId: field,
+      field,
+      label: field,
+      role: field === 'name' ? 'title' : 'value',
+    })),
+  } as never;
+  const drawn = (currencyKept: boolean) =>
+    drawnRows({
+      drawing: {
+        columns: [{ columnId: 'amount', label: 'Amount', canBeHidden: true }],
+      } as never,
+      whole: list,
+      shown: list,
+      records: [
+        { recordId: 'a', values: { name: 'Tern', amount: '120.00' } },
+      ] as never,
+      withoutLabels: new Set(),
+      present: (_record, _field, value) => String(value),
+      currencyKept: (_record, field) => currencyKept && field === 'amount',
+    });
+  assert.deepEqual(
+    (drawn(true) as readonly { readonly cells: unknown }[]).map(
+      ({ cells }) => cells,
+    ),
+    [{ amount: { hidden: true } }],
+  );
+  assert.match(JSON.stringify(drawn(false)), /120\.00/u);
 });

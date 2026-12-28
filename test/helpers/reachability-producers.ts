@@ -556,6 +556,7 @@ export const reachabilityProducers = [
     'test/unit/visible-text.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/company-query.test.ts',
+    'test/unit/workflow-engine-readers.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/stored-start-removals.test.ts',

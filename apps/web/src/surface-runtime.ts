@@ -9216,6 +9216,15 @@ async function drawingRows(
   const declared = readCompiledSurfaceManifest(view).surfaces.find(
     ({ surfaceId }) => surfaceId === selected.surfaceId,
   );
+  // An amount without its currency tells half of what is kept; the list that
+  // is drawn may show it so, a program would add two currencies up.
+  const withheld = await hiddenInList(
+    view,
+    gateways.queryGateway,
+    declared!,
+    binding.query.queryId,
+    companies,
+  );
   const rows = drawnRows({
     drawing,
     whole: declared!.list!,
@@ -9225,6 +9234,15 @@ async function drawingRows(
     present: (record, fieldId, value) =>
       figureBandLabel(list, fieldId, value) ??
       displayFieldValue(view, record, fieldId, value),
+    currencyKept: (record, fieldId) => {
+      const currency = presentedField(view, fieldId)?.logical?.currency;
+      return (
+        currency?.kind === 'stored' &&
+        (withheld.has(currency.fieldId) ||
+          record.withheldFieldIds?.includes(currency.fieldId) === true ||
+          roleHiddenFieldIds(view).has(currency.fieldId))
+      );
+    },
   });
   if (typeof rows === 'string') return answer({ handed: null, refused: rows });
   const [company] = companies;
