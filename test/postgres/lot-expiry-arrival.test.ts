@@ -573,6 +573,8 @@ test('LOT-EXPIRY-1', { timeout: 600_000 }, async (t) => {
             {},
             false,
           );
+          // Ours refuses an expired lot now; the other one said nothing.
+          await pressed({ act: 'rule', expired: 'refuse' });
           const { dailyStock } = f.app.runtime;
           const [arriving, page, refusal] = await f.app.runtime.entry.run(
             { headers: { cookie: MANAGER } },
