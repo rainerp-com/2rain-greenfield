@@ -71,7 +71,6 @@ export const payer = (): Json[] => [
     'party_read',
     'custom_office_bill_read',
     'custom_office_bill_lines_read',
-    'custom_loom_agreement_read',
     'custom_office_payment_read',
     'custom_office_payment_create',
     'custom_office_payment_action_issue',

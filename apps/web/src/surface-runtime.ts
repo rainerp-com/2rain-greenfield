@@ -17465,7 +17465,7 @@ async function submitHeldUse(
     if (because)
       return {
         statusCode: 422,
-        html: `<main role="alert" data-plain-refusal><h1>${route.item.source.direction === 'payable' ? 'Money paid in advance not used' : 'Held money not used'}</h1><p>${escapeHtml(because)}</p></main>`,
+        html: `<main role="alert" data-plain-refusal><h1>Money not used</h1><p>${escapeHtml(because)}</p></main>`,
       };
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }

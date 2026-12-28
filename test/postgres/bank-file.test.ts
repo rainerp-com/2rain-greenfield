@@ -231,6 +231,27 @@ test(
             assert.equal(await download(link), HEAD + row('', '30.00'));
           },
         );
+        await t.test(
+          'who may not read the agreement is told that a line waits, and not the figure it is compared with',
+          async () => {
+            const secret = await w.agreement('Secret loom', '7.77', '5');
+            const over = await w.draft({
+              name: 'Dear',
+              supplier: a,
+              lines: [
+                { amount: '9', price: '9', quantity: '1', agreement: secret },
+              ],
+            });
+            const page = await w.visitAs(w.people.also!, w.page(over));
+            assert.match(page.html, /You may not read what these lines/u);
+            assert.doesNotMatch(
+              page.html,
+              /7\.77/u,
+              'BILL-CONTROL-1 hidden: the agreed price is told to who may not read it',
+            );
+            assert.match((await w.visit(w.page(over))).text, /CAD 7\.77/u);
+          },
+        );
         assert.ok(PAY_TO.startsWith(NS));
       },
       bankControl(),

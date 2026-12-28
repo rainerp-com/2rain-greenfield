@@ -77,7 +77,7 @@
       "Clock in": 1,
       "Confirm ${escapeHtml(label)}": 1,
       "Confirm ${escapeHtml(operation.label)}": 1,
-      "Held money not used": 1,
+      "Money not used": 1,
       "Issue unavailable": 1,
       "Journals that repeat": 1,
       "Lines added": 1,
