@@ -193,8 +193,10 @@ export function createRecordCodesGateway(options: {
       );
     },
 
-    async mayChange(view, company) {
-      const types = pinnedRecordCodes(view.projections.surface.payload);
+    async mayChange(view, company, entityId) {
+      const types = pinnedRecordCodes(view.projections.surface.payload).filter(
+        (type) => !entityId || type.entityId === entityId,
+      );
       const may = [];
       for (const type of types)
         if (await mayEdit(view, type, company)) may.push(type);

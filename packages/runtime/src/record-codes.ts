@@ -97,10 +97,12 @@ export interface RecordCodesGateway {
     company: string | null,
     record: CodedRecord,
   ): Promise<CodesOfRecord | null>;
-  /** The types whose codes this person may change, for a record of `company`. */
+  /** The types whose codes this person may change, for a record of `company`;
+   * of this one type alone, where it is named. */
   mayChange(
     view: RequestRuntimeView,
     company: string | null,
+    entityId?: string | null,
   ): Promise<readonly RecordCodeType[]>;
   standing(
     view: RequestRuntimeView,

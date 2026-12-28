@@ -197,7 +197,7 @@ test(
                 await page.getByLabel(/^Name/u).inputValue(),
                 'Crate for the yard',
               );
-              assert.deepEqual(sent, []);
+              assert.equal(sent.join('\n'), '');
             },
           );
 
@@ -214,7 +214,7 @@ test(
               await scan('KT 200', 'Tab');
               await did.filter({ hasText: 'How many 3' }).waitFor();
               assert.equal(await many.inputValue(), '3');
-              assert.deepEqual(sent, []);
+              assert.equal(sent.join('\n'), '');
             },
           );
 
@@ -226,7 +226,7 @@ test(
               await scan('34');
               await page.waitForTimeout(300);
               assert.equal(await boxes.inputValue(), '34');
-              assert.deepEqual(sent, []);
+              assert.equal(sent.join('\n'), '');
             },
           );
 
@@ -256,7 +256,7 @@ test(
               await scan('5901234123457');
               await did.filter({ hasText: 'Kettle: Red kettle' }).waitFor();
               assert.equal(await third.inputValue(), 'Red kettle');
-              assert.deepEqual(sent, []);
+              assert.equal(sent.join('\n'), '');
               // A name typed very fast is no code: the box searches as ever.
               await third.selectText();
               await scan('Blue ket');
@@ -294,7 +294,7 @@ test(
               await scan('LOT-9/2026');
               await page.waitForTimeout(500);
               assert.equal(await note.inputValue(), 'LOT-9/2026');
-              assert.deepEqual(sent, []);
+              assert.equal(sent.join('\n'), '');
             },
           );
 
@@ -328,7 +328,7 @@ test(
               assert.equal(await days.inputValue(), '14');
               await told.getByRole('button', { name: 'Undo' }).click();
               assert.equal(await guest.inputValue(), '');
-              assert.deepEqual(sent, []);
+              assert.equal(sent.join('\n'), '');
             },
           );
 
@@ -354,7 +354,7 @@ test(
               await told.filter({ hasText: 'Goes out: Red' }).waitFor();
               assert.equal(await out.inputValue(), red);
               assert.equal(await back.inputValue(), blue);
-              assert.deepEqual(sent, []);
+              assert.equal(sent.join('\n'), '');
             },
           );
 
@@ -378,7 +378,7 @@ test(
               await save.focus();
               await scan('KT 200');
               await told.filter({ hasText: 'Kettle: Blue kettle' }).waitFor();
-              assert.deepEqual(sent, []);
+              assert.equal(sent.join('\n'), '');
               await save.focus();
               await page.waitForTimeout(200);
               await Promise.all([

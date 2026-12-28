@@ -67,9 +67,8 @@ export function recordCodeEngines({
     return label === UNOPENABLE_RECORD ? null : { entityId, recordId, label };
   };
   const may = async (view: RequestRuntimeView, thing: StepThing) =>
-    (await codes.mayChange(view, thing.company)).some(
-      ({ entityId }) => entityId === thing.entityId,
-    );
+    thing.entityId !== null &&
+    (await codes.mayChange(view, thing.company, thing.entityId)).length > 0;
   /** What a refusal of the engine is as one of the catalogue. */
   const running = async (
     run: () => Promise<StepDone | StepRefused>,
@@ -227,8 +226,9 @@ export function recordCodeEngines({
       kind: 'makeCode',
       ...common,
       may: async (view: RequestRuntimeView, thing: StepThing) =>
-        (await codes.mayChange(view, thing.company)).some(
-          ({ entityId, makes }) => makes && entityId === thing.entityId,
+        thing.entityId !== null &&
+        (await codes.mayChange(view, thing.company, thing.entityId)).some(
+          ({ makes }) => makes,
         ),
       async read(
         view: RequestRuntimeView,
