@@ -199,7 +199,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
     openItemCarryIn: 'undeclared',
-    openItemPost: 'bindingUnavailable directStockCounter lineRoleInvalid',
+    openItemPost: 'bindingUnavailable directStockCounter',
     postingRule: 'bindingUnavailable linkedStep',
     recognition: 'bindingUnreadable undeclared unsupported',
     recordHold: 'notOpened',
@@ -685,6 +685,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   )!,
   'openItemPost.lineAccountKind':
     'A line says an account of another kind than the line posts to. Choose another one on that line, then issue it again.',
+  'openItemPost.lineRoleInvalid':
+    'A line does not say what it is booked as, or says something this document may not be booked as. Choose it in “Posting role” on that line, or choose its account where the line has a field for one, then issue it again. Nothing was issued.',
+  'openItemPost.lineAccountRole':
+    'A line says an account of a kind this document does not post to. Choose another one on that line, then issue it again.',
   'openItemPost.lineAccountReserved':
     'A line says an account that is set aside for dealings with another company. Choose another one on that line, then issue it again.',
   'openItemPost.lineAccountRetired':

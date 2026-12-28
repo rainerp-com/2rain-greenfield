@@ -14,6 +14,8 @@ export interface LineAccountOffer {
 
 /** Said of the field, whatever a person calls it. */
 const FIELD = '“Account number”';
+/** Said of the field of the kind, whatever a person calls it. */
+const KIND_FIELD = '“Posting role”';
 const kindOf = (roleId: string) => {
   const words = roleId.split('.').at(-1)!.replaceAll('_', ' ');
   return `“${words.charAt(0).toUpperCase()}${words.slice(1)}”`;
@@ -59,8 +61,24 @@ export function lineAccountsMissing(
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** SMALL-CURES-1: lines that say neither a kind nor, where they could, an
+ * account that is of one. `says`: whether the lines have a field for it. */
+export function lineKindsMissing(
+  lines: readonly string[],
+  roleIds: readonly string[],
+  says: boolean,
+): string {
+  const one = lines.length < 2;
+  const which = lines.length ? lines.slice(0, 5).join(', ') : 'A line';
+  const more =
+    lines.length > 5 ? ` and ${String(lines.length - 5)} more lines` : '';
+  const text = `${which}${more} ${one ? 'does' : 'do'} not say what it is booked as. Choose ${roleIds.map(kindOf).join(' or ')} in ${KIND_FIELD} on ${one ? 'that line' : 'each of them'}${says ? `, or its account in ${FIELD}` : ''}; until then it is not issued.`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The account's own kind stands where the line says none: `-`. */
 const REFUSED =
-  /^openItemPost\.lineAccount(Unknown|Retired|Kind|Reserved): ([0-9a-f-]{36}) (northstar\.ledger:role\.[a-z_]+) (.*)$/su;
+  /^openItemPost\.lineAccount(Unknown|Retired|Kind|Reserved|Role): ([0-9a-f-]{36}) (northstar\.ledger:role\.[a-z_]+|-) (.*)$/su;
 /** The line a refusal of the database is about; undefined for any other. */
 export const lineOfAccountRefusal = (message: string): string | undefined =>
   REFUSED.exec(message)?.[2];
@@ -93,6 +111,7 @@ export function lineAccountSentence(
     Retired: 'that account is switched off',
     Kind: `that account is not of the kind ${kindOf(roleId)}, which the line posts to`,
     Reserved: 'that account is set aside for dealings with another company',
+    Role: `that account is of the kind ${kindOf(roleId)}, which this document does not post to`,
   }[why]!;
   const text = `${line} says account ${code.length > 40 ? `${code.slice(0, 40)}…` : code}, and ${reason}. Choose another one in ${FIELD} on that line, then issue it again. Nothing was issued.`;
   return text.charAt(0).toUpperCase() + text.slice(1);
