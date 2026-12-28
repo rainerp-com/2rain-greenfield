@@ -15,6 +15,12 @@ import {
   recordInquiries,
   type RecordInquiry,
 } from '../../runtime/src/record-inquiry.js';
+import {
+  firstDayMoved,
+  isReportDay,
+  NO_REPORT_FOR_DAY,
+  NO_SUCH_DAY,
+} from '../../runtime/src/report-period.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -80,6 +86,14 @@ const inquiryArgs = z.strictObject({
   mark: z.union([z.uuid(), z.enum(['others', 'hidden', 'none'])]).optional(),
   cursor: z.string().max(32768).optional(),
   pageSize: z.int().min(1).max(50).optional(),
+});
+/** The days an answer of the books was read for. */
+const datedMeta = z.object({
+  meta: z.object({
+    from: z.iso.date().nullish(),
+    through: z.iso.date().optional(),
+    asOf: z.iso.date().optional(),
+  }),
 });
 const amount = z.string().regex(/^-?\d+$/u);
 const unit = z.object({
@@ -321,7 +335,19 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
           : model.resultFields.trialBalance;
     if (!field || !owner || Object.keys(model.resultFields).length !== 1)
       return hidden;
-    const parsedAsk = inquiryArgs.safeParse(args.inquiry ?? {});
+    // NEW-YEAR-1: a day that is none is refused in its box, not the report.
+    const typed = Object.entries((args.inquiry ?? {}) as object);
+    const noDays = typed.filter(
+      (entry): entry is [string, string] =>
+        ['asOf', 'from'].includes(entry[0]) &&
+        typeof entry[1] === 'string' &&
+        !isReportDay(entry[1]),
+    );
+    const parsedAsk = inquiryArgs.safeParse(
+      Object.fromEntries(
+        typed.filter(([name]) => !noDays.some(([bad]) => bad === name)),
+      ),
+    );
     if (!parsedAsk.success) return hidden;
     const ask = parsedAsk.data;
     const kinds = statement === 'income' ? namedResultKinds(view) : [];
@@ -333,7 +359,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
     )
       return hidden;
     if (
-      (ask.from && ask.asOf && ask.from > ask.asOf) ||
+      (ask.mark && ask.from! > ask.asOf!) ||
       (statement
         ? (ask.account && !ask.mark) ||
           ask.showZero ||
@@ -379,13 +405,19 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       next: null,
     };
     let facts: ImmutableJsonValue | undefined;
+    /** NEW-YEAR-1: that the first day was moved, said before all else. */
+    let moved: readonly string[] = [];
     const emit = () => ({
       ...result,
       records: [
         {
           ...result.records[0]!,
           values: {
-            [field]: { ...output, ...(facts === undefined ? {} : { facts }) },
+            [field]: {
+              ...output,
+              notes: [...moved, ...output.notes],
+              ...(facts === undefined ? {} : { facts }),
+            },
           },
         },
       ],
@@ -417,6 +449,48 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       form('from', 'From', 'date', ask.from ?? '');
     if (statement === 'balance')
       form('from', 'Compare with the day before', 'date', ask.from ?? '');
+    const box = (name: string) =>
+      output.inputs.find((one) => one.name === name);
+    /** The form as it was typed, and what is wrong beside its box. */
+    const refuse = (name: string, words: string) => {
+      const at = box(name);
+      if (!at) return hidden;
+      at.refused = words;
+      return emit();
+    };
+    let refused: 'asOf' | 'from' | null = null;
+    /**
+     * The days as they were asked. No answer for them: the first day after the
+     * last one moves to where the report opens for that last day, the start of
+     * its book year; a day no report can have is refused in its box. What is
+     * kept from this person has no answer for any day, and stays hidden.
+     */
+    const dated = async (
+      read: (asOf: string | null, from: string | null) => Promise<unknown>,
+    ): Promise<unknown> => {
+      const asOf = ask.asOf ?? null;
+      const answer = await read(asOf, ask.from ?? null);
+      if (answer || (!ask.from && !asOf)) return answer;
+      if (ask.from) {
+        const opened = await read(asOf, null);
+        const meta = opened && datedMeta.safeParse(opened);
+        if (meta && !meta.success) return opened;
+        if (meta) {
+          const { from } = meta.data.meta;
+          const through = (meta.data.meta.through ?? meta.data.meta.asOf)!;
+          if (from && ask.from > through) {
+            moved = [
+              firstDayMoved(box('from')!.label, ask.from, { from, through }),
+            ];
+            return opened;
+          }
+          refused = 'from';
+          return null;
+        }
+      }
+      if (asOf && (await read(null, null))) refused = 'asOf';
+      return null;
+    };
     form('currency', 'Currency', 'text', ask.currency ?? '');
     if (detail) form('account', 'Account ID', 'text', ask.account ?? '');
     else if (statement === 'income' && !by)
@@ -486,15 +560,20 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         ))
       )
         return 'noList' as const;
-      const read = (sql: string, values: readonly unknown[]) =>
+      const read = (
+        sql: string,
+        values: readonly unknown[],
+        asOf = ask.asOf ?? null,
+        from = ask.from ?? null,
+      ) =>
         withTrustedRequestRead(pool, ctx, async (client) => {
           await setTransactionDeadline(client, remaining);
           return (
             await client.query<{ answer: unknown }>(sql, [
               ...access,
               kind.id,
-              ask.asOf ?? null,
-              ask.from ?? null,
+              asOf,
+              from,
               ask.currency ?? null,
               ...values,
             ])
@@ -503,9 +582,13 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       const namesOf = (ids: readonly string[]) =>
         readRecordLabels(req.gateway, view, kind.entityId, ids, company, true);
       const pageOf = async () => {
-        const answer = await read(
-          'SELECT platform.ledger_result_page($1,$2,$3,$4,$5,$6,$7,$8) AS answer',
-          [],
+        const answer = await dated((asOf, from) =>
+          read(
+            'SELECT platform.ledger_result_page($1,$2,$3,$4,$5,$6,$7,$8) AS answer',
+            [],
+            asOf,
+            from,
+          ),
         );
         const said = z
           .object({ kind: z.enum(['narrow', 'listHidden']) })
@@ -529,6 +612,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         const found = await pageOf();
         if (found === 'listHidden') return 'noList' as const;
         if (found === 'narrow') return narrow();
+        if (refused) return refuse(refused, NO_REPORT_FOR_DAY);
         const target = recordInquiries(view, owner).find(
           (q) =>
             q.readModel?.binding === model.binding &&
@@ -804,6 +888,14 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         throw error;
       }
       if (args.describe === true) return emit();
+      if (noDays.length) {
+        for (const [name, value] of noDays) {
+          const at = box(name);
+          if (!at) return hidden;
+          Object.assign(at, { value, refused: NO_SUCH_DAY });
+        }
+        return emit();
+      }
       if (by) {
         const divided = await byKind(by);
         if (divided !== 'noList') return divided;
@@ -814,10 +906,8 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         );
       }
       if (statement) {
-        const answer = await withTrustedRequestRead(
-          pool,
-          ctx,
-          async (client) => {
+        const answer = await dated((asOf, from) =>
+          withTrustedRequestRead(pool, ctx, async (client) => {
             await setTransactionDeadline(client, remaining);
             return (
               await client.query<{ answer: unknown }>(
@@ -825,15 +915,16 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
                 [
                   ...access,
                   statement,
-                  ask.asOf ?? null,
-                  ask.from ?? null,
+                  asOf,
+                  from,
                   ask.currency ?? null,
                   ask.record ?? null,
                 ],
               )
             ).rows[0]?.answer;
-          },
+          }),
         );
+        if (refused) return refuse(refused, NO_REPORT_FOR_DAY);
         if (!answer) return hidden;
         if (z.object({ kind: z.literal('narrow') }).safeParse(answer).success)
           return narrow();
@@ -879,26 +970,29 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       )
         return stale();
       const pageSize = ask.pageSize ?? REPORT_READER_POLICY.page;
-      const raw = await withTrustedRequestRead(pool, ctx, async (client) => {
-        await setTransactionDeadline(client, remaining);
-        return (
-          await client.query<{ answer: unknown }>(
-            'SELECT platform.ledger_report_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS answer',
-            [
-              ...access,
-              detail,
-              ask.asOf ?? null,
-              ask.from ?? null,
-              ask.account ?? null,
-              ask.currency ?? null,
-              !!ask.showZero,
-              ask.basis ?? 'ordinary',
-              seek ? JSON.stringify(seek) : null,
-              pageSize,
-            ],
-          )
-        ).rows[0]?.answer;
-      });
+      const raw = await dated((asOf, from) =>
+        withTrustedRequestRead(pool, ctx, async (client) => {
+          await setTransactionDeadline(client, remaining);
+          return (
+            await client.query<{ answer: unknown }>(
+              'SELECT platform.ledger_report_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS answer',
+              [
+                ...access,
+                detail,
+                asOf,
+                from,
+                ask.account ?? null,
+                ask.currency ?? null,
+                !!ask.showZero,
+                ask.basis ?? 'ordinary',
+                seek ? JSON.stringify(seek) : null,
+                pageSize,
+              ],
+            )
+          ).rows[0]?.answer;
+        }),
+      );
+      if (refused) return refuse(refused, NO_REPORT_FOR_DAY);
       if (!raw) return hidden;
       if (z.object({ kind: z.literal('narrow') }).safeParse(raw).success)
         return narrow();

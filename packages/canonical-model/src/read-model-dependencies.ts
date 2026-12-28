@@ -83,6 +83,8 @@ export const RecordInquirySchema = z.object({
       label: z.string(),
       type: z.enum(['date', 'text', 'checkbox']),
       value: z.string(),
+      /** NEW-YEAR-1: why what was typed here is not taken. */
+      refused: z.string().exactOptional(),
     }),
   ),
   notes: z.array(z.string()),

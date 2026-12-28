@@ -380,6 +380,7 @@ import {
   type ReportLimits,
   type ReportOpenRequest,
   type ReportRecordsResult,
+  type MovedDays,
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
@@ -392,6 +393,7 @@ import {
 import {
   activeReportCompany,
   readGroupedSnapshot,
+  withMovedDays,
   reportHorizon,
   reportIndexReady,
 } from './grouped-report.js';
@@ -1605,6 +1607,9 @@ export class PostgresModuleRuntimeInterpreter
       return open
         ? { kind: 'unavailable' }
         : this.#executeSourceReport(request, engine, limits);
+    // NEW-YEAR-1: what is read, where a first day was moved.
+    let used = input;
+    let moved: MovedDays = {};
     const snapshot = await withReportReadSnapshot(
       this.pool,
       context,
@@ -1641,6 +1646,8 @@ export class PostgresModuleRuntimeInterpreter
             ))
           )
             return { kind: 'unavailable' } as const;
+          ({ input: used, moved } = await withMovedDays(client, report, input));
+          const asked = { ...request, input: used };
           const scoped = (scope: typeof report.legalEntityScope) =>
             scope ? { [scope.operand.parameterId]: input.company } : {};
           if (open || report.revision.body.version !== 'grouped-report/v1') {
@@ -1655,7 +1662,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               entity,
               linkEntities,
-              request,
+              asked,
               horizon,
               {
                 grain: (alias, values, predicates) =>
@@ -1707,7 +1714,7 @@ export class PostgresModuleRuntimeInterpreter
           return readGroupedSnapshot(
             client,
             entity,
-            request,
+            asked,
             horizon,
             (values, predicates) =>
               appendQueryFilterPredicates(
@@ -1741,8 +1748,9 @@ export class PostgresModuleRuntimeInterpreter
         ? snapshot
         : { kind: 'narrow' };
     }
-    const page = reportPage(view, report, input, snapshot, limits);
-    if (page.kind !== 'page') return page;
+    const paged = reportPage(view, report, input, snapshot, limits);
+    if (paged.kind !== 'page') return paged;
+    const page = Object.keys(moved).length ? { ...paged, moved } : paged;
     const verifyAuthority = (client: PoolClient) =>
       verifyReportAuthority(client, view, remaining);
     if (!input.export) {
@@ -1763,7 +1771,8 @@ export class PostgresModuleRuntimeInterpreter
       voidPapersLeftOut(report, input),
     );
     if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
-    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+    const issued = { ...request, input: used };
+    return this.#issueReportCsv(issued, bytes, verifyAuthority, {
       measures: report.revision.body.measures.map((m) => m.measureId),
       horizon: snapshot.horizon,
       facts: snapshot.facts,

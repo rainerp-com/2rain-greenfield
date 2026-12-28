@@ -352,6 +352,11 @@ import {
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { reportBox } from './report-day-box.js';
+import {
+  DAY_MISSING,
+  dayRefusal,
+} from '../../../packages/runtime/src/report-period.js';
 import { placeChangeOf } from './place-change.js';
 import {
   amountText as voidAmountText,
@@ -11029,9 +11034,24 @@ export function groupedReportHtml(
   const href = (params: URLSearchParams) =>
     '/?' + escapeHtml(params.toString());
   // A filter's parameter is named by its path and field, as the request reads it.
+  // NEW-YEAR-1: a first day that was moved stands in its box, and is said.
+  const moved =
+    answer.kind === 'page' ? Object.entries(answer.moved ?? {}) : [];
+  for (const [pid, { from }] of moved) base.set(pid + '.from', from);
+  let refusals = 0;
   const filters = report.revision.body.filters.map((f) => {
     const field = reportColumnFor(report, f)!;
     const pid = filterParameterId(f);
+    const dayBox = (end: '.from' | '.until', other: string, label: string) => {
+      const typed = base.get(pid + end) ?? '';
+      const refused =
+        answer.kind === 'narrow'
+          ? (dayRefusal(typed) ??
+            (!typed && base.get(pid + other) ? DAY_MISSING : null))
+          : null;
+      if (refused) refusals += 1;
+      return reportBox(pid + end, label, 'date', typed, refused);
+    };
     const input = (id: string, label: string, type: string) =>
       '<label>' +
       escapeHtml(label) +
@@ -11047,8 +11067,8 @@ export function groupedReportHtml(
         '<fieldset><legend>' +
         escapeHtml(field.label) +
         '</legend>' +
-        input(pid + '.from', 'From', 'date') +
-        input(pid + '.until', 'Before', 'date') +
+        dayBox('.from', '.until', 'From') +
+        dayBox('.until', '.from', 'Before') +
         '</fieldset>'
       );
     if (field.options)
@@ -11101,6 +11121,7 @@ export function groupedReportHtml(
       '<button>Apply filters</button></form>'
     : '';
   if (answer.kind !== 'page') {
+    if (refusals) return form;
     const text =
       answer.kind === 'refresh'
         ? 'Results changed. Refresh the report.'
@@ -11211,6 +11232,7 @@ export function groupedReportHtml(
     ' · Read at ' +
     escapeHtml(answer.horizon.readInstant) +
     '</p>' +
+    moved.map(([, { said }]) => '<p>' + escapeHtml(said) + '</p>').join('') +
     note +
     (answer.chart ? reportChartHtml(answer.chart, table) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
@@ -11391,9 +11413,15 @@ function recordInquiryContent(
   });
   // Changing the window starts an ordinary inquiry. A link keeps its explicit basis until edited.
   const inputs = report.inputs
-    .map(
-      (i) =>
-        `<label>${escapeHtml(i.label)} <input name="${escapeHtml(inquiryPrefix + i.name)}" type="${i.type}" value="${escapeHtml(i.type === 'checkbox' ? 'yes' : i.value)}"${i.type === 'checkbox' && i.value === 'yes' ? ' checked' : ''}></label>`,
+    .map((i) =>
+      reportBox(
+        inquiryPrefix + i.name,
+        i.label,
+        i.type,
+        i.type === 'checkbox' ? 'yes' : i.value,
+        i.refused ?? null,
+        i.type === 'checkbox' && i.value === 'yes' ? ' checked' : '',
+      ),
     )
     .join(' ');
   const tables = report.tables

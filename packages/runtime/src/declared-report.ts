@@ -29,6 +29,7 @@ import {
 } from '../../canonical-model/src/declared-report.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import { csvCell } from './report-csv-cell.js';
+import { isReportDay } from './report-period.js';
 import type { SourceReportPage } from './source-report.js';
 import { reportChart, type ReportChart } from './report-chart.js';
 import type { ReportPivot } from '../../canonical-model/src/report-pivot.js';
@@ -181,7 +182,12 @@ export interface ReportPage {
   pivot?: ReportPivotPage;
   /** BUDGET-CHARTS-1: drawn from the same groups and totals. */
   chart?: ReportChart;
+  /** NEW-YEAR-1: by filter, the first day that was moved, and what is said. */
+  moved?: MovedDays;
 }
+export type MovedDays = Readonly<
+  Record<string, { readonly from: string; readonly said: string }>
+>;
 export type ReportResult =
   | ReportPage
   | { kind: 'unavailable' | 'narrow' | 'refresh' }
@@ -557,10 +563,7 @@ export function validReportParameters(
   )
     return false;
   const date = (value: unknown): value is string =>
-    typeof value === 'string' &&
-    /^\d{4}-\d\d-\d\d$/u.test(value) &&
-    Number.isFinite(Date.parse(value)) &&
-    new Date(value).toISOString().slice(0, 10) === value;
+    typeof value === 'string' && isReportDay(value);
   return Object.entries(req.parameters).every(([id, value]) => {
     const filter = declarations.find((f) => filterParameterId(f) === id);
     const field = filter && reportColumnFor(report, filter);
@@ -573,8 +576,8 @@ export function validReportParameters(
         'until' in value &&
         Object.keys(value).length === 2 &&
         date(value.from) &&
-        date(value.until) &&
-        value.from < value.until
+        // A last day before the first one: the run moves the first.
+        date(value.until)
       );
     if (filter.kind === 'membership')
       return (
