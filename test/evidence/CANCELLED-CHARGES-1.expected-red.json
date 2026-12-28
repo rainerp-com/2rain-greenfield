@@ -158,6 +158,11 @@
           "file": "test/postgres/cancelled-charges-together.test.ts",
           "name": "a rack and its places: struck off, all of them stop, and it is said once",
           "expected": "1 !== 2"
+        },
+        {
+          "file": "test/postgres/cancelled-charges-together.test.ts",
+          "name": "a place moved to another rack brings its own days, and takes none of that rack",
+          "expected": "890000"
         }
       ]
     },
