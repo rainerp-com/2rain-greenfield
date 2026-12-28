@@ -1,6 +1,6 @@
 # SCAN-1 (charter, plan only): a code on any record, and what a scan does
 
-Status: PROPOSED, 26 December 2026; batch and unit codes, and "any page, one page, no page", added on the 27th. Slices 1 and 2 are built on packet/SCAN-1, on batch 283 (`SCAN-1.md` says what of them is still owed).
+Status: PROPOSED, 26 December 2026; batch and unit codes, and "any page, one page, no page", added on the 27th. Slice 1 is accepted and slice 2 ready on packet/SCAN-1, on batch 283 (`SCAN-1.md` says what is still owed).
 
 **Rule Zero.** Works on any record type a company makes, with nothing here naming a part, person, asset or work order. A company switches it on, sets it up and takes it off in Customize without us.
 

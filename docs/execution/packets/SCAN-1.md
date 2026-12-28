@@ -1,13 +1,15 @@
 # SCAN-1 — a code on any record, scanned on any page, and scans that fill forms
 
-Status: BUILDING (slices 1 and 2 of 7)
+Status: BUILDING (slices 1 and 2 of 7 are ready; slice 3 is next)
 CI tier: pull request
 Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; d11d42a25 (batch 283) is merged. Critical: one migration, grants, rights, company separation. The plan: `SCAN-1-charter.md`.
 
 **The test of RULE ZERO.** The blocks are "Codes to scan" (`declareRecordCodes`), the part "Codes" of a record page, and four acts behind a company's own buttons, on any record type with a page and an edit. Yes: a company turns it on, words, places, moves and takes it off in Customize without us. A scan fills any form by what its boxes take. Nothing here names a part, a person, an asset or a page.
 
 ## Where this stands
-SLICE 1 READY: code, clicks and controls are done; it can be read. Slice 2: the reader, boxes and lines work by clicking; the wide gates run.
+SLICE 1 ACCEPTED at 50d2786ef (`reviews/SCAN-1-slice1-code.md`, no blocking point). SLICE 2 READY: code, clicks, controls and the three cures that review asked for are done; it can be read.
+Cures: (1) a code on an archived or merged record can be taken off or moved away, from its own page, with the edit right on the type; no code goes ON such a record, and no other button shows there. (2) The right checks of make, remove, standing and codes_of each have a test and a control; two people at once giving one code to an own and a shared record is tested with both held open. (3) A read that failed is said, and opens nothing; only a refusal by a right counts as no match.
+When batch 283 is joined: its cure branch has taken migration 0393, so this one moves above it, with both snapshots. 283 is merged at d11d42a25, not after: its record still says BUILDING.
 
 ## Blocks that exist near this one
 | Block | Answer | Why |
@@ -32,8 +34,10 @@ SLICE 1 READY: code, clicks and controls are done; it can be read. Slice 2: the 
 4. Each scan says what it did, with Undo. Scans wait for one another; one without an answer says so and is never sent again.
 
 ## Not here (follow-ups)
+- A code moved to a shared record does not move back by that button: take it off, then add it again.
+- An own record first and a shared one after may both have a code; a scan then asks which. The other way round is refused.
 - `countLine` as an act on the lines of a SAVED record, and `goTo` (slice 5). Codes of a batch or a unit: the column is there, nothing writes it. "Add it to a record" beside an unknown code.
-- Merging: a code stays on the record it was put on, whose page says where a merged one leads. Aliases of kind barcode still live beside the codes; `launcher.scan.targets` still stands in the language.
+- Merging: a code stays on the record it was put on, until somebody moves it. Aliases of kind barcode still live beside the codes; `launcher.scan.targets` still stands in the language.
 - Who added or took off a code is stored and not shown. A role of one company opens no shared record without its mark, so it finds no code of one (the platform's rule).
 
 ## Decisions
@@ -41,11 +45,18 @@ SLICE 1 READY: code, clicks and controls are done; it can be read. Slice 2: the 
 - On a page nobody arranged the part "Codes" stands by itself once its type has codes, as "Changes" does; an arranged page gets it when the company places it.
 - The page has one script, whose hash it pins; the reader is a part of it, and a page without a script gets that one.
 
-## Controls (`test/evidence/SCAN-1.expected-red.json`, 8)
-`scan-hidden-record`, `-right-in-database`, `-other-company`, `-sister-company`, `-move-right-there`, `-move-company`, `-form-of-another`, `-was-elsewhere`.
+## Controls (`test/evidence/SCAN-1.expected-red.json`, 12)
+`scan-hidden-record`, `-right-in-database`, `-other-company`, `-sister-company`, `-move-right-there`, `-move-company`, `-form-of-another`, `-was-elsewhere`, `-make-right`, `-remove-right`, `-standing-right`, `-list-right`. All 12 red and restored in the sandbox.
 
 ## Gates
-Being run; the numbers come with the last commit.
+In the sandbox, on the last code: types 0 errors; eslint and prettier clean; `regen-shared --check` current; expected-red list 8,549 entries OK; both schema snapshots as committed.
+- PostgreSQL: `record-codes` 9, `record-codes-clicks` 11, `scan-forms-clicks` 10, `record-codes-merged` 1, `staff-open-kinds` 1; the neighbours general-blocks-together-clicks, record-parts-made-up, record-parts-clicks and change-history green.
+- Contracts 93, golden pages and customization integration 174, compiler 241, part pairs all ten shares.
+- Browser: surfaces 10, stock 7, purchasing 5, operations 7, inventory 5; the default set 98 green or green when run again, 3 skipped.
+- Red and not of this packet: `step-catalog` "ledgerFile" (283's note 74 b), `step-buttons-clicks` two parts (74 e), `message-catalog` for LIST_SOURCE_GONE and LIST_TOO_MUCH (74 c). `message-catalog` "the slot renderer resolves the same catalog" is red here on d11d42a25 too, and is on no list.
+- Red by the machine (no Docker, root): four tests of the matrix guard and its lock.
+
+NOT VERIFIED: the full CI; a real hand scanner (the clicks type at its speed); `staff-signin` in the browser (its helper asks for a Chromium this machine lacks); what a search costs on a full design (review, point 7).
 
 ## Test it yourself
 1. Customize, "Codes to scan": a type of your own, "also ones made here", publish. Open one of its records: "Add a code", hold a label before the scanner, Review, yes.
