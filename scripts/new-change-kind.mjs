@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  resultMarkKind,\n] as const);',
+      anchor: '  outsideViewKind,\n] as const);',
       text: null,
-      replace: `  resultMarkKind,\n  ${n.descriptor},\n] as const);`,
+      replace: `  outsideViewKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
