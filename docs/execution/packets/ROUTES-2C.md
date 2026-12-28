@@ -14,9 +14,9 @@ Something shared has a number: so many may use it at once. A loading place is on
 
 1. From when a stop begins until it leaves, it uses what it shares. Waiting for a turn does not use it. A stop that takes no time uses nothing.
 2. At no moment do more use it than its number says, over all runners together, and with what is taken by others outside this plan (`taken`).
-3. `checkRoute` still decides whether one route works. It is told when the shared thing is full, and finds the earliest end around that. Where only that stands in the way it says `noTurn`.
+3. `checkRoute` still decides whether one route works. It is told when the shared thing is full, and finds the earliest end around that. Where it finds no turn at all it says `noTurn`; where the turn it finds makes a later stop too late, that stop is named as too late.
 4. Who goes first is settled by the search. It may let somebody load earlier or later than alone would be best, never outside a window or a day.
-5. A route that is shown says its turns. Handed back as the plan that stands, they are kept: `fitInRoutes` moves nobody else's turn, and `planRoutes` begins from them.
+5. A route that is shown says its times and its turns. Handed back as the plan that stands, with its times, they are kept: `fitInRoutes` moves nobody else's turn, and `planRoutes` begins from them.
 6. Work that fits nowhere only because there is no turn is named so (`noTurnFound`). That is what a search says, never a proof.
 7. Nothing shared: the same plans and the same steps as before.
 
@@ -37,4 +37,4 @@ Where the number comes from (a bookable resource and its bookings), the blocks, 
 
 - Who goes first is a search: "no turn was found" may be wrong now and then (1 of 56 above).
 - `fitInRoutes` moves no other's turn, so it may say no where a whole day planned again would find room.
-- Not read by anybody else yet.
+- Read once by somebody else; what that found and how it was mended stands in [ROUTES-2B](ROUTES-2B.md), Review.

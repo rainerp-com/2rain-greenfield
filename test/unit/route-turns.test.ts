@@ -418,7 +418,9 @@ test('ROUTES-2C a plan that stands keeps its turns', () => {
     runnerId,
     stops: [id],
     carriers: new Map([[`${id} goods`, `${runnerId} deck`]]),
-    ...(turn && { turns: [{ ...span(...turn), sharedId: 'door' }] }),
+    ...(turn && {
+      times: [{ stopId: 'base 1', begins: at(turn[0]), leaves: at(turn[1]) }],
+    }),
   });
   const fit = (standing: readonly RouteOrder[], more = {}) => {
     const input = day({ runners, work: [a, b, fresh], ...more });
@@ -496,12 +498,17 @@ test('ROUTES-2C a plan that stands keeps its turns', () => {
 
 test('ROUTES-2C what cannot be read is refused', () => {
   const work = [brought('a', '10', 1)];
-  const stands = (turns: RouteTurn[], stops = ['a']) => [
+  const stands = (
+    stopId: string,
+    from: string,
+    until: string,
+    stops = ['a'],
+  ) => [
     {
       runnerId: 'one',
       stops,
       carriers: new Map(stops.length ? [['a goods', 'one deck']] : []),
-      turns,
+      times: [{ stopId, begins: at(from), leaves: at(until) }],
     },
   ];
   const bad: (() => unknown)[] = [
@@ -513,21 +520,9 @@ test('ROUTES-2C what cannot be read is refused', () => {
       planRoutes(
         day({ work, shared: [door({ taken: [span('07:00', '06:00')] })] }),
       ),
-    () =>
-      planRoutes(
-        day({ work }),
-        stands([{ ...span('06:00', '07:00'), sharedId: 'gate' }]),
-      ),
-    () =>
-      planRoutes(
-        day({ work }),
-        stands([{ ...span('07:00', '06:00'), sharedId: 'door' }]),
-      ),
-    () =>
-      planRoutes(
-        day({ work }),
-        stands([{ ...span('06:00', '07:00'), sharedId: 'door' }], []),
-      ),
+    () => planRoutes(day({ work }), stands('base 3', '06:00', '07:00')),
+    () => planRoutes(day({ work }), stands('base 1', '07:00', '06:00')),
+    () => planRoutes(day({ work }), stands('base 1', '06:00', '07:00', [])),
   ];
   for (const one of bad) assert.throws(one, RouteInputError);
 });

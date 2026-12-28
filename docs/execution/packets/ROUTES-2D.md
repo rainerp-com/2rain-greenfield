@@ -18,11 +18,12 @@ Additions to `route-check.ts` and `route-search.ts`. No chat, page, block, stora
 ## Rules it keeps
 
 1. **First, last and before are wishes, never limits.** They count after everything that is placed and before every cost: no work is left out to keep one, no limit is passed over, and no saving buys one off.
-2. **A wish that is not kept is named** (`notKept`), never dropped in silence. That is what a search says, never a proof. Where the work itself is not placed, that is named instead.
+2. **A wish that is not kept is named** (`notKept`), never dropped in silence. That is what a search says, never a proof. Where the work itself is not placed, that is named instead. One that cannot be kept takes no other with it.
 3. **Late by at most so much is a limit,** as the window is one: the checker holds it.
 4. **Before another** may let somebody begin earlier or later than alone would be best, never outside a window or a day. `fitInRoutes` moves nobody else for it, and says for each place which wishes would not be kept.
 5. Wishes that go round in a circle (a before b before a) cannot all be kept. `routeWishCircle` names them, so that whoever asks can ask back; a plan is still made.
-6. No wishes: the same plans and the same steps as before.
+6. 100 wishes at most; the same one twice counts once.
+7. No wishes: the same plans and the same steps as before.
 
 What a wish costs: plan once with it and once without.
 
@@ -42,4 +43,4 @@ The assistant's action, "just today" and "always", and who may say it: after bat
 
 - "Not kept" says that none was found at these steps, not that there is none.
 - `fitInRoutes` moves nobody else for a wish, so it may name one that a whole day planned again would keep.
-- Not read by anybody else yet.
+- Read once by somebody else; what that found and how it was mended stands in [ROUTES-2B](ROUTES-2B.md), Review.

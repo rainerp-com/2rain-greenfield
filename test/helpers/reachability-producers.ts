@@ -468,6 +468,7 @@ export const reachabilityProducers = [
     'test/unit/work-plan-read.test.ts',
     'test/unit/role-shared.test.ts',
     'test/unit/closed-parts-kept.test.ts',
+    'test/unit/route-standing.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

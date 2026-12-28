@@ -45,6 +45,8 @@ export interface RouteStop extends RouteLoadStop {
   /** All of it lies in here, beside its windows: something comes before or
    * after it. */
   readonly open?: RouteWindow;
+  /** It begins then and at no other moment, windows and all else as ever. */
+  readonly at?: number;
 }
 
 export interface RouteTravel {
@@ -90,10 +92,11 @@ export type RouteProblem =
   /** It takes longer than any of its windows. */
   | { readonly kind: 'windowTooShort'; readonly stopId: string }
   | { readonly kind: 'tooLate'; readonly stopId: string; readonly by: number }
-  /** Others use what it shares there for as long as it could begin. */
+  /** Others use what it shares there for as long as it could begin. Where it
+   * finds a turn, but one that makes a later stop too late, that one is. */
   | { readonly kind: 'noTurn'; readonly stopId: string }
-  /** What comes before or after it leaves it no time (`open`), at least not
-   * beside others who use what it shares. */
+  /** Not then (`at`), or what comes before or after it leaves it no time
+   * (`open`), at least not beside others who use what it shares. */
   | { readonly kind: 'notOpen'; readonly stopId: string }
   | { readonly kind: 'endsTooLate'; readonly by: number };
 
@@ -173,17 +176,21 @@ const outside = (
   return out;
 };
 
-/** Of these beginnings, the ones with which all of it lies in there. */
+/** Of these beginnings, the ones it is held to by `open` and `at`. */
 const inside = (
   ranges: readonly RouteWindow[],
-  open: RouteWindow | undefined,
+  { open, at }: RouteStop,
   seconds: number,
 ): readonly RouteWindow[] =>
-  open
+  open || at !== undefined
     ? ranges
         .map(({ from, until }) => ({
-          from: Math.max(from, open.from),
-          until: Math.min(until, open.until - seconds),
+          from: Math.max(from, open?.from ?? 0, at ?? 0),
+          until: Math.min(
+            until,
+            open ? open.until - seconds : Infinity,
+            at ?? Infinity,
+          ),
         }))
         .filter(({ from, until }) => until >= from)
     : ranges;
@@ -205,6 +212,7 @@ function readable({ from, until, stops }: RouteInput): void {
   for (const stop of stops) {
     routeWhole(stop.seconds, 'the time at a stop');
     routeWhole(stop.lateBy ?? 0, 'how late at most');
+    routeWhole(stop.at ?? 0, 'when it begins');
     routeDistinct(stop.after, 'a stop that comes before');
     for (const windows of [
       stop.windows,
@@ -289,13 +297,13 @@ export function checkRoute(input: RouteInput): CheckedRoute {
       known = false;
     }
     const may = (all: readonly RouteWindow[]) =>
-      inside(outside(all, stop.full ?? [], seconds), stop.open, seconds);
+      inside(outside(all, stop.full ?? [], seconds), stop, seconds);
     timed.push({
       stop,
       travel: travel ?? 0,
       seconds,
       ranges:
-        starts.length || stop.full?.length || stop.open
+        starts.length || stop.full?.length || stop.open || stop.at !== undefined
           ? may(starts.length ? ranges : [{ from: 0, until: Infinity }])
           : null,
       lateRanges: may(lateRanges),
@@ -315,12 +323,20 @@ export function checkRoute(input: RouteInput): CheckedRoute {
       if (starts === null) {
         // Late whoever else is there, or only for want of a turn.
         const most = t.stop.mayBeLate ? (t.stop.lateBy ?? Infinity) : 0;
-        const by = t.last ? arrives - t.last.until - most : 0;
+        const by = t.last
+          ? Math.max(arrives, t.last.from) - t.last.until - most
+          : 0;
         if (tell)
           problems.push(
             by > 0
               ? { kind: 'tooLate', stopId: t.stop.id, by }
-              : { kind: t.stop.open ? 'notOpen' : 'noTurn', stopId: t.stop.id },
+              : {
+                  kind:
+                    t.stop.open || t.stop.at !== undefined
+                      ? 'notOpen'
+                      : 'noTurn',
+                  stopId: t.stop.id,
+                },
           );
         return null;
       }
