@@ -1,6 +1,6 @@
 # FORTY-AGAIN-1 — the forty everyday tasks once more, on the code of batch 283
 
-Status: BUILDING (making and repair run once more on the last tree)
+Status: CODE FINAL (tests and records only; one independent review follows)
 CI tier: pull request
 Branch `packet/FORTY-AGAIN-1` from `packet/BATCH-283` d11d42a25. Tests and records only: no product file, migration, right or tax rule.
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Nothing is built. Every set-up is the draft of a form of Customize; what no form makes is a finding with its general block.
@@ -66,7 +66,7 @@ Slow or clumsy for the person: the six ready-made steps take 76 to 104 s each; f
 The clicked books hold small months; the full month's figures (3,140.80, 63,298.80) stand in `tasks-books`. The other shops' part of them is typed there.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 of the sandbox), 0 failed unless said
-- All ten `tasks-*` files; new `forty-again-ten` 485 s, `-making` 481, `-repair` 303, `-month` 259 (at most 168 MB); `starter-install` 705. Changed: the rental month places the list "Ready to check" itself, since batch 283 made that page a list.
+- All ten `tasks-*` files; new `forty-again-ten` 485 s, `-making` 424, `-repair` 279, `-month` 259 (at most 168 MB); `starter-install` 705. Changed: the rental month places the list "Ready to check" itself, since batch 283 made that page a list.
 - eslint, prettier, `regen-shared --check`, shards (840 to 843, provisional). Four architecture files 59 of 60, red only the known `matrix lock ...` (Docker).
 - Types: 0 errors with 7,000 MB; with 5,120 MB out of memory, point 74 (a), not cured here. No control: no protection was added. **Not verified:** hosted CI, rows marked S by clicking.
 
