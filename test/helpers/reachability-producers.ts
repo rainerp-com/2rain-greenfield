@@ -383,6 +383,7 @@ export const reachabilityProducers = [
     'test/unit/work-log-web.test.ts',
     'test/unit/zone-data-guard.test.ts',
     'test/unit/step-buttons.test.ts',
+    'test/unit/route-wishes.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',

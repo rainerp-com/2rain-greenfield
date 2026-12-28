@@ -257,7 +257,7 @@ Owner, 28 December 2026: "can someone chat with the assistant to change plans, l
 - **Who may say it:** whoever may plan, with their own rights and for the records they may see. What a driver answers to a message is information (below), never a wish.
 - **What is kept:** the wish as understood, beside the words it came from, on the history of the plan. The search is given the wish, never the words.
 
-What the engine has of it today: how urgent, may be late and what late costs, kept with its runner and time, not with this one. **What it lacks:** first or last of the day, before another one, late by so much at most and no more.
+The engine has all of these ([ROUTES-2D](ROUTES-2D.md)): how urgent, may be late, by how much at most and what late costs, kept with its runner and time, not with this one, first or last of the day, before another one. **What is missing** is the action of the assistant itself, and where "always" is kept.
 
 **Rules about a customer, a machine, a vehicle or a person**
 
@@ -344,7 +344,7 @@ The last one is the proof under Rule Zero.
 10. **Assisted.** Needs slice 4, the kept proposal, and AI work with nobody present. It only prepares; a person says yes.
 11. **Run by the AI,** and small changes let through. Needs slice 10, the written rules of section 7 changed, and a security read of its own.
 12. **Texts and calls to the driver,** through an outside service (question 5). Messages in the app come earlier: from dispatch in slice 4, from the AI in 10 and 11.
-13. **Changing the plan by talking.** Needs only slice 3 and may come right after it: a person is there and says yes. First the wishes the engine lacks, which a page needs as well.
+13. **Changing the plan by talking.** Needs only slice 3 and may come right after it: a person is there and says yes. The engine takes the wishes already (ROUTES-2D).
 
 By hand is there from the start: order and check in slice 1, bookings in 2, Plan in 3. Slices 5 to 9 do not wait for each other, except that the vehicle on the customer's map (6) needs 5. 10 may come before them.
 
