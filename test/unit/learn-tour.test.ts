@@ -305,6 +305,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/surface-runtime.ts': {
     '<button>': 3,
     '<button name="everywhere" value="true">': 1,
+    // SCAN-1: a choice when a scan names several; the script copies it.
+    '<button type="button" class="secondary-action" data-scan-choice>': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
     // MARK-SENT-1 adds two: Mark as sent, and Review not sent after all.
@@ -356,7 +358,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/document-editor.ts': {
     '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
-    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
+    // SCAN-1: + Undo, of the last scan. No step of a declared Task.
+    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 2,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
     '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
