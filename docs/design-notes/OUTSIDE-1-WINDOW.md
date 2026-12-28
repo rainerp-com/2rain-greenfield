@@ -48,7 +48,7 @@ Nobody can write a plan. A function makes it itself, from the verified release, 
 - **The record's own ID, and no table of names.** So a stranger's read writes nothing, and an ID opens nothing: every read asks again whether the record is shown. Looked up where IDs are made: the forms make random ones
   (`apps/web/src/document-editor.ts:443`), a button works one out from the random key of the press (`pp/docgen-capability-executor.ts:193`). **An imported record's is not random:** it is a digest of tenant, environment, company, type and the *whole
   row*, columns that are not shown included, so that the same file finds it again (`pp/record-file-import.ts:363-372`). Such an ID must not stand bare on a public page. **Therefore** the site's process (slice 6) writes every ID enciphered, with a key
-  from its own settings: still no table, no write. *To be confirmed.*
+  from its own settings: still no table, no write.
 - **A mistake in a page** meets a login without tables, in a process that knows no other login. Somebody who can send any command as this login gets **from the records** only what the open door shows. PostgreSQL's own catalogues show every login
   more: names of logins, tables and functions, the text of functions, how many rows a table has by estimate. Names of our tables and columns are digests (`packages/compiler/src/storage.ts:3511`) and tell no word of a company. The text of functions
   and the estimates can be withheld by taking the catalogue's columns from everybody and giving them to the logins that need them; piece 3 tries it (*not verified*) and nothing rests on it: no secret stands in a function, a name or a comment.
