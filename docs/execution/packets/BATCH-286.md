@@ -7,7 +7,7 @@ Branch `packet/BATCH-286` from `packet/BATCH-285` 8a8fe3d35, with its head 610ba
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Every piece widens a block that exists (its own record names it); yes, on any record type. The join adds no page.
 
 ## Where this stands
-TIME-RULES-1, SOURCES-MORE-1, BUTTON-ACTS-2, ROLE-SHARED-2 and BOOKS-GAPS-1 are joined; their database files run now. SCAN-1 is not ready yet.
+TIME-RULES-1, SOURCES-MORE-1, BUTTON-ACTS-2, ROLE-SHARED-2 and BOOKS-GAPS-1 are joined and pushed. SCAN-1 is in its second round (its read of 28 December says REVISE) and joins last. Until then the gates run on the five: database files of the pieces, then units, architecture, clicks. Status stays STOP until all is in.
 
 ## Pieces, and what each means for the owner
 | Piece | Taken at | Migration, reader | In plain words |
@@ -65,3 +65,11 @@ PUBLIC gets nothing.
 |---|---|---|
 | `platform.time_entries_for_record` | TIME-RULES-1 0397, SOURCES-MORE-1 0398 | 0398: reads through `time_entries_read`, which carries TIME-RULES-1's `time_told`; an entry answers the same keys as before |
 | `platform.stock_lot_date_set`, `platform.stock_expired_allow` | BUTTON-ACTS-2 0399 alone | 0399 |
+
+## Hand-made pages
+- **Gone:** Change what a record is linked to, Merge duplicate, My time, Record approvals (the last two are lists a company makes; their old addresses lead there).
+- **Left** (`general-blocks.baseline.json`, shorter than on 285): Journals that repeat; Order from this list; Ready to bill; What the pick list is made of; Expiry dates of lots; Who owes us and What we owe; Tax report; Sales tax; Where did this number go; Approvals; My result; Statement of one customer or supplier. One line was added to its list of blocks, not of pages: `declare-clock-asks.ts` (TIME-RULES-1).
+
+## Controls for GitHub
+- **New, all of these manifests:** TIME-RULES-1 (8), SOURCES-MORE-1 (6), BUTTON-ACTS-2 (5), ROLE-SHARED-2 (7), BOOKS-GAPS-1 (11).
+- **Pointed at a new text or file (86):** all of ROLE-SHARED-1 (15; `role-shared-adding-not-offered` ended, its record says why), CLOCK-FIX-1 (14), TIME-CLOCK-1 (23), TIME-NOTES-1 (4), BUTTON-ACTS-1 (4); and `b250f-m2d-workflow-asks-read-gateway b254-lapsed-because-role-stands batch-263-line-clock-beside-close linked-doc-admission clocks-day-of-ones-own-clock revrec-permission held-money-is-not-income happened-clock-named-in-write le1-yes-where-refused le1-day-changed-in-silence taken-back-send-still-counts sending-action-as-ordinary-button lapsed-own-approval-is-replaceable held-shown-not-in-books read-scope-the-page-asks-too return-credit-merge-return-told role-sends-changed-unseen email-second-unseen email-earlier-went-unseen ss1-yes-used-twice ss1-date-without-the-right small-gaps-271-running-rights tio-deposit-as-income x14-sign-record-request x30-company-history notice-tells-only-the-person`.
