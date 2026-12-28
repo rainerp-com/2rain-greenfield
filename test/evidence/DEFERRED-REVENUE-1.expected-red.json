@@ -149,7 +149,7 @@
     {
       "name": "revrec-permission",
       "claim": "Only a person whose published role carries northstar.ledger:permission.recognition_run runs recognition. With the run checking another ledger permission (books_close) instead, a person without recognition_run runs it.",
-      "file": "db/migrations/0393_role_shared_wall.sql",
+      "file": "db/migrations/0394_role_shared_wall.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.recognition_run','northstar.ledger:capability.books')\n     AND NOT",
       "replacement": "  IF NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.books_close','northstar.ledger:capability.books')\n     AND NOT",
       "test": {

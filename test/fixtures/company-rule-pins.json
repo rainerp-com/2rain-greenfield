@@ -55,7 +55,7 @@
     ]
   },
   "customerBWords": {
-    "targets": "cbe80f94bfc8258cd3186bb9a7ff2ba6dc99d7cc598d50d3c4bcbd825482dab8",
+    "targets": "7986e392392bce9f85a35bfaf2949bfc69a4d2a16f9a306125b9e545c1e585d2",
     "prompt": "e0156c4f830bef246e8db636ede5d127fec784bb14f713c5b73ab921a3ad6799",
     "schema": "5602d8c99945761a7c403773b69cf02f49c283406a6edad4fbab3eb49f7f1468",
     "words": "fc45faff2b4cd0f4341af456df412e45e9909b1ffa98ed98f9f8f57a535a430b",

@@ -390,7 +390,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
  *   ownResult      that tick for the result of one's own shop, and the link of
  *                  the list that says whose it is
- * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0393), beside `roleChoices`:
+ * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0394), beside `roleChoices`:
  *   rolePartiesAdd the tick by which it adds customers and suppliers
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:

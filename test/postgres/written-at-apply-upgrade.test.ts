@@ -12,7 +12,10 @@ import {
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
 import { plantTwin } from '../helpers/planted-upgrade.js';
-import { beforeApprovedChanges } from '../helpers/before-approved-changes.js';
+import {
+  approvedChanges,
+  beforeApprovedChanges,
+} from '../helpers/before-approved-changes.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { olderWords } from '../helpers/older-words.js';
 import {
@@ -173,6 +176,7 @@ test(
           // saves, publishes, takes back and gets the next upgrade.
           await today.close();
           await beforeApprovedChanges(pool);
+          await approvedChanges(pool);
           today = await openCustomizeService(newer);
           service = today.service;
           const shed = await service.draft(
