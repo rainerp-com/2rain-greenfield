@@ -2,12 +2,12 @@
 
 Status: BUILT (gates green in lane; the full run is GitHub's)
 CI tier: pull request
-Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 (`f892124e8`), b3fdd18bc (`ca247a1a5`), 3f1957ef6 (`516eac5b4`) and 229fb6a5a (tests only) merged. No new feature, no migration, no new right.
+Branch `packet/SCREENS-JOIN-1` from `packet/SCREENS-UPGRADE-1` ec1bd8592; `packet/BATCH-283` d11d42a25 (`f892124e8`), b3fdd18bc (`ca247a1a5`), 3f1957ef6 (`516eac5b4`), 229fb6a5a (tests only) and, by the orchestrator, 14abdf95c with CI-ONCE-2 (`e37a436c1`) merged. No new feature, no migration, no new right.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The blocks of the two branches: looks and rules, form layouts, lists, reports, timelines, boards. Yes, on any record type; the tests stand on "Kiln load", "Mooring" and "Berth", which the code never names.
 
 ## Where this stands
-Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`. `packet/BATCH-283` is merged at `229fb6a5a`. Left: `origin/main` once more when batch 283 is on it, the lists by the scripts.
+Accepted at `b4c58c484` (fourth read); the join and the two filed points were read at `a092315f5`. `packet/BATCH-283` is merged at `14abdf95c`. Left: `origin/main` once more when batch 283 is on it, the lists by the scripts. At 18:45Z it is not: run 52342550661 ended at 17:56Z with one red, "Customization browser runner" (a going live waited longer than its 180 s at `customize-journey-screens:143`), and nobody has repeated it; the same journey is green on this tree.
 
 ## The join
 - 32 files clashed; both sides are kept. The readers of the upgrade are 277 to 282, in the order timeline, bar, chart grid, company look, waiting fields, page look.
@@ -68,13 +68,13 @@ Reports name the company, not its code. Figures of charts and report tables have
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
 - On `a092315f5`, the joined tree: all 716 unit, compiler, integration and architecture files ran (`language-conformance-ledger` alone, 24 of 24). Red: `dependency-boundaries` (3 cases) and `repository-hygiene` (1) ask a real `docker ps`, `test-lock-observability` (2) a user that is not root; the same as in batch 282. `performance-budget` refuses to measure on a busy machine: 7 of 7, three times, on a quiet one. `step-catalog` is green now.
 - Types in both halves, eslint, format, production build, `check:app-release`, `check:demo-release`, `check:boundaries`, `check:expected-red` (8,538), `regen-shared --check`, names against b3fdd18bc: green. `preflight` on `ba39a2b42`: green but for `general-block`, which compares with main and names batch 283's own words, and the two cases of `test-lock-observability` above. The roll-up of language coverage and reachability over a full run is GitHub's.
-- Browser files of the upgrade on `b4c58c484`: `dispatch-day`, `look`, `surface-data-binding`, `ui-alignment`, green.
+- Browser files of the upgrade on `b4c58c484`: `dispatch-day`, `look`, `surface-data-binding`, `ui-alignment`, green. On `e37a436c1`: all 45 journeys of the composed application and of Customize, with `stage-total` and `order-pricing`, green.
 - PostgreSQL, 59 files: the lane's own three, lists, boards, charts, timelines and parts, and every file of batch 283 with "clicks" in its name. Three were red and are cured in `1e1aff102` and after: two buttons of Customize were both called "Choose page" (the one under "Looks and rules" says "Choose its looks" now), and `step-buttons-clicks` and `record-parts-made-up` open the row's "…" before they press a button that no longer fits beside the others.
 - Controls, red and restored in the sandbox: `sj1-waits-for-asked-by-itself`, `sj1-withheld-is-not-empty`, `presentation-withheld-operand`, `bs1-lock-page-only`.
 - Not verified: GitHub's full run and the other PostgreSQL files. No test holds that a field kept back gives no order to Gantt rows.
 - On the third merge `516eac5b4`: types, eslint, format, production build, `regen-shared --check`, all 52 architecture files (the same six cases red as above), `customization-upgrade` 145 of 145, `customer-link-days` 10 of 10, `made-unit-clicks`, `unit-parts` green.
 
 ## Times of the long jobs (GitHub, run 52304295097, batch 283 without this branch)
-- Unit parts 1 to 9: 1045, 1150, 1134, 941, 909, 584, 927, 793, 1047 of 1500 s; the scripts pack them now at about 2,075 s of file time each, 68 files at most. Unit walkthroughs 1173 of 1500. Long architecture tests 1184 of 2100. Shard 610: 1499 of 1800 (83 percent), the longest.
-- One job was over 85 percent: "Browser runner", 1066 of 1200 s (89). `stage-total.spec.ts` (210 s of file time) moved to "Surfaces browser runner" (685 of 1200): by its share about 930 and 825 s, 78 and 69 percent. Every spec is in one job still (`test-reachability` asks it).
+- Unit parts 1 to 9: 1045, 1150, 1134, 941, 909, 584, 927, 793, 1047 of 1500 s; the scripts pack them now at about 2,075 s of file time each, 68 files at most. Unit walkthroughs 1173 of 1500, and 1422 in the next run: batch 283 has given the upgrade replays a job of their own since. Long architecture tests 1184 of 2100. Shard 610: 1499 of 1800 (83 percent), the longest.
+- One job was over 85 percent: "Browser runner", 1066 of 1200 s (89). `stage-total.spec.ts` (210 s of file time) moved to "Surfaces browser runner" (685 of 1200): by its share about 930 and 825 s, 78 and 69 percent; on the slower run 52316942180 (1076 and 880 s) about 81 and 82. Every spec is in one job still (`test-reachability` asks it).
 - That run has one red, shard 593, by chance: `result-report` looks for the digits 333 in a page, and the page was read at 14:01:54.300333. No amount of another company is in it. Batch 283 cured it (`d941fb5b0`).
