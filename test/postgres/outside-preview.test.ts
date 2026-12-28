@@ -26,6 +26,7 @@ import {
   viewIdOf,
 } from '../helpers/outside-fixture.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { createOutsideRecordsGateway } from '../../packages/postgres-provider/src/outside-records-read.js';
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import { renderOutsidePreview } from '../../apps/web/src/surface-runtime.js';
 import type { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
@@ -810,20 +811,25 @@ const withGateway = (
   w.run(w.ben.actor, async (view) => {
     const { queryGateway, outsideRecords } = w.world.runtime;
     const changed = change(queryGateway);
+    const watched = new Proxy(queryGateway, {
+      get: (real, key) => {
+        const mine = changed[key as keyof SemanticQueryGateway] as unknown;
+        const own = mine ?? real[key as keyof SemanticQueryGateway];
+        return typeof own === 'function' ? own.bind(real) : own;
+      },
+    });
+    // The linked records are read by the same gateway; it asks nothing else.
+    const { linked } = createOutsideRecordsGateway({
+      queryGateway: watched,
+    } as never);
     const { html, statusCode } = await renderOutsidePreview(
       view,
       new URL(
         `http://x/?${new URLSearchParams({ outside: viewId(title), record, customer: w.ben.worker }).toString()}`,
       ),
       {
-        outsideRecords: outsideRecords as never,
-        queryGateway: new Proxy(queryGateway, {
-          get: (real, key) => {
-            const mine = changed[key as keyof SemanticQueryGateway] as unknown;
-            const own = mine ?? real[key as keyof SemanticQueryGateway];
-            return typeof own === 'function' ? own.bind(real) : own;
-          },
-        }),
+        outsideRecords: { read: outsideRecords.read, linked } as never,
+        queryGateway: watched,
       },
     );
     assert.equal(statusCode ?? 200, 200, html.slice(0, 600));
@@ -956,7 +962,10 @@ test('linked records are read together, however many lines name them', async () 
       [...permit.values()][at % permit.size]!,
     ]),
   );
-  assert.deepEqual(await asked(many), await asked(few));
+  const [forMany, forFew] = [await asked(many), await asked(few)];
+  assert.deepEqual(forMany, forFew);
+  const machines = `northstar.app:query.${MACHINE}_list`;
+  assert.equal(forMany.filter((id) => id === machines).length, 2);
   // They keep to the time that is left for the page.
   await w.run(w.ben.actor, (view) =>
     assert.rejects(
