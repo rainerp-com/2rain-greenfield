@@ -16,11 +16,6 @@
           "file": "test/postgres/screens-keep-back.test.ts",
           "name": "without the link a bar waits by, the bars stand and say no more",
           "expected": "falsy value"
-        },
-        {
-          "file": "test/postgres/screens-keep-back.test.ts",
-          "name": "a chart, a grouped table, a Gantt bar and a board card name nothing of a list the person does not have",
-          "expected": "1 subtest failed"
         }
       ]
     },
