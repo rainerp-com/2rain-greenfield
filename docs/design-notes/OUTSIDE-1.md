@@ -225,3 +225,8 @@ at every read, a grant of its own, "ask us" where a rule needs saved work, the c
 records in a type of all companies; a type seen only by a tick of a role), both closed with a test on a
 database. Left for before outsiders use the pages: a choice this release does not know prints its ID, which
 is right for staff and wrong for strangers; and one can look as one of the first 50 customers only.
+
+**The read of pictures** found that who may make papers but not open files was told "no picture"; that a
+broken connection could keep the one place for pictures; and that of two files one was chosen by chance. All
+three are closed. Before outsiders see pictures: small copies, several places and a limit for each visitor,
+for today one slow reader holds the place for up to 30 seconds and the others then see gaps.

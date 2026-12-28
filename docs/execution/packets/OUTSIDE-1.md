@@ -45,23 +45,23 @@ with its two addresses. No catalogue was added. Why it is not a role's first pag
 
 ## Controls
 None are declared as expected-red yet; the first come with slice 5. The two rights findings of the read have a
-database test each: with only those two lines taken out, exactly these two tests fail, for that reason.
+database test each: with only those two lines taken out, exactly these two tests fail, for that reason. The same was run for the right to files behind a picture.
 
 ## Gates (laptop)
 - Typecheck of the whole repository, eslint and prettier on touched files, `regen-shared --check`, language
   coverage: clean.
-- PostgreSQL: `outside-preview` 7 of 7 (over HTTP, also with one database connection).
-- `outside-page` 10 of 10 and `outside-view-customize` 11 of 11 on made-up types; registries, assistant gates,
+- PostgreSQL: `outside-preview` 8 of 8 (over HTTP, also with one database connection).
+- `outside-page` 11, `outside-view-customize` 12, `document-http` 8, on made-up types, all pass; registries, assistant gates,
   form, customer B, five upgrade cases, the architecture files this touches: green.
-- Beside every other block (`part-pairs-generate`): all work but the later-changed link named under Limits.
+- Beside every other block: the combination tests, 1,834 of 1,834; only the link named under Limits is refused.
 - Looked at in Chromium at 1280 and 390 wide, with invented records.
-- **Not run:** the full CI, the ten `part-pairs` files as tests, the rest of `customization-upgrade`, the signed-in
-  browser suite. Nobody has clicked it through in the demo.
+- **Not run:** the full CI, the rest of `customization-upgrade`, the signed-in browser suite.
+  Nobody has clicked it through in the demo.
 
 ## Review
 One independent read of slices 2 and 3 (verdict: revise). Four things to fix now, all fixed: own records in
 a type of all companies, a ticked type, a page taken off by a new name, empties that were not true. Two are
-left for before outsiders use it (design, section 10).
+left for before outsiders use it (design, section 10). One of pictures (revise): three things, all fixed.
 
 ## Limits
 - One can look as one of the first 50 customers; a part shows 24 records and says that there are more.
