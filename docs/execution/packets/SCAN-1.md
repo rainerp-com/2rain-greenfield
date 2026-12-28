@@ -1,6 +1,6 @@
 # SCAN-1 — a code on any record, scanned on any page, and scans that fill forms
 
-Status: BUILDING (slices 1 and 2 accepted; 3 to 7 built, their tests green; wide gates running)
+Status: BUILDING (slices 1 and 2 accepted; 3 to 7 ready to read, their own tests green; the wide gates run)
 CI tier: pull request
 Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; 60c93ea75 (batch 283) is merged. Critical: one migration, grants, rights, company separation. The plan: `SCAN-1-charter.md`.
 
