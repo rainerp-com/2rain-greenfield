@@ -42,6 +42,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { lotButtons, lotPress } from '../helpers/lot-press.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 import { comesIn, itemsOf } from '../helpers/tracked-documents.js';
 import { words } from '../helpers/tracked-stock-world.js';
@@ -55,6 +56,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
     'pick-sheet',
     async ({ connection, pool }) => {
       const w = await prepareLineStockWorld(connection, pool, 'pick-sheet', {
+        before: [lotButtons()],
         lineStock: false,
       });
       /** The server's own login, for the reads asked beside the pages. */
@@ -602,22 +604,25 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               [scope.tenantId],
             );
             const expiry = `${base}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, item: paint }).toString()}`;
-            for (const form of [
-              { act: 'on' },
-              { act: 'date', lot: 'Z-OLD', expires: rows[0]!.day },
-              { act: 'date', lot: 'A-NEW', expires: '2098-01-31' },
-            ] as Record<string, string>[])
-              assert.equal(
-                (
-                  await fetch(expiry, {
-                    method: 'POST',
-                    redirect: 'manual',
-                    headers: { ...MANAGER.headers, origin: base },
-                    body: new URLSearchParams(form),
-                  })
-                ).status,
-                303,
+            assert.equal(
+              (
+                await fetch(expiry, {
+                  method: 'POST',
+                  redirect: 'manual',
+                  headers: { ...MANAGER.headers, origin: base },
+                  body: new URLSearchParams({ act: 'on' }),
+                })
+              ).status,
+              303,
+            );
+            const dated = async (lot: string, expires: string) =>
+              assert.ok(
+                (await lotPress(base)(paint, { act: 'date', lot, expires }))
+                  .given,
+                lot,
               );
+            await dated('Z-OLD', rows[0]!.day);
+            await dated('A-NEW', '2098-01-31');
             assert.deepEqual(
               sheetRows((await page({ from: WED, to: WED })).html)[0]!.slice(2),
               [
@@ -628,21 +633,7 @@ test('PICK-LIST-1 the list of the day', { timeout: 900_000 }, async (t) => {
               ],
             );
             // The chosen one ends too: it goes before nobody any more.
-            assert.equal(
-              (
-                await fetch(expiry, {
-                  method: 'POST',
-                  redirect: 'manual',
-                  headers: { ...MANAGER.headers, origin: base },
-                  body: new URLSearchParams({
-                    act: 'date',
-                    lot: 'B-NEW',
-                    expires: rows[0]!.day,
-                  }),
-                })
-              ).status,
-              303,
-            );
+            await dated('B-NEW', rows[0]!.day);
             assert.deepEqual(
               sheetRows((await page({ from: WED, to: WED })).html)[0]!.slice(2),
               [

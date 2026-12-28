@@ -293,7 +293,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // PICK-LIST-1: Show for the days and place of the list.
     // CLOCKS-1 adds two: Clock in on work a person names, and End the day with
     // the clock on a job, once it was asked.
-    '<button type="submit">': 13,
+    '<button type="submit">': 10,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
     // PICK-LIST-1: the owner puts a kind of record on the list, or off it.

@@ -7,6 +7,7 @@
  * the code.
  */
 import assert from 'node:assert/strict';
+import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -123,6 +124,7 @@ const DESIGNS = [
   kilns,
   moulds,
   fills,
+  repairAuthored(),
   composeSteps(SECTION_STEPS).authored as Row,
   correctionsAuthored().authored as Row,
   composeSteps([
@@ -1700,7 +1702,11 @@ test('every entry says truly what it does, compared with what its operations and
         String(operationId),
       ),
     );
-    assert.ok(rests.length, entry.kind);
+    // One without any says so: its own right is asked, and `any` marks it.
+    assert.ok(
+      rests.length || (option.target as { needs?: string }).needs === 'any',
+      entry.kind,
+    );
     for (const operation of rests) {
       if (operation.documentPosting || operation.openItem)
         assert.ok(says('posts'), entry.kind);

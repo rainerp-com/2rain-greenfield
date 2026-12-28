@@ -25,6 +25,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { itemPage, lotButtons } from '../helpers/lot-press.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 import { comesIn, itemsOf, refused } from '../helpers/tracked-documents.js';
 
@@ -32,7 +33,9 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
   await withEphemeralPostgres(
     'owner-clicks-shop-stock',
     async ({ connection, pool }) => {
-      const w = await prepareLineStockWorld(connection, pool, 'shop-clicks');
+      const w = await prepareLineStockWorld(connection, pool, 'shop-clicks', {
+        before: [lotButtons()],
+      });
       const browser = await chromium.launch({
         ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
       });
@@ -87,6 +90,22 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
           (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
         const press = (name: string | RegExp) =>
           page.getByRole('button', { name }).first().click();
+        /** A button on the page of the item: its two menus are opened first. */
+        const onItem = async (name: string) => {
+          await page.goto(`${w.app.baseUrl}${itemPage(flour)}`);
+          await page.locator('main').evaluate((main) => {
+            for (const one of main.querySelectorAll('details')) one.open = true;
+          });
+          await page.locator('main').getByRole('button', { name }).click();
+        };
+        const yes = async (reads = /What happens/u) => {
+          await press('Review');
+          await page.locator('[data-step-review]').waitFor();
+          assert.match(await said(), reads);
+          await page.locator('[data-step-review] button').click();
+          await page.locator('[data-step-done]').waitFor();
+        };
+        const field = (name: string) => page.locator(`[name="ask:${name}"]`);
         const menu = async (name: string) => {
           await page.goto(w.app.baseUrl);
           await page.locator('.shell-account > summary').click();
@@ -101,16 +120,14 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
             .getByRole('link', { name: 'Expiry dates of its lots' })
             .click();
           await press('Turn on for this item');
-          for (const [lot, day] of [
+          for (const [name, day] of [
             ['X', '2048-01-31'],
             ['Y', '2048-03-31'],
           ] as const) {
-            const row = page.locator(`tr[data-lot="${lot}"]`);
-            await row.locator('input[type="date"]').fill(day);
-            await row.getByRole('button', { name: 'Save the date' }).click();
-            await page
-              .locator(`tr[data-lot="${lot}"] input[value="${day}"]`)
-              .waitFor();
+            await onItem('Date of a lot');
+            await field('lot').selectOption({ value: name });
+            await field('expires').fill(day);
+            await yes(new RegExp(`no day ${day}`, 'u'));
           }
         });
 
@@ -183,20 +200,24 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
             await page.locator('input[name="days"]').fill('9999');
             await press('Show');
             await page.getByRole('link', { name: 'FLOUR' }).first().click();
-            const row = page.locator('tr[data-lot="X"]');
-            await row.locator('input[type="date"]').fill(yesterday);
-            await row.locator('[name="reason"]').fill('Read wrong on the box');
-            await row.getByRole('button', { name: 'Save the date' }).click();
+            const lots = page.url();
+            await onItem('Date of a lot');
+            await field('lot').selectOption({ value: 'X' });
+            await field('expires').fill(yesterday);
+            await page
+              .getByLabel('Why it changes')
+              .fill('Read wrong on the box');
+            await yes();
             const [slip] = await w.slips(first.recordId);
             const post = async () => w.post(await w.review(slip!.id));
             assert.match(await refused(post()), /INVENTORY_LOT_EXPIRED/u);
-            const yes = page.locator('form[data-lot-yes="X"]');
-            await yes.locator('[name="quantity"]').fill('5');
-            await yes.locator('[name="reason"]').fill('Smelled and tested');
-            await yes.getByRole('button').click();
-            await page.locator('[data-lot-yeses]').waitFor();
+            await onItem('Take an expired lot');
+            await field('lot').selectOption({ value: 'X' });
+            await field('quantity').fill('5');
+            await field('reason').fill('Smelled and tested');
+            await yes();
             assert.equal((await post()).outcome, 'succeeded');
-            await page.reload();
+            await page.goto(lots);
             assert.match(
               await said(),
               /Kim Specimen .* Smelled and tested 5 on \d{4}/u,

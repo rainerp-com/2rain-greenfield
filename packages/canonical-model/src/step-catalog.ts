@@ -42,6 +42,9 @@ export type StepEngineKind =
   | 'changeLink'
   | 'mergeDuplicate'
   | 'fillLines'
+  | 'clockInNamed'
+  | 'dateLot'
+  | 'allowExpiredLot'
   | 'moveToCompany'
   | 'takeMoveBack'
   | 'makeBillThere'
@@ -329,6 +332,27 @@ const correctsTime = (operation: Row): StepOffer | null => {
       }
     : null;
 };
+/** CLOCKS-1: the types on whose records a person may say what they do. */
+const namesWork = ({ operationsWith }: DesignIndex): readonly StepOffer[] => {
+  const found = new Map<string, string[]>();
+  for (const { operationId, timeClock } of operationsWith(
+    'registeredCapabilityEffect',
+  )) {
+    const named = (timeClock as Row | undefined)?.named as Row | undefined;
+    if (!named) continue;
+    const entityId = String(named.parentEntityId);
+    found.set(entityId, [
+      ...(found.get(entityId) ?? []),
+      String(operationId),
+      String(named.createOperationId),
+    ]);
+  }
+  return [...found].map(([entityId, operationIds]) => ({
+    entityId,
+    operationIds: [...new Set(operationIds)].sort(),
+    needs: 'any',
+  }));
+};
 const TIME_REFUSALS = {
   ...BUTTON_REFUSALS,
   notFound: 'This time is not here for you to correct.',
@@ -434,6 +458,46 @@ const NO_BILL_THERE =
   'This cannot become a bill in another company here, or you may not open it or make bills there. Nothing was made.';
 const NOT_NAMED_HERE =
   'You cannot say here which record is which company. You need the right to set up the books of that company, and to read the books of the other one. Nothing was changed.';
+/** SHOP-STOCK-1: the type whose stock is kept, where a design keeps any. */
+const itemsInStock = ({
+  part,
+  operationsOf,
+}: DesignIndex): readonly StepOffer[] =>
+  part('entities').flatMap(({ entityId, lifecycle }) => {
+    const item = String(entityId).replace(
+      /:entity\.inventory_movement$/u,
+      ':entity.item',
+    );
+    // No operation of the release is its right: the database asks all of it.
+    return lifecycle !== 'retired' &&
+      item !== entityId &&
+      operationsOf(item, 'updateRecordEffect').length
+      ? [{ entityId: item, operationIds: [], needs: 'any' }]
+      : [];
+  });
+const LOT_COMPANY: StepAsk = {
+  id: 'company',
+  label: 'Company',
+  type: 'company',
+  required: true,
+  starts: 'now',
+};
+const LOT: StepAsk = {
+  id: 'lot',
+  label: 'Lot',
+  type: 'choice',
+  required: true,
+  starts: 'empty',
+  after: 'company',
+};
+const LOT_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  itemOff:
+    'The lots of this item have no expiry date in any company of yours. The owner can turn it on.',
+  withheld:
+    'You may not see the stock movements of this company, so its lots are not shown to you.',
+  said: 'Nothing was changed.',
+} as const;
 /** BOM-1: the types whose lines are added from a linked record. A fill is an
  * action of its own for each link, under the right of the type's edit. */
 const fillsLines = ({
@@ -814,6 +878,125 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again:
         'The same lines are never added twice from one state of their source.',
       undo: 'Remove the lines that were added.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  clockInNamed: engine('clockInNamed', ['record', 'value'], {
+    notAStep: 'a person clocks in on what they do themselves',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Clock in on something else',
+      does: 'It writes down work on the record that nobody has written down yet, without a price, and starts the clock of the person who presses on it.',
+      asks: [
+        {
+          id: 'type',
+          label: 'Added to',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'text',
+          label: 'What do you do?',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 200,
+        },
+      ],
+      offered: { byDesign: namesWork },
+      reads: ['whose clock starts, and on what', 'what charges it'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        stateRefused: 'No clock may start here at the stage this is in.',
+        said: 'Time could not be recorded. Try again.',
+      },
+      again:
+        'The same form makes one record and starts one clock, however often it is sent.',
+      undo: 'Clock out. The record that was made is archived like any other.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  dateLot: engine('dateLot', ['record', 'value'], {
+    notAStep: 'a person reads the day off the goods',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Date of a lot',
+      does: 'It says until which day a lot of the item is good, changes that day with a reason, or takes it off.',
+      asks: [
+        LOT_COMPANY,
+        LOT,
+        {
+          id: 'expires',
+          label: 'Good to',
+          type: 'day',
+          required: false,
+          starts: 'now',
+          after: 'lot',
+        },
+        {
+          id: 'reason',
+          label: 'Why it changes',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 300,
+        },
+      ],
+      offered: { byDesign: itemsInStock },
+      company: { ask: 'company' },
+      reads: [
+        'the lot, how much of it is on hand and where',
+        'its day now and after',
+      ],
+      refusals: {
+        ...LOT_REFUSALS,
+        denied:
+          'You may not do this in this company. Nothing was changed. A lot gets its date from a person who may bring stock in there.',
+        already: 'It has that day already. Nothing was changed.',
+      },
+      again: 'A second press finds the day there already and changes nothing.',
+      undo: { entry: 'dateLot' },
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  allowExpiredLot: engine('allowExpiredLot', ['record', 'value'], {
+    notAStep: 'a person looks at the goods and says why',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Take an expired lot',
+      does: 'It gives the yes of the person who presses to take so many of an expired lot, on one shipment or slip that they confirm themselves within a day. It takes nothing from stock by itself.',
+      asks: [
+        LOT_COMPANY,
+        LOT,
+        {
+          id: 'quantity',
+          label: 'How many',
+          type: 'quantity',
+          required: true,
+          starts: 'empty',
+        },
+        { ...REASON, label: 'Why', maximumLength: 300 },
+      ],
+      offered: { byDesign: itemsInStock },
+      company: { ask: 'company' },
+      reads: [
+        'the lot, how much of it is on hand and where',
+        'the day it was good to',
+      ],
+      refusals: {
+        ...LOT_REFUSALS,
+        refusedHere:
+          'This company does not let an expired lot go out, so there is no yes to give. Nothing was changed.',
+      },
+      again: 'The same form gives one yes, however often it is sent.',
+      undo: 'A yes that is not used ends after a day by itself.',
       compared: 'underLocks',
       keys: 'form',
     },

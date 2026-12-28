@@ -22,11 +22,36 @@ const surfacesOf = (view: RequestRuntimeView) =>
   (
     view.projections.surface.payload as {
       readonly surfaces?: readonly {
+        readonly label?: string;
+        readonly surfaceRole?: string;
+        readonly dataSourceQueryId?: string;
         readonly list?: { readonly columns?: readonly Named[] };
         readonly documentEditor?: Editor;
       }[];
     }
   ).surfaces ?? [];
+/** What the record's own page calls the type, as the pages themselves say it. */
+const pageWords = (view: RequestRuntimeView, entityId: string) => {
+  const { queries } = view.projections.query.payload as {
+    readonly queries?: readonly {
+      readonly queryId: string;
+      readonly sourceEntityId?: string;
+    }[];
+  };
+  const reads = new Set(
+    (queries ?? [])
+      .filter(({ sourceEntityId }) => sourceEntityId === entityId)
+      .map(({ queryId }) => queryId),
+  );
+  const { label } =
+    surfacesOf(view).find(
+      ({ surfaceRole, dataSourceQueryId }) =>
+        surfaceRole === 'record' && reads.has(String(dataSourceQueryId)),
+    ) ?? {};
+  return typeof label === 'string'
+    ? label.replace(/ (?:detail|document|record)$/iu, '')
+    : null;
+};
 const local = (id: string) => {
   const words = id.split('.').at(-1)!.replaceAll('_', ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -36,7 +61,7 @@ export function designWords(view: RequestRuntimeView, entityId: string) {
   const type = linkChangeTypeOf(view.projections.surface.payload, entityId);
   const surfaces = surfacesOf(view);
   return {
-    own: type?.label ?? entityWords(entityId),
+    own: type?.label ?? pageWords(view, entityId) ?? entityWords(entityId),
     link: (relationId: string): string =>
       type?.fields.find(({ id }) => id === relationId)?.label ??
       surfaces

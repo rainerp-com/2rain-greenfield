@@ -33,6 +33,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { lotButtons, lotPress } from '../helpers/lot-press.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 import { comesIn, itemsOf } from '../helpers/tracked-documents.js';
 import { words } from '../helpers/tracked-stock-world.js';
@@ -44,6 +45,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
     'shop-stock-pick',
     async ({ connection, pool }) => {
       const line = await prepareLineStockWorld(connection, pool, 'shop-pick', {
+        before: [lotButtons()],
         lineStock: false,
       });
       try {
@@ -226,21 +228,30 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
               ['X', '5'],
             ]);
             const expiry = `${line.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, item: paint }).toString()}`;
-            for (const form of [
-              { act: 'on' },
-              { act: 'date', lot: 'X', expires: '2098-01-31' },
-              { act: 'date', lot: 'Y', expires: '2098-03-31' },
-            ] as Record<string, string>[])
-              assert.equal(
+            assert.equal(
+              (
+                await fetch(expiry, {
+                  method: 'POST',
+                  redirect: 'manual',
+                  headers: { ...MANAGER.headers, origin: line.app.baseUrl },
+                  body: new URLSearchParams({ act: 'on' }),
+                })
+              ).status,
+              303,
+            );
+            for (const [lot, expires] of [
+              ['X', '2098-01-31'],
+              ['Y', '2098-03-31'],
+            ] as const)
+              assert.ok(
                 (
-                  await fetch(expiry, {
-                    method: 'POST',
-                    redirect: 'manual',
-                    headers: { ...MANAGER.headers, origin: line.app.baseUrl },
-                    body: new URLSearchParams(form),
+                  await lotPress(line.app.baseUrl)(paint, {
+                    act: 'date',
+                    lot,
+                    expires,
                   })
-                ).status,
-                303,
+                ).given,
+                lot,
               );
             await job('Job 4', '4', paint, '2027-05-06');
             await job('Job 5', '3', paint, '2027-05-06');
@@ -263,21 +274,13 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
            FROM platform.stock_lot_dates LIMIT 1`,
             );
             const { id, day: yesterday } = rows[0]!;
-            const dated = await fetch(
-              `${line.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, item: id }).toString()}`,
-              {
-                method: 'POST',
-                redirect: 'manual',
-                headers: { ...MANAGER.headers, origin: line.app.baseUrl },
-                body: new URLSearchParams({
-                  act: 'date',
-                  lot: 'Y',
-                  expires: yesterday,
-                  reason: 'Read wrong on the box',
-                }),
-              },
-            );
-            assert.equal(dated.status, 303);
+            const dated = await lotPress(line.app.baseUrl)(id, {
+              act: 'date',
+              lot: 'Y',
+              expires: yesterday,
+              reason: 'Read wrong on the box',
+            });
+            assert.ok(dated.given);
             // 5 of X are left: 4 for the first, 1 of 3 for the second.
             assert.deepEqual(
               pickRows(

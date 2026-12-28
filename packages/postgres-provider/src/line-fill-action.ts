@@ -23,13 +23,10 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import {
-  SEMANTIC_QUERY_REQUEST_VERSION,
-  type SemanticQueryGateway,
-} from '../../runtime/src/semantic-query-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { designWords } from './design-words.js';
-import { readRecordLabels, typeReadQuery } from './record-labels.js';
+import { readRecordLabels } from './record-labels.js';
 import type {
   FormReceipts,
   StepAnswers,
@@ -41,6 +38,7 @@ import type {
   StepThing,
   StepValue,
 } from './step-engines.js';
+import { stepRecord } from './step-record.js';
 
 /** What the press said of records it left alone. */
 const saidBy = (result: unknown): readonly string[] => {
@@ -101,37 +99,16 @@ export function fillLinesEngine(options: {
   /** The fills this person may press at the stage the record is in, and the
    * record each would read; null: the record is not theirs to open. */
   const standing = async (view: RequestRuntimeView, thing: StepThing) => {
-    const query = typeReadQuery(view, thing.entityId!);
-    const scope = query?.legalEntityScope;
-    if (!query || (scope && !thing.company)) return null;
     const found: {
       readonly fill: LineFillBinding;
       readonly from: string | null;
     }[] = [];
     for (const fill of fillsOf(view, thing.entityId!)) {
       if (!(await may(view, fill, thing.company))) continue;
-      const record = (
-        await queryGateway
-          .invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: query.queryId,
-            arguments: {
-              recordId: thing.recordId,
-              relationTargets: [fill.sourceLink],
-              ...(scope && {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne'
-                    ? thing.company
-                    : [thing.company],
-              }),
-            },
-          } as never)
-          .catch((error: unknown) => {
-            if (uncertainFailure(error)) throw error;
-            return null;
-          })
-      )?.records.find(({ recordId }) => recordId === thing.recordId);
-      if (!record || record.archived) return null;
+      const record = await stepRecord(queryGateway, view, thing, [
+        fill.sourceLink,
+      ]);
+      if (!record) return null;
       if (
         fill.allowedStates.some(
           (state) => state === record.values[fill.stateField],

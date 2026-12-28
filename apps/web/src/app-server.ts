@@ -139,7 +139,6 @@ import {
   renderMyResult,
   renderOpenAccounts,
   renderMyTime,
-  clockInNamed,
   recordApprovalWarnings,
   renderStockNumberPage,
   renderRecordApprovals,
@@ -2170,30 +2169,6 @@ async function handleRequest(
         html: '',
         location: timeClockReturnTo(submission.returnTo),
       });
-      return;
-    }
-    // CLOCKS-1: a person says what they do on this record and clocks in on it.
-    if (
-      gateways &&
-      url.searchParams.get('timeClock') === 'named' &&
-      submission &&
-      !Object.hasOwn(submission, 'localDemoActAs')
-    ) {
-      if (!sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      writeHtml(
-        response,
-        await entry.run({ headers: request.headers }, (view) =>
-          clockInNamed(
-            view,
-            gateways,
-            submission,
-            timeClockReturnTo(submission.returnTo),
-          ),
-        ),
-      );
       return;
     }
     if (

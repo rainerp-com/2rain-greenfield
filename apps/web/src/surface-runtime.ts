@@ -41,8 +41,7 @@ import {
   roleHiddenFieldIds,
 } from '../../../packages/runtime/src/role-reads.js';
 import { ownStart } from './own-record-words.js';
-import { timeClockSentence } from './time-clock.js';
-import { namedClockOf, tickCompanyOf } from './surface-composition.js';
+import { tickCompanyOf } from './surface-composition.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../packages/canonical-model/src/kind-short-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
@@ -387,10 +386,7 @@ import {
 import { unsignedSentence } from './exchange-asks.js';
 import { ruleSentences, type RaisedWords } from './company-rule-words.js';
 import { runsStep } from '../../../packages/canonical-model/src/linked-step.js';
-import {
-  SemanticOperationPolicyDeniedError,
-  type RaisedBefore,
-} from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { RaisedBefore } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
   RecordTemplateLibrary,
   RecordTemplateRevision,
@@ -22272,68 +22268,6 @@ async function raisedWords(
       };
     }),
   );
-}
-
-/**
- * CLOCKS-1: clocks the person in on work they named on a record. The record
- * type is all the form says; which operation, field and link it uses comes
- * from the release, and the gateway decides each part.
- */
-export async function clockInNamed(
-  view: RuntimeViewContract.RequestRuntimeView,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'operationGateway' | 'operationMediation'
-  >,
-  submission: Readonly<Record<string, string>>,
-  back: string,
-): Promise<SurfaceRuntimeResponse> {
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const refused = (sentence: string) => ({
-    statusCode: 422,
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      `<h1>Clock in</h1><div class="panel" role="alert"><p>${escapeHtml(sentence)}</p><p><a href="${escapeHtml(back)}">Back</a></p></div>`,
-      null,
-      false,
-      null,
-      'Clock in',
-    ),
-  });
-  const words = (code: string) => timeClockSentence(code, { name: null });
-  const rule = namedClockOf(view, submission.type ?? '');
-  if (!rule) return refused(words('timeClock.inputRefused'));
-  try {
-    await gateways.operationGateway.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: rule.operationId,
-        input: {
-          named: { on: submission.on ?? '', text: submission.text ?? '' },
-        },
-        idempotencyKey: submission.key ?? '',
-        confirmationGrant: null,
-      },
-      gateways.operationMediation.issueInvocation(view, 'UI'),
-    );
-    return { statusCode: 303, location: back, html: '' };
-  } catch (error) {
-    const said = error instanceof Error ? error.message : '';
-    if (/^(?:timeClock|worker)\.[A-Za-z]+$/u.test(said))
-      return refused(words(said));
-    if (
-      (error as { code?: unknown }).code === 'SEMANTIC_OPERATION_INPUT_INVALID'
-    )
-      return refused(said);
-    if (error instanceof SemanticOperationPolicyDeniedError)
-      return refused('You have no permission to clock in there.');
-    throw error;
-  }
 }
 
 export function renderMyTime(

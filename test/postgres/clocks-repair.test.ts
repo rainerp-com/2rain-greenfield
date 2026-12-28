@@ -12,6 +12,12 @@ import test from 'node:test';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { placeButtons } from '../helpers/as-saved.js';
+import {
+  engineForm,
+  engineHttp,
+  placedButton,
+} from '../helpers/engine-press.js';
 import { DAY, releaseOf, repairAuthored } from '../helpers/clocks-fixture.js';
 import {
   at,
@@ -32,7 +38,16 @@ import { headers, memberships, outcome } from '../helpers/time-clock-world.js';
 
 let shared: Promise<ClocksWorld> | undefined;
 const world = () =>
-  (shared ??= clocksWorld('clocks-repair', releaseOf(repairAuthored())));
+  (shared ??= clocksWorld(
+    'clocks-repair',
+    releaseOf(
+      (() => {
+        const authored = repairAuthored();
+        placeButtons([JOB, 'clockInNamed'])(authored);
+        return authored;
+      })(),
+    ),
+  ));
 let number = 0;
 async function task({ w }: ClocksWorld, job: string, name: string) {
   const recordId = randomUUID();
@@ -418,6 +433,7 @@ test('by the pages: she says what she does on the job, the page counts the clock
     operationGateway: w.world.runtime.operationGateway,
     operationMediation: w.world.runtime.operationMediation,
     timeClock: w.world.runtime.timeClock,
+    stepButtons: w.world.runtime.stepButtons,
   } as never);
   await new Promise<void>((resolve) =>
     server.listen(0, '127.0.0.1', () => resolve()),
@@ -469,16 +485,40 @@ test('by the pages: she says what she does on the job, the page counts the clock
   at0.searchParams.set(GET_SCOPE(JOB), COMPANY);
   const page = `${at0.pathname}${at0.search}`;
   try {
-    const named = formOf(await get(page), /data-clock-named/u);
+    const button = placedButton('clockInNamed', JOB, 'detail');
+    const http = engineHttp(origin, who);
+    assert.match(await get(page), new RegExp(`value="${button}"`, 'u'));
+    const asked0 = await http.open(page, button);
     assert.match(
-      named,
+      asked0.html,
       /It is added to Tasks without a price: nothing charges it until/u,
     );
-    const refused = await press(named, { text: ' ' });
+    const said = (text: string) =>
+      http.review(page, button, { type: `${NS}:entity.${TASK}`, text });
+    const refused = await said(' ');
     assert.equal(refused.status, 422);
-    assert.match(await refused.text(), /Say in a few words what you do/u);
-    const pressed = await press(named, { text: 'Free the bolt' });
-    assert.equal(pressed.status, 303, await pressed.text());
+    assert.match(refused.html, /Fill in “What do you do\?”/u);
+    const review = await said('Free the bolt');
+    assert.doesNotMatch(await get(page), /Clocked in · Free the bolt/u);
+    const yes = engineForm(review.html, 'review');
+    const added = async () =>
+      (
+        await w.admin.query(
+          'SELECT 1 FROM platform.semantic_operation_receipts WHERE action_id=$1',
+          [`${NS}:operation.${TASK}_create`],
+        )
+      ).rowCount!;
+    const before = await added();
+    // The same form twice: one record and one clock.
+    for (const press of [1, 2]) {
+      const pressed = await http.post(page, yes);
+      assert.match(
+        pressed.html,
+        / data-step-done/u,
+        `${String(press)} ${pressed.html.slice(0, 600)}`,
+      );
+    }
+    assert.equal((await added()) - before, 1);
     await w.clock(at('2031-05-15', '08:30'));
     const shown = await get(page);
     assert.match(shown, /Clocked in · Free the bolt/u);

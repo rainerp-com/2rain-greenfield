@@ -69,6 +69,9 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
+import { clockInNamedEngine } from './clock-named-action.js';
+import { lotEngine } from './lot-expiry-action.js';
+import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
 import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
@@ -952,9 +955,13 @@ export function composeServingGateways(
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
   const acting = { operationGateway, mediation: operationMediation, receipts };
+  const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
   const engines = stepEngines([
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
+    lotEngine('dateLot', { lots: expiringLots, queryGateway }),
+    lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+    clockInNamedEngine({ ...acting, queryGateway }),
     fillLinesEngine({
       ...acting,
       queryGateway,

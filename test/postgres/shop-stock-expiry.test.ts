@@ -17,6 +17,7 @@ import {
   managerIsOwner,
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
+import { lotButtons, lotPress } from '../helpers/lot-press.js';
 import {
   MANAGER,
   NS,
@@ -35,7 +36,9 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
   await withEphemeralPostgres(
     'shop-stock-expiry',
     async ({ connection, pool }) => {
-      const w = await prepareLineStockWorld(connection, pool, 'shop-expiry');
+      const w = await prepareLineStockWorld(connection, pool, 'shop-expiry', {
+        before: [lotButtons()],
+      });
       try {
         const scope = {
           tenantId: w.app.runtime.identity.tenantId,
@@ -71,6 +74,7 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
           });
           return { status: response.status, html: await response.text() };
         };
+        const lot = lotPress(w.app.baseUrl);
         const flour = await make('batch', 'FLOUR');
         await comesIn(w.world, flour, w.van, [
           ['Y', '8'],
@@ -139,18 +143,17 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
           async () => {
             // Open here, and still nothing until the owner adds it.
             assert.match(
-              (await press(at(flour), { act: 'date', lot: 'X', expires: soon }))
-                .html,
-              /have no expiry date in this company\. Nothing was changed/u,
+              (await lot(flour, { act: 'date', lot: 'X', expires: soon })).html,
+              /have no expiry date in any company of yours/u,
             );
             assert.equal((await press(at(flour), { act: 'on' })).status, 303);
-            for (const [lot, expires] of [
+            for (const [name, expires] of [
               ['X', soon],
               ['Y', later],
             ] as const)
               assert.equal(
-                (await press(at(flour), { act: 'date', lot, expires })).status,
-                303,
+                (await lot(flour, { act: 'date', lot: name, expires })).given,
+                true,
               );
             const shown = words((await open(at(flour))).html);
             assert.match(shown, new RegExp(`X 5 at [^.]*?${soon}`, 'u'));
@@ -241,14 +244,14 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
             assert.equal((await good()).outcome, 'succeeded');
             assert.equal(
               (
-                await press(at(flour), {
+                await lot(flour, {
                   act: 'date',
                   lot: 'X',
                   expires: yesterday,
                   reason: 'Read wrong on the box',
                 })
-              ).status,
-              303,
+              ).given,
+              true,
             );
             assert.deepEqual(await boxes('7'), [
               ['Y', '7'],
@@ -272,23 +275,33 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               ),
             );
             const yes = (form: Record<string, string>) =>
-              press(at(flour), {
+              lot(flour, {
                 act: 'allow',
                 lot: 'X',
-                shown: yesterday,
                 quantity: '2',
                 reason: 'Tested, good for animal feed',
                 ...form,
               });
-            assert.match((await yes({ reason: ' ' })).html, /Say why/u);
+            assert.match((await yes({ reason: ' ' })).html, /Fill in “Why”/u);
+            assert.match((await yes({ reason: 'ok' })).html, /Say why/u);
             assert.match(
-              (await yes({ shown: soon })).html,
+              (await w.app.runtime.entry.run(MANAGER, (view) =>
+                w.app.runtime.dailyStock.allow(view, {
+                  company: COMPANY,
+                  itemId: flour,
+                  lot: 'X',
+                  expires: soon,
+                  quantity: '2',
+                  reason: 'Tested, good for animal feed',
+                  form: randomUUID(),
+                }),
+              )) ?? 'the yes was given',
               /has another date now, or it is not expired/u,
             );
             // A yes for less than is taken does not open it.
-            assert.equal((await yes({ quantity: '1' })).status, 303);
+            assert.equal((await yes({ quantity: '1' })).given, true);
             assert.match(await refused(confirm()), /INVENTORY_LOT_EXPIRED/u);
-            assert.equal((await yes({})).status, 303);
+            assert.equal((await yes({})).given, true);
             assert.equal((await confirm()).outcome, 'succeeded');
             // It is used up: the same again is asked again.
             const second = await takes([['X', '2']]);
@@ -315,13 +328,13 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
             assert.equal((await press(at(milk), { act: 'on' })).status, 303);
             assert.equal(
               (
-                await press(at(milk), {
+                await lot(milk, {
                   act: 'date',
                   lot: 'W',
                   expires: yesterday,
                 })
-              ).status,
-              303,
+              ).given,
+              true,
             );
             const order = await w.order('RP-AGED', [
               { description: 'Milk', qty: '2', item: milk },
@@ -346,15 +359,14 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
             // With the yes it goes, and the yes is kept with the day it left.
             assert.equal(
               (
-                await press(at(milk), {
+                await lot(milk, {
                   act: 'allow',
                   lot: 'W',
-                  shown: yesterday,
                   quantity: '2',
                   reason: 'For the pigs',
                 })
-              ).status,
-              303,
+              ).given,
+              true,
             );
             assert.equal((await confirm()).outcome, 'succeeded');
             assert.match(
